@@ -162,6 +162,151 @@ public sealed class RunStepTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Where_the_sandbox_does_not_start_after_Allow_the_step_fails_with_its_reason_and_returns_nothing()
+    {
+        // Review of stream C, Major 3: the sandbox passed its check, the user allowed the command, and then it did not start.
+        WriteFlow("printf 'never\\n'");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.StartFailed;
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.RunFailed, true));
+        _fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe([SandboxReasons.StartFailed]);
+        view.Items.OfType<ToolCallItem>().Single().ShouldSatisfyAllConditions(
+            row => row.Status.ShouldBe(ToolCallStatus.Failed),
+            row => row.Tail.ShouldBe(SandboxMessages.For(SandboxReasons.StartFailed)));
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.outcome') || ':' || coalesce(json_extract(payload_json, '$.output'), 'none') FROM event WHERE kind = 'step_finished' ORDER BY seq")
+            .ShouldBe(["developer:completed:" + Built, "tests:failed:none"]);
+    }
+
+    [Fact]
+    public async Task A_command_past_its_time_is_an_outcome_with_no_exit_code()
+    {
+        // Review of stream C, Minor 6: a timeout completes the step; the walk reads exit_code as null.
+        WriteFlow("printf 'before\\n'; sleep 300");
+        _fixture.RunStepTimeout = TimeSpan.FromSeconds(1);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Output("tests").ShouldBe("""{"exit_code":null,"summary":"Timed out after 1 s.","output":"before\n"}""");
+        Steps().ShouldBe(["developer", "tests", "fixer"]);
+    }
+
+    [Fact]
+    public void A_run_step_is_given_the_longest_time_a_command_may_have_by_default() =>
+        new Saffron.Core.Hosting.EngineOptions(_fixture.Paths, _fixture.LogDirectory).RunStepTimeout.ShouldBe(TimeSpan.FromMinutes(10));
+
+    [Fact]
+    public async Task A_workflow_with_no_agent_step_is_refused_at_start_and_nothing_is_made()
+    {
+        // Review of stream C, Major 4 (DQ-181).
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Bare
+            steps:
+              - id: tests
+                run: exit 0
+              - report:
+                  save_to: reports
+            """);
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("A workflow needs at least one agent step.");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM event").ShouldBe(["0"]);
+        _fixture.Provider.Requests.ShouldBeEmpty();
+        _fixture.CommandSandbox.Started.Count.ShouldBe(_fixture.CommandSandbox.SelfTests);
+    }
+
+    [Fact]
+    public async Task A_message_at_a_failed_run_step_is_refused_and_nothing_is_stored_or_sent_and_Retry_runs_it_again()
+    {
+        // Owner, 2026-12-08: Send is refused at a failed or stopped run or report step (DQ-183).
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.Deny, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.RetryOwnStep);
+        List<string> before = EventKinds();
+
+        (await Threads.SendAsync(thread, "Just run it", Token)).ShouldBe(SendBlock.RetryOwnStep);
+
+        EventKinds().ShouldBe(before);
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+        view.Header!.State.ShouldBe(ThreadState.Failed);
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+        Steps().ShouldBe(["developer", "tests", "tests", "reviewer"]);
+    }
+
+    [Fact]
+    public async Task A_message_at_a_stopped_run_step_is_refused_and_Run_it_again_runs_the_step()
+    {
+        // Owner, 2026-12-08 (DQ-183): nothing typed is stored; the line's Run it again is a Retry of the stopped step.
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        await Threads.PauseAsync(thread, Token);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+        await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.RunOwnStepAgain);
+        List<string> before = EventKinds();
+
+        (await Threads.SendAsync(thread, "Just run it", Token)).ShouldBe(SendBlock.RunOwnStepAgain);
+
+        EventKinds().ShouldBe(before);
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+        Steps().ShouldBe(["developer", "tests", "tests", "reviewer"]);
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.text') = 'Just run it'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task Retry_is_refused_at_a_stopped_agent_step_which_a_message_continues()
+    {
+        // Only a step Saffron runs itself is run again from Stopped; an agent step is continued by a message, as before.
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+        TurnGate hold = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(hold));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await hold.Reached;
+        await Threads.PauseAsync(thread, Token);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.ThreadBusy);
+        view.Composer!.Block.ShouldBe(SendBlock.None);
+    }
+
+    [Fact]
     public async Task Pause_during_a_run_kills_the_command_and_stops_the_thread_at_the_step()
     {
         WriteFlow("sleep 300");
@@ -277,6 +422,8 @@ public sealed class RunStepTests : IAsyncDisposable
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
         return result.ShouldBeOfType<ThreadStarted>().Id;
     }
+
+    private List<string> EventKinds() => _fixture.Column("SELECT kind FROM event ORDER BY seq");
 
     private IReadOnlyList<string> Steps() =>
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq");

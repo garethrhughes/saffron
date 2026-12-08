@@ -147,7 +147,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanSubmit))]
     [NotifyPropertyChangedFor(nameof(BlockSentence))]
     [NotifyPropertyChangedFor(nameof(HasBlockSentence))]
-    [NotifyPropertyChangedFor(nameof(OffersProviders))]
+    [NotifyPropertyChangedFor(nameof(OffersProviders), nameof(OffersRunAgain))]
     [NotifyPropertyChangedFor(nameof(IsAwaitingApproval))]
     [NotifyPropertyChangedFor(nameof(Placeholder))]
     [NotifyPropertyChangedFor(nameof(IsProjectMissing), nameof(ShowsInput), nameof(OffersDeleteThread))]
@@ -212,6 +212,14 @@ public sealed partial class ComposerViewModel : ObservableObject
     public bool HasBlockSentence => BlockSentence.Length > 0;
 
     public bool OffersProviders => RunSentences.BlockLeadsToProviders(Block);
+
+    /// <summary>Run it again, on the line above a composer at a stopped run or report step (DQ-183): a Retry of that step. Set by the thread.</summary>
+    public IAsyncRelayCommand? RunAgainCommand { get; init; }
+
+    /// <summary>The line carries Run it again (owner, 2026-12-08): the workflow stopped at a step Saffron runs itself, which takes no message.</summary>
+    public bool OffersRunAgain => Block == SendBlock.RunOwnStepAgain && RunAgainCommand is not null;
+
+    public string RunAgainText { get; } = RunSentences.RunItAgain;
 
     private IReadOnlyList<ComposerChip> _chips = [];
 

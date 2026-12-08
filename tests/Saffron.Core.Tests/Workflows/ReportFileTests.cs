@@ -64,8 +64,19 @@ public sealed class ReportFileTests : IDisposable
         Directory.CreateDirectory(Path.Combine(Working, ".git"));
 
         (await ReportFile.WriteAsync(Working, ".git/hooks", "r.md", Content, [], Token)).ShouldBeNull();
-        (await ReportFile.WriteAsync(Working, "protected", "r.md", Content, [Path.Combine(Working, "protected")], Token)).ShouldBeNull();
         Directory.Exists(Path.Combine(Working, ".git", "hooks")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_write_protected_folder_is_refused_before_any_folder_is_made_in_it()
+    {
+        // Review of stream C, Minor 7: the check is made for each folder before it is made, not once at the end.
+        string protectedFolder = Path.Combine(Working, "protected");
+
+        (await ReportFile.WriteAsync(Working, "protected", "r.md", Content, [protectedFolder], Token)).ShouldBeNull();
+        (await ReportFile.WriteAsync(Working, "protected/deeper/reports", "r.md", Content, [protectedFolder], Token)).ShouldBeNull();
+
+        Directory.Exists(protectedFolder).ShouldBeFalse();
     }
 
     [Fact]

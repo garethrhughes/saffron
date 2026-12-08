@@ -210,6 +210,7 @@ public sealed class WorkflowParserTests
     [InlineData("name: A\nsteps:\n  - report: { save_to: /tmp/out }\n", 3, "save_to is a folder inside the working folder")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: reports/../../out }\n", 3, "save_to is a folder inside the working folder")]
     [InlineData("name: A\nsteps:\n  - id: c\n    run: project.commands.Check\n", 3, "run names a project command as project.commands.<name>")]
+    [InlineData("name: A\nsteps:\n  - id: c\n    run: make\n    with: { x: thread.task }\n", 5, "A run step takes no with:")]
     [InlineData("name: A\nsteps:\n  - agent: Developer\n", 3, "which is not an agent's name.")]
     [InlineData("name: A\nsteps:\n  - id: g\n    gate: { show: [thread.task] }\n", 4, "not a step's field")]
     [InlineData("name: A\nsteps:\n  - id: g\n    gate: { answers: [ok, ok] }\n", 4, "The answer ok")]

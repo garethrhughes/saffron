@@ -18,17 +18,17 @@ public sealed record ReportExecution(string Step, string Doer, int? Round, strin
 /// </summary>
 public static class WorkflowReport
 {
-    /// <summary>How much of the thread's id names the file.</summary>
+    /// <summary>How much of the thread's id names the file: its last characters, the random part of a version 7 GUID (its first are the time).</summary>
     public const int IdCharacters = 8;
 
     /// <summary>The line of a report whose workflow has run no step: not reached by a workflow, whose report comes after a step.</summary>
     public const string NothingRan = "No step has run.";
 
-    /// <summary><c>&lt;yyyy-MM-dd&gt;-&lt;first 8 of the thread id&gt;.md</c>.</summary>
+    /// <summary><c>&lt;yyyy-MM-dd&gt;-&lt;last 8 of the thread id&gt;.md</c>.</summary>
     public static string FileName(DateOnly date, string threadId)
     {
         ArgumentNullException.ThrowIfNull(threadId);
-        return date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "-" + threadId[..Math.Min(IdCharacters, threadId.Length)] + ".md";
+        return date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "-" + threadId[^Math.Min(IdCharacters, threadId.Length)..] + ".md";
     }
 
     /// <summary>The report: <c># name</c>, the date, then <c>## n. step (round r)</c>, its doer and outcome, and each returned field.</summary>

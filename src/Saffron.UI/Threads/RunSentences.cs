@@ -51,6 +51,10 @@ public static class RunSentences
         SendBlock.BaseBranchGone => "That base branch no longer exists. Choose another one.",
         SendBlock.IsolationNotChecked => $"Saffron hasn't yet checked that {words.Runtime} ignores a project's own settings. See Providers in Settings.",
         SendBlock.NotSaved => NotSaved,
+
+        // Owner, 2026-12-08. PLACEHOLDER (DQ-183): no frame draws a workflow waiting at a step Saffron runs itself.
+        SendBlock.RetryOwnStep => OwnStepFailed,
+        SendBlock.RunOwnStepAgain => OwnStepStopped,
         _ => null,
     };
 
@@ -59,13 +63,26 @@ public static class RunSentences
     /// could not be made and a base that went are fixed in the form itself (feature 0004).
     /// </summary>
     public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval
-        or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone or SendBlock.NotSaved);
+        or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone or SendBlock.NotSaved
+        or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain);
 
     /// <summary>
     /// Feature 0016, stream B. PLACEHOLDER (DQ-172): what the composer or a card says when Saffron could not save the
     /// answer or the message, and nothing happened; the user can send it again.
     /// </summary>
     public const string NotSaved = "Saffron couldn't save that, so nothing happened. Try again.";
+
+    /// <summary>
+    /// Owner, 2026-12-08. PLACEHOLDER (DQ-183): the line above the composer when a workflow's run or report step failed. Saffron
+    /// runs that step itself, so a message would reach no agent; the failure card's Retry runs it again.
+    /// </summary>
+    public const string OwnStepFailed = "Saffron runs this step itself, so it takes no message. Use Retry to run it again, or Stop.";
+
+    /// <summary>Owner, 2026-12-08. PLACEHOLDER (DQ-183): the same line when that step was stopped; its button is <see cref="RunItAgain"/>.</summary>
+    public const string OwnStepStopped = "Saffron runs this step itself, so it takes no message.";
+
+    /// <summary>Owner, 2026-12-08. PLACEHOLDER (DQ-183): the button on the line above a composer at a stopped run or report step.</summary>
+    public const string RunItAgain = "Run it again";
 
     /// <summary>The rounds card's buttons (WsRounds). "Take over in the terminal" is not drawn until slice 7.</summary>
     public const string OneMoreRound = "One more round";

@@ -130,10 +130,17 @@
               IsVisible="{Binding HasBlockSentence}">
             <Label Grid.Column="0" Text="{Binding BlockSentence}" Style="{StaticResource Text.BodyWrap}"
                    TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-            <Button Grid.Column="1" Text="Open Providers" Style="{StaticResource Control.TextButton}"
-                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                    Command="{Binding OpenProvidersCommand}" IsVisible="{Binding OffersProviders}"
-                    VerticalOptions="Center" />
+            <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+TextButton.Gap}" VerticalOptions="Center">
+                <Button Text="Open Providers" Style="{StaticResource Control.TextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                        Command="{Binding OpenProvidersCommand}" IsVisible="{Binding OffersProviders}"
+                        VerticalOptions="Center" />
+                <!-- Owner, 2026-12-08 (DQ-183, placeholder): a stopped run or report step takes no message; this runs it again. -->
+                <Button Text="{Binding RunAgainText}" Style="{StaticResource Control.TextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                        Command="{Binding RunAgainCommand}" IsVisible="{Binding OffersRunAgain}"
+                        VerticalOptions="Center" />
+            </HorizontalStackLayout>
         </Grid>
 
         <!-- DQ-51, in place of a missing project's composer (frame Projects, "A thread in a missing project"): a card with

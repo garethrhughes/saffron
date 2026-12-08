@@ -68,7 +68,7 @@ this part adds. 4c's exit, Feature cycle from brief to "ready to commit", needs 
   file; editing it afterwards does not change that thread.
 - **AC-8** A step given `thread.diff` is sent the whole-thread diff, from the first snapshot to the tree at the step's
   start; with no change, "(none)". A workflow using `thread.diff` is no longer "not yet".
-- **AC-9** A `report` writes `<save_to>/<yyyy-MM-dd>-<first 8 of the thread id>.md` in the working folder, listing each
+- **AC-9** A `report` writes `<save_to>/<yyyy-MM-dd>-<last 8 of the thread id>.md` in the working folder, listing each
   step execution in order with its round, outcome and returned fields. It returns `{ path }`; `report_written` carries the
   path. A `save_to` that is absolute or leaves the folder is a parse problem.
 - **AC-10** Saffron's own root is listed below home, read-only, with its shipped `developer`, `reviewer` and "Build with
@@ -277,8 +277,14 @@ workflow (`ApprovalCard.Workflow`, DQ-168 placeholder). It runs in the working f
 <n> s."). Denied (by the user, a fixed rule or the git guard) ends `failed` with `run_denied` (`RunErrorKind.RunDenied`);
 a sandbox that is unavailable or does not start ends `failed` with the sandbox's reason as the code
 (`RunErrorKind.RunFailed`); both retryable, and Retry runs the step again with no agent turn. Stop or Pause cancels the turn,
-which kills the command; the step ends `interrupted`. A message sent while the cursor waits at a failed run or report
-step runs that step again; the message is stored and sent to no agent. Between steps the thread's agent (model and
+which kills the command; the step ends `interrupted`. **Send is refused at a failed or stopped run or report step** (owner,
+Gareth Hughes, 2026-12-08; review of stream C): no agent would read a message there, so none is taken and nothing is
+stored. The composer cannot send and the line above it says so (`SendBlock.RetryOwnStep`: "Saffron runs this step itself,
+so it takes no message. Use Retry to run it again, or Stop."; `SendBlock.RunOwnStepAgain`: "Saffron runs this step itself, so
+it takes no message." with a ghost "Run it again"; placeholders, DQ-183). Run it again is `RetryAsync`, which now also takes
+a Stopped thread at a run or report step; at a stopped agent step a message continues it as before. The draft is kept. The
+timeout is `EngineOptions.RunStepTimeout` (default `CommandRunner.LongestTimeout`), and a timeout's summary names that
+limit. A `with:` on a run step is a parse problem (it was ignored). Between steps the thread's agent (model and
 session) is the last agent step's, or before any ran the first in file order; a workflow with no agent step is refused
 at start (DQ-181). On this machine `project.commands.check` does not run in the sandbox: `dotnet` (in `~/.dotnet`) and
 `node` (an asdf shim) live in the hidden home folder, so the command exits 127 (see the stream C report).
@@ -297,6 +303,14 @@ snapshot gate through `IGitTool.ListChangesAsync`/`ReadPatchAsync`. Text: `diff 
 with no snapshots (the Scratchpad), gives "(none)"; a git failure gives "(The diff could not be read.)". Only a message that
 is the step's composed one is rebuilt; `step_started.given` stays the size before the diff.
 
+**Review fixes (stream C, 2026-12-08), accepted on record (ADR 0042).** The diff is given only from a snapshot of this
+step's start: the before-turn attempt wrote a row with the step's execution id, or found the tree unchanged since the
+newest row. When that snapshot failed, or the thread's first row is not its baseline (a late baseline misses what came
+before it), the step is given "(The diff could not be read.)", never "(none)" or an older diff. "(none)" is left for the
+Scratchpad, a real empty diff, and a thread whose one row is the baseline with the tree unchanged since. At most 100 files'
+patches are read (each read holds the snapshot gate); the text is kept under 64 Ki with room for its trailer, so a cut ends
+with "(cut at 64 KiB)" and the "N more files changed." line is never cut off.
+
 ## 8. `report`
 
 `save_to` is checked at parse (relative, no `..`, no rooted part). The file is written by the engine through the folder
@@ -307,7 +321,9 @@ renders values (fenced). Output `{ path }`. A write the policy refuses fails the
 **As built (stream C).** A report with no `id` is given one as an agent step is (`report`, `report-2`, …), so its output is
 kept. `ReportFile.WriteAsync` (Core) makes `save_to` a folder at a time in the resolved working folder, refusing a link,
 a file in the way, a `.git` part or a write-protected folder; the file is made new (never replaced, never through a
-link) and must be, as opened, inside the working folder; `-2` to `-100` follow a taken name. No command runs in the
+link) and must be, as opened, inside the working folder; `-2` to `-100` follow a taken name. Each folder is checked against
+the write-protected folders before it is made (review of stream C). The file's name is `<date>-<last 8 of the thread
+id>.md`: the random part of the version 7 id, not its first 8, which are the time. No command runs in the
 folder while it writes. The executions are read from the thread's events (each `step_started` with a step, its
 `step_finished`, each `skipped`); a reply asked for again is the same execution, a Retry a new one; the report's own is
 left out. The date is the local date. `report_written { path }` is written with the step's execution id; the event log
@@ -409,7 +425,8 @@ gate; DQ-174 the composer's placeholder at a gate ("Say what should change"); DQ
 composer's placeholder while a rounds card, or a gate without Request changes, waits ("Answer the card above first"); DQ-177 the sign-off
 card's line in the loop's last round, where Request changes does not go round again; DQ-179 the error card's sentences when
 a run step is denied or cannot run; DQ-180 the error card's sentence when a report cannot be written; DQ-181 the refusal of
-a workflow with no agent step. Built as placeholders in stream C: DQ-168 ("<workflow> wants to run a command"), DQ-169
+a workflow with no agent step; DQ-183 the line above the composer at a failed or stopped run or report step, and its "Run it
+again" (owner's decision of 2026-12-08: Send is refused there). Built as placeholders in stream C: DQ-168 ("<workflow> wants to run a command"), DQ-169
 ("Exited 3." / "Exited 3 after 75 s." / "Timed out after 600 s."), and DQ-170 (the run is the command row an agent's
 command draws, with no header of its own).
 

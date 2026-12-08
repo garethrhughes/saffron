@@ -401,7 +401,13 @@ public static class WorkflowParser
 
             case "run":
                 {
-                    RunBlock run = new(block.Id!, line, Text(map.Find("run")!, "run", MaxCommandLength), With(map, state));
+                    if (map.Find("with") is { } given)
+                    {
+                        // Review of stream C, Minor 8: a run step's command is all it is given; a with: would be ignored.
+                        throw new DefinitionFormatException(given.Line, "A run step takes no with: its command is all it runs.");
+                    }
+
+                    RunBlock run = new(block.Id!, line, Text(map.Find("run")!, "run", MaxCommandLength), []);
                     if (run.Command.StartsWith(RunBlock.ProjectCommandsPrefix, StringComparison.Ordinal) && run.ProjectCommand is null)
                     {
                         // Feature 0016, section 6: a line shaped like a project's command that names none is never run as written.

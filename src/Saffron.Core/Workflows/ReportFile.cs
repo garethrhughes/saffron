@@ -37,10 +37,17 @@ public static class ReportFile
         }
 
         string folder = real;
+        if (IsProtected(folder, writeProtected))
+        {
+            return null;
+        }
+
         foreach (string part in parts)
         {
             string next = Path.Combine(folder, part);
-            if (DefinitionStore.IsLink(next) || File.Exists(next))
+
+            // Review of stream C, Minor 7: each folder is checked before it is made, so nothing is made in a folder the thread may not write.
+            if (DefinitionStore.IsLink(next) || File.Exists(next) || IsProtected(next, writeProtected))
             {
                 return null;
             }
@@ -64,11 +71,6 @@ public static class ReportFile
             }
 
             folder = next;
-        }
-
-        if (writeProtected.Any(protectedFolder => FolderPaths.IsInside(folder, protectedFolder) || string.Equals(folder, Path.TrimEndingDirectorySeparator(protectedFolder), StringComparison.Ordinal)))
-        {
-            return null;
         }
 
         string stem = Path.GetFileNameWithoutExtension(fileName);
@@ -114,4 +116,8 @@ public static class ReportFile
 
         return null;
     }
+
+    private static bool IsProtected(string folder, IReadOnlyList<string> writeProtected) =>
+        writeProtected.Any(protectedFolder => FolderPaths.IsInside(folder, protectedFolder)
+            || string.Equals(folder, Path.TrimEndingDirectorySeparator(protectedFolder), StringComparison.Ordinal));
 }

@@ -35,6 +35,9 @@ internal sealed partial class ThreadEngine(
     /// <summary>Where a turn says it has begun to wait, for tests (feature 0014).</summary>
     public Hosting.EngineSignals Signals { get; init; } = new();
 
+    /// <summary>How long a workflow's run step may run (feature 0016, section 6): <see cref="Hosting.EngineOptions.RunStepTimeout"/>.</summary>
+    public TimeSpan RunStepTimeout { get; init; } = Commands.CommandRunner.LongestTimeout;
+
     private const string AgentName = "assistant";
     private const string AgentChipId = "agent";
     private const string ModelChipId = "model";
@@ -390,6 +393,7 @@ internal sealed partial class ThreadEngine(
         {
             ThreadState.NeedsYou => SendBlock.AwaitingApproval,
             ThreadState.Working => SendBlock.ThreadBusy,
+            _ when OwnStepBlock(entry) is var own && own != SendBlock.None => own,
             _ => settings.Block != SendBlock.None ? settings.Block : WorkspaceBlock(entry),
         },
         Chips(entry.Workflow?.Definition.Name ?? AgentNameOf(entry), entry.ModelAlias, agentMenu: false));
@@ -666,7 +670,16 @@ internal sealed partial class ThreadEngine(
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
         RoundsRanOut(entry, retry: false)
             ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, note: null, cancellationToken)
-            : ContinueAsync(entry, (current, block) => (block, text, StepText(current, text)), origin: null, note: null, cancellationToken);
+            : ContinueAsync(
+                entry,
+                (current, block) => OwnStepBlock(current) is var own && own != SendBlock.None
+
+                    // Owner, 2026-12-08: no agent would read a message at a run or report step; it is refused, and nothing is stored.
+                    ? (own, string.Empty, null)
+                    : (block, text, StepText(current, text)),
+                origin: null,
+                note: null,
+                cancellationToken);
 
     /// <summary>
     /// Section 5.3: only a Failed thread whose error can be retried; a usage limit's Retry does not wait for its reset
@@ -691,7 +704,9 @@ internal sealed partial class ThreadEngine(
             entry,
             (current, block) =>
             {
-                if (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true })
+                // Owner, 2026-12-08 (DQ-183): a run or report step that was stopped is run again by Run it again, as a failed one is by Retry.
+                bool stoppedOwnStep = OwnStepBlock(current) == SendBlock.RunOwnStepAgain;
+                if (!stoppedOwnStep && (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true }))
                 {
                     return (SendBlock.ThreadBusy, string.Empty, null);
                 }
@@ -1090,7 +1105,7 @@ internal sealed partial class ThreadEngine(
             else
             {
                 // Feature 0005, section 6.1: the folder as it is before the provider is given it. A failure lets the turn start.
-                await SnapshotBeforeTurnAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
+                SnapshotResult before = await SnapshotBeforeTurnAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
                 WorkflowBlock? own;
                 lock (entry.Gate)
                 {
@@ -1105,7 +1120,7 @@ internal sealed partial class ThreadEngine(
                 else
                 {
                     // Feature 0016, section 7: a step given thread.diff is sent the diff up to this step's snapshot.
-                    request = request with { UserMessage = await WithThreadDiffAsync(entry, turn, text).ConfigureAwait(false) };
+                    request = request with { UserMessage = await WithThreadDiffAsync(entry, turn, text, new StepStart(stepExecutionId, before)).ConfigureAwait(false) };
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                     turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
                     TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);

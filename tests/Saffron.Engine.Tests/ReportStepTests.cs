@@ -56,7 +56,7 @@ public sealed class ReportStepTests : IAsyncDisposable
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await RunAsync(ThreadState.Done);
 
-        string name = $"{Today}-{thread.Value[..8]}.md";
+        string name = $"{Today}-{thread.Value[^8..]}.md";
         string path = Path.Combine(_fixture.Paths.ScratchDirectory(thread.Value), "reports", name);
         File.ReadAllText(path).ShouldBe($"""
             # Reported
@@ -91,7 +91,7 @@ public sealed class ReportStepTests : IAsyncDisposable
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
         {
             string folder = _fixture.Provider.Requests[^1].WorkingDirectory;
-            taken = Path.Combine(folder, "reports", $"{Today}-{Path.GetFileName(folder)[..8]}.md");
+            taken = Path.Combine(folder, "reports", $"{Today}-{Path.GetFileName(folder)[^8..]}.md");
             Directory.CreateDirectory(Path.GetDirectoryName(taken)!);
             File.WriteAllText(taken, "mine");
             return System.Threading.Tasks.Task.CompletedTask;
@@ -99,7 +99,7 @@ public sealed class ReportStepTests : IAsyncDisposable
         ThreadId thread = await RunAsync(ThreadState.Done);
 
         File.ReadAllText(taken!).ShouldBe("mine");
-        Output("report").ShouldBe($$"""{"path":"reports/{{Today}}-{{thread.Value[..8]}}-2.md"}""");
+        Output("report").ShouldBe($$"""{"path":"reports/{{Today}}-{{thread.Value[^8..]}}-2.md"}""");
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class ReportStepTests : IAsyncDisposable
         await _fixture.CloseAsync();
 
         EngineFixture.FilesContaining(_fixture.LogDirectory, "Reportcanary").ShouldBeEmpty();
-        EngineFixture.FilesContaining(_fixture.LogDirectory, thread.Value[..8] + ".md").ShouldBeEmpty();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, thread.Value[^8..] + ".md").ShouldBeEmpty();
         string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
         log.ShouldContain("\"Id\":1121");
     }

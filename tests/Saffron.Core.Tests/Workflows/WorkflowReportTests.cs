@@ -11,8 +11,12 @@ public sealed class WorkflowReportTests
     private static readonly DateOnly Day = new(2026, 12, 8);
 
     [Fact]
-    public void The_file_is_named_by_the_date_and_the_first_eight_of_the_thread_id() =>
-        WorkflowReport.FileName(Day, "0193a1b2c3d4e5f6a7b8c9d0e1f2a3b4").ShouldBe("2026-12-08-0193a1b2.md");
+    public void The_file_is_named_by_the_date_and_the_last_eight_of_the_thread_id_its_random_part() =>
+        WorkflowReport.FileName(Day, "0193a1b2c3d4e5f6a7b8c9d0e1f2a3b4").ShouldBe("2026-12-08-e1f2a3b4.md");
+
+    [Fact]
+    public void Two_threads_started_in_the_same_millisecond_get_different_names() =>
+        WorkflowReport.FileName(Day, "0193a1b2c3d47000a7b8c9d0e1f2a3b4").ShouldNotBe(WorkflowReport.FileName(Day, "0193a1b2c3d47000a7b8c9d055667788"));
 
     [Fact]
     public void Each_execution_is_listed_in_order_with_its_round_doer_outcome_and_fields_fenced()

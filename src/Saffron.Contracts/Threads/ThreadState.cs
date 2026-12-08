@@ -79,9 +79,12 @@ public enum RunErrorKind
 /// ProjectMissing, WorktreeFailed, BaseBranchGone and IsolationNotChecked: feature 0004, sections 2.5, 4.1 and 7.4.
 /// NotSaved: the store refused the write that would have taken the message or answer (feature 0016, stream B); nothing
 /// changed, and the same can be sent again.
+/// RetryOwnStep and RunOwnStepAgain: the workflow waits at a <c>run</c> or <c>report</c> step that failed (RetryOwnStep) or
+/// was stopped (RunOwnStepAgain). Saffron runs that step itself and no agent would read a message, so none is taken and
+/// nothing is stored (owner, 2026-12-08): the failure card's Retry, or the line's Run it again, runs the step again (DQ-183).
 /// </summary>
 public enum SendBlock
 {
     None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted, AwaitingApproval,
-    ProjectMissing, WorktreeFailed, BaseBranchGone, IsolationNotChecked, NotSaved,
+    ProjectMissing, WorktreeFailed, BaseBranchGone, IsolationNotChecked, NotSaved, RetryOwnStep, RunOwnStepAgain,
 }

@@ -77,6 +77,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// </summary>
     public Saffron.Core.Changes.ChangesOptions Changes { get; set; } = new() { DeletionGateWait = TimeSpan.FromSeconds(3) };
 
+    /// <summary>How long a workflow's run step may run (feature 0016, section 6); a test of the timeout sets it short before the engine is made.</summary>
+    public TimeSpan RunStepTimeout { get; set; } = Saffron.Core.Commands.CommandRunner.LongestTimeout;
+
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
 
@@ -132,6 +135,7 @@ public sealed class EngineFixture : IAsyncDisposable
             AppArmorRestrictsUserNamespaces = () => AppArmorRestricts,
             AppArmorProfileFile = ProfileFile,
             Signals = Signals,
+            RunStepTimeout = RunStepTimeout,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

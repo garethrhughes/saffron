@@ -164,11 +164,12 @@ internal sealed partial class ThreadEngine
     /// Before a turn is handed its folder (section 6.1): the turn waits for the snapshot the turn before left running,
     /// then for its own. Stopping the turn ends the wait and kills git; the turn then ends as stopped.
     /// </summary>
-    private async Task SnapshotBeforeTurnAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId)
+    /// <returns>What the turn's own attempt came to (feature 0016, section 7: <c>thread.diff</c> is given only from a snapshot of this step's start); Skipped where none is taken.</returns>
+    private async Task<SnapshotResult> SnapshotBeforeTurnAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId)
     {
         if (PlaceOf(entry) is not SnapshotPlace place)
         {
-            return;
+            return SnapshotResult.Skipped;
         }
 
         Task tail;
@@ -178,7 +179,9 @@ internal sealed partial class ThreadEngine
         }
 
         await new Hosting.SignalledAwait(tail.WaitAsync(turn.Token), Signals.OwedSnapshotAwaited);
-        await new Hosting.SignalledAwait(SnapshotAsync(entry, place, SnapshotMoment.BeforeTurn, stepExecutionId, turn.Token), Signals.BeforeTurnSnapshotAwaited);
+        Task<SnapshotResult> taking = SnapshotAsync(entry, place, SnapshotMoment.BeforeTurn, stepExecutionId, turn.Token);
+        await new Hosting.SignalledAwait(taking, Signals.BeforeTurnSnapshotAwaited);
+        return await taking.ConfigureAwait(false);
     }
 
     /// <summary>

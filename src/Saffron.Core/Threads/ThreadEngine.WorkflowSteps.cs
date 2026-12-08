@@ -28,8 +28,33 @@ internal sealed partial class ThreadEngine
     /// <summary>The error event's code when a report could not be written (feature 0016, section 8).</summary>
     private const string ReportRefusedCode = "report_refused";
 
+    /// <summary>The log code when no snapshot of the step's start can be diffed against (its snapshot failed, or the baseline did).</summary>
+    private const string StartSnapshotMissing = "start_snapshot_missing";
+
     /// <summary>What a diff that could not be read is given as, in place of the diff: never "(none)", which says nothing changed.</summary>
     private const string DiffUnreadable = "(The diff could not be read.)";
+
+    /// <summary>The most files whose patch is read for <c>thread.diff</c> (review of stream C): every read holds the thread's snapshot gate.</summary>
+    private const int MostDiffFiles = 100;
+
+    /// <summary>Room kept at the end of <c>thread.diff</c> for its cut note and its "more files" line, so the step's message never cuts them off.</summary>
+    private const int DiffTrailerRoom = 256;
+
+    /// <summary>What a turn's own before-turn snapshot came to, for <c>thread.diff</c> (feature 0016, section 7).</summary>
+    private readonly record struct StepStart(string StepExecutionId, SnapshotResult Snapshot);
+
+    /// <summary>
+    /// Owner, 2026-12-08 (DQ-183): at a failed or stopped run or report step a message is refused (no agent would read it), and
+    /// the composer says so: RetryOwnStep when failed, RunOwnStepAgain when stopped; None anywhere else. Under the thread's lock.
+    /// </summary>
+    private static SendBlock OwnStepBlock(ThreadEntry entry) => entry.Workflow is { Current: RunBlock or ReportBlock, Running: null }
+        ? entry.State switch
+        {
+            ThreadState.Failed => SendBlock.RetryOwnStep,
+            ThreadState.Stopped => SendBlock.RunOwnStepAgain,
+            _ => SendBlock.None,
+        }
+        : SendBlock.None;
 
     /// <summary>A report step's returned field, and its type.</summary>
     private const string ReportPathField = "path";
@@ -97,7 +122,7 @@ internal sealed partial class ThreadEngine
 
         OutputTail tail = new(OutputTail.RunStepCharacters);
         long started = time.GetTimestamp();
-        CommandResult result = await commands.RunAsync(policy!, command, policy!.WorkingDirectory, CommandRunner.LongestTimeout, chunk => tail.Append(chunk), turn.Token)
+        CommandResult result = await commands.RunAsync(policy!, command, policy!.WorkingDirectory, RunStepTimeout, chunk => tail.Append(chunk), turn.Token)
             .ConfigureAwait(false);
         TimeSpan took = time.GetElapsedTime(started);
         if (result.SandboxFailure is string reason)
@@ -118,7 +143,8 @@ internal sealed partial class ThreadEngine
             .ConfigureAwait(false);
         string output = tail.ToString();
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
-        return new Completed(Returned: RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, took), output));
+        // A timeout says the limit it ran into, not the moment the kill was seen.
+        return new Completed(Returned: RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output));
     }
 
     /// <summary>What the command's row shows: its first line, at most 200 characters, as an agent's command call's target is.</summary>
@@ -259,7 +285,7 @@ internal sealed partial class ThreadEngine
     /// place, once the step's snapshot is taken. Only a message that is the step's composed one (and what the user added after
     /// it) is changed; a message to a step already begun is sent as it is.
     /// </summary>
-    private async Task<string> WithThreadDiffAsync(ThreadEntry entry, ActiveTurn turn, string text)
+    private async Task<string> WithThreadDiffAsync(ThreadEntry entry, ActiveTurn turn, string text, StepStart start)
     {
         ThreadWorkflow? workflow;
         string before;
@@ -280,7 +306,7 @@ internal sealed partial class ThreadEngine
             return text;
         }
 
-        string? diff = await ThreadDiffAsync(entry, turn.Token).ConfigureAwait(false);
+        string? diff = await ThreadDiffAsync(entry, start, turn.Token).ConfigureAwait(false);
         if (diff is null)
         {
             return text;
@@ -301,35 +327,51 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// The whole thread's diff (section 7; ADR 0058, point 7): from its first snapshot to its newest, which is the tree at this
-    /// step's start, as unified text. Null when nothing changed, or the thread takes no snapshot (the Scratchpad). Building
-    /// stops past what a value may hold; the message cuts it with its note.
+    /// The whole thread's diff (section 7; ADR 0058, point 7): from its first snapshot to the one that is the tree at this
+    /// step's start, as unified text. Null when nothing changed, or the thread takes no snapshot (the Scratchpad). Given only
+    /// from a snapshot of this step's start (review of stream C, Blocker 1): when that snapshot failed, or the thread's first
+    /// snapshot is not its baseline, the step is told the diff could not be read, never "(none)" or an older diff. At most
+    /// <see cref="MostDiffFiles"/> files are read; past what a value may hold the text is cut with its note, and the files
+    /// left out are counted after it.
     /// </summary>
-    private async Task<string?> ThreadDiffAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    private async Task<string?> ThreadDiffAsync(ThreadEntry entry, StepStart start, CancellationToken cancellationToken)
     {
         if (PlaceOf(entry) is not SnapshotPlace place)
         {
             return null;
         }
 
+        if (start.Snapshot is not (SnapshotResult.Written or SnapshotResult.NotNeeded))
+        {
+            ThreadDiffNotRead(logger, StartSnapshotMissing);
+            return DiffUnreadable;
+        }
+
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            SnapshotRecord first;
-            SnapshotRecord last;
+            SnapshotRecord? first;
+            SnapshotRecord? last;
+            int rows;
             lock (entry.Gate)
             {
-                if (entry.Snapshots.Count < 2)
-                {
-                    return null;
-                }
-
-                first = entry.Snapshots.MinBy(row => row.N)!;
-                last = entry.Snapshots.MaxBy(row => row.N)!;
+                rows = entry.Snapshots.Count;
+                first = entry.Snapshots.MinBy(row => row.N);
+                last = entry.Snapshots.MaxBy(row => row.N);
             }
 
-            if (first.TreeId == last.TreeId)
+            // Written: the newest row is this step's own. Not needed: the newest row is the tree as this step began. A first row
+            // that is not the baseline (it failed) misses what changed before it.
+            bool fromThisStart = start.Snapshot == SnapshotResult.NotNeeded || last?.StepExecutionId == start.StepExecutionId;
+            if (first is null || last is null || !fromThisStart || first.Kind != SnapshotKinds.Baseline)
             {
+                ThreadDiffNotRead(logger, StartSnapshotMissing);
+                return DiffUnreadable;
+            }
+
+            if (rows < 2 || first.TreeId == last.TreeId)
+            {
+                // The one row is the baseline, and the tree at this step's start is the same: nothing changed.
                 return null;
             }
 
@@ -341,17 +383,28 @@ internal sealed partial class ThreadEngine
 
             StringBuilder diff = new();
             DiffLimits limits = new(changes.MostBlobBytes, changes.MostLines, changes.MostPatchBytes);
+            int room = StepMessage.MaxValueCharacters - DiffTrailerRoom;
             int shown = 0;
-            foreach (ChangedEntry changed in list.Entries)
+            bool cut = false;
+            foreach (ChangedEntry changed in list.Entries.Take(MostDiffFiles))
             {
-                if (diff.Length > StepMessage.MaxValueCharacters)
+                FilePatch patch = await git.ReadPatchAsync(place, first.CommitId, last.CommitId, changed, limits, cancellationToken).ConfigureAwait(false);
+                StringBuilder one = new();
+                AppendPatch(one, changed, patch);
+                shown++;
+                if (diff.Length + one.Length > room)
                 {
+                    AppendCut(diff, one, room - diff.Length);
+                    cut = true;
                     break;
                 }
 
-                FilePatch patch = await git.ReadPatchAsync(place, first.CommitId, last.CommitId, changed, limits, cancellationToken).ConfigureAwait(false);
-                AppendPatch(diff, changed, patch);
-                shown++;
+                diff.Append(one);
+            }
+
+            if (cut)
+            {
+                diff.Append(StepMessage.CutNote).Append('\n');
             }
 
             int more = list.TooLargeToList ? 0 : list.Total - shown;
@@ -375,6 +428,22 @@ internal sealed partial class ThreadEngine
         finally
         {
             entry.SnapshotGate.Release();
+        }
+    }
+
+    /// <summary>As much of <paramref name="patch"/> as fits in <paramref name="room"/>, never half a surrogate pair, ending its last line.</summary>
+    private static void AppendCut(StringBuilder diff, StringBuilder patch, int room)
+    {
+        int take = Math.Clamp(room, 0, patch.Length);
+        if (take > 0 && char.IsHighSurrogate(patch[take - 1]))
+        {
+            take--;
+        }
+
+        diff.Append(patch, 0, take);
+        if (diff.Length > 0 && diff[^1] != '\n')
+        {
+            diff.Append('\n');
         }
     }
 

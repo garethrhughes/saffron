@@ -72,6 +72,13 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 
     /// <summary>Where the engine says it has begun to wait, for tests (feature 0014). The heads give none.</summary>
     public EngineSignals Signals { get; init; } = new();
+
+    /// <summary>
+    /// How long a workflow's <c>run</c> step may run before it is killed and ends as timed out (feature 0016, section 6; ADR 0058):
+    /// the longest time any command may have, 10 minutes, since a build or a test run outlasts an agent command's 2. The heads
+    /// keep the default; a test of the timeout sets it short.
+    /// </summary>
+    public TimeSpan RunStepTimeout { get; init; } = Commands.CommandRunner.LongestTimeout;
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -188,6 +195,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             options.Yaml ?? new NoYamlReader(), loggers.CreateLogger<ThreadEngine>())
         {
             Signals = options.Signals,
+            RunStepTimeout = options.RunStepTimeout,
         };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());

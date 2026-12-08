@@ -133,7 +133,8 @@ public interface IThreadService
     /// <summary>
     /// Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working. A message that runs one more
     /// round of a loop whose rounds ran out returns <see cref="SendBlock.NotSaved"/> when the store refuses it: nothing
-    /// changed, and it can be sent again (feature 0016, stream B).
+    /// changed, and it can be sent again (feature 0016, stream B). At a failed or stopped run or report step it returns
+    /// <see cref="SendBlock.RetryOwnStep"/> or <see cref="SendBlock.RunOwnStepAgain"/> and stores nothing (owner, 2026-12-08).
     /// </summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
 
@@ -144,7 +145,8 @@ public interface IThreadService
     /// Continues a Failed thread whose error is retryable (feature 0002, section 5.3): resumes the stored session
     /// with <paramref name="note"/>, or a fixed text when there is none, or starts a new session with the last
     /// user message when there is no session. Refused with ThreadBusy, or the provider's block, otherwise. A Retry that runs
-    /// one more round of a loop returns <see cref="SendBlock.NotSaved"/> when the store refuses it: nothing changed.
+    /// one more round of a loop returns <see cref="SendBlock.NotSaved"/> when the store refuses it: nothing changed. A Stopped
+    /// thread at a run or report step is run again too (Run it again, owner 2026-12-08).
     /// </summary>
     Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken);
 
