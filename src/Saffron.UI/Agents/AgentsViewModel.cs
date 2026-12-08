@@ -73,7 +73,9 @@ public sealed partial class SkillFileRowViewModel(SkillFileRow row, IRelayComman
             SkillFileUnreadableReason.NotRegularFile => CannotOpen + "it isn't a regular file.",
             SkillFileUnreadableReason.FolderUnreadable => CannotOpen + "it's in a folder Saffron can't read.",
             SkillFileUnreadableReason.Name => CannotOpen + "its name has a character Saffron doesn't open.",
-            _ => AgentsViewModel.FileCannotBeRead,
+
+            // Not drawn by the designer; the pattern's sentence until they answer (review of feature 0015, Minor 5).
+            _ => CannotOpen + "it can't be read.",
         },
         _ => string.Empty,
     };
@@ -244,6 +246,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     private readonly RelayCommand<DefinitionRowViewModel> _select;
     private IDisposable? _saveKey;
     private IDisposable? _addFileEscape;
+    private bool _addFileFocused;
     private string _savedText = string.Empty;
     private string _version = string.Empty;
     private int _loads;
@@ -408,11 +411,17 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// Reload…, which asks first (DQ-128).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Line), nameof(ShowsDiscard), nameof(ShowsSave), nameof(ShowsKeepMine), nameof(ChangedOnDiskSentence), nameof(ReloadLabel))]
+    [NotifyPropertyChangedFor(nameof(Line), nameof(ShowsDiscard), nameof(ShowsSave), nameof(ShowsKeepMine), nameof(ChangedOnDiskSentence), nameof(ReloadLabel), nameof(ShowsPlainReload))]
     public partial bool ShowsReload { get; private set; }
 
     /// <summary>Save mine over it, beside Reload…, while the file changed on disk and there are unsaved changes (DQ-128).</summary>
     public bool ShowsKeepMine => ShowsReload && IsDirty;
+
+    /// <summary>The line's change on disk with nothing unsaved: AgentsSheet's warn line with Reload beside it.</summary>
+    public bool ShowsChangedOnDiskOnly => ShowsChangedOnDisk && !IsDirty;
+
+    /// <summary>Reload beside AgentsSheet's line; with unsaved changes it is in SkillsDetails' strip instead (DQ-128).</summary>
+    public bool ShowsPlainReload => ShowsReload && !IsDirty;
 
     /// <summary>The line's words for a change on disk: with unsaved changes, it says both (DQ-128).</summary>
     public string ChangedOnDiskSentence => IsDirty ? ChangedOnDiskWithChanges : ChangedOnDisk;
@@ -444,11 +453,14 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsUnsaved)));
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsRefused)));
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsChangedOnDisk)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsChangedOnDiskOnly)));
         }
         else if (e.PropertyName == nameof(IsDirty))
         {
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(SaveClass)));
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsKeepMine)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsChangedOnDiskOnly)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsPlainReload)));
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ChangedOnDiskSentence)));
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ReloadLabel)));
         }
@@ -540,6 +552,11 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             SaveCommand.Execute(null);
             return true;
         });
+        if (IsAddingFile)
+        {
+            ListenForAddFileEscape();
+        }
+
         return RefreshAsync(Opened);
     }
 
@@ -565,6 +582,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         _saveKey?.Dispose();
         _saveKey = null;
+
+        // Nothing of the destination keeps the window's Esc once it is left (review of feature 0015, Major 1), and a Git
+        // fetch on its way stops (infosec of feature 0015, I-2).
+        _addFileEscape?.Dispose();
+        _addFileEscape = null;
+        _addFileFocused = false;
+        _gitFetch?.Cancel();
     }
 
     /// <summary>
@@ -754,9 +778,17 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         NewFilePath = string.Empty;
         AddFileStatus = string.Empty;
         IsAddingFile = true;
+        ListenForAddFileEscape();
+    }
+
+    /// <summary>
+    /// Esc cancels the box only while the destination is shown, the box is open and it has the focus: Esc anywhere else is
+    /// left to its owner (review of feature 0015, Major 1).
+    /// </summary>
+    private void ListenForAddFileEscape() =>
         _addFileEscape ??= _services.Keyboard.Register(EscapeChord, () =>
         {
-            if (!IsAddingFile)
+            if (!IsShown || !IsAddingFile || !_addFileFocused)
             {
                 return false;
             }
@@ -764,22 +796,26 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             CancelAddFile();
             return true;
         });
-    }
 
     [RelayCommand]
     private void CancelAddFile()
     {
         _addFileEscape?.Dispose();
         _addFileEscape = null;
+        _addFileFocused = false;
         IsAddingFile = false;
         NewFilePath = string.Empty;
         AddFileStatus = string.Empty;
     }
 
+    [RelayCommand]
+    private void AddFileFocusGained() => _addFileFocused = IsAddingFile;
+
     /// <summary>Focus left the box: an empty one cancels; one with a path stays, so a click elsewhere loses nothing typed (DQ-109).</summary>
     [RelayCommand]
     private void AddFileFocusLost()
     {
+        _addFileFocused = false;
         if (IsAddingFile && string.IsNullOrWhiteSpace(NewFilePath))
         {
             CancelAddFile();
@@ -1243,7 +1279,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ImportAsync()
     {
-        CloseGitItem();
+        await CloseGitItemAsync().ConfigureAwait(false);
         if (await _import(ActingPlace).ConfigureAwait(false))
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);

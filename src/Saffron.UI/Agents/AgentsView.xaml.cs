@@ -47,6 +47,9 @@ public partial class AgentsView : ContentView
         }
     }
 
+    /// <summary>Add a file's box has the focus: Esc there cancels it (DQ-109).</summary>
+    private void OnAddFileFocused(object? sender, FocusEventArgs args) => _agents?.AddFileFocusGainedCommand.Execute(null);
+
     /// <summary>Focus left Add a file's box: an empty one cancels (DQ-109).</summary>
     private void OnAddFileUnfocused(object? sender, FocusEventArgs args) => _agents?.AddFileFocusLostCommand.Execute(null);
 }

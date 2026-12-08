@@ -203,8 +203,8 @@
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="a:SkillFileRowViewModel">
                                             <c:ContentButton Variant="SidePanelRow" Command="{Binding SelectCommand}" CommandParameter="{Binding .}"
-                                                             IsEnabled="{Binding CanOpen}" SemanticProperties.Description="{Binding Description}"
-                                                             ToolTipProperties.Text="{Binding Tooltip}">
+                                                             SemanticProperties.Description="{Binding Description}"
+                                                             c:Tooltip.Text="{Binding Tooltip}">
                                                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Skills.FileRowPadding}">
                                                     <Border.StrokeShape>
                                                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.FileRowRadius}" />
@@ -261,7 +261,7 @@
                                            Placeholder="{x:Static a:AgentsViewModel.AddFilePlaceholder}"
                                            SemanticProperties.Description="{x:Static a:AgentsViewModel.AddFileLabel}"
                                            SemanticProperties.Hint="{x:Static a:AgentsViewModel.AddFileHint}"
-                                           ReturnCommand="{Binding ConfirmAddFileCommand}" Unfocused="OnAddFileUnfocused" />
+                                           ReturnCommand="{Binding ConfirmAddFileCommand}" Focused="OnAddFileFocused" Unfocused="OnAddFileUnfocused" />
                                     <Label Text="{x:Static a:AgentsViewModel.AddFileHint}" Style="{StaticResource Text.Hint}"
                                            TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsAddFileHint}" />
                                     <Label Text="{Binding AddFileStatus}" Style="{StaticResource Text.HintWrap}"
@@ -312,26 +312,47 @@
                                TextColor="{DynamicResource Color.Danger}" />
                     </Grid>
                     <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Agents.SaveLineMarkGap}"
-                          VerticalOptions="Center" IsVisible="{Binding ShowsChangedOnDisk}">
+                          VerticalOptions="Center" IsVisible="{Binding ShowsChangedOnDiskOnly}">
                         <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Warn}"
                               c:Icon.Size="{x:Static d:Metrics+Agents.SaveLineIconSize}"
                               c:Icon.StrokeWidth="{x:Static d:Metrics+Agents.SaveLineWarnStroke}"
                               Stroke="{DynamicResource Color.Warn}" VerticalOptions="Start"
                               Margin="{x:Static d:Metrics+Agents.SaveLineIconMargin}" />
-                        <Label Grid.Column="1" Text="{Binding ChangedOnDiskSentence}" Style="{StaticResource Text.CaptionWrap}"
+                        <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.ChangedOnDisk}" Style="{StaticResource Text.CaptionWrap}"
                                TextColor="{DynamicResource Color.Warn}" />
                     </Grid>
-                    <!-- Changed on disk with unsaved changes here (DQ-128): Save mine over it, then Reload…, which asks first. -->
-                    <Button Grid.Column="1" Text="{x:Static a:AgentsViewModel.KeepMineButton}"
-                            Style="{StaticResource Control.TextButton}"
-                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
-                            Command="{Binding KeepMineCommand}" IsVisible="{Binding ShowsKeepMine}" VerticalOptions="Center"
-                            SemanticProperties.Description="{x:Static a:AgentsViewModel.KeepMineButton}" />
-                    <Button Grid.Column="2" Text="{Binding ReloadLabel}"
+                    <Button Grid.Column="2" Text="{x:Static a:AgentsViewModel.ReloadButton}"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                            Command="{Binding ReloadCommand}" IsVisible="{Binding ShowsReload}" VerticalOptions="Center"
-                            SemanticProperties.Description="{Binding ReloadLabel}" />
+                            Command="{Binding ReloadCommand}" IsVisible="{Binding ShowsPlainReload}" VerticalOptions="Center"
+                            SemanticProperties.Description="{x:Static a:AgentsViewModel.ReloadButton}" />
+                    <!-- Changed on disk with unsaved changes here (SkillsDetails, DQ-128): the strip as drawn, a 1 px rule over it,
+                         surface, 10 by 14; the 13 px warn icon, the sentence in 12.5 px text-primary, Save mine over it, then
+                         Reload…, which asks first. -->
+                    <Grid Grid.Column="0" Grid.ColumnSpan="4" IsVisible="{Binding ShowsKeepMine}"
+                          BackgroundColor="{DynamicResource Color.Surface}">
+                        <BoxView HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" VerticalOptions="Start"
+                                 Color="{DynamicResource Color.BorderColor}" />
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Agents.DiskStripGap}"
+                              Padding="{x:Static d:Metrics+Agents.DiskStripPadding}">
+                            <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Warn}"
+                                  c:Icon.Size="{x:Static d:Metrics+Agents.DiskStripIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+Agents.SaveLineWarnStroke}"
+                                  Stroke="{DynamicResource Color.Warn}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.ChangedOnDiskWithChanges}" Style="{StaticResource Text.SentenceWrap}"
+                                   TextColor="{DynamicResource Color.TextPrimary}" VerticalOptions="Center" />
+                            <Button Grid.Column="2" Text="{x:Static a:AgentsViewModel.KeepMineButton}"
+                                    Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                                    Command="{Binding KeepMineCommand}" VerticalOptions="Center"
+                                    SemanticProperties.Description="{x:Static a:AgentsViewModel.KeepMineButton}" />
+                            <Button Grid.Column="3" Text="{x:Static a:AgentsViewModel.ReloadAskingButton}"
+                                    Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding ReloadCommand}" VerticalOptions="Center"
+                                    SemanticProperties.Description="{x:Static a:AgentsViewModel.ReloadAskingButton}" />
+                        </Grid>
+                    </Grid>
                     <Button Grid.Column="2" d:DesignId.Id="button:Discard" Text="{x:Static a:AgentsViewModel.DiscardButton}"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
@@ -473,10 +494,30 @@
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
                                         Command="{Binding CancelGitAddressCommand}"
                                         SemanticProperties.Description="{x:Static a:AgentsViewModel.CancelButton}" />
-                                <Button Text="{Binding GitImportLabel}" Style="{StaticResource Control.TextButton}"
+                                <Button Text="{x:Static a:AgentsViewModel.GitImportButton}" Style="{StaticResource Control.TextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextFilled}"
-                                        Command="{Binding ConfirmGitImportCommand}"
-                                        SemanticProperties.Description="{Binding GitImportLabel}" />
+                                        Command="{Binding ConfirmGitImportCommand}" IsVisible="{Binding ShowsGitImport}"
+                                        SemanticProperties.Description="{x:Static a:AgentsViewModel.GitImportButton}" />
+                                <!-- While it fetches (DQ-116): the filled button at 0.85 with the 12 px arc turning before "Fetching…".
+                                     Nothing to press, so it is drawn, not a button. -->
+                                <Border IsVisible="{Binding IsFetchingGit}" StrokeThickness="{x:Static d:Metrics+TextButton.Border}"
+                                        Stroke="{DynamicResource Color.Primary}" BackgroundColor="{DynamicResource Color.Primary}"
+                                        Opacity="{x:Static d:Metrics+Skills.FetchingOpacity}" Padding="{x:Static d:Metrics+Skills.FetchingPadding}"
+                                        SemanticProperties.Description="{x:Static a:AgentsViewModel.GitFetchingButton}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+TextButton.Radius}" />
+                                    </Border.StrokeShape>
+                                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Skills.ExportedGap}">
+                                        <Path c:Icon.Data="{x:Static c:IconPaths.CheckingSpinner}"
+                                              c:Icon.ViewBox="{x:Static d:Metrics+Providers.CheckingSpinnerViewBox}"
+                                              c:Icon.Size="{x:Static d:Metrics+Providers.CheckingSpinnerSize}"
+                                              c:Icon.StrokeWidth="{x:Static d:Metrics+Providers.CheckingSpinnerStroke}"
+                                              Stroke="{DynamicResource Color.PrimaryFg}" VerticalOptions="Center"
+                                              c:Spinning.IsOn="{Binding IsFetchingGit}" />
+                                        <Label Text="{x:Static a:AgentsViewModel.GitFetchingButton}" Style="{StaticResource Text.BodyMedium}"
+                                               TextColor="{DynamicResource Color.PrimaryFg}" VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
                             </HorizontalStackLayout>
                         </VerticalStackLayout>
                     </Border>

@@ -66,7 +66,7 @@ public sealed class SkillsAnswersTests : IDisposable
     [InlineData(SkillFileKind.Unreadable, SkillFileUnreadableReason.NotRegularFile, "Saffron can't open this file: it isn't a regular file.")]
     [InlineData(SkillFileKind.Unreadable, SkillFileUnreadableReason.FolderUnreadable, "Saffron can't open this file: it's in a folder Saffron can't read.")]
     [InlineData(SkillFileKind.Unreadable, SkillFileUnreadableReason.Name, "Saffron can't open this file: its name has a character Saffron doesn't open.")]
-    [InlineData(SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead, "The file is gone, or cannot be read.")]
+    [InlineData(SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead, "Saffron can't open this file: it can't be read.")]
     [InlineData(SkillFileKind.TooLarge, null, "Larger than 256 KiB: too large to open here.")]
     public async Task A_file_that_does_not_open_gives_the_one_reason_that_applies(SkillFileKind kind, SkillFileUnreadableReason? reason, string sentence)
     {
@@ -96,6 +96,7 @@ public sealed class SkillsAnswersTests : IDisposable
     {
         await ShowAsync();
         _harness.Ui.Post(() => Agents.AddFileCommand.Execute(null));
+        _harness.Ui.Post(() => Agents.AddFileFocusGainedCommand.Execute(null));
         _harness.Ui.Post(() => Agents.NewFilePath = "references/notes.md");
 
         _harness.Ui.Run(() => _harness.Keyboard.Press(Escape)).ShouldBeTrue();
@@ -111,6 +112,34 @@ public sealed class SkillsAnswersTests : IDisposable
         _harness.Ui.Post(() => Agents.CancelAddFileCommand.Execute(null));
 
         _harness.Keyboard.Listening(Escape).ShouldBe(0);
+    }
+
+    /// <summary>Review of feature 0015, Major 1: the window-wide Esc does not outlive the destination.</summary>
+    [Fact]
+    public async Task Esc_is_left_alone_after_leaving_the_destination_with_Add_a_file_open()
+    {
+        await ShowAsync();
+        _harness.Ui.Post(() => Agents.AddFileCommand.Execute(null));
+        _harness.Ui.Post(() => Agents.AddFileFocusGainedCommand.Execute(null));
+
+        _harness.Ui.Post(() => Agents.Hide());
+
+        _harness.Ui.Run(() => _harness.Keyboard.Press(Escape)).ShouldBeFalse();
+        _harness.Keyboard.Listening(Escape).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Esc_in_the_editor_does_not_cancel_Add_a_files_box()
+    {
+        await ShowAsync();
+        _harness.Ui.Post(() => Agents.AddFileCommand.Execute(null));
+        _harness.Ui.Post(() => Agents.AddFileFocusGainedCommand.Execute(null));
+        _harness.Ui.Post(() => Agents.NewFilePath = "references/notes.md");
+        _harness.Ui.Post(() => Agents.AddFileFocusLostCommand.Execute(null));
+
+        _harness.Ui.Run(() => _harness.Keyboard.Press(Escape)).ShouldBeFalse();
+
+        _harness.Ui.Run(() => (Agents.IsAddingFile, Agents.NewFilePath)).ShouldBe((true, "references/notes.md"));
     }
 
     [Fact]
@@ -178,9 +207,13 @@ public sealed class SkillsAnswersTests : IDisposable
         _harness.Ui.Post(() => Agents.ExportCommand.Execute(null));
         await _harness.Ui.Until(() => Agents.ShowsExported);
 
-        _harness.Time.Advance(AgentsViewModel.ExportedFor);
+        _harness.Time.Advance(AgentsViewModel.ExportedFor - TimeSpan.FromTicks(1));
+        _harness.Ui.Run(() => Agents.ExportLabel).ShouldBe(AgentsViewModel.ExportedButton);
+
+        _harness.Time.Advance(TimeSpan.FromTicks(1));
 
         await _harness.Ui.Until(() => !Agents.ShowsExported);
+        _harness.Ui.Run(() => Agents.ExportLabel).ShouldBe(AgentsViewModel.ExportButton);
     }
 
     [Fact]
@@ -235,6 +268,7 @@ public sealed class SkillsAnswersTests : IDisposable
 
         _harness.Ui.Run(() => Agents.CarrierMenu.Shown.Select(item => item.Label).ToList())
             .ShouldBe([AgentsViewModel.EveryAgentCarries, string.Empty, "release can't carry skills: it has no Read in its tools."]);
+        _harness.Ui.Run(() => Agents.CarrierMenu.Shown[0].Kind).ShouldBe(PopoverItemKind.Empty);
     }
 
     [Fact]
@@ -245,7 +279,8 @@ public sealed class SkillsAnswersTests : IDisposable
         _harness.Ui.Post(() => Agents.CarrierChips[^1].Command!.Execute(null));
         await _harness.Ui.Until(() => Agents.IsCarrierMenuOpen);
 
-        _harness.Ui.Run(() => Agents.CarrierMenu.Shown.Single(item => item.IsOption).Trailing).ShouldBe("opus");
+        _harness.Ui.Run(() => (Agents.CarrierMenu.Shown.Single(item => item.IsOption).Trailing, Agents.CarrierMenu.Shown.Single(item => item.IsOption).TrailingIsLiteral))
+            .ShouldBe(("opus", true));
     }
 
     // DQ-120, DQ-121, DQ-139: Safety's sentence.
@@ -331,6 +366,62 @@ public sealed class SkillsAnswersTests : IDisposable
         _harness.Ui.Run(() => Agents.IsEnteringGitAddress).ShouldBeFalse();
     }
 
+    private async Task FetchingAsync()
+    {
+        Threads.ImportPreview = new ImportPreview("p1", "skills", ImportTarget.Project, "saffron", [], ["caveman"], [], 0);
+        Threads.GitPreviewGate = new TaskCompletionSource();
+        await ShowAsync();
+        _harness.Ui.Post(() => Agents.ShowGitAddressCommand.Execute(null));
+        _harness.Ui.Post(() => Agents.GitAddress = "https://github.com/acme/skills");
+        _harness.Ui.Post(() => Agents.ConfirmGitImportCommand.Execute(null));
+        await _harness.Ui.Until(() => Agents.IsFetchingGit);
+    }
+
+    /// <summary>Review of feature 0015, Minor 4: the fetch ends first, so the chooser opens.</summary>
+    [Fact]
+    public async Task From_a_file_during_a_fetch_waits_for_it_to_end_then_opens_the_chooser()
+    {
+        // The fetch ends only when the gate opens, after From a file was chosen: the order a slow fetch gives.
+        Threads.GitPreviewIgnoresCancel = true;
+        await FetchingAsync();
+        Task fromFile = _harness.Ui.RunAsync(() => Agents.ImportFromFileCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => Agents.IsEnteringGitAddress).ShouldBeFalse();
+
+        Threads.GitPreviewGate!.SetResult();
+        await fromFile;
+
+        _harness.Folders.Opened.ShouldBe(1);
+        _harness.Dialogs.Current.ShouldBeNull();
+    }
+
+    /// <summary>Infosec of feature 0015, I-2: leaving the destination stops a fetch on its way.</summary>
+    [Fact]
+    public async Task Leaving_the_destination_stops_a_fetch()
+    {
+        await FetchingAsync();
+
+        _harness.Ui.Post(() => Agents.Hide());
+
+        await _harness.Ui.Until(() => !Agents.IsFetchingGit);
+        Threads.GitPreviewCancelled.ShouldBeTrue();
+    }
+
+    /// <summary>Infosec of feature 0015, I-1: a preview made after Cancel is let go, never shown.</summary>
+    [Fact]
+    public async Task A_preview_made_after_Cancel_is_discarded_and_not_shown()
+    {
+        Threads.GitPreviewIgnoresCancel = true;
+        await FetchingAsync();
+        _harness.Ui.Post(() => Agents.CancelGitAddressCommand.Execute(null));
+
+        Threads.GitPreviewGate!.SetResult();
+        await _harness.Ui.Until(() => !Agents.IsFetchingGit);
+
+        _harness.Dialogs.Current.ShouldBeNull();
+        Threads.DiscardedImports.ShouldBe(["p1"]);
+        _harness.Ui.Run(() => Agents.IsEnteringGitAddress).ShouldBeTrue();
+    }
+
     // DQ-128: a change on disk while there are unsaved changes.
 
     private async Task ChangedOnDiskWithChangesAsync()
@@ -363,6 +454,19 @@ public sealed class SkillsAnswersTests : IDisposable
         await _harness.Ui.Until(() => Agents.Line == SaveLine.Saved);
 
         Threads.DefinitionSaves[^1].ShouldBe((Place, Caveman, mine, "on-disk"));
+    }
+
+    /// <summary>Review of feature 0015, suggestion: the save path does not make a file, so a deleted one says it is gone.</summary>
+    [Fact]
+    public async Task Save_mine_over_a_file_deleted_on_disk_says_it_is_gone()
+    {
+        await ChangedOnDiskWithChangesAsync();
+        Threads.DefinitionFiles.Remove(Caveman);
+        Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.Gone);
+
+        await _harness.Ui.RunAsync(() => Agents.KeepMineCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => (Agents.Line, Agents.Status)).ShouldBe((SaveLine.Refused, "Not saved: the file is no longer there."));
     }
 
     [Fact]

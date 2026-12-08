@@ -429,6 +429,9 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>True once a Git preview was stopped by its cancellation token (DQ-116: Cancel stops the fetch).</summary>
     public bool GitPreviewCancelled { get; private set; }
 
+    /// <summary>The Git preview finishes once <see cref="GitPreviewGate"/> opens, whatever its token says.</summary>
+    public bool GitPreviewIgnoresCancel { get; set; }
+
     public async Task<ImportPreviewResult> PreviewSkillGitImportAsync(ThreadSource into, string address, string? folder, CancellationToken cancellationToken)
     {
         GitPreviews.Add((into, address, folder));
@@ -436,7 +439,8 @@ public sealed class FakeThreadService : IThreadService
         {
             try
             {
-                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                // A fetch that ignores its token lets a test cancel after the preview was made, before it is shown.
+                await (GitPreviewIgnoresCancel ? gate.Task : gate.Task.WaitAsync(cancellationToken)).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

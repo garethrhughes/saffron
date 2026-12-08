@@ -85,6 +85,7 @@ public sealed partial class AgentsViewModel
     private IReadOnlyList<string> _noRead = [];
     private ITimer? _exportedTimer;
     private CancellationTokenSource? _gitFetch;
+    private Task? _gitFlow;
 
     /// <summary>A sentence for a screen reader to say, raised on the UI thread: Export's path (DQ-117).</summary>
     public event Action<string>? Announced;
@@ -159,10 +160,13 @@ public sealed partial class AgentsViewModel
     /// <summary>The address is being fetched: the boxes are read-only and Import reads "Fetching…" after the spinner (DQ-116).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConfirmGitImportCommand))]
-    [NotifyPropertyChangedFor(nameof(GitBoxesReadOnly), nameof(GitImportLabel))]
+    [NotifyPropertyChangedFor(nameof(GitBoxesReadOnly), nameof(GitImportLabel), nameof(ShowsGitImport))]
     public partial bool IsFetchingGit { get; private set; }
 
     public bool GitBoxesReadOnly => IsFetchingGit;
+
+    /// <summary>Import as a button; while the address is fetched the drawn "Fetching…" takes its place.</summary>
+    public bool ShowsGitImport => !IsFetchingGit;
 
     public string GitImportLabel => IsFetchingGit ? GitFetchingButton : GitImportButton;
 
@@ -266,8 +270,9 @@ public sealed partial class AgentsViewModel
 
         IRelayCommand nothing = new RelayCommand(() => { });
         List<PopoverItem> items = _canCarry.Count == 0
-            ? [PopoverItem.Option(EveryAgentCarries, nothing, isEnabled: false)]
-            : [PopoverItem.Section(AddCarrierTitle), .. _canCarry.Select(agent => PopoverItem.Option(agent, new RelayCommand(() => _ = AddCarrierAsync(agent)), trailing: ModelOf(agent)))];
+            ? [PopoverItem.Empty(EveryAgentCarries)]
+            : [PopoverItem.Section(AddCarrierTitle), .. _canCarry.Select(agent => PopoverItem.Option(
+                agent, new RelayCommand(() => _ = AddCarrierAsync(agent)), trailing: ModelOf(agent), trailingIsLiteral: true))];
         if (_noRead.Count > 0)
         {
             // Under a rule, so an agent left out for having no Read is named rather than silently missing (DQ-118).
@@ -391,7 +396,7 @@ public sealed partial class AgentsViewModel
     [RelayCommand]
     private async Task ImportFromFileAsync()
     {
-        CloseGitItem();
+        await CloseGitItemAsync().ConfigureAwait(false);
         if (_sources is not null && await _sources.ImportFromFileAsync(ActingPlace).ConfigureAwait(false))
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);
@@ -419,11 +424,18 @@ public sealed partial class AgentsViewModel
         IsEnteringGitAddress = false;
     }
 
-    /// <summary>Closes the Git item, stopping a fetch on its way. Call on the UI thread.</summary>
-    private void CloseGitItem()
+    /// <summary>
+    /// Closes the Git item, stopping a fetch on its way, and waits for that flow to end, so the import chosen next is not
+    /// refused as one already running (review of feature 0015, Minor 4). Call on the UI thread.
+    /// </summary>
+    private async Task CloseGitItemAsync()
     {
         _gitFetch?.Cancel();
         IsEnteringGitAddress = false;
+        if (_gitFlow is { } running)
+        {
+            await running.ConfigureAwait(false);
+        }
     }
 
     private bool CanConfirmGitImport() => IsEnteringGitAddress && !IsFetchingGit && !string.IsNullOrWhiteSpace(GitAddress);
@@ -446,10 +458,12 @@ public sealed partial class AgentsViewModel
         _gitFetch = fetch;
         IsFetchingGit = true;
         bool imported;
+        Task<bool> flow = _sources.ImportFromGitAsync(
+            ActingPlace, address, folder, () => _services.Ui.Post(() => IsEnteringGitAddress = false), fetch.Token);
+        _gitFlow = flow;
         try
         {
-            imported = await _sources.ImportFromGitAsync(
-                ActingPlace, address, folder, () => _services.Ui.Post(() => IsEnteringGitAddress = false), fetch.Token).ConfigureAwait(false);
+            imported = await flow.ConfigureAwait(false);
         }
         finally
         {
@@ -457,6 +471,7 @@ public sealed partial class AgentsViewModel
             _services.Ui.Post(() =>
             {
                 _gitFetch = null;
+                _gitFlow = null;
                 fetch.Dispose();
                 IsFetchingGit = false;
             });

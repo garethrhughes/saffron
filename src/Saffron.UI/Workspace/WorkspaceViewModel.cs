@@ -405,6 +405,17 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     return false;
                 }
 
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    // Cancelled while the preview was being made (infosec of feature 0015, I-1): it is let go, never shown.
+                    if (result is ImportPreview made)
+                    {
+                        await Task.Run(() => _services.Threads.DiscardImportAsync(made.Id, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
+                    }
+
+                    return false;
+                }
+
                 if (result is ImportPreview)
                 {
                     previewed?.Invoke();

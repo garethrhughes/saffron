@@ -120,8 +120,14 @@
                    TextColor="{DynamicResource Color.TextSecondary}" Padding="{x:Static d:Metrics+Popover.NotePadding}" />
         </DataTemplate>
 
+        <!-- Nothing to choose (DQ-118, SkillsDetails): 12.5 px text-secondary, 8 by 9 around it. -->
+        <DataTemplate x:Key="Empty" x:DataType="c:PopoverItem">
+            <Label Text="{Binding Label}" Style="{StaticResource Text.Sentence}"
+                   TextColor="{DynamicResource Color.TextSecondary}" Padding="{x:Static d:Metrics+Popover.EmptyPadding}" />
+        </DataTemplate>
+
         <c:PopoverItemTemplates x:Key="Rows" Option="{StaticResource Option}" Section="{StaticResource Section}"
-                                Separator="{StaticResource Separator}" Note="{StaticResource Note}" />
+                                Separator="{StaticResource Separator}" Note="{StaticResource Note}" Empty="{StaticResource Empty}" />
     </ContentView.Resources>
 
     <Grid x:Name="Root">

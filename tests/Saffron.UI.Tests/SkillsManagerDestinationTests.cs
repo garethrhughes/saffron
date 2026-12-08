@@ -161,7 +161,8 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         await _harness.Ui.Until(() => Agents.IsCarrierMenuOpen);
 
         PopoverItem only = _harness.Ui.Run(() => Agents.CarrierMenu.Shown.Single());
-        (only.Label, only.IsEnabled).ShouldBe((AgentsViewModel.EveryAgentCarries, false));
+        // A line that cannot be chosen, not a row that is unavailable (review of feature 0015, Minor 2).
+        (only.Label, only.Kind, only.AccessibleName).ShouldBe((AgentsViewModel.EveryAgentCarries, PopoverItemKind.Empty, AgentsViewModel.EveryAgentCarries));
     }
 
     [Fact]

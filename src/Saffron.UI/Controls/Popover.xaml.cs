@@ -214,11 +214,14 @@ public sealed class PopoverItemTemplates : DataTemplateSelector
 
     public DataTemplate? Note { get; set; }
 
+    public DataTemplate? Empty { get; set; }
+
     protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => (item as PopoverItem)?.Kind switch
     {
         PopoverItemKind.Section => Section!,
         PopoverItemKind.Separator => Separator!,
         PopoverItemKind.Note => Note!,
+        PopoverItemKind.Empty => Empty!,
         _ => Option!,
     };
 }

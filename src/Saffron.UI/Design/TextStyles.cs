@@ -72,6 +72,7 @@ public static class TextStyles
 
     /// <summary>A sentence on one line at 12.5 (SkillsDetails, DQ-119).</summary>
     public const string Sentence = "Text.Sentence";
+    public const string SentenceWrap = "Text.SentenceWrap";
     public const string PanelTitle = "Text.PanelTitle";
     public const string Eyebrow = "Text.Eyebrow";
 
@@ -204,6 +205,7 @@ public static class TextStyles
         new(HintWrap, Fonts.Geist400, 11, PopoverDetailLineHeight, SingleLine: false),
         new(NoteWrap, Fonts.Geist400, 11.5, InheritedLineHeight, SingleLine: false),
         new(Sentence, Fonts.Geist400, 12.5, InheritedLineHeight),
+        new(SentenceWrap, Fonts.Geist400, 12.5, InheritedLineHeight, SingleLine: false),
         new(PanelTitle, Fonts.Geist600, 12, InheritedLineHeight, TrackingEm: 0.07),
         new(Eyebrow, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08),
         new(PanelHeading, Fonts.Geist600, 12.5, InheritedLineHeight),

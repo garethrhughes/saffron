@@ -439,6 +439,10 @@ public static class Metrics
         /// <summary>A note at the list's end (DQ-118, SkillsDetails): 5 above, 9 at the sides, 7 below.</summary>
         public const double NotePaddingTop = 5;
         public static readonly Thickness NotePadding = new(RowPaddingHorizontal, NotePaddingTop, RowPaddingHorizontal, RowPaddingVertical);
+
+        /// <summary>The list's line when there is nothing to choose (DQ-118, SkillsDetails): 8 by 9.</summary>
+        public const double EmptyPaddingVertical = 8;
+        public static readonly Thickness EmptyPadding = new(RowPaddingHorizontal, EmptyPaddingVertical);
         public static readonly Thickness SeparatorMargins = new(0, SeparatorMargin);
         public static readonly Thickness FilterMargin = new(FilterMarginSide, FilterMarginSide, FilterMarginSide, FilterMarginBottom);
         public static readonly Thickness FilterPadding = new(FilterPaddingHorizontal, FilterPaddingVertical);
@@ -1034,6 +1038,13 @@ public static class Metrics
         public const double SaveLineDot = 7;
         public const double SaveLineIconSize = 12;
         public const double SaveLineIconTop = 2;
+
+        /// <summary>The changed-on-disk strip with unsaved changes (SkillsDetails, DQ-128): 10 by 14, 10 apart, a 13 px warn icon.</summary>
+        public const double DiskStripGap = 10;
+        public const double DiskStripIconSize = 13;
+        public const double DiskStripPaddingVertical = 10;
+        public const double DiskStripPaddingHorizontal = 14;
+        public static readonly Thickness DiskStripPadding = new(DiskStripPaddingHorizontal, DiskStripPaddingVertical);
         public const double SaveLineCrossStroke = 3;
         public const double SaveLineWarnStroke = 2.2;
 
@@ -1120,6 +1131,10 @@ public static class Metrics
         public const double ExportedGap = 6;
         public const double ExportedCheckSize = 12;
         public const double ExportedCheckStroke = 3;
+
+        /// <summary>Import while the address is fetched (DQ-116): the filled button's 6 by 12 at 0.85.</summary>
+        public const double FetchingOpacity = 0.85;
+        public static readonly Thickness FetchingPadding = new(TextButton.PaddingHorizontal, TextButton.PaddingVertical);
 
         /// <summary>A code file's path in Safety's sentence (DQ-120): Geist Mono 11.5.</summary>
         public const double ScriptsPathSize = 11.5;

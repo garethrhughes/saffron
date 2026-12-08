@@ -16,6 +16,9 @@ public enum PopoverItemKind
 
     /// <summary>A sentence that cannot be chosen, 12 px <c>text-secondary</c>, wrapping: the Add chip's last line (DQ-118).</summary>
     Note,
+
+    /// <summary>The list's line when there is nothing to choose: 12.5 px <c>text-secondary</c>, 8 by 9 (SkillsDetails, DQ-118).</summary>
+    Empty,
 }
 
 /// <summary>
@@ -107,11 +110,12 @@ public sealed class PopoverItem
 
     public static PopoverItem Option(
         string label, ICommand command, bool isCurrent = false, bool isLiteral = false, string detail = "", bool detailIsWarning = false,
-        string? icon = null, string trailing = "", string keyCap = "", bool isPinned = false, bool isEnabled = true)
+        string? icon = null, string trailing = "", string keyCap = "", bool isPinned = false, bool isEnabled = true, bool trailingIsLiteral = false)
     {
         ArgumentNullException.ThrowIfNull(command);
         return new(PopoverItemKind.Option, label, command)
         {
+            TrailingIsLiteral = trailingIsLiteral,
             IsCurrent = isCurrent,
             IsLiteral = isLiteral,
             Detail = detail,
@@ -153,4 +157,7 @@ public sealed class PopoverItem
     public static PopoverItem Note(string sentence) => new(PopoverItemKind.Note, sentence, command: null);
 
     public bool IsNote => Kind == PopoverItemKind.Note;
+
+    /// <summary>The list's only line when there is nothing to choose (DQ-118).</summary>
+    public static PopoverItem Empty(string sentence) => new(PopoverItemKind.Empty, sentence, command: null);
 }
