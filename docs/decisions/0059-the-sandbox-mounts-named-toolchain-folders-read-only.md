@@ -1,15 +1,17 @@
 # 0059 — The sandbox mounts named toolchain folders from the home folder, read-only
 
 **Date:** 2026-12-08
-**Status:** Accepted, owner decision: a security exception ([ADR 0042](0042-what-comes-to-the-owner.md), kind 1). Not yet
-built: slice 4b, stream D or a stream C follow-up.
+**Status:** Accepted, owner decision: a security exception ([ADR 0042](0042-what-comes-to-the-owner.md), kind 1). Built
+2026-12-08 (commits ea47c47, edd28e8, 2ddaf43), as amended below.
 **Decided by:** Gareth Hughes, 2026-12-08: chose "Expose toolchains read-only" over "system installs only", "run checks
 outside the sandbox" and "decide later". The points below (where the list comes from, the deny list, PATH and the tool
 home variables) were designed by the main session and are accepted on record within his choice (ADR 0042).
 **Amends:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) (a command no longer sees nothing of the home
 folder: it sees the folders the user listed, read-only) · [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md)
 point 3 (the policy's "the home and data folders hidden" gains the exception below; the fixed environment gains PATH
-entries and tool home variables)
+entries and tool home variables) · **Amended by:** this record's own
+[Amended 2026-12-08](#amended-2026-12-08) section (what was built: where the list is stored, masks, writable folders
+refused, the deny list grown, the environment), accepted on record (ADR 0042)
 **Privacy:** screening all No: no new data class, no new processor, nothing new leaves the machine by Saffron's own
 action. Noted: files in the folders the user lists become readable by agent commands, and a command's output reaches the
 model and the provider as any command's does (ADR 0040, point 4), so a command that prints a listed file sends it there.
@@ -101,6 +103,51 @@ which is the line between this and R-057's untrusted project files. The deny lis
   link swapped between the check and bwrap's mount is a check-then-use gap, narrowed by resolving at each command's mount
   time and by the folders being the user's own. The probes must cover: a listed deny-list folder, a folder containing
   one, a link into one, home itself, and a write into a listed folder (all refused).
+
+## Amended 2026-12-08
+
+What was built (commits ea47c47, edd28e8, 2ddaf43). The owner's decision above stands as written; these points correct
+it to match the build. Each is stricter than the owner's choice of 2026-12-08 or a correction of fact, so each is
+accepted on record by the orchestrator ([ADR 0042](0042-what-comes-to-the-owner.md)).
+
+1. **Storage (corrects point 1).** The list is not stored under `~/.saffron`: settings live in app data and `~/.saffron`
+   holds definitions ([0005](0005-app-data-sqlite-and-saffron-files.md)). It is the SQLite `setting` table in the
+   app-data folder, key `sandbox.toolchain_folders`. Unset means the detected defaults (`~/.dotnet`, `~/.nuget/packages`,
+   `~/.asdf`, those that exist), looked for on each read. Once the user changes the list it stays explicit, even when
+   empty. A stored value that cannot be read gives no folders and a problem shown in Settings, never the defaults. It is
+   still never a project file.
+2. **Masks (new).** Inside any listed folder these are hidden, on both the listed and the resolved form of the path: the
+   folder `~/.dotnet/corefx` (the .NET user certificate store, private keys included; infosec found it as a High in the
+   default list) by an empty tmpfs, and the files `.cargo/credentials`, `.cargo/credentials.toml`,
+   `.gradle/gradle.properties`, `.m2/settings.xml`, `.m2/settings-security.xml`, `.terraform.d/credentials.tfrc.json`,
+   `.gem/credentials`, `.pub-cache/credentials.json`, `.android/adbkey` and `.android/debug.keystore` by an empty
+   read-only file. A listed folder inside a masked one is refused. The mask list lives in `src/Saffron.Sandbox`
+   (`ToolchainFolders`) and may grow by record. Residual: asdf's per-version npm global config
+   (`~/.asdf/installs/nodejs/<version>/etc/npmrc`) is not masked.
+3. **Folders commands can write (new).** A listed folder that is, is inside, leads into or holds a registered project
+   folder, the worktree root, the Scratchpad or the command's working folder is refused, so a read-only bind can never
+   cover a place commands write. The check-then-mount (TOCTOU) gap of *Consequences → Risks* stays open: closing it with
+   `--ro-bind-fd` needs bubblewrap 0.10.0 (0.6.3 backport), newer than Saffron's 0.5.0 minimum. Refusing writable
+   folders narrows it: a command cannot swap a link inside a folder it cannot write.
+4. **The deny list (adds to point 3).** Also denied: `~/.azure`, `~/.pki`, `~/.password-store`, `~/.mozilla`,
+   `~/.thunderbird`, `~/.var/app`, `~/snap`, `~/.microsoft`, `~/.minikube`, `~/.oci`, `~/.vault-token`; Saffron's own
+   folders for every known channel, not only the running one (`~/.saffron`, `~/.saffron-dev`, `~/.local/share/<channel>`,
+   each channel's data folder). `~/.claude` is not named in the sandbox, because vendor words stay in the provider
+   adapter: it is denied through the adapter's runtime folders, `SpawnContract.LoginDirectories`, under both `$HOME` and
+   the password file's home. A path containing `:` is refused. Only folders strictly inside the home folder may be
+   listed. A refused folder is left out, with its reason shown in Settings, and the command still runs.
+5. **The environment (makes point 4 exact).** With any folder bound: `DOTNET_CLI_HOME=/tmp/saffron-tool-home`,
+   `XDG_RUNTIME_DIR=/tmp/saffron-runtime` (mode 0700, made by bwrap; .NET's named-mutex files need it),
+   `DOTNET_CLI_TELEMETRY_OPTOUT=1`, `DOTNET_NOLOGO=1`, `DOTNET_GENERATE_ASPNET_CERTIFICATE=false`. `DOTNET_ROOT` is set
+   to a listed folder that holds `dotnet`; `NUGET_PACKAGES` to a listed `~/.nuget/packages`. PATH gains, for each listed
+   folder in list order, the folder itself if it holds a program, then its `shims` and `bin`, all ahead of the fixed
+   PATH.
+6. **The self-test and other heads.** The sandbox self-test runs with the user's list. The Windows and macOS head does
+   not register the toolchain settings (commands are paused there, [0038](0038-saffron-runs-commands-in-its-own-sandbox.md)).
+7. **Status (replaces point 6's "where it is built").** Built 2026-12-08. Feature 0016's AC-15, this repository's
+   `check` in the sandbox, passes. It needed changes to this repository's own `.saffron/commands.yml` (commit 2012f4d:
+   no MSBuild nodes, NuGet audit off in the sandboxed restore only, `Category=Host` tests left out, a whitespace-only
+   format check; CI keeps the full set) and a repository `.tool-versions`. Neither is a change to the sandbox policy.
 
 ## Related Decisions
 

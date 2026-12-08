@@ -44,7 +44,7 @@ root, its shipped `developer` and `reviewer`, and the "Build with review" workfl
    when asked for (point 5), so a repository cannot run one without the user seeing it in Ask mode.
 7. **`thread.diff` is the whole-thread diff** from the thread's first snapshot to the tree at the step's start, as unified
    text from `Saffron.Git`, sent under 4a's 64 KiB cut.
-8. **`report` writes `<save_to>/<yyyy-MM-dd>-<thread id's first 8>.md`** in the working folder, through the folder
+8. **`report` writes `<save_to>/<yyyy-MM-dd>-<thread id's last 8>.md`** (amended 2026-12-08, see below) in the working folder, through the folder
    policy (`save_to` relative, no `..`). It lists each step execution in order: step, agent or kind, round, outcome and
    its returned fields. It returns `{ path }` and logs `report_written` with the path only.
 9. **Saffron's own root** is a third, read-only root below project and home: files installed with the app (`defaults/`
@@ -72,3 +72,8 @@ root, its shipped `developer` and `reviewer`, and the "Build with review" workfl
 - `condition` and `skipped` join the event kinds ADR 0011 lists; `report_written` is used for the first time.
 - `.saffron/commands.yml` is a new file kind under Saffron's own folder (ADR 0005); repositories may check it in.
 - New designer questions DQ-164 to DQ-170 are placeholders until answered.
+
+## Amended 2026-12-08
+
+- **Point 8**, a correction of fact: as built, a report's name uses the **last** 8 characters of the thread id, not the
+  first. The record said "first 8"; point 8 now says "last 8". Accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)).
