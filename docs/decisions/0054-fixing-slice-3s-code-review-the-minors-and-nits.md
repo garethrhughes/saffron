@@ -10,6 +10,8 @@ AC-4's titled links, the kept-aside skill copy), feature 0010 (3d: refusals in a
 Discard and the held move, semantic properties), features 0011 and 0012 (3e: unopenable rows, Safety's unknown code,
 Duplicate, the Git address's dot segments), ADR 0049 (the Changes round, a patch's sections, rename memory), PIA
 [0002](../privacy/0002-skill-import-from-git.md) (the clone folder goes when the preview does).
+**Amended by:** [0057](0057-applying-the-2026-12-08-design-answers.md) (the placeholder sentences DQ-128 to DQ-144
+are answered; DQ-128's Reload asks first when there are unsaved changes).
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) and [0002](../privacy/0002-skill-import-from-git.md). No
 new data class; nothing new leaves the machine.
 **Risks:** R-062 raised (Open, owner Gareth Hughes). On Windows a 64 KiB declared-output schema can exceed

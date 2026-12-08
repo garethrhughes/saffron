@@ -7,7 +7,8 @@
 were instead rendered from the frames in headless Chromium (see Consequences). That, and fixing
 the geometry tolerance after S9 instead of asserting 0.5 px: confirmed by Gareth Hughes, 2026-11-30 ("Confirming the above").
 **Amends / Supersedes:** gives the settled line "semantic colour roles per theme and never a raw
-hex in a component" its mechanism.
+hex in a component" its mechanism. · **Amended by:** [0057](0057-applying-the-2026-12-08-design-answers.md)
+(the designer's DQ-111: 3 px on x and w for controls marked `textSized`; y and h stay 1 px).
 **Privacy:** screening all No · **Risks:** R-007
 **Proposal:** [0001 §5](../proposals/0001-architecture-plan.md#5-design-fidelity), D-8
 

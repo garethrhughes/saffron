@@ -1,7 +1,7 @@
 # 0015 — The 2026-12-08 design answers
 
 **Date:** 2026-12-08
-**Status:** In Progress
+**Status:** Built (2026-12-08). Decisions: [ADR 0057](../decisions/0057-applying-the-2026-12-08-design-answers.md).
 **Source:** Manual: Gareth Hughes, 2026-12-08, "the designer has provided updates use create-feature on them". The requirement
 is [DELTA-2026-12-08-design-answers.md](../design/DELTA-2026-12-08-design-answers.md) (DQ-108 to DQ-152) and its frames. Where
 the delta's text and a frame disagree, the frame wins. Decisions below are taken on the owner's behalf and accepted on record
