@@ -398,7 +398,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             }
         }
 
-        (int start, int foldIndex) = EarlierRoundsStart(first, round, ((StepHeaderRow)Rows[first]).Number);
+        (int start, int foldIndex) = EarlierRoundsStart(first, round, ((StepHeaderRow)Rows[first]).Loop);
         if (start < 0)
         {
             return;
@@ -433,11 +433,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Where the earlier rounds of the loop run whose round <paramref name="round"/> starts at <paramref name="first"/>
     /// begin, and the fold already made for them (or -1): round 1's first step, the fold, or the first row shown when older
-    /// rows are not loaded yet; -1 when there is nothing to fold. Going back, a header outside a loop, of a round not before
-    /// <paramref name="round"/>, of a round higher than the header after it, or of round 1 at a step before the lowest the
-    /// later rounds ran (from <paramref name="lowest"/>) belongs to something else, an earlier loop (N2), and ends the run.
+    /// rows are not loaded yet and no round-1 step is shown; -1 when there is nothing to fold. Going back, a header outside a
+    /// loop, of another run of a loop (<paramref name="loop"/>, third review item 3), of a round not before
+    /// <paramref name="round"/>, or of a round higher than the header after it, belongs to something else and ends the run.
     /// </summary>
-    private (int Start, int Fold) EarlierRoundsStart(int first, int round, int lowest)
+    private (int Start, int Fold) EarlierRoundsStart(int first, int round, string? loop)
     {
         int start = -1;
         int foldIndex = -1;
@@ -451,24 +451,21 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     start = index;
                     continue;
                 case StepHeaderRow step when step.Round is not int earlier || earlier >= round || earlier > after
-                    || (earlier == 1 && step.Number < lowest):
+                    || !string.Equals(step.Loop, loop, StringComparison.Ordinal):
                     return (start, foldIndex);
-                case StepHeaderRow { Round: 1 }:
-                    after = 1;
-                    start = index;
-                    break;
                 case StepHeaderRow step:
                     after = step.Round!.Value;
-                    lowest = Math.Min(lowest, step.Number);
+                    start = after == 1 ? index : start;
                     break;
                 default:
                     break;
             }
         }
 
-        // Re-review of stream B, R1: the walk reached the first row shown without leaving the loop, and older rows are not
-        // loaded: round 1's first step is above the window, so the run starts at its top.
-        return (HasOlder && first > 0 ? 0 : start, foldIndex);
+        // Re-review of stream B, R1: the walk reached the first row shown without leaving the loop or finding round 1's
+        // first step, and older rows are not loaded: round 1 began above the window, so the run starts at its top. Third
+        // review, item 1: a round-1 step that is shown starts it, so rows of a step before the loop are never folded.
+        return (start >= 0 ? start : HasOlder && first > 0 ? 0 : -1, foldIndex);
     }
 
     /// <summary>Opens a fold of earlier rounds, its rows shown under it as they were, or folds them again.</summary>
@@ -1067,7 +1064,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         RoundsFoldRow? open = Rows.Rows.OfType<RoundsFoldRow>().FirstOrDefault(fold => fold.IsExpanded && fold.Folded.Exists(folded => folded.Seq == item.Seq));
-        int last = Rows.LastIndexOf(row => row.Seq == item.Seq && row is not RoundsFoldRow);
+        int last = Rows.LastIndexOf(row => row.Seq == item.Seq);
         if (last < 0)
         {
             return;
@@ -1097,7 +1094,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         int first = last;
-        while (first > 0 && Rows[first - 1].Seq == item.Seq)
+        // Third review of stream B, item 2: an open fold has the seq of its first row, so the walk stops at it.
+        while (first > 0 && Rows[first - 1].Seq == item.Seq && Rows[first - 1] is not RoundsFoldRow)
         {
             first--;
         }

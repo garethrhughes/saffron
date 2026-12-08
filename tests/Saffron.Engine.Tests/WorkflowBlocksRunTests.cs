@@ -36,6 +36,26 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
               - agent: fixer
         """;
 
+    /// <summary>loop › if (then) › loop › developer, then the outer loop's reviewer.</summary>
+    private const string Nested = """
+        name: Nested
+        inputs:
+          brief: { from: task }
+        steps:
+          - loop:
+              until: reviewer.verdict == "approved"
+              max_rounds: 3
+              steps:
+                - if: inputs.brief == "Add a dark theme"
+                  steps:
+                    - loop:
+                        until: developer.summary == "Done."
+                        max_rounds: 3
+                        steps:
+                          - agent: developer
+                - agent: reviewer
+        """;
+
     private const string ReviewLoop = """
         name: Review loop
         steps:
@@ -424,6 +444,28 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
             .ShouldBe(["developer:1", "fixer:1", "reviewer:1", "developer:2", "reviewer:2", "reviewer:2"]);
         _fixture.Column("SELECT json_extract(payload_json, '$.result') FROM event WHERE kind = 'condition' AND json_extract(payload_json, '$.kind') = 'until' ORDER BY seq")
             .ShouldBe(["0", "1"]);
+    }
+
+    [Fact]
+    public async Task Each_steps_header_names_the_run_of_the_loop_it_ran_in_live_and_after_a_restart()
+    {
+        // Third review of stream B, item 3: the inner loop's rounds share one name, and the outer loop's step has another.
+        Workflow(Nested);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done.","files":[]}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Done);
+        await using (view)
+        {
+            view.Items.OfType<StepHeaderItem>().Select(header => header.Loop).ShouldBe(["0r1.0then.0", "0r1.0then.0", "0"]);
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(rested => rested.Header is not null);
+        again.Items.OfType<StepHeaderItem>().Select(header => header.Loop).ShouldBe(["0r1.0then.0", "0r1.0then.0", "0"]);
     }
 
     [Fact]

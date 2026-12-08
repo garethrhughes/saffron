@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -583,8 +584,31 @@ internal sealed partial class ThreadEngine
     /// <summary>A started step's header row (section 6), when <paramref name="stored"/> begins a workflow step.</summary>
     private static StepHeaderItem? NewHeader(StoredEvent stored) =>
         ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { Begins: true, Step: string step, Path: [int at, ..] } started
-            ? new StepHeaderItem(stored.Seq, started.Number ?? at + 1, step, started.Agent, started.Model, Round: started.Round)
+            ? new StepHeaderItem(stored.Seq, started.Number ?? at + 1, step, started.Agent, started.Model, Round: started.Round, Loop: LoopName(started.Frames))
             : null;
+
+    /// <summary>
+    /// Which run of the innermost loop a step ran in (third review of stream B, item 3): its frames up to that loop's, each
+    /// written with its index and, but for that loop's own, its round and branch; null outside a loop. So every round of one
+    /// run reads the same, and another loop, or the same loop in another round of a loop around it, reads differently.
+    /// </summary>
+    private static string? LoopName(IReadOnlyList<CursorFrame>? frames)
+    {
+        int innermost = frames is null ? -1 : frames.Count - 1;
+        while (innermost >= 0 && frames![innermost].Round is null)
+        {
+            innermost--;
+        }
+
+        if (innermost < 0)
+        {
+            return null;
+        }
+
+        return string.Join('.', frames!.Take(innermost + 1).Select((frame, index) => index == innermost
+            ? frame.I.ToString(CultureInfo.InvariantCulture)
+            : string.Create(CultureInfo.InvariantCulture, $"{frame.I}{(frame.Round is int round ? $"r{round}" : string.Empty)}{frame.Branch}")));
+    }
 
     /// <summary>Draws the running step's outcome on its header row (section 6). Under the thread's lock.</summary>
     private static void MarkHeader(ThreadEntry entry, StepOutcome outcome)

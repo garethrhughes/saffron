@@ -92,7 +92,13 @@ public enum StepOutcome
 /// <param name="Agent">The step's agent's name.</param>
 /// <param name="Model">The model alias the step runs with (Geist Mono).</param>
 /// <param name="Round">Feature 0016, section 4: the round of the innermost loop the step runs in (1-based); null outside a loop.</param>
-public sealed record StepHeaderItem(long Seq, int Number, string Step, string Agent, string Model, StepOutcome Outcome = StepOutcome.None, int? Round = null) : ThreadItem(Seq);
+/// <param name="Loop">
+/// Which run of the innermost loop the step runs in, the same for each of its rounds and different for any other loop, or
+/// for the same loop in another round of a loop around it; null outside a loop. Only compared, never shown: the thread
+/// folds a loop's earlier rounds by it (third review of stream B, item 3).
+/// </param>
+public sealed record StepHeaderItem(
+    long Seq, int Number, string Step, string Agent, string Model, StepOutcome Outcome = StepOutcome.None, int? Round = null, string? Loop = null) : ThreadItem(Seq);
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 

@@ -207,8 +207,16 @@ card), its diamond has no margin, and it sits on `surface`. The geometry check g
 
 **Re-review fixes (stream B, 2026-12-08), accepted on record (ADR 0042) unless marked.** The fold is built from the rows
 loaded: with round 1's header above the newest page, it starts at the first row shown, and older rows paged in above it go
-into it. Going back it stops where the round rises, or at a round-1 step numbered below every step the later rounds
-ran, so a loop after another folds only its own rounds (a round may show only a later step, as WsRounds' round 3 does). An item replaced
+into it. Going back it stops where the round rises or at a header of another loop run, so a loop after another folds
+only its own rounds (a round may show only a later step, as WsRounds' round 3 does).
+
+**Third-review fixes (stream B, 2026-12-08), accepted on record (ADR 0042).** Each step header carries `Loop`, which
+run of its innermost loop it ran in, built from the `step_started` frames (index, and the round and branch of the
+frames around that loop). The fold holds one run's headers: a round-1 step that later rounds skipped is folded with its
+loop, and another loop's round 1 is not. A round-1 step shown starts the fold, so a step before the loop is never folded.
+Only when no round-1 step is shown and older rows are not loaded does the fold start at the window's top. A limit
+follows: rows of round 1 above its last shown header stay above the fold until older rows are paged in, because no
+header says whose they are. An open fold's first row, replaced, keeps the fold. An item replaced
 while folded is replaced in its fold. The hint names the agent of the loop's step given `<gate>.feedback`, or the loop's
 first step when none is, not the step that ran last; in the loop's last round it reads "…: round 3 of 3, the last."
 (placeholder, DQ-177). With a draft typed while a card waits, the line above the composer says "Answer the card above

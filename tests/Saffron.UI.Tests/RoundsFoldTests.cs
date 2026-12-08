@@ -44,8 +44,8 @@ public sealed class RoundsFoldTests : IDisposable
     }
 
     /// <summary>
-    /// Three rounds whose round 1 holds <paramref name="messages"/> messages, so with a page's worth its header falls outside
-    /// the newest page (re-review of stream B, R1).
+    /// Three rounds whose round 1 review holds <paramref name="messages"/> messages, so with a page's worth both of round 1's
+    /// headers fall outside the newest page (re-review of stream B, R1).
     /// </summary>
     private static List<ThreadItem> LongRounds(int messages)
     {
@@ -54,15 +54,15 @@ public sealed class RoundsFoldTests : IDisposable
             new UserMessageItem(1, "Put every model call behind one interface."),
             new StepHeaderItem(2, 1, "plan", "architect", "opus", StepOutcome.HandedOff),
             new StepHeaderItem(10, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1),
+            new UserMessageItem(11, "Built round 1"),
+            new StepHeaderItem(12, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 1),
         ];
-        long seq = 11;
+        long seq = 13;
         for (int message = 0; message < messages; message++)
         {
             items.Add(new UserMessageItem(seq++, $"m{message}"));
         }
 
-        items.Add(new StepHeaderItem(seq++, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 1));
-        items.Add(new UserMessageItem(seq++, "Reviewed round 1"));
         items.Add(new StepHeaderItem(seq++, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2));
         items.Add(new UserMessageItem(seq++, "Built round 2"));
         items.Add(new StepHeaderItem(seq++, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 2));
@@ -260,5 +260,64 @@ public sealed class RoundsFoldTests : IDisposable
         _harness.Ui.Post(() => fold.ToggleCommand.Execute(null));
 
         Drawn(thread).ShouldContain("user:Built round 1, again");
+    }
+
+    [Fact]
+    public void A_page_that_starts_inside_a_step_before_the_loop_folds_from_round_1_not_from_the_top()
+    {
+        // Third review of stream B, item 1: the plan's tail is above the window's round-1 header and stays shown.
+        List<ThreadItem> items = [new UserMessageItem(1, "Plan it"), new StepHeaderItem(2, 1, "plan", "architect", "opus", StepOutcome.HandedOff)];
+        items.AddRange(Enumerable.Range(0, ThreadViewModel.PageSize).Select(index => (ThreadItem)new UserMessageItem(100 + index, $"p{index}")));
+        items.AddRange(Rounds(3).Skip(2).Select(item => item with { Seq = item.Seq + 1000 }));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown([.. items.TakeLast(ThreadViewModel.PageSize)], hasOlder: true));
+
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single().Folded[0] is StepHeaderRow { Round: 1 }).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Replacing_the_first_row_of_an_open_fold_that_is_not_a_header_keeps_the_fold()
+    {
+        // Third review of stream B, item 2: the fold shares that row's seq.
+        List<ThreadItem> window = [.. LongRounds(ThreadViewModel.PageSize).TakeLast(ThreadViewModel.PageSize)];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(window, hasOlder: true));
+        RoundsFoldRow fold = _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single());
+        _harness.Ui.Post(() => fold.ToggleCommand.Execute(null));
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ItemReplaced(new UserMessageItem(window[0].Seq, "Changed"))])));
+
+        Drawn(thread).Take(2).ShouldBe(["fold:Rounds 1 and 2", "user:Changed"]);
+    }
+
+    [Fact]
+    public void A_round_1_step_that_later_rounds_skipped_is_folded_with_its_loop()
+    {
+        // Third review of stream B, item 3: loop [if … developer (2), reviewer (3)]; rounds 2 and 3 skipped the developer.
+        List<ThreadItem> items =
+        [
+            new StepHeaderItem(1, 1, "plan", "architect", "opus", StepOutcome.HandedOff),
+            new StepHeaderItem(2, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1, "1"),
+            new StepHeaderItem(3, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 1, "1"),
+            new StepHeaderItem(4, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 2, "1"),
+            new StepHeaderItem(5, 3, "review", "reviewer", "sonnet", Round: 3, Loop: "1"),
+        ];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(items));
+
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single().Folded.Select(row => row.Seq).ToList()).ShouldBe([2L, 3L, 4L]);
+    }
+
+    [Fact]
+    public void A_loop_after_one_that_ran_a_single_round_does_not_fold_that_round()
+    {
+        // Third review of stream B, item 4: only the loop name tells the first loop's round 1 from the second's.
+        List<ThreadItem> items =
+        [
+            new StepHeaderItem(1, 1, "draft", "architect", "opus", StepOutcome.HandedOff, 1, "0"),
+            new StepHeaderItem(2, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1, "1"),
+            new StepHeaderItem(3, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2, "1"),
+            new StepHeaderItem(4, 2, "build", "developer", "sonnet", Round: 3, Loop: "1"),
+        ];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(items));
+
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single().Folded.Select(row => row.Seq).ToList()).ShouldBe([2L, 3L]);
     }
 }
