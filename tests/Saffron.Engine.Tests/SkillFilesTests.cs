@@ -105,6 +105,33 @@ public sealed class SkillFilesTests : IAsyncDisposable
 
     /// <summary>DQ-138: a pipe is listed with the one reason that applies, that it is not a regular file.</summary>
     [Fact]
+    public async Task A_folder_swapped_for_a_link_while_the_skill_is_listed_never_reads_the_file_outside_infosec_0015_L1()
+    {
+        Write("skills/caveman/d/f.md", "In the skill.\n");
+        string outside = Path.Combine(_fixture.Root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllBytes(Path.Combine(outside, "f.md"), [0, 1, 2]);
+        await _fixture.StartAsync();
+        string target = Path.Combine(SkillFolder, "d", "f.md");
+        bool swapped = false;
+        _fixture.Files.Looking = path =>
+        {
+            // Between the listing and the read of d/f.md, a command puts a link to the user's files where d was.
+            if (path == target && !swapped)
+            {
+                Directory.Move(Path.Combine(SkillFolder, "d"), Path.Combine(SkillFolder, "d-old"));
+                Directory.CreateSymbolicLink(Path.Combine(SkillFolder, "d"), outside);
+                swapped = true;
+            }
+        };
+
+        SkillFolder folder = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
+
+        swapped.ShouldBeTrue();
+        folder.Files.Single(row => row.Path == "d/f.md").ShouldBe(new SkillFileRow("d/f.md", SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead));
+    }
+
+    [Fact]
     public async Task A_pipe_in_a_skill_is_listed_as_not_a_regular_file()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "mkfifo is Linux here.");

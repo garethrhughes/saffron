@@ -1,5 +1,6 @@
 using System.Text;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Text;
 
 namespace Saffron.Core.Definitions;
@@ -89,14 +90,24 @@ internal static class SkillFolderFiles
     /// Every file in the skill, <c>SKILL.md</c> first, then by path, at most <see cref="DefinitionStore.MaxSkillFiles"/>
     /// and <see cref="DefinitionStore.MaxSkillDepth"/> folders deep. A link, a name <see cref="Resolve"/> refuses and a
     /// subfolder that cannot be read are listed as unreadable, each with the one reason that applies (DQ-138), and never
-    /// entered (review 0001, 3e m1 and m2). Throws only when the skill's own folder cannot be read.
+    /// entered (review 0001, 3e m1 and m2). The skill's folder is resolved once; a subfolder is checked again just before it
+    /// is entered, and each file is read inside that real folder, so a folder swapped for a link while the skill is listed
+    /// shows nothing of where it leads (infosec 0015, L-1). Throws only when the skill's own folder cannot be read.
     /// </summary>
     public static async Task<List<SkillFileRow>> ListAsync(string folder, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
     {
+        string real = FolderPaths.Resolved(folder) ?? throw new IOException("The skill's folder cannot be resolved.");
+        string inside = Path.TrimEndingDirectorySeparator(real) + Path.DirectorySeparatorChar;
         List<(string Relative, string Full, SkillFileUnreadableReason? Unreadable)> found = [];
         Stack<(string Folder, int Depth)> pending = new([(folder, 0)]);
         while (pending.TryPop(out (string Folder, int Depth) next) && found.Count < DefinitionStore.MaxSkillFiles)
         {
+            if (next.Depth > 0 && SubfolderMoved(next.Folder, inside) is { } moved)
+            {
+                found.Add((Path.GetRelativePath(folder, next.Folder).Replace(Path.DirectorySeparatorChar, '/'), next.Folder, moved));
+                continue;
+            }
+
             List<string> entries;
             try
             {
@@ -140,7 +151,7 @@ internal static class SkillFolderFiles
             string shown = HiddenCharacters.Replace(relative);
             rows.Add(unreadable is { } reason
                 ? new SkillFileRow(shown, SkillFileKind.Unreadable, reason)
-                : await RowAsync(shown, full, isRegularFile, cancellationToken).ConfigureAwait(false));
+                : await RowAsync(shown, full, isRegularFile, real, cancellationToken).ConfigureAwait(false));
         }
 
         return [.. rows.OrderBy(row => row.Path == SkillParser.FileName ? 0 : 1).ThenBy(row => row.Path, StringComparer.Ordinal)];
@@ -165,8 +176,27 @@ internal static class SkillFolderFiles
         }
     }
 
-    /// <summary>A file that is not a link and has a name Saffron opens: text, binary, too large, or the one reason it never opens.</summary>
-    private static async Task<SkillFileRow> RowAsync(string shown, string file, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+    /// <summary>
+    /// Why a subfolder found earlier is not entered now: it became a link, or it no longer resolves inside the skill's real
+    /// folder (<paramref name="inside"/>, ending in a separator); null when it is still the skill's own (infosec 0015, L-1).
+    /// </summary>
+    private static SkillFileUnreadableReason? SubfolderMoved(string subfolder, string inside)
+    {
+        if (DefinitionStore.IsLink(subfolder))
+        {
+            return SkillFileUnreadableReason.Link;
+        }
+
+        return FolderPaths.Resolved(subfolder) is string resolved && resolved.StartsWith(inside, StringComparison.Ordinal)
+            ? null
+            : SkillFileUnreadableReason.FolderUnreadable;
+    }
+
+    /// <summary>
+    /// A file that is not a link and has a name Saffron opens: text, binary, too large, or the one reason it never opens.
+    /// It is read inside <paramref name="real"/>, the skill's resolved folder (infosec 0015, L-1).
+    /// </summary>
+    private static async Task<SkillFileRow> RowAsync(string shown, string file, Func<string, bool>? isRegularFile, string real, CancellationToken cancellationToken)
     {
         if (isRegularFile is not null && !isRegularFile(file))
         {
@@ -180,7 +210,7 @@ internal static class SkillFolderFiles
                 return new SkillFileRow(shown, SkillFileKind.TooLarge);
             }
 
-            byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
+            byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
             return new SkillFileRow(shown, Text(bytes) is null ? SkillFileKind.Binary : SkillFileKind.Text);
         }
         catch (DefinitionFormatException)
