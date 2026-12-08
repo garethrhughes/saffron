@@ -43,15 +43,35 @@ public enum SkillFileKind
     /// <summary>Larger than the editor's limit (256 KiB).</summary>
     TooLarge,
 
-    /// <summary>A link, not a regular file, a name Saffron never opens (a hidden character, a colon, a dot or space at the end), a file that cannot be read, or a subfolder that cannot be read: never opened.</summary>
+    /// <summary>Never opened: <see cref="SkillFileRow.Reason"/> says which one reason applies (DQ-138).</summary>
     Unreadable,
+}
+
+/// <summary>Why an <see cref="SkillFileKind.Unreadable"/> file of a skill never opens: the one reason that applies (DQ-138).</summary>
+public enum SkillFileUnreadableReason
+{
+    /// <summary>The entry is a link.</summary>
+    Link,
+
+    /// <summary>A pipe, a device or anything else that is not a regular file.</summary>
+    NotRegularFile,
+
+    /// <summary>A subfolder that cannot be read: its row is the folder.</summary>
+    FolderUnreadable,
+
+    /// <summary>A name Saffron never opens: a hidden character, a colon, a dot or a space at the end, or too long.</summary>
+    Name,
+
+    /// <summary>A regular file whose bytes cannot be read.</summary>
+    CannotRead,
 }
 
 /// <summary>
 /// One file of a skill. <see cref="Path"/> is <c>/</c>-separated inside the skill's folder, with each hidden character drawn
-/// as U+FFFD (an <see cref="SkillFileKind.Unreadable"/> file's name may then not be its name on disk).
+/// as U+FFFD (an <see cref="SkillFileKind.Unreadable"/> file's name may then not be its name on disk). <see cref="Reason"/> is
+/// why an unreadable one never opens; null for any other kind.
 /// </summary>
-public sealed record SkillFileRow(string Path, SkillFileKind Kind);
+public sealed record SkillFileRow(string Path, SkillFileKind Kind, SkillFileUnreadableReason? Reason = null);
 
 /// <summary>
 /// A skill's page (feature 0011): its folder as shown (<c>.saffron/skills/caveman/</c>), its files (<c>SKILL.md</c> first,
@@ -62,9 +82,11 @@ public sealed record SkillFileRow(string Path, SkillFileKind Kind);
 /// <param name="Scripts">Its files of code, by path, for Safety's sentence; null is none.</param>
 /// <param name="CanCarry">The place's agents that load, could carry it and do not: what the Add chip offers (section 7); null is none.</param>
 /// <param name="ScriptsUnknown">Its files could not all be read, so whether it has code is not known (review 0001, 3e step 2 m-3); <paramref name="Scripts"/> is then null.</param>
+/// <param name="NoRead">The place's agents that load and would be offered by the Add chip but have no Read in their tools, so cannot carry a skill (DQ-118); null is none.</param>
 public sealed record SkillFolder(
     DefinitionRef Ref, string ShownPath, IReadOnlyList<SkillFileRow> Files, IReadOnlyList<string> CarriedBy, SkillOrigin? Origin = null,
-    bool AsksBeforeScripts = true, IReadOnlyList<string>? Scripts = null, IReadOnlyList<string>? CanCarry = null, bool ScriptsUnknown = false);
+    bool AsksBeforeScripts = true, IReadOnlyList<string>? Scripts = null, IReadOnlyList<string>? CanCarry = null, bool ScriptsUnknown = false,
+    IReadOnlyList<string>? NoRead = null);
 
 /// <summary>What a skill was imported from (feature 0012, section 4).</summary>
 public enum SkillSourceKind

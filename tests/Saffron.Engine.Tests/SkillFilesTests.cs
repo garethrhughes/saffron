@@ -81,7 +81,7 @@ public sealed class SkillFilesTests : IAsyncDisposable
 
         folder.Files.ShouldContain(new SkillFileRow("scripts/logo.png", SkillFileKind.Binary));
         folder.Files.ShouldContain(new SkillFileRow("references/huge.md", SkillFileKind.TooLarge));
-        folder.Files.ShouldContain(new SkillFileRow("linked.md", SkillFileKind.Unreadable));
+        folder.Files.ShouldContain(new SkillFileRow("linked.md", SkillFileKind.Unreadable, SkillFileUnreadableReason.Link));
         (await Threads.ReadSkillFileAsync(Place, Caveman, "scripts/logo.png", Token)).ShouldBeNull();
         (await Threads.ReadSkillFileAsync(Place, Caveman, "references/huge.md", Token)).ShouldBeNull();
         (await Threads.ReadSkillFileAsync(Place, Caveman, "linked.md", Token)).ShouldBeNull();
@@ -100,7 +100,49 @@ public sealed class SkillFilesTests : IAsyncDisposable
 
         SkillFolder folder = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
 
-        folder.Files.ShouldContain(new SkillFileRow(relative, SkillFileKind.Unreadable));
+        folder.Files.ShouldContain(new SkillFileRow(relative, SkillFileKind.Unreadable, SkillFileUnreadableReason.Name));
+    }
+
+    /// <summary>DQ-138: a pipe is listed with the one reason that applies, that it is not a regular file.</summary>
+    [Fact]
+    public async Task A_pipe_in_a_skill_is_listed_as_not_a_regular_file()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "mkfifo is Linux here.");
+        string pipe = Path.Combine(SkillFolder, "pipe.md");
+        using (System.Diagnostics.Process fifo = System.Diagnostics.Process.Start("mkfifo", [pipe]))
+        {
+            await fifo.WaitForExitAsync(Token);
+        }
+
+        _fixture.Files.NotRegular(pipe);
+        await _fixture.StartAsync();
+
+        SkillFolder folder = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
+
+        folder.Files.ShouldContain(new SkillFileRow("pipe.md", SkillFileKind.Unreadable, SkillFileUnreadableReason.NotRegularFile));
+    }
+
+    /// <summary>DQ-138: a regular file whose bytes cannot be read says so, not any other reason.</summary>
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public async Task A_file_that_cannot_be_read_is_listed_as_such()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are Unix only.");
+        Write("skills/caveman/closed.md", "Text.\n");
+        string closed = Path.Combine(SkillFolder, "closed.md");
+        File.SetUnixFileMode(closed, UnixFileMode.None);
+        try
+        {
+            await _fixture.StartAsync();
+
+            SkillFolder folder = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
+
+            folder.Files.ShouldContain(new SkillFileRow("closed.md", SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead));
+        }
+        finally
+        {
+            File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
     }
 
     [Fact]
@@ -120,7 +162,7 @@ public sealed class SkillFilesTests : IAsyncDisposable
             folder.Files.ShouldBe([
                 new SkillFileRow("SKILL.md", SkillFileKind.Text),
                 new SkillFileRow("SOURCE.md", SkillFileKind.Text),
-                new SkillFileRow("locked", SkillFileKind.Unreadable),
+                new SkillFileRow("locked", SkillFileKind.Unreadable, SkillFileUnreadableReason.FolderUnreadable),
                 new SkillFileRow("references/levels.md", SkillFileKind.Text)]);
 
             // The developer names it, but cannot be given a skill with a folder Saffron cannot read: its own row has the

@@ -260,6 +260,16 @@ public sealed class SkillManagerTests : IAsyncDisposable
         Read("agents/talker.md").ShouldNotContain("skills");
     }
 
+    /// <summary>DQ-118: an agent left out of the Add chip for having no Read is named, so it is not silently missing.</summary>
+    [Fact]
+    public async Task The_Add_chip_names_the_agents_left_out_for_having_no_Read()
+    {
+        Write("agents/talker.md", "---\nname: talker\ndescription: Talks.\n---\n\nTalk.\n");
+        await _fixture.StartAsync();
+
+        (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull().NoRead.ShouldBe(["talker"]);
+    }
+
     [Fact]
     public async Task The_Add_chip_does_not_offer_a_projects_agents_for_a_home_skill_the_project_has_its_own_of()
     {

@@ -293,7 +293,7 @@ internal sealed partial class ThreadEngine
 
             if (FileOnTheWay(folder, file) is string onTheWay)
             {
-                // DQ-140: placeholder wording for the designer (review 0001, 3e n7).
+                // DQ-140, as the designer answered it (review 0001, 3e n7).
                 return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"{onTheWay} is a file, not a folder.");
             }
 

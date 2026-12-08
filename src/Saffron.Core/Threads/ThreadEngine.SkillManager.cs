@@ -44,13 +44,15 @@ internal sealed partial class ThreadEngine
             // Safety says so rather than "none" (review 0001, 3e step 2 m-3); the page says what its files are.
         }
 
+        bool projectHasIt = ProjectHasSkill(place, page.Ref.Name);
         return page with
         {
             Origin = origin is null ? null : OriginShown(origin),
             AsksBeforeScripts = asks,
             Scripts = scripts is { Count: > 0 } ? scripts : null,
             ScriptsUnknown = files is null,
-            CanCarry = CanCarry(page.Ref, agents, ProjectHasSkill(place, page.Ref.Name)) is { Count: > 0 } offered ? offered : null,
+            CanCarry = CanCarry(page.Ref, agents, projectHasIt) is { Count: > 0 } offered ? offered : null,
+            NoRead = CanCarry(page.Ref, agents, projectHasIt, readsSkills: false) is { Count: > 0 } noRead ? noRead : null,
         };
     }
 
@@ -71,12 +73,13 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The place's agents that load, list Read (review 0001, 3a m-1) and could carry the skill but do not (section 7): a project's skill, the project's agents;
-    /// a home skill, the home agents, and the project's when the project has no skill of that name (its own would win).
+    /// a home skill, the home agents, and the project's when the project has no skill of that name (its own would win). With
+    /// <paramref name="readsSkills"/> false, the agents left out of that list only for having no Read (DQ-118).
     /// </summary>
-    private static List<string> CanCarry(DefinitionRef skill, IReadOnlyList<AgentListing> agents, bool projectHasIt)
+    private static List<string> CanCarry(DefinitionRef skill, IReadOnlyList<AgentListing> agents, bool projectHasIt, bool readsSkills = true)
     {
         return [.. agents
-            .Where(agent => agent.State == AgentListingState.Ready && agent.ReadsSkills && !(agent.Skills ?? []).Any(use => use.Name == skill.Name))
+            .Where(agent => agent.State == AgentListingState.Ready && agent.ReadsSkills == readsSkills && !(agent.Skills ?? []).Any(use => use.Name == skill.Name))
             .Where(agent => skill.Origin == AgentOrigin.Project
                 ? agent.Root == DefinitionRootKind.Project
                 : agent.Root == DefinitionRootKind.Home || !projectHasIt)

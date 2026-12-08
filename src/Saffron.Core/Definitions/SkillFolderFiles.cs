@@ -88,12 +88,12 @@ internal static class SkillFolderFiles
     /// <summary>
     /// Every file in the skill, <c>SKILL.md</c> first, then by path, at most <see cref="DefinitionStore.MaxSkillFiles"/>
     /// and <see cref="DefinitionStore.MaxSkillDepth"/> folders deep. A link, a name <see cref="Resolve"/> refuses and a
-    /// subfolder that cannot be read are listed as unreadable and never entered (review 0001, 3e m1 and m2). Throws only
-    /// when the skill's own folder cannot be read.
+    /// subfolder that cannot be read are listed as unreadable, each with the one reason that applies (DQ-138), and never
+    /// entered (review 0001, 3e m1 and m2). Throws only when the skill's own folder cannot be read.
     /// </summary>
     public static async Task<List<SkillFileRow>> ListAsync(string folder, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
     {
-        List<(string Relative, string Full, bool Unreadable)> found = [];
+        List<(string Relative, string Full, SkillFileUnreadableReason? Unreadable)> found = [];
         Stack<(string Folder, int Depth)> pending = new([(folder, 0)]);
         while (pending.TryPop(out (string Folder, int Depth) next) && found.Count < DefinitionStore.MaxSkillFiles)
         {
@@ -105,7 +105,7 @@ internal static class SkillFolderFiles
             catch (Exception failure) when (next.Depth > 0 && failure is IOException or UnauthorizedAccessException)
             {
                 // One subfolder that cannot be read is one unreadable row, not a skill that cannot be shown (review 0001, 3e m2).
-                found.Add((Path.GetRelativePath(folder, next.Folder).Replace(Path.DirectorySeparatorChar, '/'), next.Folder, true));
+                found.Add((Path.GetRelativePath(folder, next.Folder).Replace(Path.DirectorySeparatorChar, '/'), next.Folder, SkillFileUnreadableReason.FolderUnreadable));
                 continue;
             }
 
@@ -130,16 +130,17 @@ internal static class SkillFolderFiles
                 }
 
                 // A name Resolve refuses never opens, so it is listed as such (review 0001, 3e m1); that takes in a hidden character.
-                found.Add((relative, entry, link || Resolve(folder, relative) is null));
+                found.Add((relative, entry, link ? SkillFileUnreadableReason.Link : Resolve(folder, relative) is null ? SkillFileUnreadableReason.Name : null));
             }
         }
 
         List<SkillFileRow> rows = [];
-        foreach ((string relative, string full, bool unreadable) in found.Take(DefinitionStore.MaxSkillFiles))
+        foreach ((string relative, string full, SkillFileUnreadableReason? unreadable) in found.Take(DefinitionStore.MaxSkillFiles))
         {
             string shown = HiddenCharacters.Replace(relative);
-            SkillFileKind kind = unreadable ? SkillFileKind.Unreadable : await KindAsync(full, isRegularFile, cancellationToken).ConfigureAwait(false);
-            rows.Add(new SkillFileRow(shown, kind));
+            rows.Add(unreadable is { } reason
+                ? new SkillFileRow(shown, SkillFileKind.Unreadable, reason)
+                : await RowAsync(shown, full, isRegularFile, cancellationToken).ConfigureAwait(false));
         }
 
         return [.. rows.OrderBy(row => row.Path == SkillParser.FileName ? 0 : 1).ThenBy(row => row.Path, StringComparer.Ordinal)];
@@ -164,26 +165,32 @@ internal static class SkillFolderFiles
         }
     }
 
-    private static async Task<SkillFileKind> KindAsync(string file, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+    /// <summary>A file that is not a link and has a name Saffron opens: text, binary, too large, or the one reason it never opens.</summary>
+    private static async Task<SkillFileRow> RowAsync(string shown, string file, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
     {
+        if (isRegularFile is not null && !isRegularFile(file))
+        {
+            return new SkillFileRow(shown, SkillFileKind.Unreadable, SkillFileUnreadableReason.NotRegularFile);
+        }
+
         try
         {
             if (new FileInfo(file).Length > DefinitionStore.MaxAgentBytes)
             {
-                return SkillFileKind.TooLarge;
+                return new SkillFileRow(shown, SkillFileKind.TooLarge);
             }
 
             byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
-            return Text(bytes) is null ? SkillFileKind.Binary : SkillFileKind.Text;
+            return new SkillFileRow(shown, Text(bytes) is null ? SkillFileKind.Binary : SkillFileKind.Text);
         }
         catch (DefinitionFormatException)
         {
-            // Not a regular file, or it grew past the limit while it was read.
-            return SkillFileKind.Unreadable;
+            // Swapped for a link or a pipe since it was checked, or grown past the limit while it was read: it never opens.
+            return new SkillFileRow(shown, SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return SkillFileKind.Unreadable;
+            return new SkillFileRow(shown, SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead);
         }
     }
 }
