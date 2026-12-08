@@ -11,6 +11,8 @@ here", after spike S10.
 provider's to run), [0023](0023-slice-2b-spawn-contract.md) (the CLI's sandbox and Bash), in
 direction only; the points that change are listed in proposal 0002 section 6 and will be written up
 when it is approved.
+**Amended by:** [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) (2026-12-08, owner: folders the user
+lists from the home folder are bound read-only; a deny list can never be)
 **Evidence:** [spike S10](../../spikes/s10-command-sandbox/RESULT.md)
 **Risks:** R-054 raised; Y-1, R-029, R-031 and R-014 to narrow once built
 

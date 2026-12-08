@@ -119,6 +119,9 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   the CLI's Bash and sandbox are not relied on. Linux uses bwrap and libseccomp; macOS and Windows
   commands are paused; built as slice 2e ([0038](docs/decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
   proposal 0002, spike S10).
+- Saffron's sandbox binds the toolchain folders the user lists in their own settings (never a project file) read-only,
+  with a deny list of credential and Saffron folders; amends 0038 and 0040
+  ([0059](docs/decisions/0059-the-sandbox-mounts-named-toolchain-folders-read-only.md), R-065 accepted by the owner).
 - No Flatpak target: Linux releases are AppImage and `.deb` ([0039](docs/decisions/0039-drop-the-flatpak-target.md)).
 - A workflow step is its own agent with its own tools and session, sent its `with:` values as fenced data before its task,
   which comes last; the handoff is one store write; an unreadable copy fails that thread closed

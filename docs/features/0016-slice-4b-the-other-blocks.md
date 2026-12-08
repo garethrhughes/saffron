@@ -86,6 +86,12 @@ this part adds. 4c's exit, Feature cycle from brief to "ready to commit", needs 
   override it, and an agent file that still carries the old git paragraph, or has it deleted, changes nothing. It
   describes the rules; the git guard and the sandbox still enforce them. A step that a later gate shows is told to put
   questions in its returned fields. (Added 2026-12-08 after the review of streams A and B; infosec I-1.)
+- **AC-15** Toolchains in the sandbox (ADR 0059, R-065): the sandbox binds, read-only, the home folders listed in the
+  user's own settings (defaults detected: `~/.dotnet`, `~/.nuget/packages`, `~/.asdf`); a project file can't add one; a
+  listed folder that is, contains or links into a deny-list folder, or is home itself, is refused with a reason; PATH
+  gains their bin folders and tool homes point at sandbox scratch; a write into a listed folder fails; still no network.
+  This repository's `project.commands.check` runs through the real sandbox and passes. Built as a follow-up to stream C,
+  before stream D. (Added 2026-12-08, owner's decision.)
 
 ## 1. Conditions (Core)
 

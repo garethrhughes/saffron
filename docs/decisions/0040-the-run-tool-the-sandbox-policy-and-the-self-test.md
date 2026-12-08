@@ -7,6 +7,9 @@ accepted; the points below are the build's reading of them, taken on his behalf.
 **Amends:** [0025](0025-slice-2b-permissions-and-approval.md) (one more fixed rule),
 [0030](0030-git-guard-refuses-commit-and-publish.md) (the guard now holds the agent's git alone; no CLI deny rules),
 [0008](0008-process-boundaries.md) (the bridge carries a second tool)
+**Amended by:** [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) (2026-12-08, owner: point 3's hidden
+home folder gains read-only binds of the toolchain folders the user lists, with a deny list; the environment gains their
+PATH entries and tool home variables)
 **Risks:** R-054 raised; R-029, R-031 narrowed; R-052 and Y-1 closed pending the owner (feature 0006, section 6)
 
 ## Context
