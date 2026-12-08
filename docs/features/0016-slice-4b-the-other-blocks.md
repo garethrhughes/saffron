@@ -238,6 +238,14 @@ first step when none is, not the step that ran last; in the loop's last round it
 (placeholder, DQ-177). With a draft typed while a card waits, the line above the composer says "Answer the card above
 first"; without one, the placeholder alone says it.
 
+**Nested loops (review fixes of streams A and B, 2026-12-08; the live rule decided by the coordinator, on record).** An
+inner loop's run is named under the outer round it ran in (`<loop>r<n>.<i>`), so its headers count as steps of that outer
+round: the outer loop's earlier rounds, inner rounds and all, fold into one row once its round 2 or later has begun, and a
+header of another loop with the same round number is not that round's. One fold per loop, as WsRounds draws: only the
+newest loop's earlier rounds are folded. Live, an inner loop's earlier rounds fold while it runs; when the newest outer
+round's own header arrives, an inner fold inside that round goes back to its rows, so live matches what a thread loaded
+then shows and two folds never read "Round 1".
+
 ## 6. `run` and `.saffron/commands.yml`
 
 `commands.yml`: `{ <name>: <one-line command> }`, names by the step-id rule, at most 64 entries, each at most 4,096

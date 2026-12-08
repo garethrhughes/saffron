@@ -451,6 +451,40 @@ public sealed class GateTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_gate_answer_that_ends_a_loops_last_round_asks_with_a_stored_question_whose_answer_is_taken()
+    {
+        // Re-review of streams A and B, Major: the walk from a gate's answer reaches the loop's ask; its request is stored.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Signed off once
+            steps:
+              - loop:
+                  until: brief_ok.decision == "accept"
+                  max_rounds: 1
+                  on_exhausted: ask
+                  steps:
+                    - agent: architect
+                    - id: brief_ok
+                      gate:
+                        show: [architect.plan]
+              - agent: developer
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
+        ThreadId thread = await StartAsync();
+        await WaitForAsync(thread, ThreadState.NeedsYou);
+        long gate = RequestSeq();
+        (await Threads.AnswerGateAsync(thread, gate, new GateAnswer(GateAnswers.Revise, Feedback), Token)).ShouldBe(SendBlock.None);
+
+        await using ThreadView view = _fixture.Observe(thread);
+        // The card and the header come in one batch (ShowAnswered).
+        await view.WaitForAsync(rested => rested.Header?.Reason == ThreadStateReason.RoundsExhausted);
+        long asked = RequestSeq();
+        SendBlock answered = await Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.Stop, Token);
+
+        (asked > gate, view.Rounds?.RequestSeq, answered).ShouldBe((true, (long?)asked, SendBlock.None));
+    }
+
+    [Fact]
     public async Task A_thread_deleted_as_its_next_question_is_being_notified_leaves_no_notification_up()
     {
         // Infosec N-2 of streams A and B: the delete withdrew the notification before it was sent.

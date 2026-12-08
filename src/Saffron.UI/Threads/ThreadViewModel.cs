@@ -407,6 +407,21 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 break;
             }
 
+            if (Rows[index] is RoundsFoldRow dissolved)
+            {
+                // Re-review of streams A and B, decided: one fold per loop, as WsRounds draws. An inner loop's fold inside
+                // this round goes back to its rows, as a thread loaded now draws it; an open one's rows already show.
+                Rows.RemoveRange(index, 1);
+                if (dissolved.IsExpanded)
+                {
+                    Regroup(index, 0);
+                }
+                else
+                {
+                    InsertRows(index, [.. dissolved.Folded]);
+                }
+            }
+
             first = index;
         }
 

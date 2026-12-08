@@ -351,10 +351,25 @@ public sealed class RoundsFoldTests : IDisposable
         Shape(thread).ShouldBe(["step:Step 1", "fold:Round 1", "step:Step 2 · round 1", "step:Step 3 · round 2", "folded:10,11,12"]);
     }
 
-    [Fact]
-    public void A_loop_inside_a_loop_folds_the_same_live_as_loaded()
+    /// <summary>
+    /// <see cref="NestedRounds"/> with the inner loop run twice in outer round 2 as well: live, that inner round 1 folds
+    /// before the outer round 2's reviewer begins.
+    /// </summary>
+    private static List<ThreadItem> NestedRoundsTwiceInside() =>
+    [
+        .. NestedRounds().Take(5),
+        new StepHeaderItem(22, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2, "1r2.0"),
+        new StepHeaderItem(23, 3, "review", "reviewer", "sonnet", Round: 2, Loop: "1"),
+    ];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_loop_inside_a_loop_folds_the_same_live_as_loaded(bool twiceInside)
     {
-        List<ThreadItem> items = NestedRounds();
+        // Re-review of streams A and B, decided: one fold per loop, as WsRounds draws; an inner fold inside the newest outer
+        // round goes back to its rows when that round's own header arrives.
+        List<ThreadItem> items = twiceInside ? NestedRoundsTwiceInside() : NestedRounds();
         ThreadViewModel loaded = _harness.Ui.Run(() => Shown(items));
         ThreadViewModel live = _harness.Ui.Run(() => Shown([items[0]]));
 
@@ -370,8 +385,7 @@ public sealed class RoundsFoldTests : IDisposable
     public void An_inner_loops_second_round_in_the_newest_outer_round_stays_with_that_round()
     {
         // The first scan took a header by its round alone: the inner loop's round 2 began the outer round 2.
-        List<ThreadItem> items = [.. NestedRounds().Take(5), new StepHeaderItem(22, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2, "1r2.0"), new StepHeaderItem(23, 3, "review", "reviewer", "sonnet", Round: 2, Loop: "1")];
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(items));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(NestedRoundsTwiceInside()));
 
         Shape(thread).ShouldBe(["step:Step 1", "fold:Round 1", "step:Step 2 · round 1", "step:Step 2 · round 2", "step:Step 3 · round 2", "folded:10,11,12"]);
     }
