@@ -103,7 +103,6 @@ public sealed class SkillFilesTests : IAsyncDisposable
         folder.Files.ShouldContain(new SkillFileRow(relative, SkillFileKind.Unreadable, SkillFileUnreadableReason.Name));
     }
 
-    /// <summary>DQ-138: a pipe is listed with the one reason that applies, that it is not a regular file.</summary>
     [Fact]
     public async Task A_folder_swapped_for_a_link_while_the_skill_is_listed_never_reads_the_file_outside_infosec_0015_L1()
     {
@@ -131,6 +130,39 @@ public sealed class SkillFilesTests : IAsyncDisposable
         folder.Files.Single(row => row.Path == "d/f.md").ShouldBe(new SkillFileRow("d/f.md", SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead));
     }
 
+    /// <summary>Re-review of feature 0015, Minor 1: a subfolder swapped for a link after its parent was listed is not entered.</summary>
+    [Fact]
+    public async Task A_subfolder_swapped_for_a_link_before_it_is_entered_is_listed_as_a_link_and_not_entered()
+    {
+        Write("skills/caveman/d/f.md", "In the skill.\n");
+        Write("skills/caveman/e.md", "After d, in the skill's own folder.\n");
+        string outside = Path.Combine(_fixture.Root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "secret.md"), "Mine.\n");
+        await _fixture.StartAsync();
+
+        // e.md sorts after d, so it is read once d was seen as a folder and before d is entered.
+        string first = Path.Combine(SkillFolder, "e.md");
+        bool swapped = false;
+        _fixture.Files.Looking = path =>
+        {
+            // The parent's files are read before d is entered: a command puts a link to the user's files where d was.
+            if (path == first && !swapped)
+            {
+                Directory.Move(Path.Combine(SkillFolder, "d"), Path.Combine(SkillFolder, "d-old"));
+                Directory.CreateSymbolicLink(Path.Combine(SkillFolder, "d"), outside);
+                swapped = true;
+            }
+        };
+
+        SkillFolder folder = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
+
+        swapped.ShouldBeTrue();
+        folder.Files.ShouldContain(new SkillFileRow("d", SkillFileKind.Unreadable, SkillFileUnreadableReason.Link));
+        folder.Files.Where(row => row.Path.StartsWith("d/", StringComparison.Ordinal)).ShouldBeEmpty();
+    }
+
+    /// <summary>DQ-138: a pipe is listed with the one reason that applies, that it is not a regular file.</summary>
     [Fact]
     public async Task A_pipe_in_a_skill_is_listed_as_not_a_regular_file()
     {

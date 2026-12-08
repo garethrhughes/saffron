@@ -128,6 +128,30 @@ public sealed class SkillsAnswersTests : IDisposable
         _harness.Keyboard.Listening(Escape).ShouldBe(0);
     }
 
+    /// <summary>Re-review of feature 0015, Minor 2: a box left open takes Esc again when the destination is shown again.</summary>
+    [Fact]
+    public async Task Esc_cancels_Add_a_files_box_again_after_coming_back_to_the_destination()
+    {
+        await ShowAsync();
+        _harness.Ui.Post(() => Agents.AddFileCommand.Execute(null));
+        _harness.Ui.Post(() => Agents.NewFilePath = "references/notes.md");
+        GoTo(RailDestination.Workspace);
+        await _harness.Ui.Until(() => !Agents.IsShown);
+
+        GoTo(RailDestination.AgentsAndSkills);
+        await _harness.Ui.Until(() => Agents.IsShown);
+        _harness.Ui.Post(() => Agents.AddFileFocusGainedCommand.Execute(null));
+
+        _harness.Ui.Run(() => _harness.Keyboard.Press(Escape)).ShouldBeTrue();
+        _harness.Ui.Run(() => Agents.IsAddingFile).ShouldBeFalse();
+    }
+
+    private void GoTo(RailDestination destination)
+    {
+        RailItem item = _harness.Ui.Run(() => _shell.Destinations.Single(entry => entry.Destination == destination));
+        _harness.Ui.Post(() => item.SelectCommand.Execute(item));
+    }
+
     [Fact]
     public async Task Esc_in_the_editor_does_not_cancel_Add_a_files_box()
     {

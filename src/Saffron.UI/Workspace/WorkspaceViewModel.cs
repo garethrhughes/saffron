@@ -425,7 +425,18 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     ? ImportSentences.PreviewDialog(shown)
                     : ImportSentences.RefusedDialog(((ImportRefused)result).Reason, ((ImportRefused)result).Detail, target, fromFolder);
                 preview = result as ImportPreview;
-                choice = ImportSentences.Answer(dialog, await Dialogs.AskFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false));
+                if (await AskUnlessCancelledAsync(dialog, cancellationToken).ConfigureAwait(false) is not DialogAnswer answer)
+                {
+                    // Cancelled between the check above and the dialog's turn on the UI thread: still never shown (re-review, nit).
+                    if (preview is not null)
+                    {
+                        await Task.Run(() => _services.Threads.DiscardImportAsync(preview.Id, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
+                    }
+
+                    return false;
+                }
+
+                choice = ImportSentences.Answer(dialog, answer);
                 if (preview is not null && choice is not (ImportChoice.AsWritten or ImportChoice.Rewrite))
                 {
                     // Cancelled, closed or another folder picked: the engine lets go of the preview now (review 0001, 3c m-1).
@@ -472,6 +483,28 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         {
             Volatile.Write(ref _picking, 0);
         }
+    }
+
+    /// <summary>
+    /// Shows <paramref name="dialog"/> from any thread, unless <paramref name="cancellationToken"/> is cancelled by the time
+    /// its post runs on the UI thread, where Cancel runs too; null then, and nothing is shown.
+    /// </summary>
+    private Task<DialogAnswer?> AskUnlessCancelledAsync(DialogRequest dialog, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<DialogAnswer?> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                answer.TrySetResult(null);
+                return;
+            }
+
+            _ = RelayAsync();
+        });
+        return answer.Task;
+
+        async Task RelayAsync() => answer.TrySetResult(await Dialogs.AskAsync(dialog).ConfigureAwait(false));
     }
 
     public void Apply(WorkspaceDeltaBatch batch)

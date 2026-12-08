@@ -98,13 +98,14 @@ internal static class SkillFolderFiles
     {
         string real = FolderPaths.Resolved(folder) ?? throw new IOException("The skill's folder cannot be resolved.");
         string inside = Path.TrimEndingDirectorySeparator(real) + Path.DirectorySeparatorChar;
-        List<(string Relative, string Full, SkillFileUnreadableReason? Unreadable)> found = [];
+        List<SkillFileRow> rows = [];
         Stack<(string Folder, int Depth)> pending = new([(folder, 0)]);
-        while (pending.TryPop(out (string Folder, int Depth) next) && found.Count < DefinitionStore.MaxSkillFiles)
+        while (pending.TryPop(out (string Folder, int Depth) next) && rows.Count < DefinitionStore.MaxSkillFiles)
         {
+            string shownFolder = HiddenCharacters.Replace(Path.GetRelativePath(folder, next.Folder).Replace(Path.DirectorySeparatorChar, '/'));
             if (next.Depth > 0 && SubfolderMoved(next.Folder, inside) is { } moved)
             {
-                found.Add((Path.GetRelativePath(folder, next.Folder).Replace(Path.DirectorySeparatorChar, '/'), next.Folder, moved));
+                rows.Add(new SkillFileRow(shownFolder, SkillFileKind.Unreadable, moved));
                 continue;
             }
 
@@ -116,12 +117,18 @@ internal static class SkillFolderFiles
             catch (Exception failure) when (next.Depth > 0 && failure is IOException or UnauthorizedAccessException)
             {
                 // One subfolder that cannot be read is one unreadable row, not a skill that cannot be shown (review 0001, 3e m2).
-                found.Add((Path.GetRelativePath(folder, next.Folder).Replace(Path.DirectorySeparatorChar, '/'), next.Folder, SkillFileUnreadableReason.FolderUnreadable));
+                rows.Add(new SkillFileRow(shownFolder, SkillFileKind.Unreadable, SkillFileUnreadableReason.FolderUnreadable));
                 continue;
             }
 
+            // The folder's files are read before any subfolder is entered: each subfolder is checked again at the moment it is.
             foreach (string entry in entries)
             {
+                if (rows.Count >= DefinitionStore.MaxSkillFiles)
+                {
+                    break;
+                }
+
                 string name = Path.GetFileName(entry);
                 if (IsLeftOut(name))
                 {
@@ -141,17 +148,12 @@ internal static class SkillFolderFiles
                 }
 
                 // A name Resolve refuses never opens, so it is listed as such (review 0001, 3e m1); that takes in a hidden character.
-                found.Add((relative, entry, link ? SkillFileUnreadableReason.Link : Resolve(folder, relative) is null ? SkillFileUnreadableReason.Name : null));
+                string shown = HiddenCharacters.Replace(relative);
+                SkillFileUnreadableReason? unreadable = link ? SkillFileUnreadableReason.Link : Resolve(folder, relative) is null ? SkillFileUnreadableReason.Name : null;
+                rows.Add(unreadable is { } reason
+                    ? new SkillFileRow(shown, SkillFileKind.Unreadable, reason)
+                    : await RowAsync(shown, entry, isRegularFile, real, cancellationToken).ConfigureAwait(false));
             }
-        }
-
-        List<SkillFileRow> rows = [];
-        foreach ((string relative, string full, SkillFileUnreadableReason? unreadable) in found.Take(DefinitionStore.MaxSkillFiles))
-        {
-            string shown = HiddenCharacters.Replace(relative);
-            rows.Add(unreadable is { } reason
-                ? new SkillFileRow(shown, SkillFileKind.Unreadable, reason)
-                : await RowAsync(shown, full, isRegularFile, real, cancellationToken).ConfigureAwait(false));
         }
 
         return [.. rows.OrderBy(row => row.Path == SkillParser.FileName ? 0 : 1).ThenBy(row => row.Path, StringComparer.Ordinal)];
