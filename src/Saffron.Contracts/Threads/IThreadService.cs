@@ -150,6 +150,14 @@ public interface IThreadService
     /// </summary>
     Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Answers a workflow thread that needs the user because a loop's rounds ran out (feature 0016, section 4): One more
+    /// round runs the loop again from its first step, Accept goes on after the loop, Stop stops the thread. The answer is a
+    /// <c>decision</c> event. Refused with ThreadBusy when the thread is not waiting for it, or with the provider's block when
+    /// a step would run.
+    /// </summary>
+    Task<SendBlock> AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, CancellationToken cancellationToken);
+
     /// <summary>Failed to Stopped with reason None; the failure card goes, the error row stays. Does nothing in any other state.</summary>
     Task StopAsync(ThreadId thread, CancellationToken cancellationToken);
 

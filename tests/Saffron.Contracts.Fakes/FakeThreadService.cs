@@ -620,6 +620,22 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(SendBlock.None);
     }
 
+    private readonly List<(ThreadId Thread, RoundsAnswer Answer)> _roundsAnswers = [];
+
+    /// <summary>Every answer to a rounds-exhausted thread, in order (feature 0016, section 4).</summary>
+    public IReadOnlyList<(ThreadId Thread, RoundsAnswer Answer)> RoundsAnswers => Snapshot(_roundsAnswers);
+
+    /// <summary>Records the answer; the card that asks for it is stream B's (feature 0016, section 4).</summary>
+    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _roundsAnswers.Add((thread, answer));
+        }
+
+        return Task.FromResult(SendBlock.None);
+    }
+
     private readonly List<AnswerCall> _answers = [];
 
     /// <summary>Every answer to an approval card, in order, whether or not it was pending.</summary>

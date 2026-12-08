@@ -1,7 +1,8 @@
 namespace Saffron.Core.Workflows;
 
 /// <summary>
-/// Which blocks this build runs (feature 0013, AC-3; ADR 0051). A valid file that uses another block is listed and cannot
+/// Which blocks this build runs (feature 0013, AC-3; ADR 0051): agent steps, and since 4b's stream A <c>loop</c> and <c>if</c>
+/// (feature 0016). A valid file that uses another block is listed and cannot
 /// be chosen, with the block it uses; no slice of the build plan is named (DQ-146). An agent step given <c>thread.diff</c>
 /// is not run yet either: the diff is 4b's, and a step must not be sent "(none)" in its place.
 /// </summary>
@@ -11,7 +12,7 @@ public static class WorkflowSupport
     public static WorkflowBlock? FirstNotRun(WorkflowDefinition workflow)
     {
         ArgumentNullException.ThrowIfNull(workflow);
-        return workflow.AllBlocks().FirstOrDefault(block => block is not AgentBlock || GivesDiff(block));
+        return workflow.AllBlocks().FirstOrDefault(block => block is not (AgentBlock or LoopBlock or IfBlock) || GivesDiff(block));
     }
 
     /// <summary>The line the menu shows for <paramref name="block"/>.</summary>

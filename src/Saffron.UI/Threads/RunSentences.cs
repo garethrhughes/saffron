@@ -96,6 +96,9 @@ public static class RunSentences
 
         // DQ-147, as built (feature 0013, section 3).
         RunErrorKind.WorkflowCopyUnreadable => "Saffron can't read this thread's copy of its workflow. Start a new thread to run the workflow.",
+
+        // PLACEHOLDER (feature 0016, section 4): no frame draws on_exhausted: fail; WsRounds draws ask.
+        RunErrorKind.RoundsExhausted => "The loop used all its rounds and its condition still isn't met. Retry runs one more round.",
         _ => "The run stopped.",
     };
 

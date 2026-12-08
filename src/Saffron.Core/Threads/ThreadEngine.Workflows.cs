@@ -12,12 +12,15 @@ using Saffron.Core.Workflows;
 namespace Saffron.Core.Threads;
 
 /// <summary>
-/// A workflow thread as it runs (feature 0013, section 4.1): parsed from the thread's copy, never from the files on disk.
-/// 4a runs agent steps only, so the cursor is an index into the top-level steps. Its fields change only under the thread's lock.
+/// A workflow thread as it runs (feature 0013, section 4.1; feature 0016, section 2): parsed from the thread's copy, never
+/// from the files on disk. The cursor is a path of frames the <see cref="WorkflowWalker"/> moves. Its fields change only
+/// under the thread's lock.
 /// </summary>
-internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDictionary<string, ThreadAgent> agents, string task)
+internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDictionary<string, ThreadAgent> agents, string task) : IWorkflowValues
 {
     public WorkflowDefinition Definition { get; } = definition;
+
+    public WorkflowWalker Walker { get; } = new(definition);
 
     /// <summary>The thread's copy of each agent the workflow names, by name.</summary>
     public IReadOnlyDictionary<string, ThreadAgent> Agents { get; } = agents;
@@ -25,14 +28,23 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary><c>thread.task</c>: the thread's first message. Confidential: never logged.</summary>
     public string Task { get; } = task;
 
-    /// <summary>The steps in order; a copy with any other block is never a <see cref="ThreadWorkflow"/> in 4a.</summary>
-    public IReadOnlyList<AgentBlock> Steps { get; } = [.. definition.Steps.Cast<AgentBlock>()];
+    /// <summary>Where the workflow is: the step to run next or that is running, past the end, or at a loop whose rounds ran out.</summary>
+    public IReadOnlyList<Frame> Frames { get; set; } = [new Frame(0)];
 
-    /// <summary>The index of the step to run next or that is running; <see cref="Steps"/>' count once the workflow has ended.</summary>
-    public int Cursor { get; set; }
+    /// <summary>The cursor of the step that ran last; null until one has. Owns a message while no step is at the cursor (AC-10).</summary>
+    public IReadOnlyList<Frame>? LastRan { get; set; }
+
+    /// <summary>For a thread being started: the walk from the first block, whose events are written with the thread (feature 0016, section 3).</summary>
+    public Walk? Start { get; set; }
+
+    /// <summary>The cursor the step whose header is the latest began at: a step begun again in a later round is a new execution.</summary>
+    public IReadOnlyList<Frame>? BegunAt { get; set; }
 
     /// <summary>The latest completed execution's returned JSON, by step id (AC-6). Confidential: never logged.</summary>
     public Dictionary<string, JsonElement> Outputs { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The steps whose latest execution is a skip (ADR 0058, point 2).</summary>
+    public HashSet<string> Skipped { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The provider's session of each step that has one, by step id (AC-7), as <c>thread_step_session</c> holds them.</summary>
     public Dictionary<string, string> Sessions { get; } = new(StringComparer.Ordinal);
@@ -40,28 +52,59 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>The header row of the step that runs now, or ran last, to draw its outcome in place (section 6).</summary>
     public StepHeaderItem? Header { get; set; }
 
-    /// <summary>The step the next turn runs; null once the workflow has ended.</summary>
-    public AgentBlock? Running => Cursor < Steps.Count ? Steps[Cursor] : null;
+    /// <summary>What the cursor points at; the copy is refused at load when it points at nothing.</summary>
+    public WorkflowPlace Place => Walker.Place(Frames) ?? throw new InvalidOperationException("The cursor does not resolve.");
 
-    /// <summary>Whose agent and session a turn uses: the running step, or after the end the last step (AC-10).</summary>
-    public AgentBlock Owner => Running ?? Steps[^1];
+    /// <summary>The step the next turn runs; null once the workflow has ended or while a loop's rounds have run out.</summary>
+    public AgentBlock? Running => Walker.StepAt(Frames) as AgentBlock;
 
-    public bool HasNext => Cursor + 1 < Steps.Count;
+    /// <summary>A loop's rounds ran out and the cursor waits at its end (feature 0016, section 4).</summary>
+    public bool Exhausted => Place.Kind == PlaceKind.Exhausted;
+
+    /// <summary>Whose agent and session a turn uses: the running step, or while none is, the step that ran last (AC-10).</summary>
+    public AgentBlock Owner => Running ?? (AgentBlock)Walker.StepAt(LastRan ?? throw new InvalidOperationException("No step has run."))!;
 
     /// <summary>
-    /// The running step has begun: its header is the latest. False for a step handed off to while the thread stopped, which
-    /// the next turn begins (review of 4a, item 6); true after the end.
+    /// The running step has begun: its header is the latest, begun at this cursor. False for a step handed off to while the
+    /// thread stopped, which the next turn begins (review of 4a, item 6); true while no step is at the cursor.
     /// </summary>
-    public bool RunningBegun => Running is not AgentBlock running || Header?.Step == running.StepId;
+    public bool RunningBegun => Running is null || (BegunAt is not null && BegunAt.SequenceEqual(Frames));
 
-    /// <summary>The cursor as stored (section 4.1): <c>{"path":[i]}</c>, and once ended the last step that ran.</summary>
+    /// <summary>The cursor as stored (feature 0016, section 2): its frames, and while no step is at them the step that ran last.</summary>
     public string CursorJson() => JsonSerializer.Serialize(
-        new WorkflowCursor([Cursor], Running is null ? [Steps.Count - 1] : null), EventJson.Default.WorkflowCursor);
+        new WorkflowCursor(Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null), EventJson.Default.WorkflowCursor);
 
     /// <summary>What the running step is sent (section 4.3).</summary>
-    public string Compose() => StepMessage.Compose(Task, Running ?? throw new InvalidOperationException("The workflow has ended."), Resolve);
+    public string Compose() => StepMessage.Compose(Task, Running ?? throw new InvalidOperationException("No step is running."), Resolve);
 
-    /// <summary>A reference's value (AC-6): a field of the step's latest completed execution, the task, or an input; null for none.</summary>
+    /// <summary>Where the walk goes after the running step completed with <paramref name="returned"/>. Changes nothing.</summary>
+    public Walk AfterStep(JsonElement returned) =>
+        Walker.Advance(Frames, new Completing(this, (Running ?? throw new InvalidOperationException("No step is running.")).StepId, returned));
+
+    /// <summary>
+    /// Takes <paramref name="walk"/>: the running step's output when it completed with <paramref name="returned"/>, the
+    /// steps it passed over, and its cursor.
+    /// </summary>
+    public void Apply(Walk walk, JsonElement? returned)
+    {
+        ArgumentNullException.ThrowIfNull(walk);
+        if (returned is JsonElement output && Running is AgentBlock ran)
+        {
+            Outputs[ran.StepId] = output.Clone();
+            Skipped.Remove(ran.StepId);
+            LastRan = Frames;
+        }
+
+        foreach (StepSkipped skip in walk.Events.OfType<StepSkipped>())
+        {
+            Outputs.Remove(skip.Step);
+            Skipped.Add(skip.Step);
+        }
+
+        Frames = walk.Frames;
+    }
+
+    /// <summary>A reference's value (AC-6): a field of the step's latest completed execution, the task, or an input; null for none or a skip.</summary>
     public JsonElement? Resolve(Reference reference)
     {
         ArgumentNullException.ThrowIfNull(reference);
@@ -73,11 +116,48 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
                 WorkflowInput? input = Definition.Inputs.FirstOrDefault(candidate => candidate.Name == reference.Name);
                 string? text = input is { FromTask: true } ? Task : input?.Default;
                 return text is null ? null : JsonSerializer.SerializeToElement(text, EventJson.Default.String);
-            case ReferenceKind.Step when Outputs.TryGetValue(reference.Name, out JsonElement output):
+            case ReferenceKind.Step when !Skipped.Contains(reference.Name) && Outputs.TryGetValue(reference.Name, out JsonElement output):
                 return StepMessage.Field(output, reference.Fields);
             default:
                 return null;
         }
+    }
+
+    public bool IsSkipped(string stepId) => Skipped.Contains(stepId);
+
+    /// <summary>A cursor's frames as stored.</summary>
+    public static IReadOnlyList<CursorFrame> Stored(IReadOnlyList<Frame> frames) =>
+        [.. frames.Select(frame => new CursorFrame(frame.Index, frame.Round, frame.Branch switch { Branch.Then => "then", Branch.Else => "else", _ => null }))];
+
+    /// <summary>A stored cursor's frames; null when a branch is not <c>then</c> or <c>else</c>.</summary>
+    public static IReadOnlyList<Frame>? Read(IReadOnlyList<CursorFrame>? stored)
+    {
+        if (stored is null)
+        {
+            return null;
+        }
+
+        List<Frame> frames = [];
+        foreach (CursorFrame frame in stored)
+        {
+            if (frame.Branch is not (null or "then" or "else"))
+            {
+                return null;
+            }
+
+            frames.Add(new Frame(frame.I, frame.Round, frame.Branch switch { "then" => Branch.Then, "else" => Branch.Else, _ => null }));
+        }
+
+        return frames;
+    }
+
+    /// <summary>The thread's values with the running step's new output in place of its last, for a walk that is not yet taken.</summary>
+    private sealed class Completing(ThreadWorkflow workflow, string step, JsonElement returned) : IWorkflowValues
+    {
+        public JsonElement? Resolve(Reference reference) =>
+            reference.Kind == ReferenceKind.Step && reference.Name == step ? StepMessage.Field(returned, reference.Fields) : workflow.Resolve(reference);
+
+        public bool IsSkipped(string stepId) => stepId != step && workflow.IsSkipped(stepId);
     }
 }
 
@@ -88,6 +168,12 @@ internal sealed partial class ThreadEngine
 
     /// <summary>A start refused for no reason the store gave (DQ-149).</summary>
     private const string WorkflowNotLoaded = "The workflow couldn't be loaded.";
+
+    /// <summary>A start refused because every step would be passed over for this task (feature 0016, as built).</summary>
+    private const string NothingRuns = "Nothing in this workflow runs for this task.";
+
+    /// <summary>The error event's code when a loop's rounds ran out with <c>on_exhausted: fail</c> (feature 0016, section 4).</summary>
+    private const string RoundsExhaustedCode = "rounds_exhausted";
 
     /// <summary>The error event's code when the store refused a write a run depends on (section 3.3).</summary>
     private const string StoreWriteFailedCode = "store_write_failed";
@@ -138,7 +224,12 @@ internal sealed partial class ThreadEngine
                 : "Two of its agents carry different skills of the same name.";
         }
 
-        return WorkflowFrom(copy, text) is null ? WorkflowNotLoaded : null;
+        return WorkflowFrom(copy, text, starting: true) switch
+        {
+            null => WorkflowNotLoaded,
+            { Start.Stop: not WalkStop.Step } => NothingRuns,
+            _ => null,
+        };
     }
 
     /// <summary>The first skill name two of its agents carry as different skills, or null (DQ-148).</summary>
@@ -176,16 +267,20 @@ internal sealed partial class ThreadEngine
             threadId, workflow.Workflow.File, RootName(workflow.Root), new DefinitionFileCopy(workflow.Workflow.File + WorkflowParser.Extension, workflow.Hash, workflow.Bytes),
             [.. workflow.Agents.Select(agent => new AgentCopyRecord(agent.Agent.Name, RootName(agent.Root), new DefinitionFileCopy(agent.Agent.Name + ".md", agent.Hash, agent.Bytes)))],
             [.. skills.Values],
-            JsonSerializer.Serialize(new WorkflowCursor([0]), EventJson.Default.WorkflowCursor));
+            JsonSerializer.Serialize(new WorkflowCursor(Frames: [new CursorFrame(0)]), EventJson.Default.WorkflowCursor));
     }
 
     /// <summary>
     /// The thread's workflow from its copy (sections 3 and 4.5), or null when any part of it is missing or no longer parses,
-    /// it uses a block this build does not run, or its cursor is damaged. The caller fails the thread closed. Anything else
-    /// the copy throws as it is read is null too (review of 4a's re-review): one thread's copy fails that thread closed, and
-    /// never the load of every other.
+    /// it uses a block this build does not run, or its cursor does not resolve against it (feature 0016, section 2). The
+    /// caller fails the thread closed. Anything else the copy throws as it is read is null too (review of 4a's re-review):
+    /// one thread's copy fails that thread closed, and never the load of every other.
     /// </summary>
-    private ThreadWorkflow? WorkflowFrom(WorkflowCopyRecord copy, string task, IReadOnlyDictionary<string, string>? sessions = null)
+    /// <param name="starting">
+    /// For a thread being started: the stored cursor is not read; the walk from the first block is taken and kept as
+    /// <see cref="ThreadWorkflow.Start"/>. A start whose walk stops anywhere but at a step is returned for the caller to refuse.
+    /// </param>
+    private ThreadWorkflow? WorkflowFrom(WorkflowCopyRecord copy, string task, IReadOnlyDictionary<string, string>? sessions = null, bool starting = false)
     {
         if (copy.FileMissing)
         {
@@ -223,14 +318,26 @@ internal sealed partial class ThreadEngine
                 agents[agent.Name] = loaded;
             }
 
-            if (definition.AgentNames().Any(name => !agents.ContainsKey(name))
-                || ReadPayload(copy.CursorJson, EventJson.Default.WorkflowCursor) is not { Path: [int cursor] }
-                || cursor < 0 || cursor > definition.Steps.Count)
+            if (definition.AgentNames().Any(name => !agents.ContainsKey(name)))
             {
                 return null;
             }
 
-            ThreadWorkflow workflow = new(definition, agents, task) { Cursor = cursor };
+            ThreadWorkflow workflow = new(definition, agents, task);
+            if (starting)
+            {
+                workflow.Start = workflow.Walker.Start(workflow);
+                workflow.Apply(workflow.Start, returned: null);
+                if (workflow.Start.Stop != WalkStop.Step)
+                {
+                    return workflow;
+                }
+            }
+            else if (!PlaceCursor(workflow, ReadPayload(copy.CursorJson, EventJson.Default.WorkflowCursor)))
+            {
+                return null;
+            }
+
             foreach ((string step, string handle) in sessions ?? new Dictionary<string, string>())
             {
                 workflow.Sessions[step] = handle;
@@ -244,6 +351,31 @@ internal sealed partial class ThreadEngine
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Puts the stored cursor in <paramref name="workflow"/> (feature 0016, section 2): 4b's frames, or 4a's one index read as
+    /// one frame. False when it does not resolve: a step at the cursor that is not an agent step, or no step at it and no
+    /// agent step that ran last.
+    /// </summary>
+    private static bool PlaceCursor(ThreadWorkflow workflow, WorkflowCursor? stored)
+    {
+        (IReadOnlyList<Frame>? frames, IReadOnlyList<Frame>? last) = stored switch
+        {
+            { Frames: not null } => (ThreadWorkflow.Read(stored.Frames), ThreadWorkflow.Read(stored.LastRan)),
+            { Path: [int index] } => ([new Frame(index)], stored.Last is [int ran] ? [new Frame(ran)] : null),
+            _ => (null, null),
+        };
+        if (frames is null || workflow.Walker.Place(frames) is not WorkflowPlace place)
+        {
+            return false;
+        }
+
+        workflow.Frames = frames;
+        workflow.LastRan = last;
+        return place.Kind == PlaceKind.Step
+            ? workflow.Running is not null
+            : last is not null && workflow.Walker.StepAt(last) is AgentBlock;
     }
 
     /// <summary>
@@ -265,18 +397,33 @@ internal sealed partial class ThreadEngine
 
         long after = 0;
         StoredEvent? lastHeader = null;
+        StepStartedPayload? begun = null;
         while (true)
         {
-            IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(entry.Id, after, WorkflowEventPage, [EventKinds.StepFinished, EventKinds.StepStarted], cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
+                entry.Id, after, WorkflowEventPage, [EventKinds.StepFinished, EventKinds.StepStarted, EventKinds.Skipped], cancellationToken).ConfigureAwait(false);
             foreach (StoredEvent stored2 in page)
             {
                 if (stored2.Kind == EventKinds.StepStarted)
                 {
-                    lastHeader = ReadPayload(stored2.PayloadJson, EventJson.Default.StepStartedPayload) is { Begins: true } ? stored2 : lastHeader;
+                    if (ReadPayload(stored2.PayloadJson, EventJson.Default.StepStartedPayload) is { Begins: true } started)
+                    {
+                        (lastHeader, begun) = (stored2, started);
+                    }
+                }
+                else if (stored2.Kind == EventKinds.Skipped)
+                {
+                    // Feature 0016, section 1: a skip is the step's latest execution, which reads as null.
+                    if (ReadPayload(stored2.PayloadJson, EventJson.Default.SkippedPayload) is { Step: string skipped })
+                    {
+                        workflow.Outputs.Remove(skipped);
+                        workflow.Skipped.Add(skipped);
+                    }
                 }
                 else if (ReadPayload(stored2.PayloadJson, EventJson.Default.StepFinishedPayload) is { Outcome: StepOutcomes.Completed, Step: string step, Output: JsonElement output })
                 {
                     workflow.Outputs[step] = output.Clone();
+                    workflow.Skipped.Remove(step);
                 }
             }
 
@@ -290,6 +437,12 @@ internal sealed partial class ThreadEngine
 
         entry.Workflow = workflow;
         workflow.Header = lastHeader is null ? null : await HeaderAsync(entry.Id, lastHeader, cancellationToken).ConfigureAwait(false);
+        workflow.BegunAt = begun switch
+        {
+            { Frames: not null } => ThreadWorkflow.Read(begun.Frames),
+            { Path: [int index] } => [new Frame(index)],
+            _ => null,
+        };
         PrepareStep(entry, begins: false, ops: null);
     }
 
@@ -353,13 +506,16 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>A <c>step_started</c>'s payload: the workflow step's id and place when one runs, and on its first start the size it was sent.</summary>
+    /// <remarks>Feature 0016: with the step's round, its number in file order, and the cursor it runs at.</remarks>
     private static string StepStartedJson(ThreadEntry entry, RunId runId, int? attempt = null, int? given = null)
     {
         ThreadWorkflow? workflow = entry.Workflow is { Running: not null } running ? running : null;
         AgentBlock? step = workflow?.Running;
+        WorkflowPlace? place = workflow?.Place;
         StepStartedPayload payload = new(
             AgentNameOf(entry), entry.ModelAlias, runId.Value, entry.Agent?.Hash ?? entry.UnreadableCopy?.AgentFile.Hash, attempt, step?.StepId,
-            workflow is null ? null : [workflow.Cursor], step is not null && given is not null ? true : null, step is null ? null : given);
+            workflow is null ? null : [.. workflow.Frames.Select(frame => frame.Index)], step is not null && given is not null ? true : null, step is null ? null : given,
+            place?.Round, place?.Number, workflow is null ? null : ThreadWorkflow.Stored(workflow.Frames));
         return JsonSerializer.Serialize(payload, EventJson.Default.StepStartedPayload);
     }
 
@@ -370,7 +526,7 @@ internal sealed partial class ThreadEngine
     /// <summary>A started step's header row (section 6), when <paramref name="stored"/> begins a workflow step.</summary>
     private static StepHeaderItem? NewHeader(StoredEvent stored) =>
         ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { Begins: true, Step: string step, Path: [int at, ..] } started
-            ? new StepHeaderItem(stored.Seq, at + 1, step, started.Agent, started.Model)
+            ? new StepHeaderItem(stored.Seq, started.Number ?? at + 1, step, started.Agent, started.Model, Round: started.Round)
             : null;
 
     /// <summary>Draws the running step's outcome on its header row (section 6). Under the thread's lock.</summary>
@@ -525,6 +681,13 @@ internal sealed partial class ThreadEngine
             }
 
             ThreadWorkflow workflow = entry.Workflow!;
+            Walk walk = workflow.AfterStep(returned);
+            if (walk.Stop != WalkStop.Step)
+            {
+                // Not reached: the caller hands off only to a step. The turn's end takes the walk.
+                return new EndOfTurn(completed, Between: null);
+            }
+
             if (entry.Live is not null)
             {
                 closes.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
@@ -542,7 +705,7 @@ internal sealed partial class ThreadEngine
                 shown.Add(returnedItem);
             }
 
-            WriteHandOff(entry, workflow, returned, stepExecutionId, ops, out handedOff);
+            WriteHandOff(entry, workflow, walk, returned, stepExecutionId, ops, out handedOff);
             turn.Approval = approval;
             entry.FinishedCalls = 0;
             entry.ReplyStarted = false;
@@ -553,6 +716,7 @@ internal sealed partial class ThreadEngine
             StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: text.Length), nextStep);
             ops.Add(new AppendEvent(started));
             workflow.Header = NewHeader(started);
+            workflow.BegunAt = workflow.Frames;
             shown.Add(workflow.Header!);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
@@ -594,7 +758,7 @@ internal sealed partial class ThreadEngine
                 subscriber.Post(subscriber.Watermark < firstSeq ? rows : [composer]);
             }
 
-            HandedOff(logger, entry.Workflow!.Cursor + 1, entry.Workflow.Steps.Count);
+            HandedOff(logger, entry.Workflow!.Place.Number ?? 0, entry.Workflow.Walker.StepCount);
         }
 
         return new NextStepBegun(nextStep, runId, text);
@@ -602,26 +766,44 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The handoff from the running step, which completed with <paramref name="returned"/>, to the next (section 4.2): its
-    /// output kept, its header handed off, the <c>handoff</c> event and the cursor, and the thread pointed at the next step,
-    /// whose context is applied as it begins. Under the thread's lock.
+    /// output kept, its header handed off, the events of <paramref name="walk"/> (feature 0016: conditions and skips), the
+    /// <c>handoff</c> event and the cursor, and the thread pointed at the next step, whose context is applied as it begins.
+    /// Under the thread's lock.
     /// </summary>
+    /// <param name="walk">Where the running step's end goes: to a step.</param>
     /// <param name="handedOff">
     /// The finishing step's header, handed off, which the caller must post; null when it has none. It is not posted here, so
     /// each caller posts it as its own path posts rows: the next step's handoff once the write is stored (a refused write
     /// must never have shown it handed off; re-review of 4a's second round, N-1), a stopping handoff with the rest of its end
     /// (third re-review of 4a, Major). An out parameter, so that no caller can drop it without naming it.
     /// </param>
-    private void WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, JsonElement returned, string stepExecutionId, List<WriteOp> ops, out StepHeaderItem? handedOff)
+    private void WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, Walk walk, JsonElement returned, string stepExecutionId, List<WriteOp> ops, out StepHeaderItem? handedOff)
     {
         AgentBlock from = workflow.Running!;
-        workflow.Outputs[from.StepId] = returned.Clone();
+        workflow.Apply(walk, returned);
         handedOff = workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
         workflow.Header = handedOff;
-        workflow.Cursor++;
         AgentBlock to = workflow.Running!;
+        AppendWalk(entry, walk, stepExecutionId, ops);
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from.StepId, to.StepId), EventJson.Default.HandoffPayload), stepExecutionId)));
         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
         PrepareStep(entry, begins: true, ops);
+    }
+
+    /// <summary>The <c>condition</c> and <c>skipped</c> events of <paramref name="walk"/>, in its order (feature 0016, sections 3 and 4). Never a value.</summary>
+    private void AppendWalk(ThreadEntry entry, Walk walk, string? stepExecutionId, List<WriteOp> ops)
+    {
+        foreach (WalkEvent walked in walk.Events)
+        {
+            (string kind, string payload) = walked switch
+            {
+                ConditionEvaluated condition => (EventKinds.Condition, JsonSerializer.Serialize(
+                    new ConditionPayload(ThreadWorkflow.Stored(condition.Path), condition.Kind, condition.Result, condition.Round), EventJson.Default.ConditionPayload)),
+                StepSkipped skipped => (EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(skipped.Step, ThreadWorkflow.Stored(skipped.Path)), EventJson.Default.SkippedPayload)),
+                _ => throw new InvalidOperationException("A walk event of a kind this build does not know."),
+            };
+            ops.Add(new AppendEvent(NewEvent(entry, kind, payload, stepExecutionId)));
+        }
     }
 
     /// <summary>What a handoff changes in memory, as it was before, to put back when the store refuses it (review of 4a, item 5).</summary>
@@ -636,13 +818,14 @@ internal sealed partial class ThreadEngine
         private readonly ThreadEntry _entry;
         private readonly ActiveTurn _turn;
         private readonly RuntimeApproval? _approval;
-        private readonly int _cursor;
+        private readonly IReadOnlyList<Frame> _frames;
+        private readonly IReadOnlyList<Frame>? _lastRan;
+        private readonly IReadOnlyList<Frame>? _begunAt;
         private readonly StepHeaderItem? _header;
         private readonly int _finishedCalls;
-        private readonly string _step;
-        private readonly JsonElement? _output;
-        private readonly string _nextStep;
-        private readonly string? _nextSession;
+        private readonly Dictionary<string, JsonElement> _outputs;
+        private readonly HashSet<string> _skipped;
+        private readonly Dictionary<string, string> _sessions;
 
         public HandOffUndo(ThreadWorkflow workflow, ThreadEntry entry, ActiveTurn turn)
         {
@@ -650,36 +833,39 @@ internal sealed partial class ThreadEngine
             _entry = entry;
             _turn = turn;
             _approval = turn.Approval;
-            _cursor = workflow.Cursor;
+            _frames = workflow.Frames;
+            _lastRan = workflow.LastRan;
+            _begunAt = workflow.BegunAt;
             _header = workflow.Header;
             _finishedCalls = entry.FinishedCalls;
-            _step = workflow.Running!.StepId;
-            _output = workflow.Outputs.TryGetValue(_step, out JsonElement output) ? output : null;
-            _nextStep = workflow.Steps[workflow.Cursor + 1].StepId;
-            _nextSession = workflow.Sessions.GetValueOrDefault(_nextStep);
+            _outputs = new Dictionary<string, JsonElement>(workflow.Outputs, StringComparer.Ordinal);
+            _skipped = new HashSet<string>(workflow.Skipped, StringComparer.Ordinal);
+            _sessions = new Dictionary<string, string>(workflow.Sessions, StringComparer.Ordinal);
         }
 
         public void Apply()
         {
-            _workflow.Cursor = _cursor;
+            _workflow.Frames = _frames;
+            _workflow.LastRan = _lastRan;
+            _workflow.BegunAt = _begunAt;
             _workflow.Header = _header;
             _entry.FinishedCalls = _finishedCalls;
 
             // Not observable today: a refused handoff ends the turn as storage_failed, whose end reads no approval (only a
             // completed or credential-rejected end does). Put back so memory never holds the next step's check for this one.
             _turn.Approval = _approval;
-            if (_output is JsonElement output)
-            {
-                _workflow.Outputs[_step] = output;
-            }
-            else
-            {
-                _workflow.Outputs.Remove(_step);
-            }
+            Restore(_workflow.Outputs, _outputs);
+            _workflow.Skipped.Clear();
+            _workflow.Skipped.UnionWith(_skipped);
+            Restore(_workflow.Sessions, _sessions);
+        }
 
-            if (_nextSession is string handle)
+        private static void Restore<T>(Dictionary<string, T> into, Dictionary<string, T> from)
+        {
+            into.Clear();
+            foreach ((string key, T value) in from)
             {
-                _workflow.Sessions[_nextStep] = handle;
+                into[key] = value;
             }
         }
     }

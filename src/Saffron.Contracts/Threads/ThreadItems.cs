@@ -91,7 +91,8 @@ public enum StepOutcome
 /// <param name="Step">The step's id in the workflow file.</param>
 /// <param name="Agent">The step's agent's name.</param>
 /// <param name="Model">The model alias the step runs with (Geist Mono).</param>
-public sealed record StepHeaderItem(long Seq, int Number, string Step, string Agent, string Model, StepOutcome Outcome = StepOutcome.None) : ThreadItem(Seq);
+/// <param name="Round">Feature 0016, section 4: the round of the innermost loop the step runs in (1-based); null outside a loop.</param>
+public sealed record StepHeaderItem(long Seq, int Number, string Step, string Agent, string Model, StepOutcome Outcome = StepOutcome.None, int? Round = null) : ThreadItem(Seq);
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
@@ -142,6 +143,12 @@ public sealed record ApprovalCard(
 
 /// <summary>The user's answer to the approval card.</summary>
 public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny }
+
+/// <summary>
+/// The answers to a loop whose rounds ran out with <c>on_exhausted: ask</c> (feature 0016, section 4; WsRounds): One more
+/// round, Accept as it is (go on after the loop), Stop (the thread stops).
+/// </summary>
+public enum RoundsAnswer { OneMoreRound, Accept, Stop }
 
 /// <summary>NotPending: the request was already answered, stopped or expired; nothing changed.</summary>
 public enum AnswerResult { Accepted, NotPending }

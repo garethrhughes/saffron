@@ -56,6 +56,12 @@ public enum RunErrorKind
     /// missing, or its cursor is damaged (feature 0013, section 3). Nothing is started and no tool is given; Retry cannot fix it.
     /// </summary>
     WorkflowCopyUnreadable,
+
+    /// <summary>
+    /// A workflow's loop used its rounds and its condition is still false, with <c>on_exhausted: fail</c> (feature 0016,
+    /// section 4). Retry runs one more round.
+    /// </summary>
+    RoundsExhausted,
 }
 
 /// <summary>

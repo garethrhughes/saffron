@@ -1,0 +1,92 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace Saffron.Core.Workflows;
+
+/// <summary>
+/// What a condition reads (feature 0016, section 1): a reference's value from the latest execution of its step, an input,
+/// and whether a step's latest execution is a skip. Confidential: nothing read through it is logged.
+/// </summary>
+public interface IWorkflowValues
+{
+    /// <summary>The value, or null when the step never ran, was skipped, or the field is missing.</summary>
+    JsonElement? Resolve(Reference reference);
+
+    /// <summary>True when the step's latest execution is a skip (ADR 0058, point 2).</summary>
+    bool IsSkipped(string stepId);
+}
+
+/// <summary>
+/// Evaluates a parsed condition (feature 0016, section 1; ADR 0058, point 2). Pure; nothing is evaluated as code. A value
+/// that is absent or JSON <c>null</c> is null: <c>== null</c> is true for it and every other comparison with it is false.
+/// Equality is by JSON value (<c>1 == 1.0</c>); the orderings compare numbers only.
+/// </summary>
+public static class ConditionEvaluator
+{
+    public static bool Evaluate(Condition condition, IWorkflowValues values)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(values);
+        return condition switch
+        {
+            CompareCondition compare => Compare(Value(values, compare.Reference), compare.Op, compare.Value),
+            InCondition among => among.Values.Any(literal => Compare(Value(values, among.Reference), CompareOp.Equal, literal)),
+            SkippedCondition skipped => values.IsSkipped(skipped.StepId),
+            AllCondition all => all.Conditions.All(part => Evaluate(part, values)),
+            AnyCondition any => any.Conditions.Any(part => Evaluate(part, values)),
+            _ => throw new ArgumentOutOfRangeException(nameof(condition), "A condition of a kind this build does not know."),
+        };
+    }
+
+    /// <summary>The value, with JSON <c>null</c> read as none.</summary>
+    private static JsonElement? Value(IWorkflowValues values, Reference reference) =>
+        values.Resolve(reference) is JsonElement value && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) ? value : null;
+
+    private static bool Compare(JsonElement? value, CompareOp op, Literal literal)
+    {
+        if (value is not JsonElement present)
+        {
+            return op == CompareOp.Equal && literal.Kind == LiteralKind.Null;
+        }
+
+        return op switch
+        {
+            CompareOp.Equal => EqualTo(present, literal),
+            CompareOp.NotEqual => !EqualTo(present, literal),
+            _ => Order(present, literal) is int order && op switch
+            {
+                CompareOp.Greater => order > 0,
+                CompareOp.Less => order < 0,
+                CompareOp.GreaterOrEqual => order >= 0,
+                _ => order <= 0,
+            },
+        };
+    }
+
+    private static bool EqualTo(JsonElement value, Literal literal) => (value.ValueKind, literal.Kind) switch
+    {
+        (JsonValueKind.String, LiteralKind.Text) => string.Equals(value.GetString(), literal.Text, StringComparison.Ordinal),
+        (JsonValueKind.Number, LiteralKind.Number) => Order(value, literal) == 0,
+        (JsonValueKind.True, LiteralKind.Boolean) => literal.Text == "true",
+        (JsonValueKind.False, LiteralKind.Boolean) => literal.Text == "false",
+        _ => false,
+    };
+
+    /// <summary>The order of a number against a number literal; null for anything else.</summary>
+    private static int? Order(JsonElement value, Literal literal)
+    {
+        if (value.ValueKind != JsonValueKind.Number || literal.Kind != LiteralKind.Number)
+        {
+            return null;
+        }
+
+        if (value.TryGetDecimal(out decimal left) && decimal.TryParse(literal.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal right))
+        {
+            return left.CompareTo(right);
+        }
+
+        return value.TryGetDouble(out double wide) && double.TryParse(literal.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double other)
+            ? wide.CompareTo(other)
+            : null;
+    }
+}

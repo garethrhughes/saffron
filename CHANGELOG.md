@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Workflows branch and loop.** `if` runs its steps or its `else`, and passes over the others; `loop` runs its steps until its condition holds, up to `max_rounds`, then asks, fails or goes on as `on_exhausted` says. A step in a loop reads "Step N · round R".
 - **Workflow steps in the thread.** The agent chip lists workflows with their agents and step count; one that can't run is dimmed, saying why. Chosen, it names the chip; the model reads per step. Each step starts with a row: Step N, the agent, its model, and Working, Handed off, Done or Failed.
 - **Workflows run their agent steps.** A workflow in `.saffron/workflows/<name>.yml` is listed after the agents on the agent chip. Its steps run top to bottom, each its agent's turn in its own session, handing its returned fields to the next. Files using later blocks are listed, not chosen.
 - **A simpler import.** The import preview has three rows: what comes in, what was left out or changed, and the flagged lines. A checkbox, on, adds an "In Saffron" note to the flagged files; the buttons are Cancel and Import. The Agents and skills panel's headings show their counts.

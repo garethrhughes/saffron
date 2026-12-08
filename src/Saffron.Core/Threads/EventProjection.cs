@@ -405,6 +405,23 @@ public static class EventProjection
                     fields.Add(new EventLogField("from", handoff.From));
                     fields.Add(new EventLogField("to", handoff.To));
                     break;
+                case EventKinds.Condition:
+                    // Feature 0016, AC-12: where, which kind and the result; never a value the condition read.
+                    ConditionPayload condition = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ConditionPayload)!;
+                    fields.Add(new EventLogField("path", PathText(condition.Path)));
+                    fields.Add(new EventLogField("kind", condition.Kind));
+                    fields.Add(Flag("result", condition.Result));
+                    if (condition.Round is int round)
+                    {
+                        fields.Add(Number("round", round));
+                    }
+
+                    break;
+                case EventKinds.Skipped:
+                    SkippedPayload skipped = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.SkippedPayload)!;
+                    fields.Add(new EventLogField("step", skipped.Step));
+                    fields.Add(new EventLogField("path", PathText(skipped.Path)));
+                    break;
                 case EventKinds.Usage:
                     UsagePayload usage = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.UsagePayload)!;
                     fields.Add(Number("input_tokens", usage.InputTokens));
@@ -462,6 +479,12 @@ public static class EventProjection
 
         return fields;
     }
+
+    /// <summary>A workflow path in the event log (feature 0016): each frame's index, with <c>@round</c> or <c>:branch</c>, joined by dots.</summary>
+    private static string PathText(IReadOnlyList<CursorFrame> path) => string.Join('.', path.Select(frame =>
+        frame.I.ToString(CultureInfo.InvariantCulture)
+        + (frame.Round is int round ? "@" + round.ToString(CultureInfo.InvariantCulture) : string.Empty)
+        + (frame.Branch is string branch ? ":" + branch : string.Empty)));
 
     private static EventLogField Number(string name, long value) => new(name, value.ToString(CultureInfo.InvariantCulture));
 

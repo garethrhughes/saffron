@@ -98,7 +98,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         developer.Session.ShouldBeOfType<NewSession>();
         reviewer.Session.ShouldBeOfType<NewSession>();
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_finished' ORDER BY seq").ShouldBe(["developer", "reviewer"]);
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[2],"last":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":2}],"last_ran":[{"i":1}]}"""]);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         WriteCommand handoff = _writes.Single(command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff));
         handoff.Ops.OfType<AppendEvent>().Select(op => op.Event.Kind).ShouldBe([EventKinds.StepFinished, EventKinds.Handoff, EventKinds.StepStarted]);
-        handoff.Ops.OfType<SetWorkflowCursor>().Single().CursorJson.ShouldBe("""{"path":[1]}""");
+        handoff.Ops.OfType<SetWorkflowCursor>().Single().CursorJson.ShouldBe("""{"frames":[{"i":1}]}""");
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             view.Items.OfType<StepHeaderItem>().Last().Outcome.ShouldBe(StepOutcome.Failed);
         }
 
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":1}]}"""]);
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["developer", "reviewer", "reviewer"]);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
 
@@ -420,7 +420,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         await Threads.PauseAsync(thread, Token);
         await WaitForAsync(thread, ThreadState.Stopped);
 
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":1}]}"""]);
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished' ORDER BY seq")
             .ShouldBe(["developer:completed", "reviewer:interrupted"]);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
@@ -529,7 +529,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         last.Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
         (await File.ReadAllTextAsync(last.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.step'), '-') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["developer", "reviewer", "-"]);
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[2],"last":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":2}],"last_ran":[{"i":1}]}"""]);
     }
 
     [Fact]
@@ -777,7 +777,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage);
         (await File.ReadAllTextAsync(_fixture.Provider.Requests[2].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
         after.Items.OfType<StepHeaderItem>().Select(header => header.Outcome).ShouldBe([StepOutcome.HandedOff, StepOutcome.Done]);
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[2],"last":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":2}],"last_ran":[{"i":1}]}"""]);
     }
 
     [Fact]
@@ -816,7 +816,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         _fixture.Column("SELECT kind FROM event WHERE kind IN ('step_started', 'step_finished', 'handoff', 'state_changed') ORDER BY seq").ShouldBe(
             ["state_changed", "step_started", "step_finished", "handoff", "state_changed"]);
         _fixture.Column("SELECT json_extract(payload_json, '$.reason') FROM event WHERE kind = 'state_changed' ORDER BY seq DESC LIMIT 1").ShouldBe(["paused"]);
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":1}]}"""]);
 
         await _fixture.RestartAsync();
         (await HeadersReadBackAsync(thread)).ShouldBe([("developer", StepOutcome.HandedOff)]);
@@ -844,7 +844,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         _fixture.Provider.Requests.Count.ShouldBe(1);
         _fixture.Column("SELECT kind FROM event WHERE kind IN ('step_started', 'step_finished', 'handoff', 'state_changed') ORDER BY seq").ShouldBe(
             ["state_changed", "step_started", "step_finished", "handoff", "state_changed"]);
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":1}]}"""]);
         (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.CredentialMissing);
 
         await _fixture.RestartAsync();
@@ -933,7 +933,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             view.Items.OfType<ReturnedItem>().ShouldBeEmpty();
 
             _fixture.Provider.Requests.Count.ShouldBe(1);
-            _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[0]}"""]);
+            _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":0}]}"""]);
             TurnGate again = new();
             _fixture.Provider.Enqueue(GatedReturning(again, Built));
             _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
@@ -994,7 +994,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.Failed)]);
         }
 
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[0]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":0}]}"""]);
     }
 
     [Fact]
@@ -1217,7 +1217,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             + "FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(
             ["developer:1:" + Task.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
              "reviewer:1:" + (ReviewerMessage + "\n\nCarry on").Length.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[2],"last":[1]}"""]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":2}],"last_ran":[{"i":1}]}"""]);
     }
 
     /// <summary>The step headers of a thread at rest, as a view opened now reads them from the store.</summary>

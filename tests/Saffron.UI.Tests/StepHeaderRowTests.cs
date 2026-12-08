@@ -112,6 +112,17 @@ public sealed class StepHeaderRowTests : IDisposable
     }
 
     [Fact]
+    public void A_step_in_a_loop_reads_step_n_round_r_and_is_drawn_in_capitals()
+    {
+        // Feature 0016, section 4 (WsRounds.dc.html, "Step 3 · round 3").
+        StepHeaderRow header = new(new StepHeaderItem(2, 3, "reviewer", "reviewer", "sonnet", Round: 3));
+
+        (header.StepText, header.StepLabel).ShouldBe(("Step 3 · round 3", "STEP 3 · ROUND 3"));
+        header.AccessibleName.ShouldStartWith("Step 3 · round 3, reviewer");
+        new StepHeaderRow(Plan).StepText.ShouldBe("Step 1");
+    }
+
+    [Fact]
     public void The_row_draws_step_n_in_capitals_the_agent_the_model_and_a_rule()
     {
         View view = Bound(new StepHeaderRow(Plan));

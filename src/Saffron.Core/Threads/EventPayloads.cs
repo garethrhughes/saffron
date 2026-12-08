@@ -40,6 +40,15 @@ public static class EventKinds
     /// <summary>One workflow step handed over to the next (feature 0013, section 4.2): the two step ids, nothing else.</summary>
     public const string Handoff = "handoff";
 
+    /// <summary>
+    /// An <c>if</c> or a loop's <c>until</c> was evaluated (feature 0016, sections 3 and 4): the block's path, the kind, the
+    /// result and for <c>until</c> the round that ended. Never a value the condition read (AC-12).
+    /// </summary>
+    public const string Condition = "condition";
+
+    /// <summary>A step in an if's branch not taken (feature 0016, section 3): its id and path. A skip is an execution (ADR 0058, point 2).</summary>
+    public const string Skipped = "skipped";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -132,14 +141,28 @@ public sealed record ToolResultPayload(string CallId, string Outcome, int Output
 /// <param name="OfferWords">The prefix's words, or null. Confidential, like the command: never logged.</param>
 public sealed record RequestPayload(string CallId, string Tool, string Reason, string Rule, string Offer, IReadOnlyList<string>? OfferWords);
 
-/// <summary>A <c>decision</c> (section 5.2): every answer the hub returns; its event's <c>ref_seq</c> is the call's seq.</summary>
+/// <summary>
+/// A <c>decision</c> (section 5.2): every answer the hub returns; its event's <c>ref_seq</c> is the call's seq. A workflow's
+/// own question (feature 0016, section 4) has no call: <paramref name="Kind"/> names it (<c>rounds_exhausted</c>) and
+/// <paramref name="Outcome"/> is the answer's word.
+/// </summary>
 /// <param name="RequestSeq">The <c>request</c> it answers, when the user was asked.</param>
 /// <param name="Outcome"><c>allow</c> or <c>deny</c>.</param>
 /// <param name="By"><c>fixed</c>, <c>thread_rule</c>, <c>user</c>, <c>stopped</c>, <c>expired</c> or <c>app_closed</c>.</param>
 /// <param name="Rule">A fixed rule's code or a thread rule's id, or null.</param>
 /// <param name="Scope">For the user's allow: <c>once</c> or <c>always</c>; else null.</param>
 /// <param name="Note">The user's deny note, or null: the user's own words (confidential).</param>
-public sealed record DecisionPayload(string CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note);
+/// <param name="Kind">Null for a tool call's decision; <c>rounds_exhausted</c> for a loop's.</param>
+public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note, string? Kind = null);
+
+/// <summary>What a workflow's own decision answers, and its answers' words (feature 0016, section 4).</summary>
+public static class WorkflowDecisions
+{
+    public const string RoundsExhausted = "rounds_exhausted";
+    public const string OneMoreRound = "one_more_round";
+    public const string Accept = "accept";
+    public const string Stop = "stop";
+}
 
 /// <param name="AgentHash">The SHA-256 of the thread's copy of its agent file (feature 0007, AC-11); null for the built-in assistant.</param>
 /// <param name="Attempt">Feature 0008, section 5: 2 for the step that asks an agent again; absent is 1.</param>
@@ -147,9 +170,12 @@ public sealed record DecisionPayload(string CallId, long? RequestSeq, string Out
 /// <param name="Path">With <paramref name="Step"/>: where the step is in the workflow, an index per level.</param>
 /// <param name="Begins">True when this starts a new execution of <paramref name="Step"/> (the thread's start or a handoff); a retry or resume does not.</param>
 /// <param name="Given">With <paramref name="Begins"/>: the size in characters of the message the step was sent. The message itself is not stored (feature 0013, section 4.2).</param>
+/// <param name="Round">Feature 0016, section 4: the round of the innermost loop the step runs in; null outside a loop.</param>
+/// <param name="Number">Feature 0016: the step's number in file order, its header's "Step N"; absent on 4a's events, whose number is the path's first index plus one.</param>
+/// <param name="Frames">Feature 0016, section 2: the cursor the step runs at, so that a step begun again in a later round is told apart.</param>
 public sealed record StepStartedPayload(
     string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null, string? Step = null, IReadOnlyList<int>? Path = null, bool? Begins = null,
-    int? Given = null);
+    int? Given = null, int? Round = null, int? Number = null, IReadOnlyList<CursorFrame>? Frames = null);
 
 /// <param name="Output">Feature 0008, section 5: on a completed agent step, the JSON it returned, its fields in declaration order. Confidential: never logged.</param>
 /// <param name="Types">With <paramref name="Output"/>: each top-level field's declared type (<c>text</c>, <c>one_of</c>, ...), for the thread's returned block.</param>
@@ -161,8 +187,25 @@ public sealed record StepFinishedPayload(
 /// <summary>A <c>handoff</c> (feature 0013, section 4.2): from one step id to the next.</summary>
 public sealed record HandoffPayload(string From, string To);
 
-/// <summary>A workflow thread's cursor (section 4.1): <see cref="Path"/> the step to run next; <see cref="Last"/> the last step that ran, for a message after the end.</summary>
-public sealed record WorkflowCursor(IReadOnlyList<int> Path, IReadOnlyList<int>? Last = null);
+/// <summary>
+/// A workflow thread's cursor (feature 0016, section 2; ADR 0058, point 1): <see cref="Frames"/> where the workflow is, a
+/// frame per nested block; <see cref="LastRan"/> the step that ran last, written while no step is at the cursor (after the
+/// end, and at a loop whose rounds ran out), for a message then. 4a wrote <see cref="Path"/> (one index) and
+/// <see cref="Last"/>: such a cursor is read as one frame, and is never written again.
+/// </summary>
+public sealed record WorkflowCursor(
+    IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null);
+
+/// <summary>One frame of a cursor or a path as stored: <c>i</c>, and <c>round</c> or <c>branch</c> (<c>then</c>, <c>else</c>) when the cursor is inside the block.</summary>
+public sealed record CursorFrame(int I, int? Round = null, string? Branch = null);
+
+/// <summary>A <c>condition</c> (feature 0016, sections 3 and 4). Never a value.</summary>
+/// <param name="Kind"><c>if</c> or <c>until</c>.</param>
+/// <param name="Round">For <c>until</c>: the round that ended.</param>
+public sealed record ConditionPayload(IReadOnlyList<CursorFrame> Path, string Kind, bool Result, int? Round = null);
+
+/// <summary>A <c>skipped</c> (feature 0016, section 3): the step passed over and its path.</summary>
+public sealed record SkippedPayload(string Step, IReadOnlyList<CursorFrame> Path);
 
 public sealed record UsagePayload(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens, long DurationMs, long ProviderDurationMs);
 
@@ -223,6 +266,8 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(StepFinishedPayload))]
 [JsonSerializable(typeof(HandoffPayload))]
 [JsonSerializable(typeof(WorkflowCursor))]
+[JsonSerializable(typeof(ConditionPayload))]
+[JsonSerializable(typeof(SkippedPayload))]
 [JsonSerializable(typeof(UsagePayload))]
 [JsonSerializable(typeof(StateChangedPayload))]
 [JsonSerializable(typeof(ErrorPayload))]

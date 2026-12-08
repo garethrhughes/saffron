@@ -114,7 +114,9 @@ internal sealed partial class ThreadEngine(
             }
 
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
-            if (cutOff.Count > 0 || record.State is ThreadState.Working or ThreadState.NeedsYou)
+            // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
+            bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { Exhausted: true };
+            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds))
             {
                 await RecoverAsync(entry, cutOff, cancellationToken).ConfigureAwait(false);
                 recovered++;
@@ -564,8 +566,8 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0013, section 3: a workflow runs from its copy, read here as it will be read after a restart.
         WorkflowCopyRecord? workflowCopy = made.Workflow is Definitions.LoadedWorkflow loadedWorkflow ? WorkflowCopyOf(id, loadedWorkflow) : null;
-        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text);
-        if (made.Workflow is not null && workflow is null)
+        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text, starting: true);
+        if (made.Workflow is not null && workflow is not { Start.Stop: Workflows.WalkStop.Step })
         {
             // Infosec, review of 4a, I-6: the start already read this copy; what was made for the thread goes all the same.
             // A workflow with no copy (two agents' skills of one name) would otherwise start as the assistant. Neither is
@@ -604,7 +606,8 @@ internal sealed partial class ThreadEngine(
 
         if (workflowCopy is not null)
         {
-            ops.Add(new InsertWorkflowCopy(workflowCopy));
+            // Feature 0016, section 2: the cursor as the walk from the first block left it.
+            ops.Add(new InsertWorkflowCopy(workflowCopy with { CursorJson = workflow!.CursorJson() }));
             ops.AddRange(stepOps);
         }
 
@@ -621,7 +624,7 @@ internal sealed partial class ThreadEngine(
 
         // Section 4.2: the first step is sent its composed message; only the task is stored, as the user's message.
         string sent = workflow?.Compose() ?? text;
-        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow is null ? null : sent.Length);
+        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow is null ? null : sent.Length, walked: workflow?.Start);
         ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
         ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
 
@@ -651,8 +654,11 @@ internal sealed partial class ThreadEngine(
     }
 
     /// <remarks>In a workflow thread the step at the cursor continues (feature 0013, section 4.4); after the end, the last step's agent (AC-10).</remarks>
+    /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
-        ContinueAsync(entry, (current, block) => (block, text, StepText(current, text)), origin: null, note: null, cancellationToken);
+        RoundsRanOut(entry)
+            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, asked: false, text, origin: null, note: null, cancellationToken)
+            : ContinueAsync(entry, (current, block) => (block, text, StepText(current, text)), origin: null, note: null, cancellationToken);
 
     /// <summary>
     /// Section 5.3: only a Failed thread whose error can be retried; a usage limit's Retry does not wait for its reset
@@ -662,6 +668,14 @@ internal sealed partial class ThreadEngine(
     /// </summary>
     private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, string? note, CancellationToken cancellationToken)
     {
+        bool noted = !string.IsNullOrWhiteSpace(note);
+        if (RoundsRanOut(entry) && entry.Failure is { CanRetry: true })
+        {
+            // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
+            return await ResumeRoundsAsync(
+                entry, RoundsAnswer.OneMoreRound, asked: false, noted ? note : string.Empty, MessageOrigins.Retry, noted ? note : string.Empty, cancellationToken).ConfigureAwait(false);
+        }
+
         string? typed = entry.Session is null ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
         IReadOnlyList<string>? problems = entry.Session is null ? null : await LastProblemsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
         bool hasNote = !string.IsNullOrWhiteSpace(note);
@@ -861,10 +875,12 @@ internal sealed partial class ThreadEngine(
     }
 
     /// <summary>The user's message, the change to working and the step start, in that order (AC-3). Called under the thread's lock, or before the thread is shared.</summary>
+    /// <param name="text">The user's message; null for a step a workflow begins with no message (feature 0016, section 4).</param>
     /// <param name="given">For a workflow step that begins (feature 0013, section 4.2): the size of what it is sent.</param>
+    /// <param name="walked">Feature 0016: the walk that led to the step, whose conditions and skips go just before it starts.</param>
     /// <returns>The step and run ids, and when the user's message was written.</returns>
     private (string StepExecutionId, RunId RunId, DateTimeOffset SentAt) BeginTurn(
-        ThreadEntry entry, string text, ThreadState from, List<WriteOp> ops, string? origin = null, string? note = null, int? given = null)
+        ThreadEntry entry, string? text, ThreadState from, List<WriteOp> ops, string? origin = null, string? note = null, int? given = null, Workflows.Walk? walked = null)
     {
         string stepExecutionId = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
@@ -873,18 +889,30 @@ internal sealed partial class ThreadEngine(
         entry.ReplyStarted = false;
         entry.CommandDirectory = null;
         entry.CommandResults.Clear();
-        StoredEvent sent = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin, Note: note), EventJson.Default.MessagePayload), stepExecutionId: null);
-        ops.Add(new AppendEvent(sent));
+        DateTimeOffset sentAt = time.GetUtcNow();
+        if (text is not null)
+        {
+            StoredEvent sent = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin, Note: note), EventJson.Default.MessagePayload), stepExecutionId: null);
+            ops.Add(new AppendEvent(sent));
+            sentAt = sent.At;
+        }
+
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, ThreadState.Working), stepExecutionId: null)));
+        if (walked is not null)
+        {
+            AppendWalk(entry, walked, stepExecutionId: null, ops);
+        }
+
         StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: given), stepExecutionId);
         ops.Add(new AppendEvent(started));
         if (given is not null && entry.Workflow is ThreadWorkflow workflow)
         {
             // A new thread's observers read the header from the store; a thread that is shared is posted it by the caller.
             workflow.Header = NewHeader(started);
+            workflow.BegunAt = workflow.Frames;
         }
 
-        return (stepExecutionId, runId, sent.At);
+        return (stepExecutionId, runId, sentAt);
     }
 
     /// <summary>
@@ -909,7 +937,7 @@ internal sealed partial class ThreadEngine(
                     scopes.Add(Scope(entry.Id, run.RunId, executionId));
                 }
 
-                if (run.End is Completed { Returned: JsonElement returned } && HasNextStep(entry))
+                if (run.End is Completed { Returned: JsonElement returned } && HasNextStep(entry, returned))
                 {
                     // Infosec, review of 4a, I-3: the next step is checked as a turn's start is, before it begins.
                     (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, CancellationToken.None).ConfigureAwait(false);
@@ -957,12 +985,12 @@ internal sealed partial class ThreadEngine(
         return (approval, block);
     }
 
-    /// <summary>A workflow step is running and another follows it (section 4.2).</summary>
-    private static bool HasNextStep(ThreadEntry entry)
+    /// <summary>A workflow step is running and, ending with <paramref name="returned"/>, its walk goes on to another step (section 4.2; feature 0016).</summary>
+    private static bool HasNextStep(ThreadEntry entry, JsonElement returned)
     {
         lock (entry.Gate)
         {
-            return entry.Workflow is { Running: not null, HasNext: true };
+            return entry.Workflow is { Running: not null } workflow && workflow.AfterStep(returned).Stop == Workflows.WalkStop.Step;
         }
     }
 
@@ -1583,11 +1611,14 @@ internal sealed partial class ThreadEngine(
                 end = new Failed(RunErrorKind.ClosedWhileWaiting, Retryable: true, RetryAfter: null, "app_exited");
             }
 
-            if (end is Completed && between is null && entry.Workflow is { Running: not null, HasNext: true })
+            // Feature 0016: where a workflow step that completed goes: on to a step, past the end, or a loop's rounds ran out.
+            Workflows.Walk? walk = end is Completed { Returned: JsonElement ended } && entry.Workflow is { Running: not null } walking ? walking.AfterStep(ended) : null;
+            if (walk is { Stop: Workflows.WalkStop.Step } && between is null)
             {
                 // Review of 4a, item 4: a step that completed but did not hand off (its store write failed, or its thread is
                 // going) is never the workflow's end. The cursor stays on it, and Retry runs it again.
                 end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode);
+                walk = null;
             }
 
             entry.DeniedTails.Clear();
@@ -1604,6 +1635,13 @@ internal sealed partial class ThreadEngine(
                 Completed => (StepOutcomes.Completed, ThreadState.Done, ThreadStateReason.None),
                 Failed => (StepOutcomes.Failed, ThreadState.Failed, ThreadStateReason.None),
                 _ => (StepOutcomes.Interrupted, ThreadState.Stopped, ThreadStateReason.Paused),
+            };
+            (to, reason) = walk?.Stop switch
+            {
+                // Feature 0016, section 4: on_exhausted ask waits for the user's answer; fail fails the thread, retryably.
+                Workflows.WalkStop.Ask => (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted),
+                Workflows.WalkStop.Fail => (ThreadState.Failed, ThreadStateReason.None),
+                _ => (to, reason),
             };
             if (end is Failed failed)
             {
@@ -1639,11 +1677,11 @@ internal sealed partial class ThreadEngine(
                 // Feature 0013, section 4.2: the last step's end moves the cursor past the end, in the same command; a step
                 // that did not complete leaves it where it is. One that hands off with the thread stopping moves it on to
                 // the next step, which a message begins.
-                if (end is Completed { Returned: JsonElement handed } && between is not null)
+                if (end is Completed { Returned: JsonElement handed } && between is not null && walk is { Stop: Workflows.WalkStop.Step })
                 {
                     // Third re-review of 4a, Major: an open view is told the step handed off, with the rest of this end in
                     // one batch, as this path posts every row (it shows memory even when the write is refused).
-                    WriteHandOff(entry, workflow, handed, stepExecutionId, ops, out StepHeaderItem? handedOff);
+                    WriteHandOff(entry, workflow, walk, handed, stepExecutionId, ops, out StepHeaderItem? handedOff);
                     if (handedOff is not null)
                     {
                         Post(entry, new ItemReplaced(handedOff));
@@ -1652,11 +1690,16 @@ internal sealed partial class ThreadEngine(
                 else
                 {
                     MarkHeader(entry, end switch { Completed => StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
-                    if (end is Completed { Returned: JsonElement output })
+                    if (end is Completed { Returned: JsonElement output } && walk is not null)
                     {
-                        workflow.Outputs[running.StepId] = output.Clone();
-                        workflow.Cursor = workflow.Steps.Count;
+                        // Feature 0016: the walk's conditions and skips and the cursor, in the same command as the step's end.
+                        workflow.Apply(walk, output);
+                        AppendWalk(entry, walk, stepExecutionId, ops);
                         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                        if (walk.Stop == Workflows.WalkStop.Fail)
+                        {
+                            FailRoundsExhausted(entry, stepExecutionId, ops);
+                        }
                     }
                 }
             }
@@ -1707,6 +1750,17 @@ internal sealed partial class ThreadEngine(
             // the store still says working, and recovery ends it as failed and retryable.
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
         }
+    }
+
+    /// <summary>Feature 0016, section 4: a loop's rounds ran out with <c>on_exhausted: fail</c>; the error row and card, Retry running one more round. Under the thread's lock.</summary>
+    private void FailRoundsExhausted(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
+    {
+        StoredEvent error = NewEvent(entry, EventKinds.Error, Error(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, RoundsExhaustedCode), stepExecutionId);
+        ops.Add(new AppendEvent(error));
+        Post(entry, new ItemsAppended([new RunErrorItem(error.Seq, RunErrorKind.RoundsExhausted, Retryable: true, RetryAfter: null)]));
+        LogTurnFailed(logger, RunErrorKind.RoundsExhausted, RoundsExhaustedCode);
+        entry.Failure = Card(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, entry.FinishedCalls, entry.Agent, RoundsExhaustedCode);
+        Post(entry, new FailureChanged(entry.Failure));
     }
 
     private async IAsyncEnumerable<ThreadDeltaBatch> ObserveCoreAsync(ThreadEntry? entry, int newestItems, [EnumeratorCancellation] CancellationToken cancellationToken)

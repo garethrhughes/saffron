@@ -1,0 +1,380 @@
+using System.Text.Json;
+
+namespace Saffron.Core.Workflows;
+
+/// <summary>Which of an <c>if</c>'s lists a frame below it indexes.</summary>
+public enum Branch
+{
+    Then,
+    Else,
+}
+
+/// <summary>
+/// One level of the cursor (feature 0016, section 2; ADR 0058, point 1): <see cref="Index"/> in its list. When the block at
+/// <see cref="Index"/> is a loop or an if that the cursor is inside, <see cref="Round"/> is the loop's round (1-based) or
+/// <see cref="Branch"/> the if's branch taken, and the next frame indexes that list.
+/// </summary>
+public sealed record Frame(int Index, int? Round = null, Branch? Branch = null);
+
+/// <summary>Where a walk stopped.</summary>
+public enum WalkStop
+{
+    /// <summary>At a step to run.</summary>
+    Step,
+
+    /// <summary>Past the workflow's last block.</summary>
+    Ended,
+
+    /// <summary>At a loop's end with its rounds used, its <c>until</c> false, and <c>on_exhausted: ask</c>.</summary>
+    Ask,
+
+    /// <summary>As <see cref="Ask"/>, with <c>on_exhausted: fail</c>.</summary>
+    Fail,
+}
+
+/// <summary>Something a walk wrote: a condition evaluated, or a step passed over.</summary>
+public abstract record WalkEvent;
+
+/// <summary>A condition evaluated: the block's path, <c>if</c> or <c>until</c>, its result, and for <c>until</c> the round that ended. Never a value.</summary>
+public sealed record ConditionEvaluated(IReadOnlyList<Frame> Path, string Kind, bool Result, int? Round) : WalkEvent;
+
+/// <summary>A step in an if's branch not taken (ADR 0058, point 2: a skip is an execution).</summary>
+public sealed record StepSkipped(string Step, IReadOnlyList<Frame> Path) : WalkEvent;
+
+/// <summary>A walk's result: where the cursor is now, what was written on the way, and why it stopped.</summary>
+public sealed record Walk(IReadOnlyList<Frame> Frames, IReadOnlyList<WalkEvent> Events, WalkStop Stop);
+
+/// <summary>What a cursor points at.</summary>
+public enum PlaceKind
+{
+    /// <summary>A step to run, or that is running.</summary>
+    Step,
+
+    /// <summary>Past the workflow's last block.</summary>
+    Ended,
+
+    /// <summary>A loop's end, its rounds used: waiting for the user's answer, or failed until Retry.</summary>
+    Exhausted,
+}
+
+/// <summary>What a cursor resolves to: the step's id and its number in file order (1-based), and the round of the innermost loop around it.</summary>
+public sealed record WorkflowPlace(PlaceKind Kind, string? Step, int? Number, int? Round);
+
+/// <summary>
+/// The workflow as a tree the cursor walks (feature 0016, sections 2 to 4). Pure: it reads the values it is given and
+/// returns the cursor it moved to and the events to write with it; the runner writes them in one command.
+/// </summary>
+public sealed class WorkflowWalker
+{
+    public const string IfKind = "if";
+    public const string UntilKind = "until";
+
+    private readonly Dictionary<WorkflowBlock, int> _numbers = new(ReferenceEqualityComparer.Instance);
+
+    public WorkflowWalker(WorkflowDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        Definition = definition;
+        foreach (WorkflowBlock block in definition.AllBlocks().Where(IsStep))
+        {
+            _numbers[block] = _numbers.Count + 1;
+        }
+    }
+
+    public WorkflowDefinition Definition { get; }
+
+    /// <summary>How many steps the workflow has, at any depth: what "Step N" counts.</summary>
+    public int StepCount => _numbers.Count;
+
+    /// <summary>A block that runs as a step: anything but a loop or an if.</summary>
+    public static bool IsStep(WorkflowBlock block) => block is not (LoopBlock or IfBlock);
+
+    /// <summary>The step's number in file order, depth first, an if's steps before its else (1-based).</summary>
+    public int Number(WorkflowBlock step) => _numbers[step];
+
+    /// <summary>The round of the innermost loop the cursor is inside, or null outside every loop.</summary>
+    public static int? RoundOf(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        for (int depth = at.Count - 2; depth >= 0; depth--)
+        {
+            if (at[depth].Round is int round)
+            {
+                return round;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The step at <paramref name="at"/>, or null when it is past the end, at an exhausted loop's end, or does not resolve.</summary>
+    public WorkflowBlock? StepAt(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        if (Place(at) is not { Kind: PlaceKind.Step })
+        {
+            return null;
+        }
+
+        IReadOnlyList<WorkflowBlock> list = ListAt(at, at.Count - 1);
+        return list[at[^1].Index];
+    }
+
+    /// <summary>The exhausted loop the cursor is at the end of, or null.</summary>
+    public LoopBlock? ExhaustedLoop(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        return Place(at) is { Kind: PlaceKind.Exhausted } ? (LoopBlock)ListAt(at, at.Count - 2)[at[^2].Index] : null;
+    }
+
+    /// <summary>
+    /// What <paramref name="at"/> points at, or null when it does not resolve against the workflow (the thread fails closed,
+    /// feature 0016, section 2): every frame but the last at a loop with its round (1 or more) or an if with its branch; the
+    /// last at a step, past the top list's end, or at a loop list's end.
+    /// </summary>
+    public WorkflowPlace? Place(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        if (at.Count == 0)
+        {
+            return null;
+        }
+
+        IReadOnlyList<WorkflowBlock> list = Definition.Steps;
+        WorkflowBlock? parent = null;
+        for (int depth = 0; depth < at.Count; depth++)
+        {
+            Frame frame = at[depth];
+            bool last = depth == at.Count - 1;
+            if (frame.Index < 0 || frame.Index > list.Count || (frame.Index == list.Count && !last))
+            {
+                return null;
+            }
+
+            if (last)
+            {
+                if (frame.Round is not null || frame.Branch is not null)
+                {
+                    return null;
+                }
+
+                if (frame.Index == list.Count)
+                {
+                    return parent switch
+                    {
+                        null => new WorkflowPlace(PlaceKind.Ended, null, null, null),
+                        LoopBlock => new WorkflowPlace(PlaceKind.Exhausted, null, null, RoundOf(at)),
+                        _ => null,
+                    };
+                }
+
+                WorkflowBlock step = list[frame.Index];
+                return IsStep(step) ? new WorkflowPlace(PlaceKind.Step, step.Id, Number(step), RoundOf(at)) : null;
+            }
+
+            parent = list[frame.Index];
+            switch (parent)
+            {
+                case LoopBlock loop when frame is { Round: >= 1, Branch: null }:
+                    list = loop.Steps;
+                    break;
+                case IfBlock branch when frame is { Round: null, Branch: Branch taken }:
+                    list = taken == Branch.Then ? branch.Steps : branch.Else;
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>From the workflow's first block to its first step to run.</summary>
+    public Walk Start(IWorkflowValues values) => new Walking(this, [new Frame(0)], values).Settle();
+
+    /// <summary>After the step at <paramref name="at"/> ended: on to the next step to run, through any if or loop's end.</summary>
+    public Walk Advance(IReadOnlyList<Frame> at, IWorkflowValues values)
+    {
+        Walking walking = new(this, Resolved(at, PlaceKind.Step), values);
+        walking.Next();
+        return walking.Settle();
+    }
+
+    /// <summary>At an exhausted loop's end: one more round, from its first step (One more round; Retry after <c>fail</c>).</summary>
+    public Walk NextRound(IReadOnlyList<Frame> at, IWorkflowValues values)
+    {
+        Walking walking = new(this, Resolved(at, PlaceKind.Exhausted), values);
+        walking.NextRound();
+        return walking.Settle();
+    }
+
+    /// <summary>At an exhausted loop's end: on after the loop (Accept as it is).</summary>
+    public Walk LeaveLoop(IReadOnlyList<Frame> at, IWorkflowValues values)
+    {
+        Walking walking = new(this, Resolved(at, PlaceKind.Exhausted), values);
+        walking.Pop();
+        return walking.Settle();
+    }
+
+    private List<Frame> Resolved(IReadOnlyList<Frame> at, PlaceKind kind) =>
+        Place(at)?.Kind == kind ? [.. at] : throw new InvalidOperationException("The cursor is not where this walk starts.");
+
+    /// <summary>The list the frame at <paramref name="depth"/> indexes.</summary>
+    private IReadOnlyList<WorkflowBlock> ListAt(IReadOnlyList<Frame> at, int depth)
+    {
+        IReadOnlyList<WorkflowBlock> list = Definition.Steps;
+        for (int level = 0; level < depth; level++)
+        {
+            list = list[at[level].Index] switch
+            {
+                LoopBlock loop => loop.Steps,
+                IfBlock branch => at[level].Branch == Branch.Else ? branch.Else : branch.Steps,
+                _ => throw new InvalidOperationException("A frame below a step."),
+            };
+        }
+
+        return list;
+    }
+
+    /// <summary>One walk: the cursor it moves, the events it writes, and the steps it passed over, which later conditions read as skipped.</summary>
+    private sealed class Walking(WorkflowWalker walker, List<Frame> frames, IWorkflowValues values) : IWorkflowValues
+    {
+        private readonly List<WalkEvent> _events = [];
+        private readonly HashSet<string> _skipped = new(StringComparer.Ordinal);
+
+        /// <summary>The depths of the loops whose current round began in this walk: one that ends here ran no step.</summary>
+        private readonly HashSet<int> _begun = [];
+
+        public JsonElement? Resolve(Reference reference) =>
+            reference.Kind == ReferenceKind.Step && _skipped.Contains(reference.Name) ? null : values.Resolve(reference);
+
+        public bool IsSkipped(string stepId) => _skipped.Contains(stepId) || values.IsSkipped(stepId);
+
+        /// <summary>Past the innermost frame's block.</summary>
+        public void Next() => frames[^1] = new Frame(frames[^1].Index + 1);
+
+        /// <summary>Out of the innermost list, past the block that holds it.</summary>
+        public void Pop()
+        {
+            frames.RemoveAt(frames.Count - 1);
+            Next();
+        }
+
+        /// <summary>At a loop list's end: the loop's next round from its first step.</summary>
+        public void NextRound()
+        {
+            int depth = frames.Count - 2;
+            frames[depth] = frames[depth] with { Round = frames[depth].Round + 1 };
+            frames[^1] = new Frame(0);
+            _begun.Add(depth);
+        }
+
+        public Walk Settle()
+        {
+            while (true)
+            {
+                int depth = frames.Count - 1;
+                IReadOnlyList<WorkflowBlock> list = walker.ListAt(frames, depth);
+                int index = frames[depth].Index;
+                if (index < list.Count)
+                {
+                    switch (list[index])
+                    {
+                        case LoopBlock:
+                            frames[depth] = new Frame(index, Round: 1);
+                            frames.Add(new Frame(0));
+                            _begun.Add(depth);
+                            continue;
+                        case IfBlock branch:
+                            Branch(branch, depth);
+                            continue;
+                        default:
+                            return Done(WalkStop.Step);
+                    }
+                }
+
+                if (depth == 0)
+                {
+                    return Done(WalkStop.Ended);
+                }
+
+                Frame outer = frames[depth - 1];
+                if (walker.ListAt(frames, depth - 1)[outer.Index] is not LoopBlock loop)
+                {
+                    Pop();
+                    continue;
+                }
+
+                int round = outer.Round!.Value;
+                bool until = ConditionEvaluator.Evaluate(loop.Until, this);
+                _events.Add(new ConditionEvaluated(PathTo(depth - 1), UntilKind, until, round));
+                if (until)
+                {
+                    Pop();
+                    continue;
+                }
+
+                // As built: a round in which no step ran is at its cap, since the next would be the same round again.
+                bool exhausted = _begun.Contains(depth - 1) || (loop.MaxRounds is int max && round >= max);
+                if (!exhausted)
+                {
+                    NextRound();
+                    continue;
+                }
+
+                switch (loop.OnExhausted)
+                {
+                    case OnExhausted.Continue:
+                        Pop();
+                        continue;
+                    case OnExhausted.Fail:
+                        return Done(WalkStop.Fail);
+                    default:
+                        return Done(WalkStop.Ask);
+                }
+            }
+        }
+
+        /// <summary>Evaluates the if at <paramref name="depth"/>, passes over every step of the branch not taken, and enters the one taken.</summary>
+        private void Branch(IfBlock branch, int depth)
+        {
+            int index = frames[depth].Index;
+            bool result = ConditionEvaluator.Evaluate(branch.When, this);
+            _events.Add(new ConditionEvaluated(PathTo(depth), IfKind, result, null));
+            Branch taken = result ? Workflows.Branch.Then : Workflows.Branch.Else;
+            Branch passed = result ? Workflows.Branch.Else : Workflows.Branch.Then;
+            List<Frame> path = [.. frames.Take(depth), new Frame(index, Branch: passed)];
+            Skip(passed == Workflows.Branch.Then ? branch.Steps : branch.Else, path);
+            frames[depth] = new Frame(index, Branch: taken);
+            frames.Add(new Frame(0));
+        }
+
+        private void Skip(IReadOnlyList<WorkflowBlock> blocks, List<Frame> path)
+        {
+            for (int index = 0; index < blocks.Count; index++)
+            {
+                switch (blocks[index])
+                {
+                    case LoopBlock loop:
+                        Skip(loop.Steps, [.. path, new Frame(index)]);
+                        break;
+                    case IfBlock inner:
+                        Skip(inner.Steps, [.. path, new Frame(index, Branch: Workflows.Branch.Then)]);
+                        Skip(inner.Else, [.. path, new Frame(index, Branch: Workflows.Branch.Else)]);
+                        break;
+                    case { Id: string step } when blocks[index] is AgentBlock or GateBlock or RunBlock:
+                        _events.Add(new StepSkipped(step, [.. path, new Frame(index)]));
+                        _skipped.Add(step);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        /// <summary>The path to the block at <paramref name="depth"/>: the frames above it as they are, and its own index.</summary>
+        private List<Frame> PathTo(int depth) => [.. frames.Take(depth), new Frame(frames[depth].Index)];
+
+        private Walk Done(WalkStop stop) => new([.. frames], [.. _events], stop);
+    }
+}

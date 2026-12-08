@@ -10,7 +10,8 @@ namespace Saffron.UI.Threads;
 /// </summary>
 public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(item.Seq)
 {
-    public string StepText { get; } = WorkflowSentences.Step(item.Number);
+    /// <summary>"Step N", or in a loop "Step N · round R" (feature 0016, section 4; WsRounds.dc.html).</summary>
+    public string StepText { get; } = WorkflowSentences.Step(item.Number, item.Round);
 
     /// <summary>"Step N" as drawn: in capitals, as the frame's <c>text-transform: uppercase</c> (the backend does not transform text).</summary>
     public string StepLabel => StepText.ToUpperInvariant();
@@ -114,7 +115,9 @@ public static class WorkflowSentences
     /// <summary>The event log's arrow between a handoff's two step ids.</summary>
     public const string HandoffArrow = " → ";
 
-    public static string Step(int number) => string.Create(CultureInfo.InvariantCulture, $"Step {number}");
+    public static string Step(int number, int? round = null) => round is int inLoop
+        ? string.Create(CultureInfo.InvariantCulture, $"Step {number} · round {inLoop}")
+        : string.Create(CultureInfo.InvariantCulture, $"Step {number}");
 
     public static string Outcome(StepOutcome outcome) => outcome switch
     {

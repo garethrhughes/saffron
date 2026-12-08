@@ -1,0 +1,401 @@
+using System.Collections.Concurrent;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0016, sections 2 to 4 (AC-2, AC-3, AC-11, AC-12): <c>if</c> and <c>loop</c> run against a real SQLite file and
+/// the fake provider; the cursor is a path of frames written with the events that move it, and survives a restart.
+/// </summary>
+public sealed class WorkflowBlocksRunTests : IAsyncDisposable
+{
+    private const string Task = "Add a dark theme";
+
+    private const string Built = """{"summary":"Made it.","files":["src/a.cs"]}""";
+    private const string Other = """{"summary":"Something else.","files":[]}""";
+    private const string Approved = """{"verdict":"approved"}""";
+    private const string Changes = """{"verdict":"changes_requested"}""";
+    private const string Fixed = """{"summary":"Fixed."}""";
+
+    private const string Branch = """
+        name: Branch
+        steps:
+          - agent: developer
+          - if: developer.summary == "Made it."
+            steps:
+              - agent: reviewer
+            else:
+              - agent: fixer
+        """;
+
+    private const string ReviewLoop = """
+        name: Review loop
+        steps:
+          - loop:
+              until: reviewer.verdict == "approved"
+              max_rounds: 3
+              steps:
+                - agent: developer
+                  context: continue
+                - agent: reviewer
+        """;
+
+    private readonly EngineFixture _fixture;
+    private readonly ConcurrentQueue<WriteCommand> _writes = new();
+
+    public WorkflowBlocksRunTests()
+    {
+        _fixture = new EngineFixture { WrapStore = store => new InterceptingStore(store) { BeforeWrite = _writes.Enqueue } };
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n  files: { type: paths }\n");
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: one_of, values: [approved, changes_requested] }\n");
+        WorkflowFiles.Agent(HomeRoot, "fixer", "  summary: { type: text }\n");
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string HomeRoot => Path.Combine(_fixture.HomeDirectory!, AppIdentity.GlobalFolderName);
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task An_if_that_is_true_runs_its_steps_and_its_condition_and_skips_are_written_with_the_handoff()
+    {
+        // AC-2, sections 2 and 3.
+        Workflow(Branch);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        await RunAsync(ThreadState.Done);
+
+        Finished().ShouldBe(["developer", "reviewer"]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'condition'").ShouldBe(["""{"path":[{"i":1}],"kind":"if","result":true}"""]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'skipped'").ShouldBe(["""{"step":"fixer","path":[{"i":1,"branch":"else"},{"i":0}]}"""]);
+        WriteCommand handoff = _writes.Single(command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff));
+        handoff.Ops.OfType<AppendEvent>().Select(op => op.Event.Kind).ShouldBe(
+            [EventKinds.StepFinished, EventKinds.Condition, EventKinds.Skipped, EventKinds.Handoff, EventKinds.StepStarted]);
+        handoff.Ops.OfType<SetWorkflowCursor>().Single().CursorJson.ShouldBe("""{"frames":[{"i":1,"branch":"then"},{"i":0}]}""");
+        Cursor().ShouldBe("""{"frames":[{"i":2}],"last_ran":[{"i":1,"branch":"then"},{"i":0}]}""");
+    }
+
+    [Fact]
+    public async Task An_if_that_is_false_runs_its_else_and_skips_its_steps()
+    {
+        // AC-2.
+        Workflow(Branch);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Fixed));
+
+        await RunAsync(ThreadState.Done);
+
+        Finished().ShouldBe(["developer", "fixer"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.result') FROM event WHERE kind = 'condition'").ShouldBe(["0"]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'skipped'").ShouldBe(["""{"step":"reviewer","path":[{"i":1,"branch":"then"},{"i":0}]}"""]);
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[1].InstructionsFile!, Token)).ShouldContain("Do the step.");
+        _fixture.Provider.Requests[1].OutputSchema!.ShouldNotContain("verdict");
+    }
+
+    [Fact]
+    public async Task A_false_if_with_no_else_after_the_last_step_ends_the_thread_done_in_the_steps_end_command()
+    {
+        // AC-2, section 3: a branch with no steps advances past the if.
+        Workflow("name: Short\nsteps:\n  - agent: developer\n  - if: developer.summary == \"x\"\n    steps:\n      - agent: reviewer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        await RunAsync(ThreadState.Done);
+
+        Finished().ShouldBe(["developer"]);
+        WriteCommand end = _writes.Single(command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Skipped));
+        end.Ops.OfType<AppendEvent>().Select(op => op.Event.Kind).ShouldContain(EventKinds.StepFinished);
+        end.Ops.OfType<SetWorkflowCursor>().Single().CursorJson.ShouldBe("""{"frames":[{"i":2}],"last_ran":[{"i":0}]}""");
+    }
+
+    [Fact]
+    public async Task A_loop_runs_its_steps_until_its_condition_is_true_and_each_start_and_header_carries_its_round()
+    {
+        // AC-3, section 4.
+        Workflow(ReviewLoop);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Done);
+        await using (view)
+        {
+            view.Items.OfType<StepHeaderItem>().Select(header => (header.Number, header.Step, header.Round, header.Outcome)).ShouldBe(
+                [(1, "developer", 1, StepOutcome.HandedOff), (2, "reviewer", 1, StepOutcome.HandedOff), (1, "developer", 2, StepOutcome.HandedOff), (2, "reviewer", 2, StepOutcome.Done)]);
+        }
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.round') FROM event WHERE kind = 'step_started' ORDER BY seq")
+            .ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2"]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(
+            ["""{"path":[{"i":0}],"kind":"until","result":false,"round":1}""", """{"path":[{"i":0}],"kind":"until","result":true,"round":2}"""]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'handoff' ORDER BY seq").ShouldBe(
+            ["""{"from":"developer","to":"reviewer"}""", """{"from":"reviewer","to":"developer"}""", """{"from":"developer","to":"reviewer"}"""]);
+        Cursor().ShouldBe("""{"frames":[{"i":1}],"last_ran":[{"i":0,"round":2},{"i":1}]}""");
+
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(rested => rested.Header is not null);
+        again.Items.OfType<StepHeaderItem>().Select(header => header.Round).ShouldBe([1, 1, 2, 2]);
+    }
+
+    [Fact]
+    public async Task Context_continue_keeps_a_steps_session_across_rounds_and_fresh_starts_a_new_one_each_round()
+    {
+        // AC-3.
+        Workflow(ReviewLoop);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        await RunAsync(ThreadState.Done);
+
+        IReadOnlyList<TurnRequest> requests = _fixture.Provider.Requests;
+        requests[0].Session.ShouldBeOfType<NewSession>();
+        requests[2].Session.ShouldBe(new ResumeSession(((NewSession)requests[0].Session).Id.ToString()));
+        requests[3].Session.ShouldBeOfType<NewSession>().Id.ShouldNotBe(((NewSession)requests[1].Session).Id);
+    }
+
+    [Fact]
+    public async Task A_thread_recovered_inside_round_two_retries_the_step_it_was_on_in_round_two()
+    {
+        // AC-11.
+        Workflow(ReviewLoop);
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        await _fixture.StartAfterAKillAsync();
+
+        _fixture.Column("SELECT state FROM thread").ShouldBe(["failed"]);
+        Cursor().ShouldBe("""{"frames":[{"i":0,"round":2},{"i":0}]}""");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.round') FROM event WHERE kind = 'step_started' ORDER BY seq")
+            .ShouldBe(["developer:1", "reviewer:1", "developer:2", "developer:2", "reviewer:2"]);
+        Finished().ShouldBe(["developer", "reviewer", "developer", "developer", "reviewer"]);
+    }
+
+    [Fact]
+    public async Task A_thread_written_by_4a_with_its_one_index_cursor_still_loads_and_runs()
+    {
+        // AC-11: {"path":[i]} reads as one frame.
+        Workflow("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n");
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute("UPDATE thread_workflow SET cursor = '{\"path\":[1]}'");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[^1].OutputSchema!.ShouldContain("verdict");
+        Cursor().ShouldBe("""{"frames":[{"i":2}],"last_ran":[{"i":1}]}""");
+    }
+
+    [Fact]
+    public async Task A_thread_that_ended_under_4a_still_sends_a_message_to_its_last_steps_agent()
+    {
+        // AC-11: 4a's ended cursor, {"path":[2],"last":[1]}.
+        Workflow("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute("UPDATE thread_workflow SET cursor = '{\"path\":[2],\"last\":[1]}'");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved, "Still fine."));
+
+        (await Threads.SendAsync(thread, "One more look", Token)).ShouldBe(SendBlock.None);
+        await using ThreadView after = _fixture.Observe(thread);
+        await after.WaitForTurnAsync(userMessages: 2, ThreadState.Done);
+
+        _fixture.Provider.Requests[^1].Session.ShouldBeOfType<ResumeSession>();
+        _fixture.Provider.Requests[^1].OutputSchema!.ShouldContain("verdict");
+    }
+
+    [Theory]
+    [InlineData("{\"frames\":[{\"i\":0}]}")]
+    [InlineData("{\"frames\":[{\"i\":0,\"round\":0},{\"i\":0}]}")]
+    [InlineData("{\"frames\":[{\"i\":0,\"round\":1},{\"i\":3}]}")]
+    [InlineData("{\"frames\":[{\"i\":0,\"branch\":\"then\"},{\"i\":0}]}")]
+    [InlineData("{\"frames\":[{\"i\":1}]}")]
+    [InlineData("{\"frames\":[{\"i\":0,\"round\":1},{\"i\":2}]}")]
+    [InlineData("{\"frames\":[]}")]
+    public async Task A_cursor_that_does_not_resolve_against_the_copy_fails_the_thread_closed(string cursor)
+    {
+        // Section 2: as 4a's unreadable copy. The last: an exhausted loop with no step that ran last.
+        Workflow(ReviewLoop);
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute($"UPDATE thread_workflow SET cursor = '{cursor}'");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built, "Ran."));
+
+        await using ThreadView view = _fixture.Observe(thread);
+        (await Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(rested => rested.Items.OfType<UserMessageItem>().Count() == 2
+            && rested.Header?.State is ThreadState.Done or ThreadState.Failed or ThreadState.Stopped);
+
+        view.Header!.State.ShouldBe(ThreadState.Failed);
+        view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.WorkflowCopyUnreadable);
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_workflow_in_which_nothing_would_run_for_the_task_is_refused_and_nothing_is_made()
+    {
+        // As built (feature 0016, section 3): a start whose every step is passed over has nothing to run.
+        Workflow("name: Nothing\ninputs:\n  brief: { from: task }\nsteps:\n  - if: inputs.brief == \"x\"\n    steps:\n      - agent: developer\n");
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldContain("Nothing in this workflow runs");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_first_block_that_is_an_if_is_evaluated_at_the_start_and_written_with_the_first_step()
+    {
+        // Sections 2 and 3: the start's condition and skips go in the thread's own transaction, before its first step starts.
+        Workflow("name: Start\ninputs:\n  brief: { from: task }\nsteps:\n  - if: inputs.brief == \"Add a dark theme\"\n    steps:\n      - agent: developer\n    else:\n      - agent: fixer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        await RunAsync(ThreadState.Done);
+
+        Finished().ShouldBe(["developer"]);
+        WriteCommand first = _writes.First(command => command.Ops.OfType<InsertThread>().Any());
+        first.Ops.OfType<AppendEvent>().Select(op => op.Event.Kind).ShouldBe(
+            [EventKinds.Message, EventKinds.StateChanged, EventKinds.Condition, EventKinds.Skipped, EventKinds.StepStarted]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'skipped'").ShouldBe(["""{"step":"fixer","path":[{"i":0,"branch":"else"},{"i":0}]}"""]);
+    }
+
+    [Fact]
+    public async Task Nothing_of_a_conditions_values_is_logged_and_the_event_log_shows_its_path_kind_and_result_only()
+    {
+        // AC-12.
+        const string Canary = "CONDITION-CANARY-71c2";
+        Workflow($"name: Canary\nsteps:\n  - agent: developer\n  - if: developer.summary == \"{Canary}-LITERAL\"\n    steps:\n      - agent: reviewer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning($$"""{"summary":"{{Canary}}-RETURNED","files":[]}"""));
+
+        await RunAsync(ThreadState.Done);
+        StoredEvent condition = Event("condition");
+        StoredEvent skipped = Event("skipped");
+        await _fixture.CloseAsync();
+
+        EngineFixture.FilesContaining(_fixture.LogDirectory, Canary).ShouldBeEmpty();
+        _fixture.Column($"SELECT count(*) FROM event WHERE kind IN ('condition', 'skipped') AND payload_json LIKE '%{Canary}%'").ShouldBe(["0"]);
+        EventProjection.ToRow(condition).Fields.Select(field => $"{field.Name}={field.Value}").ShouldBe(["path=1", "kind=if", "result=false"]);
+        EventProjection.ToRow(skipped).Fields.Select(field => $"{field.Name}={field.Value}").ShouldBe(["step=reviewer", "path=1:then.0"]);
+    }
+
+    [Fact]
+    public async Task A_pause_that_lands_as_a_rounds_last_step_ends_begins_the_same_step_in_the_next_round_on_the_next_message()
+    {
+        // Section 2: a step begun again in a later round is a new execution, though its id is the same (as built).
+        Workflow("name: Again\nsteps:\n  - loop:\n      until: developer.summary == \"Done.\"\n      max_rounds: 3\n      steps:\n        - agent: developer\n");
+        await _fixture.StartAsync();
+        TaskCompletionSource<ThreadId> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(EndsAfter(Built, async () => _ = Threads.PauseAsync(await started.Task, CancellationToken.None)));
+        ThreadId thread = await StartAsync();
+        started.SetResult(thread);
+        await WaitForAsync(thread, ThreadState.Stopped);
+        Cursor().ShouldBe("""{"frames":[{"i":0,"round":2},{"i":0}]}""");
+
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done.","files":[]}"""));
+        await using ThreadView view = _fixture.Observe(thread);
+        (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.None);
+        await view.WaitForTurnAsync(userMessages: 2, ThreadState.Done);
+
+        view.Items.OfType<StepHeaderItem>().Select(header => (header.Round, header.Outcome)).ShouldBe([(1, StepOutcome.HandedOff), (2, StepOutcome.Done)]);
+        _fixture.Provider.Requests[^1].UserMessage.ShouldBe(Task + "\n\nCarry on");
+        _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>();
+        _fixture.Column("SELECT json_extract(payload_json, '$.round') || ':' || coalesce(json_extract(payload_json, '$.begins'), 0) FROM event WHERE kind = 'step_started' ORDER BY seq")
+            .ShouldBe(["1:1", "2:1"]);
+    }
+
+    /// <summary>A step whose reply returns <paramref name="returned"/>; as it ends, <paramref name="act"/> stops the turn, whose end is read all the same.</summary>
+    private static FakeTurn EndsAfter(string returned, Func<Task> act) =>
+        new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(returned))
+            .Host(async (_, cancellationToken) =>
+            {
+                await act();
+                TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                await using (cancellationToken.Register(() => stopped.TrySetResult()))
+                {
+                    await stopped.Task;
+                }
+            })
+            .EmitEvenIfStopped(new TurnCompleted());
+
+    private StoredEvent Event(string kind) =>
+        new("t", 9, "s", kind, DateTimeOffset.UnixEpoch, _fixture.Column($"SELECT payload_json FROM event WHERE kind = '{kind}'").Single(), null, null);
+
+    private void Workflow(string yaml) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), yaml);
+
+    private IReadOnlyList<string> Finished() =>
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_finished' ORDER BY seq");
+
+    private string Cursor() => _fixture.Column("SELECT cursor FROM thread_workflow").Single();
+
+    private async Task<ThreadId> StartAsync()
+    {
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
+        return result.ShouldBeOfType<ThreadStarted>().Id;
+    }
+
+    private async Task<(ThreadId Thread, ThreadView View)> RunAsync(ThreadState state)
+    {
+        ThreadId thread = await StartAsync();
+        ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(state);
+        return (thread, view);
+    }
+
+    private async Task WaitForAsync(ThreadId thread, ThreadState state)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(state);
+    }
+}

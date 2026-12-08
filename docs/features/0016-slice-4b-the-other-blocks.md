@@ -1,7 +1,9 @@
 # 0016 — Slice 4b: the other blocks
 
 **Date:** 2026-12-08
-**Status:** Draft. Planned 2026-12-08; built through `create-feature` in four streams (§9).
+**Status:** In build. Planned 2026-12-08; built through `create-feature` in four streams (§9). **Stream A is built**
+(2026-12-08: §1 conditions, §2 the cursor, §3 `if` and `skipped`, §4's engine part and the header's round; `loop` and `if`
+run). Streams B, C and D are to come.
 **Source:** Manual: Gareth Hughes, 2026-12-08, "okay start 4b with create-feature". Scope from
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md) and [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md);
 decisions in [ADR 0058](../decisions/0058-slice-4bs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
@@ -82,6 +84,11 @@ this part adds. 4c's exit, Feature cycle from brief to "ready to commit", needs 
 ADR 0058 point 2. A field that is missing from the output, or a part of a path that is not an object, is `null`. A string
 compared with `>` is false. Pure and table-tested.
 
+**As built (stream A).** `ConditionEvaluator.Evaluate(Condition, IWorkflowValues)` in `Saffron.Core/Workflows`. A value that
+is JSON `null` is the same as a missing one. `in` is equality with any listed value, so `x in [null]` is true when `x` is
+null. `x != null` is true when `x` has a value (only comparisons *of* a null value are false). Numbers compare as decimals,
+and as doubles when a value is out of decimal's range.
+
 ## 2. The cursor
 
 `thread_workflow.cursor` becomes `{ "frames": [ { "i": n, "round": r?, "branch": "then"|"else"? } ... ], "last": [...]? }`.
@@ -90,11 +97,29 @@ The runner walks: after a step ends, advance in the innermost frame; at a frame'
 pops. `last` stays the path of the last step that ran (4a §4.6). The cursor is written in the same command as the event
 that moved it. A cursor that does not resolve against the copy fails the thread closed as 4a's unreadable copy does.
 
+**As built (stream A).** `WorkflowWalker` (Core) is the pure walk; the runner applies its result. A frame's `round` or
+`branch` sits on the frame of the loop or if the cursor is inside; the next frame indexes that block's list. Stored:
+`{"frames":[{"i":0,"round":2},{"i":1}],"last_ran":[...]}`. The step that ran last is `last_ran`, not `last`, because 4a's
+`last` is a list of numbers: 4a's `{"path":[i],"last":[j]}` is read as one frame each and never written again. `last_ran`
+is written while no step is at the cursor (after the end, and at a loop whose rounds ran out) and is required then. A cursor
+resolves when every frame but the last is at a loop (round 1 or more) or an if (with its branch), and the last is at an agent
+step, past the top list's end, or at a loop list's end. A start whose walk reaches no step (every step passed over) is
+refused: "Nothing in this workflow runs for this task." The start's conditions and skips are written in the thread's own
+transaction, after its state change and before its first `step_started`; after a step they go between its `step_finished`
+and the `handoff`, tagged with its step execution. `step_started` also carries `round`, `number` (the step's place in file
+order, depth first, an if's steps before its else: the header's "Step N", as WsRounds' "Step 3 · round 3") and `frames`; a
+4a event's number is its path's first index plus one. A step begun again in a later round is a new execution, told apart by
+those frames. The event log shows `condition` as path, kind, result and round, and `skipped` as step and path, a path as
+`0@2.1:then.0` (index, `@round`, `:branch`).
+
 ## 3. `if` and `skipped`
 
 Evaluated when the cursor reaches it: `condition { path, kind: "if", result }`, then `skipped { step, path }` for each
 step id in the branch not taken (written in the same command), then the branch's first step. A branch with no steps
 (false and no `else`) advances past the `if`.
+
+**As built (stream A).** A skipped step's output is dropped from the outputs rebuilt at load; a later completed execution
+of it brings it back. Gates and run steps in a branch not taken are skipped too, though they run only from stream B and C.
 
 ## 4. `loop` and the rounds card
 
@@ -105,6 +130,18 @@ words and the step's agent name only (placeholder wording for the general case, 
 when rounds run out. Your choice applies to this thread only."; buttons One more round (filled), Accept as it is, Stop.
 "Take over in the terminal" is not drawn until slice 7. Earlier rounds collapse into one row "Rounds 1 and 2" (frame)
 that expands; the step header reads "Step N · round R" (frame). The answer is recorded as a `decision` event.
+
+**As built (stream A, the engine).** A round in which no step ran (every step passed over) counts as at its cap, so a walk
+never repeats the same round for ever; `on_exhausted` then applies. `ask` moves the thread to `needs_you`
+(`rounds_exhausted`) in the command of the step's end; the step's own `step_finished` stays `completed` and its header
+reads Done. No `request` event is written yet: the state is the question, and stream B adds the card, any `request` and the
+notification. The answers are `IThreadService.AnswerRoundsAsync(thread, RoundsAnswer, ...)`, returning `SendBlock` (None,
+ThreadBusy when the thread is not waiting for them, or the provider's block when a step would run). Each writes a
+`decision` with `kind: rounds_exhausted`, `outcome` `one_more_round`, `accept` or `stop`, `by: user` and no call id
+(`call_id` is now optional). Stop leaves the cursor at the loop's end, Stopped; a later message runs one more round. A
+thread waiting for the answer is not recovered at a restart, since nothing was running. `fail` writes an `error` of the new
+kind `rounds_exhausted` (code `rounds_exhausted`, retryable; the card's sentence is a placeholder); Retry, or a message,
+runs one more round, a Retry's note stored as its message and sent after the step's own.
 
 ## 5. `gate`
 
