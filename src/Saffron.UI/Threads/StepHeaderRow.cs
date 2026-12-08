@@ -13,6 +13,9 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     /// <summary>"Step N", or in a loop "Step N · round R" (feature 0016, section 4; WsRounds.dc.html).</summary>
     public string StepText { get; } = WorkflowSentences.Step(item.Number, item.Round);
 
+    /// <summary>The loop round the step ran in; null outside a loop (feature 0016, section 4).</summary>
+    public int? Round { get; } = item.Round;
+
     /// <summary>"Step N" as drawn: in capitals, as the frame's <c>text-transform: uppercase</c> (the backend does not transform text).</summary>
     public string StepLabel => StepText.ToUpperInvariant();
 
@@ -114,6 +117,24 @@ public static class WorkflowSentences
 
     /// <summary>The event log's arrow between a handoff's two step ids.</summary>
     public const string HandoffArrow = " → ";
+
+    /// <summary>
+    /// A loop's earlier rounds folded into one row (WsRounds: "Rounds 1 and 2"): "Round 1", "Rounds 1 and 2", "Rounds 1 to 3".
+    /// PLACEHOLDER (DQ-175): the frame follows it with the rounds' own summary, which a workflow does not give.
+    /// </summary>
+    public static string EarlierRounds(int lastRound) => lastRound switch
+    {
+        <= 1 => "Round 1",
+        2 => "Rounds 1 and 2",
+        _ => string.Create(CultureInfo.InvariantCulture, $"Rounds 1 to {lastRound}"),
+    };
+
+    /// <summary>The folded row's count at its right (WsRounds: "2 rounds").</summary>
+    public static string RoundCount(int rounds) =>
+        string.Create(CultureInfo.InvariantCulture, $"{rounds} {(rounds == 1 ? "round" : "rounds")}");
+
+    /// <summary>The folded row's accessible name, which says whether its rounds show.</summary>
+    public static string EarlierRoundsName(int lastRound, bool shown) => $"{EarlierRounds(lastRound)}, {(shown ? "shown" : "folded")}";
 
     public static string Step(int number, int? round = null) => round is int inLoop
         ? string.Create(CultureInfo.InvariantCulture, $"Step {number} · round {inLoop}")

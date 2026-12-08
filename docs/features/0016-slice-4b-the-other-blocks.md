@@ -53,7 +53,8 @@ this part adds. 4c's exit, Feature cycle from brief to "ready to commit", needs 
   after the loop, **Stop** stops the thread. `fail` fails the thread with code `rounds_exhausted`, retryable: Retry runs
   one more round. `continue` goes on after the loop. No `max_rounds`: no cap.
 - **AC-5** A `gate` sets the thread `needs_you` (`gate`) and shows the sign-off card: "Your sign-off: <id>", each `show:`
-  field (a path opens as the plan row does), Approve, Request changes, Stop. Request changes sends the composer's text as
+  field (a path is drawn as the returned block draws it; opening it as the plan row does is deferred to 4c, see §5's
+  "As built (stream B)"), Approve, Request changes, Stop. Request changes sends the composer's text as
   `feedback`. The gate's output `{ decision, feedback }` is on its `step_finished`; a later step given
   `<gate>.feedback` is sent that text. Stop stops the thread. A gate answered after a restart works the same.
 - **AC-6** A `run` step runs its command (literal, or `project.commands.<name>` from the copy of the project's
@@ -186,10 +187,23 @@ draws it ("(none)" for null), Approve (filled, with the frame's clear border), R
 the text; Request changes with an empty composer sends nothing and says so in the card (DQ-167). The rounds card: the
 title from fixed words and the agent name (DQ-166), the frame's sentence, One more round, Accept as it is, Stop.
 
-Not built in stream B: the collapsed "Rounds 1 and 2" row; a shown path opening as the plan row does (no seam opens a
-file from the thread yet); the frame's hint line under the gate's fields. At a rounds card the composer's Send is refused
-by the engine, as before stream B. The geometry check gains WsRounds (rounds-exhausted fixture) and GateCard
+**Deferred to 4c (the Stages view), accepted on record (ADR 0042), 2026-12-08:** a shown path on the sign-off card opening
+as the plan row does. No row in the thread opens a file in this build (the returned block draws paths as text, and the
+Changes panel opens a diff, not a file), so there is no seam to reuse; one is not invented here. AC-5 says so. The geometry check gains WsRounds (rounds-exhausted fixture) and GateCard
 (gate-waiting fixture, against ThreadCards; sizes only).
+
+**Review fixes (stream B, 2026-12-08), accepted on record (ADR 0042) unless marked.** A message after Stop at a gate
+records the step's new output, so the gate that asks again shows it, and a restart reads the same. A gate's or rounds
+card's question shows no card and takes no answer until its `request` is written (`ThreadEntry.QuestionUnsaved`); a
+refused write leaves no card. Pause is not offered at a gate or a rounds card (the thread is not working). Only Request
+changes takes the composer's text: Approve, Stop and a gate's own words send no feedback and leave the draft. A refused
+answer's line is announced to screen readers. At a rounds card, and at a gate that does not list `revise`, the composer
+cannot send and says "Answer the card above first" (placeholder, DQ-176). The earlier rounds fold into one row ("Rounds 1
+and 2", "2 rounds"; WsRounds) that opens to show them and folds again; a new round extends it (its wording beyond the
+frame's, DQ-175). The sign-off card has the frame's line under its fields in a loop ("Request changes sends your message
+to the architect and goes round again: round 1 of 3.", or "round 2." with no cap; `GateCard.Agent`, `Round`,
+`MaxRounds`), its title is a heading rather than a name on the card (the Linux head drew the name as a tooltip over the
+card), its diamond has no margin, and it sits on `surface`. The geometry check gains the fold row in WsRounds.
 
 ## 6. `run` and `.saffron/commands.yml`
 
@@ -309,7 +323,8 @@ DQ-168 the approval card's title for a run step; DQ-169 a run step's summary sen
 error card's sentence when a loop's rounds ran out with `on_exhausted: fail` (no frame draws it); DQ-172 what a card and
 the composer say when Saffron could not save an answer or a message; DQ-173 the refusal of a workflow whose first step is a
 gate; DQ-174 the composer's placeholder at a gate ("Say what should change"); DQ-175 what the rounds card's composer does
-(Send is refused there now), and whether the earlier rounds' collapsed row needs a summary of its own.
+(Send is refused there now), and whether the earlier rounds' collapsed row needs a summary of its own; DQ-176 the
+composer's placeholder while a rounds card, or a gate without Request changes, waits ("Answer the card above first").
 
 ## Decisions
 

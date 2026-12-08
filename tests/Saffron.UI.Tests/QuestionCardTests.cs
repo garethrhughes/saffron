@@ -139,6 +139,31 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
+    public void In_a_loop_the_sign_off_card_says_where_request_changes_goes_and_which_round_it_is()
+    {
+        GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Agent = "architect", Round = 1, MaxRounds = 3 })));
+
+        card.Hint.ShouldBe("Request changes sends your message to the architect and goes round again: round 1 of 3.");
+    }
+
+    [Fact]
+    public void A_loop_with_no_cap_says_only_the_round()
+    {
+        GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Agent = "architect", Round = 2 })));
+
+        card.Hint.ShouldBe("Request changes sends your message to the architect and goes round again: round 2.");
+    }
+
+    [Fact]
+    public void Outside_a_loop_or_without_request_changes_there_is_no_hint()
+    {
+        GateCardRow outside = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Agent = "architect" })));
+
+        outside.Hint.ShouldBeEmpty();
+        new GateCardRow(Gate with { Agent = "architect", Round = 1, Answers = ["ship"] }, (_, _) => Task.CompletedTask).Hint.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void The_sign_off_card_offers_approve_filled_request_changes_raised_and_stop_as_a_ghost()
     {
         GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate)));
@@ -287,6 +312,76 @@ public sealed class QuestionCardTests : IDisposable
         _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new GateCardChanged(Gate with { RequestSeq = 12 })])));
 
         said.ShouldBe([RunSentences.WorkflowWaiting]);
+    }
+
+    [Fact]
+    public void At_a_rounds_card_the_composer_cannot_send_and_says_to_answer_the_card_first()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
+
+        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeFalse();
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe(RunSentences.AnswerTheCardFirst);
+    }
+
+    [Fact]
+    public void At_a_gate_that_takes_no_request_changes_the_composer_cannot_send()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate with { Answers = ["ship", "hold"] }));
+        _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
+
+        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeFalse();
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe(RunSentences.AnswerTheCardFirst);
+    }
+
+    [Fact]
+    public void Once_the_card_goes_the_composer_can_send_again()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new RoundsCardChanged(null)])));
+
+        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeTrue();
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldNotBe(RunSentences.AnswerTheCardFirst);
+    }
+
+    [Fact]
+    public async Task Approve_leaves_the_draft_in_the_composer_and_sends_no_feedback()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        _harness.Ui.Post(() => thread.Composer.Text = "A draft for later");
+
+        await Press(Card<GateCardRow>(thread), "Approve");
+        await _harness.Ui.Until(() => Threads.GateAnswers.Count == 1);
+
+        Threads.GateAnswers.ShouldBe([(Id, 9L, new GateAnswer(GateAnswers.Accept, null))]);
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("A draft for later");
+    }
+
+    [Fact]
+    public async Task A_gates_own_word_sends_no_feedback_and_leaves_the_draft()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate with { Answers = ["ship", "hold"] }));
+        _harness.Ui.Post(() => thread.Composer.Text = "A draft for later");
+
+        await Press(Card<GateCardRow>(thread), "ship");
+        await _harness.Ui.Until(() => Threads.GateAnswers.Count == 1);
+
+        Threads.GateAnswers.ShouldBe([(Id, 9L, new GateAnswer("ship", null))]);
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("A draft for later");
+    }
+
+    [Fact]
+    public async Task A_refused_answers_line_is_announced()
+    {
+        List<string> said = [];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        _harness.Ui.Post(() => thread.Announced += said.Add);
+
+        await Press(Card<GateCardRow>(thread), "Request changes");
+
+        said.ShouldBe([RunSentences.FeedbackNeeded]);
     }
 
     [Fact]

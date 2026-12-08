@@ -380,7 +380,8 @@ internal sealed partial class ThreadEngine(
 
     private ThreadHeader Header(ThreadEntry entry) => new(
         new ThreadId(entry.Id), entry.Title, Location(entry), entry.State, entry.Reason,
-        CanPause: entry.State is ThreadState.Working or ThreadState.NeedsYou);
+        // Review of stream B, Minor 4: a workflow's own question has no turn to pause.
+        CanPause: entry.State is ThreadState.Working || (entry.State is ThreadState.NeedsYou && entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted)));
 
     private ComposerState Composer(ThreadEntry entry) => new(
         entry.State switch
@@ -1607,6 +1608,7 @@ internal sealed partial class ThreadEngine(
         List<WriteOp> ops = [.. carried ?? []];
         ThreadRow row;
         ValueTask written;
+        bool asks;
         using (entry.Enter())
         {
             if (CloseWaitingRequests(entry, turn, stepExecutionId, ops) && end is Stopped)
@@ -1730,7 +1732,15 @@ internal sealed partial class ThreadEngine(
 
             if (asksAgain)
             {
-                EnterGate(entry, entry.Workflow!, ops);
+                // Review of stream B, M1: the turn's output is the step's latest execution, so the gate shows it, later
+                // steps are given it, and a restart rebuilds it from this step_finished (which names the step).
+                ThreadWorkflow atGate = entry.Workflow!;
+                if (end is Completed { Returned: JsonElement again } && atGate.AtGateAgain is AgentBlock ranAgain)
+                {
+                    atGate.TakeOutput(ranAgain, again);
+                }
+
+                EnterGate(entry, atGate, ops);
             }
 
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, to, reason), stepExecutionId: null)));
@@ -1739,16 +1749,10 @@ internal sealed partial class ThreadEngine(
             entry.Reason = reason;
             entry.Turn = null;
             OweAfterTurnSnapshot(entry, turn);
-            if (RoundsCardOf(entry) is RoundsCard rounds)
-            {
-                Post(entry, new RoundsCardChanged(rounds));
-            }
 
-            if (entry.GateCard is GateCard gateCard)
-            {
-                Post(entry, new GateCardChanged(gateCard));
-            }
-
+            // Review of stream B, Minor 1: a question's card is shown only once the store holds it (below).
+            asks = to == ThreadState.NeedsYou && reason is ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted;
+            entry.QuestionUnsaved = asks;
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             row = entry.Row;
@@ -1788,11 +1792,38 @@ internal sealed partial class ThreadEngine(
             // The end of the turn could not be written. The thread shows as it is in memory; at the next start
             // the store still says working, and recovery ends it as failed and retryable.
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            if (asks)
+            {
+                // The request was never stored: its card is not shown, and no answer can be given to it.
+                using (entry.Enter())
+                {
+                    entry.GateCard = null;
+                    entry.GateExecution = null;
+                }
+            }
+
             return;
         }
 
-        // Feature 0016: a gate or a loop that asks, once the store holds it (DQ-40).
-        NotifyQuestion(entry);
+        if (asks)
+        {
+            // Feature 0016: a gate or a loop that asks, its card and its notification once the store holds it (DQ-40).
+            using (entry.Enter())
+            {
+                entry.QuestionUnsaved = false;
+                if (!entry.Deleted && RoundsCardOf(entry) is RoundsCard rounds)
+                {
+                    Post(entry, new RoundsCardChanged(rounds));
+                }
+
+                if (!entry.Deleted && entry.GateCard is GateCard gateCard)
+                {
+                    Post(entry, new GateCardChanged(gateCard));
+                }
+            }
+
+            NotifyQuestion(entry);
+        }
     }
 
     /// <summary>
@@ -1836,7 +1867,7 @@ internal sealed partial class ThreadEngine(
             failure = entry.Failure;
             approval = CardOf(entry);
             rounds = RoundsCardOf(entry);
-            gate = entry.GateCard;
+            gate = entry.QuestionUnsaved ? null : entry.GateCard;
             waiting = [.. entry.Pending.Select(pending => pending.CallSeq)];
             live = entry.Live?.Snapshot();
 

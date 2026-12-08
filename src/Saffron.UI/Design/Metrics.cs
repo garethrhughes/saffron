@@ -638,13 +638,40 @@ public static class Metrics
     /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
     /// </summary>
     /// <summary>
-    /// A workflow's question cards (feature 0016): the rounds card (WsRounds) and the sign-off card (ThreadCards, DQ-10),
-    /// in the approval card's shape. Approve has a 1px clear border, drawn here as 1 more padding each side.
+    /// A loop's earlier rounds folded into one row (WsRounds, "Rounds 1 and 2"): a 1px border-color box, radius 10, padding
+    /// 9 by 12; a 12px chevron at stroke 2.5, the words, and the count in Geist Mono 11 at the right, 10 apart.
+    /// </summary>
+    public static class RoundsFold
+    {
+        public const double Border = 1;
+        public const double Radius = 10;
+        public const double PaddingVertical = 9;
+        public const double PaddingHorizontal = 12;
+        public const double Gap = 10;
+        public const double ChevronSize = 12;
+        public const double ChevronStroke = 2.5;
+
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+    }
+
+    /// <summary>
+    /// What a workflow's question cards (feature 0016) add to the approval card's metrics, which they otherwise share: the
+    /// rounds card (WsRounds) and the sign-off card (ThreadCards, DQ-10).
     /// </summary>
     public static class QuestionCard
     {
+        /// <summary>
+        /// The sign-off card's Approve and Stop: padding 6 by 12 inside a 1px border with no colour, drawn as padding 7 by 13
+        /// and no border, so the button is the same size.
+        /// </summary>
         public static readonly Thickness BorderedPadding =
             new(ApprovalCard.RaisedPaddingHorizontal + ApprovalCard.RaisedBorder, ApprovalCard.RaisedPaddingVertical + ApprovalCard.RaisedBorder);
+
+        /// <summary>
+        /// The sign-off card's diamond has no margin (ThreadCards), unlike the approval and rounds cards' 2px each side: the
+        /// mark's 10px box is drawn in the frame's 7px slot, overhanging it by 1.5 each side.
+        /// </summary>
+        public static readonly Thickness GateMarkMargin = new(-SidePanel.DiamondOverhang, 0);
     }
 
     public static class ApprovalCard

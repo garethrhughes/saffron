@@ -63,7 +63,7 @@ internal sealed partial class ThreadEngine
         List<ThreadItem> shown = [];
         using (entry.Enter())
         {
-            if (entry.Deleted || entry.Turn is not null || entry is not { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: GateCard card }
+            if (entry.Deleted || entry.Turn is not null || entry is not { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: GateCard card }
                 || card.RequestSeq != requestSeq || entry.Workflow is not { Gate: GateBlock gate } workflow
                 || !(stops || gate.Answers.Contains(answer.Decision, StringComparer.Ordinal)))
             {
@@ -264,8 +264,16 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The sign-off card (section 5; DQ-10): each shown field as the returned block draws it, read from the outputs now.</summary>
+    /// <remarks>Its hint names the agent of the step that ran last, and the loop's round and cap (ThreadCards).</remarks>
     private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq) =>
-        new(requestSeq, gate.StepId, [.. gate.Show.Select(shown => EventProjection.ShownField(shown.ToString(), TypeOf(workflow, shown), workflow.Resolve(shown)))], gate.Answers);
+        new(
+            requestSeq,
+            gate.StepId,
+            [.. gate.Show.Select(shown => EventProjection.ShownField(shown.ToString(), TypeOf(workflow, shown), workflow.Resolve(shown)))],
+            gate.Answers,
+            workflow.LastRan is { } ran && workflow.Walker.StepAt(ran) is AgentBlock last ? last.Agent : null,
+            workflow.Place.Round,
+            workflow.Walker.LoopAround(workflow.Frames)?.MaxRounds);
 
     /// <summary>The declared type of the field <paramref name="reference"/> names: from its agent's <c>returns:</c>, or a gate's own.</summary>
     private static string? TypeOf(ThreadWorkflow workflow, Reference reference) =>
@@ -303,7 +311,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The rounds card while the thread waits for a loop's answer (section 4; WsRounds), or null.</summary>
     private static RoundsCard? RoundsCardOf(ThreadEntry entry) =>
-        entry is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { Exhausted: true } workflow }
+        entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { Exhausted: true } workflow }
             ? new RoundsCard(workflow.Place.Round ?? 0, workflow.ExhaustedLoopAgent())
             : null;
 

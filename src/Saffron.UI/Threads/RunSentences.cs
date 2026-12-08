@@ -101,11 +101,26 @@ public static class RunSentences
     /// <summary>What a screen reader is told once when a rounds or sign-off card appears (as the approval card's, section 6.3).</summary>
     public const string WorkflowWaiting = "The workflow is waiting for you";
 
+    /// <summary>
+    /// The sign-off card's line under its fields, in a loop (ThreadCards: "Request changes sends your message to the
+    /// architect and goes round again: round 1 of 3."); "round 2" alone when the loop has no cap.
+    /// </summary>
+    public static string GateHint(string agent, int round, int? maxRounds) =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"Request changes sends your message to the {agent} and goes round again: round {round}{(maxRounds is int max ? $" of {max}" : string.Empty)}.");
+
     /// <summary>The filler at the end of the sign-off card's buttons (ThreadCards).</summary>
     public const string WorkflowPaused = "The workflow is paused";
 
     /// <summary>PLACEHOLDER (DQ-167): Request changes with nothing in the composer; nothing is sent.</summary>
     public const string FeedbackNeeded = "Write what should change in the message box, then press Request changes.";
+
+    /// <summary>
+    /// PLACEHOLDER (DQ-176): the composer's placeholder while a rounds card, or a gate that takes no Request changes, waits:
+    /// it cannot send until the card is answered (review of stream B, M4).
+    /// </summary>
+    public const string AnswerTheCardFirst = "Answer the card above first";
 
     /// <summary>PLACEHOLDER (DQ-167): the composer's placeholder while a gate waits: sending is Request changes with the text.</summary>
     public const string GateNotePlaceholder = "Say what should change";

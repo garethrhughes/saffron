@@ -64,6 +64,20 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>The gate the cursor is at, which waits for the user's answer (feature 0016, section 5); null anywhere else.</summary>
     public GateBlock? Gate => Walker.GateAt(Frames);
 
+    /// <summary>
+    /// The step a turn runs again while the cursor waits at a gate (a message after the gate's Stop, feature 0016, section 5):
+    /// the step that ran last. Its output replaces the one the gate shows. Null anywhere else.
+    /// </summary>
+    public AgentBlock? AtGateAgain => Running is null && Gate is not null && LastRan is not null ? Walker.StepAt(LastRan) as AgentBlock : null;
+
+    /// <summary>Records <paramref name="output"/> as <paramref name="step"/>'s latest completed execution (AC-6).</summary>
+    public void TakeOutput(AgentBlock step, JsonElement output)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        Outputs[step.StepId] = output.Clone();
+        Skipped.Remove(step.StepId);
+    }
+
     /// <summary>Whose agent and session a turn uses: the running step, or while none is, the step that ran last (AC-10).</summary>
     public AgentBlock Owner => Running ?? (AgentBlock)Walker.StepAt(LastRan ?? throw new InvalidOperationException("No step has run."))!;
 
@@ -564,7 +578,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The <c>step_finished</c> of the step that ran, with its id when it is a workflow step.</summary>
     private static StepFinishedPayload WithStep(ThreadEntry entry, StepFinishedPayload payload) =>
-        entry.Workflow?.Running is AgentBlock step ? payload with { Step = step.StepId } : payload;
+        (entry.Workflow?.Running ?? entry.Workflow?.AtGateAgain) is AgentBlock step ? payload with { Step = step.StepId } : payload;
 
     /// <summary>A started step's header row (section 6), when <paramref name="stored"/> begins a workflow step.</summary>
     private static StepHeaderItem? NewHeader(StoredEvent stored) =>

@@ -183,7 +183,11 @@ public sealed record GateAnswer(string Decision, string? Feedback = null);
 /// <param name="Step">The gate's id, for the title "Your sign-off: &lt;id&gt;".</param>
 /// <param name="Shown">Each <c>show:</c> field, drawn as the returned block draws a field; a value that is not there reads "(none)".</param>
 /// <param name="Answers">The words the gate takes, in file order; <see cref="GateAnswers.Stop"/> is always taken, listed or not.</param>
-public sealed record GateCard(long RequestSeq, string Step, IReadOnlyList<ReturnedField> Shown, IReadOnlyList<string> Answers);
+/// <param name="Agent">The agent of the step that ran last, which Request changes goes back to; null when none ran.</param>
+/// <param name="Round">The round of the loop the gate is in; null outside a loop.</param>
+/// <param name="MaxRounds">That loop's <c>max_rounds</c>; null when it has none, or outside a loop.</param>
+public sealed record GateCard(
+    long RequestSeq, string Step, IReadOnlyList<ReturnedField> Shown, IReadOnlyList<string> Answers, string? Agent = null, int? Round = null, int? MaxRounds = null);
 
 /// <summary>NotPending: the request was already answered, stopped or expired; nothing changed.</summary>
 public enum AnswerResult { Accepted, NotPending }

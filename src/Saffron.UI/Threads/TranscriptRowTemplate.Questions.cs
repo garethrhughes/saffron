@@ -29,6 +29,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly Border _fieldsBox;
         private readonly VerticalStackLayout _fields = new() { Spacing = 0 };
         private readonly Label _problem = new();
+        private readonly Label _hint = new();
+        private readonly StatusMark _mark;
         private readonly WrapRow _buttons;
         private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
         private readonly List<(QuestionButton Button, View View, ActivityIndicator Spinner)> _drawn = [];
@@ -36,12 +38,16 @@ public sealed partial class TranscriptRowTemplate
 
         public QuestionCardView()
         {
-            StatusMark mark = new() { Kind = StatusMarkKind.NeedsYou, Margin = Metrics.ApprovalCard.MarkMargin, VerticalOptions = LayoutOptions.Center };
+            StatusMark mark = _mark = new() { Kind = StatusMarkKind.NeedsYou, Margin = Metrics.ApprovalCard.MarkMargin, VerticalOptions = LayoutOptions.Center };
             SemanticProperties.SetDescription(mark, "Needs you");
             DesignId.SetId(mark, QuestionNeedsYouId);
             _title.SetDynamicResource(StyleProperty, TextStyles.FailureTitle);
             _title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
             _title.VerticalOptions = LayoutOptions.Center;
+
+            // Review of stream B, Minor 5: the card is found by its title, a heading. A name on the card itself would be
+            // drawn by the Linux head as a tooltip over the card's padding whenever it changes, as each gate's title does.
+            SemanticProperties.SetHeadingLevel(_title, SemanticHeadingLevel.Level3);
             Grid heading = new()
             {
                 ColumnSpacing = Metrics.ApprovalCard.TitleGap,
@@ -65,7 +71,10 @@ public sealed partial class TranscriptRowTemplate
 
             _problem.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
             _problem.SetDynamicResource(Label.TextColorProperty, "Color.Danger");
-            SemanticProperties.SetHeadingLevel(_problem, SemanticHeadingLevel.None);
+
+            // ThreadCards: where Request changes goes, 12px secondary, under the fields.
+            _hint.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            _hint.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
 
             _filler.SetDynamicResource(StyleProperty, TextStyles.Caption);
             _filler.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
@@ -76,10 +85,10 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _body, _fieldsBox, _problem, _buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _body, _fieldsBox, _hint, _problem, _buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
-            AutomationProperties.SetIsInAccessibleTree(_card, true);
+            _card.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
             Padding = Metrics.Transcript.RowPadding;
             Content = _card;
         }
@@ -103,7 +112,9 @@ public sealed partial class TranscriptRowTemplate
 
             row.PropertyChanged += OnRowChanged;
             _title.Text = row.Title;
-            SemanticProperties.SetDescription(_card, row.AccessibleName);
+            _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
+            _hint.Text = (row as GateCardRow)?.Hint ?? string.Empty;
+            _hint.IsVisible = row is GateCardRow { HasHint: true };
             _body.Text = row.Body;
             _body.IsVisible = row.HasBody;
             for (int index = 0; index < row.Fields.Count; index++)
@@ -204,6 +215,79 @@ public sealed partial class TranscriptRowTemplate
             {
                 ShowPending(_row);
             }
+        }
+    }
+
+    /// <summary>The design id of the folded rounds' row, compared with WsRounds' "Rounds 1 and 2" button.</summary>
+    public const string RoundsFoldId = "button:rounds-fold";
+
+    /// <summary>
+    /// A loop's earlier rounds folded into one row (WsRounds): a bordered button with a chevron, "Rounds 1 and 2" and the
+    /// count in Geist Mono 11 at the right. Pressed, the chevron points down and the rounds show under it.
+    /// </summary>
+    private sealed class RoundsFoldView : ContentView
+    {
+        private readonly ContentButton _button;
+        private readonly Microsoft.Maui.Controls.Shapes.Path _chevron =
+            TranscriptIcon(IconPaths.ChevronRight, Metrics.RoundsFold.ChevronSize, Metrics.RoundsFold.ChevronStroke, "Color.TextPrimary");
+        private readonly Label _text = new() { VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
+        private readonly Label _count = new() { VerticalOptions = LayoutOptions.Center };
+        private RoundsFoldRow? _row;
+
+        public RoundsFoldView()
+        {
+            _text.SetDynamicResource(StyleProperty, TextStyles.Body);
+            _text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            _count.SetDynamicResource(StyleProperty, TextStyles.Mono11);
+            _count.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Grid line = new()
+            {
+                ColumnSpacing = Metrics.RoundsFold.Gap,
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            };
+            line.Add(_chevron, 0, 0);
+            line.Add(_text, 1, 0);
+            line.Add(_count, 2, 0);
+            Border face = new()
+            {
+                StrokeThickness = Metrics.RoundsFold.Border,
+                StrokeShape = new RoundRectangle { CornerRadius = Metrics.RoundsFold.Radius },
+                Padding = Metrics.RoundsFold.Padding,
+                Content = line,
+            };
+            face.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+            _button = new ContentButton { Variant = ButtonVariant.FoldRow, Content = face };
+            DesignId.SetId(_button, RoundsFoldId);
+            Padding = Metrics.Transcript.RowPadding;
+            Content = _button;
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            if (_row is not null)
+            {
+                _row.PropertyChanged -= OnRowChanged;
+            }
+
+            _row = BindingContext as RoundsFoldRow;
+            if (_row is not null)
+            {
+                _row.PropertyChanged += OnRowChanged;
+            }
+
+            _button.Command = _row?.ToggleCommand;
+            Show();
+        }
+
+        private void OnRowChanged(object? sender, PropertyChangedEventArgs args) => Show();
+
+        private void Show()
+        {
+            _text.Text = _row?.Text ?? string.Empty;
+            _count.Text = _row?.CountText ?? string.Empty;
+            SemanticProperties.SetDescription(_button, _row?.AccessibleName);
+            Icon.SetData(_chevron, _row?.IsExpanded == true ? IconPaths.Chevron : IconPaths.ChevronRight);
         }
     }
 }

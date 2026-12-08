@@ -35,6 +35,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         Type type when type == typeof(FailureCardRow) => new FailureCardView(),
         Type type when type == typeof(ApprovalCardRow) => new ApprovalCardView(),
         Type type when type == typeof(RoundsCardRow) || type == typeof(GateCardRow) => new QuestionCardView(),
+        Type type when type == typeof(RoundsFoldRow) => new RoundsFoldView(),
         Type type when type == typeof(ModelLineRow) => new ModelLineRowView(),
         Type type when type == typeof(WritingRow) => new WritingRowView(),
         Type type when type == typeof(ReturnedRow) => new ReturnedRowView(),

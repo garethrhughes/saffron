@@ -48,6 +48,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// thread will keep the frames' longer text. While a request waits for the user, WsApproval's (feature 0003, section 6.2).
     /// </summary>
     public string Placeholder => IsNewThreadForm ? "What should the agent do?"
+        : IsAnswerFirst ? RunSentences.AnswerTheCardFirst
         : IsGateNote ? RunSentences.GateNotePlaceholder
         : IsAwaitingApproval ? RunSentences.ApprovalNotePlaceholder
         : IsRetryNote ? RunSentences.RetryNotePlaceholder
@@ -71,6 +72,15 @@ public sealed partial class ComposerViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Placeholder))]
     public partial bool IsGateNote { get; set; }
+
+    /// <summary>
+    /// A rounds card, or a gate that takes no Request changes, waits (review of stream B, M4): nothing the composer sends
+    /// would answer it, so it cannot send until the card is answered (DQ-176).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Placeholder), nameof(CanSubmit))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    public partial bool IsAnswerFirst { get; set; }
 
     /// <summary>True while a usage limit has not reset: the note cannot be sent yet, as Retry cannot be pressed.</summary>
     [ObservableProperty]
@@ -188,7 +198,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool IsPlaceholderVisible => Text.Length == 0;
 
-    public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval or SendBlock.NotSaved) && !IsSubmitting && !IsHeld && !IsInputLocked && !string.IsNullOrWhiteSpace(Text);
+    public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval or SendBlock.NotSaved) && !IsSubmitting && !IsHeld && !IsAnswerFirst && !IsInputLocked && !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>The one line above a blocked composer, or empty. A missing project's sentence (DQ-51) and the first-run card (DQ-15) say it instead.</summary>
     public string BlockSentence => IsProjectMissing || ShowsFirstRunCard ? string.Empty : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;

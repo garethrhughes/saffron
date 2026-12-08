@@ -177,6 +177,11 @@ public sealed class GateCardRow : QuestionCardRow
 
     public override string FillerText => RunSentences.WorkflowPaused;
 
+    /// <summary>The 12px line under the fields (ThreadCards): where Request changes goes, in a loop; empty otherwise.</summary>
+    public string Hint => TakesRevise && Card is { Agent: string agent, Round: int round } ? RunSentences.GateHint(agent, round, Card.MaxRounds) : string.Empty;
+
+    public bool HasHint => Hint.Length > 0;
+
     /// <summary>True when Send from the composer is Request changes with its text.</summary>
     public bool TakesRevise => Card.Answers.Contains(GateAnswers.Revise, StringComparer.Ordinal);
 }

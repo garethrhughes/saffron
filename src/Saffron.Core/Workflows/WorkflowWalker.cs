@@ -133,6 +133,21 @@ public sealed class WorkflowWalker
         return Place(at) is { Kind: PlaceKind.Gate } ? (GateBlock)ListAt(at, at.Count - 1)[at[^1].Index] : null;
     }
 
+    /// <summary>The innermost loop the cursor's block is in, or null outside every loop.</summary>
+    public LoopBlock? LoopAround(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        for (int depth = at.Count - 2; depth >= 0; depth--)
+        {
+            if (ListAt(at, depth)[at[depth].Index] is LoopBlock loop)
+            {
+                return loop;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The exhausted loop the cursor is at the end of, or null.</summary>
     public LoopBlock? ExhaustedLoop(IReadOnlyList<Frame> at)
     {

@@ -364,8 +364,127 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             }
         }
 
+        FoldRounds();
         ShowActivity();
         MarkRunningStep();
+    }
+
+    /// <summary>
+    /// Feature 0016, section 4 (WsRounds): once a loop's round 2 or later has begun, its earlier rounds fold into one row
+    /// ("Rounds 1 and 2") above the newest round. A fold already there takes the round that just ended; an open fold keeps
+    /// showing its rows. A loop run whose rounds are behind a step outside the loop is left as it is.
+    /// </summary>
+    private void FoldRounds()
+    {
+        int newest = Rows.LastIndexOf(row => row is StepHeaderRow { Round: >= 2 });
+        if (newest < 0)
+        {
+            return;
+        }
+
+        int round = ((StepHeaderRow)Rows[newest]).Round!.Value;
+        int first = newest;
+        for (int index = newest - 1; index >= 0 && Rows[index] is not RoundsFoldRow; index--)
+        {
+            if (Rows[index] is StepHeaderRow step)
+            {
+                if (step.Round != round)
+                {
+                    break;
+                }
+
+                first = index;
+            }
+        }
+
+        (int start, RoundsFoldRow? fold) = FoldStart(first, round);
+        if (start < 0)
+        {
+            return;
+        }
+
+        int from = fold is null ? start : start + 1 + (fold.IsExpanded ? fold.Folded.Count : 0);
+        List<TranscriptRow> ended = [];
+        for (int index = from; index < first; index++)
+        {
+            ended.Add(Rows[index]);
+        }
+
+        if (ended.Count == 0)
+        {
+            return;
+        }
+
+        if (fold is null)
+        {
+            Rows.RemoveRange(start, ended.Count);
+            InsertRows(start, [new RoundsFoldRow(ended, round - 1, ToggleFold)]);
+            return;
+        }
+
+        fold.Folded.AddRange(ended);
+        fold.LastRound = round - 1;
+        if (!fold.IsExpanded)
+        {
+            Rows.RemoveRange(from, ended.Count);
+            Regroup(start, 1);
+        }
+
+        Rows.Invalidate(start);
+    }
+
+    /// <summary>
+    /// Where the earlier rounds of the loop run whose round <paramref name="round"/> starts at <paramref name="first"/>
+    /// begin: a fold already made for them, or round 1's first step; -1 when there is nothing to fold.
+    /// </summary>
+    private (int Start, RoundsFoldRow? Fold) FoldStart(int first, int round)
+    {
+        int start = -1;
+        for (int index = first - 1; index >= 0; index--)
+        {
+            if (Rows[index] is RoundsFoldRow fold)
+            {
+                return (index, fold);
+            }
+
+            if (Rows[index] is StepHeaderRow step)
+            {
+                if (step.Round is not int earlier || earlier >= round)
+                {
+                    break;
+                }
+
+                if (earlier == 1)
+                {
+                    start = index;
+                }
+            }
+        }
+
+        return (start, null);
+    }
+
+    /// <summary>Opens a fold of earlier rounds, its rows shown under it as they were, or folds them again.</summary>
+    private void ToggleFold(RoundsFoldRow fold)
+    {
+        int index = Rows.LastIndexOf(row => ReferenceEquals(row, fold));
+        if (index < 0)
+        {
+            return;
+        }
+
+        if (fold.IsExpanded)
+        {
+            Rows.RemoveRange(index + 1, fold.Folded.Count);
+            Regroup(index, 1);
+        }
+        else
+        {
+            InsertRows(index + 1, [.. fold.Folded]);
+        }
+
+        fold.IsExpanded = !fold.IsExpanded;
+        Rows.Invalidate(index);
     }
 
     /// <summary>The newest step's header so far: only it can be the running step (feature 0013, section 6).</summary>
@@ -727,13 +846,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return Answered(row, () => _services.Threads.AnswerRoundsAsync(Id, RoundsCardRow.AnswerOf(word), CancellationToken.None), feedback: null);
         }
 
-        if (word == GateAnswers.Revise && string.IsNullOrWhiteSpace(Composer.Text))
+        if (word != GateAnswers.Revise)
         {
-            row.GiveBack(RunSentences.FeedbackNeeded);
+            // Review of stream B, Minor 2, on record: only Request changes takes the composer's text; Approve, Stop and a
+            // gate's own words send no feedback and leave the draft where it is.
+            return AnswerGateAsync((GateCardRow)row, word, feedback: null);
+        }
+
+        if (string.IsNullOrWhiteSpace(Composer.Text))
+        {
+            GiveBack(row, RunSentences.FeedbackNeeded);
             return Task.CompletedTask;
         }
 
-        return AnswerGateAsync((GateCardRow)row, word, word == GateAnswers.Stop || string.IsNullOrWhiteSpace(Composer.Text) ? null : Composer.Text);
+        return AnswerGateAsync((GateCardRow)row, word, Composer.Text);
     }
 
     private Task AnswerGateAsync(GateCardRow row, string word, string? feedback) =>
@@ -758,8 +884,18 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            row.GiveBack(block == SendBlock.ThreadBusy ? null : RunSentences.ForBlock(block, _services.Providers.Words));
+            GiveBack(row, block == SendBlock.ThreadBusy ? null : RunSentences.ForBlock(block, _services.Providers.Words));
         });
+    }
+
+    /// <summary>The card's buttons come back with <paramref name="problem"/> in its line, which a screen reader is told (Minor 3).</summary>
+    private void GiveBack(QuestionCardRow row, string? problem)
+    {
+        row.GiveBack(problem);
+        if (problem is not null)
+        {
+            Announced?.Invoke(problem);
+        }
     }
 
     /// <summary>Retries with <paramref name="note"/>, or the engine's fixed text when it is null. A refusal is said above the composer.</summary>
@@ -1047,6 +1183,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _question = row;
         Composer.IsGateNote = row is GateCardRow { TakesRevise: true };
+        Composer.IsAnswerFirst = row is RoundsCardRow or GateCardRow { TakesRevise: false };
         if (row is null)
         {
             return;

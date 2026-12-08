@@ -55,7 +55,7 @@ internal sealed partial class ThreadEngine
     private static bool CanResumeRounds(ThreadEntry entry, RoundsCaller caller) =>
         !entry.Deleted && entry is { Turn: null, Workflow.Exhausted: true } && caller switch
         {
-            RoundsCaller.Answer => entry is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted },
+            RoundsCaller.Answer => entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted },
             RoundsCaller.Retry => entry is { State: ThreadState.Failed, Failure.CanRetry: true },
             _ => entry.State is ThreadState.Failed or ThreadState.Stopped,
         };

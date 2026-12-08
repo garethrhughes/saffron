@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Earlier rounds fold.** A loop's earlier rounds fold into one row, "Rounds 1 and 2", that opens to show them. While a card waits that your message can't answer, the composer says to answer the card first. Approve keeps your draft.
 - **Workflows ask you.** A `gate` waits for your sign-off: Approve, Request changes (your message is the feedback the next round gets) or Stop. A loop that used its rounds asks: One more round, Accept as it is or Stop. An answer Saffron couldn't save says so and can be sent again.
 - **Workflows branch and loop.** `if` runs its steps or its `else`, and passes over the others; `loop` runs its steps until its condition holds, up to `max_rounds`, then asks, fails or goes on as `on_exhausted` says. A step in a loop reads "Step N · round R".
 - **Workflow steps in the thread.** The agent chip lists workflows with their agents and step count; one that can't run is dimmed, saying why. Chosen, it names the chip; the model reads per step. Each step starts with a row: Step N, the agent, its model, and Working, Handed off, Done or Failed.

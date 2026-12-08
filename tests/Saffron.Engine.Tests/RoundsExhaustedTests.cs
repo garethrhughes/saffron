@@ -88,6 +88,52 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_rounds_question_the_store_refused_to_write_shows_no_card_and_takes_no_answer()
+    {
+        WorkflowFile("ask");
+        await _fixture.StartAsync();
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<UpdateThreadState>().Any(op => op.Reason == ThreadStateReason.RoundsExhausted))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            return System.Threading.Tasks.Task.FromException(new StoreWriteException("The test refused this write."));
+        };
+        QueueTwoRoundsOfChanges();
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.NeedsYou);
+
+        (await Threads.AnswerRoundsAsync(thread, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.ThreadBusy);
+        view.Rounds.ShouldBeNull();
+        _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_thread_whose_rounds_ran_out_offers_no_pause()
+    {
+        ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(rested => rested.Rounds is not null);
+
+        view.Header!.CanPause.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Deleting_a_thread_whose_rounds_ran_out_withdraws_its_notification()
+    {
+        ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        _fixture.Notifier.Showing.Count.ShouldBe(1);
+
+        await Threads.DeleteAsync(thread, Token);
+
+        _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task One_more_round_runs_the_loop_again_and_asks_again_when_it_ends_false()
     {
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);

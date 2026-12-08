@@ -97,6 +97,12 @@ public static partial class Fixtures
     [
         new UserMessageItem(1, "Put every model call behind one Provider interface, so Bedrock can be added later without touching core."),
         new StepHeaderItem(2, 1, "plan", "architect", "opus", StepOutcome.HandedOff),
+
+        // Rounds 1 and 2 fold into one row above round 3 (WsRounds).
+        new StepHeaderItem(3, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1),
+        new StepHeaderItem(4, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 1),
+        new StepHeaderItem(5, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2),
+        new StepHeaderItem(6, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 2),
         new StepHeaderItem(7, 3, "review", "reviewer", "sonnet", StepOutcome.Done) { Round = 3 },
         new AgentMessageItem(
             9,
@@ -125,7 +131,10 @@ public static partial class Fixtures
                 new ReturnedField("architect.plan", ReturnedValueKind.Text, ["Plan in four steps: a Provider interface, an Anthropic adapter, a registry and one contract suite."]),
                 new ReturnedField("architect.files", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"]),
             ],
-            ["accept", "revise"]);
+            ["accept", "revise"],
+            Agent: "architect",
+            Round: 1,
+            MaxRounds: 3);
         world.Threads.AddThread(header, WorkflowItems.Take(3), new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, gate: gate);
         world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.Gate), ProjectSaffron, 0));
         return world;

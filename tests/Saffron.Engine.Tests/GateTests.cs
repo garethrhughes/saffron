@@ -20,6 +20,7 @@ public sealed class GateTests : IAsyncDisposable
     private const string Feedback = "Name the registry FeedbackCanaryRegistry, please.";
 
     private const string Planned = """{"plan":"Four steps.","files":["docs/plans/provider.md"]}""";
+    private const string Replanned = """{"plan":"Five steps now.","files":["docs/plans/provider.md"]}""";
     private const string Built = """{"summary":"Made it."}""";
 
     private readonly EngineFixture _fixture;
@@ -63,6 +64,7 @@ public sealed class GateTests : IAsyncDisposable
                 ("developer.summary", ReturnedValueKind.Text, "(none)"),
             ]);
             card.RequestSeq.ShouldBe(long.Parse(_fixture.Column("SELECT seq FROM event WHERE kind = 'request'").Single(), System.Globalization.CultureInfo.InvariantCulture));
+            (card.Agent, card.Round, card.MaxRounds).ShouldBe(("architect", (int?)1, (int?)3));
             view.Items.OfType<StepHeaderItem>().Single().Outcome.ShouldBe(StepOutcome.HandedOff);
         }
 
@@ -73,6 +75,44 @@ public sealed class GateTests : IAsyncDisposable
         _fixture.Notifier.Showing.Count.ShouldBe(1);
         StoredEvent request = new("t", 9, "s", EventKinds.Request, DateTimeOffset.UnixEpoch, _fixture.Column("SELECT payload_json FROM event WHERE kind = 'request'").Single(), null, null);
         EventProjection.ToRow(request).Fields.Select(field => $"{field.Name}={field.Value}").ShouldBe(["kind=gate", "step=brief_ok"]);
+    }
+
+    [Fact]
+    public async Task A_gate_whose_request_the_store_refused_to_write_shows_no_card_and_takes_no_answer()
+    {
+        WriteFlow();
+        await _fixture.StartAsync();
+        RefuseNext(EventKinds.Request, failure: 0);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.NeedsYou);
+
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);
+        (await Threads.AnswerGateAsync(thread, view.Gate?.RequestSeq ?? 1, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.ThreadBusy);
+        view.Gate.ShouldBeNull();
+        _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_thread_at_a_gate_offers_no_pause()
+    {
+        ThreadId thread = await AtGateAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(rested => rested.Gate is not null);
+
+        view.Header!.CanPause.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Deleting_a_thread_at_a_gate_withdraws_its_notification()
+    {
+        ThreadId thread = await AtGateAsync();
+        _fixture.Notifier.Showing.Count.ShouldBe(1);
+
+        await Threads.DeleteAsync(thread, Token);
+
+        _fixture.Notifier.Showing.ShouldBeEmpty();
     }
 
     [Fact]
@@ -154,6 +194,29 @@ public sealed class GateTests : IAsyncDisposable
         view.Gate!.RequestSeq.ShouldBeGreaterThan(long.Parse(_fixture.Column("SELECT min(seq) FROM event WHERE kind = 'request'").Single(), System.Globalization.CultureInfo.InvariantCulture));
         _fixture.Provider.Requests.Count.ShouldBe(2);
         _fixture.Provider.Requests[1].UserMessage.ShouldBe("One more thing");
+    }
+
+    [Fact]
+    public async Task A_message_after_stop_records_the_steps_new_output_and_the_gate_shows_it()
+    {
+        ThreadId thread = await AtGateAsync();
+        (await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Stopped);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Replanned));
+
+        (await Threads.SendAsync(thread, "One more thing", Token)).ShouldBe(SendBlock.None);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(rested => rested.Gate is not null && rested.Header?.State == ThreadState.NeedsYou);
+            view.Gate!.Shown[0].Lines.ShouldBe(["Five steps now."]);
+        }
+
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.step'), '') FROM event WHERE kind = 'step_finished' ORDER BY seq")
+            .ShouldBe(["architect", "brief_ok", "architect"]);
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(rested => rested.Gate is not null);
+        again.Gate!.Shown[0].Lines.ShouldBe(["Five steps now."]);
     }
 
     [Fact]
@@ -288,6 +351,31 @@ public sealed class GateTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_gates_own_word_is_logged_as_other_never_as_the_word()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Shipping
+            steps:
+              - agent: architect
+              - id: ship_it
+                gate:
+                  answers: [shipcanaryword]
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
+        ThreadId thread = await StartAsync();
+        await WaitForAsync(thread, ThreadState.NeedsYou);
+
+        await AnswerAndWaitAsync(thread, new GateAnswer("shipcanaryword"), ThreadState.Done, steps: 1);
+        await _fixture.CloseAsync();
+
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "shipcanaryword").ShouldBeEmpty();
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("\"Id\":1107");
+        log.ShouldContain("\"Answer\":\"other\"");
+    }
+
+    [Fact]
     public async Task Nothing_of_the_feedback_is_logged()
     {
         ThreadId thread = await AtGateAsync();
@@ -320,9 +408,7 @@ public sealed class GateTests : IAsyncDisposable
 
     private string Cursor() => _fixture.Column("SELECT cursor FROM thread_workflow").Single();
 
-    /// <summary>The architect runs once and the thread waits at the gate in round 1.</summary>
-    private async Task<ThreadId> AtGateAsync()
-    {
+    private void WriteFlow() =>
         WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
             name: Signed off
             steps:
@@ -338,6 +424,11 @@ public sealed class GateTests : IAsyncDisposable
                         show: [architect.plan, architect.files, developer.summary]
               - agent: developer
             """);
+
+    /// <summary>The architect runs once and the thread waits at the gate in round 1.</summary>
+    private async Task<ThreadId> AtGateAsync()
+    {
+        WriteFlow();
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();

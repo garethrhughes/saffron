@@ -239,6 +239,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public string? QuestionNotification { get; set; }
 
     /// <summary>
+    /// A turn's end moved the thread to a gate or a loop's question, and the store has not yet said it holds it (review of
+    /// stream B, Minor 1). Until then, and for good when it refuses, no card is shown and no answer is taken.
+    /// </summary>
+    public bool QuestionUnsaved { get; set; }
+
+    /// <summary>
     /// The folder the thread's last command ended in, inside its working folder (feature 0006, section 3.4): the next
     /// command starts there. Null at the start of each turn: a turn's first command starts in the working folder.
     /// </summary>
