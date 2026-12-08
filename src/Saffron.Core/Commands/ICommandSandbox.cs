@@ -3,7 +3,8 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// What one command may see and do (proposal 0002, section 4; feature 0006, section 3). Core builds one per call from
 /// the thread's folder; the sandbox turns it into its own arguments and adds nothing to it but its fixed parts (a
-/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network, the syscall filter).
+/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network, the syscall filter) and, for the toolchain folders
+/// the deny list allows, their read-only binds, PATH entries and tool variables (ADR 0059).
 /// </summary>
 /// <param name="WorkingDirectory">Absolute. The one folder the command may write, and the folder it starts in.</param>
 /// <param name="ReadOnlyInside">Absolute folders made visible read-only after the working folder: a repository's git dir, its common dir, a tree hooks folder. Each one that does not exist is left out.</param>

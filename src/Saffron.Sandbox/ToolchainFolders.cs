@@ -96,6 +96,11 @@ public static class ToolchainFolders
         {
             // Point 4: the tool homes are writable scratch inside the sandbox; nothing a tool writes there outlives the command.
             environment["DOTNET_CLI_HOME"] = ToolHome;
+
+            // The .NET runtime keeps its named mutexes' files under XDG_RUNTIME_DIR, which must exist, else under $HOME/.dotnet,
+            // which a listed ~/.dotnet makes read-only (found running this repository's check, AC-15). The command's own
+            // private /tmp: nothing of the host's runtime folder is there.
+            environment["XDG_RUNTIME_DIR"] = "/tmp";
             environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
             environment["DOTNET_NOLOGO"] = "1";
         }

@@ -180,6 +180,9 @@ public sealed class ToolchainFolderTests : IDisposable
         ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In(".dotnet"), In(".nuget/packages")]), accountHome: null);
 
         plan.Environment["DOTNET_CLI_HOME"].ShouldStartWith("/tmp/");
+
+        // The .NET runtime keeps its named mutexes' files in $XDG_RUNTIME_DIR, which must exist, else in $HOME/.dotnet, bound read-only.
+        plan.Environment["XDG_RUNTIME_DIR"].ShouldBe("/tmp");
         plan.Environment["NUGET_PACKAGES"].ShouldBe(In(".nuget/packages"));
         plan.Environment["DOTNET_ROOT"].ShouldBe(In(".dotnet"));
     }

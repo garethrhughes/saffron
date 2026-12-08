@@ -287,7 +287,12 @@ timeout is `EngineOptions.RunStepTimeout` (default `CommandRunner.LongestTimeout
 limit. A `with:` on a run step is a parse problem (it was ignored). Between steps the thread's agent (model and
 session) is the last agent step's, or before any ran the first in file order; a workflow with no agent step is refused
 at start (DQ-181). On this machine `project.commands.check` does not run in the sandbox: `dotnet` (in `~/.dotnet`) and
-`node` (an asdf shim) live in the hidden home folder, so the command exits 127 (see the stream C report).
+`node` (an asdf shim) live in the hidden home folder, so the command exits 127 (see the stream C report). With ADR 0059
+built (2026-12-08) `dotnet` and the cache are found, but the check still does not pass in the sandbox: the solution's
+restore makes no progress until the 10-minute limit (a one-project restore with `-m:1 --disable-build-servers` finishes,
+which points at MSBuild's worker nodes, whose pipes are Unix sockets the filter refuses: unconfirmed), and NuGet's
+vulnerability audit needs the network (NU1900, a warning made an error). `node` finds no version: the home folder's
+`.tool-versions` stays hidden. AC-15's "passes" is open.
 
 ## 7. `thread.diff`
 
@@ -425,7 +430,9 @@ gate; DQ-174 the composer's placeholder at a gate ("Say what should change"); DQ
 composer's placeholder while a rounds card, or a gate without Request changes, waits ("Answer the card above first"); DQ-177 the sign-off
 card's line in the loop's last round, where Request changes does not go round again; DQ-179 the error card's sentences when
 a run step is denied or cannot run; DQ-180 the error card's sentence when a report cannot be written; DQ-181 the refusal of
-a workflow with no agent step; DQ-183 the line above the composer at a failed or stopped run or report step, and its "Run it
+a workflow with no agent step; DQ-182 the Settings list of toolchain folders commands may read (ADR 0059: where it sits,
+each row, Remove, Add by path, a refused folder's reason, the detected note; built as a placeholder card under Tools
+Saffron runs from existing controls); DQ-183 the line above the composer at a failed or stopped run or report step, and its "Run it
 again" (owner's decision of 2026-12-08: Send is refused there). Built as placeholders in stream C: DQ-168 ("<workflow> wants to run a command"), DQ-169
 ("Exited 3." / "Exited 3 after 75 s." / "Timed out after 600 s."), and DQ-170 (the run is the command row an agent's
 command draws, with no header of its own).
