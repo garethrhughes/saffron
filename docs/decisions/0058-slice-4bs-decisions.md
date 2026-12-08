@@ -54,6 +54,14 @@ root, its shipped `developer` and `reviewer`, and the "Build with review" workfl
    placeholder (DQ-165).
 10. **The steps-ran summary** (proposal 0003, C) moves to slice 5 with the Commit panel and `publish`, the only places it
     is shown. The data it needs (step events) is already logged.
+11. **Saffron adds a fixed preamble to every agent turn**, written in Core, never in an agent file. It tells every agent
+    that Saffron owns git: it never creates a branch, commits, pushes or opens a pull request. A workflow step also hears
+    that it is step N of a workflow and works on the tree as it is. A step that a later gate shows is also told to put
+    questions in its returned fields. Like 4a's data line, the preamble is Saffron's agent-facing wording: it is not
+    shown to the user and never logged. It explains the rules; the git guard and the sandbox enforce them. The agents
+    stop carrying that text themselves, and an agent file with the paragraph deleted loses nothing. Asked for by Gareth
+    Hughes, 2026-12-08 ("Would it make more sense to have this as part of the harness so this can't be removed from an
+    agent?" … "Yes"). Built in stream D.
 
 ## Consequences
 
