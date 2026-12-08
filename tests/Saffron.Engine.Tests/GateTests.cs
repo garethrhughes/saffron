@@ -187,6 +187,8 @@ public sealed class GateTests : IAsyncDisposable
         ThreadId thread = await AtGateAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
 
+        // The notification goes out just after the card: wait for it, so the answer's withdraw is what takes it away (ADR 0056).
+        await _fixture.Notifier.SentAsync(1, Token);
         await AnswerAndWaitAsync(thread, new GateAnswer(GateAnswers.Accept), ThreadState.Done);
 
         Steps().ShouldBe(["architect", "brief_ok", "developer"]);

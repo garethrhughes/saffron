@@ -393,7 +393,8 @@ internal sealed partial class ThreadEngine(
         {
             ThreadState.NeedsYou => SendBlock.AwaitingApproval,
             ThreadState.Working => SendBlock.ThreadBusy,
-            _ when OwnStepBlock(entry) is var own && own != SendBlock.None => own,
+            // Review of 2720aa5, Major: a run or report step does not need the provider, but it does need its folder.
+            _ when OwnStepBlock(entry) is var own && own != SendBlock.None => WorkspaceBlock(entry) is var workspace && workspace != SendBlock.None ? workspace : own,
             _ => settings.Block != SendBlock.None ? settings.Block : WorkspaceBlock(entry),
         },
         Chips(entry.Workflow?.Definition.Name ?? AgentNameOf(entry), entry.ModelAlias, agentMenu: false));
@@ -819,14 +820,10 @@ internal sealed partial class ThreadEngine(
         ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text, string? Sent)> decide, string? origin, string? note, CancellationToken cancellationToken)
     {
         // Re-review of stream C, Minor (DQ-183): a run or report step never uses the provider, so running it again does not
-        // check it, as the composer does not; the handoff to the agent step after it does (infosec I-3).
-        bool ownStep;
-        lock (entry.Gate)
-        {
-            ownStep = OwnStepBlock(entry) != SendBlock.None;
-        }
-
-        (RuntimeApproval? approval, SendBlock block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
+        // check it, as the composer does not; the handoff to the agent step after it does (infosec I-3). The folder is still
+        // checked (review of 2720aa5, Major). Whether the step is the thread's own is decided under the same lock that
+        // starts it; only the provider's check, which is awaited, is made outside it, before a second look.
+        (RuntimeApproval Approval, SendBlock Block)? provider = null;
         string text;
         string? sent;
         ActiveTurn turn;
@@ -835,62 +832,82 @@ internal sealed partial class ThreadEngine(
         RunId runId;
         ThreadRow row;
         ValueTask written;
-        using (entry.Enter())
+        bool needsProvider = false;
+        while (true)
         {
-            if (entry.Deleted)
+            if (needsProvider)
             {
-                return SendBlock.None;
+                provider = await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
             }
 
-            if (entry.State == ThreadState.NeedsYou)
+            using (entry.Enter())
             {
-                return SendBlock.AwaitingApproval;
+                if (entry.Deleted)
+                {
+                    return SendBlock.None;
+                }
+
+                if (entry.State == ThreadState.NeedsYou)
+                {
+                    return SendBlock.AwaitingApproval;
+                }
+
+                if (entry.State == ThreadState.Working || entry.Turn is not null)
+                {
+                    return SendBlock.ThreadBusy;
+                }
+
+                bool ownStep = OwnStepBlock(entry) != SendBlock.None;
+                if (!ownStep && provider is null)
+                {
+                    // An agent's turn: the provider is checked outside the lock, and everything is looked at again after it.
+                    needsProvider = true;
+                    continue;
+                }
+
+                RuntimeApproval? approval = ownStep ? null : provider!.Value.Approval;
+                SendBlock block = ownStep ? WorkspaceBlock(entry) : provider!.Value.Block;
+                (SendBlock refusal, text, sent) = decide(entry, block);
+                if (refusal != SendBlock.None)
+                {
+                    return refusal;
+                }
+
+                turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                entry.Turn = turn;
+                ThreadState from = entry.State;
+                entry.State = ThreadState.Working;
+                entry.Reason = ThreadStateReason.None;
+                ClearFailure(entry);
+                long userSeq = entry.NextSeq;
+
+                // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
+                bool begins = entry.Workflow is { RunningBegun: false };
+                (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null);
+                ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+                if (entry.Workflow?.Running is not null && !begins)
+                {
+                    // Section 6: the step runs again; its header shows nothing until it ends.
+                    MarkHeader(entry, StepOutcome.None);
+                }
+
+                Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, text)]));
+                if (begins && entry.Workflow?.Header is StepHeaderItem header)
+                {
+                    Post(entry, new ItemsAppended([header]));
+                }
+
+                Post(entry, new HeaderChanged(Header(entry)));
+                Post(entry, new ComposerChanged(Composer(entry)));
+                row = entry.Row;
+                written = Queue(new WriteCommand(ops, Flush: true));
+                if (!lifecycle.IsReady)
+                {
+                    turn.Stop(StopReason.Pause);
+                }
             }
 
-            if (entry.State == ThreadState.Working || entry.Turn is not null || (ownStep && OwnStepBlock(entry) == SendBlock.None))
-            {
-                // The last: the thread left its run or report step after the check above, so the provider was not checked.
-                return SendBlock.ThreadBusy;
-            }
-
-            (SendBlock refusal, text, sent) = decide(entry, block);
-            if (refusal != SendBlock.None)
-            {
-                return refusal;
-            }
-
-            turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
-            entry.Turn = turn;
-            ThreadState from = entry.State;
-            entry.State = ThreadState.Working;
-            entry.Reason = ThreadStateReason.None;
-            ClearFailure(entry);
-            long userSeq = entry.NextSeq;
-
-            // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
-            bool begins = entry.Workflow is { RunningBegun: false };
-            (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null);
-            ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-            if (entry.Workflow?.Running is not null && !begins)
-            {
-                // Section 6: the step runs again; its header shows nothing until it ends.
-                MarkHeader(entry, StepOutcome.None);
-            }
-
-            Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, text)]));
-            if (begins && entry.Workflow?.Header is StepHeaderItem header)
-            {
-                Post(entry, new ItemsAppended([header]));
-            }
-
-            Post(entry, new HeaderChanged(Header(entry)));
-            Post(entry, new ComposerChanged(Composer(entry)));
-            row = entry.Row;
-            written = Queue(new WriteCommand(ops, Flush: true));
-            if (!lifecycle.IsReady)
-            {
-                turn.Stop(StopReason.Pause);
-            }
+            break;
         }
 
         catalog.RowChanged(entry, row);

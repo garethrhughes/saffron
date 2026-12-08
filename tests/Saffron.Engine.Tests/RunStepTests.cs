@@ -319,6 +319,44 @@ public sealed class RunStepTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Run_it_again_at_a_stopped_run_step_whose_project_folder_moved_is_refused_until_it_returns()
+    {
+        // Review of 2720aa5, Major: a run step skips only the provider's check, never the folder's. Refused, the thread
+        // stays Stopped and can be run again once the folder is back.
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WriteFlow("exit 0");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            await Threads.PauseAsync(thread, Token);
+            await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Stopped && seen.Composer?.Block == SendBlock.RunOwnStepAgain);
+        }
+
+        Directory.Move(project, project + "-moved");
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.ProjectMissing);
+        await using (ThreadView moved = _fixture.Observe(thread))
+        {
+            await moved.WaitForAsync(seen => seen.Composer is not null);
+            (moved.Header!.State, moved.Composer!.Block, moved.Failure).ShouldBe((ThreadState.Stopped, SendBlock.ProjectMissing, (FailureCard?)null));
+        }
+
+        Directory.Move(project + "-moved", project);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await using ThreadView back = _fixture.Observe(thread);
+        await back.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, back.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await back.WaitForStateAsync(ThreadState.Done);
+
+        Steps().ShouldBe(["developer", "tests", "tests", "reviewer"]);
+        OutputField("tests", "exit_code").ShouldBe("0");
+    }
+
+    [Fact]
     public async Task Retry_is_refused_at_a_stopped_agent_step_which_a_message_continues()
     {
         // Only a step Saffron runs itself is run again from Stopped; an agent step is continued by a message, as before.

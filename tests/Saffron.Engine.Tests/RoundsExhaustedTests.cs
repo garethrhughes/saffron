@@ -81,6 +81,8 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(rested => rested.Rounds is not null);
 
+        // The notification goes out just after the card: wait for it, so the answer's withdraw is what takes it away (ADR 0056).
+        await _fixture.Notifier.SentAsync(1, Token);
         (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, Token)).ShouldBe(SendBlock.None);
         await view.WaitForAsync(rested => rested.Header?.State == ThreadState.Stopped);
 

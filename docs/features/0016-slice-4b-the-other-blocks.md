@@ -285,7 +285,8 @@ it takes no message." with a ghost "Run it again"; placeholders, DQ-183). Run it
 a Stopped thread at a run or report step; at a stopped agent step a message continues it as before. The draft is kept.
 Retry and Run it again at a run or report step do not check the provider (re-review of stream C, 2026-12-08), as the
 composer does not: the step never uses it. The handoff to the agent step after it is checked as before (infosec I-3), so a
-missing credential stops the thread there. The
+missing credential stops the thread there. The project folder is still checked: a My checkout thread whose folder moved is
+refused with ProjectMissing, which the composer shows, and stays Stopped until the folder returns (review of 2720aa5). The
 timeout is `EngineOptions.RunStepTimeout` (default `CommandRunner.LongestTimeout`), and a timeout's summary names that
 limit. A `with:` on a run step is a parse problem (it was ignored). Between steps the thread's agent (model and
 session) is the last agent step's, or before any ran the first in file order; a workflow with no agent step is refused
