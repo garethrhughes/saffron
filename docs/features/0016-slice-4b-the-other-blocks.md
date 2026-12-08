@@ -282,7 +282,10 @@ Gareth Hughes, 2026-12-08; review of stream C): no agent would read a message th
 stored. The composer cannot send and the line above it says so (`SendBlock.RetryOwnStep`: "Saffron runs this step itself,
 so it takes no message. Use Retry to run it again, or Stop."; `SendBlock.RunOwnStepAgain`: "Saffron runs this step itself, so
 it takes no message." with a ghost "Run it again"; placeholders, DQ-183). Run it again is `RetryAsync`, which now also takes
-a Stopped thread at a run or report step; at a stopped agent step a message continues it as before. The draft is kept. The
+a Stopped thread at a run or report step; at a stopped agent step a message continues it as before. The draft is kept.
+Retry and Run it again at a run or report step do not check the provider (re-review of stream C, 2026-12-08), as the
+composer does not: the step never uses it. The handoff to the agent step after it is checked as before (infosec I-3), so a
+missing credential stops the thread there. The
 timeout is `EngineOptions.RunStepTimeout` (default `CommandRunner.LongestTimeout`), and a timeout's summary names that
 limit. A `with:` on a run step is a parse problem (it was ignored). Between steps the thread's agent (model and
 session) is the last agent step's, or before any ran the first in file order; a workflow with no agent step is refused
@@ -433,7 +436,8 @@ a run step is denied or cannot run; DQ-180 the error card's sentence when a repo
 a workflow with no agent step; DQ-182 the Settings list of toolchain folders commands may read (ADR 0059: where it sits,
 each row, Remove, Add by path, a refused folder's reason, the detected note; built as a placeholder card under Tools
 Saffron runs from existing controls); DQ-183 the line above the composer at a failed or stopped run or report step, and its "Run it
-again" (owner's decision of 2026-12-08: Send is refused there). Built as placeholders in stream C: DQ-168 ("<workflow> wants to run a command"), DQ-169
+again" (owner's decision of 2026-12-08: Send is refused there; Run it again and Retry there do not check the provider, which
+the step never uses). Built as placeholders in stream C: DQ-168 ("<workflow> wants to run a command"), DQ-169
 ("Exited 3." / "Exited 3 after 75 s." / "Timed out after 600 s."), and DQ-170 (the run is the command row an agent's
 command draws, with no header of its own).
 

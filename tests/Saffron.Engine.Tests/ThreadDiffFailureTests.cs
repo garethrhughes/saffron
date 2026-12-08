@@ -65,6 +65,27 @@ public sealed class ThreadDiffFailureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task With_the_baseline_failed_the_first_row_is_a_late_baseline_and_the_reviewer_is_told_the_diff_could_not_be_read()
+    {
+        // Re-review of stream C, Minor: the baseline fails, so the developer's own snapshot is the thread's first row, a late
+        // baseline that misses what the developer changed. The reviewer's start changed nothing, so its newest row is that
+        // one: only the check that the first row is the baseline keeps "(none)" from being sent.
+        await _world.StartAsync();
+        _world.Git.FailNextCapture(SnapshotCodes.TimedOut);
+        Fixture.Provider.Enqueue(Developing(folder => SnapshotWorld.Write(folder, "a.txt", "changed\n")));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        (ThreadId thread, string sent) = await ReviewerIsSentWithThreadAsync();
+
+        // The failed baseline and the developer's late baseline are written before the reviewer's start; what the reviewer's
+        // own end adds is not part of this.
+        await Fixture.CommittedAsync(() => _world.SnapshotEvents(thread).Count >= 2, "2 snapshot events");
+        (await Fixture.Store.ReadSnapshotsAsync(thread.Value, Token))[0].Kind.ShouldBe(SnapshotKinds.LateBaseline);
+        sent.ShouldContain(Unreadable);
+        sent.ShouldNotContain("(none)");
+    }
+
+    [Fact]
     public async Task With_no_snapshot_failed_the_reviewer_is_sent_the_diff()
     {
         await _world.StartAsync();
@@ -139,12 +160,14 @@ public sealed class ThreadDiffFailureTests : IAsyncDisposable
 
     private FakeTurn Developing(Action<string> act) => _world.Acting(act).Emit(new OutputReturned(Built)).Emit(new TurnCompleted());
 
-    private async Task<string> ReviewerIsSentAsync()
+    private async Task<string> ReviewerIsSentAsync() => (await ReviewerIsSentWithThreadAsync()).Sent;
+
+    private async Task<(ThreadId Thread, string Sent)> ReviewerIsSentWithThreadAsync()
     {
         StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:flow", Token);
         ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForStateAsync(ThreadState.Done);
-        return Fixture.Provider.Requests[1].UserMessage;
+        return (thread, Fixture.Provider.Requests[1].UserMessage);
     }
 }

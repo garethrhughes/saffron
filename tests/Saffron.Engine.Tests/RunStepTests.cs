@@ -2,6 +2,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands;
+using Saffron.Core.Secrets;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -190,6 +191,8 @@ public sealed class RunStepTests : IAsyncDisposable
     public async Task A_command_past_its_time_is_an_outcome_with_no_exit_code()
     {
         // Review of stream C, Minor 6: a timeout completes the step; the walk reads exit_code as null.
+        // ADR 0056: the one-second limit is the behaviour under test, not a wait: the command sleeps far past it and only
+        // the limit ends it. What it printed before the limit is not asserted: a loaded machine may not have run it yet.
         WriteFlow("printf 'before\\n'; sleep 300");
         _fixture.RunStepTimeout = TimeSpan.FromSeconds(1);
         await _fixture.StartAsync();
@@ -201,7 +204,7 @@ public sealed class RunStepTests : IAsyncDisposable
         (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        Output("tests").ShouldBe("""{"exit_code":null,"summary":"Timed out after 1 s.","output":"before\n"}""");
+        (OutputField("tests", "exit_code"), OutputField("tests", "summary")).ShouldBe(("null", "Timed out after 1 s."));
         Steps().ShouldBe(["developer", "tests", "fixer"]);
     }
 
@@ -288,6 +291,31 @@ public sealed class RunStepTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Done);
         Steps().ShouldBe(["developer", "tests", "tests", "reviewer"]);
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.text') = 'Just run it'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task Run_it_again_at_a_stopped_run_step_does_not_check_the_provider_and_the_next_agent_step_does()
+    {
+        // Re-review of stream C, Minor (DQ-183): a run step never uses the provider, so the composer offers Run it again
+        // with the credential gone, and Retry runs the step; the handoff to the agent after it is checked and stops there.
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        await Threads.PauseAsync(thread, Token);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+        await _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, Token);
+        await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.RunOwnStepAgain);
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Stopped && seen.Composer?.Block == SendBlock.CredentialMissing);
+
+        Steps().ShouldBe(["developer", "tests", "tests"]);
+        (OutputField("tests", "exit_code"), _fixture.Provider.Requests.Count).ShouldBe(("0", 1));
     }
 
     [Fact]

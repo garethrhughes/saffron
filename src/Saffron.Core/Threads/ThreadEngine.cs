@@ -818,7 +818,15 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> ContinueAsync(
         ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text, string? Sent)> decide, string? origin, string? note, CancellationToken cancellationToken)
     {
-        (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
+        // Re-review of stream C, Minor (DQ-183): a run or report step never uses the provider, so running it again does not
+        // check it, as the composer does not; the handoff to the agent step after it does (infosec I-3).
+        bool ownStep;
+        lock (entry.Gate)
+        {
+            ownStep = OwnStepBlock(entry) != SendBlock.None;
+        }
+
+        (RuntimeApproval? approval, SendBlock block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
         string text;
         string? sent;
         ActiveTurn turn;
@@ -839,8 +847,9 @@ internal sealed partial class ThreadEngine(
                 return SendBlock.AwaitingApproval;
             }
 
-            if (entry.State == ThreadState.Working || entry.Turn is not null)
+            if (entry.State == ThreadState.Working || entry.Turn is not null || (ownStep && OwnStepBlock(entry) == SendBlock.None))
             {
+                // The last: the thread left its run or report step after the check above, so the provider was not checked.
                 return SendBlock.ThreadBusy;
             }
 
