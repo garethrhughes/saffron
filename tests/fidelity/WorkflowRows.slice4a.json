@@ -1,0 +1,40 @@
+{
+  "frame": "WorkflowRows.dc.html",
+  "elements": [
+    {
+      "id": "div:step-header-working",
+      "reference": "div:Step 2developersonnetWorking",
+      "compare": [
+        "h"
+      ]
+    },
+    {
+      "id": "div:step-header-handed-off",
+      "reference": "div:Step 1architectopusHanded off",
+      "compare": [
+        "h"
+      ]
+    },
+    {
+      "id": "div:step-header-done",
+      "reference": "div:Step 3reviewersonnetDone",
+      "compare": [
+        "h"
+      ]
+    },
+    {
+      "id": "div:step-header-failed",
+      "reference": "div:Step 2developersonnetFailed",
+      "compare": [
+        "h"
+      ]
+    },
+    {
+      "id": "div:step-header-none",
+      "reference": "div:Step 2developersonnet",
+      "compare": [
+        "h"
+      ]
+    }
+  ]
+}

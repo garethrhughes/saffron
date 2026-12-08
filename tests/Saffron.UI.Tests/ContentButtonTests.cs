@@ -82,6 +82,15 @@ public sealed class ContentButtonTests
         ButtonStates.ShapeOf(ButtonVariant.Rail).CornerRadius.ShouldBe(Metrics.Rail.ButtonRadius);
     }
 
+    [Fact]
+    public void A_popover_row_dims_its_own_words_so_only_it_keeps_full_opacity_when_disabled()
+    {
+        // WorkflowRows, DQ-124: the words at 55%, the check and icon as they are.
+        ButtonStates.ShapeOf(ButtonVariant.PopoverRow).DisabledOpacity.ShouldBe(1);
+        ButtonStates.ShapeOf(ButtonVariant.PopoverRow).CornerRadius.ShouldBe(Metrics.Popover.RowRadius);
+        ButtonStates.Shapes.Where(shape => shape.Variant != ButtonVariant.PopoverRow).ShouldAllBe(shape => shape.DisabledOpacity == null);
+    }
+
     [Theory]
     [InlineData(ButtonVariant.Primary, ButtonPointerState.Rest, "Primary")]
     [InlineData(ButtonVariant.Primary, ButtonPointerState.Hover, "PrimaryHover")]

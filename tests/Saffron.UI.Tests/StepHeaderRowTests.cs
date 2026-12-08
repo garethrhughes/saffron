@@ -256,6 +256,27 @@ public sealed class StepHeaderRowTests : IDisposable
         said.ShouldBe(["Step 1, architect, Handed off", "Step 1, architect, Failed", "Step 1, architect, Done"]);
     }
 
+    [Theory]
+    [InlineData(StepOutcome.HandedOff, "div:step-header-handed-off")]
+    [InlineData(StepOutcome.Done, "div:step-header-done")]
+    [InlineData(StepOutcome.Failed, "div:step-header-failed")]
+    [InlineData(StepOutcome.None, "div:step-header-none")]
+    public void The_rows_line_is_named_by_its_state_so_the_geometry_check_finds_each_one(StepOutcome outcome, string id)
+    {
+        // WorkflowRows draws one row per state, at its real height (DQ-150).
+        View view = Bound(new StepHeaderRow(Plan with { Outcome = outcome }));
+
+        DesignId.GetId(All<Grid>(view).Single()).ShouldBe(id);
+    }
+
+    [Fact]
+    public void A_running_rows_line_is_named_working()
+    {
+        View view = Bound(new StepHeaderRow(Plan) { IsRunning = true });
+
+        DesignId.GetId(All<Grid>(view).Single()).ShouldBe("div:step-header-working");
+    }
+
     [Fact]
     public void The_parts_are_10_apart_in_the_rows_padding()
     {

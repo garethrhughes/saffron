@@ -333,6 +333,7 @@ public sealed class PlacementChipTests : IDisposable
         await _harness.Ui.Until(() => form.StatusIsDanger);
 
         _harness.Ui.Run(() => (form.StatusLine, form.Composer.IsInputLocked, form.Composer.CanSubmit, form.Composer.HasBlockSentence)).ShouldBe((sentence, false, true, false));
+        _harness.Ui.Run(() => form.StatusIsRefusal).ShouldBeFalse(); // DQ-54's look; the cross is a refused agent's or workflow's (WorkflowRows).
         _harness.Ui.Post(() => form.ChooseLocation(WorkspaceKind.Checkout));
         _harness.Ui.Run(() => form.HasStatusLine).ShouldBeFalse();
     }

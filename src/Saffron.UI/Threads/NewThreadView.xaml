@@ -159,17 +159,30 @@
                 </Grid>
 
                 <!-- The one line under the chips (DQ-53, DQ-54): why there is one place, "Making a worktree…" with a
-                     ghost Cancel at its end, or why the worktree could not be made, in danger. -->
+                     ghost Cancel at its end, or why the worktree could not be made, in danger. A refused start, or a
+                     chosen agent or workflow gone, leads with the 12 px cross, 8 before its words in 12.5 px
+                     (WorkflowRows, "A start that is refused"). -->
                 <Grid Padding="{x:Static d:Metrics+Composer.UnderRowPadding}" ColumnDefinitions="*,Auto"
                       ColumnSpacing="{x:Static d:Metrics+NewThreadStates.LineGap}" IsVisible="{Binding HasStatusLine}">
-                    <Label Grid.Column="0" Text="{Binding StatusLine}" Style="{StaticResource Text.CaptionWrap}"
-                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
-                        <Label.Triggers>
-                            <DataTrigger TargetType="Label" Binding="{Binding StatusIsDanger}" Value="True">
-                                <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
-                            </DataTrigger>
-                        </Label.Triggers>
-                    </Label>
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="0" VerticalOptions="Center">
+                        <Path Grid.Column="0" VerticalOptions="Start" IsVisible="{Binding StatusIsRefusal}"
+                              Margin="{x:Static d:Metrics+NewThreadStates.RefusalCrossMargin}"
+                              c:Icon.Data="{x:Static c:IconPaths.Cross}"
+                              c:Icon.Size="{x:Static d:Metrics+NewThreadStates.RefusalCrossSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+NewThreadStates.RefusalCrossStroke}"
+                              Stroke="{DynamicResource Color.Danger}" />
+                        <Label Grid.Column="1" Text="{Binding StatusLine}" Style="{StaticResource Text.CaptionWrap}"
+                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding StatusIsDanger}" Value="True">
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                                </DataTrigger>
+                                <DataTrigger TargetType="Label" Binding="{Binding StatusIsRefusal}" Value="True">
+                                    <Setter Property="Style" Value="{StaticResource Text.RefusalWrap}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </Grid>
                     <Button Grid.Column="1" Text="{Binding CancelText}" Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
                             Command="{Binding CancelStartCommand}" IsVisible="{Binding ShowsCancel}"

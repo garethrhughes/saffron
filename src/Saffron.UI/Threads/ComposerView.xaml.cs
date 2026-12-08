@@ -62,6 +62,9 @@ public sealed partial class ComposerView : ContentView
     /// <summary>Puts keyboard focus in the input: where Escape in the Changes panel sends it (feature 0005, section 10.4).</summary>
     public bool FocusInput() => Input.Focus();
 
+    /// <summary>The composer's input has focus: where focus goes back to when the panel its shortcut opened closes (DQ-114).</summary>
+    public bool HasInputFocus => Input.IsFocused;
+
     public static double MinimumInputHeight(ComposerForm form) =>
         form == ComposerForm.NewThread ? Metrics.Composer.NewThreadInputMinHeight : Metrics.Composer.ReplyInputMinHeight;
 

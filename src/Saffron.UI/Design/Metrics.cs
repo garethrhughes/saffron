@@ -279,6 +279,10 @@ public static class Metrics
         public const double ChipInnerGap = 6;
         public const double ChevronSize = 10;
         public const double ChevronStroke = 3;
+
+        /// <summary>A chosen workflow's icon on the agent chip (DQ-124, WorkflowRows): 12 px at 2.2.</summary>
+        public const double ChipIconSize = 12;
+        public const double ChipIconStroke = 2.2;
         public const double HintGap = 6;
         public const double SendButtonSize = 30;
         public const double SendButtonRadius = 8;
@@ -393,6 +397,9 @@ public static class Metrics
         public const double WarnIconStroke = 2.2;
         public const double WarnIconTop = 2;
 
+        /// <summary>A row that can't be chosen: its words at 55% (WorkflowRows, DQ-124).</summary>
+        public const double DimmedOpacity = 0.55;
+
         public const double SectionMarginTop = 6;
         public const double SectionMarginBottom = 2;
         public const double SectionPaddingHorizontal = 9;
@@ -437,6 +444,17 @@ public static class Metrics
     /// </summary>
     public static class NewThreadStates
     {
+        /// <summary>
+        /// A refused start's line (WorkflowRows, "A start that is refused"): a 12 px cross at stroke 3 in danger, 3 down and 8
+        /// before the words.
+        /// </summary>
+        public const double RefusalCrossSize = 12;
+        public const double RefusalCrossStroke = 3;
+        public const double RefusalCrossTop = 3;
+        public const double RefusalCrossGap = 8;
+
+        public static readonly Thickness RefusalCrossMargin = new(0, RefusalCrossTop, RefusalCrossGap, 0);
+
         /// <summary>A static chip: the chip's padding and border width, the border transparent (DQ-20, DQ-53).</summary>
         public const double StaticChipIconSize = 12;
         public const double StaticChipIconStroke = 2.2;

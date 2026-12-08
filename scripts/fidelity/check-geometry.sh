@@ -12,8 +12,11 @@
 #     for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture, against
 #     reference/ThreadCards.geometry.json (a single-agent card is drawn there since delta 2026-12-01, DQ-32); for WsApproval
 #     tests/fidelity/WsApproval.slice2b.json on the waiting-approval fixture; for Skills tests/fidelity/Skills.slice3e.json on
-#     the Skills fixture, a skill's page (feature 0011), lists the elements;
-#     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
+#     the Skills fixture, a skill's page (feature 0011), lists the elements; for WorkflowRows
+#     tests/fidelity/WorkflowRows.slice4a.json on the workflow-rows fixture, the step header in each state: their height
+#     only, as the frame is an answer sheet whose rows sit at 760, not in the transcript's column (DQ-150);
+#     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
+#     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
 # Prints one line per run and the table row of every miss; exits non-zero on any miss, except a box listed in
 # tests/fidelity/known-design-defects.tsv, which is reported by name as a known design defect, and a box in
@@ -54,6 +57,7 @@ fixture_of() {
     WsFailed) echo "failed-after-tools" ;;
     WsApproval) echo "waiting-approval" ;;
     ThreadReturned) echo "thread-returned" ;;
+    WorkflowRows) echo "workflow-rows" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -67,6 +71,7 @@ expectations_of() {
     Agents|AgentsMarkdown) echo "$REPO/tests/fidelity/$1.slice3d.json" ;;
     Skills) echo "$REPO/tests/fidelity/$1.slice3e.json" ;;
     ThreadReturned) echo "$REPO/tests/fidelity/$1.slice3b.json" ;;
+    WorkflowRows) echo "$REPO/tests/fidelity/$1.slice4a.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -91,7 +96,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

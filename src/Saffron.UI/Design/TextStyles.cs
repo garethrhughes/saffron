@@ -95,6 +95,9 @@ public static class TextStyles
     public const string BodyWrap = "Text.BodyWrap";
     public const string CaptionWrap = "Text.CaptionWrap";
 
+    /// <summary>A refused start under the chips (WorkflowRows, "A start that is refused"): 12.5 px at the inherited 1.45, wrapped.</summary>
+    public const string RefusalWrap = "Text.RefusalWrap";
+
     /// <summary>docs/design/ProvidersCard.dc.html: a 12px sentence at line-height 1.5 that wraps (the token hint, a row's why).</summary>
     public const string CaptionLoose = "Text.CaptionLoose";
     public const string ChipLabel = "Text.ChipLabel";
@@ -213,6 +216,7 @@ public static class TextStyles
         new(Badge, Fonts.Geist700, 10, KeyCapLineHeight, TrackingEm: 0.07),
         new(BodyWrap, Fonts.Geist400, 13, InheritedLineHeight, SingleLine: false),
         new(CaptionWrap, Fonts.Geist400, 12, InheritedLineHeight, SingleLine: false),
+        new(RefusalWrap, Fonts.Geist400, 12.5, InheritedLineHeight, SingleLine: false),
         new(CaptionLoose, Fonts.Geist400, 12, LooseLineHeight, SingleLine: false),
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),

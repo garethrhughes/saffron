@@ -83,6 +83,70 @@ public sealed class ThreadPanelTests
     }
 
     [Fact]
+    public void Closing_the_panel_the_changes_button_opened_sends_focus_back_to_the_changes_button()
+    {
+        // DQ-114: focus goes back to the control that opened the panel.
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        List<PanelFocusReturn> returns = [];
+        harness.Ui.Post(() => thread.PanelFocusReturns += returns.Add);
+        harness.Ui.Post(() => thread.PanelOverlays = true);
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+
+        harness.Ui.Post(() => thread.ClosePanelCommand.Execute(null));
+
+        harness.Ui.Run(() => returns.ToList()).ShouldBe([PanelFocusReturn.ChangesButton]);
+    }
+
+    [Fact]
+    public void Closing_the_panel_the_more_menus_events_opened_sends_focus_back_to_the_more_button()
+    {
+        // DQ-114: Events is in the ⋯ menu at every width, so the control that opened it is ⋯.
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        List<PanelFocusReturn> returns = [];
+        harness.Ui.Post(() => thread.PanelFocusReturns += returns.Add);
+        harness.Ui.Post(() => thread.PanelOverlays = true);
+        harness.Ui.Post(() => thread.ToggleMoreMenuCommand.Execute(null));
+        harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
+
+        harness.Ui.Post(() => thread.LeavePanel());
+
+        harness.Ui.Run(() => returns.ToList()).ShouldBe([PanelFocusReturn.MoreButton]);
+    }
+
+    [Fact]
+    public void Closing_the_panel_its_shortcut_opened_sends_focus_back_where_it_was()
+    {
+        // DQ-114: opened by its shortcut from somewhere else, focus goes back there.
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        ThreadViewModel thread = harness.Ui.Run(() => Shown(harness));
+        List<PanelFocusReturn> returns = [];
+        harness.Ui.Post(() => thread.PanelFocusReturns += returns.Add);
+        harness.Ui.Post(() => thread.PanelOverlays = true);
+        harness.Ui.Run(() => harness.Keyboard.Press(EventsChord)).ShouldBeTrue();
+
+        harness.Ui.Post(() => thread.ClosePanelCommand.Execute(null));
+
+        harness.Ui.Run(() => returns.ToList()).ShouldBe([PanelFocusReturn.WhereItWas]);
+        harness.Ui.Post(() => thread.Dispose());
+    }
+
+    [Fact]
+    public void Escape_inside_the_docked_panel_sends_no_focus_back_as_it_stays_open()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        List<PanelFocusReturn> returns = [];
+        harness.Ui.Post(() => thread.PanelFocusReturns += returns.Add);
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+
+        harness.Ui.Post(() => thread.LeavePanel());
+
+        harness.Ui.Run(() => (returns.Count, thread.IsChangesOpen)).ShouldBe((0, true));
+    }
+
+    [Fact]
     public void Escape_inside_the_docked_panel_leaves_it_open()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);

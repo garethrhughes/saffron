@@ -108,7 +108,7 @@ public static partial class Fixtures
         ThreadWithChanges, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
         ChangesGitMissing, ChangesPanelFrame,
-        WorkflowSteps, WorkflowMenu,
+        WorkflowSteps, WorkflowMenu, WorkflowRows,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -164,6 +164,7 @@ public static partial class Fixtures
             ChangesPanelFrame => PanelFrame(time),
             WorkflowSteps => WithWorkflowSteps(time),
             WorkflowMenu => WithWorkflowMenu(time),
+            WorkflowRows => WithWorkflowRows(time),
             _ => null,
         };
         if (world is not null && parts.Length == 2)

@@ -91,10 +91,10 @@ public static class RunSentences
         RunErrorKind.ClosedWhileWaiting => "Saffron was closed while the agent was waiting for you. Retry asks again.",
         RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares.",
 
-        // PLACEHOLDER (DQ-127, feature 0007): no frame; review 0001, 3a M-1.
+        // DQ-127, as built (feature 0007; review 0001, 3a M-1).
         RunErrorKind.AgentCopyUnreadable => "Saffron can't read this thread's copy of its agent. Start a new thread to run the agent.",
 
-        // Placeholder, designer question DQ-147 (feature 0013, section 3): no frame.
+        // DQ-147, as built (feature 0013, section 3).
         RunErrorKind.WorkflowCopyUnreadable => "Saffron can't read this thread's copy of its workflow. Start a new thread to run the workflow.",
         _ => "The run stopped.",
     };
@@ -162,7 +162,7 @@ public static class RunSentences
             // AgentsSheet, "When the second reply doesn't match" (DQ-86).
             RunErrorKind.OutputInvalid when card.AskedAgain => "The agent didn't return the fields it declares. It was asked twice.",
 
-            // Placeholder, designer question DQ-132: the first reply missed and there was no session to ask again in (review 0001, 3b n6).
+            // DQ-132, as built: the first reply missed and there was no session to ask again in (review 0001, 3b n6).
             RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares.",
             _ => ForError(card.Kind, card.RetryAfter, words, zone),
         };
@@ -254,7 +254,7 @@ public static class RunSentences
     /// <summary>
     /// The one sentence under a program row that is not ready, or empty when it is (frame ProvidersCard, DQ-29, DQ-56).
     /// Matched in the order of <see cref="RuntimeStatus"/>. A script and a program with no version follow git's matching
-    /// sentences (DQ-105), not yet the designer's (DQ-125, DQ-126).
+    /// sentences (DQ-105; DQ-125 and DQ-126, as built).
     /// </summary>
     public static string ForRuntime(RuntimeCard runtime) => runtime switch
     {

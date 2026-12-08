@@ -18,6 +18,9 @@ public static class IconPaths
     public const string NewThread = "M5 12h14|M12 5v14";
     public const string Workspace = "M3 4h18v16H3z|M3 9h18|m7 13 2 2-2 2|M12 17h4";
     public const string Workflows = "M3 4h6v6H3z|M15 14h6v6h-6z|M9 7h5a4 4 0 0 1 4 4v3|M15 17h-5a4 4 0 0 1-4-4v-3";
+
+    /// <summary>A workflow in the agent chip's list and on the chip (WorkflowRows, DQ-124): two joined circles.</summary>
+    public const string Workflow = "M6 3.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5|M18 15.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5|M6 8.5v3a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3";
     public const string AgentsAndSkills = "M5 8h14v11H5z|M12 8V4|M9 13h.01|M15 13h.01|M2 13v2|M22 13v2";
     public const string RunHistory = "M12 21a9 9 0 1 0-9-9|M3 5v7h7|M12 8v4l3 2";
     public const string Settings = "M4 7h10|M18 7h2|M4 17h2|M10 17h10|M16 5v4|M8 15v4";

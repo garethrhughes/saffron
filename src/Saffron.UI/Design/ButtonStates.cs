@@ -5,7 +5,11 @@ using Saffron.UI.Design.Generated;
 namespace Saffron.UI.Design;
 
 /// <summary>A button variant's name for the platform's styling, the corner radius its states are drawn with, and its kind.</summary>
-public sealed record ButtonVariantShape(ButtonVariant Variant, string Name, double CornerRadius, ButtonKind Kind);
+/// <param name="DisabledOpacity">
+/// The button's opacity when disabled, for a variant whose content draws its own disabled look; null for the table's
+/// <see cref="ButtonStates.DisabledOpacity"/>.
+/// </param>
+public sealed record ButtonVariantShape(ButtonVariant Variant, string Name, double CornerRadius, ButtonKind Kind, double? DisabledOpacity = null);
 
 /// <summary>
 /// The kinds of the designer's states table (DELTA-2026-12-01-design-answers.md, item 1, frame States). Each kind has
@@ -114,6 +118,9 @@ public static class ButtonStates
         new(ButtonVariant.MenuRow, "menu-row", Metrics.PopupMenu.RowRadius, ButtonKind.Transparent),
         new(ButtonVariant.Link, "link", Metrics.Link.FocusRadius, ButtonKind.Link),
         new(ButtonVariant.SmallToggle, "small-toggle", Metrics.ReturnedBlock.ToggleRadius, ButtonKind.Transparent),
+
+        // WorkflowRows (DQ-124): a row that can't be chosen draws its words at 55% itself, so the button stays opaque.
+        new(ButtonVariant.PopoverRow, "popover-row", Metrics.Popover.RowRadius, ButtonKind.Transparent, DisabledOpacity: 1),
     ];
 
     /// <summary>The stylesheet class of each text-only button kind. None may repeat a name in <see cref="Shapes"/>.</summary>

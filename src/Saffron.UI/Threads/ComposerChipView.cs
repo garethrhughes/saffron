@@ -13,6 +13,17 @@ public sealed record ComposerChipView(string Id, string Label, bool IsLiteral, b
     /// <summary>What pressing the chip does: opens its list. Null for a chip whose list is not built yet.</summary>
     public System.Windows.Input.ICommand? Command { get; init; }
 
+    /// <summary>Icon path data drawn 12 px before the words: a chosen workflow's (DQ-124); null for none.</summary>
+    public string? Icon { get; init; }
+
+    public bool HasIcon => Icon is not null;
+
+    /// <summary>A static chip drawn with its border showing: a chosen workflow's "per step" (DQ-124, WorkflowRows).</summary>
+    public bool IsFramed { get; init; }
+
+    /// <summary>The chip's tooltip; empty for none.</summary>
+    public string Tooltip { get; init; } = string.Empty;
+
     /// <summary>The chip's accessible name: what it chooses, then the choice ("Agent, reviewer").</summary>
     public string AccessibleName => Id switch
     {

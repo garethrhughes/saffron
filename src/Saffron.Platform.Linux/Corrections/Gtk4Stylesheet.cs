@@ -8,8 +8,10 @@ namespace Saffron.Platform.Linux.Corrections;
 /// A null <paramref name="HoverColour"/> or <paramref name="PressColour"/> writes no rule: the variant's content
 /// draws a fill over the native button, so the content changes its own fill instead (a filled or raised button).
 /// <paramref name="FocusInset"/> draws the ring inside the button, for one that touches the window's edge.
+/// <paramref name="DisabledOpacity"/> replaces the sheet's disabled opacity for a variant whose content dims itself; null keeps it.
 /// </summary>
-public sealed record Gtk4ButtonStyle(string CssClass, double CornerRadius, string? HoverColour, string? PressColour, string FocusColour, bool FocusInset = false);
+public sealed record Gtk4ButtonStyle(
+    string CssClass, double CornerRadius, string? HoverColour, string? PressColour, string FocusColour, bool FocusInset = false, double? DisabledOpacity = null);
 
 /// <summary>
 /// One text-only stock <c>Button</c> variant (Pause, Save token, Disconnect): unlike a content button, the
@@ -156,6 +158,10 @@ public static class Gtk4Stylesheet
             }
 
             css.Append(invariant, $"{selector}:focus-visible {{ {FocusRing(spec, button.FocusColour, button.FocusInset)} }}\n");
+            if (button.DisabledOpacity is { } disabled)
+            {
+                css.Append(invariant, $"{selector}:disabled {{ opacity: {disabled}; }}\n");
+            }
         }
 
         foreach (Gtk4TextButtonStyle button in spec.TextButtons ?? [])

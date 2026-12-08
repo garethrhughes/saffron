@@ -257,12 +257,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _isShown = true;
         _changesKey = _services.Keyboard.Register(ChangesChord, () =>
         {
-            ToggleChanges();
+            Toggle(ThreadPanelView.Changes, PanelFocusReturn.WhereItWas);
             return true;
         });
         _eventsKey = _services.Keyboard.Register(EventsChord, () =>
         {
-            ToggleEvents();
+            Toggle(ThreadPanelView.Events, PanelFocusReturn.WhereItWas);
             return true;
         });
         ChangesPanel.PropertyChanged += OnChangesPanelChanged;
@@ -416,13 +416,22 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Stop the thread: Failed to Stopped; the card goes and the error row stays. What it causes arrives as a batch.</summary>
     public Task StopThreadAsync() => Task.Run(() => _services.Threads.StopAsync(Id, CancellationToken.None));
 
-    /// <summary>The Changes button and its chord: opens the panel on Changes, switches an open panel to it, or closes it (O-12, DQ-16).</summary>
+    /// <summary>The Changes button: opens the panel on Changes, switches an open panel to it, or closes it (O-12, DQ-16).</summary>
     [RelayCommand]
-    private void ToggleChanges() => Toggle(ThreadPanelView.Changes);
+    private void ToggleChanges() => Toggle(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
 
-    /// <summary>The Events chord: the same for the Events view (DQ-16, DQ-80).</summary>
+    /// <summary>The Events chord's toggle: the same for the Events view (DQ-16, DQ-80).</summary>
     [RelayCommand]
-    private void ToggleEvents() => Toggle(ThreadPanelView.Events);
+    private void ToggleEvents() => Toggle(ThreadPanelView.Events, PanelFocusReturn.WhereItWas);
+
+    /// <summary>
+    /// Where focus goes when the panel closes from inside it (DQ-114): the control that opened it, the Changes button or
+    /// ⋯ (Events is in its menu at every width); or, when its shortcut opened it, where focus was then. Set as it opens.
+    /// </summary>
+    public PanelFocusReturn PanelFocusTarget { get; private set; } = PanelFocusReturn.WhereItWas;
+
+    /// <summary>The panel was closed from inside it, by its close button or Escape: the view moves focus to the target (DQ-114).</summary>
+    public event Action<PanelFocusReturn>? PanelFocusReturns;
 
     /// <summary>
     /// The right-hand panel lies over the thread, in a window under 1180 wide (DQ-71, DQ-91): it has a close button, and
@@ -452,20 +461,28 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    /// <summary>The close button of the panel over the thread (DQ-91; Details).</summary>
+    /// <summary>The close button of the panel over the thread (DQ-91; Details). Focus goes back as DQ-114 says.</summary>
     [RelayCommand]
-    private void ClosePanel() => ChangesPanel.IsOpen = false;
+    private void ClosePanel()
+    {
+        ChangesPanel.IsOpen = false;
+        PanelFocusReturns?.Invoke(PanelFocusTarget);
+    }
 
     /// <summary>
-    /// Escape with focus in the panel: focus goes back to the composer (feature 0005, section 10.4), and the panel over
-    /// the thread closes with it (DQ-91). The docked panel stays open.
+    /// Escape with focus in the panel: the panel over the thread closes (DQ-91) and focus goes back as DQ-114 says. The
+    /// docked panel stays open, and focus goes back to the composer (feature 0005, section 10.4). True when it closed.
     /// </summary>
-    public void LeavePanel()
+    public bool LeavePanel()
     {
-        if (PanelOverlays)
+        if (!PanelOverlays)
         {
-            ChangesPanel.IsOpen = false;
+            return false;
         }
+
+        ChangesPanel.IsOpen = false;
+        PanelFocusReturns?.Invoke(PanelFocusTarget);
+        return true;
     }
 
     /// <summary>The segmented control at the panel's top: switches the view, never closes the panel.</summary>
@@ -475,12 +492,23 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ShowEventsView() => ChangesPanel.View = ThreadPanelView.Events;
 
-    private void Toggle(ThreadPanelView view)
+    private void Toggle(ThreadPanelView view, PanelFocusReturn opener)
     {
         if (ChangesPanel.IsOpen && ChangesPanel.View == view)
         {
             ChangesPanel.IsOpen = false;
             return;
+        }
+
+        Open(view, opener);
+    }
+
+    /// <summary>Opens the panel on <paramref name="view"/>, or switches it there; the control that opened a closed one is kept (DQ-114).</summary>
+    private void Open(ThreadPanelView view, PanelFocusReturn opener)
+    {
+        if (!ChangesPanel.IsOpen)
+        {
+            PanelFocusTarget = opener;
         }
 
         ChangesPanel.View = view;
@@ -562,8 +590,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private void EventsFromMenu()
     {
         SetMoreMenu(false);
-        ChangesPanel.View = ThreadPanelView.Events;
-        ChangesPanel.IsOpen = true;
+        Open(ThreadPanelView.Events, PanelFocusReturn.MoreButton);
     }
 
     private void DeleteFromMenu()
@@ -1041,4 +1068,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int index = Rows.LastIndexOf(row => row is AgentBlockRow block && block.Seq == seq && block.BlockIndex == blockIndex);
         return index < 0 ? null : (index, (AgentBlockRow)Rows[index]);
     }
+}
+
+/// <summary>Where focus goes when the right-hand panel closes from inside it (DQ-114).</summary>
+public enum PanelFocusReturn
+{
+    /// <summary>Its shortcut opened it from elsewhere: focus goes back where it was.</summary>
+    WhereItWas,
+
+    /// <summary>The header's Changes button opened it.</summary>
+    ChangesButton,
+
+    /// <summary>Events in the ⋯ menu opened it.</summary>
+    MoreButton,
 }

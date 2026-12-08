@@ -68,11 +68,17 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
 /// <summary>The words of a workflow in the thread and the agent chip (feature 0013, sections 5 and 6).</summary>
 public static class WorkflowSentences
 {
-    /// <summary>The agent chip list's heading over the workflows (section 5; its look is DQ-124's).</summary>
+    /// <summary>The agent chip list's heading over the workflows, under a divider after the agents (DQ-124, WorkflowRows).</summary>
     public const string Workflows = "Workflows";
 
     /// <summary>The model chip of a chosen workflow: each step runs its own agent's model.</summary>
     public const string PerStep = "per step";
+
+    /// <summary>The "per step" chip's tooltip (DQ-124).</summary>
+    public const string PerStepTooltip = "Each step uses its agent's model";
+
+    /// <summary>The arrow between a workflow row's agents, its second line (DQ-124): "architect → developer → reviewer".</summary>
+    public const string StepArrow = " → ";
 
     public const string HandedOff = "Handed off";
 
@@ -80,13 +86,13 @@ public static class WorkflowSentences
 
     public const string Failed = "Failed";
 
-    /// <summary>
-    /// The line under the chips when a chosen workflow could not be started, or can no longer be chosen. Placeholder,
-    /// designer question DQ-151.
-    /// </summary>
-    public static string Refused(string reason) => $"The workflow could not be started: {reason}";
+    /// <summary>The line under the chips when a chosen workflow could not be started, or can no longer be chosen (DQ-151).</summary>
+    public static string Refused(string reason) => "The workflow couldn't be started: " + RefusalReason.AfterColon(reason);
 
-    /// <summary>The line under the chips when the chosen agent or workflow is no longer listed. Placeholder, designer question DQ-152.</summary>
+    /// <summary>"N steps" at a workflow row's end (DQ-124), "1 step" for one.</summary>
+    public static string Steps(int count) => count == 1 ? "1 step" : string.Create(CultureInfo.InvariantCulture, $"{count} steps");
+
+    /// <summary>The line under the chips when the chosen agent or workflow is no longer listed (DQ-152, as built).</summary>
     public static string Gone(string title) => $"{title} is no longer in this list.";
 
     /// <summary>The event log's arrow between a handoff's two step ids.</summary>

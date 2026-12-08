@@ -125,6 +125,12 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     public bool StatusIsDanger => Failure is not null || AgentProblem is not null;
 
     /// <summary>
+    /// The line is a refused start, or a chosen agent or workflow gone: it leads with the 12 px cross in <c>danger</c> and
+    /// is 12.5 px (WorkflowRows, "A start that is refused"; DQ-151, DQ-152). A worktree's failure keeps DQ-54's look.
+    /// </summary>
+    public bool StatusIsRefusal => AgentProblem is not null;
+
+    /// <summary>
     /// The agent chosen on the agent chip (feature 0007, section 5); null is the built-in assistant. Kept only for the
     /// source it was chosen in: another project has other agents.
     /// </summary>
@@ -133,7 +139,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Why the chosen agent could not be loaded when the thread was to start, in <c>danger</c> under the chips (AC-7).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(StatusIsDanger))]
+    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(StatusIsDanger), nameof(StatusIsRefusal))]
     public partial string? AgentProblem { get; private set; }
 
     /// <summary>Opens or closes the agent chip's list, read afresh from the files each time it opens.</summary>
@@ -445,8 +451,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Another project, or the Scratchpad: the engine selects its new-thread form, which replaces this one.</summary>
     /// <summary>
-    /// The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5); then the
-    /// workflows under their own heading, project before home, in rows of the same shape (feature 0013, section 5; DQ-124).
+    /// The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5); then,
+    /// under a divider, the workflows under their own heading, project before home (feature 0013, section 5; DQ-124, WorkflowRows).
     /// </summary>
     private IEnumerable<PopoverItem> AgentItems()
     {
@@ -465,10 +471,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         AgentChoice[] workflows = [.. _agents.Where(choice => choice.Kind == AgentChoiceKind.Workflow)];
         if (workflows.Length > 0)
         {
+            yield return PopoverItem.Separator();
             yield return PopoverItem.Section(WorkflowSentences.Workflows);
             foreach (AgentChoice workflow in workflows)
             {
-                yield return AgentItem(workflow);
+                yield return WorkflowItem(workflow);
             }
         }
 
@@ -486,6 +493,15 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         return PopoverItem.Option(
             agent.Title, new RelayCommand(() => ChooseAgent(agent)), isCurrent: current,
             detail: agent.Unavailable ?? agent.Description ?? string.Empty, detailIsWarning: !agent.CanChoose, isEnabled: agent.CanChoose);
+    }
+
+    /// <summary>A workflow's row (DQ-124): its steps' agents and "N steps", or, when it can't run, why.</summary>
+    private PopoverItem WorkflowItem(AgentChoice workflow)
+    {
+        IReadOnlyList<string> agents = workflow.StepAgents ?? [];
+        return PopoverItem.Workflow(
+            workflow.Title, new RelayCommand(() => ChooseAgent(workflow)), isCurrent: ChosenAgent == workflow,
+            detail: string.Join(WorkflowSentences.StepArrow, agents), steps: WorkflowSentences.Steps(agents.Count), unavailable: workflow.Unavailable);
     }
 
     private void ImportFromList()
@@ -590,15 +606,20 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The agent chip names the chosen agent or workflow and opens its list; the model chip shows the agent's model when it
-    /// has one, and "per step" with no choice for a workflow, whose steps each run their own agent's model (feature 0013, section 5).
+    /// The agent chip names the chosen agent or workflow and opens its list, a workflow with its icon; the model chip shows
+    /// the agent's model when it has one, and for a workflow, whose steps each run their own agent's model, "per step": in
+    /// Geist Mono and text-secondary with its border, not a button, and its tooltip (feature 0013, section 5; DQ-124, WorkflowRows).
     /// </summary>
     private ComposerChipView ShapeChip(ComposerChipView chip) => chip.Id switch
     {
-        ComposerChipIds.Agent when chip.HasMenu => chip with { Label = ChosenAgent?.Title ?? chip.Label, Command = ToggleAgentMenuCommand },
-        // No Command: a workflow's steps each run their own agent's model, so there is nothing to choose here (section 5).
+        ComposerChipIds.Agent when chip.HasMenu => chip with
+        {
+            Label = ChosenAgent?.Title ?? chip.Label,
+            Command = ToggleAgentMenuCommand,
+            Icon = ChosenAgent?.Kind == AgentChoiceKind.Workflow ? IconPaths.Workflow : null,
+        },
         ComposerChipIds.Model when ChosenAgent?.Kind == AgentChoiceKind.Workflow =>
-            chip with { Label = WorkflowSentences.PerStep, IsLiteral = false, HasMenu = false, Command = null },
+            chip with { Label = WorkflowSentences.PerStep, IsLiteral = true, HasMenu = false, Command = null, IsFramed = true, Tooltip = WorkflowSentences.PerStepTooltip },
         ComposerChipIds.Model when ChosenAgent?.Model is string model => chip with { Label = model },
         _ => chip,
     };

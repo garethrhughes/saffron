@@ -47,14 +47,29 @@ public sealed class PopoverItem
     /// <summary>Icon path data (<see cref="IconPaths"/>) drawn 13 px before the words; null for none.</summary>
     public string? Icon { get; private init; }
 
+    /// <summary>The icon is drawn in <c>text-secondary</c>, as a workflow's (DQ-124); otherwise in the title ink.</summary>
+    public bool IconIsSecondary { get; private init; }
+
     /// <summary>A note at the row's end: a branch's age, 11 px <c>text-secondary</c>; empty for none.</summary>
     public string Trailing { get; private init; } = string.Empty;
+
+    /// <summary>The note is a literal, such as a workflow's "3 steps": Geist Mono 11 (DQ-124).</summary>
+    public bool TrailingIsLiteral { get; private init; }
+
+    /// <summary>The row's tooltip: why a row that can't be chosen can't be (DQ-124); empty for none.</summary>
+    public string Tooltip { get; private init; } = string.Empty;
 
     /// <summary>A key cap at the row's end ("Ctrl O"); empty for none.</summary>
     public string KeyCap { get; private init; } = string.Empty;
 
     /// <summary>False for a row that is shown but cannot be chosen: an agent with a problem (feature 0007, section 5).</summary>
     public bool IsEnabled { get; private init; } = true;
+
+    /// <summary>
+    /// A row that can't be chosen draws its words at 55% (WorkflowRows, DQ-124); its check and icon stay as they are. The
+    /// row's button keeps its full opacity when disabled, so the words are not dimmed twice.
+    /// </summary>
+    public bool IsDimmed => !IsEnabled;
 
     /// <summary>Kept while the list is filtered: an action such as "Open folder…", not a thing to find.</summary>
     public bool IsPinned { get; private init; }
@@ -100,6 +115,27 @@ public sealed class PopoverItem
             KeyCap = keyCap,
             IsPinned = isPinned,
             IsEnabled = isEnabled,
+        };
+    }
+
+    /// <summary>
+    /// A workflow's row (DQ-124, WorkflowRows): the workflow icon in <c>text-secondary</c>, its name, then its steps' agents
+    /// as the second line and "N steps" at its end; one that can't be chosen gives its reason as the second line and the
+    /// tooltip, and no count.
+    /// </summary>
+    public static PopoverItem Workflow(string label, ICommand command, bool isCurrent, string detail, string steps, string? unavailable)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return new(PopoverItemKind.Option, label, command)
+        {
+            IsCurrent = isCurrent,
+            Detail = unavailable ?? detail,
+            Icon = IconPaths.Workflow,
+            IconIsSecondary = true,
+            Trailing = unavailable is null ? steps : string.Empty,
+            TrailingIsLiteral = true,
+            Tooltip = unavailable ?? string.Empty,
+            IsEnabled = unavailable is null,
         };
     }
 

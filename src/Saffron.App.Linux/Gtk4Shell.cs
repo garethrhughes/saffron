@@ -147,7 +147,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             shape.CornerRadius,
             HoverColour: colours.ContentDrawsFill ? null : Css(colours.Hover),
             PressColour: colours.ContentDrawsFill ? null : Css(colours.Pressed),
-            FocusColour: Css(colours.Focus));
+            FocusColour: Css(colours.Focus),
+            DisabledOpacity: shape.DisabledOpacity);
     }
 
     private const double InheritedLineHeight = 1.45;

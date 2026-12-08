@@ -12,7 +12,8 @@
              IsVisible="False">
     <ContentView.Resources>
         <DataTemplate x:Key="Option" x:DataType="c:PopoverItem">
-            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding AccessibleName}"
+            <c:ContentButton Variant="PopoverRow" SemanticProperties.Description="{Binding AccessibleName}"
+                             c:Tooltip.Text="{Binding Tooltip}"
                              Command="{Binding Command}" IsEnabled="{Binding IsEnabled}">
                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Popover.RowPadding}"
                         MinimumHeightRequest="{x:Static d:Metrics+Popover.RowMinHeight}">
@@ -39,10 +40,22 @@
                                 <Path c:Icon.Data="{Binding Icon}"
                                       c:Icon.Size="{x:Static d:Metrics+Popover.IconSize}"
                                       c:Icon.StrokeWidth="{x:Static d:Metrics+Popover.IconStroke}"
-                                      Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                      Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center">
+                                    <Path.Triggers>
+                                        <DataTrigger TargetType="Path" Binding="{Binding IconIsSecondary}" Value="True">
+                                            <Setter Property="Stroke" Value="{DynamicResource Color.TextSecondary}" />
+                                        </DataTrigger>
+                                    </Path.Triggers>
+                                </Path>
                             </Grid>
                         </HorizontalStackLayout>
+                        <!-- A row that can't be chosen: its words at 55%, its check and icon as they are (WorkflowRows, DQ-124). -->
                         <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Start">
+                            <VerticalStackLayout.Triggers>
+                                <DataTrigger TargetType="VerticalStackLayout" Binding="{Binding IsDimmed}" Value="True">
+                                    <Setter Property="Opacity" Value="{x:Static d:Metrics+Popover.DimmedOpacity}" />
+                                </DataTrigger>
+                            </VerticalStackLayout.Triggers>
                             <Label Text="{Binding Label}" Style="{StaticResource Text.Body}"
                                    TextColor="{DynamicResource Color.TitleInk}">
                                 <Label.Triggers>
@@ -66,7 +79,13 @@
                         </VerticalStackLayout>
                         <Label Grid.Column="2" Text="{Binding Trailing}" Style="{StaticResource Text.PopoverTrailing}"
                                TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Start"
-                               Margin="{x:Static c:Popover.TrailMargin}" IsVisible="{Binding HasTrailing}" />
+                               Margin="{x:Static c:Popover.TrailMargin}" IsVisible="{Binding HasTrailing}">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding TrailingIsLiteral}" Value="True">
+                                    <Setter Property="Style" Value="{StaticResource Text.Mono11}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                         <Border Grid.Column="2" VerticalOptions="Start" Margin="{x:Static c:Popover.TrailMargin}"
                                 StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
                                 Stroke="{DynamicResource Color.KbdBorder}"

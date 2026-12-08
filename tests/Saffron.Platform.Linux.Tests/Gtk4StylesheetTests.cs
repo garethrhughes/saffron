@@ -12,6 +12,7 @@ public sealed class Gtk4StylesheetTests
             new Gtk4ButtonStyle("rail", 10, HoverColour: "rgba(255, 255, 255, 0.1)", PressColour: "rgba(255, 255, 255, 0.16)", FocusColour: "#61afef"),
             new Gtk4ButtonStyle("window-control", 999, HoverColour: "rgba(255, 255, 255, 0.2)", PressColour: "rgba(255, 255, 255, 0.28)", FocusColour: "#61afef", FocusInset: true),
             new Gtk4ButtonStyle("primary", 8, HoverColour: null, PressColour: null, FocusColour: "#61afee"),
+            new Gtk4ButtonStyle("popover-row", 7, HoverColour: "rgba(255, 255, 255, 0.1)", PressColour: "rgba(255, 255, 255, 0.16)", FocusColour: "#61afef", DisabledOpacity: 1),
         ],
         FocusRingColour: "#61afef",
         FocusRingWidth: 2,
@@ -21,6 +22,15 @@ public sealed class Gtk4StylesheetTests
         WindowEdgeColour: "rgba(215, 220, 229, 0.1)");
 
     private static readonly string[] Rules = Gtk4Stylesheet.Build(Spec).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    [Fact]
+    public void A_variant_that_dims_its_own_content_keeps_its_opacity_when_disabled()
+    {
+        // WorkflowRows, DQ-124: a popover row that can't be chosen dims its words itself, so the button is not dimmed again.
+        Rules.ShouldContain("button.sf:disabled { opacity: 0.5; }");
+        Rules.ShouldContain("button.sf.popover-row:disabled { opacity: 1; }");
+        Rules.ShouldNotContain("button.sf.rail:disabled { opacity: 1; }");
+    }
 
     [Fact]
     public void Removes_the_backends_transition_from_every_widget()

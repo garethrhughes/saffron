@@ -21,6 +21,16 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a step header's rule.</summary>
     public const string StepRuleId = "box:step-rule";
 
+    /// <summary>The design id of a step header's line, by its state: WorkflowRows draws one row per state (DQ-150).</summary>
+    public static string StepLineId(StepHeaderRow? row) => row switch
+    {
+        { ShowsWorking: true } => "div:step-header-working",
+        { Outcome: Contracts.Threads.StepOutcome.HandedOff } => "div:step-header-handed-off",
+        { Outcome: Contracts.Threads.StepOutcome.Done } => "div:step-header-done",
+        { Outcome: Contracts.Threads.StepOutcome.Failed } => "div:step-header-failed",
+        _ => "div:step-header-none",
+    };
+
     /// <summary>
     /// A workflow step's header (Main.dc.html lines 133 to 151; feature 0013, section 6): "STEP 1" 10px 700 tracked 0.08em in
     /// <c>text-secondary</c>, the agent 13px 600 in <c>title-ink</c>, the model in Geist Mono 11 <c>text-secondary</c>, a 1px
@@ -43,6 +53,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly HorizontalStackLayout _said;
         private readonly HorizontalStackLayout _running;
         private readonly BoxView _rule;
+        private readonly Grid _line;
         private StepHeaderRow? _row;
         private bool _listening;
 
@@ -77,7 +88,7 @@ public sealed partial class TranscriptRowTemplate
             };
 
             HorizontalStackLayout names = new() { Spacing = Metrics.StepHeader.Gap, VerticalOptions = LayoutOptions.Center, Children = { _step, _agent, _model } };
-            Grid line = new()
+            Grid line = _line = new()
             {
                 ColumnSpacing = Metrics.StepHeader.Gap,
                 ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
@@ -154,7 +165,7 @@ public sealed partial class TranscriptRowTemplate
 
         private void ShowOutcome()
         {
-            // Placeholder, designer question DQ-150: Done is drawn as Handed off, Failed as the frame's danger outcome.
+            // DQ-150 (WorkflowRows): Done is Handed off's look with "Done"; Failed the 12 px cross and "Failed" in danger; no outcome, nothing after the rule.
             bool failed = _row?.IsFailed == true;
             bool working = _row?.ShowsWorking == true;
             _said.IsVisible = _row?.HasOutcome == true;
@@ -166,6 +177,7 @@ public sealed partial class TranscriptRowTemplate
             _outcome.Text = _row?.OutcomeText ?? string.Empty;
             _outcome.SetDynamicResource(Label.TextColorProperty, failed ? "Color.Danger" : "Color.Ok");
             SemanticProperties.SetDescription(this, _row?.AccessibleName);
+            DesignId.SetId(_line, StepLineId(_row));
         }
 
         private static Label Words(string style, string colourRole)

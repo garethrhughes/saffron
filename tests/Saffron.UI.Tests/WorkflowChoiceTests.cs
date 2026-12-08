@@ -21,9 +21,10 @@ public sealed class WorkflowChoiceTests : IDisposable
         Kind = AgentChoiceKind.Workflow,
         Key = "workflow:feature",
         Title = "Feature cycle",
+        StepAgents = ["architect", "developer", "reviewer"],
     };
 
-    private static readonly AgentChoice NotYet = new("loop", null, AgentOrigin.Project, "loop.yml, line 4: Uses loop, which Saffron runs from slice 4b.")
+    private static readonly AgentChoice NotYet = new("loop", null, AgentOrigin.Project, "loop.yml, line 4: Uses a loop block, which this version of Saffron can't run yet.")
     {
         Kind = AgentChoiceKind.Workflow,
         Key = "workflow:loop",
@@ -35,6 +36,7 @@ public sealed class WorkflowChoiceTests : IDisposable
         Kind = AgentChoiceKind.Workflow,
         Key = "workflow:release",
         Title = "Release",
+        StepAgents = ["sower"],
     };
 
     private readonly Harness _harness = new();
@@ -75,13 +77,36 @@ public sealed class WorkflowChoiceTests : IDisposable
             (PopoverItemKind.Option, "assistant"),
             (PopoverItemKind.Section, "Every project"),
             (PopoverItemKind.Option, "reviewer"),
+            (PopoverItemKind.Separator, string.Empty),
             (PopoverItemKind.Section, "Workflows"),
             (PopoverItemKind.Option, "Feature cycle"),
             (PopoverItemKind.Option, "Review loop"),
             (PopoverItemKind.Option, "Release"),
         ]);
-        _harness.Ui.Run(() => Row(form, "Feature cycle").Detail).ShouldBe("Plan, build, review");
-        _harness.Ui.Run(() => Row(form, "Feature cycle").AccessibleName).ShouldBe("Feature cycle. Plan, build, review");
+    }
+
+    [Fact]
+    public async Task A_workflow_row_has_the_workflow_icon_its_steps_agents_joined_by_arrows_and_its_step_count()
+    {
+        // DQ-124 (WorkflowRows): the 13 px icon in text-secondary, the agents as the second line, "N steps" in Geist Mono 11.
+        using NewThreadViewModel form = Create();
+
+        await _harness.Ui.RunAsync(() => OpenAsync(form));
+
+        PopoverItem row = _harness.Ui.Run(() => Row(form, "Feature cycle"));
+        (row.Icon, row.IconIsSecondary, row.Detail, row.DetailIsWarning, row.Trailing, row.TrailingIsLiteral)
+            .ShouldBe((IconPaths.Workflow, true, "architect → developer → reviewer", false, "3 steps", true));
+        row.AccessibleName.ShouldBe("Feature cycle, 3 steps. architect → developer → reviewer");
+    }
+
+    [Fact]
+    public async Task A_workflow_of_one_step_says_one_step()
+    {
+        using NewThreadViewModel form = Create();
+
+        await _harness.Ui.RunAsync(() => OpenAsync(form));
+
+        _harness.Ui.Run(() => Row(form, "Release").Trailing).ShouldBe("1 step");
     }
 
     [Fact]
@@ -92,8 +117,10 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         PopoverItem row = _harness.Ui.Run(() => Row(form, "Review loop"));
 
-        (row.IsEnabled, row.DetailIsWarning).ShouldBe((false, true));
-        row.AccessibleName.ShouldBe("Review loop, unavailable. loop.yml, line 4: Uses loop, which Saffron runs from slice 4b.");
+        // DQ-124: listed with the icon, dimmed and unavailable, its reason as the second line and its tooltip; no step count.
+        (row.IsEnabled, row.IsDimmed, row.DetailIsWarning, row.Icon, row.Trailing).ShouldBe((false, true, false, IconPaths.Workflow, string.Empty));
+        row.Tooltip.ShouldBe("loop.yml, line 4: Uses a loop block, which this version of Saffron can't run yet.");
+        row.AccessibleName.ShouldBe("Review loop, unavailable. loop.yml, line 4: Uses a loop block, which this version of Saffron can't run yet.");
     }
 
     [Fact]
@@ -116,8 +143,12 @@ public sealed class WorkflowChoiceTests : IDisposable
         _harness.Ui.Post(() => Row(form, "Feature cycle").Command!.Execute(null));
 
         _harness.Ui.Run(() => form.IsMenuOpen).ShouldBeFalse();
-        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu, chip.IsLiteral)).ToList()).ShouldBe([("Feature cycle", true, false), ("per step", false, false)]);
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu, chip.IsLiteral)).ToList()).ShouldBe([("Feature cycle", true, false), ("per step", false, true)]);
         _harness.Ui.Run(() => form.Composer.Chips.Select(chip => chip.AccessibleName).ToList()).ShouldBe(["Agent, Feature cycle", "Model, per step"]);
+
+        // DQ-124 (WorkflowRows): the chip carries the workflow icon; "per step" is bordered, not a button, with its tooltip.
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => (chip.Icon, chip.IsFramed, chip.Tooltip)).ToList())
+            .ShouldBe([(IconPaths.Workflow, false, string.Empty), (null, true, "Each step uses its agent's model")]);
     }
 
     [Fact]
@@ -225,6 +256,9 @@ public sealed class ChosenWorkflowRefreshTests : IDisposable
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
         _harness.Ui.Run(() => (form.ChosenAgent, form.StatusLine, form.StatusIsDanger, form.Composer.Chips[1].Label)).ShouldBe((null, "Feature cycle is no longer in this list.", true, "sonnet"));
+
+        // WorkflowRows, "A start that is refused": the line leads with the 12 px cross, in 12.5 px.
+        _harness.Ui.Run(() => form.StatusIsRefusal).ShouldBeTrue();
     }
 
     [Fact]
@@ -239,19 +273,19 @@ public sealed class ChosenWorkflowRefreshTests : IDisposable
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
-        _harness.Ui.Run(() => (form.ChosenAgent, form.StatusLine)).ShouldBe((null, "The workflow could not be started: feature.yml, line 3: steps: is missing"));
+        _harness.Ui.Run(() => (form.ChosenAgent, form.StatusLine)).ShouldBe((null, "The workflow couldn't be started: feature.yml, line 3: steps: is missing"));
     }
 
     [Fact]
     public async Task A_refused_workflow_start_keeps_the_text_and_names_the_workflow_not_an_agent()
     {
-        _harness.World.Threads.RefuseAgentsWith = "The workflow could not be loaded.";
+        _harness.World.Threads.RefuseAgentsWith = "The workflow couldn't be loaded.";
         using NewThreadViewModel form = Create();
         _harness.Ui.Post(() => form.Composer.Text = "keep me");
 
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.AgentProblem is not null);
 
-        _harness.Ui.Run(() => (form.Composer.Text, form.StatusLine)).ShouldBe(("keep me", "The workflow could not be started: The workflow could not be loaded."));
+        _harness.Ui.Run(() => (form.Composer.Text, form.StatusLine, form.StatusIsRefusal)).ShouldBe(("keep me", "The workflow couldn't be started: the workflow couldn't be loaded.", true));
     }
 }

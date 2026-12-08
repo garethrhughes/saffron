@@ -15,6 +15,7 @@
         <DataTemplate x:Key="ChipTemplate" x:DataType="t:ComposerChipView">
             <c:ContentButton Variant="Chip" VerticalOptions="Center"
                              d:DesignId.Id="{Binding DesignId}" Command="{Binding Command}"
+                             c:Tooltip.Text="{Binding Tooltip}"
                              SemanticProperties.Description="{Binding AccessibleName}">
                 <Border StrokeThickness="{x:Static d:Metrics+Composer.ChipBorder}"
                         Stroke="{DynamicResource Color.BorderColor}"
@@ -23,6 +24,11 @@
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.ChipRadius}" />
                     </Border.StrokeShape>
                     <HorizontalStackLayout Spacing="{x:Static d:Metrics+Composer.ChipInnerGap}">
+                        <!-- A chosen workflow's icon (DQ-124, WorkflowRows): 12 px at 2.2, 6 before its name. -->
+                        <Path c:Icon.Data="{Binding Icon}" IsVisible="{Binding HasIcon}"
+                              c:Icon.Size="{x:Static d:Metrics+Composer.ChipIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.ChipIconStroke}"
+                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
                         <Label Text="{Binding Label}" Style="{StaticResource Text.ChipLabel}"
                                TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center">
                             <Label.Triggers>
@@ -40,12 +46,24 @@
             </c:ContentButton>
         </DataTemplate>
 
-        <!-- A chip with one choice (DQ-20; States.dc.html, Chips): static, no border, no chevron, text-secondary, not a button. -->
+        <!-- A chip with one choice (DQ-20; States.dc.html, Chips): static, no border, no chevron, text-secondary, not a button.
+             A chosen workflow's "per step" shows its border and has a tooltip (DQ-124, WorkflowRows). -->
         <DataTemplate x:Key="StaticChipTemplate" x:DataType="t:ComposerChipView">
             <Border StrokeThickness="0" Padding="{x:Static d:Metrics+NewThreadStates.StaticChipPadding}" VerticalOptions="Center"
+                    Stroke="{DynamicResource Color.BorderColor}"
                     d:DesignId.Id="{Binding DesignId}"
+                    c:Tooltip.Text="{Binding Tooltip}"
                     AutomationProperties.IsInAccessibleTree="True"
                     SemanticProperties.Description="{Binding Label}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.ChipRadius}" />
+                </Border.StrokeShape>
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding IsFramed}" Value="True">
+                        <Setter Property="StrokeThickness" Value="{x:Static d:Metrics+Composer.ChipBorder}" />
+                        <Setter Property="Padding" Value="{x:Static d:Metrics+Composer.ChipPadding}" />
+                    </DataTrigger>
+                </Border.Triggers>
                 <Label Text="{Binding Label}" Style="{StaticResource Text.ChipLabel}"
                        TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
                     <Label.Triggers>

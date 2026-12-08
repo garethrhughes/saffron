@@ -130,7 +130,7 @@ public sealed class AgentChipTests : IDisposable
         await _harness.Ui.Until(() => form.AgentProblem is not null);
 
         _harness.Ui.Run(() => form.Composer.Text).ShouldBe("keep me");
-        _harness.Ui.Run(() => form.StatusLine).ShouldBe("The agent could not be started: agents/reviewer.md: The skill notes is not in either .saffron/skills/");
+        _harness.Ui.Run(() => form.StatusLine).ShouldBe("The agent couldn't be started: agents/reviewer.md: The skill notes is not in either .saffron/skills/");
         _harness.Ui.Run(() => form.StatusIsDanger).ShouldBeTrue();
         _harness.Ui.Post(() => form.ChooseAgent(Reviewer));
         _harness.Ui.Run(() => form.AgentProblem).ShouldBeNull();

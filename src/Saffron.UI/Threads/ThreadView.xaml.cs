@@ -13,6 +13,10 @@ public sealed partial class ThreadView : ContentView
     private readonly Dictionary<string, double> _lastWidths = [];
     private ThreadViewModel? _thread;
     private bool _fitQueued;
+    private bool _panelWasOpen;
+
+    // Where focus was as the panel opened, for the panel its shortcut opened (DQ-114); null when it was nowhere known.
+    private View? _focusBeforePanel;
 
     public ThreadView()
     {
@@ -31,13 +35,17 @@ public sealed partial class ThreadView : ContentView
         {
             _thread.PropertyChanged -= OnThreadChanged;
             _thread.Announced -= OnAnnounced;
+            _thread.PanelFocusReturns -= ReturnFocus;
         }
 
         _thread = BindingContext as ThreadViewModel;
+        _panelWasOpen = false;
+        _focusBeforePanel = null;
         if (_thread is not null)
         {
             _thread.PropertyChanged += OnThreadChanged;
             _thread.Announced += OnAnnounced;
+            _thread.PanelFocusReturns += ReturnFocus;
         }
 
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
@@ -68,14 +76,25 @@ public sealed partial class ThreadView : ContentView
 
         bool changes = _thread is { IsChangesOpen: true };
         bool events = _thread is { IsEventsOpen: true };
-        bool focusInside = (ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus) || (EventsPanel.IsVisible && EventsPanel.HasKeyboardFocus);
-        if (focusInside && ((ChangesPanel.IsVisible && !changes) || (EventsPanel.IsVisible && !events)))
+        bool open = changes || events;
+        if (open && !_panelWasOpen)
         {
-            // Closed or switched from inside it (the chord): focus goes where it was before it came into the panel, the composer (X2c-C4).
+            _focusBeforePanel = FocusedOutsidePanel();
+        }
+
+        _panelWasOpen = open;
+        bool focusInside = (ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus) || (EventsPanel.IsVisible && EventsPanel.HasKeyboardFocus);
+        if (focusInside && !open && _thread is not null)
+        {
+            // Closed from inside it (the chord): focus goes back to the control that opened it (DQ-114).
+            ReturnFocus(_thread.PanelFocusTarget);
+        }
+        else if (focusInside && ((ChangesPanel.IsVisible && !changes) || (EventsPanel.IsVisible && !events)))
+        {
+            // Switched from inside it (the chord): focus goes where it was before it came into the panel, the composer (X2c-C4).
             Composer.FocusInput();
         }
 
-        bool open = changes || events;
         double column = open && !placement.Overlays && Width > 0 ? placement.Width : 0;
         if (PanelColumn.Width.Value != column)
         {
@@ -113,11 +132,58 @@ public sealed partial class ThreadView : ContentView
         return shadow;
     }
 
-    // Escape in the panel: focus goes back to the composer, and the panel over the thread closes (DQ-91).
+    // Escape in the panel: the panel over the thread closes and focus goes back as DQ-114 says (the view model raises
+    // PanelFocusReturns); the docked panel stays open and focus goes back to the composer (DQ-91).
     private void LeavePanel()
     {
-        _thread?.LeavePanel();
-        Composer.FocusInput();
+        if (_thread?.LeavePanel() != true)
+        {
+            Composer.FocusInput();
+        }
+    }
+
+    // DQ-114: the Changes button, ⋯, or where focus was when the panel's shortcut opened it; the composer when that is gone.
+    private void ReturnFocus(PanelFocusReturn target)
+    {
+        View? to = target switch
+        {
+            PanelFocusReturn.ChangesButton => ChangesButton,
+            PanelFocusReturn.MoreButton => MoreButton,
+            _ => _focusBeforePanel,
+        };
+        if (to is not { IsVisible: true, IsEnabled: true } || !Controls.KeyboardStop.Focus(to))
+        {
+            Composer.FocusInput();
+        }
+    }
+
+    // What had focus outside the panel as it opened: a keyboard stop, the composer's input or a header button; null otherwise.
+    private View? FocusedOutsidePanel()
+    {
+        if (Controls.KeyboardStop.Focused is { } stop && !IsInside(stop, ChangesPanel) && !IsInside(stop, EventsPanel))
+        {
+            return stop;
+        }
+
+        if (Composer.HasInputFocus)
+        {
+            return null;
+        }
+
+        return new View[] { ChangesButton, MoreButton, PauseButton }.FirstOrDefault(button => button.IsFocused);
+    }
+
+    private static bool IsInside(Element element, Element panel)
+    {
+        for (Element? at = element; at is not null; at = at.Parent)
+        {
+            if (ReferenceEquals(at, panel))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // The window's width: the page's, the outermost element that has one.
