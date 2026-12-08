@@ -118,7 +118,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 WorkflowListingState state = load.Workflow is not null ? WorkflowListingState.Ready
                     : load.NotYet ? WorkflowListingState.NotYet
                     : WorkflowListingState.Problem;
-                listings.Add(new WorkflowListing(name, root.Kind, load.Title, load.Description, state, load.Problem));
+                listings.Add(new WorkflowListing(name, root.Kind, load.Title, load.Description, state, load.Problem, load.Workflow?.Workflow.StepAgents()));
             }
         }
 
@@ -343,10 +343,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             }
 
             return _unreadable
-                ? $"Saffron couldn't get this provider's models, so it can't check {model}." // Placeholder, designer question DQ-142.
+                ? $"Saffron couldn't get this provider's models, so it can't check {model}."
                 : _aliases!.Contains(model, StringComparer.Ordinal)
                     ? null
-                    : $"The model {model} is not one this provider offers."; // Placeholder, designer question DQ-130.
+                    : $"This provider doesn't offer the model {model}.";
         }
     }
 

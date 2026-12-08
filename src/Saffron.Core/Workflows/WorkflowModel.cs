@@ -162,6 +162,9 @@ public sealed record WorkflowDefinition(string File, string Name, string? Descri
     /// <summary>Every block, depth first in file order, an if's steps before its else.</summary>
     public IEnumerable<WorkflowBlock> AllBlocks() => Walk(Steps);
 
+    /// <summary>Each agent step's agent, in file order, a repeated agent each time (the chip's row, DQ-124).</summary>
+    public IReadOnlyList<string> StepAgents() => [.. AllBlocks().OfType<AgentBlock>().Select(step => step.Agent)];
+
     /// <summary>The agents the workflow names, each once, in file order.</summary>
     public IReadOnlyList<string> AgentNames() => [.. AllBlocks().OfType<AgentBlock>().Select(step => step.Agent).Distinct(StringComparer.Ordinal)];
 

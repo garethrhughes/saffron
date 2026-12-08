@@ -123,7 +123,7 @@ public sealed class DefinitionStoreTests : IDisposable
 
         load.Agent.ShouldBeNull();
         load.Problem!.Line.ShouldBe(tools.Length == 0 ? 4 : 5);
-        load.Problem.Reason.ShouldBe("skills needs Read in tools: the agent reads a skill with it.");
+        load.Problem.Reason.ShouldBe("Add Read to tools: the agent needs it to read its skills.");
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class DefinitionStoreTests : IDisposable
         AgentLoad load = await store.LoadAgentAsync([_home], "unknown", TestContext.Current.CancellationToken);
 
         listed.Select(agent => (agent.Name, agent.State)).ShouldBe([("known", AgentListingState.Ready), ("unknown", AgentListingState.Problem)]);
-        (load.Problem!.File, load.Problem.Line, load.Problem.Reason).ShouldBe((".saffron/agents/unknown.md", 4, "The model gpt-9 is not one this provider offers."));
+        (load.Problem!.File, load.Problem.Line, load.Problem.Reason).ShouldBe((".saffron/agents/unknown.md", 4, "This provider doesn't offer the model gpt-9."));
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class DefinitionStoreTests : IDisposable
 
         AgentLoad load = await store.LoadAgentAsync([_home], "unknown", TestContext.Current.CancellationToken);
 
-        load.Problem!.Reason.ShouldBe("The model gpt\uFFFD9 is not one this provider offers.");
+        load.Problem!.Reason.ShouldBe("This provider doesn't offer the model gpt\uFFFD9.");
     }
 
     [Fact]

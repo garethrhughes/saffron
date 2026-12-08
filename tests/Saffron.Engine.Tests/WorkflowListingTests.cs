@@ -52,6 +52,23 @@ public sealed class WorkflowListingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_workflow_that_can_run_carries_its_steps_agents_in_order_and_one_that_cannot_carries_none()
+    {
+        // DQ-124 (WorkflowRows): the row's second line is its steps' agents joined by an arrow, and "N steps" at its end.
+        await _fixture.StartAsync();
+        WorkflowFiles.Agent(HomeRoot, "developer");
+        WorkflowFiles.Agent(HomeRoot, "reviewer");
+        WorkflowFiles.Workflow(HomeRoot, "cycle", "Cycle", "developer", "reviewer", "developer");
+        WorkflowFiles.Workflow(HomeRoot, "broken", "Broken", "ghost");
+
+        AgentChoice[] workflows = [.. (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Where(choice => choice.Kind == AgentChoiceKind.Workflow)];
+
+        workflows.Select(choice => choice.Name).ShouldBe(["broken", "cycle"]);
+        workflows[0].StepAgents.ShouldBeNull();
+        workflows[1].StepAgents.ShouldBe(["developer", "reviewer", "developer"]);
+    }
+
+    [Fact]
     public async Task A_project_workflow_hides_a_home_one_of_the_same_file_name()
     {
         await _fixture.StartAsync();
@@ -64,7 +81,7 @@ public sealed class WorkflowListingTests : IAsyncDisposable
 
         workflows.Select(choice => (choice.Origin, choice.Title, choice.CanChoose)).ShouldBe(
             [(AgentOrigin.Project, "Project build", true), (AgentOrigin.EveryProject, "build", false)]);
-        workflows[1].Unavailable.ShouldBe("Hidden by this project's workflow of the same file name.");
+        workflows[1].Unavailable.ShouldBe("Hidden: this project has a workflow of the same file name.");
     }
 
     [Fact]
@@ -90,7 +107,7 @@ public sealed class WorkflowListingTests : IAsyncDisposable
 
         workflow.CanChoose.ShouldBeFalse();
         workflow.Title.ShouldBe("Gated");
-        workflow.Unavailable!.ShouldEndWith("line 4: Uses a gate block, which Saffron runs from slice 4b.");
+        workflow.Unavailable!.ShouldEndWith("line 4: Uses a gate block, which this version of Saffron can't run yet.");
     }
 
     private async Task<string> AddProjectAsync()

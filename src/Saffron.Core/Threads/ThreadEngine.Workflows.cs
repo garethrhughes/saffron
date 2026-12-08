@@ -86,6 +86,9 @@ internal sealed partial class ThreadEngine
 {
     private const string WorkflowCopyUnreadableCode = "workflow_copy_unreadable";
 
+    /// <summary>A start refused for no reason the store gave (DQ-149).</summary>
+    private const string WorkflowNotLoaded = "The workflow couldn't be loaded.";
+
     /// <summary>The error event's code when the store refused a write a run depends on (section 3.3).</summary>
     private const string StoreWriteFailedCode = "store_write_failed";
 
@@ -103,10 +106,9 @@ internal sealed partial class ThreadEngine
         List<DefinitionRoot> roots = Roots(source);
         IReadOnlyList<DefinitionRoot> searched = from == AgentOrigin.EveryProject ? [.. roots.Where(root => root.Kind == DefinitionRootKind.Home)] : roots;
         WorkflowLoad load = await Definitions.LoadWorkflowAsync(searched, file, cancellationToken).ConfigureAwait(false);
-        // Placeholder, designer question DQ-149: "The workflow could not be loaded." (here and below).
         string? refusal = load.Workflow switch
         {
-            null => load.Problem?.ToString() ?? "The workflow could not be loaded.",
+            null => load.Problem?.ToString() ?? WorkflowNotLoaded,
             { Root: not DefinitionRootKind.Project } when from == AgentOrigin.Project => new DefinitionProblem(file, null, "No workflow of this name.").ToString(),
             LoadedWorkflow loaded => CopyProblem(loaded, text),
         };
@@ -130,11 +132,28 @@ internal sealed partial class ThreadEngine
     {
         if (WorkflowCopyOf(string.Empty, loaded) is not WorkflowCopyRecord copy)
         {
-            // Placeholder, designer question DQ-148.
-            return "Two of the workflow's agents carry different skills of the same name.";
+            // DQ-148: the skill is named where it is known; it always is here, but a copy refused for any other reason is not.
+            return SkillNamedTwice(loaded) is string skill
+                ? $"Two of the workflow's agents carry different skills named {skill}."
+                : "Two of the workflow's agents carry different skills of the same name.";
         }
 
-        return WorkflowFrom(copy, text) is null ? "The workflow could not be loaded." : null;
+        return WorkflowFrom(copy, text) is null ? WorkflowNotLoaded : null;
+    }
+
+    /// <summary>The first skill name two of the workflow's agents carry as different skills, or null (DQ-148).</summary>
+    private static string? SkillNamedTwice(LoadedWorkflow workflow)
+    {
+        Dictionary<string, string> seen = new(StringComparer.Ordinal);
+        foreach (LoadedSkill skill in workflow.Agents.SelectMany(agent => agent.Skills))
+        {
+            if (!seen.TryAdd(skill.Skill.Name, skill.ManifestHash) && seen[skill.Skill.Name] != skill.ManifestHash)
+            {
+                return skill.Skill.Name;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -50,6 +50,12 @@ public sealed record AgentChoice(string Name, string? Description, AgentOrigin O
 
     /// <summary>What the row shows: an agent's name; a workflow's <c>name:</c>, or its file name when the file did not parse (AC-1).</summary>
     public string Title { get; init; } = Name;
+
+    /// <summary>
+    /// A workflow that can run: each step's agent in order, a repeated agent each time; the row's second line and its
+    /// "N steps" (DQ-124, WorkflowRows). Null for an agent and for a workflow that can't run.
+    /// </summary>
+    public IReadOnlyList<string>? StepAgents { get; init; }
 }
 
 /// <summary>The chosen agent could not be loaded when the thread was to start (AC-7). Nothing was created; the draft is kept.</summary>

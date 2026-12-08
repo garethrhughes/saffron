@@ -328,7 +328,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
         IReadOnlyList<AgentChoice> listed = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), "Hello", Scratchpad, "dreamer", Token);
 
-        listed.Single(choice => choice.Name == "dreamer").Unavailable!.ShouldContain("The model fake-unknown is not one this provider offers.");
+        listed.Single(choice => choice.Name == "dreamer").Unavailable!.ShouldContain("This provider doesn't offer the model fake-unknown.");
         result.ShouldBeOfType<AgentRefused>().Reason.ShouldContain("agents/dreamer.md, line 4");
         _fixture.Provider.Requests.ShouldBeEmpty();
     }

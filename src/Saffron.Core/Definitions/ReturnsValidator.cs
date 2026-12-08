@@ -58,8 +58,7 @@ public static class ReturnsValidator
             }
             catch (InvalidOperationException)
             {
-                // Review 0001, 3b m1: a field name that is not valid text (a lone surrogate escape) cannot be read at all.
-                // Placeholder, designer question DQ-131.
+                // Review 0001, 3b m1: a field name that is not valid text (a lone surrogate escape) cannot be read at all (DQ-131, as built).
                 return Refused("The reply is not valid text.");
             }
 
@@ -254,7 +253,7 @@ public static class ReturnsValidator
         }
     }
 
-    // Placeholder, designer question DQ-131: a field's text holds a lone surrogate (review 0001, 3b m1).
+    // A field's text holds a lone surrogate (review 0001, 3b m1; DQ-131, as built: the agent reads it, not the user).
     private static string NotValidText(string name) => $"{name} is not valid text.";
 
     /// <summary>A relative path: a string, not empty, not rooted, no <c>..</c> part, no control or format character.</summary>

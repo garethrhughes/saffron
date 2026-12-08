@@ -78,7 +78,10 @@ public enum WorkflowListingState
 }
 
 /// <summary>A workflow as the chip's menu lists it. <see cref="File"/> is its file name without <c>.yml</c>; <see cref="Title"/> its <c>name:</c>, null when it did not parse.</summary>
-public sealed record WorkflowListing(string File, DefinitionRootKind Root, string? Title, string? Description, WorkflowListingState State, DefinitionProblem? Problem);
+/// <param name="StepAgents">Each step's agent in order, a repeated agent each time, when it is ready; null otherwise (DQ-124).</param>
+public sealed record WorkflowListing(
+    string File, DefinitionRootKind Root, string? Title, string? Description, WorkflowListingState State, DefinitionProblem? Problem,
+    IReadOnlyList<string>? StepAgents = null);
 
 /// <summary>Whether an agent in the list can be chosen.</summary>
 public enum AgentListingState

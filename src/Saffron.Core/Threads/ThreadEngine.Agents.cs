@@ -124,8 +124,8 @@ internal sealed partial class ThreadEngine
     {
         string? unavailable = listing.State switch
         {
-            // Placeholder, designer question DQ-145.
-            WorkflowListingState.Hidden => "Hidden by this project's workflow of the same file name.",
+            // DQ-145, as WorkflowRows draws it.
+            WorkflowListingState.Hidden => "Hidden: this project has a workflow of the same file name.",
             WorkflowListingState.Problem or WorkflowListingState.NotYet => listing.Problem?.ToString() ?? "The file cannot be used.",
             _ => null,
         };
@@ -134,6 +134,7 @@ internal sealed partial class ThreadEngine
             Kind = AgentChoiceKind.Workflow,
             Key = WorkflowKeys.Prefix + listing.File,
             Title = listing.Title ?? listing.File,
+            StepAgents = unavailable is null ? listing.StepAgents : null,
         };
     }
 

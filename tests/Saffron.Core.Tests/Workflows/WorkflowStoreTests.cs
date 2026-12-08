@@ -37,12 +37,14 @@ public sealed class WorkflowStoreTests : IDisposable
 
         IReadOnlyList<WorkflowListing> listed = await _store.ListWorkflowsAsync(Both, Token);
 
-        listed.ShouldBe(
+        listed.Select(listing => (listing.File, listing.Root, listing.Title, listing.Description, listing.State, listing.Problem)).ShouldBe(
         [
-            new WorkflowListing("build", DefinitionRootKind.Project, "Build it", null, WorkflowListingState.Ready, null),
-            new WorkflowListing("build", DefinitionRootKind.Home, null, null, WorkflowListingState.Hidden, null),
-            new WorkflowListing("review", DefinitionRootKind.Home, "Review only", null, WorkflowListingState.Ready, null),
+            ("build", DefinitionRootKind.Project, "Build it", (string?)null, WorkflowListingState.Ready, (DefinitionProblem?)null),
+            ("build", DefinitionRootKind.Home, null, null, WorkflowListingState.Hidden, null),
+            ("review", DefinitionRootKind.Home, "Review only", null, WorkflowListingState.Ready, null),
         ]);
+        // DQ-124: a workflow that can run lists its steps' agents in order; a hidden one lists none.
+        listed.Select(listing => listing.StepAgents).ShouldBe([["developer"], null, ["reviewer"]]);
     }
 
     [Fact]
@@ -88,7 +90,7 @@ public sealed class WorkflowStoreTests : IDisposable
 
         listing.State.ShouldBe(WorkflowListingState.NotYet);
         listing.Problem!.Line.ShouldBe(4);
-        listing.Problem.Reason.ShouldBe("Uses a gate block, which Saffron runs from slice 4b.");
+        listing.Problem.Reason.ShouldBe("Uses a gate block, which this version of Saffron can't run yet.");
         load.Workflow.ShouldBeNull();
         load.NotYet.ShouldBeTrue();
     }
@@ -105,7 +107,7 @@ public sealed class WorkflowStoreTests : IDisposable
 
         listing.State.ShouldBe(WorkflowListingState.NotYet);
         listing.Problem!.Line.ShouldBe(4);
-        listing.Problem.Reason.ShouldBe("Gives a step thread.diff, which Saffron gives from slice 4b.");
+        listing.Problem.Reason.ShouldBe("A step uses thread.diff, which this version of Saffron can't give yet.");
     }
 
     [Fact]

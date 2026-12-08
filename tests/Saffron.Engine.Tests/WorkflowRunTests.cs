@@ -293,7 +293,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, Scratchpad, "workflow:gated", Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldEndWith("line 4: Uses a gate block, which Saffron runs from slice 4b.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldEndWith("line 4: Uses a gate block, which this version of Saffron can't run yet.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         _fixture.Column("SELECT count(*) FROM thread_workflow").ShouldBe(["0"]);
         _fixture.Provider.Requests.ShouldBeEmpty();
@@ -357,7 +357,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         StartThreadResult result = await Threads.StartAsync(new ProjectSource(projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:both", AgentOrigin.Project, Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("Two of the workflow's agents carry different skills of the same name.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("Two of the workflow's agents carry different skills named notes.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         _fixture.Provider.Requests.ShouldBeEmpty();
     }
