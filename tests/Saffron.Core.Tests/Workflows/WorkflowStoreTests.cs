@@ -83,31 +83,103 @@ public sealed class WorkflowStoreTests : IDisposable
     public async Task A_workflow_with_a_block_not_run_yet_is_listed_not_yet_with_its_line()
     {
         WriteAgent(_project, "developer");
-        Write(_project, "workflows/gated.yml", "name: Gated\nsteps:\n  - agent: developer\n  - id: tests\n    run: dotnet test\n");
+        Write(_project, "workflows/gated.yml", "name: Gated\nsteps:\n  - agent: developer\n  - id: ship\n    publish: {}\n");
 
         WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
         WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "gated", Token);
 
         listing.State.ShouldBe(WorkflowListingState.NotYet);
         listing.Problem!.Line.ShouldBe(4);
-        listing.Problem.Reason.ShouldBe("Uses a run block, which this version of Saffron can't run yet.");
+        listing.Problem.Reason.ShouldBe("Uses a publish block, which this version of Saffron can't run yet.");
         load.Workflow.ShouldBeNull();
         load.NotYet.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task A_step_given_thread_diff_is_listed_not_yet_with_its_line()
+    public async Task A_step_given_thread_diff_and_a_literal_run_and_a_report_are_ready_with_no_commands_file()
     {
-        // thread.diff is 4b's (feature 0013, scope): a step given it is not run with "(none)" in its place.
-        WriteAgent(_project, "developer");
-        WriteAgent(_project, "reviewer");
-        Write(_project, "workflows/diffed.yml", "name: Diffed\nsteps:\n  - agent: developer\n  - agent: reviewer\n    with:\n      changes: [thread.task, thread.diff]\n");
+        // Feature 0016, AC-8: thread.diff is given; a literal run needs no file and no project.
+        WriteAgent(_home, "developer");
+        WriteAgent(_home, "reviewer");
+        Write(_home, "workflows/diffed.yml",
+            "name: Diffed\nsteps:\n  - agent: developer\n  - id: tests\n    run: dotnet test\n  - agent: reviewer\n    with:\n      changes: [thread.task, thread.diff]\n  - report: {}\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+        WorkflowLoad load = await _store.LoadWorkflowAsync([_home], "diffed", Token);
+
+        listing.State.ShouldBe(WorkflowListingState.Ready);
+        load.Workflow!.Commands.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_workflow_naming_a_project_command_carries_the_projects_commands_file()
+    {
+        // Feature 0016, section 6 and AC-7: a home workflow runs the project's commands, read from the project's own root.
+        WriteAgent(_home, "developer");
+        WriteChecked(_home);
+        string text = "# The project's commands.\ncheck: dotnet build && dotnet test\nformat: dotnet format\n";
+        Write(_project, "commands.yml", text);
+
+        WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "checked", Token);
+        WorkflowLoad fromHome = await _store.LoadWorkflowAsync(Both, "checked", DefinitionRootKind.Home, Token);
+
+        LoadedCommands commands = load.Workflow.ShouldNotBeNull().Commands.ShouldNotBeNull();
+        commands.Bytes.ShouldBe(System.Text.Encoding.UTF8.GetBytes(text));
+        commands.Hash.ShouldBe(DefinitionStore.Hash(commands.Bytes));
+        commands.Commands["check"].ShouldBe("dotnet build && dotnet test");
+        fromHome.Workflow!.Commands!.Hash.ShouldBe(commands.Hash);
+        (await _store.ListWorkflowsAsync(Both, Token)).Single().State.ShouldBe(WorkflowListingState.Ready);
+    }
+
+    [Theory]
+    [InlineData(null, "Runs project.commands.check, and this project has no .saffron/commands.yml.")]
+    [InlineData("format: dotnet format\n", "Runs project.commands.check, which this project's .saffron/commands.yml doesn't have.")]
+    [InlineData("check: [make]\n", "Runs project.commands.check, and this project's .saffron/commands.yml can't be used: line 1: The command check is not one line of text.")]
+    public async Task A_workflow_naming_a_command_the_project_lacks_is_listed_with_the_command_and_cannot_be_chosen(string? file, string reason)
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home);
+        Directory.CreateDirectory(_project.Path);
+        if (file is not null)
+        {
+            Write(_project, "commands.yml", file);
+        }
 
         WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
 
-        listing.State.ShouldBe(WorkflowListingState.NotYet);
+        listing.State.ShouldBe(WorkflowListingState.Problem);
+        listing.Title.ShouldBe("Checked");
+        listing.Problem.ShouldBe(new DefinitionProblem(".saffron/workflows/checked.yml", 4, reason));
+        (await _store.LoadWorkflowAsync(Both, "checked", Token)).Workflow.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_workflow_naming_a_project_command_cannot_be_chosen_without_a_project()
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home);
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+
+        listing.State.ShouldBe(WorkflowListingState.Problem);
         listing.Problem!.Line.ShouldBe(4);
-        listing.Problem.Reason.ShouldBe("A step uses thread.diff, which this version of Saffron can't give yet.");
+        listing.Problem.Reason.ShouldBe("Runs project.commands.check, and a thread with no project has no project commands.");
+    }
+
+    [Fact]
+    public async Task A_linked_commands_file_is_never_read()
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home);
+        string elsewhere = Path.Combine(_folder, "elsewhere.yml");
+        File.WriteAllText(elsewhere, "check: make\n");
+        Directory.CreateDirectory(_project.Path);
+        File.CreateSymbolicLink(Path.Combine(_project.Path, "commands.yml"), elsewhere);
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        listing.State.ShouldBe(WorkflowListingState.Problem);
+        listing.Problem!.Reason.ShouldContain("symlink");
     }
 
     [Fact]
@@ -161,6 +233,10 @@ public sealed class WorkflowStoreTests : IDisposable
     {
         (await _store.LoadWorkflowAsync(Both, name, Token)).Problem!.Reason.ShouldBe("No workflow of this name.");
     }
+
+    /// <summary>A workflow whose second step, on line 4, runs the project's check command.</summary>
+    private static void WriteChecked(DefinitionRoot root) =>
+        Write(root, "workflows/checked.yml", "name: Checked\nsteps:\n  - agent: developer\n  - id: checks\n    run: project.commands.check\n");
 
     private static void WriteAgent(DefinitionRoot root, string name, string extra = "", string description = "Does it") =>
         Write(root, $"agents/{name}.md", $"---\nname: {name}\ndescription: {description}\n{extra}---\nInstructions.\n");

@@ -18,6 +18,11 @@ namespace Saffron.Storage.Sqlite;
 /// </summary>
 public sealed partial class SqliteThreadStore : IThreadStore
 {
+    /// <summary>A <c>thread_definition</c> row holding a workflow thread's copy of the project's commands (feature 0016, section 6).</summary>
+    private const string CommandsKind = "commands";
+
+    private const string CommandsFileName = "commands.yml";
+
     private const int SqliteError = 1;
     private const string ImportSourceFolder = "folder";
     private const string ImportSourceFile = "file";
@@ -324,6 +329,11 @@ public sealed partial class SqliteThreadStore : IThreadStore
             {
                 while (reader.Read())
                 {
+                    if (reader.GetString(0) == CommandsKind)
+                    {
+                        continue;
+                    }
+
                     if (reader.GetString(0) == "agent")
                     {
                         // Review 0001, 3a nit: a content row that is gone is a copy that cannot be read, not a cast that throws.
@@ -377,11 +387,19 @@ public sealed partial class SqliteThreadStore : IThreadStore
             definitions.Parameters.AddWithValue("$thread", threadId);
             List<AgentCopyRecord> agents = [];
             List<(string Name, string Root, string Hash)> skills = [];
+            DefinitionFileCopy? commands = null;
             using (SqliteDataReader reader = definitions.ExecuteReader())
             {
                 while (reader.Read())
                 {
-                    if (reader.GetString(0) == "agent")
+                    if (reader.GetString(0) == CommandsKind)
+                    {
+                        // Feature 0016, section 6: the project's commands as the thread started; gone content is a copy that cannot be read.
+                        bool commandsMissing = reader.IsDBNull(4);
+                        missing |= commandsMissing;
+                        commands = new DefinitionFileCopy(CommandsFileName, reader.GetString(3), commandsMissing ? Array.Empty<byte>() : (byte[])reader.GetValue(4));
+                    }
+                    else if (reader.GetString(0) == "agent")
                     {
                         bool agentMissing = reader.IsDBNull(4);
                         missing |= agentMissing;
@@ -410,7 +428,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
             WorkflowCopyRecord copy = new(
                 threadId, name, root, new DefinitionFileCopy(name + ".yml", hash, bytes), agents,
-                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], cursor, missing);
+                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], cursor, missing)
+            {
+                Commands = commands,
+            };
             return (WorkflowThreadRecord?)new WorkflowThreadRecord(copy, handles);
         },
         cancellationToken);
@@ -858,7 +879,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 // Feature 0007, AC-9: content no remaining thread copied goes with the last thread that did.
                 Execute(
                     transaction,
-                    "DELETE FROM definition_content WHERE hash NOT IN (SELECT hash FROM thread_definition WHERE kind = 'agent' UNION SELECT hash FROM thread_definition_file UNION SELECT hash FROM thread_workflow)");
+                    "DELETE FROM definition_content WHERE hash NOT IN (SELECT hash FROM thread_definition WHERE kind IN ('agent', 'commands') UNION SELECT hash FROM thread_definition_file UNION SELECT hash FROM thread_workflow)");
                 break;
             case InsertThreadCopy { Copy: var copy }:
                 InsertContent(transaction, copy.AgentFile);
@@ -882,6 +903,14 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 }
 
                 InsertSkills(transaction, workflow.ThreadId, workflow.Skills);
+                if (workflow.Commands is DefinitionFileCopy commands)
+                {
+                    InsertContent(transaction, commands);
+                    Execute(
+                        transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'commands', 'commands', 'project', $b, 0)",
+                        workflow.ThreadId, commands.Hash);
+                }
+
                 break;
             case SetWorkflowCursor cursor:
                 Execute(transaction, "UPDATE thread_workflow SET cursor = $a WHERE thread_id = $b", cursor.CursorJson, cursor.ThreadId);

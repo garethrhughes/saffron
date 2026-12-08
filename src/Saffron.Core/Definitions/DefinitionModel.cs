@@ -63,7 +63,12 @@ public sealed record LoadedSkill(SkillDefinition Skill, DefinitionRootKind Root,
 public sealed record LoadedAgent(AgentDefinition Agent, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedSkill> Skills);
 
 /// <summary>A workflow ready to copy into a thread (feature 0013, section 3): the file's bytes and hash, and each agent it names, loaded.</summary>
-public sealed record LoadedWorkflow(Workflows.WorkflowDefinition Workflow, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedAgent> Agents);
+/// <param name="Commands">The project's <c>.saffron/commands.yml</c> when a run step names one of its commands (feature 0016, section 6); else null.</param>
+public sealed record LoadedWorkflow(
+    Workflows.WorkflowDefinition Workflow, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedAgent> Agents, LoadedCommands? Commands = null);
+
+/// <summary>A project's commands file as read (feature 0016, section 6): its bytes and hash, copied into a thread, and its commands by name. Never logged.</summary>
+public sealed record LoadedCommands(byte[] Bytes, string Hash, IReadOnlyDictionary<string, string> Commands);
 
 /// <summary>Whether a workflow in the list can be chosen.</summary>
 public enum WorkflowListingState

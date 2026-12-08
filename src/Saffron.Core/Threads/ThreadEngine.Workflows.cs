@@ -56,8 +56,23 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>What the cursor points at; the copy is refused at load when it points at nothing.</summary>
     public WorkflowPlace Place => Walker.Place(Frames) ?? throw new InvalidOperationException("The cursor does not resolve.");
 
-    /// <summary>The step the next turn runs; null once the workflow has ended or while a loop's rounds have run out.</summary>
+    /// <summary>The agent step the next turn runs; null once the workflow has ended, while a loop's rounds have run out, and at a run or report step.</summary>
     public AgentBlock? Running => Walker.StepAt(Frames) as AgentBlock;
+
+    /// <summary>
+    /// The step at the cursor, of any kind a turn runs: an agent step, or a <c>run</c> or <c>report</c> step, which Saffron
+    /// runs itself with no provider (feature 0016, sections 6 and 8). Null where <see cref="Running"/> is, a gate included.
+    /// </summary>
+    public WorkflowBlock? Current => Walker.StepAt(Frames);
+
+    /// <summary>The project's commands as the thread's copy holds them (feature 0016, section 6); empty when it holds none. Never logged.</summary>
+    public IReadOnlyDictionary<string, string> Commands { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// <c>thread.diff</c> while the running step's message is composed once its snapshot is taken (feature 0016, section 7);
+    /// null otherwise, which reads as none. Confidential: never logged.
+    /// </summary>
+    public string? Diff { get; set; }
 
     /// <summary>A loop's rounds ran out and the cursor waits at its end (feature 0016, section 4).</summary>
     public bool Exhausted => Place.Kind == PlaceKind.Exhausted;
@@ -80,7 +95,15 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     }
 
     /// <summary>Whose agent and session a turn uses: the running step, or while none is, the step that ran last (AC-10).</summary>
-    public AgentBlock Owner => Running ?? (AgentBlock)Walker.StepAt(LastRan ?? throw new InvalidOperationException("No step has run."))!;
+    /// <remarks>
+    /// Feature 0016, as built: at a run or report step, or before any agent step ran (a workflow that starts with one), the
+    /// agent step that ran last, else the first agent step in file order. No provider runs for such a step; the agent only
+    /// gives the thread a model and a session for a message sent after it.
+    /// </remarks>
+    public AgentBlock Owner => Running
+        ?? (LastRan is null ? null : Walker.StepAt(LastRan) as AgentBlock)
+        ?? Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault()
+        ?? throw new InvalidOperationException("The workflow has no agent step.");
 
     /// <summary>
     /// The running step has begun: its header is the latest, begun at this cursor. False for a step handed off to while the
@@ -97,7 +120,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
     /// <summary>Where the walk goes after the running step completed with <paramref name="returned"/>. Changes nothing.</summary>
     public Walk AfterStep(JsonElement returned) =>
-        Walker.Advance(Frames, new Completing(this, (Running ?? throw new InvalidOperationException("No step is running.")).StepId, returned));
+        Walker.Advance(Frames, new Completing(this, (Current ?? throw new InvalidOperationException("No step is running.")).Id!, returned));
 
     /// <summary>Where the walk goes after the gate at the cursor was answered with <paramref name="output"/>. Changes nothing.</summary>
     public Walk AfterGate(JsonElement output) =>
@@ -145,11 +168,15 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     public void Apply(Walk walk, JsonElement? returned)
     {
         ArgumentNullException.ThrowIfNull(walk);
-        if (returned is JsonElement output && Running is AgentBlock ran)
+        if (returned is JsonElement output && Current is WorkflowBlock ran)
         {
-            Outputs[ran.StepId] = output.Clone();
-            Skipped.Remove(ran.StepId);
-            LastRan = Frames;
+            Outputs[ran.Id!] = output.Clone();
+            Skipped.Remove(ran.Id!);
+            if (ran is AgentBlock)
+            {
+                // Feature 0016, as built: the step whose agent owns a message after the end is the last agent step.
+                LastRan = Frames;
+            }
         }
 
         foreach (StepSkipped skip in walk.Events.OfType<StepSkipped>())
@@ -169,6 +196,8 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         {
             case ReferenceKind.Thread when reference.Name == References.Task:
                 return JsonSerializer.SerializeToElement(Task, EventJson.Default.String);
+            case ReferenceKind.Thread when reference.Name == References.Diff:
+                return Diff is null ? null : JsonSerializer.SerializeToElement(Diff, EventJson.Default.String);
             case ReferenceKind.Input:
                 WorkflowInput? input = Definition.Inputs.FirstOrDefault(candidate => candidate.Name == reference.Name);
                 string? text = input is { FromTask: true } ? Task : input?.Default;
@@ -226,6 +255,9 @@ internal sealed partial class ThreadEngine
     /// <summary>A start refused for no reason the store gave (DQ-149).</summary>
     private const string WorkflowNotLoaded = "The workflow couldn't be loaded.";
 
+    /// <summary>A start refused for a workflow with no agent step (feature 0016, as built): a thread's messages need an agent. PLACEHOLDER, DQ-181.</summary>
+    private const string NoAgentStep = "A workflow needs at least one agent step.";
+
     /// <summary>A start refused because every step would be passed over for this task (feature 0016, as built).</summary>
     private const string NothingRuns = "Nothing in this workflow runs for this task.";
 
@@ -247,8 +279,10 @@ internal sealed partial class ThreadEngine
         ThreadSource source, string text, Placement? placement, string file, AgentOrigin? from, CancellationToken cancellationToken)
     {
         List<DefinitionRoot> roots = Roots(source);
-        IReadOnlyList<DefinitionRoot> searched = from == AgentOrigin.EveryProject ? [.. roots.Where(root => root.Kind == DefinitionRootKind.Home)] : roots;
-        WorkflowLoad load = await Definitions.LoadWorkflowAsync(searched, file, cancellationToken).ConfigureAwait(false);
+        // Feature 0016, section 6: a home workflow is read from home only, and a project command from the project's own root.
+        WorkflowLoad load = from == AgentOrigin.EveryProject
+            ? await Definitions.LoadWorkflowAsync(roots, file, DefinitionRootKind.Home, cancellationToken).ConfigureAwait(false)
+            : await Definitions.LoadWorkflowAsync(roots, file, cancellationToken).ConfigureAwait(false);
         string? refusal = load.Workflow switch
         {
             null => load.Problem?.ToString() ?? WorkflowNotLoaded,
@@ -279,6 +313,11 @@ internal sealed partial class ThreadEngine
             return SkillNamedTwice(loaded) is string skill
                 ? $"Two of its agents carry different skills named {skill}."
                 : "Two of its agents carry different skills of the same name.";
+        }
+
+        if (!loaded.Workflow.AllBlocks().OfType<AgentBlock>().Any())
+        {
+            return NoAgentStep;
         }
 
         return WorkflowFrom(copy, text, starting: true) switch
@@ -325,7 +364,11 @@ internal sealed partial class ThreadEngine
             threadId, workflow.Workflow.File, RootName(workflow.Root), new DefinitionFileCopy(workflow.Workflow.File + WorkflowParser.Extension, workflow.Hash, workflow.Bytes),
             [.. workflow.Agents.Select(agent => new AgentCopyRecord(agent.Agent.Name, RootName(agent.Root), new DefinitionFileCopy(agent.Agent.Name + ".md", agent.Hash, agent.Bytes)))],
             [.. skills.Values],
-            JsonSerializer.Serialize(new WorkflowCursor(Frames: [new CursorFrame(0)]), EventJson.Default.WorkflowCursor));
+            JsonSerializer.Serialize(new WorkflowCursor(Frames: [new CursorFrame(0)]), EventJson.Default.WorkflowCursor))
+        {
+            // Feature 0016, section 6 (infosec I-2 of streams A and B): a run step reads the project's commands only from this copy.
+            Commands = workflow.Commands is LoadedCommands commands ? new DefinitionFileCopy(CommandsFile.FileName, commands.Hash, commands.Bytes) : null,
+        };
     }
 
     /// <summary>
@@ -381,7 +424,16 @@ internal sealed partial class ThreadEngine
                 return null;
             }
 
-            ThreadWorkflow workflow = new(definition, agents, task);
+            // Feature 0016, section 6: every project command a run step names is in the copy, or the thread fails closed.
+            IReadOnlyDictionary<string, string> commands = copy.Commands is DefinitionFileCopy file
+                ? CommandsFile.Parse(yaml, Encoding.UTF8.GetString(file.Bytes))
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            if (definition.ProjectCommands().Any(name => !commands.ContainsKey(name)))
+            {
+                return null;
+            }
+
+            ThreadWorkflow workflow = new(definition, agents, task) { Commands = commands };
             if (starting)
             {
                 workflow.Start = workflow.Walker.Start(workflow);
@@ -432,7 +484,7 @@ internal sealed partial class ThreadEngine
         workflow.Frames = frames;
         workflow.LastRan = last;
         return place.Kind == PlaceKind.Step
-            ? workflow.Running is not null
+            ? workflow.Current is not null
             : last is not null && workflow.Walker.StepAt(last) is AgentBlock;
     }
 
@@ -565,21 +617,28 @@ internal sealed partial class ThreadEngine
 
     /// <summary>A <c>step_started</c>'s payload: the workflow step's id and place when one runs, and on its first start the size it was sent.</summary>
     /// <remarks>Feature 0016: with the step's round, its number in file order, and the cursor it runs at.</remarks>
+    /// <remarks>
+    /// Feature 0016, as built: a run or report step's start is written as a gate's is: no agent or model (Saffron runs it), no
+    /// <c>begins</c> and so no header row; its command's row, or the report's event, is what the thread shows of it.
+    /// </remarks>
     private static string StepStartedJson(ThreadEntry entry, RunId runId, int? attempt = null, int? given = null)
     {
-        ThreadWorkflow? workflow = entry.Workflow is { Running: not null } running ? running : null;
-        AgentBlock? step = workflow?.Running;
+        ThreadWorkflow? workflow = entry.Workflow is { Current: not null } current ? current : null;
+        WorkflowBlock? step = workflow?.Current;
+        AgentBlock? agentStep = step as AgentBlock;
         WorkflowPlace? place = workflow?.Place;
+        bool ownStep = step is not null && agentStep is null;
         StepStartedPayload payload = new(
-            AgentNameOf(entry), entry.ModelAlias, runId.Value, entry.Agent?.Hash ?? entry.UnreadableCopy?.AgentFile.Hash, attempt, step?.StepId,
-            workflow is null ? null : [.. workflow.Frames.Select(frame => frame.Index)], step is not null && given is not null ? true : null, step is null ? null : given,
+            ownStep ? string.Empty : AgentNameOf(entry), ownStep ? string.Empty : entry.ModelAlias, runId.Value,
+            ownStep ? null : entry.Agent?.Hash ?? entry.UnreadableCopy?.AgentFile.Hash, attempt, step?.Id,
+            workflow is null ? null : [.. workflow.Frames.Select(frame => frame.Index)], agentStep is not null && given is not null ? true : null, agentStep is null ? null : given,
             place?.Round, place?.Number, workflow is null ? null : ThreadWorkflow.Stored(workflow.Frames));
         return JsonSerializer.Serialize(payload, EventJson.Default.StepStartedPayload);
     }
 
     /// <summary>The <c>step_finished</c> of the step that ran, with its id when it is a workflow step.</summary>
     private static StepFinishedPayload WithStep(ThreadEntry entry, StepFinishedPayload payload) =>
-        (entry.Workflow?.Running ?? entry.Workflow?.AtGateAgain) is AgentBlock step ? payload with { Step = step.StepId } : payload;
+        (entry.Workflow?.Current ?? entry.Workflow?.AtGateAgain) is WorkflowBlock step ? payload with { Step = step.Id } : payload;
 
     /// <summary>A started step's header row (section 6), when <paramref name="stored"/> begins a workflow step.</summary>
     private static StepHeaderItem? NewHeader(StoredEvent stored) =>
@@ -777,7 +836,7 @@ internal sealed partial class ThreadEngine
             CloseOpenCalls(entry, stepExecutionId, closes);
             List<WriteOp> ops = [.. closes];
             undo = new HandOffUndo(workflow, entry, turn);
-            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedJson.TypesOf(entry.Agent!.Returns)));
+            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry)));
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
             ops.Add(new AppendEvent(stepEnd));
             firstSeq = stepEnd.Seq;
@@ -793,12 +852,17 @@ internal sealed partial class ThreadEngine
             entry.CommandDirectory = null;
             entry.CommandResults.Clear();
             entry.DeniedTails.Clear();
-            text = workflow.Compose();
-            StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: text.Length), nextStep);
+            // Feature 0016: a run or report step is sent nothing; Saffron runs it as the turn goes on.
+            text = workflow.Running is null ? string.Empty : workflow.Compose();
+            StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: workflow.Running is null ? null : text.Length), nextStep);
             ops.Add(new AppendEvent(started));
-            workflow.Header = NewHeader(started);
-            workflow.BegunAt = workflow.Frames;
-            shown.Add(workflow.Header!);
+            if (workflow.Running is not null)
+            {
+                workflow.Header = NewHeader(started);
+                workflow.BegunAt = workflow.Frames;
+                shown.Add(workflow.Header!);
+            }
+
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
@@ -860,13 +924,19 @@ internal sealed partial class ThreadEngine
     /// </param>
     private void WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, Walk walk, JsonElement returned, string stepExecutionId, List<WriteOp> ops, out StepHeaderItem? handedOff)
     {
-        AgentBlock from = workflow.Running!;
+        WorkflowBlock from = workflow.Current!;
         workflow.Apply(walk, returned);
-        handedOff = workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
-        workflow.Header = handedOff;
-        AgentBlock to = workflow.Running!;
+
+        // Feature 0016: only an agent step has a header to hand off; a run or report step leaves the last one as it is.
+        handedOff = from is AgentBlock && workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
+        if (from is AgentBlock)
+        {
+            workflow.Header = handedOff;
+        }
+
+        WorkflowBlock to = workflow.Current!;
         AppendWalk(entry, walk, stepExecutionId, ops);
-        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from.StepId, to.StepId), EventJson.Default.HandoffPayload), stepExecutionId)));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from.Id!, to.Id!), EventJson.Default.HandoffPayload), stepExecutionId)));
         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
         PrepareStep(entry, begins: true, ops);
     }

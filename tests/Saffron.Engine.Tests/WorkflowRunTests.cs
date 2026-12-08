@@ -288,12 +288,12 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     public async Task A_workflow_with_a_block_not_run_yet_is_refused_and_nothing_is_made()
     {
         // Section 3: a stale menu cannot start what 4b runs.
-        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "gated.yml"), "name: Gated\nsteps:\n  - agent: developer\n  - id: tests\n    run: dotnet test\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "gated.yml"), "name: Gated\nsteps:\n  - agent: developer\n  - id: ship\n    publish: {}\n");
         await _fixture.StartAsync();
 
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, Scratchpad, "workflow:gated", Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldEndWith("line 4: Uses a run block, which this version of Saffron can't run yet.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldEndWith("line 4: Uses a publish block, which this version of Saffron can't run yet.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         _fixture.Column("SELECT count(*) FROM thread_workflow").ShouldBe(["0"]);
         _fixture.Provider.Requests.ShouldBeEmpty();
@@ -643,19 +643,18 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     public async Task A_workflow_thread_whose_copy_now_uses_a_block_not_run_yet_fails_closed_before_the_provider_starts()
     {
         // Review of 4a, item 1: a copy that parses, with a block 4b runs.
-        byte[] gated = System.Text.Encoding.UTF8.GetBytes("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: tests\n    run: dotnet test\n");
+        byte[] gated = System.Text.Encoding.UTF8.GetBytes("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: ship\n    publish: {}\n");
         ThreadId thread = await RunThenChangeTheCopyAsync($"UPDATE definition_content SET bytes = X'{Convert.ToHexString(gated)}' WHERE hash = (SELECT hash FROM thread_workflow)");
 
         await SendAndWaitForFailedAsync(thread);
     }
 
     [Fact]
-    public async Task A_workflow_thread_whose_copy_now_gives_a_step_thread_diff_fails_closed_before_the_provider_starts()
+    public async Task A_workflow_thread_whose_copy_now_names_a_project_command_it_did_not_copy_fails_closed_before_the_provider_starts()
     {
-        // Re-review of 4a's second round, item 1: thread.diff is an agent step's value, so nothing but the not-run check
-        // refuses it; the thread has ended, so a message would go to the reviewer and run.
-        byte[] diff = System.Text.Encoding.UTF8.GetBytes("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n    with:\n      changes: [thread.task, thread.diff]\n");
-        ThreadId thread = await RunThenChangeTheCopyAsync($"UPDATE definition_content SET bytes = X'{Convert.ToHexString(diff)}' WHERE hash = (SELECT hash FROM thread_workflow)");
+        // Feature 0016, section 6 (infosec I-2 of streams A and B): a run step's project command comes only from the thread's copy.
+        byte[] named = System.Text.Encoding.UTF8.GetBytes("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: checks\n    run: project.commands.check\n");
+        ThreadId thread = await RunThenChangeTheCopyAsync($"UPDATE definition_content SET bytes = X'{Convert.ToHexString(named)}' WHERE hash = (SELECT hash FROM thread_workflow)");
 
         await SendAndWaitForFailedAsync(thread);
     }

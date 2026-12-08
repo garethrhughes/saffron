@@ -143,6 +143,15 @@ public sealed class WorkflowParserTests
             new WithValueComparer());
     }
 
+    [Fact]
+    public void A_report_without_an_id_is_given_one_as_an_agent_step_is()
+    {
+        // Feature 0016, section 8, as built: a report is a step execution like any, so its output is kept under an id.
+        WorkflowDefinition workflow = Parse("name: A\nsteps:\n  - agent: report\n  - report: {}\n  - id: report-3\n    report: { save_to: out }\n  - report: {}\n");
+
+        workflow.AllBlocks().Select(block => block.Id).ShouldBe(["report", "report-2", "report-3", "report-4"]);
+    }
+
     [Theory]
     [InlineData("fresh_each_round: true", StepContext.Fresh)]
     [InlineData("fresh_each_round: false", StepContext.Continue)]
@@ -198,6 +207,9 @@ public sealed class WorkflowParserTests
     [InlineData("name: A\nsteps:\n  - agent: developer\n    context: warm\n", 4, "context is fresh or continue.")]
     [InlineData("name: A\nsteps:\n  - agent: developer\n    context: fresh\n    fresh_each_round: true\n", 5, "both context and fresh_each_round")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: ../out }\n", 3, "save_to is a folder inside the working folder")]
+    [InlineData("name: A\nsteps:\n  - report: { save_to: /tmp/out }\n", 3, "save_to is a folder inside the working folder")]
+    [InlineData("name: A\nsteps:\n  - report: { save_to: reports/../../out }\n", 3, "save_to is a folder inside the working folder")]
+    [InlineData("name: A\nsteps:\n  - id: c\n    run: project.commands.Check\n", 3, "run names a project command as project.commands.<name>")]
     [InlineData("name: A\nsteps:\n  - agent: Developer\n", 3, "which is not an agent's name.")]
     [InlineData("name: A\nsteps:\n  - id: g\n    gate: { show: [thread.task] }\n", 4, "not a step's field")]
     [InlineData("name: A\nsteps:\n  - id: g\n    gate: { answers: [ok, ok] }\n", 4, "The answer ok")]

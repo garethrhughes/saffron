@@ -143,9 +143,10 @@ public enum ApprovalOfferKind { None, Prefix, Exact }
 /// <param name="RuleSentence">Which rule caught it, as a sentence (Core writes it).</param>
 /// <param name="OfferLabel">For Prefix: the words, drawn in Geist Mono. Null otherwise.</param>
 /// <param name="MoreWaiting">Requests queued behind this one.</param>
+/// <param name="Workflow">For a workflow's <c>run</c> step (feature 0016, section 6): the workflow's name, which the title names; null for an agent's call.</param>
 public sealed record ApprovalCard(
     long RequestSeq, long CallSeq, string Tool, ToolKind Kind, string Input, string? Reason,
-    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting);
+    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting, string? Workflow = null);
 
 /// <summary>The user's answer to the approval card.</summary>
 public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny }

@@ -628,8 +628,9 @@ internal sealed partial class ThreadEngine(
         ops.AddRange(made.ExtraOps);
 
         // Section 4.2: the first step is sent its composed message; only the task is stored, as the user's message.
-        string sent = workflow?.Compose() ?? text;
-        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow is null ? null : sent.Length, walked: workflow?.Start);
+        // Feature 0016: a workflow that starts with a run or report step sends nothing; Saffron runs the step.
+        string sent = workflow is null ? text : workflow.Running is null ? string.Empty : workflow.Compose();
+        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow?.Running is null ? null : sent.Length, walked: workflow?.Start);
         ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
         ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
 
@@ -691,6 +692,12 @@ internal sealed partial class ThreadEngine(
                 if (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true })
                 {
                     return (SendBlock.ThreadBusy, string.Empty, null);
+                }
+
+                if (current.Workflow is { Current: not null, Running: null })
+                {
+                    // Feature 0016: a run or report step runs again; nothing is sent to an agent, and only the note is stored.
+                    return (block, hasNote ? note! : string.Empty, null);
                 }
 
                 if (current.Session is not null && current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null)
@@ -995,7 +1002,7 @@ internal sealed partial class ThreadEngine(
     {
         lock (entry.Gate)
         {
-            return entry.Workflow is { Running: not null } workflow && workflow.AfterStep(returned).Stop == Workflows.WalkStop.Step;
+            return entry.Workflow is { Current: not null } workflow && workflow.AfterStep(returned).Stop == Workflows.WalkStop.Step;
         }
     }
 
@@ -1082,39 +1089,55 @@ internal sealed partial class ThreadEngine(
             {
                 // Feature 0005, section 6.1: the folder as it is before the provider is given it. A failure lets the turn start.
                 await SnapshotBeforeTurnAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
-                TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
-                turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
-                TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
-                (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
-                for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)
+                WorkflowBlock? own;
+                lock (entry.Gate)
                 {
-                    // Feature 0008, section 3: every reply of an agent is checked; a miss is asked for once more.
-                    ReturnsCheck check = ReturnsValidator.Check(declared.Returns, completed.Output);
-                    if (check.Output is JsonElement output)
+                    own = entry.Workflow is { Current: WorkflowBlock current, Running: null } ? current : null;
+                }
+
+                if (own is not null)
+                {
+                    // Feature 0016, sections 6 and 8: Saffron runs a run or report step itself; no provider is started.
+                    end = await RunOwnStepAsync(entry, turn, own, folder, stepExecutionId).ConfigureAwait(false);
+                }
+                else
+                {
+                    // Feature 0016, section 7: a step given thread.diff is sent the diff up to this step's snapshot.
+                    request = request with { UserMessage = await WithThreadDiffAsync(entry, turn, text).ConfigureAwait(false) };
+                    TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
+                    turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
+                    TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
+                    (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
+                    for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)
                     {
-                        end = completed with { Returned = output };
-                        break;
+                        // Feature 0008, section 3: every reply of an agent is checked; a miss is asked for once more.
+                        ReturnsCheck check = ReturnsValidator.Check(declared.Returns, completed.Output);
+                        if (check.Output is JsonElement output)
+                        {
+                            end = completed with { Returned = output };
+                            break;
+                        }
+
+                        if (attempt == MaxOutputAttempts || entry.Session is not string session)
+                        {
+                            // Review 0001, 3b n6: with no session at the first miss there is nothing to ask again in.
+                            end = new Failed(RunErrorKind.OutputInvalid, Retryable: true, RetryAfter: null, attempt > 1 ? OutputInvalidCode : OutputInvalidNotAskedAgainCode, Problems: check.Problems);
+                            break;
+                        }
+
+                        // Review 0001, 3b n5: a stop that landed as the reply ended asks nothing again.
+                        turn.Token.ThrowIfCancellationRequested();
+                        (step, RunId next) = await AskAgainAsync(entry, step, check.Problems, attempt + 1).ConfigureAwait(false);
+                        request = request with { RunId = next, Session = new ResumeSession(session), UserMessage = AskAgainText(check.Problems) };
+
+                        // Review 0001, 3b m2: the caller opens it again to write the turn's end, so its end and failure log under this step.
+                        runId = next;
+                        attemptScope?.Dispose();
+                        attemptScope = Scope(entry.Id, next, step);
+                        TurnStarted(logger, resumed: true, request.ModelAlias);
+                        (end, int more) = await ConsumeAsync(entry, turn, request, new TurnHost(this, entry, turn, request.GrantedTools, step), step).ConfigureAwait(false);
+                        characters += more;
                     }
-
-                    if (attempt == MaxOutputAttempts || entry.Session is not string session)
-                    {
-                        // Review 0001, 3b n6: with no session at the first miss there is nothing to ask again in.
-                        end = new Failed(RunErrorKind.OutputInvalid, Retryable: true, RetryAfter: null, attempt > 1 ? OutputInvalidCode : OutputInvalidNotAskedAgainCode, Problems: check.Problems);
-                        break;
-                    }
-
-                    // Review 0001, 3b n5: a stop that landed as the reply ended asks nothing again.
-                    turn.Token.ThrowIfCancellationRequested();
-                    (step, RunId next) = await AskAgainAsync(entry, step, check.Problems, attempt + 1).ConfigureAwait(false);
-                    request = request with { RunId = next, Session = new ResumeSession(session), UserMessage = AskAgainText(check.Problems) };
-
-                    // Review 0001, 3b m2: the caller opens it again to write the turn's end, so its end and failure log under this step.
-                    runId = next;
-                    attemptScope?.Dispose();
-                    attemptScope = Scope(entry.Id, next, step);
-                    TurnStarted(logger, resumed: true, request.ModelAlias);
-                    (end, int more) = await ConsumeAsync(entry, turn, request, new TurnHost(this, entry, turn, request.GrantedTools, step), step).ConfigureAwait(false);
-                    characters += more;
                 }
             }
         }
@@ -1618,7 +1641,7 @@ internal sealed partial class ThreadEngine(
             }
 
             // Feature 0016: where a workflow step that completed goes: on to a step, past the end, or a loop's rounds ran out.
-            Workflows.Walk? walk = end is Completed { Returned: JsonElement ended } && entry.Workflow is { Running: not null } walking ? walking.AfterStep(ended) : null;
+            Workflows.Walk? walk = end is Completed { Returned: JsonElement ended } && entry.Workflow is { Current: not null } walking ? walking.AfterStep(ended) : null;
             if (walk is { Stop: Workflows.WalkStop.Step } && between is null)
             {
                 // Review of 4a, item 4: a step that completed but did not hand off (its store write failed, or its thread is
@@ -1629,7 +1652,7 @@ internal sealed partial class ThreadEngine(
 
             // Feature 0016, section 5: a turn that completes while the cursor waits at a gate (a message after the gate's Stop)
             // ends with the gate asking again.
-            bool asksAgain = walk is null && between is null && end is Completed && entry.Workflow is { Running: null, Gate: not null };
+            bool asksAgain = walk is null && between is null && end is Completed && entry.Workflow is { Current: null, Gate: not null };
 
             entry.DeniedTails.Clear();
             if (entry.Live is not null)
@@ -1671,8 +1694,8 @@ internal sealed partial class ThreadEngine(
 
             StepFinishedPayload finished = WithStep(entry, end switch
             {
-                Completed { Returned: JsonElement returned } when entry.Agent is ThreadAgent agent =>
-                    new StepFinishedPayload(outcome, returned, ReturnedJson.TypesOf(agent.Returns)),
+                Completed { Returned: JsonElement returned } when entry.Agent is not null =>
+                    new StepFinishedPayload(outcome, returned, ReturnedTypes(entry)),
                 Failed { Problems: { } problems } => new StepFinishedPayload(outcome, Problems: problems),
                 _ => new StepFinishedPayload(outcome),
             });
@@ -1683,7 +1706,7 @@ internal sealed partial class ThreadEngine(
                 Post(entry, new ItemsAppended([shown]));
             }
 
-            if (entry.Workflow is { Running: AgentBlock running } workflow)
+            if (entry.Workflow is { Current: WorkflowBlock running } workflow)
             {
                 // Feature 0013, section 4.2: the last step's end moves the cursor past the end, in the same command; a step
                 // that did not complete leaves it where it is. One that hands off with the thread stopping moves it on to
@@ -1702,7 +1725,11 @@ internal sealed partial class ThreadEngine(
                 {
                     // Feature 0016, section 5: a step that goes on to a gate hands off to it.
                     bool toGate = walk is { Stop: Workflows.WalkStop.Gate };
-                    MarkHeader(entry, end switch { Completed => toGate ? StepOutcome.HandedOff : StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
+                    if (running is AgentBlock)
+                    {
+                        // Feature 0016: a run or report step has no header; the last agent step's stays as it was drawn.
+                        MarkHeader(entry, end switch { Completed => toGate ? StepOutcome.HandedOff : StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
+                    }
                     if (end is Completed { Returned: JsonElement output } && walk is not null)
                     {
                         // Feature 0016: the walk's conditions and skips and the cursor, in the same command as the step's end.
@@ -1710,7 +1737,7 @@ internal sealed partial class ThreadEngine(
                         AppendWalk(entry, walk, stepExecutionId, ops);
                         if (toGate)
                         {
-                            HandoffPayload handoff = new(running.StepId, workflow.Gate!.StepId);
+                            HandoffPayload handoff = new(running.Id!, workflow.Gate!.StepId);
                             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(handoff, EventJson.Default.HandoffPayload), stepExecutionId)));
                         }
 

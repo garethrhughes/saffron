@@ -19,6 +19,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         : base(long.MaxValue)
     {
         Card = card;
+        Title = card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow) : RunSentences.ApprovalTitle;
         _answer = answer;
         AllowOnceCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowOnce), () => IsPending);
         AlwaysAllowCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AlwaysAllow), () => IsPending && OffersAlwaysAllow);
@@ -28,7 +29,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     public ApprovalCard Card { get; }
 
-    public string Title { get; } = RunSentences.ApprovalTitle;
+    public string Title { get; }
 
     /// <summary>The card is a group named by its title (section 6.3).</summary>
     public string AccessibleName => Title;

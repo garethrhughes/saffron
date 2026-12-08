@@ -1,0 +1,75 @@
+using Saffron.Core.Definitions;
+using Saffron.Core.Workflows;
+using Saffron.Yaml;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Workflows;
+
+/// <summary>Feature 0016, section 6 and AC-7: <c>.saffron/commands.yml</c>, a map of names to one-line commands, read through Core's YAML reader.</summary>
+public sealed class CommandsFileTests
+{
+    private static readonly YamlDotNetReader Yaml = new();
+
+    private static string RepositoryFile => Path.Combine(RepositoryRoot(), ".saffron", "commands.yml");
+
+    [Fact]
+    public void Saffrons_own_commands_file_with_its_comment_lines_and_a_command_joined_by_ands_parses()
+    {
+        IReadOnlyDictionary<string, string> commands = CommandsFile.Parse(Yaml, File.ReadAllText(RepositoryFile));
+
+        commands.Keys.ShouldBe(["build", "test", "format", "privacy", "check"]);
+        commands["build"].ShouldBe("dotnet build Saffron.slnx");
+        // Infosec N-1 (review of streams A and B): the check restores from the lockfile, then builds with no restore of its own.
+        commands["check"].ShouldStartWith("dotnet restore Saffron.slnx --locked-mode && dotnet build Saffron.slnx --no-restore && dotnet test --solution Saffron.slnx --no-build && ");
+        commands["check"].ShouldEndWith("&& node --test scripts/__tests__/privacy-screening.test.mjs");
+    }
+
+    [Fact]
+    public void A_file_of_comments_alone_has_no_commands() =>
+        CommandsFile.Parse(Yaml, "# Nothing yet.\n").ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("- build\n", "The file is not a set of names and commands.")]
+    [InlineData("Build: make\n", "The name Build is not lower-case letters, digits, hyphens and underscores.")]
+    [InlineData("build:\n", "The command build is empty.")]
+    [InlineData("build: [make]\n", "The command build is not one line of text.")]
+    [InlineData("build: |\n  make\n  make install\n", "The command build is not one line of text.")]
+    [InlineData("build: make\nbuild: make\n", "A key appears twice.")]
+    public void A_file_that_is_not_names_and_one_line_commands_is_a_problem(string text, string reason) =>
+        Should.Throw<DefinitionFormatException>(() => CommandsFile.Parse(Yaml, text)).Message.ShouldBe(reason);
+
+    [Fact]
+    public void A_file_is_held_to_its_limits()
+    {
+        string many = string.Concat(Enumerable.Range(0, CommandsFile.MaxCommands + 1).Select(index => $"c{index}: true\n"));
+        Should.Throw<DefinitionFormatException>(() => CommandsFile.Parse(Yaml, many)).Message.ShouldBe("The file has more than 64 commands.");
+
+        string longest = "build: " + new string('x', CommandsFile.MaxCommandLength) + "\n";
+        CommandsFile.Parse(Yaml, longest)["build"].Length.ShouldBe(CommandsFile.MaxCommandLength);
+        Should.Throw<DefinitionFormatException>(() => CommandsFile.Parse(Yaml, "build: " + new string('x', CommandsFile.MaxCommandLength + 1) + "\n"))
+            .Message.ShouldBe("The command build is longer than 4096 characters.");
+
+        string large = string.Concat(Enumerable.Range(0, 17).Select(index => $"c{index}: {new string('x', 4000)}\n"));
+        Should.Throw<DefinitionFormatException>(() => CommandsFile.Parse(Yaml, large)).Message.ShouldBe("The file is larger than 64 KiB.");
+    }
+
+    [Theory]
+    [InlineData("project.commands.check", "check")]
+    [InlineData("project.commands.unit-tests", "unit-tests")]
+    [InlineData("dotnet test", null)]
+    [InlineData("echo project.commands.check", null)]
+    public void A_run_step_names_a_project_command_or_runs_its_line_as_written(string line, string? named) =>
+        new RunBlock("checks", 3, line, []).ProjectCommand.ShouldBe(named);
+
+    private static string RepositoryRoot()
+    {
+        string? folder = AppContext.BaseDirectory;
+        while (folder is not null && !File.Exists(Path.Combine(folder, "Saffron.slnx")))
+        {
+            folder = Path.GetDirectoryName(folder);
+        }
+
+        return folder ?? throw new InvalidOperationException("The repository's root was not found.");
+    }
+}

@@ -130,7 +130,8 @@ internal sealed partial class ThreadEngine
 
     /// <summary>Section 5.1: the call's row is found or made, the call decided by rule or the user asked, and the answer returned once durable.</summary>
     private async ValueTask<PermissionDecision> DecideAsync(
-        ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, CancellationToken cancellationToken, string? commandsUnavailable = null)
+        ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, CancellationToken cancellationToken, string? commandsUnavailable = null,
+        string? workflow = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
@@ -168,7 +169,7 @@ internal sealed partial class ThreadEngine
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind),
-                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0);
+                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0, Workflow: workflow);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)

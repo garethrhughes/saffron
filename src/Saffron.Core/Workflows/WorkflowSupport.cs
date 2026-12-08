@@ -1,10 +1,9 @@
 namespace Saffron.Core.Workflows;
 
 /// <summary>
-/// Which blocks this build runs (feature 0013, AC-3; ADR 0051): agent steps, since 4b's stream A <c>loop</c> and <c>if</c>, and since
-/// stream B <c>gate</c> (feature 0016). A valid file that uses another block is listed and cannot
-/// be chosen, with the block it uses; no slice of the build plan is named (DQ-146). An agent step given <c>thread.diff</c>
-/// is not run yet either: the diff is 4b's, and a step must not be sent "(none)" in its place.
+/// Which blocks this build runs (feature 0013, AC-3; ADR 0051): since 4b's stream C every block but <c>publish</c> and
+/// <c>call</c> (feature 0016). A valid file that uses another block is listed and cannot be chosen, with the block it uses;
+/// no slice of the build plan is named (DQ-146).
 /// </summary>
 public static class WorkflowSupport
 {
@@ -12,19 +11,22 @@ public static class WorkflowSupport
     public static WorkflowBlock? FirstNotRun(WorkflowDefinition workflow)
     {
         ArgumentNullException.ThrowIfNull(workflow);
-        return workflow.AllBlocks().FirstOrDefault(block => block is not (AgentBlock or LoopBlock or IfBlock or GateBlock) || GivesDiff(block));
+        return workflow.AllBlocks().FirstOrDefault(block => block is PublishBlock or CallBlock);
     }
 
     /// <summary>The line the menu shows for <paramref name="block"/>.</summary>
     public static string Reason(WorkflowBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        return block is AgentBlock
-            ? "A step uses thread.diff, which this version of Saffron can't give yet."
-            : $"Uses a {block.Kind} block, which this version of Saffron can't run yet.";
+        return $"Uses a {block.Kind} block, which this version of Saffron can't run yet.";
     }
 
-    private static bool GivesDiff(WorkflowBlock block) => block is AgentBlock step && step.With.Any(given => GivesDiff(given.Value));
+    /// <summary>Whether <paramref name="step"/> is given <c>thread.diff</c> (feature 0016, section 7): its message is composed once the step's snapshot is taken.</summary>
+    public static bool GivesDiff(AgentBlock step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return step.With.Any(given => GivesDiff(given.Value));
+    }
 
     private static bool GivesDiff(WithValue value) => value switch
     {

@@ -131,7 +131,16 @@ public sealed record GateBlock(string StepId, int Line, IReadOnlyList<Reference>
 public sealed record RunBlock(string StepId, int Line, string Command, IReadOnlyList<WithEntry> With)
     : WorkflowBlock(StepId, Line)
 {
+    /// <summary>What a line that names a project's command starts with (feature 0016, section 6).</summary>
+    public const string ProjectCommandsPrefix = "project.commands.";
+
     public override string Kind => "run";
+
+    /// <summary>The name in <c>project.commands.&lt;name&gt;</c>, from the thread's copy of <c>.saffron/commands.yml</c>; null for a line run as written.</summary>
+    public string? ProjectCommand =>
+        Command.StartsWith(ProjectCommandsPrefix, StringComparison.Ordinal) && References.StepIdPattern().IsMatch(Command[ProjectCommandsPrefix.Length..])
+            ? Command[ProjectCommandsPrefix.Length..]
+            : null;
 }
 
 /// <summary><see cref="SaveTo"/> is relative to the working folder, '/'-separated.</summary>
@@ -161,6 +170,9 @@ public sealed record WorkflowDefinition(string File, string Name, string? Descri
 {
     /// <summary>Every block, depth first in file order, an if's steps before its else.</summary>
     public IEnumerable<WorkflowBlock> AllBlocks() => Walk(Steps);
+
+    /// <summary>The project commands its run steps name, each once, in file order (feature 0016, section 6).</summary>
+    public IReadOnlyList<string> ProjectCommands() => [.. AllBlocks().OfType<RunBlock>().Select(step => step.ProjectCommand).OfType<string>().Distinct(StringComparer.Ordinal)];
 
     /// <summary>Each agent step's agent, in file order, a repeated agent each time (the chip's row, DQ-124).</summary>
     public IReadOnlyList<string> StepAgents() => [.. AllBlocks().OfType<AgentBlock>().Select(step => step.Agent)];

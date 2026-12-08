@@ -89,6 +89,16 @@ public static class StepMessage
             : CutValues(values, room).Append(CutMark).Append(closing).ToString();
     }
 
+    /// <summary>
+    /// One value under its name as a step is sent it (section 4.3): a heading, then the value in a fence longer than any run of
+    /// backticks in it, cut at 64 KiB with the note. A report lists returned fields this way (feature 0016, section 8).
+    /// </summary>
+    public static string Fenced(string name, JsonElement? value)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Given(new WithEntry(name, new WithReference(new Reference(ReferenceKind.Thread, name, []))), _ => value).Render()[PartBreak.Length..];
+    }
+
     /// <summary>The field <paramref name="fields"/> names inside <paramref name="output"/>; null when a part of the path is not there.</summary>
     public static JsonElement? Field(JsonElement output, IReadOnlyList<string> fields)
     {

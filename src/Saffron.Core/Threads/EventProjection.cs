@@ -443,6 +443,9 @@ public static class EventProjection
                     }
 
                     break;
+                case EventKinds.ReportWritten:
+                    // Feature 0016, section 8: the path is the thread's own; the event log shows that a report was written, nothing of where.
+                    break;
                 case EventKinds.Skipped:
                     SkippedPayload skipped = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.SkippedPayload)!;
                     fields.Add(new EventLogField("step", skipped.Step));

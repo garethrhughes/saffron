@@ -98,7 +98,8 @@ public static class WorkflowParser
             Dictionary<string, int> used = new(StringComparer.Ordinal);
             foreach (RawBlock block in Unnamed)
             {
-                string agent = ((YamlScalar)block.Map.Find("agent")!).Value;
+                // Feature 0016, section 8: a report with no id is named as an agent step is, by its kind.
+                string agent = block.Kind == "report" ? "report" : ((YamlScalar)block.Map.Find("agent")!).Value;
                 int n = used.GetValueOrDefault(agent);
                 string id;
                 do
@@ -268,10 +269,11 @@ public static class WorkflowParser
             {
                 // The agent name is read now so that a generated id can use it.
                 Text(map.Find("agent")!, "agent", 64);
-                if (id is null)
-                {
-                    state.Unnamed.Add(block);
-                }
+            }
+
+            if (kind is "agent" or "report" && id is null)
+            {
+                state.Unnamed.Add(block);
             }
 
             blocks.Add(block);
@@ -398,7 +400,16 @@ public static class WorkflowParser
                 }
 
             case "run":
-                return new RunBlock(block.Id!, line, Text(map.Find("run")!, "run", MaxCommandLength), With(map, state));
+                {
+                    RunBlock run = new(block.Id!, line, Text(map.Find("run")!, "run", MaxCommandLength), With(map, state));
+                    if (run.Command.StartsWith(RunBlock.ProjectCommandsPrefix, StringComparison.Ordinal) && run.ProjectCommand is null)
+                    {
+                        // Feature 0016, section 6: a line shaped like a project's command that names none is never run as written.
+                        throw new DefinitionFormatException(line, "run names a project command as project.commands.<name>, its name lower-case letters, digits, hyphens and underscores.");
+                    }
+
+                    return run;
+                }
             case "report":
                 {
                     YamlMap report = Map(map.Find("report")!, "report");
@@ -410,7 +421,7 @@ public static class WorkflowParser
                     }
 
                     string saveTo = report.Find("save_to") is { } s ? RelativeFolder(s) : ".saffron/reports/";
-                    return new ReportBlock(block.Id, line, from, saveTo);
+                    return new ReportBlock(block.Id ?? block.GivenId!, line, from, saveTo);
                 }
 
             case "publish":

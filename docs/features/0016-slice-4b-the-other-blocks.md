@@ -4,7 +4,9 @@
 **Status:** In build. Planned 2026-12-08; built through `create-feature` in four streams (§9). **Stream A is built**
 (2026-12-08: §1 conditions, §2 the cursor, §3 `if` and `skipped`, §4's engine part and the header's round; `loop` and `if`
 run; the review's BLOCK fixed the same day). **Stream B is built** (2026-12-08: §4's rounds card and §5 `gate`, engine,
-contracts and UI; `gate` runs; geometry within 1 px on WsRounds and ThreadCards' gate card). Streams C and D are to come.
+contracts and UI; `gate` runs; geometry within 1 px on WsRounds and ThreadCards' gate card). **Stream C is built**
+(2026-12-08: §6 `run` and `.saffron/commands.yml`, §7 `thread.diff`, §8 `report`; every block but `publish` and `call`
+runs). Stream D is to come.
 **Source:** Manual: Gareth Hughes, 2026-12-08, "okay start 4b with create-feature". Scope from
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md) and [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md);
 decisions in [ADR 0058](../decisions/0058-slice-4bs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
@@ -241,11 +243,43 @@ agent's command. Output is kept as the last 64 KiB (UTF-16 chars, no split pair)
 <code> after <n> s." (DQ-169 placeholder). The thread shows a run row: the command in Geist Mono and the exit, in the
 command tab's look (the terminal drawer's command tab is slice 7; the row is a placeholder, DQ-170).
 
+**As built (stream C).** `CommandsFile.Parse` (Core) reads the file over `IYamlReader`'s tree, as every definition is; comment
+lines are YAML's own, and this repository's own `.saffron/commands.yml` parses (its `check` now restores with
+`--locked-mode` and builds with `--no-restore`, infosec N-1 of streams A and B). A `run:` line shaped like
+`project.commands.` that names no valid name is a parse problem, never run as written. The store reads the file from the
+project's root whichever root the workflow is in (a home workflow's `LoadWorkflowAsync(…, DefinitionRootKind.Home, …)`
+overload), symlink-safe like every definition file; a workflow naming a command the project lacks, a file that does not
+parse, or no project (the Scratchpad) is a `Problem` listing on the run step's line whose reason names the command. The
+copy is a `thread_definition` row of kind `commands` (migration 0010 rebuilds the table to widen its CHECK); a copy that
+lacks a command a run step names fails the thread closed. A run step's command is read only from the copy (infosec I-2).
+The step runs inside the turn with no provider: its `step_started` is written as a gate's (no agent, model or `begins`,
+so no header row); the command is asked for through the same `DecideAsync` as an agent's `Bash` call, with the resolved
+command as the request's command (the card shows it cleaned by `CommandRules`; an always-allow rule matches the resolved
+text, never the alias), so the run's row is the command row an agent's command draws. The card's title names the
+workflow (`ApprovalCard.Workflow`, DQ-168 placeholder). It runs in the working folder with `CommandRunner.LongestTimeout`
+(10 minutes; the 2-minute default is too short for a build) and a timeout is an outcome (`exit_code` null, "Timed out after
+<n> s."). Denied (by the user, a fixed rule or the git guard) ends `failed` with `run_denied` (`RunErrorKind.RunDenied`);
+a sandbox that is unavailable or does not start ends `failed` with the sandbox's reason as the code
+(`RunErrorKind.RunFailed`); both retryable, and Retry runs the step again with no agent turn. Stop or Pause cancels the turn,
+which kills the command; the step ends `interrupted`. A message sent while the cursor waits at a failed run or report
+step runs that step again; the message is stored and sent to no agent. Between steps the thread's agent (model and
+session) is the last agent step's, or before any ran the first in file order; a workflow with no agent step is refused
+at start (DQ-181). On this machine `project.commands.check` does not run in the sandbox: `dotnet` (in `~/.dotnet`) and
+`node` (an asdf shim) live in the hidden home folder, so the command exits 127 (see the stream C report).
+
 ## 7. `thread.diff`
 
 From the thread's first snapshot to a snapshot taken at the step's start (4a already snapshots before each step's turn),
 through `Saffron.Git`'s existing diff, as unified text, under 4a §4.3's cuts. Binary files show as "Binary file changed".
 `WorkflowSupport` stops reporting `thread.diff` as not yet.
+
+**As built (stream C).** An agent step given `thread.diff` has its composed message rebuilt after its before-turn snapshot,
+with the diff from the thread's first snapshot row to its newest (the tree at the step's start), read behind the thread's
+snapshot gate through `IGitTool.ListChangesAsync`/`ReadPatchAsync`. Text: `diff --git a/<p> b/<p>`, `---`/`+++` (or
+`/dev/null`), the hunks; a binary file "Binary file changed", one too large "File too large to show"; reading stops past
+64 Ki characters and the message cuts it with 4a's note; files past the list say how many more. No change, or a thread
+with no snapshots (the Scratchpad), gives "(none)"; a git failure gives "(The diff could not be read.)". Only a message that
+is the step's composed one is rebuilt; `step_started.given` stays the size before the diff.
 
 ## 8. `report`
 
@@ -253,6 +287,15 @@ through `Saffron.Git`'s existing diff, as unified text, under 4a §4.3's cuts. B
 policy into the working folder; an existing file of that name gets `-2`, `-3`. Content: `# <workflow name>`, the date,
 then per execution `## <n>. <step> (round r)`, the agent or block kind, the outcome, and each returned field as 4a §4.3
 renders values (fenced). Output `{ path }`. A write the policy refuses fails the step (`report_refused`, retryable).
+
+**As built (stream C).** A report with no `id` is given one as an agent step is (`report`, `report-2`, …), so its output is
+kept. `ReportFile.WriteAsync` (Core) makes `save_to` a folder at a time in the resolved working folder, refusing a link,
+a file in the way, a `.git` part or a write-protected folder; the file is made new (never replaced, never through a
+link) and must be, as opened, inside the working folder; `-2` to `-100` follow a taken name. No command runs in the
+folder while it writes. The executions are read from the thread's events (each `step_started` with a step, its
+`step_finished`, each `skipped`); a reply asked for again is the same execution, a Retry a new one; the report's own is
+left out. The date is the local date. `report_written { path }` is written with the step's execution id; the event log
+row shows no path, and the log line only counts.
 
 ## 9. Saffron's own root and the build
 
@@ -348,7 +391,11 @@ the composer say when Saffron could not save an answer or a message; DQ-173 the 
 gate; DQ-174 the composer's placeholder at a gate ("Say what should change"); DQ-175 what the rounds card's composer does
 (Send is refused there now), and whether the earlier rounds' collapsed row needs a summary of its own; DQ-176 the
 composer's placeholder while a rounds card, or a gate without Request changes, waits ("Answer the card above first"); DQ-177 the sign-off
-card's line in the loop's last round, where Request changes does not go round again.
+card's line in the loop's last round, where Request changes does not go round again; DQ-179 the error card's sentences when
+a run step is denied or cannot run; DQ-180 the error card's sentence when a report cannot be written; DQ-181 the refusal of
+a workflow with no agent step. Built as placeholders in stream C: DQ-168 ("<workflow> wants to run a command"), DQ-169
+("Exited 3." / "Exited 3 after 75 s." / "Timed out after 600 s."), and DQ-170 (the run is the command row an agent's
+command draws, with no header of its own).
 
 ## Decisions
 

@@ -5,4 +5,4 @@ build: dotnet build Saffron.slnx
 test: dotnet test --solution Saffron.slnx
 format: dotnet format Saffron.slnx --verify-no-changes
 privacy: node --test scripts/__tests__/privacy-screening.test.mjs
-check: dotnet build Saffron.slnx && dotnet test --solution Saffron.slnx --no-build && dotnet format Saffron.slnx --verify-no-changes --no-restore && node --test scripts/__tests__/privacy-screening.test.mjs
+check: dotnet restore Saffron.slnx --locked-mode && dotnet build Saffron.slnx --no-restore && dotnet test --solution Saffron.slnx --no-build && dotnet format Saffron.slnx --verify-no-changes --no-restore && node --test scripts/__tests__/privacy-screening.test.mjs

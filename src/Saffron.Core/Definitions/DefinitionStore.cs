@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Saffron.Core.Diagnostics;
@@ -144,7 +145,14 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     }
 
     /// <inheritdoc/>
-    public async Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, CancellationToken cancellationToken)
+    public Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, CancellationToken cancellationToken) =>
+        LoadWorkflowFromAsync(roots, file, from: null, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, DefinitionRootKind from, CancellationToken cancellationToken) =>
+        LoadWorkflowFromAsync(roots, file, from, cancellationToken);
+
+    private async Task<WorkflowLoad> LoadWorkflowFromAsync(IReadOnlyList<DefinitionRoot> roots, string file, DefinitionRootKind? from, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(roots);
         ArgumentNullException.ThrowIfNull(file);
@@ -153,7 +161,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             return WorkflowLoad.Refused(new DefinitionProblem(file, null, "No workflow of this name."));
         }
 
-        foreach (DefinitionRoot root in roots)
+        foreach (DefinitionRoot root in roots.Where(root => from is null || root.Kind == from))
         {
             string path = Path.Combine(root.Path, WorkflowsFolder, file + WorkflowParser.Extension);
             if (HasLinkFrom(root.Path, Path.Combine(root.Path, WorkflowsFolder)))
@@ -272,7 +280,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 agents.Add(agent.Agent);
             }
 
-            return new WorkflowLoad(new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents), workflow.Name, workflow.Description, null);
+            LoadedCommands? commands = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
+            return new WorkflowLoad(new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents, commands), workflow.Name, workflow.Description, null);
         }
         catch (DefinitionFormatException exception)
         {
@@ -286,6 +295,58 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         {
             return WorkflowLoad.Refused(new DefinitionProblem(shown, null, "The file could not be read."));
         }
+    }
+
+    /// <summary>
+    /// The project's commands file when <paramref name="workflow"/> names a project command (feature 0016, section 6; AC-7), from
+    /// the project's root whichever root the workflow is in; null when it names none. A workflow that names one the project
+    /// lacks, or that has no project, cannot run: the first such run step's line and the command are its problem.
+    /// </summary>
+    private async Task<LoadedCommands?> CommandsForAsync(IReadOnlyList<DefinitionRoot> roots, WorkflowDefinition workflow, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> named = workflow.ProjectCommands();
+        if (named.Count == 0)
+        {
+            return null;
+        }
+
+        int LineOf(string name) => workflow.AllBlocks().OfType<RunBlock>().First(step => step.ProjectCommand == name).Line;
+        string first = named[0];
+        if (roots.FirstOrDefault(root => root.Kind == DefinitionRootKind.Project) is not DefinitionRoot project)
+        {
+            throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and a thread with no project has no project commands.");
+        }
+
+        string path = Path.Combine(project.Path, CommandsFile.FileName);
+        if (!File.Exists(path) && !IsLink(path))
+        {
+            throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project has no .saffron/{CommandsFile.FileName}.");
+        }
+
+        LoadedCommands commands;
+        try
+        {
+            string? real = FolderPaths.Resolved(project.Path);
+            if (HasLinkFrom(project.Path, path) || real is null || !IsWhereExpected(project.Path, project.Path, real))
+            {
+                throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
+            }
+
+            byte[] bytes = await ReadFileAsync(path, CommandsFile.MaxBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
+            commands = new LoadedCommands(bytes, Hash(bytes), CommandsFile.Parse(yaml, Decode(bytes)));
+        }
+        catch (DefinitionFormatException exception)
+        {
+            string where = exception.Line is int line ? string.Create(CultureInfo.InvariantCulture, $"line {line}: ") : string.Empty;
+            throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project's .saffron/{CommandsFile.FileName} can't be used: {where}{exception.Message}");
+        }
+
+        if (named.FirstOrDefault(name => !commands.Commands.ContainsKey(name)) is string missing)
+        {
+            throw new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
+        }
+
+        return commands;
     }
 
     private async Task<AgentLoad> LoadFileAsync(IReadOnlyList<DefinitionRoot> roots, DefinitionRoot root, string file, ModelList modelList, CancellationToken cancellationToken)
@@ -638,6 +699,12 @@ public interface IDefinitionStore
 
     /// <summary>The workflow file <paramref name="file"/> (without <c>.yml</c>) from the first root that has it, with every agent it names, or its problem.</summary>
     Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The workflow file <paramref name="file"/> from the root of kind <paramref name="from"/> only, as the user chose it; its
+    /// agents are found as for the overload above, and a project command in the project's root (feature 0016, section 6).
+    /// </summary>
+    Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, DefinitionRootKind from, CancellationToken cancellationToken);
 }
 
 /// <summary>An agent loaded, or why it could not be. <see cref="Description"/> is set when the file was read that far.</summary>

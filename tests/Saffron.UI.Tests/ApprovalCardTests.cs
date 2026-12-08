@@ -31,6 +31,17 @@ public sealed class ApprovalCardTests : IDisposable
         long requestSeq = 5, ApprovalOfferKind offer = ApprovalOfferKind.Exact, string? reason = Reason, int more = 0, string input = Install) =>
         new(requestSeq, CallSeq: 4, "Bash", ToolKind.Command, input, reason, Rule, offer, OfferLabel: null, more);
 
+    [Fact]
+    public void A_workflows_run_step_names_the_workflow_in_the_cards_title_and_an_agents_call_does_not()
+    {
+        // Feature 0016, section 6: "<workflow> wants to run a command" (PLACEHOLDER, DQ-168).
+        ApprovalCardRow step = new(Card() with { Workflow = "Build with review" }, (_, _) => System.Threading.Tasks.Task.CompletedTask);
+        ApprovalCardRow agent = new(Card(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+
+        (step.Title, step.AccessibleName).ShouldBe(("Build with review wants to run a command", "Build with review wants to run a command"));
+        agent.Title.ShouldBe(RunSentences.ApprovalTitle);
+    }
+
     private static ThreadItem[] Items() =>
     [
         new UserMessageItem(1, "Add a contract test."),

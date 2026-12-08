@@ -49,6 +49,9 @@ public static class EventKinds
     /// <summary>A step in an if's branch not taken (feature 0016, section 3): its id and path. A skip is an execution (ADR 0058, point 2).</summary>
     public const string Skipped = "skipped";
 
+    /// <summary>A workflow's <c>report</c> was written (feature 0016, section 8; ADR 0058, point 8): its path in the working folder, nothing else.</summary>
+    public const string ReportWritten = "report_written";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -197,6 +200,9 @@ public sealed record StepStartedPayload(
 public sealed record StepFinishedPayload(
     string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null);
 
+/// <summary>A <c>report_written</c> (feature 0016, section 8): the report's path, relative to the working folder, '/'-separated.</summary>
+public sealed record ReportWrittenPayload(string Path);
+
 /// <summary>A <c>handoff</c> (feature 0013, section 4.2): from one step id to the next.</summary>
 public sealed record HandoffPayload(string From, string To);
 
@@ -278,6 +284,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(StepStartedPayload))]
 [JsonSerializable(typeof(StepFinishedPayload))]
 [JsonSerializable(typeof(HandoffPayload))]
+[JsonSerializable(typeof(ReportWrittenPayload))]
 [JsonSerializable(typeof(WorkflowCursor))]
 [JsonSerializable(typeof(ConditionPayload))]
 [JsonSerializable(typeof(SkippedPayload))]

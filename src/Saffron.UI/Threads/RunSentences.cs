@@ -173,6 +173,13 @@ public static class RunSentences
 
         // PLACEHOLDER, DQ-171 (feature 0016, section 4): no frame draws on_exhausted: fail; WsRounds draws ask.
         RunErrorKind.RoundsExhausted => "The loop used all its rounds and its condition still isn't met. Retry runs one more round.",
+
+        // PLACEHOLDER, DQ-179 (feature 0016, section 6): no frame draws a run step that was denied or could not run.
+        RunErrorKind.RunDenied => "The workflow's command wasn't allowed, so the step stopped. Retry asks again.",
+        RunErrorKind.RunFailed => "The workflow's command couldn't run. Its row says why. Retry runs it again.",
+
+        // PLACEHOLDER, DQ-180 (feature 0016, section 8): no frame draws a report that could not be written.
+        RunErrorKind.ReportRefused => "Saffron couldn't write the workflow's report in this thread's folder. Retry writes it again.",
         _ => "The run stopped.",
     };
 
@@ -276,6 +283,9 @@ public static class RunSentences
 
     /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
     public const string ApprovalTitle = "The agent wants to run a command";
+
+    /// <summary>PLACEHOLDER (DQ-168, feature 0016, section 6): a workflow's run step's card names the workflow.</summary>
+    public static string WorkflowApprovalTitle(string workflow) => $"{workflow} wants to run a command";
 
     public const string AllowOnce = "Allow once";
     public const string Deny = "Deny";

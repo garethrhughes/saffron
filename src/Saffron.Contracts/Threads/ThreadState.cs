@@ -62,6 +62,15 @@ public enum RunErrorKind
     /// section 4). Retry runs one more round.
     /// </summary>
     RoundsExhausted,
+
+    /// <summary>A workflow's <c>run</c> step was denied: by the user, or by a fixed rule such as the git guard (feature 0016, section 6). Retry asks again.</summary>
+    RunDenied,
+
+    /// <summary>A workflow's <c>run</c> step could not run its command: the sandbox is unavailable or did not start (feature 0016, section 6). Retryable.</summary>
+    RunFailed,
+
+    /// <summary>A workflow's <c>report</c> step could not write its file in the working folder (feature 0016, section 8). Retryable.</summary>
+    ReportRefused,
 }
 
 /// <summary>

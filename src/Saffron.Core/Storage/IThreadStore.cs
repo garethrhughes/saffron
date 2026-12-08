@@ -145,7 +145,14 @@ public sealed record AgentCopyRecord(string Name, string Root, DefinitionFileCop
 /// </param>
 public sealed record WorkflowCopyRecord(
     string ThreadId, string Name, string Root, DefinitionFileCopy File, IReadOnlyList<AgentCopyRecord> Agents, IReadOnlyList<SkillCopyRecord> Skills, string CursorJson,
-    bool FileMissing = false);
+    bool FileMissing = false)
+{
+    /// <summary>
+    /// The project's <c>.saffron/commands.yml</c> when a run step names one of its commands (feature 0016, section 6), a
+    /// <c>thread_definition</c> row of kind <c>commands</c>; null otherwise. Its missing content sets <see cref="FileMissing"/>.
+    /// </summary>
+    public DefinitionFileCopy? Commands { get; init; }
+}
 
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>, in place of <see cref="InsertThreadCopy"/>.</summary>
 public sealed record InsertWorkflowCopy(WorkflowCopyRecord Copy) : WriteOp;
