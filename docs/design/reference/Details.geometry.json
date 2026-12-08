@@ -317,7 +317,7 @@
    "x": 736,
    "y": 979.5,
    "w": 656,
-   "h": 741
+   "h": 801
   },
   {
    "tag": "h2",
@@ -333,7 +333,7 @@
    "x": 757,
    "y": 1052,
    "w": 614,
-   "h": 483
+   "h": 543
   },
   {
    "tag": "button",
@@ -349,13 +349,13 @@
    "x": 758,
    "y": 1092,
    "w": 612,
-   "h": 442
+   "h": 502
   },
   {
    "tag": "button",
    "label": "{ } JSON",
    "x": 839.5,
-   "y": 1549,
+   "y": 1609,
    "w": 62,
    "h": 22
   },
@@ -363,7 +363,7 @@
    "tag": "button",
    "label": "{ } JSON",
    "x": 935,
-   "y": 1549,
+   "y": 1609,
    "w": 62,
    "h": 22
   },
@@ -371,7 +371,7 @@
    "tag": "button",
    "label": "{ } JSON",
    "x": 1045.5,
-   "y": 1549,
+   "y": 1609,
    "w": 62,
    "h": 22
   },
@@ -379,7 +379,7 @@
    "tag": "button",
    "label": "{ } JSON",
    "x": 1140,
-   "y": 1549,
+   "y": 1609,
    "w": 62,
    "h": 22
   },
@@ -387,7 +387,7 @@
    "tag": "section",
    "label": "DQ-105 · DQ-102The Tools Saffron runs card, not ",
    "x": 48,
-   "y": 1785.5,
+   "y": 1808.5,
    "w": 1344,
    "h": 911
   },
@@ -395,7 +395,7 @@
    "tag": "h2",
    "label": "The Tools Saffron runs card, not ready",
    "x": 157,
-   "y": 1785.5,
+   "y": 1808.5,
    "w": 252.5,
    "h": 20.5
   },
@@ -403,7 +403,7 @@
    "tag": "h2",
    "label": "Tools Saffron runs",
    "x": 69,
-   "y": 1858,
+   "y": 1881,
    "w": 639,
    "h": 16
   },
@@ -411,7 +411,7 @@
    "tag": "h3",
    "label": "Checking",
    "x": 69,
-   "y": 1888,
+   "y": 1911,
    "w": 639,
    "h": 17.5
   },
@@ -419,7 +419,7 @@
    "tag": "section",
    "label": "Git /usr/bin/gitChecking",
    "x": 69,
-   "y": 1913.5,
+   "y": 1936.5,
    "w": 639,
    "h": 64
   },
@@ -427,7 +427,7 @@
    "tag": "h3",
    "label": "Not found",
    "x": 69,
-   "y": 1991.5,
+   "y": 2014.5,
    "w": 639,
    "h": 17.5
   },
@@ -435,7 +435,7 @@
    "tag": "section",
    "label": "Git Not on your PATHNot foundSaffron can't find ",
    "x": 69,
-   "y": 2017,
+   "y": 2040,
    "w": 639,
    "h": 149
   },
@@ -443,7 +443,7 @@
    "tag": "button",
    "label": "Check again",
    "x": 86,
-   "y": 2120.5,
+   "y": 2143,
    "w": 102,
    "h": 33
   },
@@ -451,7 +451,7 @@
    "tag": "h3",
    "label": "A script (DQ-102)",
    "x": 69,
-   "y": 2180,
+   "y": 2203,
    "w": 639,
    "h": 17.5
   },
@@ -459,7 +459,7 @@
    "tag": "section",
    "label": "Git /home/gareth/bin/gitNot safe to runThis git ",
    "x": 69,
-   "y": 2205.5,
+   "y": 2228.5,
    "w": 639,
    "h": 131
   },
@@ -467,7 +467,7 @@
    "tag": "button",
    "label": "Check again",
    "x": 86,
-   "y": 2290.5,
+   "y": 2313.5,
    "w": 102,
    "h": 33
   },
@@ -475,7 +475,7 @@
    "tag": "h3",
    "label": "No version (DQ-102)",
    "x": 69,
-   "y": 2350.5,
+   "y": 2373.5,
    "w": 639,
    "h": 17.5
   },
@@ -483,7 +483,7 @@
    "tag": "section",
    "label": "Git /opt/git/bin/gitNot safe to runThis git didn",
    "x": 69,
-   "y": 2376,
+   "y": 2399,
    "w": 639,
    "h": 131
   },
@@ -491,7 +491,7 @@
    "tag": "button",
    "label": "Check again",
    "x": 86,
-   "y": 2461,
+   "y": 2484,
    "w": 102,
    "h": 33
   },
@@ -499,7 +499,7 @@
    "tag": "h3",
    "label": "Older, chosen by you",
    "x": 69,
-   "y": 2521,
+   "y": 2544,
    "w": 639,
    "h": 17.5
   },
@@ -507,7 +507,7 @@
    "tag": "section",
    "label": "Git 2.34.1/usr/bin/gitReadyOlder than 2.35.2, ch",
    "x": 69,
-   "y": 2546.5,
+   "y": 2569.5,
    "w": 639,
    "h": 131
   },
@@ -515,7 +515,7 @@
    "tag": "button",
    "label": "Stop using it",
    "x": 86,
-   "y": 2631.5,
+   "y": 2654.5,
    "w": 102.5,
    "h": 33
   },
@@ -523,7 +523,7 @@
    "tag": "section",
    "label": "DQ-107Two more rows in the import previewDescrip",
    "x": 48,
-   "y": 2724.5,
+   "y": 2747.5,
    "w": 656,
    "h": 547.5
   },
@@ -531,7 +531,7 @@
    "tag": "h2",
    "label": "Two more rows in the import preview",
    "x": 97.5,
-   "y": 2724.5,
+   "y": 2747.5,
    "w": 245.5,
    "h": 20.5
   },
@@ -539,7 +539,7 @@
    "tag": "div",
    "label": "Import agents\"Left out or changed\", opened. The ",
    "x": 69,
-   "y": 2797,
+   "y": 2820,
    "w": 600,
    "h": 325.5
   },
@@ -547,7 +547,7 @@
    "tag": "h3",
    "label": "Import agents",
    "x": 90,
-   "y": 2816,
+   "y": 2839,
    "w": 558,
    "h": 22
   },
@@ -555,7 +555,7 @@
    "tag": "section",
    "label": "DQ-106Nothing to importWhat it says without nami",
    "x": 736,
-   "y": 2724.5,
+   "y": 2747.5,
    "w": 656,
    "h": 341
   },
@@ -563,7 +563,7 @@
    "tag": "h2",
    "label": "Nothing to import",
    "x": 785.5,
-   "y": 2724.5,
+   "y": 2747.5,
    "w": 118.5,
    "h": 20.5
   },
@@ -571,7 +571,7 @@
    "tag": "div",
    "label": "Nothing to import hereSaffron looked in ~/code/b",
    "x": 757,
-   "y": 2797,
+   "y": 2820,
    "w": 440,
    "h": 177.5
   },
@@ -579,7 +579,7 @@
    "tag": "h3",
    "label": "Nothing to import here",
    "x": 778,
-   "y": 2816,
+   "y": 2839,
    "w": 398,
    "h": 22
   },
@@ -587,7 +587,7 @@
    "tag": "button",
    "label": "Pick another folder…",
    "x": 958,
-   "y": 2922.5,
+   "y": 2945.5,
    "w": 149.5,
    "h": 33
   },
@@ -595,7 +595,7 @@
    "tag": "button",
    "label": "Close",
    "x": 1115.5,
-   "y": 2922.5,
+   "y": 2945.5,
    "w": 60.5,
    "h": 33
   }

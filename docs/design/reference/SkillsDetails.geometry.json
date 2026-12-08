@@ -1,0 +1,403 @@
+{
+ "frame": "SkillsDetails.dc.html",
+ "title": "Skills: files, import, Add and Safety",
+ "viewport": {
+  "w": 1440,
+  "h": 2240
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Skills: files, import, Add and SafetyAnswers DQ-",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "Skills: files, import, Add and Safety",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-109 · DQ-110 · DQ-138 · DQ-140A skill's files",
+   "x": 48,
+   "y": 149.5,
+   "w": 656,
+   "h": 669
+  },
+  {
+   "tag": "h2",
+   "label": "A skill's files, and adding one",
+   "x": 276,
+   "y": 149.5,
+   "w": 192.5,
+   "h": 20.5
+  },
+  {
+   "tag": "input",
+   "label": "#sd-add",
+   "x": 80,
+   "y": 476,
+   "w": 198,
+   "h": 32
+  },
+  {
+   "tag": "input",
+   "label": "#sd-add2",
+   "x": 320,
+   "y": 476,
+   "w": 198,
+   "h": 32
+  },
+  {
+   "tag": "section",
+   "label": "DQ-116From a Git addressThe right column's third",
+   "x": 48,
+   "y": 846,
+   "w": 656,
+   "h": 827
+  },
+  {
+   "tag": "h2",
+   "label": "From a Git address",
+   "x": 97.5,
+   "y": 846,
+   "w": 125.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h2",
+   "label": "Import a skill",
+   "x": 86,
+   "y": 936,
+   "w": 286,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "From a folderAny folder with a SKILL.md in it",
+   "x": 86,
+   "y": 960,
+   "w": 286,
+   "h": 59
+  },
+  {
+   "tag": "button",
+   "label": "From a fileA .zip or .skill package",
+   "x": 86,
+   "y": 1027,
+   "w": 286,
+   "h": 59
+  },
+  {
+   "tag": "input",
+   "label": "#sd-git",
+   "x": 99,
+   "y": 1157.5,
+   "w": 260,
+   "h": 32
+  },
+  {
+   "tag": "input",
+   "label": "#sd-gitf",
+   "x": 99,
+   "y": 1223,
+   "w": 260,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 216.5,
+   "y": 1304.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Import",
+   "x": 293,
+   "y": 1304.5,
+   "w": 66,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 167.5,
+   "y": 1413,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Fetching…",
+   "x": 244,
+   "y": 1413,
+   "w": 105,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-117Export's resultIn the page header.Duplicat",
+   "x": 48,
+   "y": 1701.5,
+   "w": 656,
+   "h": 224
+  },
+  {
+   "tag": "h2",
+   "label": "Export's result",
+   "x": 97.5,
+   "y": 1701.5,
+   "w": 97,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Duplicate",
+   "x": 69,
+   "y": 1774,
+   "w": 84,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Exported",
+   "x": 167,
+   "y": 1774,
+   "w": 99,
+   "h": 33
+  },
+  {
+   "tag": "span",
+   "label": "Announced: \"Exported to ~/Downloads/caveman.zip.",
+   "x": 280,
+   "y": 1781.5,
+   "w": 293,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-118Add, under \"Agents that carry it\"The dashe",
+   "x": 736,
+   "y": 149.5,
+   "w": 656,
+   "h": 476.5
+  },
+  {
+   "tag": "h2",
+   "label": "Add, under \"Agents that carry it\"",
+   "x": 785.5,
+   "y": 149.5,
+   "w": 216,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Add",
+   "x": 914,
+   "y": 222,
+   "w": 44,
+   "h": 25.5
+  },
+  {
+   "tag": "div",
+   "label": "Add to an agent",
+   "x": 757,
+   "y": 253.5,
+   "w": 260,
+   "h": 192
+  },
+  {
+   "tag": "div",
+   "label": "architectopus",
+   "x": 762,
+   "y": 282,
+   "w": 250,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "infosecopus",
+   "x": 762,
+   "y": 316,
+   "w": 250,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "designsonnet",
+   "x": 762,
+   "y": 349.5,
+   "w": 250,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Add to an agent",
+   "x": 1041,
+   "y": 244,
+   "w": 260,
+   "h": 44
+  },
+  {
+   "tag": "section",
+   "label": "DQ-119 · DQ-120 · DQ-121 · DQ-139Where it came f",
+   "x": 736,
+   "y": 654,
+   "w": 656,
+   "h": 1018
+  },
+  {
+   "tag": "h2",
+   "label": "Where it came from, and Safety",
+   "x": 964,
+   "y": 654,
+   "w": 210,
+   "h": 20.5
+  },
+  {
+   "tag": "h2",
+   "label": "Where this one came from",
+   "x": 774,
+   "y": 765.5,
+   "w": 286,
+   "h": 16
+  },
+  {
+   "tag": "h2",
+   "label": "Where this one came from",
+   "x": 774,
+   "y": 871.5,
+   "w": 286,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Import again to update",
+   "x": 774,
+   "y": 942.5,
+   "w": 150,
+   "h": 29.5
+  },
+  {
+   "tag": "h2",
+   "label": "Safety",
+   "x": 774,
+   "y": 1047.5,
+   "w": 286,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Ask before running its scripts",
+   "x": 1024,
+   "y": 1073.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "h2",
+   "label": "Safety",
+   "x": 774,
+   "y": 1191,
+   "w": 286,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Ask before running its scripts",
+   "x": 1024,
+   "y": 1217,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "h2",
+   "label": "Safety",
+   "x": 774,
+   "y": 1352,
+   "w": 286,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Ask before running its scripts",
+   "x": 1024,
+   "y": 1378,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "section",
+   "label": "DQ-128Changed on disk while you have changesThe ",
+   "x": 736,
+   "y": 1700,
+   "w": 656,
+   "h": 484.5
+  },
+  {
+   "tag": "h2",
+   "label": "Changed on disk while you have changes",
+   "x": 785.5,
+   "y": 1700,
+   "w": 274,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Save mine over it",
+   "x": 1139.5,
+   "y": 1786.5,
+   "w": 130,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Reload…",
+   "x": 1279.5,
+   "y": 1786.5,
+   "w": 76.5,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Reload and lose your changes?developer.md change",
+   "x": 757,
+   "y": 1846,
+   "w": 440,
+   "h": 158
+  },
+  {
+   "tag": "h3",
+   "label": "Reload and lose your changes?",
+   "x": 778,
+   "y": 1865,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1031,
+   "y": 1952,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Reload",
+   "x": 1107.5,
+   "y": 1952,
+   "w": 68.5,
+   "h": 33
+  }
+ ]
+}

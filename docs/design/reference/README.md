@@ -4,13 +4,13 @@ One PNG per frame per theme, plus one geometry file per frame. Rendered on 2026-
 
 ## Files
 
-- `<Frame>.<theme>.png`: 36 frames in 3 themes, 108 images. Themes are `dark`, `light` and `flexoki-dark`.
+- `<Frame>.<theme>.png`: 38 frames in 3 themes, 114 images. Themes are `dark`, `light` and `flexoki-dark`.
 - `<Frame>.geometry.json`: the boxes of the main elements in that frame, so expected geometry does not have to be written out by hand.
 - `chrome/`: the other platforms' window controls. See below.
 
 ## Size
 
-Every frame is 1440 CSS pixels wide. The screens are 900 high; the answer sheets are taller (`Details` 3320, `States` 2700, `ChangesPanel` 2200, `ThreadCards` 2200, `Projects` 2140, `AgentsSheet` 2060, `Dialogs` 1840, `ProvidersCard` 1840, `ThreadHeader` 1240, `SettingsKeyboard` 1000). The PNGs are exported at 2x, so a screen is 2880 by 1800. Halve any measurement taken from a PNG.
+Every frame is 1440 CSS pixels wide. The screens are 900 high; the answer sheets are taller (`Details` 3320, `SkillsDetails` 2240, `WorkflowRows` 1540, `States` 2700, `ChangesPanel` 2200, `ThreadCards` 2200, `Projects` 2140, `AgentsSheet` 2060, `Dialogs` 1840, `ProvidersCard` 1840, `ThreadHeader` 1240, `SettingsKeyboard` 1000). The PNGs are exported at 2x, so a screen is 2880 by 1800. Halve any measurement taken from a PNG.
 
 ## How they were made
 
@@ -36,7 +36,7 @@ Treat the boxes as targets with a tolerance, not exact values. Text is measured 
 
 Every frame has a 44px bar across the top that holds the window controls, the app mark and name, and the command field. Frames are still 1440 by 900. Each frame has a `platform` setting that switches the controls between Linux (GTK style), macOS and Windows. `../DELTA-2026-11-30-top-bar.md` has the full specification.
 
-The 108 main images and the geometry files use the Linux controls. Below the bar the three platforms are identical; within the bar the items sit at different x positions, listed in the delta.
+The 114 main images and the geometry files use the Linux controls. Below the bar the three platforms are identical; within the bar the items sit at different x positions, listed in the delta.
 
 The other platforms are in `chrome/`:
 

@@ -1,0 +1,243 @@
+{
+ "frame": "WorkflowRows.dc.html",
+ "title": "Workflows in a thread",
+ "viewport": {
+  "w": 1440,
+  "h": 1540
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Workflows in a threadThe rows slice 4a added, ea",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "Workflows in a thread",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-150The step header row, every stateAt transcr",
+   "x": 48,
+   "y": 149.5,
+   "w": 1344,
+   "h": 351.5
+  },
+  {
+   "tag": "h2",
+   "label": "The step header row, every state",
+   "x": 97.5,
+   "y": 149.5,
+   "w": 217,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Step 2developersonnetWorking",
+   "x": 69,
+   "y": 244,
+   "w": 760,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "Step 1architectopusHanded off",
+   "x": 69,
+   "y": 299,
+   "w": 760,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "Step 3reviewersonnetDone",
+   "x": 69,
+   "y": 353.5,
+   "w": 760,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "Step 2developersonnetFailed",
+   "x": 69,
+   "y": 408.5,
+   "w": 760,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "Step 2developersonnet",
+   "x": 69,
+   "y": 463,
+   "w": 760,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "DQ-124 · DQ-145 · DQ-146Workflows in the agent c",
+   "x": 48,
+   "y": 529,
+   "w": 656,
+   "h": 958
+  },
+  {
+   "tag": "h2",
+   "label": "Workflows in the agent chip's list",
+   "x": 216.5,
+   "y": 529,
+   "w": 221.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Agent or workflow",
+   "x": 69,
+   "y": 601.5,
+   "w": 340,
+   "h": 555
+  },
+  {
+   "tag": "div",
+   "label": "Single agentNo agent file: Claude as it comes",
+   "x": 74,
+   "y": 630,
+   "w": 330,
+   "h": 50.5
+  },
+  {
+   "tag": "div",
+   "label": "architectopus",
+   "x": 74,
+   "y": 682,
+   "w": 330,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "developersonnet",
+   "x": 74,
+   "y": 715.5,
+   "w": 330,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "reviewersonnet",
+   "x": 74,
+   "y": 749.5,
+   "w": 330,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Plan, build and reviewarchitect → developer → re",
+   "x": 74,
+   "y": 817,
+   "w": 330,
+   "h": 50.5
+  },
+  {
+   "tag": "div",
+   "label": "Release notessower → reaper2 steps",
+   "x": 74,
+   "y": 868.5,
+   "w": 330,
+   "h": 50.5
+  },
+  {
+   "tag": "div",
+   "label": "Nightly triageHidden: this project has a workflo",
+   "x": 74,
+   "y": 920,
+   "w": 330,
+   "h": 67.5
+  },
+  {
+   "tag": "div",
+   "label": "Diff reviewA step uses thread.diff, which this v",
+   "x": 74,
+   "y": 988.5,
+   "w": 330,
+   "h": 67.5
+  },
+  {
+   "tag": "div",
+   "label": "broken.ymlbroken.yml, line 7: until needs a fiel",
+   "x": 74,
+   "y": 1057,
+   "w": 330,
+   "h": 50.5
+  },
+  {
+   "tag": "div",
+   "label": "Import agents from a folder…",
+   "x": 74,
+   "y": 1118.5,
+   "w": 330,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Plan, build and review",
+   "x": 84,
+   "y": 1206,
+   "w": 176,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "HandoffThe event log's handoff rowRight panel, E",
+   "x": 736,
+   "y": 529,
+   "w": 656,
+   "h": 294
+  },
+  {
+   "tag": "h2",
+   "label": "The event log's handoff row",
+   "x": 792,
+   "y": 529,
+   "w": 183.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-151 · DQ-148 · DQ-152A start that is refusedU",
+   "x": 736,
+   "y": 851,
+   "w": 656,
+   "h": 261
+  },
+  {
+   "tag": "h2",
+   "label": "A start that is refused",
+   "x": 904.5,
+   "y": 851,
+   "w": 146,
+   "h": 20.5
+  },
+  {
+   "tag": "svg",
+   "label": "; margin-top: 3px",
+   "x": 757,
+   "y": 923.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "; margin-top: 3px",
+   "x": 757,
+   "y": 956,
+   "w": 12,
+   "h": 12
+  }
+ ]
+}
