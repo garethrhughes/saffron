@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Shared by the test projects only: finds the repository root, reads tokens.css without the generator's parser, and
-       waits for a real process to end on its pidfd (issue #19). -->
+  <!-- Shared by the test projects only: finds the repository root, reads tokens.css without the generator's parser,
+       waits for a real process to end on its pidfd (issue #19), and marks the tests that need the host (HostOnly). -->
   <PropertyGroup>
     <RootNamespace>Saffron.Testing</RootNamespace>
     <IsPackable>false</IsPackable>
     <!-- ProcessExit calls poll(2) with a struct by reference: the source-generated stub pins it (issue #19). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.extensibility.core" />
+  </ItemGroup>
 </Project>

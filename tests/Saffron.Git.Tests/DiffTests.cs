@@ -7,9 +7,7 @@ using Xunit;
 namespace Saffron.Git.Tests;
 
 /// <summary>Feature 0005, section 8 against real git (AC-3, AC-6): the list of changed files and one file's patch, from the thread's store.</summary>
-// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.RealGit)]
 public sealed class DiffTests : IDisposable
 {
     private static readonly DiffLimits Roomy = new(MostBlobBytes: 1 << 20, MostLines: 20_000, MostOutputBytes: 8 << 20);

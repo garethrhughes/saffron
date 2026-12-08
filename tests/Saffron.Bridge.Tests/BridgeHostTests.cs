@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Saffron.Bridge.Protocol;
 using Saffron.Bridge.Tests.Support;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -12,9 +13,7 @@ namespace Saffron.Bridge.Tests;
 /// Feature 0003, section 2.4 from the bridge's side: the hello, forwarding calls to the hub, failing closed when the
 /// hub is gone, and the watchdog that kills the bridge's group when the app has died while the runtime still runs.
 /// </summary>
-// Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.UnixSocket)]
 public sealed class BridgeHostTests
 {
     private const string Capability = "Y2FwYWJpbGl0eS1mb3ItdGhlLXRlc3Qtb25seS0xMjM0NTY";

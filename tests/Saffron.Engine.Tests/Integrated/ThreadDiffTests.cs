@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Engine.Testing;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -13,9 +14,7 @@ namespace Saffron.Engine.Tests.Integrated;
 /// against a real repository in a temporary folder.
 /// </summary>
 [SupportedOSPlatform("linux")]
-// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.RealGit)]
 public sealed class ThreadDiffTests : IAsyncDisposable
 {
     private const string Built = """{"summary":"Made it."}""";

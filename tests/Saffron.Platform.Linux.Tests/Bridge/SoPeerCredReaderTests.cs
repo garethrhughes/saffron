@@ -2,15 +2,14 @@ using System.Net.Sockets;
 using Saffron.Core.Diagnostics;
 using Saffron.Platform.Linux.Bridge;
 using Saffron.Platform.Linux.Files;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
 namespace Saffron.Platform.Linux.Tests.Bridge;
 
 /// <summary>Feature 0003, section 2.4, check 1: who is at the other end of the hub's socket, from the kernel.</summary>
-// Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.UnixSocket)]
 public sealed class SoPeerCredReaderTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("sfc").FullName;

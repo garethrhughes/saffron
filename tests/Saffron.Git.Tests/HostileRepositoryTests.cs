@@ -1,4 +1,5 @@
 using Saffron.Core.Git;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -9,9 +10,7 @@ namespace Saffron.Git.Tests;
 /// configuration names a program in every way section 3.2's table lists. Every command Saffron runs on a repository
 /// leaves no marker; then plain git, as a positive control, shows the plants are live.
 /// </summary>
-// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.RealGit)]
 public sealed partial class HostileRepositoryTests : IDisposable
 {
     private readonly GitSandbox _sandbox = new();

@@ -6,6 +6,7 @@ using Saffron.Core.Git;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Git.Tests;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -17,9 +18,7 @@ namespace Saffron.Engine.Tests.Integrated;
 /// against the fake service); these are the first tests in which a snapshot the engine asked for is one git made.
 /// </summary>
 [SupportedOSPlatform("linux")]
-// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.RealGit)]
 public sealed class IntegratedChangesTests : IAsyncDisposable
 {
     private readonly RealGitWorld _world = new();

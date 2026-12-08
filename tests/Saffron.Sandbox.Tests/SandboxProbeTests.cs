@@ -15,9 +15,7 @@ namespace Saffron.Sandbox.Tests;
 /// system change: on Ubuntu with its default AppArmor user-namespace restriction they pass as they did in S10. Skipped
 /// where there is no bwrap at <see cref="LinuxCommandSandbox.BwrapPath"/>; CI installs it.
 /// </summary>
-// Needs the host: bwrap's namespaces and the network, which Saffron's command sandbox withholds. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.BwrapAndNetwork)]
 public sealed class SandboxProbeTests : IDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);

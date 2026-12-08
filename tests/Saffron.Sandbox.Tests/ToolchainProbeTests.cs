@@ -1,4 +1,5 @@
 using Saffron.Core.Commands;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -10,9 +11,7 @@ namespace Saffron.Sandbox.Tests;
 /// folder itself are never bound, and the command still runs; the rest of home stays hidden and there is still no network.
 /// The home folder here is one made for the test under the rig's root, never the user's. Skipped where there is no bwrap.
 /// </summary>
-// Needs the host: bwrap's namespaces and the network, which Saffron's command sandbox withholds. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.BwrapAndNetwork)]
 public sealed class ToolchainProbeTests : IDisposable
 {
     private readonly SandboxRig _rig = new();

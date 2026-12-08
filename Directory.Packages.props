@@ -40,6 +40,8 @@
 
   <ItemGroup Label="Tests">
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <!-- Part of xunit.v3 at the same version: Saffron.Testing's HostOnly trait needs its ITraitAttribute, without a test runner. -->
+    <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.3" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
   </ItemGroup>

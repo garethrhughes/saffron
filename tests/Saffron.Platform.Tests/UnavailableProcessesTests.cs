@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using Saffron.Contracts.Threads;
 using Saffron.Platform.Notifications;
 using Saffron.Platform.Processes;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -24,10 +25,8 @@ public sealed class UnavailableProcessesTests
         inspector.Descendants(Environment.ProcessId).ShouldBeEmpty();
     }
 
-    // Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml
-    // leaves it out (-trait- Category=Host); CI runs it.
     [Fact]
-    [Trait("Category", "Host")]
+    [HostOnly(HostNeed.UnixSocket)]
     public void The_unavailable_peer_reader_reads_no_peer()
     {
         using Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Saffron.Core.Git;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -10,9 +11,7 @@ namespace Saffron.Git.Tests;
 /// is a regular file within the bound. Anything else there (a FIFO, a link, a device, a file over the bound) is "the
 /// user has none": it is not opened for its content, cannot block a capture and is never copied.
 /// </summary>
-// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
-// (-trait- Category=Host); CI runs it.
-[Trait("Category", "Host")]
+[HostOnly(HostNeed.RealGit)]
 public sealed class ExcludeFileTests : IDisposable
 {
     private const int TestTimeoutMilliseconds = 30_000;
