@@ -423,10 +423,29 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(ImportPreview);
     }
 
-    public Task<ImportPreviewResult> PreviewSkillGitImportAsync(ThreadSource into, string address, string? folder, CancellationToken cancellationToken)
+    /// <summary>When set, a Git preview waits for it once asked, as a fetch takes its time; cancelling the preview stops the wait.</summary>
+    public TaskCompletionSource? GitPreviewGate { get; set; }
+
+    /// <summary>True once a Git preview was stopped by its cancellation token (DQ-116: Cancel stops the fetch).</summary>
+    public bool GitPreviewCancelled { get; private set; }
+
+    public async Task<ImportPreviewResult> PreviewSkillGitImportAsync(ThreadSource into, string address, string? folder, CancellationToken cancellationToken)
     {
         GitPreviews.Add((into, address, folder));
-        return Task.FromResult(ImportPreview);
+        if (GitPreviewGate is { } gate)
+        {
+            try
+            {
+                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                GitPreviewCancelled = true;
+                throw;
+            }
+        }
+
+        return ImportPreview;
     }
 
     public Task<ImportPreviewResult> PreviewImportAgainAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken)

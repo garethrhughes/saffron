@@ -29,6 +29,12 @@ public static class ControlClasses
     /// <summary>The bordered single-line field (docs/design/Providers.dc.html, the Bedrock card's inputs).</summary>
     public const string Field = "field";
 
+    /// <summary>The small bordered field (SkillsDetails): Add a file's box and the Git address boxes, 7 by 10, radius 8.</summary>
+    public const string SmallField = "small-field";
+
+    /// <summary>A <see cref="SmallField"/> whose text was refused: its border in <c>danger</c> (DQ-140).</summary>
+    public const string SmallFieldRefused = "small-field-refused";
+
     /// <summary>A frameless field inside a box its owner draws: the popover's filter (DQ-48).</summary>
     public const string BareField = "bare-field";
 

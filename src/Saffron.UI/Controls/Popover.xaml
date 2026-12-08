@@ -113,8 +113,14 @@
                      Color="{DynamicResource Color.BorderColor}" />
         </DataTemplate>
 
+        <!-- A sentence that cannot be chosen (DQ-118, SkillsDetails): 12 px text-secondary, wrapping, 5 9 7 around it. -->
+        <DataTemplate x:Key="Note" x:DataType="c:PopoverItem">
+            <Label Text="{Binding Label}" Style="{StaticResource Text.CaptionWrap}"
+                   TextColor="{DynamicResource Color.TextSecondary}" Padding="{x:Static d:Metrics+Popover.NotePadding}" />
+        </DataTemplate>
+
         <c:PopoverItemTemplates x:Key="Rows" Option="{StaticResource Option}" Section="{StaticResource Section}"
-                                Separator="{StaticResource Separator}" />
+                                Separator="{StaticResource Separator}" Note="{StaticResource Note}" />
     </ContentView.Resources>
 
     <Grid x:Name="Root">

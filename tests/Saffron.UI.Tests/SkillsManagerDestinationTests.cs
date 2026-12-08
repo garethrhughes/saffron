@@ -85,7 +85,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.SkillFolders[Caveman] = Threads.SkillFolders[Caveman] with { Scripts = null, ScriptsUnknown = true };
         await ShowAsync();
 
-        _harness.Ui.Run(() => Agents.ScriptsSentence).ShouldBe("An imported skill can carry code. Saffron couldn't read all of this one's files, so it can't say whether this one has any.");
+        _harness.Ui.Run(() => Agents.ScriptsSentence).ShouldBe("An imported skill can carry code. Saffron couldn't read all of this one's files, so it can't say whether it has any.");
     }
 
     /// <summary>Review 0001, 3e step 2 m-4: a second click while Duplicate is on its way does not make a second copy.</summary>
@@ -142,7 +142,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
 
         _harness.Ui.Post(() => Agents.CarrierChips[^1].Command!.Execute(null));
         await _harness.Ui.Until(() => Agents.IsCarrierMenuOpen);
-        PopoverItem architect = _harness.Ui.Run(() => Agents.CarrierMenu.Shown.Single());
+        PopoverItem architect = _harness.Ui.Run(() => Agents.CarrierMenu.Shown.Single(item => item.IsOption));
         architect.Label.ShouldBe("architect");
         architect.Command!.Execute(null);
 
@@ -165,20 +165,15 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     }
 
     [Fact]
-    public async Task Export_suggests_the_skills_name_and_says_what_it_wrote()
+    public async Task Export_suggests_the_skills_name_and_writes_where_the_user_chose()
     {
         _harness.Folders.SaveAnswer = "/home/someone/caveman.zip";
         await ShowAsync();
 
-        Task exporting = _harness.Ui.RunAsync(() => Agents.ExportCommand.ExecuteAsync(null));
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        await _harness.Ui.RunAsync(() => Agents.ExportCommand.ExecuteAsync(null));
 
         _harness.Folders.Suggested.ShouldBe(["caveman.zip"]);
         Threads.Exports.ShouldBe([(Place, Caveman, "/home/someone/caveman.zip")]);
-        _harness.Dialogs.Current!.Title.ShouldBe(AgentsViewModel.ExportedTitle);
-        _harness.Dialogs.Current.Body.ShouldBe([new DialogRun("Saffron wrote "), new DialogRun("~/caveman.zip", DialogRunStyle.Literal), new DialogRun(".")]);
-        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
-        await exporting;
     }
 
     [Fact]
@@ -256,6 +251,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     [Fact]
     public async Task From_a_Git_address_opens_the_boxes_and_Enter_previews_the_address_and_folder()
     {
+        Threads.ImportPreview = new ImportPreview("p1", "skills", ImportTarget.Project, "saffron", [], ["caveman"], [], 0);
         await ShowAsync();
 
         _harness.Ui.Post(() => Agents.ShowGitAddressCommand.Execute(null));

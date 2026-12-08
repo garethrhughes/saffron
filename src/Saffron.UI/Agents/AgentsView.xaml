@@ -41,14 +41,20 @@
                 </Border>
             </c:ContentButton>
             <c:ContentButton Variant="Raised" d:DesignId.Id="button:Export" VerticalOptions="Center"
-                             Command="{Binding ExportCommand}" SemanticProperties.Description="{x:Static a:AgentsViewModel.ExportButton}">
+                             Command="{Binding ExportCommand}" SemanticProperties.Description="{Binding ExportLabel}">
+                <!-- After an export that worked, "Exported" with a 12 px ok check for 3 s (DQ-117). -->
                 <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
                         Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
                     </Border.StrokeShape>
-                    <Label Text="{x:Static a:AgentsViewModel.ExportButton}" Style="{StaticResource Text.BodyMedium}"
-                           TextColor="{DynamicResource Color.TitleInk}" />
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Skills.ExportedGap}">
+                        <Path c:Icon.Data="{x:Static c:IconPaths.Check}" c:Icon.Size="{x:Static d:Metrics+Skills.ExportedCheckSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Skills.ExportedCheckStroke}"
+                              Stroke="{DynamicResource Color.Ok}" VerticalOptions="Center" IsVisible="{Binding ShowsExported}" />
+                        <Label Text="{Binding ExportLabel}" Style="{StaticResource Text.BodyMedium}"
+                               TextColor="{DynamicResource Color.TitleInk}" />
+                    </HorizontalStackLayout>
                 </Border>
             </c:ContentButton>
             </HorizontalStackLayout>
@@ -181,8 +187,9 @@
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.EditorRadius}" />
                     </Border.StrokeShape>
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0">
-                    <!-- A skill's files (Skills frame, feature 0011): 180 wide with its right border, surface-alt, each path in
-                         Geist Mono 12 with its subfolders; a file that is not text says so and does not open; Add a file. -->
+                    <!-- A skill's files (SkillsDetails, DQ-110): 220 wide with its right border, surface-alt, each path in Geist
+                         Mono 12 from the skill's folder; a file Saffron can't open has the warn triangle and says why in its
+                         tooltip (DQ-138); Add a file turns into a labelled box (DQ-109). -->
                     <Grid Grid.Column="0" WidthRequest="{x:Static d:Metrics+Skills.FilesWidth}" IsVisible="{Binding IsSkill}"
                           BackgroundColor="{DynamicResource Color.SurfaceAlt}">
                         <BoxView WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" HorizontalOptions="End"
@@ -197,7 +204,7 @@
                                         <DataTemplate x:DataType="a:SkillFileRowViewModel">
                                             <c:ContentButton Variant="SidePanelRow" Command="{Binding SelectCommand}" CommandParameter="{Binding .}"
                                                              IsEnabled="{Binding CanOpen}" SemanticProperties.Description="{Binding Description}"
-                                                             ToolTipProperties.Text="{Binding Why}">
+                                                             ToolTipProperties.Text="{Binding Tooltip}">
                                                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Skills.FileRowPadding}">
                                                     <Border.StrokeShape>
                                                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.FileRowRadius}" />
@@ -207,8 +214,13 @@
                                                             <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
                                                         </DataTrigger>
                                                     </Border.Triggers>
-                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
-                                                        <Label Grid.Column="0" Text="{Binding Path}" Style="{StaticResource Text.Mono12}"
+                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Skills.FileRowGap}">
+                                                        <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Warn}"
+                                                              c:Icon.Size="{x:Static d:Metrics+Skills.FileWarnSize}"
+                                                              c:Icon.StrokeWidth="{x:Static d:Metrics+Skills.FileWarnStroke}"
+                                                              Stroke="{DynamicResource Color.Warn}" VerticalOptions="Center"
+                                                              IsVisible="{Binding ShowsWarning}" />
+                                                        <Label Grid.Column="1" Text="{Binding Path}" Style="{StaticResource Text.Mono12}"
                                                                TextColor="{DynamicResource Color.TextPrimary}" LineBreakMode="MiddleTruncation">
                                                             <Label.Triggers>
                                                                 <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
@@ -219,9 +231,6 @@
                                                                 </DataTrigger>
                                                             </Label.Triggers>
                                                         </Label>
-                                                        <Label Grid.Column="1" Text="{Binding Note}" Style="{StaticResource Text.Mono11}"
-                                                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasNote}"
-                                                               VerticalOptions="Center" />
                                                     </Grid>
                                                 </Border>
                                             </c:ContentButton>
@@ -239,26 +248,24 @@
                                                TextColor="{DynamicResource Color.TextSecondary}" />
                                     </Border>
                                 </c:ContentButton>
-                                <!-- Add a file's path, inside the skill's folder: Enter adds it and opens it (placeholder, DQ-109). -->
-                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.FilesGap}" Margin="{x:Static d:Metrics+Skills.AddFileMargin}"
-                                                     IsVisible="{Binding IsAddingFile}">
-                                    <Entry Text="{Binding NewFilePath, Mode=TwoWay}" Style="{StaticResource Control.FilterField}"
-                                           c:ControlClasses.Class="{x:Static c:ControlClasses.FilterField}"
+                                <!-- Add a file's box in the item's place (DQ-109): "New file" over it, focused; Enter adds the file
+                                     and opens it; Esc, or focus leaving it empty, cancels; no buttons. A refusal keeps the box and
+                                     its text, the border in danger and the reason under it in 11 px danger (DQ-140). -->
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.AddFileGap}" Padding="{x:Static d:Metrics+Skills.AddFilePadding}"
+                                                     Margin="{x:Static d:Metrics+Skills.AddFileMargin}" IsVisible="{Binding IsAddingFile}">
+                                    <Label Text="{x:Static a:AgentsViewModel.AddFileLabel}" Style="{StaticResource Text.Hint}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" />
+                                    <Entry x:Name="AddFileBox" Text="{Binding NewFilePath, Mode=TwoWay}" Style="{StaticResource Control.Field}"
+                                           c:ControlClasses.Class="{Binding AddFileFieldClass}"
+                                           TextColor="{DynamicResource Color.TitleInk}"
                                            Placeholder="{x:Static a:AgentsViewModel.AddFilePlaceholder}"
-                                           SemanticProperties.Description="{x:Static a:AgentsViewModel.AddFileItem}"
-                                           ReturnCommand="{Binding ConfirmAddFileCommand}" />
-                                    <Label Text="{Binding AddFileStatus}" Style="{StaticResource Text.CaptionWrap}"
+                                           SemanticProperties.Description="{x:Static a:AgentsViewModel.AddFileLabel}"
+                                           SemanticProperties.Hint="{x:Static a:AgentsViewModel.AddFileHint}"
+                                           ReturnCommand="{Binding ConfirmAddFileCommand}" Unfocused="OnAddFileUnfocused" />
+                                    <Label Text="{x:Static a:AgentsViewModel.AddFileHint}" Style="{StaticResource Text.Hint}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsAddFileHint}" />
+                                    <Label Text="{Binding AddFileStatus}" Style="{StaticResource Text.HintWrap}"
                                            TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasAddFileStatus}" />
-                                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.SaveLineGap}">
-                                        <Button Text="{x:Static a:AgentsViewModel.AddFileButton}" Style="{StaticResource Control.TextButton}"
-                                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                                                Command="{Binding ConfirmAddFileCommand}"
-                                                SemanticProperties.Description="{x:Static a:AgentsViewModel.AddFileButton}" />
-                                        <Button Text="{x:Static a:AgentsViewModel.CancelButton}" Style="{StaticResource Control.TextButton}"
-                                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
-                                                Command="{Binding CancelAddFileCommand}"
-                                                SemanticProperties.Description="{x:Static a:AgentsViewModel.CancelButton}" />
-                                    </HorizontalStackLayout>
                                 </VerticalStackLayout>
                             </VerticalStackLayout>
                         </ScrollView>
@@ -311,14 +318,20 @@
                               c:Icon.StrokeWidth="{x:Static d:Metrics+Agents.SaveLineWarnStroke}"
                               Stroke="{DynamicResource Color.Warn}" VerticalOptions="Start"
                               Margin="{x:Static d:Metrics+Agents.SaveLineIconMargin}" />
-                        <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.ChangedOnDisk}" Style="{StaticResource Text.CaptionWrap}"
+                        <Label Grid.Column="1" Text="{Binding ChangedOnDiskSentence}" Style="{StaticResource Text.CaptionWrap}"
                                TextColor="{DynamicResource Color.Warn}" />
                     </Grid>
-                    <Button Grid.Column="1" Text="{x:Static a:AgentsViewModel.ReloadButton}"
+                    <!-- Changed on disk with unsaved changes here (DQ-128): Save mine over it, then Reload…, which asks first. -->
+                    <Button Grid.Column="1" Text="{x:Static a:AgentsViewModel.KeepMineButton}"
+                            Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                            Command="{Binding KeepMineCommand}" IsVisible="{Binding ShowsKeepMine}" VerticalOptions="Center"
+                            SemanticProperties.Description="{x:Static a:AgentsViewModel.KeepMineButton}" />
+                    <Button Grid.Column="2" Text="{Binding ReloadLabel}"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                             Command="{Binding ReloadCommand}" IsVisible="{Binding ShowsReload}" VerticalOptions="Center"
-                            SemanticProperties.Description="{x:Static a:AgentsViewModel.ReloadButton}" />
+                            SemanticProperties.Description="{Binding ReloadLabel}" />
                     <Button Grid.Column="2" d:DesignId.Id="button:Discard" Text="{x:Static a:AgentsViewModel.DiscardButton}"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
@@ -389,6 +402,7 @@
                         </Border>
                     </c:ContentButton>
                     <c:ContentButton Variant="Raised" d:DesignId.Id="button:From a Git address" Command="{Binding ShowGitAddressCommand}"
+                                     IsVisible="{Binding ShowsGitItemClosed}"
                                      SemanticProperties.Description="{x:Static a:AgentsViewModel.FromGitTitle}"
                                      SemanticProperties.Hint="{x:Static a:AgentsViewModel.FromGitDetail}">
                         <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
@@ -410,29 +424,62 @@
                             </Grid>
                         </Border>
                     </c:ContentButton>
-                    <!-- The address and the folder inside it, typed under the option (DQ-116): Enter in either imports. -->
-                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.GitBoxGap}" IsVisible="{Binding IsEnteringGitAddress}">
-                        <Entry Text="{Binding GitAddress, Mode=TwoWay}" Style="{StaticResource Control.FilterField}"
-                               c:ControlClasses.Class="{x:Static c:ControlClasses.FilterField}"
-                               Placeholder="{x:Static a:AgentsViewModel.GitAddressPlaceholder}"
-                               SemanticProperties.Description="{x:Static a:AgentsViewModel.GitAddressLabel}"
-                               ReturnCommand="{Binding ConfirmGitImportCommand}" />
-                        <Entry Text="{Binding GitFolder, Mode=TwoWay}" Style="{StaticResource Control.FilterField}"
-                               c:ControlClasses.Class="{x:Static c:ControlClasses.FilterField}"
-                               Placeholder="{x:Static a:AgentsViewModel.GitFolderPlaceholder}"
-                               SemanticProperties.Description="{x:Static a:AgentsViewModel.GitFolderLabel}"
-                               ReturnCommand="{Binding ConfirmGitImportCommand}" />
-                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.SaveLineGap}">
-                            <Button Text="{x:Static a:AgentsViewModel.GitImportButton}" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                                    Command="{Binding ConfirmGitImportCommand}"
-                                    SemanticProperties.Description="{x:Static a:AgentsViewModel.GitImportButton}" />
-                            <Button Text="{x:Static a:AgentsViewModel.CancelButton}" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
-                                    Command="{Binding CancelGitAddressCommand}"
-                                    SemanticProperties.Description="{x:Static a:AgentsViewModel.CancelButton}" />
-                        </HorizontalStackLayout>
-                    </VerticalStackLayout>
+                    <!-- From a Git address, open in place (DQ-116, SkillsDetails): the accent border, its heading with the
+                         chevron down, two labelled boxes (Address, focused), the sentence, then Cancel and Import. While it
+                         fetches, the boxes are read-only, Import reads "Fetching…" after the spinner, and Cancel stops it. -->
+                    <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.Accent}"
+                            BackgroundColor="{DynamicResource Color.SurfaceAlt}" Padding="{x:Static d:Metrics+Skills.OptionPadding}"
+                            IsVisible="{Binding IsEnteringGitAddress}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.OptionRadius}" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.GitBoxGap}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Skills.OptionGap}">
+                                <Label Grid.Column="0" Text="{x:Static a:AgentsViewModel.FromGitTitle}" Style="{StaticResource Text.BodyMedium}"
+                                       TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level3" />
+                                <Path Grid.Column="1" c:Icon.Data="{x:Static c:IconPaths.Chevron}"
+                                      c:Icon.Size="{x:Static d:Metrics+Skills.ChevronSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Skills.ChevronStroke}"
+                                      Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            </Grid>
+                            <Label Text="{x:Static a:AgentsViewModel.GitAddressLabel}" Style="{StaticResource Text.CaptionMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                            <Entry x:Name="GitAddressBox" Text="{Binding GitAddress, Mode=TwoWay}" Style="{StaticResource Control.Field}"
+                                   c:ControlClasses.Class="{x:Static c:ControlClasses.SmallField}"
+                                   TextColor="{DynamicResource Color.TitleInk}" IsReadOnly="{Binding GitBoxesReadOnly}"
+                                   Placeholder="{x:Static a:AgentsViewModel.GitAddressPlaceholder}"
+                                   SemanticProperties.Description="{x:Static a:AgentsViewModel.GitAddressLabel}"
+                                   ReturnCommand="{Binding ConfirmGitImportCommand}" />
+                            <Label Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}">
+                                <Label.FormattedText>
+                                    <FormattedString>
+                                        <Span Text="{x:Static a:AgentsViewModel.GitFolderLabel}" />
+                                        <Span Text=" " />
+                                        <Span Text="{x:Static a:AgentsViewModel.GitFolderOptional}" FontFamily="{x:Static d:Fonts.Geist400}"
+                                              TextColor="{DynamicResource Color.TextSecondary}" />
+                                    </FormattedString>
+                                </Label.FormattedText>
+                            </Label>
+                            <Entry Text="{Binding GitFolder, Mode=TwoWay}" Style="{StaticResource Control.Field}"
+                                   c:ControlClasses.Class="{x:Static c:ControlClasses.SmallField}"
+                                   TextColor="{DynamicResource Color.TitleInk}" IsReadOnly="{Binding GitBoxesReadOnly}"
+                                   Placeholder="{x:Static a:AgentsViewModel.GitFolderPlaceholder}"
+                                   SemanticProperties.Description="{x:Static a:AgentsViewModel.GitFolderLabel}"
+                                   ReturnCommand="{Binding ConfirmGitImportCommand}" />
+                            <Label Text="{x:Static a:AgentsViewModel.GitNote}" Style="{StaticResource Text.NoteWrap}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" />
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.SaveLineGap}" HorizontalOptions="End">
+                                <Button Text="{x:Static a:AgentsViewModel.CancelButton}" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
+                                        Command="{Binding CancelGitAddressCommand}"
+                                        SemanticProperties.Description="{x:Static a:AgentsViewModel.CancelButton}" />
+                                <Button Text="{Binding GitImportLabel}" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextFilled}"
+                                        Command="{Binding ConfirmGitImportCommand}"
+                                        SemanticProperties.Description="{Binding GitImportLabel}" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
                     <Label Text="{Binding ImportSkillNote}" Style="{StaticResource Text.CaptionLoose}"
                            TextColor="{DynamicResource Color.TextSecondary}" />
                 </VerticalStackLayout>
@@ -448,7 +495,7 @@
                                TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
                         <Label Text="{Binding OriginText}" Style="{StaticResource Text.Mono12}" TextColor="{DynamicResource Color.TitleInk}"
                                LineBreakMode="TailTruncation" MaxLines="1" IsVisible="{Binding HasOrigin}" />
-                        <Label Text="{x:Static a:AgentsViewModel.NotImported}" Style="{StaticResource Text.Caption}"
+                        <Label Text="{x:Static a:AgentsViewModel.NotImported}" Style="{StaticResource Text.Sentence}"
                                TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsNotImported}" />
                         <HorizontalStackLayout IsVisible="{Binding CanImportAgain}">
                             <c:ContentButton Variant="Raised" d:DesignId.Id="button:Import again to update" Command="{Binding ImportAgainCommand}"
@@ -479,8 +526,19 @@
                             <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Skills.SafetyTextGap}">
                                 <Label Text="{x:Static a:AgentsViewModel.AskScriptsLabel}" Style="{StaticResource Text.BodyMedium}"
                                        TextColor="{DynamicResource Color.TitleInk}" />
-                                <Label Text="{Binding ScriptsSentence}" Style="{StaticResource Text.CaptionWrap}"
-                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                                <!-- The sentence in 12 px text-secondary; a code file's path in Geist Mono 11.5 title-ink (DQ-120). -->
+                                <Label Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}"
+                                       SemanticProperties.Description="{Binding ScriptsSentence}">
+                                    <Label.FormattedText>
+                                        <FormattedString>
+                                            <Span Text="{Binding ScriptsLead}" />
+                                            <Span Text="{Binding ScriptsPath}" FontFamily="{x:Static d:Fonts.GeistMono400}"
+                                                  FontSize="{x:Static d:Metrics+Skills.ScriptsPathSize}"
+                                                  TextColor="{DynamicResource Color.TitleInk}" />
+                                            <Span Text="{Binding ScriptsTail}" />
+                                        </FormattedString>
+                                    </Label.FormattedText>
+                                </Label>
                             </VerticalStackLayout>
                             <!-- The frame's switch: primary with the thumb right when on; surface-raised with it left when off (DQ-121). -->
                             <c:ContentButton Grid.Column="1" Variant="SmallToggle" d:DesignId.Id="button:switch" VerticalOptions="Start"

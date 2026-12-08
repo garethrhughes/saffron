@@ -431,6 +431,10 @@ public static class Metrics
 
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
         public static readonly Thickness SectionMargin = new(SectionPaddingHorizontal, SectionMarginTop, SectionPaddingHorizontal, SectionMarginBottom);
+
+        /// <summary>A note at the list's end (DQ-118, SkillsDetails): 5 above, 9 at the sides, 7 below.</summary>
+        public const double NotePaddingTop = 5;
+        public static readonly Thickness NotePadding = new(RowPaddingHorizontal, NotePaddingTop, RowPaddingHorizontal, RowPaddingVertical);
         public static readonly Thickness SeparatorMargins = new(0, SeparatorMargin);
         public static readonly Thickness FilterMargin = new(FilterMarginSide, FilterMarginSide, FilterMarginSide, FilterMarginBottom);
         public static readonly Thickness FilterPadding = new(FilterPaddingHorizontal, FilterPaddingVertical);
@@ -1082,8 +1086,8 @@ public static class Metrics
         public const double ChipRadius = 999;
         public const double ChipBorder = 1;
 
-        /// <summary>The files column: 180 wide with its 1 px right border inside, 8 padding, rows 2 apart.</summary>
-        public const double FilesWidth = 180;
+        /// <summary>The files column: 220 wide (DQ-110, was 180) with its 1 px right border inside, 8 padding, rows 2 apart.</summary>
+        public const double FilesWidth = 220;
         public const double FilesPadding = 8;
         public const double FilesGap = 2;
         public const double FilesLabelMarginTop = 2;
@@ -1092,6 +1096,29 @@ public static class Metrics
         public const double FileRowPaddingHorizontal = 8;
         public const double FileRowRadius = 7;
         public const double AddFileMarginTop = 4;
+
+        /// <summary>A file Saffron can't open (DQ-138): the 11 px warn triangle, 6 before its path.</summary>
+        public const double FileRowGap = 6;
+        public const double FileWarnSize = 11;
+        public const double FileWarnStroke = 2.2;
+
+        /// <summary>Add a file's box (DQ-109): the label, box and hint 4 apart, 2 in from the column's sides.</summary>
+        public const double AddFileGap = 4;
+        public const double AddFilePaddingHorizontal = 2;
+
+        /// <summary>A small field's box (SkillsDetails): 7 by 10 inside a 1 px border, radius 8.</summary>
+        public const double SmallFieldPaddingVertical = 7;
+        public const double SmallFieldPaddingHorizontal = 10;
+        public const double SmallFieldRadius = 8;
+        public const double SmallFieldBorder = 1;
+
+        /// <summary>Export after it worked (DQ-117): a 12 px ok check, 6 before "Exported".</summary>
+        public const double ExportedGap = 6;
+        public const double ExportedCheckSize = 12;
+        public const double ExportedCheckStroke = 3;
+
+        /// <summary>A code file's path in Safety's sentence (DQ-120): Geist Mono 11.5.</summary>
+        public const double ScriptsPathSize = 11.5;
 
         public const double AsideWidth = 320;
         public const double ImportGap = 8;
@@ -1111,6 +1138,7 @@ public static class Metrics
         public static readonly Thickness FilesLabelMargin = new(FileRowPaddingHorizontal, FilesLabelMarginTop, FileRowPaddingHorizontal, FilesLabelMarginBottom);
         public static readonly Thickness FileRowPadding = new(FileRowPaddingHorizontal, FileRowPaddingVertical);
         public static readonly Thickness AddFileMargin = new(0, AddFileMarginTop, 0, 0);
+        public static readonly Thickness AddFilePadding = new(AddFilePaddingHorizontal, 0);
         public static readonly Thickness OptionPadding = new(OptionPaddingHorizontal, OptionPaddingVertical);
 
         /// <summary>The Add chip (feature 0012): the carried chips' shape with a dashed text-secondary border.</summary>
@@ -1120,8 +1148,8 @@ public static class Metrics
         public const double SafetyRowGap = 12;
         public const double SafetyTextGap = 2;
 
-        /// <summary>The switch: 34 by 20, a 16 px thumb inside 2 px of padding, both round.</summary>
-        public const double SwitchWidth = 34;
+        /// <summary>The switch (SkillsDetails, DQ-121): 36 by 20, a 16 px thumb inside 2 px of padding, both round.</summary>
+        public const double SwitchWidth = 36;
         public const double SwitchHeight = 20;
         public const double SwitchThumb = 16;
         public const double SwitchInset = 2;

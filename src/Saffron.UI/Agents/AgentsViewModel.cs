@@ -27,7 +27,7 @@ public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayComm
 
     /// <summary>
     /// The row as a screen reader says it: its name, ", selected" when it is the one open, then "Unsaved changes" while it
-    /// has them, which the fill and the dot show only by sight (review 0001, 3d m6). Placeholder wording: DQ-137.
+    /// has them, which the fill and the dot show only by sight (review 0001, 3d m6; DQ-137, as built).
     /// </summary>
     public string Description => HasChanges
         ? $"{Changes.ChangesSentences.ScopeName(Name, IsSelected)}. {AgentsViewModel.UnsavedLine}"
@@ -44,11 +44,14 @@ public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayComm
 }
 
 /// <summary>
-/// A file of the open skill (feature 0011): its path inside the skill's folder, subfolders included, in Geist Mono. A file
-/// that is not text says so on its row and does not open.
+/// A file of the open skill (feature 0011): its path inside the skill's folder, subfolders included, in Geist Mono, cut in
+/// the middle when long (DQ-110). A file that does not open is drawn in <c>text-secondary</c> after an 11 px warn triangle,
+/// and its tooltip gives the one reason that applies (DQ-138).
 /// </summary>
 public sealed partial class SkillFileRowViewModel(SkillFileRow row, IRelayCommand<SkillFileRowViewModel> select) : ObservableObject
 {
+    private const string CannotOpen = "Saffron can't open this file: ";
+
     public SkillFileRow Row { get; } = row;
 
     public string Path => Row.Path;
@@ -56,26 +59,27 @@ public sealed partial class SkillFileRowViewModel(SkillFileRow row, IRelayComman
     /// <summary>Only a text file opens in the editor.</summary>
     public bool CanOpen => Row.Kind == SkillFileKind.Text;
 
-    /// <summary>The word at the row's right for a file that does not open; empty for text.</summary>
-    public string Note => Row.Kind switch
-    {
-        SkillFileKind.Binary => "not text",
-        SkillFileKind.TooLarge => "too large",
-        SkillFileKind.Unreadable => "can't open",
-        _ => string.Empty,
-    };
+    /// <summary>The warn triangle before the path of a file that does not open (DQ-138).</summary>
+    public bool ShowsWarning => !CanOpen;
 
-    public bool HasNote => !CanOpen;
-
-    /// <summary>Why the file does not open: the row's tooltip and its semantic description; empty for text.</summary>
+    /// <summary>Why the file does not open, the one reason that applies (DQ-138); empty for text.</summary>
     public string Why => Row.Kind switch
     {
-        SkillFileKind.Binary => "Not text: Saffron opens text files only.",
+        SkillFileKind.Binary => CannotOpen + "it isn't text.",
         SkillFileKind.TooLarge => "Larger than 256 KiB: too large to open here.",
-        // DQ-138: placeholder wording for the designer; names Saffron never opens and unreadable folders are listed too (review 0001, 3e m1 and m2).
-        SkillFileKind.Unreadable => "Saffron can't open this file: it's a link, a folder it can't read, not a regular file, or its name has a hidden character or a colon, or ends in a dot or a space.",
+        SkillFileKind.Unreadable => Row.Reason switch
+        {
+            SkillFileUnreadableReason.Link => CannotOpen + "it's a link.",
+            SkillFileUnreadableReason.NotRegularFile => CannotOpen + "it isn't a regular file.",
+            SkillFileUnreadableReason.FolderUnreadable => CannotOpen + "it's in a folder Saffron can't read.",
+            SkillFileUnreadableReason.Name => CannotOpen + "its name has a character Saffron doesn't open.",
+            _ => AgentsViewModel.FileCannotBeRead,
+        },
         _ => string.Empty,
     };
+
+    /// <summary>The row's tooltip: the whole path of a file that opens, which a long row cuts in the middle (DQ-110); else why it does not.</summary>
+    public string Tooltip => CanOpen ? Path : Why;
 
     /// <summary>The row as a screen reader says it: the path, and why it does not open when it does not.</summary>
     public string Description => CanOpen ? Path : $"{Path}. {Why}";
@@ -139,13 +143,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>The View switch's Form button as a screen reader says it: not pressed (slice 8).</summary>
     public static string FormViewName => Changes.ChangesSentences.ScopeName(FormButton, selected: false);
 
-    /// <summary>The dialog's title when New agent made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-135.</summary>
+    /// <summary>The dialog's title when New agent made nothing; its body says why (review 0001, 3d m2; DQ-135, as built).</summary>
     public const string NewAgentNotMadeTitle = "The agent wasn't made";
 
-    /// <summary>The dialog's title when New skill made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-136.</summary>
+    /// <summary>The dialog's title when New skill made nothing; its body says why (review 0001, 3d m2; DQ-136, as built).</summary>
     public const string NewSkillNotMadeTitle = "The skill wasn't made";
 
-    /// <summary>The dialog's title when Duplicate made no copy; its body says why (review of the 0001 fixes, item 4). Placeholder wording: DQ-143.</summary>
+    /// <summary>The dialog's title when Duplicate made no copy; its body says why (review of the 0001 fixes, item 4; DQ-143, as built).</summary>
     public const string DuplicateNotMadeTitle = "The skill wasn't copied";
 
     public const string SaveButton = "Save";
@@ -194,9 +198,25 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public const string AddFileItem = "Add a file";
 
-    public const string AddFileButton = "Add";
+    /// <summary>Add a file's box, in place of the item (DQ-109): its label, and the hint under it.</summary>
+    public const string AddFileLabel = "New file";
+
+    public const string AddFileHint = "Enter adds it, Esc cancels.";
 
     public const string AddFilePlaceholder = "references/notes.md";
+
+    /// <summary>The line under the editor when the file changed on disk and there are unsaved changes here (DQ-128).</summary>
+    public const string ChangedOnDiskWithChanges = "The file changed on disk, and you have unsaved changes here.";
+
+    /// <summary>Saves the editor's text over the file as it now is on disk, through the usual save path (DQ-128).</summary>
+    public const string KeepMineButton = "Save mine over it";
+
+    /// <summary>Reload while there are unsaved changes: it asks first (DQ-128).</summary>
+    public const string ReloadAskingButton = "Reload…";
+
+    public const string ReloadTitle = "Reload and lose your changes?";
+
+    public const string ReloadBody = " changed on disk. Reloading shows that version, and the changes you made here are gone.";
 
     /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
     public const string ImportSkillLabel = "IMPORT A SKILL";
@@ -214,12 +234,16 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>Save: Ctrl+S, or ⌘S on macOS (DQ-88).</summary>
     public static readonly KeyChord SaveChord = new(KeyModifiers.Primary, "S");
 
+    /// <summary>Esc in Add a file's box cancels it (DQ-109).</summary>
+    private static readonly KeyChord EscapeChord = new(KeyModifiers.None, KeyNames.Escape);
+
     private readonly ThreadServices _services;
     private readonly Func<ThreadSource> _place;
     private readonly Func<ThreadSource, DefinitionRef, Task> _tryInThread;
     private readonly Func<ThreadSource, Task<bool>> _import;
     private readonly RelayCommand<DefinitionRowViewModel> _select;
     private IDisposable? _saveKey;
+    private IDisposable? _addFileEscape;
     private string _savedText = string.Empty;
     private string _version = string.Empty;
     private int _loads;
@@ -272,7 +296,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public string ImportSkillNote =>
         $"Importing copies it into {(Place is ProjectSource ? AppIdentity.ProjectFolderName : "~/" + AppIdentity.GlobalFolderName)}/skills/. The original is left alone and later changes to it don't follow.";
 
-    /// <summary>Add a file's path box is open under the files.</summary>
+    /// <summary>Add a file's box is open in the item's place, focused (DQ-109).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConfirmAddFileCommand))]
     [NotifyPropertyChangedFor(nameof(ShowsAddFileItem))]
@@ -285,12 +309,18 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string NewFilePath { get; set; } = string.Empty;
 
-    /// <summary>Why the file typed was not added; empty otherwise.</summary>
+    /// <summary>Why the file typed was not added, in 11 px <c>danger</c> under the box, whose border turns <c>danger</c> (DQ-140); empty otherwise.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasAddFileStatus))]
+    [NotifyPropertyChangedFor(nameof(HasAddFileStatus), nameof(ShowsAddFileHint), nameof(AddFileFieldClass))]
     public partial string AddFileStatus { get; private set; } = string.Empty;
 
     public bool HasAddFileStatus => AddFileStatus.Length > 0;
+
+    /// <summary>"Enter adds it, Esc cancels." under the box, unless a refusal says why there (DQ-109, DQ-140).</summary>
+    public bool ShowsAddFileHint => !HasAddFileStatus;
+
+    /// <summary>The box's look: its border in <c>danger</c> while a refusal stands (DQ-140).</summary>
+    public string AddFileFieldClass => HasAddFileStatus ? ControlClasses.SmallFieldRefused : ControlClasses.SmallField;
 
     private readonly RelayCommand<SkillFileRowViewModel> _selectFile;
 
@@ -373,10 +403,22 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public bool HasStatus => Status.Length > 0;
 
-    /// <summary>The file changed on disk since it was opened: the line offers Reload, and only Reload.</summary>
+    /// <summary>
+    /// The file changed on disk since it was opened: the line offers Reload; with unsaved changes, Save mine over it and
+    /// Reload…, which asks first (DQ-128).
+    /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Line), nameof(ShowsDiscard), nameof(ShowsSave))]
+    [NotifyPropertyChangedFor(nameof(Line), nameof(ShowsDiscard), nameof(ShowsSave), nameof(ShowsKeepMine), nameof(ChangedOnDiskSentence), nameof(ReloadLabel))]
     public partial bool ShowsReload { get; private set; }
+
+    /// <summary>Save mine over it, beside Reload…, while the file changed on disk and there are unsaved changes (DQ-128).</summary>
+    public bool ShowsKeepMine => ShowsReload && IsDirty;
+
+    /// <summary>The line's words for a change on disk: with unsaved changes, it says both (DQ-128).</summary>
+    public string ChangedOnDiskSentence => IsDirty ? ChangedOnDiskWithChanges : ChangedOnDisk;
+
+    /// <summary>Reload's words: "Reload…" when it asks first, with unsaved changes (DQ-128).</summary>
+    public string ReloadLabel => IsDirty ? ReloadAskingButton : ReloadButton;
 
     /// <summary>What the line under the editor says.</summary>
     public SaveLine Line => ShowsReload ? SaveLine.ChangedOnDisk : HasStatus ? SaveLine.Refused : IsDirty ? SaveLine.Unsaved : SaveLine.Saved;
@@ -406,6 +448,9 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         else if (e.PropertyName == nameof(IsDirty))
         {
             base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(SaveClass)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsKeepMine)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ChangedOnDiskSentence)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ReloadLabel)));
         }
     }
 
@@ -558,8 +603,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         Hide();
+        _addFileEscape?.Dispose();
+        _addFileEscape = null;
         _changedLinesTimer?.Dispose();
         _changedLinesTimer = null;
+        _exportedTimer?.Dispose();
+        _exportedTimer = null;
+        _gitFetch?.Cancel();
     }
 
     /// <summary>Reads the place's list again; opens <paramref name="keep"/> when it is still listed, else the first agent.</summary>
@@ -697,20 +747,43 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         SwitchThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, row.Path, _rowHidden));
     }
 
+    /// <summary>Add a file: the box takes the item's place, and Esc cancels it while it is open (DQ-109).</summary>
     [RelayCommand]
     private void AddFile()
     {
         NewFilePath = string.Empty;
         AddFileStatus = string.Empty;
         IsAddingFile = true;
+        _addFileEscape ??= _services.Keyboard.Register(EscapeChord, () =>
+        {
+            if (!IsAddingFile)
+            {
+                return false;
+            }
+
+            CancelAddFile();
+            return true;
+        });
     }
 
     [RelayCommand]
     private void CancelAddFile()
     {
+        _addFileEscape?.Dispose();
+        _addFileEscape = null;
         IsAddingFile = false;
         NewFilePath = string.Empty;
         AddFileStatus = string.Empty;
+    }
+
+    /// <summary>Focus left the box: an empty one cancels; one with a path stays, so a click elsewhere loses nothing typed (DQ-109).</summary>
+    [RelayCommand]
+    private void AddFileFocusLost()
+    {
+        if (IsAddingFile && string.IsNullOrWhiteSpace(NewFilePath))
+        {
+            CancelAddFile();
+        }
     }
 
     private bool CanConfirmAddFile() => IsAddingFile;
@@ -1064,12 +1137,68 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// </summary>
     private ThreadSource ActingPlace => IsDirty ? Place : _place();
 
+    /// <summary>Reload: at once with nothing unsaved; with unsaved changes it asks first, Cancel focused (DQ-128).</summary>
     [RelayCommand]
-    private Task ReloadAsync()
+    private async Task ReloadAsync()
     {
-        return !IsSaving && Document is { } document && _documentPlace is { } place
-            ? OpenAsync(document.Ref, _rowProblem, place, document.File, _rowHidden)
-            : Task.CompletedTask;
+        if (IsSaving || Document is not { } document || _documentPlace is not { } place)
+        {
+            return;
+        }
+
+        if (IsDirty && !await AskReloadAsync(document).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await OpenAsync(document.Ref, _rowProblem, place, document.File, _rowHidden).ConfigureAwait(false);
+    }
+
+    /// <summary>"Reload and lose your changes?": true for Reload, false for Cancel (DQ-128).</summary>
+    private async Task<bool> AskReloadAsync(DefinitionDocument document)
+    {
+        string file = IsSkill ? OpenFile : System.IO.Path.GetFileName(document.ShownPath);
+        DialogRequest dialog = new(
+            ReloadTitle,
+            [new DialogRun(file, DialogRunStyle.Literal), new DialogRun(ReloadBody)],
+            [],
+            [new DialogButton(CancelButton, DialogButtonKind.Ghost), new DialogButton(ReloadButton, DialogButtonKind.Danger)],
+            FocusedButton: 0,
+            CancelButton: 0);
+        return await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false) == 1;
+    }
+
+    /// <summary>
+    /// Save mine over it (DQ-128): the file is read again for the version now on disk, and the editor's text saved over that
+    /// version through the usual save path, with its parser and checks; a change made since that read is refused as ever.
+    /// </summary>
+    [RelayCommand]
+    private async Task KeepMineAsync()
+    {
+        if (!ShowsKeepMine || IsSaving || Document is not { } document || _documentPlace is not { } place)
+        {
+            return;
+        }
+
+        bool other = document.Ref.Kind == DefinitionKind.Skill && document.File is { } named && named != SkillMainFile;
+        DefinitionDocument? onDisk = await Task.Run(() => other
+            ? _services.Threads.ReadSkillFileAsync(place, document.Ref, document.File!, CancellationToken.None)
+            : _services.Threads.ReadDefinitionAsync(place, document.Ref, CancellationToken.None)).ConfigureAwait(false);
+        TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() =>
+        {
+            bool same = Equals(Document?.Ref, document.Ref) && Document?.File == document.File;
+            if (same && onDisk is not null)
+            {
+                _version = onDisk.Version;
+            }
+
+            ready.SetResult(same);
+        });
+        if (await ready.Task.ConfigureAwait(false))
+        {
+            await OnUiThreadAsync(() => SaveCommand.ExecuteAsync(null)).Unwrap().ConfigureAwait(false);
+        }
     }
 
     /// <summary>"New agent", at the end of the Agents list: makes one from its template and opens it (feature 0011).</summary>
@@ -1110,9 +1239,11 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false);
     }
 
+    /// <summary>From a folder. Only one import item is open at a time, so the Git item closes (DQ-116).</summary>
     [RelayCommand]
     private async Task ImportAsync()
     {
+        CloseGitItem();
         if (await _import(ActingPlace).ConfigureAwait(false))
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);
@@ -1176,7 +1307,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason == DefinitionSaveRefusal.NameTaken
-            ? "Not saved: a skill of that name is already there." // Placeholder, designer question DQ-144.
+            ? "Not saved: a skill of that name is already there." // DQ-144, as built.
             : Sentence(refused);
     }
 

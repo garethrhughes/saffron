@@ -223,7 +223,7 @@ public static class ImportSentences
         string[] leftOut = [.. LeftOut(preview)];
         Line(leftOut.Length, "tool or model left out, not on Saffron's list or not offered by the provider", "tools and models left out, not on Saffron's list or not offered by the provider", leftOut);
 
-        // DQ-141 (placeholder for the designer): an agent with no Read imported without the shared skill.
+        // DQ-141, as built: an agent with no Read imported without the shared skill.
         ImportNotice[] noRules = Of(ImportNoticeKind.SharedSkillLeftOut);
         Line(noRules.Length, "agent left without the shared rules, as it has no Read to read them with", "agents left without the shared rules, as they have no Read to read them with", Names(noRules));
 
@@ -272,8 +272,11 @@ public static class ImportSentences
     /// <summary>The most names of what was written the part-way sentence lists before it counts the rest.</summary>
     private const int MaxPartialNames = 5;
 
+    /// <summary>The title of the dialog for an import that stopped part way (DQ-133).</summary>
+    public const string PartialTitle = "The import stopped part way";
+
     /// <summary>An import that stopped part way (review 0001, 3c m-2): what was written, and Close.</summary>
-    public static DialogRequest PartialDialog(ImportPartial partial, ImportTarget into, bool fromFolder = true)
+    public static DialogRequest PartialDialog(ImportPartial partial, ImportTarget into)
     {
         ArgumentNullException.ThrowIfNull(partial);
         string[] written = [.. partial.Agents.Concat(partial.Skills).Select(name => Clean(name))];
@@ -281,9 +284,9 @@ public static class ImportSentences
             ? string.Join(", ", written)
             : string.Join(", ", written.Take(MaxPartialNames)) + string.Create(CultureInfo.InvariantCulture, $" and {written.Length - MaxPartialNames} more");
 
-        // DQ-133 (placeholder for the designer): the import stopped part way, and what it wrote.
+        // DQ-133: the sentence as built, under its own title, from a folder or any skill source alike.
         string sentence = $"A file couldn't be written to {Folder(into)}, so the import stopped part way. Imported: {names}.";
-        return new(fromFolder ? Title : SkillTitle, [new DialogRun(sentence)], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
+        return new(PartialTitle, [new DialogRun(sentence)], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
     }
 
     /// <summary>The target folder as the sentences write it.</summary>

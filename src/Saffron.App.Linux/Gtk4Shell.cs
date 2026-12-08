@@ -110,6 +110,16 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                 BorderHex: Hex(palette.BorderColor), FillHex: Hex(palette.Surface), InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
                 CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Hex(palette.Accent)),
             new Gtk4FieldStyle(
+                ControlClasses.SmallField,
+                Metrics.Skills.SmallFieldPaddingVertical, Metrics.Skills.SmallFieldPaddingHorizontal, Metrics.Skills.SmallFieldRadius, Metrics.Skills.SmallFieldBorder,
+                BorderHex: Hex(palette.BorderColor), FillHex: Hex(palette.Surface), InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
+                CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Hex(palette.Accent)),
+            new Gtk4FieldStyle(
+                ControlClasses.SmallFieldRefused,
+                Metrics.Skills.SmallFieldPaddingVertical, Metrics.Skills.SmallFieldPaddingHorizontal, Metrics.Skills.SmallFieldRadius, Metrics.Skills.SmallFieldBorder,
+                BorderHex: Hex(palette.Danger), FillHex: Hex(palette.Surface), InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
+                CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Hex(palette.Danger)),
+            new Gtk4FieldStyle(
                 ControlClasses.FilterField,
                 PaddingVertical: 0, PaddingHorizontal: 0, CornerRadius: 0, BorderWidth: 0,
                 BorderHex: Transparent, FillHex: Transparent, InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),

@@ -62,6 +62,16 @@ public static class TextStyles
     public const string BodySemibold = "Text.BodySemibold";
     public const string Caption = "Text.Caption";
     public const string CaptionMedium = "Text.CaptionMedium";
+
+    /// <summary>A box's label and hint (SkillsDetails, DQ-109): Geist 11; wrapping at 1.4 for a refusal under it (DQ-140).</summary>
+    public const string Hint = "Text.Hint";
+    public const string HintWrap = "Text.HintWrap";
+
+    /// <summary>A note under boxes (SkillsDetails, DQ-116): Geist 11.5, wrapping.</summary>
+    public const string NoteWrap = "Text.NoteWrap";
+
+    /// <summary>A sentence on one line at 12.5 (SkillsDetails, DQ-119).</summary>
+    public const string Sentence = "Text.Sentence";
     public const string PanelTitle = "Text.PanelTitle";
     public const string Eyebrow = "Text.Eyebrow";
 
@@ -190,6 +200,10 @@ public static class TextStyles
         new(BodySemibold, Fonts.Geist600, 13, InheritedLineHeight),
         new(Caption, Fonts.Geist400, 12, InheritedLineHeight),
         new(CaptionMedium, Fonts.Geist500, 12, InheritedLineHeight),
+        new(Hint, Fonts.Geist400, 11, InheritedLineHeight),
+        new(HintWrap, Fonts.Geist400, 11, PopoverDetailLineHeight, SingleLine: false),
+        new(NoteWrap, Fonts.Geist400, 11.5, InheritedLineHeight, SingleLine: false),
+        new(Sentence, Fonts.Geist400, 12.5, InheritedLineHeight),
         new(PanelTitle, Fonts.Geist600, 12, InheritedLineHeight, TrackingEm: 0.07),
         new(Eyebrow, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08),
         new(PanelHeading, Fonts.Geist600, 12.5, InheritedLineHeight),

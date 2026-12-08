@@ -213,7 +213,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
             return Task.FromResult(false);
         }
 
-        public Task<bool> ImportFromGitAsync(ThreadSource into, string address, string? folder)
+        public Task<bool> ImportFromGitAsync(ThreadSource into, string address, string? folder, Action previewed, CancellationToken cancellationToken)
         {
             Places.Add(into);
             return Task.FromResult(false);

@@ -100,17 +100,15 @@ public sealed class SkillsDestinationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(SkillFileKind.Binary, "Not text: Saffron opens text files only.")]
-    [InlineData(SkillFileKind.TooLarge, "Larger than 256 KiB: too large to open here.")]
-    [InlineData(SkillFileKind.Unreadable, "Saffron can't open this file: it's a link, a folder it can't read, not a regular file, or its name has a hidden character or a colon, or ends in a dot or a space.")]
-    public async Task A_file_that_is_not_text_says_so_and_does_not_open(SkillFileKind kind, string sentence)
+    [InlineData(SkillFileKind.Binary)]
+    [InlineData(SkillFileKind.TooLarge)]
+    [InlineData(SkillFileKind.Unreadable)]
+    public async Task A_file_Saffron_cannot_open_stays_closed_when_chosen(SkillFileKind kind)
     {
         AddFile("scripts/logo.png", kind);
         await ShowAsync();
         SkillFileRowViewModel logo = _harness.Ui.Run(() => Agents.SkillFiles.Single(row => row.Path == "scripts/logo.png"));
 
-        _harness.Ui.Run(() => (logo.CanOpen, logo.Why)).ShouldBe((false, sentence));
-        _harness.Ui.Run(() => logo.Note).ShouldNotBeEmpty();
         _harness.Ui.Post(() => logo.SelectCommand.Execute(logo));
 
         _harness.Ui.Run(() => Agents.SkillFiles.Single(row => row.IsSelected).Path).ShouldBe("SKILL.md");

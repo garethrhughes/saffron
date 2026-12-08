@@ -13,6 +13,9 @@ public enum PopoverItemKind
 
     /// <summary>A 1 px rule between groups.</summary>
     Separator,
+
+    /// <summary>A sentence that cannot be chosen, 12 px <c>text-secondary</c>, wrapping: the Add chip's last line (DQ-118).</summary>
+    Note,
 }
 
 /// <summary>
@@ -142,4 +145,9 @@ public sealed class PopoverItem
     public static PopoverItem Section(string label) => new(PopoverItemKind.Section, label, command: null);
 
     public static PopoverItem Separator() => new(PopoverItemKind.Separator, string.Empty, command: null);
+
+    /// <summary>A sentence at the list's end that cannot be chosen (DQ-118).</summary>
+    public static PopoverItem Note(string sentence) => new(PopoverItemKind.Note, sentence, command: null);
+
+    public bool IsNote => Kind == PopoverItemKind.Note;
 }

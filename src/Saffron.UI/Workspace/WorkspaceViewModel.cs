@@ -340,11 +340,13 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     }
 
     /// <summary>A skill from a public https Git address, in a folder inside it or at its top (feature 0012, section 3).</summary>
-    public Task<bool> ImportFromGitAsync(ThreadSource into, string address, string? folder)
+    public Task<bool> ImportFromGitAsync(ThreadSource into, string address, string? folder, Action previewed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(into);
         ArgumentNullException.ThrowIfNull(address);
-        return RunImportAsync(into, Once(() => _services.Threads.PreviewSkillGitImportAsync(into, address, folder, CancellationToken.None)), fromFolder: false);
+        ArgumentNullException.ThrowIfNull(previewed);
+        return RunImportAsync(
+            into, Once(() => _services.Threads.PreviewSkillGitImportAsync(into, address, folder, cancellationToken)), fromFolder: false, previewed, cancellationToken);
     }
 
     /// <summary>Import again to update (feature 0012, section 4): the same source, the same preview and import.</summary>
@@ -378,9 +380,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
     /// <summary>
     /// The preview, its dialog and the import as the user answers, for any source; <paramref name="next"/> chooses and
-    /// previews again for "Pick another…", null when the user cancelled the chooser.
+    /// previews again for "Pick another…", null when the user cancelled the chooser. <paramref name="previewed"/> is called
+    /// before a preview's dialog opens; a preview stopped by <paramref name="cancellationToken"/> ends the flow with nothing said.
     /// </summary>
-    private async Task<bool> RunImportAsync(ThreadSource into, Func<Task<ImportPreviewResult?>> next, bool fromFolder)
+    private async Task<bool> RunImportAsync(
+        ThreadSource into, Func<Task<ImportPreviewResult?>> next, bool fromFolder, Action? previewed = null, CancellationToken cancellationToken = default)
     {
         if (Interlocked.Exchange(ref _picking, 1) == 1)
         {
@@ -401,8 +405,13 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     return false;
                 }
 
-                DialogRequest dialog = result is ImportPreview previewed
-                    ? ImportSentences.PreviewDialog(previewed)
+                if (result is ImportPreview)
+                {
+                    previewed?.Invoke();
+                }
+
+                DialogRequest dialog = result is ImportPreview shown
+                    ? ImportSentences.PreviewDialog(shown)
                     : ImportSentences.RefusedDialog(((ImportRefused)result).Reason, ((ImportRefused)result).Detail, target, fromFolder);
                 preview = result as ImportPreview;
                 choice = ImportSentences.Answer(dialog, await Dialogs.AskFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false));
@@ -411,7 +420,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     // Cancelled, closed or another folder picked: the engine lets go of the preview now (review 0001, 3c m-1).
                     string discarded = preview.Id;
                     preview = null;
-                    await Task.Run(() => _services.Threads.DiscardImportAsync(discarded, CancellationToken.None)).ConfigureAwait(false);
+                    await Task.Run(() => _services.Threads.DiscardImportAsync(discarded, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
                 }
             }
 
@@ -422,7 +431,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
             bool rewrite = choice == ImportChoice.Rewrite;
             string previewId = preview.Id;
-            ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(previewId, rewrite, CancellationToken.None)).ConfigureAwait(false);
+            ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(previewId, rewrite, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
             switch (done)
             {
                 case ImportFailed failed:
@@ -430,11 +439,16 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     return false;
                 case ImportPartial partial:
                     // What was written is in the place now: the caller's list is refreshed (review 0001, 3c m-2).
-                    await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.PartialDialog(partial, target, fromFolder)).ConfigureAwait(false);
+                    await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.PartialDialog(partial, target)).ConfigureAwait(false);
                     return true;
                 default:
                     return true;
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancel stopped the fetch (DQ-116): the user asked for it, so nothing is said.
+            return false;
         }
 #pragma warning disable CA1031 // The last line of the flow: any failure becomes the generic reason in a dialog, its message never shown.
         catch (Exception)

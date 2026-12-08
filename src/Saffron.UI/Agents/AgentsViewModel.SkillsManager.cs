@@ -8,9 +8,9 @@ using Saffron.UI.Threads;
 namespace Saffron.UI.Agents;
 
 /// <summary>
-/// The skills manager on a skill's page (feature 0012; Skills.dc.html): Duplicate and Export in the header, the Add chip
-/// after the agents that carry it, From a file and From a Git address, where it came from with Import again, and Safety's
-/// switch with the sentence about its code.
+/// The skills manager on a skill's page (feature 0012; Skills.dc.html, SkillsDetails.dc.html): Duplicate and Export in the
+/// header, the Add chip after the agents that carry it, From a file and From a Git address, where it came from with Import
+/// again, and Safety's switch with the sentence about its code.
 /// </summary>
 public sealed partial class AgentsViewModel
 {
@@ -20,7 +20,7 @@ public sealed partial class AgentsViewModel
 
     public const string AddCarrierButton = "Add";
 
-    /// <summary>The Add chip's list: its accessible name.</summary>
+    /// <summary>The Add chip's list: its accessible name and heading.</summary>
     public const string AddCarrierTitle = "Add to an agent";
 
     /// <summary>The Add chip's list when every agent of the place carries the skill (DQ-118).</summary>
@@ -34,16 +34,25 @@ public sealed partial class AgentsViewModel
 
     public const string FromGitDetail = "A repository, or a folder inside one";
 
-    /// <summary>The Git address box (DQ-116).</summary>
-    public const string GitAddressLabel = "Git address";
+    /// <summary>The Git item's first box (DQ-116, SkillsDetails).</summary>
+    public const string GitAddressLabel = "Address";
 
     public const string GitAddressPlaceholder = "https://github.com/owner/repo";
 
-    public const string GitFolderLabel = "Folder inside it, if the skill isn't at the top";
+    /// <summary>The Git item's second box, with <see cref="GitFolderOptional"/> after it in <c>text-secondary</c>.</summary>
+    public const string GitFolderLabel = "Folder in the repository";
+
+    public const string GitFolderOptional = "(optional)";
 
     public const string GitFolderPlaceholder = "skills/caveman";
 
+    /// <summary>Under the Git item's boxes: what is fetched, and how.</summary>
+    public const string GitNote = "Public https addresses only. Saffron fetches it with no password or token.";
+
     public const string GitImportButton = "Import";
+
+    /// <summary>Import's words while the address is fetched, after the spinner.</summary>
+    public const string GitFetchingButton = "Fetching…";
 
     public const string OriginLabel = "WHERE THIS ONE CAME FROM";
 
@@ -56,16 +65,29 @@ public sealed partial class AgentsViewModel
 
     public const string AskScriptsLabel = "Ask before running its scripts";
 
-    /// <summary>Export's result (DQ-117).</summary>
-    public const string ExportedTitle = "Exported";
+    /// <summary>Export's button for <see cref="ExportedFor"/> after an export that worked, with the <c>ok</c> check (DQ-117).</summary>
+    public const string ExportedButton = "Exported";
 
-    public const string NotExportedTitle = "Not exported";
+    /// <summary>The dialog's title when Export wrote nothing; its body says why (DQ-117).</summary>
+    public const string NotExportedTitle = "The skill wasn't exported";
+
+    /// <summary>Safety's sentence ends so while the switch is off (DQ-121).</summary>
+    public const string ScriptsRunWithoutAsking = " Its scripts run without asking.";
+
+    /// <summary>How long Export reads "Exported" (DQ-117).</summary>
+    public static readonly TimeSpan ExportedFor = TimeSpan.FromSeconds(3);
 
     private const string CodeSentence = "An imported skill can carry code.";
     private const int ShortCommit = 7;
 
     private readonly ISkillSources? _sources;
     private IReadOnlyList<string> _canCarry = [];
+    private IReadOnlyList<string> _noRead = [];
+    private ITimer? _exportedTimer;
+    private CancellationTokenSource? _gitFetch;
+
+    /// <summary>A sentence for a screen reader to say, raised on the UI thread: Export's path (DQ-117).</summary>
+    public event Action<string>? Announced;
 
     /// <summary>The Add chip's list of the place's agents that could carry the skill (section 7).</summary>
     public PopoverList CarrierMenu { get; } = new();
@@ -95,14 +117,37 @@ public sealed partial class AgentsViewModel
     /// <summary>The switch's state for a screen reader.</summary>
     public string ScriptsSwitchState => AsksBeforeScripts ? "On" : "Off";
 
-    /// <summary>Safety's sentence about the skill's code (DQ-120).</summary>
+    /// <summary>Safety's sentence about the skill's code, whole: the sentence's accessible text (DQ-120).</summary>
     [ObservableProperty]
     public partial string ScriptsSentence { get; private set; } = CodeSentence + " This one has none.";
 
-    /// <summary>The Git address boxes are open under From a Git address (DQ-116).</summary>
+    /// <summary>The sentence up to the code file's path, drawn in Geist 12 <c>text-secondary</c> (DQ-120).</summary>
+    [ObservableProperty]
+    public partial string ScriptsLead { get; private set; } = CodeSentence + " This one has none.";
+
+    /// <summary>The first code file's path, in Geist Mono <c>title-ink</c>; empty when the sentence names none (DQ-120).</summary>
+    [ObservableProperty]
+    public partial string ScriptsPath { get; private set; } = string.Empty;
+
+    /// <summary>The sentence after the path.</summary>
+    [ObservableProperty]
+    public partial string ScriptsTail { get; private set; } = string.Empty;
+
+    /// <summary>Export reads "Exported" with the check, for <see cref="ExportedFor"/> after it worked (DQ-117).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExportLabel))]
+    public partial bool ShowsExported { get; private set; }
+
+    public string ExportLabel => ShowsExported ? ExportedButton : ExportButton;
+
+    /// <summary>The Git item is open: its boxes under its heading, in the accent border (DQ-116).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConfirmGitImportCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowsGitItemClosed))]
     public partial bool IsEnteringGitAddress { get; private set; }
+
+    /// <summary>The Git item drawn as the other two items: closed, a button.</summary>
+    public bool ShowsGitItemClosed => !IsEnteringGitAddress;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConfirmGitImportCommand))]
@@ -111,21 +156,56 @@ public sealed partial class AgentsViewModel
     [ObservableProperty]
     public partial string GitFolder { get; set; } = string.Empty;
 
+    /// <summary>The address is being fetched: the boxes are read-only and Import reads "Fetching…" after the spinner (DQ-116).</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmGitImportCommand))]
+    [NotifyPropertyChangedFor(nameof(GitBoxesReadOnly), nameof(GitImportLabel))]
+    public partial bool IsFetchingGit { get; private set; }
+
+    public bool GitBoxesReadOnly => IsFetchingGit;
+
+    public string GitImportLabel => IsFetchingGit ? GitFetchingButton : GitImportButton;
+
     /// <summary>The page's actions are there: the file chooser and the import flows were given.</summary>
     public bool HasSources => _sources is not null;
 
     /// <summary>
     /// Safety's sentence for a skill's files of code: none, one by its path, or the first and how many more; or, when its
-    /// files could not all be read (<paramref name="unknown"/>), that it cannot say (review 0001, 3e step 2 m-3).
+    /// files could not all be read (<paramref name="unknown"/>), that it cannot say (DQ-139). Switched off
+    /// (<paramref name="asks"/> false), it adds that its scripts run without asking (DQ-121).
     /// </summary>
-    public static string SentenceForScripts(IReadOnlyList<string>? scripts, bool unknown = false) => scripts switch
+    public static string SentenceForScripts(IReadOnlyList<string>? scripts, bool unknown = false, bool asks = true)
     {
-        // DQ-139: placeholder wording, for the designer.
-        _ when unknown => CodeSentence + " Saffron couldn't read all of this one's files, so it can't say whether this one has any.",
-        null or { Count: 0 } => CodeSentence + " This one has none.",
-        { Count: 1 } => $"{CodeSentence} This one has one: {scripts[0]}.",
-        _ => string.Create(CultureInfo.InvariantCulture, $"{CodeSentence} This one has {scripts.Count}: {scripts[0]} and {scripts.Count - 1} more."),
-    };
+        (string lead, string path, string tail) = ScriptsParts(scripts, unknown, asks);
+        return lead + path + tail;
+    }
+
+    /// <summary>Safety's sentence in three parts: before the code file's path, the path (Geist Mono), and after it.</summary>
+    private static (string Lead, string Path, string Tail) ScriptsParts(IReadOnlyList<string>? scripts, bool unknown, bool asks)
+    {
+        string off = asks ? string.Empty : ScriptsRunWithoutAsking;
+        return scripts switch
+        {
+            _ when unknown => (CodeSentence + " Saffron couldn't read all of this one's files, so it can't say whether it has any." + off, string.Empty, string.Empty),
+            null or { Count: 0 } => (CodeSentence + " This one has none." + off, string.Empty, string.Empty),
+            { Count: 1 } => (CodeSentence + " This one has one: ", scripts[0], "." + off),
+            _ => (string.Create(CultureInfo.InvariantCulture, $"{CodeSentence} This one has {scripts.Count}: "), scripts[0],
+                string.Create(CultureInfo.InvariantCulture, $" and {scripts.Count - 1} more.{off}")),
+        };
+    }
+
+    /// <summary>
+    /// The Add chip's last line, for the agents left out for having no Read (DQ-118): "release can't carry skills: it has
+    /// no Read in its tools.", or for several "release and triage can't carry skills: they have no Read in their tools.".
+    /// </summary>
+    public static string NoReadSentence(IReadOnlyList<string> agents)
+    {
+        ArgumentNullException.ThrowIfNull(agents);
+        string names = agents.Count == 1 ? agents[0] : string.Join(", ", agents.Take(agents.Count - 1)) + " and " + agents[^1];
+        return agents.Count == 1
+            ? $"{names} can't carry skills: it has no Read in its tools."
+            : $"{names} can't carry skills: they have no Read in their tools.";
+    }
 
     /// <summary>The origin as the page shows it: a folder or file with <c>~</c>, an address with its folder and short commit.</summary>
     public static string ShownOrigin(SkillOrigin origin)
@@ -147,6 +227,7 @@ public sealed partial class AgentsViewModel
     private void FillManager(SkillFolder? folder)
     {
         _canCarry = folder?.CanCarry ?? [];
+        _noRead = [.. (folder?.NoRead ?? []).Select(name => ImportSentences.Clean(name))];
         CarrierChips.Clear();
         if (folder is not null)
         {
@@ -163,11 +244,16 @@ public sealed partial class AgentsViewModel
         OriginText = folder?.Origin is { } origin ? ImportSentences.Clean(ShownOrigin(origin), MaxOriginShown) : NotImported;
         CanImportAgain = folder?.Origin?.CanImportAgain == true && HasSources;
         AsksBeforeScripts = folder?.AsksBeforeScripts ?? true;
-        ScriptsSentence = SentenceForScripts(folder?.Scripts?.Select(path => ImportSentences.Clean(path)).ToList(), folder?.ScriptsUnknown == true);
+        (ScriptsLead, ScriptsPath, ScriptsTail) = ScriptsParts(folder?.Scripts?.Select(path => ImportSentences.Clean(path)).ToList(), folder?.ScriptsUnknown == true, AsksBeforeScripts);
+        ScriptsSentence = ScriptsLead + ScriptsPath + ScriptsTail;
     }
 
     /// <summary>The longest origin the page shows, in code points; the line ends in an ellipsis past its width anyway.</summary>
     private const int MaxOriginShown = 200;
+
+    /// <summary>An agent's own model, as the side panel lists it; empty for the default model (the Add chip's rows, DQ-118).</summary>
+    private string ModelOf(string agent) =>
+        Agents.FirstOrDefault(row => row.Name == agent && !row.Row.Hidden)?.Model ?? string.Empty;
 
     [RelayCommand]
     private void ToggleCarrierMenu()
@@ -179,9 +265,16 @@ public sealed partial class AgentsViewModel
         }
 
         IRelayCommand nothing = new RelayCommand(() => { });
-        IEnumerable<PopoverItem> items = _canCarry.Count == 0
+        List<PopoverItem> items = _canCarry.Count == 0
             ? [PopoverItem.Option(EveryAgentCarries, nothing, isEnabled: false)]
-            : _canCarry.Select(agent => PopoverItem.Option(agent, new RelayCommand(() => _ = AddCarrierAsync(agent))));
+            : [PopoverItem.Section(AddCarrierTitle), .. _canCarry.Select(agent => PopoverItem.Option(agent, new RelayCommand(() => _ = AddCarrierAsync(agent)), trailing: ModelOf(agent)))];
+        if (_noRead.Count > 0)
+        {
+            // Under a rule, so an agent left out for having no Read is named rather than silently missing (DQ-118).
+            items.Add(PopoverItem.Separator());
+            items.Add(PopoverItem.Note(NoReadSentence(_noRead)));
+        }
+
         CarrierMenu.Show(AddCarrierTitle, items);
         IsCarrierMenuOpen = true;
     }
@@ -246,7 +339,10 @@ public sealed partial class AgentsViewModel
         await ShowNotMadeAsync(DuplicateNotMadeTitle, (DefinitionNotSaved)result, skill: true).ConfigureAwait(false);
     }
 
-    /// <summary>Export: the save chooser starting from <c>&lt;name&gt;.zip</c>, then what was written, in a dialog (DQ-117).</summary>
+    /// <summary>
+    /// Export: the save chooser starting from <c>&lt;name&gt;.zip</c>. Written, no dialog: the button reads "Exported" with
+    /// the check for <see cref="ExportedFor"/> and a screen reader hears the path; refused, a dialog says why (DQ-117).
+    /// </summary>
     [RelayCommand]
     private async Task ExportAsync()
     {
@@ -261,27 +357,41 @@ public sealed partial class AgentsViewModel
         }
 
         SkillExportResult result = await Task.Run(() => _services.Threads.ExportSkillAsync(place, document.Ref, file, CancellationToken.None)).ConfigureAwait(false);
-        DialogRequest dialog = result.Exported
-            ? new DialogRequest(
-                ExportedTitle,
-                [new DialogRun("Saffron wrote "), new DialogRun(ImportSentences.Clean(result.Shown ?? string.Empty, MaxOriginShown), DialogRunStyle.Literal), new DialogRun(".")],
-                [],
-                [new DialogButton(ImportSentences.Close, DialogButtonKind.Filled)],
-                FocusedButton: 0,
-                CancelButton: 0)
-            : new DialogRequest(
-                NotExportedTitle,
-                [new DialogRun(ImportSentences.Clean(result.Problem ?? "The file could not be written.", MaxOriginShown))],
-                [],
-                [new DialogButton(ImportSentences.Close, DialogButtonKind.Ghost)],
-                FocusedButton: 0,
-                CancelButton: 0);
+        if (result.Exported)
+        {
+            string written = ImportSentences.Clean(result.Shown ?? string.Empty, MaxOriginShown);
+            _services.Ui.Post(() => ShowExported(written));
+            return;
+        }
+
+        DialogRequest dialog = new(
+            NotExportedTitle,
+            [new DialogRun(ImportSentences.Clean(result.Problem ?? "The file could not be written.", MaxOriginShown))],
+            [],
+            [new DialogButton(ImportSentences.Close, DialogButtonKind.Ghost)],
+            FocusedButton: 0,
+            CancelButton: 0);
         await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false);
     }
 
+    /// <summary>"Exported" for <see cref="ExportedFor"/>, and the path said to a screen reader. Call on the UI thread.</summary>
+    private void ShowExported(string written)
+    {
+        ShowsExported = true;
+        Announced?.Invoke($"Exported to {written}.");
+        _exportedTimer?.Dispose();
+        _exportedTimer = _services.Time.CreateTimer(
+            _ => _services.Ui.Post(() => ShowsExported = false),
+            null,
+            ExportedFor,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>From a file. Only one import item is open at a time, so the Git item closes (DQ-116).</summary>
     [RelayCommand]
     private async Task ImportFromFileAsync()
     {
+        CloseGitItem();
         if (_sources is not null && await _sources.ImportFromFileAsync(ActingPlace).ConfigureAwait(false))
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);
@@ -296,12 +406,32 @@ public sealed partial class AgentsViewModel
         IsEnteringGitAddress = true;
     }
 
+    /// <summary>Cancel: while the address is fetched, stops the fetch and keeps what was typed; otherwise closes the item (DQ-116).</summary>
     [RelayCommand]
-    private void CancelGitAddress() => IsEnteringGitAddress = false;
+    private void CancelGitAddress()
+    {
+        if (_gitFetch is { } fetch)
+        {
+            fetch.Cancel();
+            return;
+        }
 
-    private bool CanConfirmGitImport() => IsEnteringGitAddress && !string.IsNullOrWhiteSpace(GitAddress);
+        IsEnteringGitAddress = false;
+    }
 
-    /// <summary>Import from the address typed (Enter in either box): the boxes close and the import's preview opens.</summary>
+    /// <summary>Closes the Git item, stopping a fetch on its way. Call on the UI thread.</summary>
+    private void CloseGitItem()
+    {
+        _gitFetch?.Cancel();
+        IsEnteringGitAddress = false;
+    }
+
+    private bool CanConfirmGitImport() => IsEnteringGitAddress && !IsFetchingGit && !string.IsNullOrWhiteSpace(GitAddress);
+
+    /// <summary>
+    /// Import from the address typed (Enter in either box): the boxes stay, read-only, while it is fetched; they close when
+    /// the import's preview opens; a refused address or a failed fetch says why in the import's dialog and keeps them (DQ-116).
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanConfirmGitImport))]
     private async Task ConfirmGitImportAsync()
     {
@@ -312,8 +442,27 @@ public sealed partial class AgentsViewModel
 
         string address = GitAddress.Trim();
         string? folder = string.IsNullOrWhiteSpace(GitFolder) ? null : GitFolder.Trim();
-        IsEnteringGitAddress = false;
-        if (await _sources.ImportFromGitAsync(ActingPlace, address, folder).ConfigureAwait(false))
+        CancellationTokenSource fetch = new();
+        _gitFetch = fetch;
+        IsFetchingGit = true;
+        bool imported;
+        try
+        {
+            imported = await _sources.ImportFromGitAsync(
+                ActingPlace, address, folder, () => _services.Ui.Post(() => IsEnteringGitAddress = false), fetch.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Let go of the fetch on the UI thread, where Cancel reads it, so Cancel never finds it disposed.
+            _services.Ui.Post(() =>
+            {
+                _gitFetch = null;
+                fetch.Dispose();
+                IsFetchingGit = false;
+            });
+        }
+
+        if (imported)
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);
         }
