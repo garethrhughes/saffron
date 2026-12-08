@@ -41,6 +41,9 @@ $R/scripts/fidelity/check-engine.sh   $R/out/engine/$(date +%s)          # the a
 $R/scripts/fidelity/window-frame/check.sh $R/out/window-frame/$(date +%s) # nested headless KWin; local only
 ```
 
+The repository's `.tool-versions` names Node 24 (as CI), then 25.8.0, then `system`: Saffron's sandboxed `check`
+(`.saffron/commands.yml`) cannot see `~/.tool-versions`, so asdf needs one in the tree to find a Node for the privacy guard.
+
 To see the app's icon in the desktop's launcher and task manager for a build run from `bin/`:
 `scripts/dev/install-desktop-entry.sh` (and `uninstall-desktop-entry.sh` to take it away). Both write only
 under `$XDG_DATA_HOME` (default `~/.local/share`). After changing the designer's icon, run

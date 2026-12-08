@@ -1,3 +1,4 @@
 # CI runs Node 24 (.github/workflows/ci.yml). asdf takes the first version installed: 25.8.0 is the fallback for a
-# machine without 24, so the privacy guard runs in Saffron's sandbox, where the home folder's .tool-versions is hidden.
-nodejs 24.23.0 25.8.0
+# machine without 24, so the privacy guard runs in Saffron's sandbox, where the home folder's .tool-versions is hidden;
+# system, last, is whatever Node is on the PATH where neither is installed (docs/ci.md).
+nodejs 24.23.0 25.8.0 system

@@ -302,12 +302,15 @@ which MSBuild's build servers and worker nodes, `dotnet test`'s link to its test
 use. So `check` restores and builds with `--disable-build-servers -m:1`, restores with `-p:NuGetAudit=false` (CI's restore
 keeps the audit), runs each test app directly with `-trait- Category=Host`, and checks whitespace with `dotnet format
 whitespace . --folder --exclude spikes` (the build already fails on style and analyzer warnings, `EnforceCodeStyleInBuild`;
-CI runs the full format). The tests marked `Category=Host` need what the sandbox withholds: a Unix socket (the bridge and
-hub, the peer reader), bwrap's namespaces and the network (the sandbox probes), or Saffron's real git, which refuses a git
-whose files are not root's, as they are not in the sandbox's user namespace (the Git and integrated engine tests); CI runs
-them. A repository `.tool-versions` names Node 24, as CI uses, then 25.8.0 for a machine without it. Run through the real
-`LinuxCommandSandbox` with the detected toolchain folders on a fresh copy of the tree: exit 0 in 123 s, 5,237 tests run in
-13 test apps, none failed, and the privacy guard's 73 pass.
+CI runs the full format). The tests marked `[HostOnly]` (`Saffron.Testing`, which gives the trait `Category=Host` and names
+the reason once) need what the sandbox withholds: a Unix socket (the bridge and hub, the peer reader), bwrap's namespaces
+and the network (the sandbox probes), or Saffron's real git, which refuses a git whose files are not root's, as they are
+not in the sandbox's user namespace (the Git and integrated engine tests); CI runs them. A repository `.tool-versions`
+names Node 24, as CI uses, then 25.8.0, then the system's Node, for a machine without them. Run through the real
+`LinuxCommandSandbox` with the detected toolchain folders on a fresh copy of the tree: exit 0 in 123 s, none failed, and
+the privacy guard's 73 pass. The count first quoted here, 5,237, did not match a measurement (review of 2720aa5); with
+`check`'s filter the 13 test apps run 5,218 tests, and 332 carry the Host trait (5,550 in all), measured on the host on
+2026-12-08 after the review of 2720aa5.
 
 ## 7. `thread.diff`
 
