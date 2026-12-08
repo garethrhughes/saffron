@@ -28,7 +28,11 @@ public sealed record ExpectationFile(string Frame, IReadOnlyList<Expectation> El
 /// Which of "x", "y", "w" and "h" are judged against the tolerance. Defaults to all four. The others are
 /// still shown, in parentheses, and never cause a miss.
 /// </param>
-public sealed record Expectation(string Id, string? Reference = null, IReadOnlyList<string>? Compare = null);
+/// <param name="TextSized">
+/// A header control whose width comes from its words (DQ-111): GTK lays text out in whole pixels, so its x and w are
+/// judged within <see cref="GeometryComparison.TextSizedTolerance"/>; y and h keep the usual tolerance.
+/// </param>
+public sealed record Expectation(string Id, string? Reference = null, IReadOnlyList<string>? Compare = null, bool TextSized = false);
 
 /// <summary>
 /// One entry of the app's samples.json: a point, in CSS pixels at 1x from the top left of the window, and

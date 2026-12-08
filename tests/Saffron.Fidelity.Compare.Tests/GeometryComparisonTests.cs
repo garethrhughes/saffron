@@ -55,6 +55,34 @@ public sealed class GeometryComparisonTests
         Judge(new Box(0 + dx, 0 + dy, 1440 + dw, 44 + dh)).Verdict.ShouldBe(Verdict.Miss);
     }
 
+    private static ComparedElement JudgeTextSized(Box app) =>
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("button:sonnet", true, app.X, app.Y, app.W, app.H)],
+            new ExpectationFile("Main.dc.html", [new Expectation("button:sonnet", TextSized: true)])).Elements.ShouldHaveSingleItem();
+
+    [Theory]
+    [InlineData(3, 0, 0, 0)]
+    [InlineData(-3, 0, 0, 0)]
+    [InlineData(0, 0, 3, 0)]
+    [InlineData(0, 0, -3, 0)]
+    [InlineData(3, 1, -3, 1)]
+    public void A_control_sized_by_its_text_may_be_three_pixels_off_on_x_and_w(double dx, double dy, double dw, double dh)
+    {
+        // DQ-111: GTK's whole-pixel text widens a header control whose width comes from its words.
+        JudgeTextSized(new Box(443 + dx, 844.5 + dy, 79 + dw, 27.5 + dh)).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Theory]
+    [InlineData(3.01, 0, 0, 0)]
+    [InlineData(0, 0, -3.01, 0)]
+    [InlineData(0, 1.01, 0, 0)]
+    [InlineData(0, 0, 0, -1.01)]
+    public void A_control_sized_by_its_text_keeps_one_pixel_on_y_and_h_and_three_on_x_and_w(double dx, double dy, double dw, double dh)
+    {
+        JudgeTextSized(new Box(443 + dx, 844.5 + dy, 79 + dw, 27.5 + dh)).Verdict.ShouldBe(Verdict.Miss);
+    }
+
     [Fact]
     public void Whole_pixel_text_run_rounding_along_a_row_is_inside_the_tolerance()
     {

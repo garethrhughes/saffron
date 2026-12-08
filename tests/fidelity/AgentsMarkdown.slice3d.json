@@ -81,37 +81,22 @@
     },
     {
       "id": "div:View",
-      "compare": [
-        "y",
-        "h"
-      ]
+      "textSized": true
     },
     {
       "id": "button:Form",
-      "compare": [
-        "y",
-        "w",
-        "h"
-      ]
+      "textSized": true
     },
     {
       "id": "button:Markdown",
-      "compare": [
-        "y",
-        "w",
-        "h"
-      ]
+      "textSized": true
     },
     {
       "id": "button:Try in a thread"
     },
     {
       "id": "button:Discard",
-      "compare": [
-        "y",
-        "w",
-        "h"
-      ]
+      "textSized": true
     },
     {
       "id": "button:Save"

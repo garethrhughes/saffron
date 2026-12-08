@@ -29,6 +29,12 @@ public static class GeometryComparison
 {
     public const double Tolerance = 1;
 
+    /// <summary>
+    /// DQ-111 (designer, 2026-12-08): x and w of a header control whose width comes from its text, which GTK lays out in
+    /// whole pixels. Its y and h keep <see cref="Tolerance"/>.
+    /// </summary>
+    public const double TextSizedTolerance = 3;
+
     // The reference rounds to half a pixel and the dump to a thousandth: compare without float noise.
     private const double Epsilon = 1e-9;
 
@@ -61,7 +67,7 @@ public static class GeometryComparison
             }
             else
             {
-                compared.Add(Judge(expectation.Id, judged[index], referenceBox.Value, appBox!.Value));
+                compared.Add(Judge(expectation.Id, judged[index], expectation.TextSized, referenceBox.Value, appBox!.Value));
             }
         }
 
@@ -85,16 +91,17 @@ public static class GeometryComparison
         return boxes;
     }
 
-    private static ComparedElement Judge(string id, JudgedValues judged, Box reference, Box app)
+    private static ComparedElement Judge(string id, JudgedValues judged, bool textSized, Box reference, Box app)
     {
-        (JudgedValues Value, double Delta)[] deltas =
+        double across = textSized ? TextSizedTolerance : Tolerance;
+        (JudgedValues Value, double Delta, double Allowed)[] deltas =
         [
-            (JudgedValues.X, app.X - reference.X),
-            (JudgedValues.Y, app.Y - reference.Y),
-            (JudgedValues.W, app.W - reference.W),
-            (JudgedValues.H, app.H - reference.H),
+            (JudgedValues.X, app.X - reference.X, across),
+            (JudgedValues.Y, app.Y - reference.Y, Tolerance),
+            (JudgedValues.W, app.W - reference.W, across),
+            (JudgedValues.H, app.H - reference.H, Tolerance),
         ];
-        bool within = deltas.All(delta => !judged.HasFlag(delta.Value) || Within(delta.Delta));
+        bool within = deltas.All(delta => !judged.HasFlag(delta.Value) || Within(delta.Delta, delta.Allowed));
         string detail = string.Join(", ", deltas.Select(delta => Format(delta.Delta, judged.HasFlag(delta.Value))));
         return new ComparedElement(id, reference, app, within ? Verdict.Ok : Verdict.Miss, detail);
     }
@@ -131,7 +138,7 @@ public static class GeometryComparison
             : throw new FidelityInputException($"'{expectation.Id}' compares nothing: list at least one of x, y, w, h, or leave 'compare' out.");
     }
 
-    private static bool Within(double delta) => Math.Abs(delta) <= Tolerance + Epsilon;
+    private static bool Within(double delta, double allowed) => Math.Abs(delta) <= allowed + Epsilon;
 
     [Flags]
     private enum JudgedValues
