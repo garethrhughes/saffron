@@ -161,9 +161,10 @@ public enum RoundsAnswer { OneMoreRound, Accept, Stop }
 /// What the rounds card shows while a workflow's loop has used its rounds and asks the user (feature 0016, section 4;
 /// WsRounds). A projection of the thread's state, not an item.
 /// </summary>
+/// <param name="RequestSeq">The loop's <c>request</c> event's seq; passed back with the answer, so an answer is to this question only.</param>
 /// <param name="Rounds">How many rounds the loop has run.</param>
 /// <param name="Agent">The agent of the step the loop's condition names first, for the title; null when it names no agent step.</param>
-public sealed record RoundsCard(int Rounds, string? Agent);
+public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent);
 
 /// <summary>The words a gate's answer is written with (feature 0016, section 5; ADR 0058, point 4). A gate may list others.</summary>
 public static class GateAnswers

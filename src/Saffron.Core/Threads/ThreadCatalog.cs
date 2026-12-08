@@ -235,6 +235,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The step execution id of the gate that waits, which its <c>step_finished</c> carries; null while none does.</summary>
     public string? GateExecution { get; set; }
 
+    /// <summary>
+    /// The seq of the <c>request { kind: rounds_exhausted }</c> while a loop whose rounds ran out asks the user (feature 0016,
+    /// section 4; infosec L-1 of streams A and B): only an answer that names it is taken. Null otherwise.
+    /// </summary>
+    public long? RoundsRequestSeq { get; set; }
+
     /// <summary>The system notification for a gate or a loop that asks the user (DQ-40), withdrawn when it is answered.</summary>
     public string? QuestionNotification { get; set; }
 

@@ -629,10 +629,10 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(SendBlock.None);
     }
 
-    private readonly List<(ThreadId Thread, RoundsAnswer Answer)> _roundsAnswers = [];
+    private readonly List<(ThreadId Thread, long RequestSeq, RoundsAnswer Answer)> _roundsAnswers = [];
 
     /// <summary>Every answer to a rounds-exhausted thread, in order (feature 0016, section 4).</summary>
-    public IReadOnlyList<(ThreadId Thread, RoundsAnswer Answer)> RoundsAnswers => Snapshot(_roundsAnswers);
+    public IReadOnlyList<(ThreadId Thread, long RequestSeq, RoundsAnswer Answer)> RoundsAnswers => Snapshot(_roundsAnswers);
 
     /// <summary>
     /// What the next message or answer to a workflow's question returns (feature 0016, stream B), then None again: NotSaved
@@ -641,11 +641,11 @@ public sealed class FakeThreadService : IThreadService
     public SendBlock NextAnswerBlock { get; set; }
 
     /// <summary>Records the answer and takes the rounds card away, unless <see cref="NextAnswerBlock"/> refuses it (feature 0016, section 4).</summary>
-    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, CancellationToken cancellationToken)
+    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
-            _roundsAnswers.Add((thread, answer));
+            _roundsAnswers.Add((thread, requestSeq, answer));
             if (TakeAnswerBlock() is SendBlock refused and not SendBlock.None)
             {
                 return Task.FromResult(refused);

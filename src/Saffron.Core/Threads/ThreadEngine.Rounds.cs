@@ -16,13 +16,13 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, CancellationToken cancellationToken)
+    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ThreadEntry? entry = catalog.Find(thread);
         return entry is null
             ? Task.FromResult(SendBlock.ThreadBusy)
-            : Task.Run(() => ResumeRoundsAsync(entry, answer, RoundsCaller.Answer, message: null, origin: null, note: null, cancellationToken), cancellationToken);
+            : Task.Run(() => ResumeRoundsAsync(entry, answer, RoundsCaller.Answer, requestSeq, message: null, origin: null, note: null, cancellationToken), cancellationToken);
     }
 
     /// <summary>Who moves a thread whose loop ran out of rounds.</summary>
@@ -47,15 +47,19 @@ internal sealed partial class ThreadEngine
     {
         lock (entry.Gate)
         {
-            return CanResumeRounds(entry, retry ? RoundsCaller.Retry : RoundsCaller.Message);
+            return CanResumeRounds(entry, retry ? RoundsCaller.Retry : RoundsCaller.Message, requestSeq: null);
         }
     }
 
-    /// <summary>Whether <paramref name="caller"/> may move the thread now. Under the thread's lock.</summary>
-    private static bool CanResumeRounds(ThreadEntry entry, RoundsCaller caller) =>
+    /// <summary>
+    /// Whether <paramref name="caller"/> may move the thread now: an answer only to the question it asks now, whose
+    /// <c>request</c> is <paramref name="requestSeq"/> (infosec L-1 of streams A and B). Under the thread's lock.
+    /// </summary>
+    private static bool CanResumeRounds(ThreadEntry entry, RoundsCaller caller, long? requestSeq) =>
         !entry.Deleted && entry is { Turn: null, Workflow.Exhausted: true } && caller switch
         {
-            RoundsCaller.Answer => entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted },
+            RoundsCaller.Answer => entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted }
+                && requestSeq is long asked && entry.RoundsRequestSeq == asked,
             RoundsCaller.Retry => entry is { State: ThreadState.Failed, Failure.CanRetry: true },
             _ => entry.State is ThreadState.Failed or ThreadState.Stopped,
         };
@@ -76,7 +80,7 @@ internal sealed partial class ThreadEngine
     /// was and the failure goes back to the caller, as an approval's answer does (review of stream A, Major 1).
     /// </summary>
     private async Task<SendBlock> ResumeRoundsAsync(
-        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, string? message, string? origin, string? note, CancellationToken cancellationToken)
+        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, string? note, CancellationToken cancellationToken)
     {
         // Stop runs nothing, so the provider is not checked for it.
         (RuntimeApproval? approval, SendBlock block) = answer == RoundsAnswer.Stop
@@ -93,7 +97,7 @@ internal sealed partial class ThreadEngine
         List<ThreadItem> shown = [];
         using (entry.Enter())
         {
-            if (!CanResumeRounds(entry, caller) || entry.Workflow is not ThreadWorkflow workflow)
+            if (!CanResumeRounds(entry, caller, requestSeq) || entry.Workflow is not ThreadWorkflow workflow)
             {
                 return SendBlock.ThreadBusy;
             }
@@ -114,10 +118,11 @@ internal sealed partial class ThreadEngine
             firstSeq = entry.NextSeq;
             withdrawn = entry.QuestionNotification;
             entry.QuestionNotification = null;
+            entry.RoundsRequestSeq = null;
             List<WriteOp> ops = [];
             if (caller == RoundsCaller.Answer)
             {
-                DecisionPayload decision = new(CallId: null, RequestSeq: null, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.RoundsExhausted);
+                DecisionPayload decision = new(CallId: null, requestSeq, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.RoundsExhausted);
                 ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId: null)));
             }
 
@@ -227,6 +232,7 @@ internal sealed partial class ThreadEngine
         private readonly FailureCard? _failure = entry.Failure;
         private readonly GateCard? _gate = entry.GateCard;
         private readonly string? _gateExecution = entry.GateExecution;
+        private readonly long? _roundsRequest = entry.RoundsRequestSeq;
         private readonly string? _notification = entry.QuestionNotification;
 
         /// <summary>The thread had a card, which the stored move takes away.</summary>
@@ -240,6 +246,7 @@ internal sealed partial class ThreadEngine
             entry.Failure = _failure;
             entry.GateCard = _gate;
             entry.GateExecution = _gateExecution;
+            entry.RoundsRequestSeq = _roundsRequest;
             entry.QuestionNotification = _notification;
             entry.Turn = null;
         }

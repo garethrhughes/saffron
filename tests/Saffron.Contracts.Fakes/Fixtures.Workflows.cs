@@ -114,7 +114,7 @@ public static partial class Fixtures
     {
         FakeWorld world = ActiveThread(time);
         ThreadHeader header = MainHeader(ThreadState.NeedsYou) with { Reason = ThreadStateReason.RoundsExhausted };
-        world.Threads.AddThread(header, RoundsItems, new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, rounds: new RoundsCard(3, "reviewer"));
+        world.Threads.AddThread(header, RoundsItems, new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, rounds: new RoundsCard(10, 3, "reviewer"));
         world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted), ProjectSaffron, 0));
         return world;
     }

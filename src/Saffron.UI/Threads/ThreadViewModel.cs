@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Changes;
@@ -384,21 +385,32 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         int round = ((StepHeaderRow)Rows[newest]).Round!.Value;
+        string? loop = ((StepHeaderRow)Rows[newest]).Loop;
         int first = newest;
-        for (int index = newest - 1; index >= 0 && Rows[index] is not RoundsFoldRow; index--)
+        for (int index = newest - 1; index >= 0; index--)
         {
-            if (Rows[index] is StepHeaderRow step)
+            // Review of streams A and B, Minor 1: a header of another loop with the same round number is not this round's,
+            // but a loop inside this one, run in this round, is (and so is a fold of that inner loop's earlier rounds).
+            StepHeaderRow? step = Rows[index] switch
             {
-                if (step.Round != round)
-                {
-                    break;
-                }
-
-                first = index;
+                StepHeaderRow header => header,
+                RoundsFoldRow inner => inner.Folded.OfType<StepHeaderRow>().FirstOrDefault(),
+                _ => null,
+            };
+            if (step is null && Rows[index] is not RoundsFoldRow)
+            {
+                continue;
             }
+
+            if (step is null || RoundIn(step, loop) != round)
+            {
+                break;
+            }
+
+            first = index;
         }
 
-        (int start, int foldIndex) = EarlierRoundsStart(first, round, ((StepHeaderRow)Rows[first]).Loop);
+        (int start, int foldIndex) = EarlierRoundsStart(first, round, loop);
         if (start < 0)
         {
             return;
@@ -435,7 +447,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// begin, and the fold already made for them (or -1): round 1's first step, the fold, or the first row shown when older
     /// rows are not loaded yet and no round-1 step is shown; -1 when there is nothing to fold. Going back, a header outside a
     /// loop, of another run of a loop (<paramref name="loop"/>, third review item 3), of a round not before
-    /// <paramref name="round"/>, or of a round higher than the header after it, belongs to something else and ends the run.
+    /// <paramref name="round"/>, or of a round higher than the header after it, belongs to something else and ends the run. A
+    /// header of a loop inside the run counts as a step of the outer round it ran in (<see cref="RoundIn"/>).
     /// </summary>
     private (int Start, int Fold) EarlierRoundsStart(int first, int round, string? loop)
     {
@@ -450,11 +463,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     foldIndex = foldIndex < 0 ? index : foldIndex;
                     start = index;
                     continue;
-                case StepHeaderRow step when step.Round is not int earlier || earlier >= round || earlier > after
-                    || !string.Equals(step.Loop, loop, StringComparison.Ordinal):
+                case StepHeaderRow step when RoundIn(step, loop) is not int earlier || earlier >= round || earlier > after:
                     return (start, foldIndex);
                 case StepHeaderRow step:
-                    after = step.Round!.Value;
+                    after = RoundIn(step, loop)!.Value;
                     start = after == 1 ? index : start;
                     break;
                 default:
@@ -466,6 +478,31 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         // first step, and older rows are not loaded: round 1 began above the window, so the run starts at its top. Third
         // review, item 1: a round-1 step that is shown starts it, so rows of a step before the loop are never folded.
         return (start >= 0 ? start : HasOlder && first > 0 ? 0 : -1, foldIndex);
+    }
+
+    /// <summary>
+    /// The round of the run of <paramref name="loop"/> that <paramref name="step"/> ran in: its own round when it is a step
+    /// of that run, the round taken from its loop name when it is a step of a loop inside that run (the engine names an
+    /// inner loop's run <c>&lt;loop&gt;r&lt;round&gt;.…</c>; review of streams A and B, Minor 1), and null otherwise.
+    /// </summary>
+    private static int? RoundIn(StepHeaderRow step, string? loop)
+    {
+        if (string.Equals(step.Loop, loop, StringComparison.Ordinal))
+        {
+            return step.Round;
+        }
+
+        string prefix = loop + "r";
+        if (loop is null || step.Loop is not string inner || !inner.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int dot = inner.IndexOf('.', prefix.Length);
+        return dot > prefix.Length
+            && int.TryParse(inner.AsSpan(prefix.Length, dot - prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int round)
+            ? round
+            : null;
     }
 
     /// <summary>Opens a fold of earlier rounds, its rows shown under it as they were, or folds them again.</summary>
@@ -848,9 +885,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private Task AnswerQuestionAsync(QuestionCardRow row, string word)
     {
-        if (row is RoundsCardRow)
+        if (row is RoundsCardRow rounds)
         {
-            return Answered(row, () => _services.Threads.AnswerRoundsAsync(Id, RoundsCardRow.AnswerOf(word), CancellationToken.None), feedback: null);
+            return Answered(row, () => _services.Threads.AnswerRoundsAsync(Id, rounds.Card.RequestSeq, RoundsCardRow.AnswerOf(word), CancellationToken.None), feedback: null);
         }
 
         if (word != GateAnswers.Revise)

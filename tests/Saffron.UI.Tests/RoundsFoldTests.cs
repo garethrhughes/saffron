@@ -320,4 +320,59 @@ public sealed class RoundsFoldTests : IDisposable
 
         _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single().Folded.Select(row => row.Seq).ToList()).ShouldBe([2L, 3L]);
     }
+
+    /// <summary>
+    /// A loop inside a loop (review of streams A and B, Minor 1): outer round 1 runs the developer in inner rounds 1 and 2,
+    /// then the reviewer; outer round 2 runs the developer once, then the reviewer. An inner loop's run is named under the
+    /// outer round it ran in ("1r1.0", "1r2.0"); the outer loop is "1".
+    /// </summary>
+    private static List<ThreadItem> NestedRounds() =>
+    [
+        new StepHeaderItem(1, 1, "plan", "architect", "opus", StepOutcome.HandedOff),
+        new StepHeaderItem(10, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1, "1r1.0"),
+        new StepHeaderItem(11, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2, "1r1.0"),
+        new StepHeaderItem(12, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 1, "1"),
+        new StepHeaderItem(20, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1, "1r2.0"),
+        new StepHeaderItem(21, 3, "review", "reviewer", "sonnet", Round: 2, Loop: "1"),
+    ];
+
+    /// <summary>The rows drawn, then the seqs each fold holds.</summary>
+    private List<string> Shape(ThreadViewModel thread) =>
+    [
+        .. Drawn(thread),
+        .. _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Select(fold => "folded:" + string.Join(',', fold.Folded.Select(row => row.Seq))).ToList()),
+    ];
+
+    [Fact]
+    public void A_loop_inside_a_loop_folds_the_outer_rounds_when_loaded()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(NestedRounds()));
+
+        Shape(thread).ShouldBe(["step:Step 1", "fold:Round 1", "step:Step 2 · round 1", "step:Step 3 · round 2", "folded:10,11,12"]);
+    }
+
+    [Fact]
+    public void A_loop_inside_a_loop_folds_the_same_live_as_loaded()
+    {
+        List<ThreadItem> items = NestedRounds();
+        ThreadViewModel loaded = _harness.Ui.Run(() => Shown(items));
+        ThreadViewModel live = _harness.Ui.Run(() => Shown([items[0]]));
+
+        foreach (ThreadItem item in items.Skip(1))
+        {
+            _harness.Ui.Post(() => live.Apply(new ThreadDeltaBatch([new ItemsAppended([item])])));
+        }
+
+        Shape(live).ShouldBe(Shape(loaded));
+    }
+
+    [Fact]
+    public void An_inner_loops_second_round_in_the_newest_outer_round_stays_with_that_round()
+    {
+        // The first scan took a header by its round alone: the inner loop's round 2 began the outer round 2.
+        List<ThreadItem> items = [.. NestedRounds().Take(5), new StepHeaderItem(22, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2, "1r2.0"), new StepHeaderItem(23, 3, "review", "reviewer", "sonnet", Round: 2, Loop: "1")];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(items));
+
+        Shape(thread).ShouldBe(["step:Step 1", "fold:Round 1", "step:Step 2 · round 1", "step:Step 2 · round 2", "step:Step 3 · round 2", "folded:10,11,12"]);
+    }
 }

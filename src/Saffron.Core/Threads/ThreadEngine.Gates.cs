@@ -212,6 +212,7 @@ internal sealed partial class ThreadEngine
                 shown.Add(FailRoundsExhausted(entry, stepExecutionId, ops));
                 return (ThreadState.Failed, ThreadStateReason.None);
             case WalkStop.Ask:
+                AskRounds(entry, stepExecutionId, ops);
                 return (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted);
             case WalkStop.Gate:
                 EnterGate(entry, workflow, ops);
@@ -359,15 +360,44 @@ internal sealed partial class ThreadEngine
         return document.RootElement.Clone();
     }
 
-    /// <summary>The rounds card while the thread waits for a loop's answer (section 4; WsRounds), or null.</summary>
+    /// <summary>The rounds card while the thread waits for a loop's answer (section 4; WsRounds), or null; it names its request.</summary>
     private static RoundsCard? RoundsCardOf(ThreadEntry entry) =>
-        entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { Exhausted: true } workflow }
-            ? new RoundsCard(workflow.Place.Round ?? 0, workflow.ExhaustedLoopAgent())
+        entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { Exhausted: true } workflow, RoundsRequestSeq: long asked }
+            ? new RoundsCard(asked, workflow.Place.Round ?? 0, workflow.ExhaustedLoopAgent())
             : null;
 
     /// <summary>
+    /// A loop whose rounds ran out asks the user (section 4; infosec L-1 of streams A and B): its <c>request { kind:
+    /// rounds_exhausted }</c>, in the caller's command, which an answer must name. The caller sets the state. Under the
+    /// thread's lock.
+    /// </summary>
+    private void AskRounds(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
+    {
+        StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(RequestPayload.ForRoundsExhausted(), EventJson.Default.RequestPayload), stepExecutionId);
+        ops.Add(new AppendEvent(request));
+        entry.RoundsRequestSeq = request.Seq;
+    }
+
+    /// <summary>
+    /// A thread whose loop asked when the app stopped (section 4): the question again, from its last <c>request</c>, as a
+    /// gate's is. False when that is not a loop's, and the thread is recovered as any other thread that needed the user.
+    /// </summary>
+    private async Task<bool> LoadRoundsAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoredEvent> asked = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.Request], cancellationToken).ConfigureAwait(false);
+        if (asked.Count == 0 || ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload) is not { Kind: WorkflowDecisions.RoundsExhausted })
+        {
+            return false;
+        }
+
+        entry.RoundsRequestSeq = asked[0].Seq;
+        return true;
+    }
+
+    /// <summary>
     /// Sends the notification for a gate or a loop that waits for the user, once (DQ-40: it carries no content from the thread).
-    /// Called once the store holds the state.
+    /// Called once the store holds the state. It is sent outside the thread's lock, so a delete or an answer that took it
+    /// meanwhile withdrew it before it was up: it is withdrawn again once sent (infosec N-2 of streams A and B).
     /// </summary>
     private void NotifyQuestion(ThreadEntry entry)
     {
@@ -384,6 +414,16 @@ internal sealed partial class ThreadEngine
         }
 
         notifier.NeedsYou(new ThreadId(entry.Id), id);
+        bool taken;
+        using (entry.Enter())
+        {
+            taken = !string.Equals(entry.QuestionNotification, id, StringComparison.Ordinal);
+        }
+
+        if (taken)
+        {
+            notifier.Withdraw(id);
+        }
     }
 
     private void Withdraw(string? notificationId)

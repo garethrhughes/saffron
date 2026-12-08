@@ -52,7 +52,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void The_rounds_card_says_how_many_rounds_were_used_and_which_agent_from_fixed_words()
     {
-        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer"))));
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer"))));
 
         card.Title.ShouldBe("Three rounds used, and the reviewer still hasn't met the loop's condition");
         card.Body.ShouldBe("The workflow is set to ask you when rounds run out. Your choice applies to this thread only.");
@@ -61,7 +61,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void A_rounds_card_with_no_agent_names_only_the_condition()
     {
-        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(12, null))));
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 12, null))));
 
         card.Title.ShouldBe("12 rounds used, and the loop's condition still isn't met");
     }
@@ -69,7 +69,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void The_rounds_card_offers_one_more_round_filled_then_accept_and_stop_and_no_terminal()
     {
-        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer"))));
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer"))));
 
         card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe(
         [
@@ -86,19 +86,19 @@ public sealed class QuestionCardTests : IDisposable
     [InlineData("Stop", RoundsAnswer.Stop)]
     public async Task Each_rounds_button_sends_its_answer(string label, RoundsAnswer answer)
     {
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
         RoundsCardRow card = Card<RoundsCardRow>(thread);
 
         await Press(card, label);
         await _harness.Ui.Until(() => Threads.RoundsAnswers.Count == 1);
 
-        Threads.RoundsAnswers.ShouldBe([(Id, answer)]);
+        Threads.RoundsAnswers.ShouldBe([(Id, 40L, answer)]);
     }
 
     [Fact]
     public void A_pressed_button_disables_the_card_and_spins_until_the_engine_answers()
     {
-        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer"))));
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer"))));
 
         bool took = _harness.Ui.Run(() => card.TryTakeAnswer(nameof(RoundsAnswer.Accept)));
 
@@ -111,7 +111,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public async Task A_rounds_answer_not_saved_gives_the_buttons_back_and_says_so_in_the_card()
     {
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
         RoundsCardRow card = Card<RoundsCardRow>(thread);
         Threads.NextAnswerBlock = SendBlock.NotSaved;
 
@@ -302,7 +302,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void Items_that_arrive_while_a_card_shows_go_above_it()
     {
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(2, "reviewer")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "reviewer")));
 
         _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ItemsAppended([new UserMessageItem(5, "And another thing")])])));
 
@@ -325,7 +325,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void At_a_rounds_card_the_composer_cannot_send_and_says_to_answer_the_card_first()
     {
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
         _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
 
         _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeFalse();
@@ -336,7 +336,7 @@ public sealed class QuestionCardTests : IDisposable
     public void A_draft_typed_while_a_card_waits_is_told_why_it_cannot_be_sent()
     {
         // Re-review of stream B, Minor 4: the placeholder is hidden once there is text, so the line above says it.
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
         _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
 
         _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe(RunSentences.AnswerTheCardFirst);
@@ -345,7 +345,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void Without_a_draft_the_placeholder_alone_says_to_answer_the_card_first()
     {
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
 
         _harness.Ui.Run(() => thread.Composer.HasBlockSentence).ShouldBeFalse();
     }
@@ -363,7 +363,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void Once_the_card_goes_the_composer_can_send_again()
     {
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
         _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
 
         _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new RoundsCardChanged(null)])));

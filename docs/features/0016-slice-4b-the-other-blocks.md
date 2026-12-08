@@ -151,12 +151,14 @@ that expands; the step header reads "Step N · round R" (frame). The answer is r
 **As built (stream A, the engine).** A round in which no step ran (every step passed over) counts as at its cap, so a walk
 never repeats the same round for ever; `on_exhausted` then applies. `ask` moves the thread to `needs_you`
 (`rounds_exhausted`) in the command of the step's end; the step's own `step_finished` stays `completed` and its header
-reads Done. No `request` event is written yet: the state is the question, and stream B adds the card, any `request` and the
-notification. The answers are `IThreadService.AnswerRoundsAsync(thread, RoundsAnswer, ...)`, returning `SendBlock` (None,
-ThreadBusy when the thread is not waiting for them, or the provider's block when a step would run). Each writes a
-`decision` with `kind: rounds_exhausted`, `outcome` `one_more_round`, `accept` or `stop`, `by: user` and no call id
-(`call_id` is now optional). Stop leaves the cursor at the loop's end, Stopped; a later message runs one more round. A
-thread waiting for the answer is not recovered at a restart, since nothing was running. `fail` writes an `error` of the new
+reads Done. With the state goes a `request { kind: rounds_exhausted }` in the same command (review fixes of streams A and
+B, infosec L-1), whose seq the rounds card carries. The answers are `IThreadService.AnswerRoundsAsync(thread, requestSeq,
+RoundsAnswer, ...)`, returning `SendBlock` (None, ThreadBusy when the thread is not waiting for that request, so a stale
+answer is refused, or the provider's block when a step would run). Each writes a `decision` with `kind: rounds_exhausted`,
+the request's seq, `outcome` `one_more_round`, `accept` or `stop`, `by: user` and no call id (`call_id` is now optional).
+Stop leaves the cursor at the loop's end, Stopped; a later message runs one more round. A thread waiting for the answer is
+not recovered at a restart, since nothing was running: its card is rebuilt from its last `request`, as a gate's is, and a
+thread whose last request is not a loop's is recovered as any other thread that needed the user. `fail` writes an `error` of the new
 kind `rounds_exhausted` (code `rounds_exhausted`, retryable; the card's sentence is a placeholder); Retry, or a message,
 runs one more round, a Retry's note stored as its message and sent after the step's own. Until stream B adds the rounds card there is no way
 out of `needs_you` (`rounds_exhausted`) in the UI: only the engine's entry point answers it.

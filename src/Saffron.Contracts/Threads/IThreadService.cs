@@ -156,13 +156,13 @@ public interface IThreadService
     Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Answers a workflow thread that needs the user because a loop's rounds ran out (feature 0016, section 4): One more
-    /// round runs the loop again from its first step, Accept goes on after the loop, Stop stops the thread. The answer is a
-    /// <c>decision</c> event. Refused with ThreadBusy when the thread is not waiting for it, or with the provider's block when
-    /// a step would run. <see cref="SendBlock.NotSaved"/> when the store refused the answer: nothing changed, and the thread
-    /// still waits for it.
+    /// Answers the question whose <c>request</c> is <paramref name="requestSeq"/>, asked because a loop's rounds ran out
+    /// (feature 0016, section 4): One more round runs the loop again from its first step, Accept goes on after the loop, Stop
+    /// stops the thread. The answer is a <c>decision</c> event. Refused with ThreadBusy when the thread is not waiting for
+    /// that question, or with the provider's block when a step would run. <see cref="SendBlock.NotSaved"/> when the store
+    /// refused the answer: nothing changed, and the thread still waits for it.
     /// </summary>
-    Task<SendBlock> AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, CancellationToken cancellationToken);
+    Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, CancellationToken cancellationToken);
 
     /// <summary>
     /// Answers the gate whose <c>request</c> is <paramref name="requestSeq"/> (feature 0016, section 5): one of its words,

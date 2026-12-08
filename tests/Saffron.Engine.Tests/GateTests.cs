@@ -450,6 +450,40 @@ public sealed class GateTests : IAsyncDisposable
         EngineFixture.FilesContaining(_fixture.LogDirectory, "FeedbackCanaryRegistry").ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_thread_deleted_as_its_next_question_is_being_notified_leaves_no_notification_up()
+    {
+        // Infosec N-2 of streams A and B: the delete withdrew the notification before it was sent.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Signed off twice
+            steps:
+              - agent: architect
+              - id: brief_ok
+                gate:
+                  show: [architect.plan]
+              - id: plan_ok
+                gate:
+                  show: [architect.files]
+              - agent: developer
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
+        ThreadId thread = await StartAsync();
+        await WaitForAsync(thread, ThreadState.NeedsYou);
+        _fixture.Notifier.BeforeSend = (sent, notification) =>
+        {
+            _fixture.Notifier.BeforeSend = null;
+            TaskCompletionSource withdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _fixture.Notifier.OnWithdraw = _ => withdrawn.TrySetResult();
+            _ = Threads.DeleteAsync(sent, Token);
+            withdrawn.Task.Wait(Token);
+        };
+
+        await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Accept), Token);
+
+        _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
     /// <summary>The next write that appends a <paramref name="kind"/> event fails: refused (0), as the store closes (1), or its channel closed (2).</summary>
     private void RefuseNext(string kind, int failure) => _store!.HoldWrite = command =>
     {

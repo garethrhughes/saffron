@@ -144,13 +144,18 @@ public sealed record ToolResultPayload(string CallId, string Outcome, int Output
 /// <param name="OfferWords">The prefix's words, or null. Confidential, like the command: never logged.</param>
 /// <param name="Kind">
 /// Null for a tool call's request. <c>gate</c> for a workflow's sign-off (feature 0016, section 5), which names its step in
-/// <paramref name="Step"/> and has no call, tool, rule or offer (each empty).
+/// <paramref name="Step"/> and has no call, tool, rule or offer (each empty). <c>rounds_exhausted</c> for a loop that asks
+/// when its rounds ran out (section 4), with no step either.
 /// </param>
 public sealed record RequestPayload(
     string CallId, string Tool, string Reason, string Rule, string Offer, IReadOnlyList<string>? OfferWords, string? Kind = null, string? Step = null)
 {
     /// <summary>A gate's request (feature 0016, section 5).</summary>
     public static RequestPayload ForGate(string step) => new(string.Empty, string.Empty, WorkflowDecisions.Gate, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.Gate, step);
+
+    /// <summary>A loop's request when its rounds ran out with <c>on_exhausted: ask</c> (feature 0016, section 4): no step, call, tool, rule or offer.</summary>
+    public static RequestPayload ForRoundsExhausted() =>
+        new(string.Empty, string.Empty, WorkflowDecisions.RoundsExhausted, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.RoundsExhausted);
 }
 
 /// <summary>

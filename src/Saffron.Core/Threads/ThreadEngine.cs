@@ -115,7 +115,9 @@ internal sealed partial class ThreadEngine(
 
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
-            bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { Exhausted: true };
+            // Infosec L-1 of streams A and B: its card is rebuilt only from the request an answer names, as a gate's is.
+            bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { Exhausted: true } && cutOff.Count == 0
+                && await LoadRoundsAsync(entry, cancellationToken).ConfigureAwait(false);
 
             // Section 5: a gate waits for its answer across a restart too, with its card again.
             bool awaitsGate = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
@@ -663,7 +665,7 @@ internal sealed partial class ThreadEngine(
     /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
         RoundsRanOut(entry, retry: false)
-            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, text, origin: null, note: null, cancellationToken)
+            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, note: null, cancellationToken)
             : ContinueAsync(entry, (current, block) => (block, text, StepText(current, text)), origin: null, note: null, cancellationToken);
 
     /// <summary>
@@ -679,7 +681,7 @@ internal sealed partial class ThreadEngine(
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
-                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, noted ? note : string.Empty, MessageOrigins.Retry, noted ? note : string.Empty, cancellationToken).ConfigureAwait(false);
+                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, noted ? note : string.Empty, cancellationToken).ConfigureAwait(false);
         }
 
         string? typed = entry.Session is null ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
@@ -1747,6 +1749,12 @@ internal sealed partial class ThreadEngine(
                             EnterGate(entry, workflow, ops);
                         }
 
+                        if (walk.Stop == Workflows.WalkStop.Ask)
+                        {
+                            // Infosec L-1 of streams A and B: the question is stored with the state, so an answer names it.
+                            AskRounds(entry, stepExecutionId, ops);
+                        }
+
                         if (walk.Stop == Workflows.WalkStop.Fail)
                         {
                             Post(entry, new ItemsAppended([FailRoundsExhausted(entry, stepExecutionId, ops)]));
@@ -1826,6 +1834,7 @@ internal sealed partial class ThreadEngine(
                 {
                     entry.GateCard = null;
                     entry.GateExecution = null;
+                    entry.RoundsRequestSeq = null;
                 }
             }
 
