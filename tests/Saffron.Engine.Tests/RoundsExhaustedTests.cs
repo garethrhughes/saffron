@@ -58,6 +58,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
             view.Rounds.ShouldBe(new RoundsCard(Asked(), 2, "reviewer"));
         }
 
+        await _fixture.Notifier.SentAsync(1, Token);
         _fixture.Notifier.Showing.Count.ShouldBe(1);
 
         _fixture.Column("SELECT json_extract(payload_json, '$.reason') FROM event WHERE kind = 'state_changed' ORDER BY seq DESC LIMIT 1").ShouldBe(["rounds_exhausted"]);
@@ -128,6 +129,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     public async Task Deleting_a_thread_whose_rounds_ran_out_withdraws_its_notification()
     {
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        await _fixture.Notifier.SentAsync(1, Token);
         _fixture.Notifier.Showing.Count.ShouldBe(1);
 
         await Threads.DeleteAsync(thread, Token);
@@ -496,14 +498,27 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     private IReadOnlyList<string> UserMessages() =>
         _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user' ORDER BY seq");
 
-    /// <summary>Runs the loop's two rounds, each ending with changes requested, to the state <paramref name="onExhausted"/> leaves.</summary>
+    /// <summary>
+    /// Runs the loop's two rounds, each ending with changes requested, to the state <paramref name="onExhausted"/> leaves. A
+    /// loop that asks is waited on until its card shows: the turn's end sets the state before its write commits, and the
+    /// card, and an answer, wait for the store to hold the request (ADR 0056).
+    /// </summary>
     private async Task<ThreadId> ExhaustAsync(string onExhausted, ThreadState state)
     {
         WorkflowFile(onExhausted);
         await _fixture.StartAsync();
         QueueTwoRoundsOfChanges();
         ThreadId thread = await StartAsync();
-        await WaitForAsync(thread, state);
+        if (state == ThreadState.NeedsYou)
+        {
+            await using ThreadView view = _fixture.Observe(thread);
+            await view.WaitForAsync(rested => rested.Rounds is not null);
+        }
+        else
+        {
+            await WaitForAsync(thread, state);
+        }
+
         _fixture.Provider.Requests.Count.ShouldBe(4);
         return thread;
     }
@@ -511,8 +526,8 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     private async Task AnswerAndWaitAsync(ThreadId thread, RoundsAnswer answer, ThreadState state, int steps)
     {
         await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForAsync(rested => rested.Header is not null);
-        (await Threads.AnswerRoundsAsync(thread, Asked(), answer, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(rested => rested.Rounds is not null);
+        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, answer, Token)).ShouldBe(SendBlock.None);
         await view.WaitForAsync(rested => rested.Items.OfType<StepHeaderItem>().Count() == steps && rested.Header?.State == state && rested.Header.State != ThreadState.Working);
     }
 

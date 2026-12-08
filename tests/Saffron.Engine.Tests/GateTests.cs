@@ -72,6 +72,7 @@ public sealed class GateTests : IAsyncDisposable
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') || ':' || json_extract(payload_json, '$.number') FROM event WHERE kind = 'step_started' ORDER BY seq")
             .ShouldBe(["architect:1:1", "brief_ok:1:2"]);
         _fixture.Column("SELECT json_extract(payload_json, '$.reason') FROM event WHERE kind = 'state_changed' ORDER BY seq DESC LIMIT 1").ShouldBe(["gate"]);
+        await _fixture.Notifier.SentAsync(1, Token);
         _fixture.Notifier.Showing.Count.ShouldBe(1);
         StoredEvent request = new("t", 9, "s", EventKinds.Request, DateTimeOffset.UnixEpoch, _fixture.Column("SELECT payload_json FROM event WHERE kind = 'request'").Single(), null, null);
         EventProjection.ToRow(request).Fields.Select(field => $"{field.Name}={field.Value}").ShouldBe(["kind=gate", "step=brief_ok"]);
@@ -172,6 +173,7 @@ public sealed class GateTests : IAsyncDisposable
     public async Task Deleting_a_thread_at_a_gate_withdraws_its_notification()
     {
         ThreadId thread = await AtGateAsync();
+        await _fixture.Notifier.SentAsync(1, Token);
         _fixture.Notifier.Showing.Count.ShouldBe(1);
 
         await Threads.DeleteAsync(thread, Token);
@@ -217,8 +219,9 @@ public sealed class GateTests : IAsyncDisposable
     public async Task Request_changes_with_no_feedback_is_refused_by_the_contract()
     {
         ThreadId thread = await AtGateAsync();
+        long asked = await AskedAsync(thread);
 
-        await Should.ThrowAsync<ArgumentException>(() => Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Revise, "  "), Token));
+        await Should.ThrowAsync<ArgumentException>(() => Threads.AnswerGateAsync(thread, asked, new GateAnswer(GateAnswers.Revise, "  "), Token));
 
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'decision'").ShouldBe(["0"]);
     }
@@ -228,7 +231,7 @@ public sealed class GateTests : IAsyncDisposable
     {
         ThreadId thread = await AtGateAsync();
 
-        (await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerGateAsync(thread, await AskedAsync(thread), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
         await using (ThreadView view = _fixture.Observe(thread))
         {
             await view.WaitForStateAsync(ThreadState.Stopped);
@@ -247,7 +250,7 @@ public sealed class GateTests : IAsyncDisposable
     public async Task A_message_to_a_thread_stopped_at_a_gate_goes_to_the_step_that_ran_last_and_the_gate_asks_again()
     {
         ThreadId thread = await AtGateAsync();
-        (await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerGateAsync(thread, await AskedAsync(thread), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Stopped);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
 
@@ -264,7 +267,7 @@ public sealed class GateTests : IAsyncDisposable
     public async Task A_message_after_stop_records_the_steps_new_output_and_the_gate_shows_it()
     {
         ThreadId thread = await AtGateAsync();
-        (await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerGateAsync(thread, await AskedAsync(thread), new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Stopped);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Replanned));
 
@@ -324,7 +327,7 @@ public sealed class GateTests : IAsyncDisposable
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();
-        await WaitForAsync(thread, ThreadState.NeedsYou);
+        await AskedAsync(thread);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
 
         await AnswerAndWaitAsync(thread, new GateAnswer(GateAnswers.Revise, Feedback), ThreadState.Done, steps: 2);
@@ -355,7 +358,7 @@ public sealed class GateTests : IAsyncDisposable
             view.Gate!.Answers.ShouldBe(["ship", "hold"]);
         }
 
-        (await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.ThreadBusy);
+        (await Threads.AnswerGateAsync(thread, await AskedAsync(thread), new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.ThreadBusy);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         await AnswerAndWaitAsync(thread, new GateAnswer("ship"), ThreadState.Done, steps: 2);
 
@@ -367,7 +370,7 @@ public sealed class GateTests : IAsyncDisposable
     public async Task An_answer_to_a_request_that_is_not_waiting_is_refused()
     {
         ThreadId thread = await AtGateAsync();
-        long asked = RequestSeq();
+        long asked = await AskedAsync(thread);
 
         (await Threads.AnswerGateAsync(thread, asked + 1, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.ThreadBusy);
         (await Threads.AnswerGateAsync(thread, asked, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
@@ -387,7 +390,7 @@ public sealed class GateTests : IAsyncDisposable
         string cursor = Cursor();
         RefuseNext(EventKinds.Decision, failure);
 
-        (await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(word, word == GateAnswers.Revise ? Feedback : null), Token)).ShouldBe(SendBlock.NotSaved);
+        (await Threads.AnswerGateAsync(thread, await AskedAsync(thread), new GateAnswer(word, word == GateAnswers.Revise ? Feedback : null), Token)).ShouldBe(SendBlock.NotSaved);
 
         await using (ThreadView view = _fixture.Observe(thread))
         {
@@ -428,7 +431,7 @@ public sealed class GateTests : IAsyncDisposable
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();
-        await WaitForAsync(thread, ThreadState.NeedsYou);
+        await AskedAsync(thread);
 
         await AnswerAndWaitAsync(thread, new GateAnswer("shipcanaryword"), ThreadState.Done, steps: 1);
         await _fixture.CloseAsync();
@@ -471,17 +474,16 @@ public sealed class GateTests : IAsyncDisposable
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();
-        await WaitForAsync(thread, ThreadState.NeedsYou);
-        long gate = RequestSeq();
+        long gate = await AskedAsync(thread);
         (await Threads.AnswerGateAsync(thread, gate, new GateAnswer(GateAnswers.Revise, Feedback), Token)).ShouldBe(SendBlock.None);
 
+        // The rounds card is shown only once the store holds its request (ADR 0056: wait on the card, not the header).
         await using ThreadView view = _fixture.Observe(thread);
-        // The card and the header come in one batch (ShowAnswered).
-        await view.WaitForAsync(rested => rested.Header?.Reason == ThreadStateReason.RoundsExhausted);
-        long asked = RequestSeq();
+        await view.WaitForAsync(rested => rested.Rounds is not null);
+        long asked = view.Rounds!.RequestSeq;
         SendBlock answered = await Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.Stop, Token);
 
-        (asked > gate, view.Rounds?.RequestSeq, answered).ShouldBe((true, (long?)asked, SendBlock.None));
+        (asked > gate, asked, answered).ShouldBe((true, RequestSeq(), SendBlock.None));
     }
 
     [Fact]
@@ -503,7 +505,8 @@ public sealed class GateTests : IAsyncDisposable
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();
-        await WaitForAsync(thread, ThreadState.NeedsYou);
+        long asked = await AskedAsync(thread);
+        await _fixture.Notifier.SentAsync(1, Token);
         _fixture.Notifier.BeforeSend = (sent, notification) =>
         {
             _fixture.Notifier.BeforeSend = null;
@@ -513,7 +516,7 @@ public sealed class GateTests : IAsyncDisposable
             withdrawn.Task.Wait(Token);
         };
 
-        await Threads.AnswerGateAsync(thread, RequestSeq(), new GateAnswer(GateAnswers.Accept), Token);
+        (await Threads.AnswerGateAsync(thread, asked, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
 
         _fixture.Notifier.Showing.ShouldBeEmpty();
     }
@@ -557,23 +560,34 @@ public sealed class GateTests : IAsyncDisposable
               - agent: developer
             """);
 
-    /// <summary>The architect runs once and the thread waits at the gate in round 1.</summary>
+    /// <summary>The architect runs once and the thread waits at the gate in round 1, its card shown.</summary>
     private async Task<ThreadId> AtGateAsync()
     {
         WriteFlow();
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();
-        await WaitForAsync(thread, ThreadState.NeedsYou);
+        await AskedAsync(thread);
         return thread;
+    }
+
+    /// <summary>
+    /// Waits for the gate's card and returns the request it answers. A turn's end sets the state before its write commits;
+    /// the card is shown only once the store holds the request, and only then is an answer taken (ADR 0056).
+    /// </summary>
+    private async Task<long> AskedAsync(ThreadId thread)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(rested => rested.Gate is not null);
+        return view.Gate!.RequestSeq;
     }
 
     /// <summary>Answers the gate waiting now, then waits until <paramref name="steps"/> step headers show and the thread rests in <paramref name="state"/>.</summary>
     private async Task AnswerAndWaitAsync(ThreadId thread, GateAnswer answer, ThreadState state, int steps = 2)
     {
         await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForAsync(rested => rested.Header is not null);
-        (await Threads.AnswerGateAsync(thread, RequestSeq(), answer, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(rested => rested.Gate is not null);
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, answer, Token)).ShouldBe(SendBlock.None);
         await view.WaitForAsync(rested => rested.Items.OfType<StepHeaderItem>().Count() == steps && rested.Header?.State == state && rested.Header.State != ThreadState.Working);
     }
 

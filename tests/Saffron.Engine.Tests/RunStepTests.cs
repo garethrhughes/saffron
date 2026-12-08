@@ -63,7 +63,9 @@ public sealed class RunStepTests : IAsyncDisposable
         }
 
         Steps().ShouldBe(["developer", "tests", "fixer"]);
-        Output("tests").ShouldBe("""{"exit_code":3,"summary":"Exited 3.","output":"runcanary-out\n"}""");
+        // The summary names the time from one second on (DQ-169), which a loaded machine can reach: only its start is fixed.
+        (OutputField("tests", "exit_code"), OutputField("tests", "output")).ShouldBe(("3", "runcanary-out\n"));
+        OutputField("tests", "summary").ShouldStartWith("Exited 3");
         _fixture.Provider.Requests.Count.ShouldBe(2);
         _fixture.Column("SELECT json_extract(payload_json, '$.agent') || ':' || coalesce(json_extract(payload_json, '$.begins'), '') FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.step') = 'tests'")
             .ShouldBe([":"]);
@@ -351,7 +353,9 @@ public sealed class RunStepTests : IAsyncDisposable
         (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        Output("tests").ShouldBe("""{"exit_code":0,"summary":"Exited 0.","output":"copied\n"}""");
+        // As above: the summary's time is not fixed on a loaded machine.
+        (OutputField("tests", "exit_code"), OutputField("tests", "output")).ShouldBe(("0", "copied\n"));
+        OutputField("tests", "summary").ShouldStartWith("Exited 0");
         _fixture.Column("SELECT count(*) FROM thread_definition WHERE kind = 'commands'").ShouldBe(["1"]);
     }
 
@@ -430,6 +434,10 @@ public sealed class RunStepTests : IAsyncDisposable
 
     private IReadOnlyList<string> Rounds() =>
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') FROM event WHERE kind = 'step_started' ORDER BY seq");
+
+    /// <summary>One field of the step's latest output, as SQLite gives it: a JSON null is the text <c>null</c>.</summary>
+    private string OutputField(string step, string field) =>
+        _fixture.Column($"SELECT CASE json_type(payload_json, '$.output.{field}') WHEN 'null' THEN 'null' ELSE json_extract(payload_json, '$.output.{field}') END FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = '{step}' ORDER BY seq DESC LIMIT 1").Single();
 
     private string Output(string step) =>
         _fixture.Column($"SELECT json_extract(payload_json, '$.output') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = '{step}' ORDER BY seq DESC LIMIT 1").Single();
