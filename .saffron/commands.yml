@@ -1,0 +1,8 @@
+# Commands a Saffron workflow's `run` step may name as project.commands.<name> (ADR 0058, point 6).
+# Each is one line, run in the thread's working folder through Saffron's sandbox, and asked for under the
+# thread's permission mode. `check` is what Build with review and the Feature cycle run before the reviewer.
+build: dotnet build Saffron.slnx
+test: dotnet test --solution Saffron.slnx
+format: dotnet format Saffron.slnx --verify-no-changes
+privacy: node --test scripts/__tests__/privacy-screening.test.mjs
+check: dotnet build Saffron.slnx && dotnet test --solution Saffron.slnx --no-build && dotnet format Saffron.slnx --verify-no-changes --no-restore && node --test scripts/__tests__/privacy-screening.test.mjs
