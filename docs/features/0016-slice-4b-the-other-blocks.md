@@ -78,6 +78,12 @@ this part adds. 4c's exit, Feature cycle from brief to "ready to commit", needs 
 - **AC-13** ADR 0051's exit for 4b: a developer and reviewer loop runs until the reviewer passes or asks when rounds run
   out; a gate loops on Request changes; a test command's exit code decides an `if`; a report is written. Each is a test
   against the fake provider and a scenario in `check-live.sh`.
+- **AC-14** Saffron's preamble (ADR 0058 point 11) is on every agent turn, one-agent and workflow step alike: a fixed
+  constant in Core with no vendor or CLI words, filled in only with "step N of M"; it comes before the fenced `with:`
+  values, and the task stays last. It is never shown to the user and never logged. An agent file cannot remove or
+  override it, and an agent file that still carries the old git paragraph, or has it deleted, changes nothing. It
+  describes the rules; the git guard and the sandbox still enforce them. A step that a later gate shows is told to put
+  questions in its returned fields. (Added 2026-12-08 after the review of streams A and B; infosec I-1.)
 
 ## 1. Conditions (Core)
 
@@ -292,7 +298,7 @@ Saffron's own repository gets `.saffron/commands.yml` with `check` (build and te
 | A | §1 conditions, §2 the cursor, §3 `if`/`skipped`, §4 `loop` in the engine (no card), the header's round |
 | B | §4's rounds card and §5 `gate`: engine, contracts and UI |
 | C | §6 `run` and `commands.yml`, §7 `thread.diff`, §8 `report` |
-| D | §9 the root, the shipped files, the live check scenarios; `WorkflowSupport` runs everything but `publish`, `call` |
+| D | §9 the root, the shipped files, the live check scenarios; `WorkflowSupport` runs everything but `publish`, `call`; Saffron's preamble on every agent turn (ADR 0058 point 11, AC-14) |
 
 Then infosec over the whole part, its findings fixed, and `decision-log`.
 
