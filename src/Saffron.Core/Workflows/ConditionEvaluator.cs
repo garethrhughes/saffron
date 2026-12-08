@@ -80,13 +80,19 @@ public static class ConditionEvaluator
             return null;
         }
 
-        if (value.TryGetDecimal(out decimal left) && decimal.TryParse(literal.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal right))
+        if (!value.TryGetDouble(out double wide) || !double.TryParse(literal.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double other))
         {
-            return left.CompareTo(right);
+            return null;
         }
 
-        return value.TryGetDouble(out double wide) && double.TryParse(literal.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double other)
-            ? wide.CompareTo(other)
-            : null;
+        // Decimal where both sides fit it exactly, so 0.1 + 0.2 style rounding never decides; double otherwise, so a value
+        // too small or too precise for a decimal (1e-30) is not read as 0 (review of stream A, nit).
+        return value.TryGetDecimal(out decimal left) && Exact(left, wide)
+            && decimal.TryParse(literal.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal right) && Exact(right, other)
+            ? left.CompareTo(right)
+            : wide.CompareTo(other);
     }
+
+    /// <summary>True when <paramref name="parsed"/> holds the number <paramref name="wide"/> holds, so nothing was lost to a decimal.</summary>
+    private static bool Exact(decimal parsed, double wide) => (double)parsed == wide;
 }

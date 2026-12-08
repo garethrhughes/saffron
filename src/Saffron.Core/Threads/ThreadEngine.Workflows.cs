@@ -812,55 +812,51 @@ internal sealed partial class ThreadEngine
     /// the seq after them, and the gap is intended. Nothing reads seq as contiguous; every reader orders by it and pages from
     /// a seq it was given (infosec, re-review of 4a's second round).
     /// </remarks>
-    private sealed class HandOffUndo
+    private sealed class HandOffUndo(ThreadWorkflow workflow, ThreadEntry entry, ActiveTurn turn)
     {
-        private readonly ThreadWorkflow _workflow;
-        private readonly ThreadEntry _entry;
-        private readonly ActiveTurn _turn;
-        private readonly RuntimeApproval? _approval;
-        private readonly IReadOnlyList<Frame> _frames;
-        private readonly IReadOnlyList<Frame>? _lastRan;
-        private readonly IReadOnlyList<Frame>? _begunAt;
-        private readonly StepHeaderItem? _header;
-        private readonly int _finishedCalls;
-        private readonly Dictionary<string, JsonElement> _outputs;
-        private readonly HashSet<string> _skipped;
-        private readonly Dictionary<string, string> _sessions;
-
-        public HandOffUndo(ThreadWorkflow workflow, ThreadEntry entry, ActiveTurn turn)
-        {
-            _workflow = workflow;
-            _entry = entry;
-            _turn = turn;
-            _approval = turn.Approval;
-            _frames = workflow.Frames;
-            _lastRan = workflow.LastRan;
-            _begunAt = workflow.BegunAt;
-            _header = workflow.Header;
-            _finishedCalls = entry.FinishedCalls;
-            _outputs = new Dictionary<string, JsonElement>(workflow.Outputs, StringComparer.Ordinal);
-            _skipped = new HashSet<string>(workflow.Skipped, StringComparer.Ordinal);
-            _sessions = new Dictionary<string, string>(workflow.Sessions, StringComparer.Ordinal);
-        }
+        private readonly WorkflowMemory _memory = new(workflow);
+        private readonly RuntimeApproval? _approval = turn.Approval;
+        private readonly int _finishedCalls = entry.FinishedCalls;
 
         public void Apply()
         {
-            _workflow.Frames = _frames;
-            _workflow.LastRan = _lastRan;
-            _workflow.BegunAt = _begunAt;
-            _workflow.Header = _header;
-            _entry.FinishedCalls = _finishedCalls;
+            _memory.Restore();
+            entry.FinishedCalls = _finishedCalls;
 
             // Not observable today: a refused handoff ends the turn as storage_failed, whose end reads no approval (only a
             // completed or credential-rejected end does). Put back so memory never holds the next step's check for this one.
-            _turn.Approval = _approval;
-            Restore(_workflow.Outputs, _outputs);
-            _workflow.Skipped.Clear();
-            _workflow.Skipped.UnionWith(_skipped);
-            Restore(_workflow.Sessions, _sessions);
+            turn.Approval = _approval;
+        }
+    }
+
+    /// <summary>
+    /// What a move of the cursor changes in a workflow's memory, as it was before, to put back when the store refuses the
+    /// command that moves it (review of 4a, item 5; review of feature 0016's stream A, Major 1): the cursor, the step that ran
+    /// last, the latest header and where it began, the outputs, the skips and the sessions.
+    /// </summary>
+    private sealed class WorkflowMemory(ThreadWorkflow workflow)
+    {
+        private readonly IReadOnlyList<Frame> _frames = workflow.Frames;
+        private readonly IReadOnlyList<Frame>? _lastRan = workflow.LastRan;
+        private readonly IReadOnlyList<Frame>? _begunAt = workflow.BegunAt;
+        private readonly StepHeaderItem? _header = workflow.Header;
+        private readonly Dictionary<string, JsonElement> _outputs = new(workflow.Outputs, StringComparer.Ordinal);
+        private readonly HashSet<string> _skipped = new(workflow.Skipped, StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _sessions = new(workflow.Sessions, StringComparer.Ordinal);
+
+        public void Restore()
+        {
+            workflow.Frames = _frames;
+            workflow.LastRan = _lastRan;
+            workflow.BegunAt = _begunAt;
+            workflow.Header = _header;
+            Put(workflow.Outputs, _outputs);
+            workflow.Skipped.Clear();
+            workflow.Skipped.UnionWith(_skipped);
+            Put(workflow.Sessions, _sessions);
         }
 
-        private static void Restore<T>(Dictionary<string, T> into, Dictionary<string, T> from)
+        private static void Put<T>(Dictionary<string, T> into, Dictionary<string, T> from)
         {
             into.Clear();
             foreach ((string key, T value) in from)

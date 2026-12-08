@@ -656,8 +656,8 @@ internal sealed partial class ThreadEngine(
     /// <remarks>In a workflow thread the step at the cursor continues (feature 0013, section 4.4); after the end, the last step's agent (AC-10).</remarks>
     /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
-        RoundsRanOut(entry)
-            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, asked: false, text, origin: null, note: null, cancellationToken)
+        RoundsRanOut(entry, retry: false)
+            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, text, origin: null, note: null, cancellationToken)
             : ContinueAsync(entry, (current, block) => (block, text, StepText(current, text)), origin: null, note: null, cancellationToken);
 
     /// <summary>
@@ -669,11 +669,11 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, string? note, CancellationToken cancellationToken)
     {
         bool noted = !string.IsNullOrWhiteSpace(note);
-        if (RoundsRanOut(entry) && entry.Failure is { CanRetry: true })
+        if (RoundsRanOut(entry, retry: true))
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
-                entry, RoundsAnswer.OneMoreRound, asked: false, noted ? note : string.Empty, MessageOrigins.Retry, noted ? note : string.Empty, cancellationToken).ConfigureAwait(false);
+                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, noted ? note : string.Empty, MessageOrigins.Retry, noted ? note : string.Empty, cancellationToken).ConfigureAwait(false);
         }
 
         string? typed = entry.Session is null ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
@@ -1698,7 +1698,9 @@ internal sealed partial class ThreadEngine(
                         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
                         if (walk.Stop == Workflows.WalkStop.Fail)
                         {
-                            FailRoundsExhausted(entry, stepExecutionId, ops);
+                            Post(entry, new ItemsAppended([FailRoundsExhausted(entry, stepExecutionId, ops)]));
+                            LogTurnFailed(logger, RunErrorKind.RoundsExhausted, RoundsExhaustedCode);
+                            Post(entry, new FailureChanged(entry.Failure));
                         }
                     }
                 }
@@ -1752,15 +1754,16 @@ internal sealed partial class ThreadEngine(
         }
     }
 
-    /// <summary>Feature 0016, section 4: a loop's rounds ran out with <c>on_exhausted: fail</c>; the error row and card, Retry running one more round. Under the thread's lock.</summary>
-    private void FailRoundsExhausted(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
+    /// <summary>
+    /// Feature 0016, section 4: a loop's rounds ran out with <c>on_exhausted: fail</c>. The error event and the card, Retry
+    /// running one more round; the caller posts the row and the card, and logs, as its own path does. Under the thread's lock.
+    /// </summary>
+    private RunErrorItem FailRoundsExhausted(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
     {
         StoredEvent error = NewEvent(entry, EventKinds.Error, Error(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, RoundsExhaustedCode), stepExecutionId);
         ops.Add(new AppendEvent(error));
-        Post(entry, new ItemsAppended([new RunErrorItem(error.Seq, RunErrorKind.RoundsExhausted, Retryable: true, RetryAfter: null)]));
-        LogTurnFailed(logger, RunErrorKind.RoundsExhausted, RoundsExhaustedCode);
         entry.Failure = Card(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, entry.FinishedCalls, entry.Agent, RoundsExhaustedCode);
-        Post(entry, new FailureChanged(entry.Failure));
+        return new RunErrorItem(error.Seq, RunErrorKind.RoundsExhausted, Retryable: true, RetryAfter: null);
     }
 
     private async IAsyncEnumerable<ThreadDeltaBatch> ObserveCoreAsync(ThreadEntry? entry, int newestItems, [EnumeratorCancellation] CancellationToken cancellationToken)

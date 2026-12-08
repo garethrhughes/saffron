@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -21,17 +22,43 @@ internal sealed partial class ThreadEngine
         ThreadEntry? entry = catalog.Find(thread);
         return entry is null
             ? Task.FromResult(SendBlock.ThreadBusy)
-            : Task.Run(() => ResumeRoundsAsync(entry, answer, asked: true, message: null, origin: null, note: null, cancellationToken), cancellationToken);
+            : Task.Run(() => ResumeRoundsAsync(entry, answer, RoundsCaller.Answer, message: null, origin: null, note: null, cancellationToken), cancellationToken);
     }
 
-    /// <summary>True when the thread's loop has run out of rounds and the thread is resting Failed or Stopped: a Retry or a message runs one more round.</summary>
-    private static bool RoundsRanOut(ThreadEntry entry)
+    /// <summary>Who moves a thread whose loop ran out of rounds.</summary>
+    private enum RoundsCaller
+    {
+        /// <summary>The user's answer to the thread's <c>needs_you</c> (<c>rounds_exhausted</c>).</summary>
+        Answer,
+
+        /// <summary>Retry on the thread Failed with <c>rounds_exhausted</c>.</summary>
+        Retry,
+
+        /// <summary>A message to the thread at rest Failed or Stopped.</summary>
+        Message,
+    }
+
+    /// <summary>
+    /// True when the thread's loop has run out of rounds and the thread is at rest Failed or Stopped: a message runs one more
+    /// round. With <paramref name="retry"/>, only Failed with a card that can be retried (review of stream A, minor 5: read
+    /// under the lock).
+    /// </summary>
+    private static bool RoundsRanOut(ThreadEntry entry, bool retry)
     {
         lock (entry.Gate)
         {
-            return entry is { Turn: null, State: ThreadState.Failed or ThreadState.Stopped, Workflow.Exhausted: true };
+            return CanResumeRounds(entry, retry ? RoundsCaller.Retry : RoundsCaller.Message);
         }
     }
+
+    /// <summary>Whether <paramref name="caller"/> may move the thread now. Under the thread's lock.</summary>
+    private static bool CanResumeRounds(ThreadEntry entry, RoundsCaller caller) =>
+        !entry.Deleted && entry is { Turn: null, Workflow.Exhausted: true } && caller switch
+        {
+            RoundsCaller.Answer => entry is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted },
+            RoundsCaller.Retry => entry is { State: ThreadState.Failed, Failure.CanRetry: true },
+            _ => entry.State is ThreadState.Failed or ThreadState.Stopped,
+        };
 
     /// <summary>The words of a rounds answer in its <c>decision</c> event.</summary>
     private static string RoundsWord(RoundsAnswer answer) => answer switch
@@ -42,26 +69,30 @@ internal sealed partial class ThreadEngine
     };
 
     /// <summary>
-    /// Moves a thread whose loop ran out of rounds (feature 0016, section 4). <paramref name="asked"/>: the user's answer to
-    /// the thread's <c>needs_you</c>, written as a <c>decision</c>; otherwise a Retry or a message to the thread resting Failed
-    /// or Stopped, which runs one more round and is stored as the user's message (<paramref name="message"/>) and sent after
-    /// the step's own. The walk's conditions, skips and cursor go in the same command as the step's start or the new state.
+    /// Moves a thread whose loop ran out of rounds (feature 0016, section 4). An answer is written as a <c>decision</c>; a
+    /// Retry or a message runs one more round, stored as the user's message (<paramref name="message"/>) and sent after the
+    /// step's own. The walk's conditions, skips and cursor go in the same command as the step's start or the new state. Memory
+    /// is shown, and the step run, only once the store holds the command; a command the store refuses puts memory back as it
+    /// was and the failure goes back to the caller, as an approval's answer does (review of stream A, Major 1).
     /// </summary>
     private async Task<SendBlock> ResumeRoundsAsync(
-        ThreadEntry entry, RoundsAnswer answer, bool asked, string? message, string? origin, string? note, CancellationToken cancellationToken)
+        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, string? message, string? origin, string? note, CancellationToken cancellationToken)
     {
-        (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
+        // Stop runs nothing, so the provider is not checked for it.
+        (RuntimeApproval? approval, SendBlock block) = answer == RoundsAnswer.Stop
+            ? (null, SendBlock.None)
+            : await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
         ActiveTurn? turn = null;
         string sent = string.Empty;
         string stepExecutionId = string.Empty;
         RunId runId = default;
-        ThreadRow row;
         ValueTask written;
+        RoundsUndo undo;
+        long firstSeq;
+        List<ThreadItem> shown = [];
         using (entry.Enter())
         {
-            bool waiting = entry is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted };
-            if (entry.Deleted || entry.Turn is not null || entry.Workflow is not { Exhausted: true } workflow
-                || asked != waiting || (!asked && entry.State is not (ThreadState.Failed or ThreadState.Stopped)))
+            if (!CanResumeRounds(entry, caller) || entry.Workflow is not ThreadWorkflow workflow)
             {
                 return SendBlock.ThreadBusy;
             }
@@ -78,14 +109,17 @@ internal sealed partial class ThreadEngine
                 return block;
             }
 
+            undo = new RoundsUndo(entry, workflow);
+            firstSeq = entry.NextSeq;
             List<WriteOp> ops = [];
-            if (asked)
+            if (caller == RoundsCaller.Answer)
             {
                 DecisionPayload decision = new(CallId: null, RequestSeq: null, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.RoundsExhausted);
                 ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId: null)));
             }
 
-            ClearFailure(entry);
+            // The card goes only once the store holds the move (below).
+            entry.Failure = null;
             if (walk is null)
             {
                 // Stop: the thread stops where it is; a later message runs one more round.
@@ -109,10 +143,10 @@ internal sealed partial class ThreadEngine
                     ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
                     if (message is not null)
                     {
-                        Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, message)]));
+                        shown.Add(origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, message));
                     }
 
-                    Post(entry, new ItemsAppended([workflow.Header!]));
+                    shown.Add(workflow.Header!);
                 }
                 else
                 {
@@ -120,7 +154,7 @@ internal sealed partial class ThreadEngine
                     ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
                     if (walk.Stop == WalkStop.Fail)
                     {
-                        FailRoundsExhausted(entry, stepExecutionId: null, ops);
+                        shown.Add(FailRoundsExhausted(entry, stepExecutionId: null, ops));
                     }
 
                     (ThreadState to, ThreadStateReason reason) = walk.Stop switch
@@ -133,42 +167,94 @@ internal sealed partial class ThreadEngine
                 }
             }
 
-            string word = RoundsWord(asked ? answer : RoundsAnswer.OneMoreRound);
-            RoundsAnswered(logger, word, asked);
-            Post(entry, new HeaderChanged(Header(entry)));
-            Post(entry, new ComposerChanged(Composer(entry)));
-            row = entry.Row;
             written = Queue(new WriteCommand(ops, Flush: true));
+        }
+
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            using (entry.Enter())
+            {
+                undo.Apply();
+                PrepareStep(entry, begins: false, ops: null);
+            }
+
+            if (turn is not null)
+            {
+                turn.MarkDone();
+                turn.Dispose();
+            }
+
+            throw;
+        }
+
+        ThreadRow row;
+        bool failed;
+        using (entry.Enter())
+        {
+            // Shown once stored, in one batch; an observer that subscribed after the seqs were given out read the rows from the store.
+            List<ThreadDelta> changes = [];
+            if (undo.HadFailure || entry.Failure is not null)
+            {
+                changes.Add(new FailureChanged(entry.Failure));
+            }
+
+            changes.Add(new HeaderChanged(Header(entry)));
+            changes.Add(new ComposerChanged(Composer(entry)));
+            foreach (ThreadSubscription subscriber in entry.Subscribers)
+            {
+                subscriber.Post(shown.Count > 0 && subscriber.Watermark < firstSeq ? [new ItemsAppended(shown), .. changes] : changes);
+            }
+
+            failed = entry.Failure is not null;
+            row = entry.Row;
             if (turn is not null && !lifecycle.IsReady)
             {
                 turn.Stop(StopReason.Pause);
             }
         }
 
-        catalog.RowChanged(entry, row);
-        if (turn is null)
+        // Logged once the store holds the move (review of stream A, nit).
+        string word = RoundsWord(caller == RoundsCaller.Answer ? answer : RoundsAnswer.OneMoreRound);
+        RoundsAnswered(logger, word, caller == RoundsCaller.Answer);
+        if (failed)
         {
-            await written.ConfigureAwait(false);
-            return SendBlock.None;
+            LogTurnFailed(logger, RunErrorKind.RoundsExhausted, RoundsExhaustedCode);
         }
 
-        ActiveTurn running = turn;
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    await written.ConfigureAwait(false);
-                }
-                catch (StoreWriteException)
-                {
-                    running.Stop(StopReason.StorageFailed);
-                }
+        catalog.RowChanged(entry, row);
+        if (turn is not null)
+        {
+            ActiveTurn running = turn;
+            _ = Task.Run(() => RunTurnAsync(entry, running, sent, stepExecutionId, runId), CancellationToken.None);
+        }
 
-                await RunTurnAsync(entry, running, sent, stepExecutionId, runId).ConfigureAwait(false);
-            },
-            CancellationToken.None);
         return SendBlock.None;
+    }
+
+    /// <summary>What a move of a thread whose rounds ran out changes, as it was before, to put back when the store refuses it.</summary>
+    private sealed class RoundsUndo(ThreadEntry entry, ThreadWorkflow workflow)
+    {
+        private readonly WorkflowMemory _memory = new(workflow);
+        private readonly ThreadState _state = entry.State;
+        private readonly ThreadStateReason _reason = entry.Reason;
+        private readonly FailureCard? _failure = entry.Failure;
+
+        /// <summary>The thread had a card, which the stored move takes away.</summary>
+        public bool HadFailure => _failure is not null;
+
+        public void Apply()
+        {
+            _memory.Restore();
+            entry.State = _state;
+            entry.Reason = _reason;
+            entry.Failure = _failure;
+            entry.Turn = null;
+        }
     }
 
     /// <summary>A thread at rest moves to <paramref name="to"/>, written when the state or its reason changes. Under the thread's lock.</summary>

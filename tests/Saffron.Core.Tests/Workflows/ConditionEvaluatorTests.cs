@@ -11,7 +11,7 @@ public sealed class ConditionEvaluatorTests
     private static readonly Values Outputs = new(
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["reviewer"] = """{"verdict":"pass","count":2,"ratio":1.0,"ok":true,"note":null,"list":["a"],"result":{"inner":{"score":3}}}""",
+            ["reviewer"] = """{"verdict":"pass","count":2,"ratio":1.0,"tiny":1e-30,"ok":true,"note":null,"list":["a"],"result":{"inner":{"score":3}}}""",
             ["check"] = """{"exit_code":0}""",
         },
         skipped: ["infosec"],
@@ -25,6 +25,7 @@ public sealed class ConditionEvaluatorTests
     [InlineData("reviewer.count == 2", true)]
     [InlineData("reviewer.count == 2.0", true)]
     [InlineData("reviewer.ratio == 1", true)]
+    [InlineData("reviewer.tiny == 0", false)]
     [InlineData("reviewer.count == \"2\"", false)]
     [InlineData("reviewer.count != \"2\"", true)]
     [InlineData("reviewer.ok == true", true)]
@@ -44,6 +45,9 @@ public sealed class ConditionEvaluatorTests
     [InlineData("reviewer.verdict > 1", false)]
     [InlineData("reviewer.verdict < 1", false)]
     [InlineData("reviewer.ok >= 0", false)]
+    [InlineData("reviewer.tiny > 0", true)]
+    [InlineData("reviewer.tiny <= 0", false)]
+    [InlineData("reviewer.tiny < 0.000001", true)]
     public void The_four_orderings_compare_numbers_only_and_a_string_compared_is_false(string condition, bool expected) => Evaluate(condition).ShouldBe(expected);
 
     [Theory]

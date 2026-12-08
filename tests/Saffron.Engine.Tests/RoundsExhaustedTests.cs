@@ -1,6 +1,8 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -21,9 +23,12 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
 
     private readonly EngineFixture _fixture;
 
+    /// <summary>The engine's store as the latest start made it.</summary>
+    private InterceptingStore? _store;
+
     public RoundsExhaustedTests()
     {
-        _fixture = new EngineFixture();
+        _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) };
         _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
         WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
         WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: one_of, values: [approved, changes_requested] }\n");
@@ -168,6 +173,188 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
 
         Steps().ShouldBe(["developer", "reviewer", "developer", "reviewer", "closer"]);
     }
+
+    [Theory]
+    [InlineData(RoundsAnswer.OneMoreRound, 0)]
+    [InlineData(RoundsAnswer.Accept, 0)]
+    [InlineData(RoundsAnswer.Stop, 0)]
+    [InlineData(RoundsAnswer.Accept, 1)]
+    [InlineData(RoundsAnswer.Accept, 2)]
+    public async Task An_answer_the_store_refuses_changes_nothing_and_the_thread_still_waits_for_one(RoundsAnswer answer, int failure)
+    {
+        // Review of stream A, Major 1: memory goes back to what the store holds; the failure goes back to the caller.
+        ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        string cursor = Cursor();
+        RefuseNext(EventKinds.Decision, failure);
+
+        await Should.ThrowAsync<Exception>(() => Threads.AnswerRoundsAsync(thread, answer, Token));
+
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(rested => rested.Header is not null);
+            (view.Header!.State, view.Header.Reason).ShouldBe((ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted));
+            view.Items.OfType<StepHeaderItem>().Count().ShouldBe(4);
+        }
+
+        Cursor().ShouldBe(cursor);
+        _fixture.Provider.Requests.Count.ShouldBe(4);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        await AnswerAndWaitAsync(thread, RoundsAnswer.Accept, ThreadState.Done, steps: 5);
+
+        Steps().ShouldBe(["developer", "reviewer", "developer", "reviewer", "closer"]);
+    }
+
+    [Fact]
+    public async Task A_refused_accept_leaves_the_thread_waiting_after_a_restart_and_no_third_round_begins()
+    {
+        // Review of stream A, Major 1: before the fix, a Retry after the restart ran a round the user had declined.
+        ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        RefuseNext(EventKinds.Decision, failure: 0);
+        await Should.ThrowAsync<StoreWriteException>(() => Threads.AnswerRoundsAsync(thread, RoundsAnswer.Accept, Token));
+
+        await _fixture.RestartAsync();
+
+        _fixture.Column("SELECT state || ':' || coalesce(state_reason, '') FROM thread").ShouldBe(["needs_you:rounds_exhausted"]);
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldNotBe(SendBlock.None);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        await AnswerAndWaitAsync(thread, RoundsAnswer.Accept, ThreadState.Done, steps: 5);
+
+        Steps().ShouldBe(["developer", "reviewer", "developer", "reviewer", "closer"]);
+        _fixture.Provider.Requests.Count.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task A_refused_retry_on_fail_leaves_the_thread_failed_and_a_later_retry_runs_one_more_round()
+    {
+        ThreadId thread = await ExhaustAsync("fail", ThreadState.Failed);
+        RefuseNext(EventKinds.StepStarted, failure: 0);
+
+        await Should.ThrowAsync<StoreWriteException>(() => Threads.RetryAsync(thread, note: null, Token));
+
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(rested => rested.Failure is not null);
+            view.Header!.State.ShouldBe(ThreadState.Failed);
+            view.Failure!.Kind.ShouldBe(RunErrorKind.RoundsExhausted);
+        }
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        Rounds().ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2", "developer:3", "reviewer:3", "closer:"]);
+    }
+
+    [Fact]
+    public async Task A_message_to_a_thread_stopped_at_an_exhausted_loop_runs_one_more_round_and_is_sent_after_the_steps_message()
+    {
+        ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        (await Threads.AnswerRoundsAsync(thread, RoundsAnswer.Stop, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Stopped);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        (await Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        Rounds().ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2", "developer:3", "reviewer:3", "closer:"]);
+        _fixture.Provider.Requests[4].UserMessage.ShouldBe(Task + "\n\nGo on");
+        UserMessages().ShouldBe([Task, "Go on"]);
+    }
+
+    [Fact]
+    public async Task A_message_to_a_thread_failed_with_rounds_exhausted_runs_one_more_round()
+    {
+        ThreadId thread = await ExhaustAsync("fail", ThreadState.Failed);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
+
+        (await Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(rested => rested.Items.OfType<StepHeaderItem>().Count() == 6 && rested.Header?.State == ThreadState.Failed);
+        }
+
+        Rounds().ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2", "developer:3", "reviewer:3"]);
+        _fixture.Provider.Requests[4].UserMessage.ShouldBe(Task + "\n\nGo on");
+    }
+
+    [Fact]
+    public async Task A_retrys_note_is_stored_as_its_message_and_sent_after_the_steps_message()
+    {
+        ThreadId thread = await ExhaustAsync("fail", ThreadState.Failed);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        (await Threads.RetryAsync(thread, "Try harder", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[4].UserMessage.ShouldBe(Task + "\n\nTry harder");
+        _fixture.Column("SELECT json_extract(payload_json, '$.text') || ':' || json_extract(payload_json, '$.note') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.origin') = 'retry'")
+            .ShouldBe(["Try harder:Try harder"]);
+    }
+
+    [Fact]
+    public async Task Retry_on_fail_after_a_restart_runs_one_more_round()
+    {
+        ThreadId thread = await ExhaustAsync("fail", ThreadState.Failed);
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        Rounds().ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2", "developer:3", "reviewer:3", "closer:"]);
+    }
+
+    [Fact]
+    public async Task A_loop_with_no_max_rounds_runs_until_its_condition_holds()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"),
+            "name: Endless\nsteps:\n  - loop:\n      until: reviewer.verdict == \"approved\"\n      steps:\n        - agent: developer\n        - agent: reviewer\n  - agent: closer\n");
+        await _fixture.StartAsync();
+        for (int round = 0; round < 4; round++)
+        {
+            _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+            _fixture.Provider.Enqueue(FakeTurn.Returning(round < 3 ? Changes : Approved));
+        }
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        ThreadId thread = await StartAsync();
+        await WaitForAsync(thread, ThreadState.Done);
+
+        Rounds().ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2", "developer:3", "reviewer:3", "developer:4", "reviewer:4", "closer:"]);
+    }
+
+    /// <summary>The next write that appends a <paramref name="kind"/> event fails: refused (0), as the store closes (1), or its channel closed (2).</summary>
+    private void RefuseNext(string kind, int failure) => _store!.HoldWrite = command =>
+    {
+        if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == kind))
+        {
+            return null;
+        }
+
+        _store.HoldWrite = null;
+        return System.Threading.Tasks.Task.FromException(failure switch
+        {
+            0 => new StoreWriteException("The test refused this write."),
+            1 => new InvalidOperationException("The store is closing."),
+            _ => new System.Threading.Channels.ChannelClosedException(),
+        });
+    };
+
+    private string Cursor() => _fixture.Column("SELECT cursor FROM thread_workflow").Single();
+
+    private IReadOnlyList<string> UserMessages() =>
+        _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user' ORDER BY seq");
 
     /// <summary>Runs the loop's two rounds, each ending with changes requested, to the state <paramref name="onExhausted"/> leaves.</summary>
     private async Task<ThreadId> ExhaustAsync(string onExhausted, ThreadState state)

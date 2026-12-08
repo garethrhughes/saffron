@@ -34,4 +34,15 @@ public sealed class PermissionEventProjectionTests
         row.Fields.Select(field => field.Name + "=" + field.Value).ShouldBe(["outcome=deny", "by=user", "note_chars=" + Canary.Length]);
         row.Fields.ShouldNotContain(field => field.Value.Contains(Canary, StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void A_decision_on_a_loop_whose_rounds_ran_out_shows_its_kind()
+    {
+        // Feature 0016 (review of stream A, nit): the row says what the decision answered.
+        string payload = JsonSerializer.Serialize(new DecisionPayload(null, null, "accept", "user", null, null, 0, null, "rounds_exhausted"), EventJson.Default.DecisionPayload);
+
+        EventLogRow row = EventProjection.ToRow(new StoredEvent("t1", 9, null, EventKinds.Decision, At, payload));
+
+        row.Fields.Select(field => field.Name + "=" + field.Value).ShouldBe(["kind=rounds_exhausted", "outcome=accept", "by=user", "note_chars=0"]);
+    }
 }

@@ -3,7 +3,7 @@
 **Date:** 2026-12-08
 **Status:** In build. Planned 2026-12-08; built through `create-feature` in four streams (§9). **Stream A is built**
 (2026-12-08: §1 conditions, §2 the cursor, §3 `if` and `skipped`, §4's engine part and the header's round; `loop` and `if`
-run). Streams B, C and D are to come.
+run; the review's BLOCK fixed the same day). Streams B, C and D are to come.
 **Source:** Manual: Gareth Hughes, 2026-12-08, "okay start 4b with create-feature". Scope from
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md) and [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md);
 decisions in [ADR 0058](../decisions/0058-slice-4bs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
@@ -86,8 +86,9 @@ compared with `>` is false. Pure and table-tested.
 
 **As built (stream A).** `ConditionEvaluator.Evaluate(Condition, IWorkflowValues)` in `Saffron.Core/Workflows`. A value that
 is JSON `null` is the same as a missing one. `in` is equality with any listed value, so `x in [null]` is true when `x` is
-null. `x != null` is true when `x` has a value (only comparisons *of* a null value are false). Numbers compare as decimals,
-and as doubles when a value is out of decimal's range.
+null. `x != null` is true when `x` has a value (only comparisons *of* a null value are false). Numbers compare as decimals
+when both sides fit a decimal exactly, and as doubles otherwise (so `1e-30` is not read as 0). Inputs resolve as strings,
+so an ordering on an input, such as `inputs.n > 2`, is always false.
 
 ## 2. The cursor
 
@@ -141,7 +142,14 @@ ThreadBusy when the thread is not waiting for them, or the provider's block when
 (`call_id` is now optional). Stop leaves the cursor at the loop's end, Stopped; a later message runs one more round. A
 thread waiting for the answer is not recovered at a restart, since nothing was running. `fail` writes an `error` of the new
 kind `rounds_exhausted` (code `rounds_exhausted`, retryable; the card's sentence is a placeholder); Retry, or a message,
-runs one more round, a Retry's note stored as its message and sent after the step's own.
+runs one more round, a Retry's note stored as its message and sent after the step's own. Until stream B adds the rounds card there is no way
+out of `needs_you` (`rounds_exhausted`) in the UI: only the engine's entry point answers it.
+
+**As built (stream A review fixes).** An answer, a Retry or a message is shown, logged and run only once the store holds
+its command; a command the store refuses (or that throws as the store closes) puts the cursor, outputs, skips, sessions,
+state, reason and card back as they were and the failure goes back to the caller, as an approval's answer does. The
+snapshot is shared with the handoff's undo (`WorkflowMemory`). Stop does not check the provider, since it runs nothing.
+The `fail` card's sentence is DQ-171.
 
 ## 5. `gate`
 
@@ -267,7 +275,8 @@ Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-test
 
 To the designer (placeholders until answered): DQ-164 gate answers other than the three; DQ-165 the Saffron root's label
 in the lists; DQ-166 the rounds card's title for a general condition; DQ-167 Request changes with an empty composer;
-DQ-168 the approval card's title for a run step; DQ-169 a run step's summary sentence; DQ-170 the run row in the thread.
+DQ-168 the approval card's title for a run step; DQ-169 a run step's summary sentence; DQ-170 the run row in the thread; DQ-171 the
+error card's sentence when a loop's rounds ran out with `on_exhausted: fail` (no frame draws it).
 
 ## Decisions
 

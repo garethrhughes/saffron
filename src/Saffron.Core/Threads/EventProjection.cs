@@ -363,6 +363,12 @@ public static class EventProjection
                 case EventKinds.Decision:
                     // Never the note or a rule's words.
                     DecisionPayload decision = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.DecisionPayload)!;
+                    if (decision.Kind is string answered)
+                    {
+                        // Feature 0016: what the decision answered, such as rounds_exhausted.
+                        fields.Add(new EventLogField("kind", answered));
+                    }
+
                     fields.Add(new EventLogField("outcome", decision.Outcome));
                     fields.Add(new EventLogField("by", decision.By));
                     if (decision.Scope is string scope)

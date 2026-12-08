@@ -51,9 +51,12 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
     private readonly EngineFixture _fixture;
     private readonly ConcurrentQueue<WriteCommand> _writes = new();
 
+    /// <summary>The engine's store as the latest start made it.</summary>
+    private InterceptingStore? _store;
+
     public WorkflowBlocksRunTests()
     {
-        _fixture = new EngineFixture { WrapStore = store => new InterceptingStore(store) { BeforeWrite = _writes.Enqueue } };
+        _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) { BeforeWrite = _writes.Enqueue } };
         _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
         WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n  files: { type: paths }\n");
         WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: one_of, values: [approved, changes_requested] }\n");
@@ -353,6 +356,139 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>();
         _fixture.Column("SELECT json_extract(payload_json, '$.round') || ':' || coalesce(json_extract(payload_json, '$.begins'), 0) FROM event WHERE kind = 'step_started' ORDER BY seq")
             .ShouldBe(["1:1", "2:1"]);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("          context: fresh\n", false)]
+    [InlineData("          fresh_each_round: true\n", false)]
+    [InlineData("          context: continue\n", true)]
+    [InlineData("          fresh_each_round: false\n", true)]
+    public async Task A_steps_context_decides_whether_its_next_round_resumes_its_session(string context, bool resumes)
+    {
+        // AC-3 (review of stream A, minor 4): fresh and fresh_each_round: true start a new session each round.
+        Workflow("name: Rounds\nsteps:\n  - loop:\n      until: reviewer.verdict == \"approved\"\n      max_rounds: 3\n      steps:\n        - agent: developer\n"
+            + context + "        - agent: reviewer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        await RunAsync(ThreadState.Done);
+
+        TurnRequest second = _fixture.Provider.Requests[2];
+        if (resumes)
+        {
+            second.Session.ShouldBe(new ResumeSession(((NewSession)_fixture.Provider.Requests[0].Session).Id.ToString()));
+        }
+        else
+        {
+            second.Session.ShouldBeOfType<NewSession>();
+        }
+    }
+
+    [Fact]
+    public async Task A_skip_is_rebuilt_at_load_so_a_condition_on_it_reads_the_same_after_a_restart()
+    {
+        // Review of stream A, Major 2a: round 2 skips the fixer; killed in round 2 and retried, until reads it as skipped.
+        Workflow("""
+            name: Skips
+            steps:
+              - loop:
+                  until: fixer is skipped
+                  max_rounds: 3
+                  steps:
+                    - agent: developer
+                    - if: developer.summary == "Made it."
+                      steps:
+                        - agent: fixer
+                    - agent: reviewer
+            """);
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Fixed));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        await _fixture.StartAfterAKillAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.round') FROM event WHERE kind = 'step_started' ORDER BY seq")
+            .ShouldBe(["developer:1", "fixer:1", "reviewer:1", "developer:2", "reviewer:2", "reviewer:2"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.result') FROM event WHERE kind = 'condition' AND json_extract(payload_json, '$.kind') = 'until' ORDER BY seq")
+            .ShouldBe(["0", "1"]);
+    }
+
+    [Fact]
+    public async Task A_thread_recovered_in_a_loops_round_two_inside_an_if_inside_a_loop_retries_that_step_there()
+    {
+        // AC-11 at any depth (review of stream A, Major 2b): loop › if (then) › loop round 2 › step.
+        Workflow("""
+            name: Nested
+            inputs:
+              brief: { from: task }
+            steps:
+              - loop:
+                  until: reviewer.verdict == "approved"
+                  max_rounds: 3
+                  steps:
+                    - if: inputs.brief == "Add a dark theme"
+                      steps:
+                        - loop:
+                            until: developer.summary == "Done."
+                            max_rounds: 3
+                            steps:
+                              - agent: developer
+                    - agent: reviewer
+            """);
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        await _fixture.StartAfterAKillAsync();
+
+        Cursor().ShouldBe("""{"frames":[{"i":0,"round":1},{"i":0,"branch":"then"},{"i":0,"round":2},{"i":0}]}""");
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done.","files":[]}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.number') || ':' || json_extract(payload_json, '$.round') "
+            + "FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["developer:1:1", "developer:1:2", "developer:1:2", "reviewer:2:1"]);
+        Cursor().ShouldBe("""{"frames":[{"i":1}],"last_ran":[{"i":0,"round":1},{"i":1}]}""");
+    }
+
+    [Fact]
+    public async Task A_refused_handoff_in_a_one_step_loop_puts_back_the_steps_session_and_retry_resumes_it()
+    {
+        // Review of stream A, minor 1: the fresh step's next round forgot its session; the refusal puts it back.
+        Workflow("name: Again\nsteps:\n  - loop:\n      until: developer.summary == \"Done.\"\n      max_rounds: 3\n      steps:\n        - agent: developer\n          context: fresh\n");
+        await _fixture.StartAsync();
+        _store!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await view.DisposeAsync();
+
+        Cursor().ShouldBe("""{"frames":[{"i":0,"round":1},{"i":0}]}""");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done.","files":[]}"""));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[1].Session.ShouldBe(new ResumeSession(((NewSession)_fixture.Provider.Requests[0].Session).Id.ToString()));
+        _fixture.Provider.Requests[2].Session.ShouldBeOfType<NewSession>();
+        _fixture.Column("SELECT json_extract(payload_json, '$.round') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["1", "1", "2"]);
     }
 
     /// <summary>A step whose reply returns <paramref name="returned"/>; as it ends, <paramref name="act"/> stops the turn, whose end is read all the same.</summary>
