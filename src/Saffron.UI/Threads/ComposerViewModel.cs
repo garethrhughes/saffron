@@ -78,7 +78,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// would answer it, so it cannot send until the card is answered (DQ-176).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Placeholder), nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(Placeholder), nameof(CanSubmit), nameof(BlockSentence), nameof(HasBlockSentence))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial bool IsAnswerFirst { get; set; }
 
@@ -136,7 +136,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSubmit))]
-    [NotifyPropertyChangedFor(nameof(IsPlaceholderVisible))]
+    [NotifyPropertyChangedFor(nameof(IsPlaceholderVisible), nameof(BlockSentence), nameof(HasBlockSentence))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial string Text { get; set; } = string.Empty;
 
@@ -201,7 +201,13 @@ public sealed partial class ComposerViewModel : ObservableObject
     public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval or SendBlock.NotSaved) && !IsSubmitting && !IsHeld && !IsAnswerFirst && !IsInputLocked && !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>The one line above a blocked composer, or empty. A missing project's sentence (DQ-51) and the first-run card (DQ-15) say it instead.</summary>
-    public string BlockSentence => IsProjectMissing || ShowsFirstRunCard ? string.Empty : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
+    /// <remarks>
+    /// Re-review of stream B, Minor 4: while a card waits that a message cannot answer, a typed draft hides the placeholder
+    /// that says so, so the line says it instead (empty without a draft, where the placeholder shows).
+    /// </remarks>
+    public string BlockSentence => IsProjectMissing || ShowsFirstRunCard ? string.Empty
+        : IsAnswerFirst ? (string.IsNullOrWhiteSpace(Text) ? string.Empty : RunSentences.AnswerTheCardFirst)
+        : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
 
     public bool HasBlockSentence => BlockSentence.Length > 0;
 

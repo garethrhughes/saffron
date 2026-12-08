@@ -43,10 +43,39 @@ public sealed class RoundsFoldTests : IDisposable
         return items;
     }
 
-    private ThreadViewModel Shown(IReadOnlyList<ThreadItem> items)
+    /// <summary>
+    /// Three rounds whose round 1 holds <paramref name="messages"/> messages, so with a page's worth its header falls outside
+    /// the newest page (re-review of stream B, R1).
+    /// </summary>
+    private static List<ThreadItem> LongRounds(int messages)
+    {
+        List<ThreadItem> items =
+        [
+            new UserMessageItem(1, "Put every model call behind one interface."),
+            new StepHeaderItem(2, 1, "plan", "architect", "opus", StepOutcome.HandedOff),
+            new StepHeaderItem(10, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1),
+        ];
+        long seq = 11;
+        for (int message = 0; message < messages; message++)
+        {
+            items.Add(new UserMessageItem(seq++, $"m{message}"));
+        }
+
+        items.Add(new StepHeaderItem(seq++, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 1));
+        items.Add(new UserMessageItem(seq++, "Reviewed round 1"));
+        items.Add(new StepHeaderItem(seq++, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2));
+        items.Add(new UserMessageItem(seq++, "Built round 2"));
+        items.Add(new StepHeaderItem(seq++, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 2));
+        items.Add(new UserMessageItem(seq++, "Reviewed round 2"));
+        items.Add(new StepHeaderItem(seq++, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 3));
+        items.Add(new UserMessageItem(seq, "Built round 3"));
+        return items;
+    }
+
+    private ThreadViewModel Shown(IReadOnlyList<ThreadItem> items, bool hasOlder = false)
     {
         ThreadViewModel thread = new(_harness.Services, Id);
-        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(Header, items, 1, HasOlder: false, Idle))])));
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(Header, items, 1, hasOlder, Idle))])));
         return thread;
     }
 
@@ -139,5 +168,97 @@ public sealed class RoundsFoldTests : IDisposable
             "step:Step 2 · round 3",
         ]);
         _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single().Folded.Count).ShouldBe(8);
+    }
+
+    [Fact]
+    public void A_thread_opened_with_round_1_outside_its_newest_page_still_folds_the_earlier_rounds()
+    {
+        List<ThreadItem> items = LongRounds(ThreadViewModel.PageSize);
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown([.. items.TakeLast(ThreadViewModel.PageSize)], hasOlder: true));
+
+        Drawn(thread).ShouldBe(["fold:Rounds 1 and 2", "step:Step 2 · round 3", "user:Built round 3"]);
+    }
+
+    [Fact]
+    public async Task Older_rows_paged_in_above_the_fold_go_into_it()
+    {
+        List<ThreadItem> items = LongRounds(ThreadViewModel.PageSize);
+        _harness.World.Threads.AddThread(Header, items, Idle);
+        using ThreadViewModel thread = new(_harness.Services, Id);
+        _harness.Ui.Post(() => thread.Activate());
+        await _harness.Ui.Until(() => thread.HasOlder);
+
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
+        await _harness.Ui.Until(() => !thread.HasOlder);
+
+        Drawn(thread).ShouldBe(
+        [
+            "user:Put every model call behind one interface.",
+            "step:Step 1",
+            "fold:Rounds 1 and 2",
+            "step:Step 2 · round 3",
+            "user:Built round 3",
+        ]);
+    }
+
+    [Fact]
+    public void A_loop_after_another_folds_only_its_own_earlier_rounds()
+    {
+        // Re-review of stream B, N2: two loops one after the other; the second's fold stops at the first loop's rows.
+        List<ThreadItem> items =
+        [
+            new UserMessageItem(1, "Two loops"),
+            new StepHeaderItem(2, 1, "draft", "architect", "opus", StepOutcome.HandedOff, 1),
+            new StepHeaderItem(3, 1, "draft", "architect", "opus", StepOutcome.HandedOff, 2),
+            new StepHeaderItem(4, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1),
+            new StepHeaderItem(5, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2),
+            new StepHeaderItem(6, 2, "build", "developer", "sonnet", Round: 3),
+        ];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(items));
+
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single().Folded.OfType<StepHeaderRow>().Select(header => header.Seq).ToList())
+            .ShouldBe([4L, 5L]);
+    }
+
+    [Fact]
+    public void A_newest_round_that_shows_only_a_later_step_still_folds_the_rounds_before_it()
+    {
+        // WsRounds: round 3 shows the reviewer (step 3) alone; rounds 1 and 2 began with the developer (step 2).
+        List<ThreadItem> items =
+        [
+            new UserMessageItem(1, "Put every model call behind one interface."),
+            new StepHeaderItem(2, 1, "plan", "architect", "opus", StepOutcome.HandedOff),
+            new StepHeaderItem(3, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 1),
+            new StepHeaderItem(4, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 1),
+            new StepHeaderItem(5, 2, "build", "developer", "sonnet", StepOutcome.HandedOff, 2),
+            new StepHeaderItem(6, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 2),
+            new StepHeaderItem(7, 3, "review", "reviewer", "sonnet", StepOutcome.Done, 3),
+        ];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(items));
+
+        Drawn(thread).ShouldBe(["user:Put every model call behind one interface.", "step:Step 1", "fold:Rounds 1 and 2", "step:Step 3 · round 3"]);
+    }
+
+    [Fact]
+    public void A_folded_steps_new_outcome_changes_its_header_and_leaves_the_fold()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(Rounds(3)));
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ItemReplaced(new StepHeaderItem(10, 2, "build", "developer", "sonnet", StepOutcome.Failed, 1))])));
+
+        RoundsFoldRow fold = _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single());
+        _harness.Ui.Run(() => (Drawn(thread)[2], fold.Folded.Count, ((StepHeaderRow)fold.Folded[0]).OutcomeText)).ShouldBe(("fold:Rounds 1 and 2", 8, "Failed"));
+    }
+
+    [Fact]
+    public void A_folded_message_replaced_is_shown_new_when_the_fold_opens()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(Rounds(3)));
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ItemReplaced(new UserMessageItem(11, "Built round 1, again"))])));
+        RoundsFoldRow fold = _harness.Ui.Run(() => thread.Rows.Rows.OfType<RoundsFoldRow>().Single());
+
+        _harness.Ui.Post(() => fold.ToggleCommand.Execute(null));
+
+        Drawn(thread).ShouldContain("user:Built round 1, again");
     }
 }

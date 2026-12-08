@@ -205,6 +205,15 @@ to the architect and goes round again: round 1 of 3.", or "round 2." with no cap
 `MaxRounds`), its title is a heading rather than a name on the card (the Linux head drew the name as a tooltip over the
 card), its diamond has no margin, and it sits on `surface`. The geometry check gains the fold row in WsRounds.
 
+**Re-review fixes (stream B, 2026-12-08), accepted on record (ADR 0042) unless marked.** The fold is built from the rows
+loaded: with round 1's header above the newest page, it starts at the first row shown, and older rows paged in above it go
+into it. Going back it stops where the round rises, or at a round-1 step numbered below every step the later rounds
+ran, so a loop after another folds only its own rounds (a round may show only a later step, as WsRounds' round 3 does). An item replaced
+while folded is replaced in its fold. The hint names the agent of the loop's step given `<gate>.feedback`, or the loop's
+first step when none is, not the step that ran last; in the loop's last round it reads "…: round 3 of 3, the last."
+(placeholder, DQ-177). With a draft typed while a card waits, the line above the composer says "Answer the card above
+first"; without one, the placeholder alone says it.
+
 ## 6. `run` and `.saffron/commands.yml`
 
 `commands.yml`: `{ <name>: <one-line command> }`, names by the step-id rule, at most 64 entries, each at most 4,096
@@ -324,7 +333,8 @@ error card's sentence when a loop's rounds ran out with `on_exhausted: fail` (no
 the composer say when Saffron could not save an answer or a message; DQ-173 the refusal of a workflow whose first step is a
 gate; DQ-174 the composer's placeholder at a gate ("Say what should change"); DQ-175 what the rounds card's composer does
 (Send is refused there now), and whether the earlier rounds' collapsed row needs a summary of its own; DQ-176 the
-composer's placeholder while a rounds card, or a gate without Request changes, waits ("Answer the card above first").
+composer's placeholder while a rounds card, or a gate without Request changes, waits ("Answer the card above first"); DQ-177 the sign-off
+card's line in the loop's last round, where Request changes does not go round again.
 
 ## Decisions
 

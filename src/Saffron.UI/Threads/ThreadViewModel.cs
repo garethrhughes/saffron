@@ -371,8 +371,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Feature 0016, section 4 (WsRounds): once a loop's round 2 or later has begun, its earlier rounds fold into one row
-    /// ("Rounds 1 and 2") above the newest round. A fold already there takes the round that just ended; an open fold keeps
-    /// showing its rows. A loop run whose rounds are behind a step outside the loop is left as it is.
+    /// ("Rounds 1 and 2") above the newest round. A fold already there takes the rounds that ended since, and older rows
+    /// paged in above it (re-review of stream B, R1); an open fold keeps showing its rows. A loop run whose rounds are
+    /// behind a step outside the loop is left as it is.
     /// </summary>
     private void FoldRounds()
     {
@@ -397,71 +398,77 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             }
         }
 
-        (int start, RoundsFoldRow? fold) = FoldStart(first, round);
+        (int start, int foldIndex) = EarlierRoundsStart(first, round, ((StepHeaderRow)Rows[first]).Number);
         if (start < 0)
         {
             return;
         }
 
-        int from = fold is null ? start : start + 1 + (fold.IsExpanded ? fold.Folded.Count : 0);
-        List<TranscriptRow> ended = [];
-        for (int index = from; index < first; index++)
-        {
-            ended.Add(Rows[index]);
-        }
-
-        if (ended.Count == 0)
+        RoundsFoldRow? fold = foldIndex < 0 ? null : (RoundsFoldRow)Rows[foldIndex];
+        int aboveEnd = fold is null ? start : foldIndex;
+        int afterStart = fold is null ? start : foldIndex + 1 + (fold.IsExpanded ? fold.Folded.Count : 0);
+        List<TranscriptRow> above = [.. Rows.Rows.Skip(start).Take(aboveEnd - start)];
+        List<TranscriptRow> after = [.. Rows.Rows.Skip(afterStart).Take(first - afterStart)];
+        if (above.Count == 0 && after.Count == 0)
         {
             return;
         }
 
-        if (fold is null)
+        if (fold is null || above.Count > 0)
         {
-            Rows.RemoveRange(start, ended.Count);
-            InsertRows(start, [new RoundsFoldRow(ended, round - 1, ToggleFold)]);
-            return;
+            // A fold sorts where its first row did, so rows paged in above it make a new one, open or closed as it was.
+            RoundsFoldRow made = new([.. above, .. fold?.Folded ?? [], .. after], round - 1, ToggleFold) { IsExpanded = fold?.IsExpanded ?? false };
+            fold = made;
+        }
+        else
+        {
+            fold.Folded.AddRange(after);
+            fold.LastRound = round - 1;
         }
 
-        fold.Folded.AddRange(ended);
-        fold.LastRound = round - 1;
-        if (!fold.IsExpanded)
-        {
-            Rows.RemoveRange(from, ended.Count);
-            Regroup(start, 1);
-        }
-
-        Rows.Invalidate(start);
+        Rows.RemoveRange(start, first - start);
+        InsertRows(start, fold.IsExpanded ? [fold, .. fold.Folded] : [fold]);
     }
 
     /// <summary>
     /// Where the earlier rounds of the loop run whose round <paramref name="round"/> starts at <paramref name="first"/>
-    /// begin: a fold already made for them, or round 1's first step; -1 when there is nothing to fold.
+    /// begin, and the fold already made for them (or -1): round 1's first step, the fold, or the first row shown when older
+    /// rows are not loaded yet; -1 when there is nothing to fold. Going back, a header outside a loop, of a round not before
+    /// <paramref name="round"/>, of a round higher than the header after it, or of round 1 at a step before the lowest the
+    /// later rounds ran (from <paramref name="lowest"/>) belongs to something else, an earlier loop (N2), and ends the run.
     /// </summary>
-    private (int Start, RoundsFoldRow? Fold) FoldStart(int first, int round)
+    private (int Start, int Fold) EarlierRoundsStart(int first, int round, int lowest)
     {
         int start = -1;
+        int foldIndex = -1;
+        int after = round;
         for (int index = first - 1; index >= 0; index--)
         {
-            if (Rows[index] is RoundsFoldRow fold)
+            switch (Rows[index])
             {
-                return (index, fold);
-            }
-
-            if (Rows[index] is StepHeaderRow step)
-            {
-                if (step.Round is not int earlier || earlier >= round)
-                {
-                    break;
-                }
-
-                if (earlier == 1)
-                {
+                case RoundsFoldRow:
+                    foldIndex = foldIndex < 0 ? index : foldIndex;
                     start = index;
-                }
+                    continue;
+                case StepHeaderRow step when step.Round is not int earlier || earlier >= round || earlier > after
+                    || (earlier == 1 && step.Number < lowest):
+                    return (start, foldIndex);
+                case StepHeaderRow { Round: 1 }:
+                    after = 1;
+                    start = index;
+                    break;
+                case StepHeaderRow step:
+                    after = step.Round!.Value;
+                    lowest = Math.Min(lowest, step.Number);
+                    break;
+                default:
+                    break;
             }
         }
 
-        return (start, null);
+        // Re-review of stream B, R1: the walk reached the first row shown without leaving the loop, and older rows are not
+        // loaded: round 1's first step is above the window, so the run starts at its top.
+        return (HasOlder && first > 0 ? 0 : start, foldIndex);
     }
 
     /// <summary>Opens a fold of earlier rounds, its rows shown under it as they were, or folds them again.</summary>
@@ -762,13 +769,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _services.Ui.Post(() =>
         {
             InsertRows(0, [.. page.Items.SelectMany(RowsFor)]);
-            MarkRunningStep();
             if (page.Items.Count > 0)
             {
                 _oldestLoadedSeq = page.Items[0].Seq;
             }
 
             HasOlder = page.HasOlder;
+
+            // Re-review of stream B, R1: older rounds paged in above a fold go into it.
+            FoldRounds();
+            MarkRunningStep();
             _isLoadingOlder = false;
         });
     }
@@ -1049,7 +1059,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private void Replace(ThreadItem item)
     {
-        int last = Rows.LastIndexOf(row => row.Seq == item.Seq);
+        // Re-review of stream B, Minor 2: an item folded away is replaced in its fold, not looked for among the rows shown.
+        if (Rows.LastIndexOf(row => row is RoundsFoldRow { IsExpanded: false } fold && fold.Folded.Exists(folded => folded.Seq == item.Seq)) is int foldIndex and >= 0)
+        {
+            ReplaceFolded((RoundsFoldRow)Rows[foldIndex], item);
+            return;
+        }
+
+        RoundsFoldRow? open = Rows.Rows.OfType<RoundsFoldRow>().FirstOrDefault(fold => fold.IsExpanded && fold.Folded.Exists(folded => folded.Seq == item.Seq));
+        int last = Rows.LastIndexOf(row => row.Seq == item.Seq && row is not RoundsFoldRow);
         if (last < 0)
         {
             return;
@@ -1094,6 +1112,35 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Rows.RemoveRange(first + kept, last - first + 1 - kept);
         Rows.InsertRange(first + kept, replacement[kept..]);
         Regroup(first + kept, replacement.Length - kept);
+        if (open is not null)
+        {
+            // An open fold shows its rows: it keeps the ones now shown in their place.
+            int at = Rows.LastIndexOf(row => ReferenceEquals(row, open));
+            int count = open.Folded.Count + replacement.Length - (last - first + 1);
+            open.Folded.Clear();
+            open.Folded.AddRange(Rows.Rows.Skip(at + 1).Take(count));
+        }
+    }
+
+    /// <summary>Replaces an item's rows inside a closed fold, as <see cref="Replace"/> does for rows shown.</summary>
+    private void ReplaceFolded(RoundsFoldRow fold, ThreadItem item)
+    {
+        List<TranscriptRow> rows = fold.Folded;
+        int last = rows.FindLastIndex(row => row.Seq == item.Seq);
+        switch (item, rows[last])
+        {
+            case (ToolCallItem tool, ToolCallRow toolRow):
+                toolRow.Update(tool);
+                return;
+            case (StepHeaderItem step, StepHeaderRow header):
+                header.Update(step);
+                return;
+            default:
+                int first = rows.FindIndex(row => row.Seq == item.Seq);
+                rows.RemoveRange(first, last - first + 1);
+                rows.InsertRange(first, RowsFor(item));
+                return;
+        }
     }
 
     /// <summary>A row whose height changed by itself (the returned block's { } JSON) is measured again.</summary>

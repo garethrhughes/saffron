@@ -105,10 +105,19 @@ public static class RunSentences
     /// The sign-off card's line under its fields, in a loop (ThreadCards: "Request changes sends your message to the
     /// architect and goes round again: round 1 of 3."); "round 2" alone when the loop has no cap.
     /// </summary>
-    public static string GateHint(string agent, int round, int? maxRounds) =>
-        string.Create(
-            System.Globalization.CultureInfo.InvariantCulture,
-            $"Request changes sends your message to the {agent} and goes round again: round {round}{(maxRounds is int max ? $" of {max}" : string.Empty)}.");
+    /// <remarks>PLACEHOLDER (DQ-177): in the loop's last round there is no round after it, so the line says "the last" in
+    /// place of "goes round again"; no frame draws that case.</remarks>
+    public static string GateHint(string agent, int round, int? maxRounds)
+    {
+        System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
+        if (maxRounds is int max && round >= max)
+        {
+            return string.Create(invariant, $"Request changes sends your message to the {agent}: round {round} of {max}, the last.");
+        }
+
+        string cap = maxRounds is int limit ? string.Create(invariant, $" of {limit}") : string.Empty;
+        return string.Create(invariant, $"Request changes sends your message to the {agent} and goes round again: round {round}{cap}.");
+    }
 
     /// <summary>The filler at the end of the sign-off card's buttons (ThreadCards).</summary>
     public const string WorkflowPaused = "The workflow is paused";

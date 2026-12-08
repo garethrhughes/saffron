@@ -634,10 +634,6 @@ public static class Metrics
     }
 
     /// <summary>
-    /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
-    /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
-    /// </summary>
-    /// <summary>
     /// A loop's earlier rounds folded into one row (WsRounds, "Rounds 1 and 2"): a 1px border-color box, radius 10, padding
     /// 9 by 12; a 12px chevron at stroke 2.5, the words, and the count in Geist Mono 11 at the right, 10 apart.
     /// </summary>
@@ -674,6 +670,10 @@ public static class Metrics
         public static readonly Thickness GateMarkMargin = new(-SidePanel.DiamondOverhang, 0);
     }
 
+    /// <summary>
+    /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
+    /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
+    /// </summary>
     public static class ApprovalCard
     {
         public const double Border = 1;

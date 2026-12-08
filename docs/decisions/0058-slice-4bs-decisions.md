@@ -62,6 +62,9 @@ root, its shipped `developer` and `reviewer`, and the "Build with review" workfl
     stop carrying that text themselves, and an agent file with the paragraph deleted loses nothing. Asked for by Gareth
     Hughes, 2026-12-08 ("Would it make more sense to have this as part of the harness so this can't be removed from an
     agent?" … "Yes"). Built in stream D.
+12. **Opening a path a gate shows is deferred to 4c** (the Stages view): the sign-off card draws a shown path as the
+    returned block does, as text. No row in the thread opens a file yet, so there is no seam to reuse, and one is not
+    made for one card. Decided in stream B's review, 2026-12-08; feature 0016's AC-5 says so.
 
 ## Consequences
 

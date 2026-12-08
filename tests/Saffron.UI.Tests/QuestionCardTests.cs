@@ -147,6 +147,14 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
+    public void In_its_last_round_the_sign_off_card_does_not_say_it_goes_round_again()
+    {
+        GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Agent = "architect", Round = 3, MaxRounds = 3 })));
+
+        card.Hint.ShouldBe("Request changes sends your message to the architect: round 3 of 3, the last.");
+    }
+
+    [Fact]
     public void A_loop_with_no_cap_says_only_the_round()
     {
         GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Agent = "architect", Round = 2 })));
@@ -322,6 +330,24 @@ public sealed class QuestionCardTests : IDisposable
 
         _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeFalse();
         _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe(RunSentences.AnswerTheCardFirst);
+    }
+
+    [Fact]
+    public void A_draft_typed_while_a_card_waits_is_told_why_it_cannot_be_sent()
+    {
+        // Re-review of stream B, Minor 4: the placeholder is hidden once there is text, so the line above says it.
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
+
+        _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe(RunSentences.AnswerTheCardFirst);
+    }
+
+    [Fact]
+    public void Without_a_draft_the_placeholder_alone_says_to_answer_the_card_first()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+
+        _harness.Ui.Run(() => thread.Composer.HasBlockSentence).ShouldBeFalse();
     }
 
     [Fact]

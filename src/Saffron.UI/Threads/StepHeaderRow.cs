@@ -16,6 +16,9 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     /// <summary>The loop round the step ran in; null outside a loop (feature 0016, section 4).</summary>
     public int? Round { get; } = item.Round;
 
+    /// <summary>The step's 1-based position in the workflow: a fold of rounds stops at a step before its loop's first.</summary>
+    public int Number { get; } = item.Number;
+
     /// <summary>"Step N" as drawn: in capitals, as the frame's <c>text-transform: uppercase</c> (the backend does not transform text).</summary>
     public string StepLabel => StepText.ToUpperInvariant();
 

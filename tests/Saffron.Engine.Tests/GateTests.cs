@@ -82,16 +82,80 @@ public sealed class GateTests : IAsyncDisposable
     {
         WriteFlow();
         await _fixture.StartAsync();
-        RefuseNext(EventKinds.Request, failure: 0);
+
+        // Re-review of stream B, Minor 3: the write is held while the answer is given, with the request's real seq, so
+        // only the guard on an unsaved question can refuse it; then the store refuses the write.
+        TaskCompletionSource<long> requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldWrite = command =>
+        {
+            if (command.Ops.OfType<AppendEvent>().FirstOrDefault(op => op.Event.Kind == EventKinds.Request) is not { } request)
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            requested.SetResult(request.Event.Seq);
+            return held.Task;
+        };
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForStateAsync(ThreadState.NeedsYou);
+        long requestSeq = await requested.Task.WaitAsync(Patience.Limit, Token);
 
-        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);
-        (await Threads.AnswerGateAsync(thread, view.Gate?.RequestSeq ?? 1, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.ThreadBusy);
+        // Answered while the write is still held: the answer must be refused at once, not wait behind the write. Without
+        // the guard it is taken and waits on the held write, and the wait runs out red.
+        SendBlock answered;
+        try
+        {
+            answered = await Threads.AnswerGateAsync(thread, requestSeq, new GateAnswer(GateAnswers.Accept), Token).WaitAsync(Patience.Limit, Token);
+        }
+        finally
+        {
+            held.SetException(new StoreWriteException("The test refused this write."));
+        }
+
+        // Every engine stopped: the refusal's clean-up is done.
+        await _fixture.CloseAsync();
+
+        answered.ShouldBe(SendBlock.ThreadBusy);
+        _fixture.Column("SELECT count(*) FROM event WHERE kind IN ('request', 'decision')").ShouldBe(["0"]);
         view.Gate.ShouldBeNull();
         _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("with:\n                        feedback: brief_ok.feedback", "developer")]
+    [InlineData("with: {}", "architect")]
+    public async Task The_gate_names_the_agent_request_changes_goes_to_not_the_one_that_ran_last(string developerWith, string named)
+    {
+        // Re-review of stream B, Minor 1: the step given <gate>.feedback, or the loop's first step when none is; never
+        // simply the step that ran last (the reviewer here).
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), $$"""
+            name: Signed off
+            steps:
+              - loop:
+                  until: brief_ok.decision == "accept"
+                  max_rounds: 3
+                  steps:
+                    - agent: architect
+                    - agent: developer
+                      {{developerWith}}
+                    - agent: reviewer
+                    - id: brief_ok
+                      gate:
+                        show: [architect.plan]
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"Fine."}"""));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(rested => rested.Gate is not null);
+
+        view.Gate!.Agent.ShouldBe(named);
     }
 
     [Fact]

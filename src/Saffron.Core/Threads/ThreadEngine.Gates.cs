@@ -264,16 +264,66 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The sign-off card (section 5; DQ-10): each shown field as the returned block draws it, read from the outputs now.</summary>
-    /// <remarks>Its hint names the agent of the step that ran last, and the loop's round and cap (ThreadCards).</remarks>
-    private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq) =>
-        new(
+    /// <remarks>Its hint names the agent Request changes goes to, and the loop's round and cap (ThreadCards).</remarks>
+    private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq)
+    {
+        LoopBlock? loop = workflow.Walker.LoopAround(workflow.Frames);
+        return new(
             requestSeq,
             gate.StepId,
             [.. gate.Show.Select(shown => EventProjection.ShownField(shown.ToString(), TypeOf(workflow, shown), workflow.Resolve(shown)))],
             gate.Answers,
-            workflow.LastRan is { } ran && workflow.Walker.StepAt(ran) is AgentBlock last ? last.Agent : null,
+            loop is null ? null : FeedbackAgent(loop, gate),
             workflow.Place.Round,
-            workflow.Walker.LoopAround(workflow.Frames)?.MaxRounds);
+            loop?.MaxRounds);
+    }
+
+    /// <summary>
+    /// Re-review of stream B, Minor 1: the agent of the loop's step given <c>&lt;gate&gt;.feedback</c>, which Request changes
+    /// is sent to; with none given it, the loop's first agent step, where the next round begins. Null when the loop runs no agent.
+    /// </summary>
+    private static string? FeedbackAgent(LoopBlock loop, GateBlock gate)
+    {
+        List<AgentBlock> steps = [.. AgentSteps(loop.Steps)];
+        AgentBlock? given = steps.FirstOrDefault(step => step.With.Any(entry => Mentions(entry.Value, gate.StepId)));
+        return (given ?? steps.FirstOrDefault())?.Agent;
+    }
+
+    private static IEnumerable<AgentBlock> AgentSteps(IReadOnlyList<WorkflowBlock> blocks)
+    {
+        foreach (WorkflowBlock block in blocks)
+        {
+            switch (block)
+            {
+                case AgentBlock agent:
+                    yield return agent;
+                    break;
+                case IfBlock branch:
+                    foreach (AgentBlock inner in AgentSteps([.. branch.Steps, .. branch.Else]))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                case LoopBlock inner:
+                    foreach (AgentBlock step in AgentSteps(inner.Steps))
+                    {
+                        yield return step;
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private static bool Mentions(WithValue value, string gate) => value switch
+    {
+        WithReference { Reference: { Name: var name, Fields: ["feedback", ..] } } => string.Equals(name, gate, StringComparison.Ordinal),
+        WithList list => list.Items.Any(item => Mentions(item, gate)),
+        _ => false,
+    };
 
     /// <summary>The declared type of the field <paramref name="reference"/> names: from its agent's <c>returns:</c>, or a gate's own.</summary>
     private static string? TypeOf(ThreadWorkflow workflow, Reference reference) =>
