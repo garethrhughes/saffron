@@ -290,7 +290,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>The Saffron heading as a screen reader says it: "Saffron, 2".</summary>
     public string SaffronHeading => Threads.AgentSentences.Saffron + ", " + SaffronCount;
 
-    /// <summary>Whether the open file is one of Saffron's own: shown, tried and duplicated, never edited or saved (feature 0016, section 9).</summary>
+    /// <summary>Whether the open file is one of Saffron's own: shown and tried, never edited or saved; a file of its name in the project or at home replaces it (feature 0016, section 9).</summary>
     public bool IsReadOnly => Document?.Ref.Origin == AgentOrigin.Saffron;
 
     /// <summary>The line under a shipped agent's editor. PLACEHOLDER, DQ-186.</summary>

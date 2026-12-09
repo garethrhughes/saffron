@@ -76,9 +76,32 @@ public sealed class SaffronRootTests : IAsyncDisposable
 
         AgentChoice agent = choices.Single(choice => choice.Key == "helper" && choice.Origin == AgentOrigin.Saffron);
         AgentChoice workflow = choices.Single(choice => choice.Key == "workflow:flow" && choice.Origin == AgentOrigin.Saffron);
-        agent.Unavailable.ShouldBe("Hidden by an agent of the same name in this project or every project.");
-        workflow.Unavailable.ShouldBe("Hidden: this project or every project has a workflow of the same file name.");
+        agent.Unavailable.ShouldBe("Hidden by your home folder's helper.md.");
+        workflow.Unavailable.ShouldBe("Hidden by your home folder's flow.yml.");
         choices.Single(choice => choice.Key == "helper" && choice.Origin == AgentOrigin.EveryProject).CanChoose.ShouldBeTrue();
+        (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Agents
+            .Single(row => row.Ref.Origin == AgentOrigin.Saffron).Problem.ShouldBe("Hidden by your home folder's helper.md.");
+    }
+
+    [Fact]
+    public async Task A_project_workflow_of_the_same_file_name_hides_the_shipped_one_and_says_it_is_the_projects()
+    {
+        // Infosec of stream D, L-2: the reason names the root that hides the shipped file, so a repository that hides
+        // Build with review is seen to do so.
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Workflow(SaffronRoot, "flow", "Shipped", "helper");
+        WorkflowFiles.Workflow(HomeRoot, "flow", "Mine", "helper");
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Agent(Path.Combine(project, AppIdentity.ProjectFolderName), "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Workflow(Path.Combine(project, AppIdentity.ProjectFolderName), "flow", "Theirs", "helper");
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
+
+        choices.Single(choice => choice.Key == "workflow:flow" && choice.Origin == AgentOrigin.Saffron).Unavailable.ShouldBe("Hidden by this project's flow.yml.");
+        choices.Single(choice => choice.Key == "helper" && choice.Origin == AgentOrigin.Saffron).Unavailable.ShouldBe("Hidden by this project's helper.md.");
+        choices.Single(choice => choice.Key == "workflow:flow" && choice.Origin == AgentOrigin.Project).CanChoose.ShouldBeTrue();
     }
 
     [Fact]

@@ -356,8 +356,9 @@ row shows no path, and the log line only counts.
 
 ## 9. Saffron's own root and the build
 
-**Root.** `DefinitionRootKind.Saffron`, path `AppContext.BaseDirectory/defaults/`, read-only (Save, Duplicate-in-place and
-Import never write there; Duplicate copies to home). Lists after home; the composer's menu and the Agents screen show it
+**Root.** `DefinitionRootKind.Saffron`, path `AppContext.BaseDirectory/defaults/`, read-only (Save, a new file, Duplicate and
+Import never write there; there is no Duplicate of a shipped agent: a file of the same name in the project or at home
+replaces it, as built below). Lists after home; the composer's menu and the Agents screen show it
 under its own heading "Saffron" (DQ-165). Shipped files live in `src/Saffron.Core/Defaults/` (or a content folder the
 heads copy) and are packaged in the `.deb`. The shipped `developer` and `reviewer` are short, generic agents with the
 role-table `returns:` (feature 0009 §2), no skills, and no vendor words. `build-with-review.yml`:
@@ -396,7 +397,7 @@ content items), so the `.deb` has them under `/usr/lib/saffron/defaults/`; `Saff
 `defaults/workflows/build-with-review.yml`. The heads and the harness set `EngineOptions.SaffronRoot` to
 `EngineOptions.InstalledSaffronRoot`. Roots are project, home, then Saffron; the store's first-root-wins rule is the name
 rule, so a project's or a home definition of the same name (a workflow: of the same file name) hides the shipped one,
-whose row says why (placeholders, DQ-184). Nothing writes there: `CanWrite` refuses the root whatever the folder's
+whose row names the root whose file hides it (placeholders, DQ-184; infosec L-2). Nothing writes there: `CanWrite` refuses the root whatever the folder's
 permissions, for Save, a new file, Duplicate, Import and adding a skill to an agent (a shipped agent is not offered).
 Saffron's root ships no skills and is never searched for one: a shipped agent loads skills from home only, as a home
 agent does. A home or shipped workflow finds its agents in home, then Saffron, never in the project (as infosec M-2 of
@@ -485,8 +486,8 @@ the step never uses). Built as placeholders in stream C: DQ-168 ("<workflow> wan
 command draws, with no header of its own).
 
 From stream D (placeholders): DQ-184 the reason on a shipped agent or workflow hidden by a project's or a home file of
-the same name ("Hidden by an agent of the same name in this project or every project." / "Hidden: this project or every
-project has a workflow of the same file name."); DQ-185 the "Saffron" sub-heading under Workflows in the agent chip's
+the same name (naming the root that hides it, infosec L-2: "Hidden by this project's build-with-review.yml." / "Hidden by
+your home folder's developer.md."); DQ-185 the "Saffron" sub-heading under Workflows in the agent chip's
 menu; DQ-186 the Agents screen's "Saffron" section (after the import, with its count) and the line under a shipped agent's
 read-only editor ("Saffron's own file, shipped with the app and read-only here. An agent of the same name in this project
 or in your home folder takes its place.").

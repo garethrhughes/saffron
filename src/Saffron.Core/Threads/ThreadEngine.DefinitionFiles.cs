@@ -44,7 +44,7 @@ internal sealed partial class ThreadEngine
                     listing.State == AgentListingState.Ready ? listing.Model : null,
                     listing.State switch
                     {
-                        AgentListingState.Hidden => listing.Root == DefinitionRootKind.Saffron ? ShippedAgentHidden : "Hidden by this project's agent of the same name.",
+                        AgentListingState.Hidden => AgentHidden(listing, listed),
                         AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
                         _ => null,
                     },

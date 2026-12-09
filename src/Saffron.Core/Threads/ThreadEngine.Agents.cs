@@ -38,11 +38,17 @@ internal sealed partial class ThreadEngine
     private const string RootHome = "home";
     private const string RootSaffron = "saffron";
 
-    /// <summary>A hidden shipped agent's reason (feature 0016, section 9): a project's or a home agent of its name hides it. PLACEHOLDER, DQ-184.</summary>
-    internal const string ShippedAgentHidden = "Hidden by an agent of the same name in this project or every project.";
+    /// <summary>
+    /// A hidden shipped file's reason (feature 0016, section 9), naming the root whose file of the same name hides it, so a
+    /// repository that hides one of Saffron's own is seen to (infosec of stream D, L-2). PLACEHOLDER, DQ-184.
+    /// </summary>
+    internal static string ShippedHidden(bool byProject, string file) =>
+        byProject ? $"Hidden by this project's {file}." : $"Hidden by your home folder's {file}.";
 
-    /// <summary>A hidden shipped workflow's reason, as <see cref="ShippedAgentHidden"/>. PLACEHOLDER, DQ-184.</summary>
-    internal const string ShippedWorkflowHidden = "Hidden: this project or every project has a workflow of the same file name.";
+    /// <summary>Why an agent listing is hidden: for a shipped one, whose file hides it; otherwise the project's.</summary>
+    internal static string AgentHidden(AgentListing listing, IReadOnlyList<AgentListing> listed) =>
+        listing.Root != DefinitionRootKind.Saffron ? "Hidden by this project's agent of the same name."
+        : ShippedHidden(listed.Any(other => other.Name == listing.Name && other.Root == DefinitionRootKind.Project), listing.Name + ".md");
 
     /// <summary>
     /// Saffron's own read-only definitions root (feature 0016, section 9; ADR 0058, point 9), listed after home; null for none.
@@ -155,7 +161,7 @@ internal sealed partial class ThreadEngine
         {
             string? unavailable = listing.State switch
             {
-                AgentListingState.Hidden => listing.Root == DefinitionRootKind.Saffron ? ShippedAgentHidden : "Hidden by this project's agent of the same name.",
+                AgentListingState.Hidden => AgentHidden(listing, listed),
                 AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
                 _ => null,
             };
@@ -164,17 +170,20 @@ internal sealed partial class ThreadEngine
 
         // Feature 0013, section 5: the workflows after the agents, project first, then home, then Saffron's (feature 0016).
         IReadOnlyList<WorkflowListing> workflows = await Definitions.ListWorkflowsAsync(Roots(source), cancellationToken).ConfigureAwait(false);
-        choices.AddRange(workflows.Select(WorkflowChoice));
+        choices.AddRange(workflows.Select(listing => WorkflowChoice(listing, workflows)));
         return choices;
     }
 
     /// <summary>A workflow's row in the chip's menu (AC-1 to AC-3): its name, and when it cannot be chosen, why.</summary>
-    private static AgentChoice WorkflowChoice(WorkflowListing listing)
+    private static AgentChoice WorkflowChoice(WorkflowListing listing, IReadOnlyList<WorkflowListing> listed)
     {
+        bool byProject = listed.Any(other => other.File == listing.File && other.Root == DefinitionRootKind.Project);
         string? unavailable = listing.State switch
         {
             // DQ-145, as WorkflowRows draws it.
-            WorkflowListingState.Hidden => listing.Root == DefinitionRootKind.Saffron ? ShippedWorkflowHidden : "Hidden: this project has a workflow of the same file name.",
+            WorkflowListingState.Hidden => listing.Root == DefinitionRootKind.Saffron
+                ? ShippedHidden(byProject, listing.File + ".yml")
+                : "Hidden: this project has a workflow of the same file name.",
             WorkflowListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
 
             // DQ-146: a valid file this build can't run yet says only why; the file and line are for a real problem.
