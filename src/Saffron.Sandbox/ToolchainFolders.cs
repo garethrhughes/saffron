@@ -282,6 +282,65 @@ public static class ToolchainFolders
     /// <summary>Every path each of <paramref name="folders"/> is known by: as written, and resolved through its links now.</summary>
     internal static IEnumerable<string> AllForms(IEnumerable<string> folders) => WithForms(folders).SelectMany(folder => folder.Forms).Distinct(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The first denied or masked path whose written path, below the working folder, passes through a link there (one of
+    /// its steps, itself included, is a link): a command could change that link, so the path's masks cannot be trusted and
+    /// the command is refused (<see cref="SandboxReasons.ProtectedPathUnsafe"/>, as for a read-only entry). The way to the
+    /// working folder may be a link; only the steps below it count. Null when there is none.
+    /// </summary>
+    public static string? LinkedInWorkingFolder(SandboxPolicy policy, string? accountHome)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        List<string> homes = HomesOf(policy, accountHome);
+        string work = Path.TrimEndingDirectorySeparator(policy.WorkingDirectory);
+        work = FolderPaths.Resolved(work) is string resolved ? Path.TrimEndingDirectorySeparator(resolved) : work;
+        IEnumerable<string> candidates = DeniedFolders(homes, DataDirectoryOf(policy), RuntimeFoldersOf(policy)).Concat(MaskedIn(homes)).Distinct(StringComparer.Ordinal);
+        return candidates.FirstOrDefault(candidate => StepsBelow(candidate, work) is string[] steps && ThroughALink(work, steps));
+    }
+
+    /// <summary>The steps of <paramref name="path"/> below the first of its parents that is, or resolves to, <paramref name="work"/>; null when none does.</summary>
+    private static string[]? StepsBelow(string path, string work)
+    {
+        string[] segments = Path.TrimEndingDirectorySeparator(path).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (int index = 1; index < segments.Length; index++)
+        {
+            string prefix = "/" + string.Join('/', segments[..index]);
+            if (string.Equals(prefix, work, StringComparison.Ordinal) || string.Equals(FolderPaths.Resolved(prefix), work, StringComparison.Ordinal))
+            {
+                return segments[index..];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Walks <paramref name="steps"/> down from <paramref name="work"/> without following a link: whether one of them is a link.</summary>
+    private static bool ThroughALink(string work, string[] steps)
+    {
+        string path = work;
+        foreach (string step in steps)
+        {
+            path = Path.Combine(path, step);
+            FileSystemInfo info = new FileInfo(path);
+            if (!info.Exists)
+            {
+                info = new DirectoryInfo(path);
+            }
+
+            if (info.LinkTarget is not null)
+            {
+                return true;
+            }
+
+            if (!info.Exists)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The folders the sandbox makes for itself, empty: nothing of the host's in them is shown to lay over.</summary>
     private static IReadOnlyList<string> SandboxOwnFolders { get; } = ["/tmp", "/run", "/dev", "/proc"];
 

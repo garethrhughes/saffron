@@ -212,4 +212,35 @@ public sealed class DeniedAroundProbeTests : IDisposable
         result.Kept.ShouldNotContain("cargocanary");
         result.Kept.ShouldContain("end");
     }
+
+    /// <summary>A denied folder whose path in the working folder passes through a link there: the command is refused, not run.</summary>
+    [Fact]
+    public async Task A_denied_folder_reached_through_a_link_in_the_working_folder_refuses_the_command()
+    {
+        string project = In(".local");
+        Directory.CreateDirectory(Path.Combine(project, "a", "b", "keyrings"));
+        File.WriteAllText(Path.Combine(project, "a", "b", "keyrings", "login.keyring"), "keyringcanary\n");
+        Directory.CreateSymbolicLink(Path.Combine(project, "share"), Path.Combine(project, "a", "b"));
+        SandboxPolicy policy = CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
+
+        CommandResult result = await RunAsync(policy, "cat a/b/keyrings/login.keyring share/keyrings/login.keyring 2>/dev/null; echo ran");
+
+        result.SandboxFailure.ShouldBe(SandboxReasons.ProtectedPathUnsafe);
+        result.Kept.ShouldNotContain("keyringcanary");
+    }
+
+    /// <summary>A masked file whose own path in the working folder is a link there: the command is refused.</summary>
+    [Fact]
+    public async Task A_masked_file_that_is_a_link_in_the_working_folder_refuses_the_command()
+    {
+        string project = In(".cargo");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "kept.toml"), "cargocanary\n");
+        File.CreateSymbolicLink(Path.Combine(project, "credentials.toml"), Path.Combine(project, "kept.toml"));
+        SandboxPolicy policy = CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
+
+        CommandResult result = await RunAsync(policy, "echo ran");
+
+        result.SandboxFailure.ShouldBe(SandboxReasons.ProtectedPathUnsafe);
+    }
 }

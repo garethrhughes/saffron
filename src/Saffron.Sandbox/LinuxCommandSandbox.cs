@@ -143,6 +143,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private static (SandboxPolicy Resolved, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles) Planned(SandboxPolicy policy)
     {
         SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
+        if (ToolchainFolders.LinkedInWorkingFolder(resolved, AccountHomeFolder.Value) is not null)
+        {
+            // A denied or masked path through a link the command could change: fail closed, as for a read-only entry.
+            throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe);
+        }
+
         ToolchainPlan toolchains = ToolchainFolders.Plan(policy.Toolchains, AccountHomeFolder.Value);
         ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
         List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];

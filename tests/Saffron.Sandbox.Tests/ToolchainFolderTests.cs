@@ -554,4 +554,40 @@ public sealed class ToolchainFolderTests : IDisposable
 
         ToolchainFolders.PinnedAbove(work, [Path.Combine(work, "share", "keyrings")]).ShouldBeEmpty();
     }
+
+    // --- a denied or masked path through a link in the working folder (C-1)
+
+    [Fact]
+    public void A_denied_path_that_passes_through_a_link_inside_the_working_folder_is_named()
+    {
+        Directory.Delete(In(".local/share"), recursive: true);
+        Directory.CreateDirectory(In(".local/a/b/keyrings"));
+        Directory.CreateSymbolicLink(In(".local/share"), In(".local/a/b"));
+
+        ToolchainFolders.LinkedInWorkingFolder(Shown(In(".local")), accountHome: null).ShouldBe(In(".local/share/keyrings"));
+    }
+
+    [Fact]
+    public void A_masked_path_that_is_itself_a_link_inside_the_working_folder_is_named()
+    {
+        Directory.CreateDirectory(In(".cargo"));
+        File.WriteAllText(In(".cargo/kept.toml"), "token\n");
+        File.CreateSymbolicLink(In(".cargo/credentials.toml"), In(".cargo/kept.toml"));
+
+        ToolchainFolders.LinkedInWorkingFolder(Shown(In(".cargo")), accountHome: null).ShouldBe(In(".cargo/credentials.toml"));
+    }
+
+    [Fact]
+    public void A_working_folder_with_no_link_below_it_names_nothing() =>
+        ToolchainFolders.LinkedInWorkingFolder(Shown(In(".local")), accountHome: null).ShouldBeNull();
+
+    [Fact]
+    public void A_link_that_is_the_way_to_the_working_folder_names_nothing()
+    {
+        Directory.Delete(In(".local"), recursive: true);
+        Directory.CreateDirectory(In("real/.local/share/keyrings"));
+        Directory.CreateSymbolicLink(In(".local"), In("real/.local"));
+
+        ToolchainFolders.LinkedInWorkingFolder(Shown(In("real/.local")), accountHome: null).ShouldBeNull();
+    }
 }
