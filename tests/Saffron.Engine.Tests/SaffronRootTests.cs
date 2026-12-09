@@ -105,6 +105,36 @@ public sealed class SaffronRootTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_shipped_root_inside_a_registered_project_offers_nothing()
+    {
+        // Infosec of stream D, L-1: a dev build's root is under its repository, which agents can write; it is not trusted.
+        _fixture.SaffronRoot = Path.Combine(_fixture.Root, "projects", "plain", "bin", "defaults");
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        await _fixture.StartAsync();
+        await AddProjectAsync();
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        choices.ShouldNotContain(choice => choice.Origin == AgentOrigin.Saffron);
+        (await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "helper", AgentOrigin.Saffron, Token))
+            .ShouldBeOfType<AgentRefused>();
+    }
+
+    [Fact]
+    public async Task A_shipped_root_in_the_home_folder_outside_the_data_folder_offers_nothing()
+    {
+        _fixture.SaffronRoot = Path.Combine(_fixture.HomeDirectory, "src", "saffron", "bin", "defaults");
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Workflow(SaffronRoot, "flow", "Shipped", "helper");
+        await _fixture.StartAsync();
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        choices.ShouldNotContain(choice => choice.Origin == AgentOrigin.Saffron);
+        (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Agents.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_project_agent_of_the_same_name_hides_the_shipped_one_in_that_project()
     {
         WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");

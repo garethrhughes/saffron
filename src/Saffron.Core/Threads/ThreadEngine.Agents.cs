@@ -222,13 +222,51 @@ internal sealed partial class ThreadEngine
             roots.Add(new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(homeDirectory, AppIdentity.GlobalFolderName)));
         }
 
-        if (SaffronRoot is not null)
+        if (SaffronRoot is not null && IsTrustedShippedRoot(SaffronRoot))
         {
             roots.Add(new DefinitionRoot(DefinitionRootKind.Saffron, SaffronRoot));
         }
 
         return roots;
     }
+
+    private int _shippedRootRefusedLogged;
+
+    /// <summary>
+    /// Whether Saffron's own root may be offered (infosec of stream D, L-1): not when it resolves inside a registered project,
+    /// or in the home folder outside Saffron's data folder, as a dev build's <c>bin/</c> under its repository does, since an
+    /// agent can write there. An installed build's root (<c>/usr/lib/saffron/defaults</c>) is neither. A refused root offers
+    /// no shipped definitions, and is logged once with no path.
+    /// </summary>
+    private bool IsTrustedShippedRoot(string root)
+    {
+        if (FolderPaths.Resolved(root) is not string real)
+        {
+            return false;
+        }
+
+        bool inProject = projects.All().Any(project => FolderPaths.Resolved(project.Path) is string folder && IsInside(real, folder));
+        bool inHome = homeDirectory is not null && FolderPaths.Resolved(homeDirectory) is string home && IsInside(real, home)
+            && !(FolderPaths.Resolved(paths.DataDirectory) is string data && IsInside(real, data));
+        if (!inProject && !inHome)
+        {
+            return true;
+        }
+
+        if (Interlocked.Exchange(ref _shippedRootRefusedLogged, 1) == 0)
+        {
+            ShippedRootRefused(logger, inProject);
+        }
+
+        return false;
+    }
+
+    private static bool IsInside(string path, string folder) =>
+        string.Equals(path, folder, StringComparison.Ordinal)
+        || path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    [LoggerMessage(EventId = 1125, Level = LogLevel.Warning, Message = "Saffron's own agents and workflows are not offered: their folder is inside a project ({InProject}) or the home folder")]
+    private static partial void ShippedRootRefused(ILogger logger, bool inProject);
 
     /// <summary>As the start without an agent: no placement is the source's default (the Scratchpad, or the project's own).</summary>
     private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement? placement, LoadedAgent agent, CancellationToken cancellationToken) =>

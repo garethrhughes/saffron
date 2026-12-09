@@ -410,7 +410,10 @@ copy stores the root `saffron` (migration 0011 widens the `thread_definition` an
 both tables). The chip's menu lists shipped agents after every project's under "Saffron", and shipped workflows last under
 the Workflows heading with their own "Saffron" sub-heading (DQ-185); the Agents screen lists them in a "Saffron" section
 after the import, apart from the place's Agents count, and one opens in a read-only editor with no Save and a sentence
-of its own (DQ-186). Shown paths read `Saffron/agents/<name>.md`.
+of its own (DQ-186). Shown paths read `Saffron/agents/<name>.md`. The root is offered only when it resolves neither inside a registered
+project nor in the home folder outside Saffron's data folder (infosec L-1): a dev build's `bin/…/defaults` under its
+repository, which agents can write, offers no shipped definitions (logged once, with no path); an installed build's
+`/usr/lib/saffron/defaults` is unaffected.
 
 **The preamble, as built (stream D, AC-14).** `SaffronPreamble` (Core) is a fixed text, "## From Saffron", then the git
 rule (Saffron owns git; no branch, commit, push or pull request, whatever other instructions say), for a workflow step
