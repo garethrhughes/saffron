@@ -24,6 +24,9 @@ public sealed record ToolchainPlan(IReadOnlyList<ToolchainBind> Binds, IReadOnly
     public string? RuntimeDirectory { get; init; }
 }
 
+/// <summary>What is laid over the folders a command is shown at their own path, after every bind: denied folders and key stores emptied, credential files emptied.</summary>
+public sealed record ShownOverlays(IReadOnlyList<string> Folders, IReadOnlyList<string> Files);
+
 /// <summary>
 /// ADR 0059: the toolchain folders the user listed, bound read-only into every command, and the deny list that no listing
 /// can get past. A listed folder is checked by the path it was listed at, by the path it resolves to through its links,
@@ -192,7 +195,7 @@ public static class ToolchainFolders
 
         // Every way the folder is reached: as listed, as resolved, and each folder on the way to it, resolved.
         List<string> reached = [listed, resolved, .. Prefixes(listed, home).Select(FolderPaths.Resolved).OfType<string>().Select(Path.TrimEndingDirectorySeparator)];
-        List<(string Path, IReadOnlyList<string> Forms)> denied = [.. WithForms(DeniedFolders(homes, around))];
+        List<(string Path, IReadOnlyList<string> Forms)> denied = [.. WithForms(DeniedFolders(homes, around.DataDirectory, around.RuntimeFolders))];
         List<(string Path, IReadOnlyList<string> Forms)> masked = [.. WithForms(homes.SelectMany(each => MaskedInHome.Select(name => Path.Combine(each, name))))];
         if (FirstReaching(reached, [.. denied, .. masked]) is string into)
         {
@@ -225,15 +228,67 @@ public static class ToolchainFolders
     /// Every folder no listing may reach: the deny list and each channel's own folders in each home folder, this build's
     /// data folder and each channel's beside it, and the provider runtimes' own folders.
     /// </summary>
-    private static IEnumerable<string> DeniedFolders(IReadOnlyList<string> homes, ToolchainRequest around)
+    private static IEnumerable<string> DeniedFolders(IReadOnlyList<string> homes, string? dataDirectory, IReadOnlyList<string> runtimeFolders)
     {
-        string data = Path.TrimEndingDirectorySeparator(around.DataDirectory);
         IEnumerable<string> inHomes = homes.SelectMany(home => DeniedInHome
             .Concat(AppIdentity.KnownChannels.Select(channel => "." + channel))
             .Concat(AppIdentity.KnownChannels.Select(channel => DataHome + "/" + channel))
             .Select(name => Path.Combine(home, name)));
-        IEnumerable<string> besideData = Path.GetDirectoryName(data) is string parent ? AppIdentity.KnownChannels.Select(channel => Path.Combine(parent, channel)) : [];
-        return inHomes.Concat([data]).Concat(besideData).Concat(around.RuntimeFolders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator)).Distinct(StringComparer.Ordinal);
+        IEnumerable<string> data = [];
+        if (!string.IsNullOrEmpty(dataDirectory))
+        {
+            string trimmed = Path.TrimEndingDirectorySeparator(dataDirectory);
+            data = Path.GetDirectoryName(trimmed) is string parent ? [trimmed, .. AppIdentity.KnownChannels.Select(channel => Path.Combine(parent, channel))] : [trimmed];
+        }
+
+        return inHomes.Concat(data).Concat(runtimeFolders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator)).Distinct(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Every denied folder or file and every masked path that a folder the command is shown holds (the working folder, the
+    /// rest of the work tree, the read-only folders, each at its own path: <paramref name="policy"/> as the sandbox resolved
+    /// it), to be laid over with an empty one after every bind. One that is a link is not laid over (its target is, where a
+    /// shown folder holds that); one that holds the working folder is not either, or the working folder would be hidden.
+    /// The toolchain folders' own masks are <see cref="Plan"/>'s.
+    /// </summary>
+    public static ShownOverlays Overlays(SandboxPolicy policy, string? accountHome)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        string? home = policy.Environment.TryGetValue("HOME", out string? named) && named.Length > 0 ? named : null;
+        List<string> homes = [.. new[] { home, accountHome }.OfType<string>().Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.Ordinal)];
+        if (homes.Count == 0)
+        {
+            return new ShownOverlays([], []);
+        }
+
+        string work = policy.WorkingDirectory;
+        List<string> shown = [work, .. policy.ReadOnlyAround, .. policy.ReadOnlyInside];
+        IEnumerable<string> candidates = DeniedFolders(homes, policy.Toolchains?.DataDirectory, policy.Toolchains?.RuntimeFolders ?? [])
+            .Concat(homes.SelectMany(each => MaskedInHome.Select(name => Path.Combine(each, name))));
+        SortedSet<string> folders = new(StringComparer.Ordinal);
+        SortedSet<string> files = new(StringComparer.Ordinal);
+        foreach ((string _, IReadOnlyList<string> forms) in WithForms(candidates))
+        {
+            foreach (string form in forms.Where(form => shown.Any(folder => Below(form, Path.TrimEndingDirectorySeparator(folder))) && !BwrapArguments.IsInside(work, form)))
+            {
+                // Only a path the kernel reaches as written, with no link on it: bwrap mounts over that path itself.
+                if (!string.Equals(FolderPaths.Resolved(form), form, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (Directory.Exists(form))
+                {
+                    folders.Add(form);
+                }
+                else if (File.Exists(form))
+                {
+                    files.Add(form);
+                }
+            }
+        }
+
+        return new ShownOverlays([.. folders], [.. files]);
     }
 
     /// <summary>Each folder by its lexical path, with that path and the path it resolves to now.</summary>

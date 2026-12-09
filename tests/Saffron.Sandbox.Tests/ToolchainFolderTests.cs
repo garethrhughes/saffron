@@ -384,4 +384,53 @@ public sealed class ToolchainFolderTests : IDisposable
 
         (plan.MaskedFolders.Count, plan.MaskedFiles.Count).ShouldBe((0, 0));
     }
+
+    // --- the deny list and the masks over every shown folder
+
+    private SandboxPolicy Shown(string work, params string[] around) =>
+        new(work, [], [Home, Data], new Dictionary<string, string>(StringComparer.Ordinal) { ["HOME"] = Home }) { ReadOnlyAround = around };
+
+    [Fact]
+    public void A_credential_file_and_a_denied_folder_the_rest_of_the_work_tree_holds_are_laid_over()
+    {
+        Directory.CreateDirectory(In(".cargo/proj"));
+        File.WriteAllText(In(".cargo/credentials.toml"), "token\n");
+        Directory.CreateDirectory(In(".nuget/proj"));
+
+        ShownOverlays overlays = ToolchainFolders.Overlays(Shown(In(".cargo/proj"), In(".cargo"), In(".nuget")), accountHome: null);
+
+        overlays.Folders.ShouldBe([In(".nuget/NuGet")]);
+        overlays.Files.ShouldBe([In(".cargo/credentials.toml")]);
+    }
+
+    [Fact]
+    public void A_credential_file_the_working_folder_holds_is_laid_over()
+    {
+        Directory.CreateDirectory(In(".m2"));
+        File.WriteAllText(In(".m2/settings.xml"), "password\n");
+
+        ToolchainFolders.Overlays(Shown(In(".m2")), accountHome: null).Files.ShouldBe([In(".m2/settings.xml")]);
+    }
+
+    [Fact]
+    public void A_denied_folder_that_holds_the_working_folder_is_not_laid_over()
+    {
+        Directory.CreateDirectory(In(".config/tool/proj"));
+
+        ShownOverlays overlays = ToolchainFolders.Overlays(Shown(In(".config/tool/proj"), Home), accountHome: null);
+
+        overlays.Folders.ShouldNotContain(In(".config"));
+    }
+
+    [Fact]
+    public void A_credential_entry_that_is_a_link_is_not_laid_over()
+    {
+        Directory.CreateDirectory(In(".cargo/proj"));
+        File.CreateSymbolicLink(In(".cargo/credentials.toml"), In("elsewhere.toml"));
+        File.WriteAllText(In("elsewhere.toml"), "token\n");
+
+        ShownOverlays overlays = ToolchainFolders.Overlays(Shown(In(".cargo/proj"), In(".cargo")), accountHome: null);
+
+        (overlays.Folders.Count, overlays.Files.Count).ShouldBe((0, 0));
+    }
 }

@@ -79,6 +79,48 @@ public sealed class CommandPolicyTests : IDisposable
         policy.Files.ShouldBe([new SandboxFile(Path.Combine(common, "config"), "[core]\n\trepositoryformatversion = 0\n")]);
     }
 
+    // --- the rest of the work tree (review M4), never the home or data folder
+
+    [Fact]
+    public void A_project_in_a_subfolder_of_its_repository_is_shown_the_rest_of_the_work_tree()
+    {
+        SandboxPolicy policy = CommandPolicy.For("/home/u/code/repo/sub", [], "/home/u", "/home/u/.local/share/saffron", "/home/u/code/repo/.git", "/home/u/code/repo");
+
+        policy.ReadOnlyAround.ShouldBe(["/home/u/code/repo"]);
+    }
+
+    [Theory]
+    [InlineData("/home/u", "/home/u/proj")]
+    [InlineData("/home/u/", "/home/u/proj")]
+    [InlineData("/home", "/home/u/proj")]
+    [InlineData("/", "/home/u/proj")]
+    public void The_rest_of_a_work_tree_whose_root_is_or_holds_the_home_folder_is_not_shown(string root, string project)
+    {
+        SandboxPolicy policy = CommandPolicy.For(project, [], "/home/u", "/var/saffron", Path.Combine(root, ".git"), root);
+
+        policy.ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("/var/saffron", "/var/saffron/proj")]
+    [InlineData("/var", "/var/saffron-work/proj")]
+    public void The_rest_of_a_work_tree_whose_root_is_or_holds_the_data_folder_is_not_shown(string root, string project)
+    {
+        SandboxPolicy policy = CommandPolicy.For(project, [], "/home/u", "/var/saffron", Path.Combine(root, ".git"), root);
+
+        policy.ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_rest_of_a_work_tree_whose_root_is_saffrons_own_folder_in_home_is_not_shown()
+    {
+        string own = "/home/u/." + Saffron.Contracts.Hosting.AppIdentity.KnownChannels[0];
+
+        SandboxPolicy policy = CommandPolicy.For(own + "/proj", [], "/home/u", "/var/saffron", own + "/.git", own);
+
+        policy.ReadOnlyAround.ShouldBeEmpty();
+    }
+
     // --- the runtime's stubs (issue #2)
 
     [Fact]

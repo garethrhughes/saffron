@@ -81,9 +81,11 @@ public static class CommandPolicy
             environment["GIT_CONFIG_VALUE_" + number] = GitOverrides[index].Value;
         }
 
-        // A project in a subfolder of its repository: the rest of the work tree is shown read-only (review M4).
+        // A project in a subfolder of its repository: the rest of the work tree is shown read-only (review M4), unless that
+        // would show the home folder, the data folder or Saffron's own folder in home: then the working folder alone is bound.
         bool subfolder = !string.Equals(Path.TrimEndingDirectorySeparator(tree), Path.TrimEndingDirectorySeparator(workingDirectory), StringComparison.Ordinal)
-            && Diagnostics.FolderPaths.IsInside(workingDirectory, tree);
+            && Diagnostics.FolderPaths.IsInside(workingDirectory, tree)
+            && !NeverShownAround(homeDirectory, dataDirectory).Any(folder => Holds(tree, folder));
         return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment)
         {
             ReadOnlyAround = subfolder ? [tree] : [],
@@ -93,6 +95,22 @@ public static class CommandPolicy
                 WritableFolders = [.. (writableFolders ?? []).Append(workingDirectory).Distinct(StringComparer.Ordinal)],
             },
         };
+    }
+
+    /// <summary>
+    /// Folders the rest of a work tree may not be, nor hold: a home folder kept as a git work tree (a dotfiles repository)
+    /// with a project inside it that has no repository of its own would otherwise show all of home to every command.
+    /// </summary>
+    private static IEnumerable<string> NeverShownAround(string homeDirectory, string dataDirectory) =>
+        [homeDirectory, dataDirectory, .. Contracts.Hosting.AppIdentity.KnownChannels.Select(channel => Path.Combine(homeDirectory, "." + channel))];
+
+    /// <summary><paramref name="tree"/> is <paramref name="folder"/> or holds it, each resolved through its links; the root holds everything.</summary>
+    private static bool Holds(string tree, string folder)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Diagnostics.FolderPaths.Resolved(tree) ?? tree);
+        string held = Path.TrimEndingDirectorySeparator(Diagnostics.FolderPaths.Resolved(folder) ?? folder);
+        return string.Equals(held, root, StringComparison.Ordinal)
+            || held.StartsWith(root.EndsWith('/') ? root : root + "/", StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -20,11 +20,12 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
 /// In order: every namespace bwrap can make (user, pid, net, ipc, uts, cgroup) so there is no network but loopback; the
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
 /// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
-/// each toolchain folder the user listed bound read-only, its key stores and credential files laid over with empty ones, and
-/// the 0700 runtime folder made (ADR 0059); the working folder bound read-write; each read-only
-/// folder bound over it; the environment cleared and set from the
-/// policy, sorted by name; the filter from <paramref name="seccompFd"/>. Before the environment, each of the policy's files
-/// laid read-only over its path from its own descriptor.
+/// each toolchain folder the user listed bound read-only and the 0700 runtime folder made (ADR 0059); the rest of the work
+/// tree read-only; the working folder bound read-write; each read-only folder bound over it; the hidden folders inside a
+/// shown one hidden again; then the masks, after every bind: each key store, denied folder and credential file a shown
+/// folder holds laid over with an empty one; the environment cleared and set from the policy, sorted by name; the filter
+/// from <paramref name="seccompFd"/>. Before the environment, each of the policy's files laid read-only over its path from
+/// its own descriptor.
 /// </summary>
 public static class BwrapArguments
 {
@@ -81,17 +82,6 @@ public static class BwrapArguments
             list.AddRange(["--ro-bind", bind.Source, bind.Target]);
         }
 
-        // Over the binds, what they must not show: a key store emptied, a credential file laid over with an empty one.
-        foreach (string folder in mounts.MaskedFolders)
-        {
-            list.AddRange(["--tmpfs", folder]);
-        }
-
-        foreach (MaskedFile file in mounts.MaskedFiles)
-        {
-            list.AddRange(["--ro-bind-data", file.Fd.ToString(CultureInfo.InvariantCulture), file.Path]);
-        }
-
         // XDG_RUNTIME_DIR's folder, for the command's user alone (--perms on --dir is in bwrap 0.5.0, Saffron's oldest).
         if (mounts.RuntimeDirectory is string runtime)
         {
@@ -113,6 +103,19 @@ public static class BwrapArguments
         foreach (string folder in hidden.Where(folder => IsInside(folder, work) || around.Any(shown => IsInside(folder, shown) && !IsInside(work, folder))))
         {
             list.AddRange(["--tmpfs", folder]);
+        }
+
+        // After every bind, so none can show them again: what no shown folder may show, a key store or denied folder
+        // emptied, a credential file laid over with an empty one (the toolchain folders, the rest of the work tree and the
+        // working folder alike).
+        foreach (string folder in mounts.MaskedFolders)
+        {
+            list.AddRange(["--tmpfs", folder]);
+        }
+
+        foreach (MaskedFile file in mounts.MaskedFiles)
+        {
+            list.AddRange(["--ro-bind-data", file.Fd.ToString(CultureInfo.InvariantCulture), file.Path]);
         }
 
         // Last of the mounts: each file laid read-only over its path, so no bind above can show what it covers (R-054 b, issue #2).

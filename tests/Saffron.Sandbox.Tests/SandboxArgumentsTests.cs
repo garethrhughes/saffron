@@ -84,20 +84,39 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
-    public void Each_mask_is_laid_after_the_toolchain_binds_and_the_runtime_folder_is_made_private_before_the_working_folder()
+    public void The_runtime_folder_is_made_private_before_the_working_folder_and_each_mask_is_laid_after_every_bind_and_before_the_policys_files()
     {
         ToolchainMounts mounts = new(
             [new ToolchainBind("/home/u/.dotnet", "/home/u/.dotnet"), new ToolchainBind("/home/u/.cargo", "/home/u/.cargo")],
             ["/home/u/.dotnet/corefx"],
             [new MaskedFile("/home/u/.cargo/credentials.toml", 9)],
             "/tmp/saffron-runtime");
+        SandboxPolicy policy = Worktree with { Files = [new SandboxFile("/home/u/code/proj/.git/config", "x")] };
 
-        IReadOnlyList<string> arguments = BwrapArguments.For(Worktree, 42, [], mounts, "/bin/bash", ["-c", "echo hi"]);
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [7], mounts, "/bin/bash", ["-c", "echo hi"]);
 
         string.Join(' ', arguments).ShouldContain(
-            "--ro-bind /home/u/.cargo /home/u/.cargo --ro-bind /home/u/.dotnet /home/u/.dotnet --tmpfs /home/u/.dotnet/corefx "
-            + "--ro-bind-data 9 /home/u/.cargo/credentials.toml --perms 0700 --dir /tmp/saffron-runtime "
-            + "--bind /home/u/.local/share/saffron/worktrees/p/t ");
+            "--ro-bind /home/u/.cargo /home/u/.cargo --ro-bind /home/u/.dotnet /home/u/.dotnet --perms 0700 --dir /tmp/saffron-runtime "
+            + "--bind /home/u/.local/share/saffron/worktrees/p/t /home/u/.local/share/saffron/worktrees/p/t "
+            + "--ro-bind /home/u/code/proj/.git /home/u/code/proj/.git --ro-bind /home/u/code/proj/.git/worktrees/t /home/u/code/proj/.git/worktrees/t "
+            + "--tmpfs /home/u/.dotnet/corefx --ro-bind-data 9 /home/u/.cargo/credentials.toml "
+            + "--ro-bind-data 7 /home/u/code/proj/.git/config --chdir ");
+    }
+
+    [Fact]
+    public void A_mask_in_a_listed_folder_that_the_rest_of_the_work_tree_holds_is_laid_after_the_work_tree_is_bound()
+    {
+        SandboxPolicy policy = new("/home/u/.cargo/proj", ["/home/u/.cargo/.git"], ["/home/u", "/data"], new Dictionary<string, string>(StringComparer.Ordinal))
+        {
+            ReadOnlyAround = ["/home/u/.cargo"],
+        };
+        ToolchainMounts mounts = new([new ToolchainBind("/home/u/.cargo", "/home/u/.cargo")], [], [new MaskedFile("/home/u/.cargo/credentials.toml", 9)], "/tmp/saffron-runtime");
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [], mounts, "/bin/bash", []);
+
+        string.Join(' ', arguments).ShouldContain(
+            "--ro-bind /home/u/.cargo /home/u/.cargo --bind /home/u/.cargo/proj /home/u/.cargo/proj --ro-bind /home/u/.cargo/.git /home/u/.cargo/.git "
+            + "--ro-bind-data 9 /home/u/.cargo/credentials.toml --chdir ");
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
+using Saffron.Contracts.Hosting;
 using Saffron.Core.Commands;
 using Saffron.Core.Diagnostics;
 
@@ -93,6 +94,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             ToolchainsRefused(logger, toolchains.Refused);
         }
 
+        // The deny list and the masks over every other folder shown: the working folder, the rest of the work tree, the read-only folders.
+        ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
+        List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        List<string> maskedFiles = [.. toolchains.MaskedFiles.Concat(overlays.Files).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         resolved = WithToolchains(resolved, toolchains);
         using SafeFileHandle filter = SeccompProgram.Handle();
         using SafeFileHandle nothing = File.OpenHandle("/dev/null", FileMode.Open, FileAccess.Read);
@@ -105,16 +110,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 files.Add(SeccompProgram.Sealed("saffron-file", System.Text.Encoding.UTF8.GetBytes(file.Content)));
             }
 
-            // Each credential file under a toolchain folder: an empty, sealed file of its own laid over it (bwrap closes each).
-            foreach (string _ in toolchains.MaskedFiles)
+            // Each credential file a shown folder holds: an empty, sealed file of its own laid over it (bwrap closes each).
+            foreach (string _ in maskedFiles)
             {
                 masks.Add(SeccompProgram.Sealed("saffron-mask", []));
             }
 
             ToolchainMounts mounts = new(
                 toolchains.Binds,
-                toolchains.MaskedFolders,
-                [.. toolchains.MaskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
+                maskedFolders,
+                [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
                 toolchains.RuntimeDirectory);
             return Started(resolved, mounts, filter, nothing, files, masks, program, arguments);
         }
@@ -226,7 +231,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// must not be a link, the step just below it must exist, and that step is what is bound read-only, so a command can
     /// neither rename a parent away nor make the folder later. Anything else is <see cref="SandboxReasons.ProtectedPathUnsafe"/>.
     /// A read-only entry outside the working folder is resolved by its parent and must not itself be a link; one missing is
-    /// left out (no command can write there). The account's own home folder is hidden as well as the policy's.
+    /// left out (no command can write there). The account's own home folder is hidden as well as the policy's. A folder shown
+    /// around the working folder (the rest of a work tree) is left out when it is, or holds, a hidden folder or Saffron's own
+    /// folder in a home folder: a home folder kept as a repository is never shown whole, whatever policy Core built.
     /// </summary>
     internal static SandboxPolicy Resolve(SandboxPolicy policy, string? accountHome)
     {
@@ -251,9 +258,24 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         IEnumerable<string> hiddenNames = [.. policy.Hidden, .. accountHome is null ? [] : new[] { accountHome }, .. SystemFolders];
         List<string> hidden = [.. hiddenNames.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists).Distinct(StringComparer.Ordinal)];
-        List<string> around = [.. policy.ReadOnlyAround.Select(FolderPaths.Resolved).OfType<string>().Where(folder => Directory.Exists(folder) && BwrapArguments.IsInside(work, folder))];
+        List<string> neverAround = [.. hidden, .. OwnFolders(policy, accountHome)];
+        List<string> around =
+        [
+            .. policy.ReadOnlyAround.Select(FolderPaths.Resolved).OfType<string>()
+                .Where(folder => Directory.Exists(folder) && BwrapArguments.IsInside(work, folder) && !neverAround.Any(held => BwrapArguments.IsInside(held, folder))),
+        ];
         List<SandboxFile> files = [.. policy.Files.Select(file => Laid(file, work)).OfType<SandboxFile>()];
         return policy with { WorkingDirectory = work, ReadOnlyInside = [.. readOnly.Distinct(StringComparer.Ordinal)], Hidden = hidden, ReadOnlyAround = around, Files = files };
+    }
+
+    /// <summary>Saffron's own folder in the policy's home folder and in the account's, for every channel, resolved.</summary>
+    private static IEnumerable<string> OwnFolders(SandboxPolicy policy, string? accountHome)
+    {
+        string? home = policy.Environment.TryGetValue("HOME", out string? named) && named.Length > 0 ? named : null;
+        return new[] { home, accountHome }.OfType<string>()
+            .SelectMany(each => AppIdentity.KnownChannels.Select(channel => Path.Combine(each, "." + channel)))
+            .Select(folder => FolderPaths.Resolved(folder) ?? folder)
+            .Select(Path.TrimEndingDirectorySeparator);
     }
 
     /// <summary>
