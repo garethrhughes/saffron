@@ -198,6 +198,42 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task With_no_folder_listed_a_command_is_still_told_the_runtimes_own_folders_and_the_data_folder()
+    {
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+        await Settings.RemoveAsync(In(".dotnet"), Token);
+        await Settings.RemoveAsync(In(".asdf"), Token);
+
+        await RunFlowAsync(new ScratchpadSource(), new Placement(WorkspaceKind.Scratchpad, null));
+
+        (RunPolicy().Toolchains, RunPolicy().DataDirectory).ShouldBe((null, _fixture.Paths.DataDirectory));
+        RunPolicy().RuntimeFolders.ShouldBe([_fixture.RuntimeFolder]);
+    }
+
+    [Fact]
+    public async Task A_project_in_a_repository_whose_root_the_sandbox_never_shows_is_given_no_repository_and_no_rest_of_the_tree()
+    {
+        await _fixture.StartAsync();
+        string repository = Path.Combine(_fixture.Root, "projects", "dotfiles");
+        string project = Path.Combine(repository, "app");
+        Directory.CreateDirectory(project);
+        string common = Path.Combine(repository, ".git");
+        Directory.CreateDirectory(common);
+        _fixture.Git.AddRepository(project, new Core.Git.RepositoryFacts(repository, common, common, "app", "main", null), [new BaseBranch("main", false)]);
+        _fixture.CommandSandbox.NeverShown = [repository];
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+        WriteFlow("project.commands.check");
+
+        await RunFlowAsync(new ProjectSource(projectId), new Placement(WorkspaceKind.Checkout, null));
+
+        RunPolicy().ReadOnlyAround.ShouldBeEmpty();
+        RunPolicy().Environment["GIT_DIR"].ShouldBe(Path.Combine(_fixture.Paths.DataDirectory, CommandPolicy.NoRepositoryFolder));
+        RunPolicy().ReadOnlyInside.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task The_settings_check_each_folder_against_the_folders_commands_can_write()
     {
         await _fixture.StartAsync();

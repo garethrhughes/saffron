@@ -31,6 +31,15 @@ public sealed record SandboxPolicy(
     /// null for none. Never from a project's file.
     /// </summary>
     public ToolchainRequest? Toolchains { get; init; }
+
+    /// <summary>
+    /// The provider runtimes' own folders (their login and credentials): never shown to a command, whether or not toolchain
+    /// folders are listed. The sandbox lays them over where a shown folder holds them and never shows a work tree around one.
+    /// </summary>
+    public IReadOnlyList<string> RuntimeFolders { get; init; } = [];
+
+    /// <summary>Saffron's data folder, whose own and other channels' folders no shown folder may be or hold; null when unknown.</summary>
+    public string? DataDirectory { get; init; }
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
@@ -81,6 +90,13 @@ public interface ICommandSandbox
     /// each shows nothing (ADR 0059 review, C-4).
     /// </summary>
     IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy);
+
+    /// <summary>
+    /// The folders the rest of a work tree may not be, hold or sit inside (the sandbox's deny list in <paramref name="homeDirectory"/>
+    /// and the account's home folder, Saffron's own folder there, and <paramref name="runtimeFolders"/>): Core leaves such a
+    /// tree out of the policy and treats the command as having no repository. The sandbox checks the same again.
+    /// </summary>
+    IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders);
 }
 
 /// <summary>One sandboxed program, running.</summary>

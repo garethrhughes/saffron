@@ -116,5 +116,7 @@ public sealed class SelfTestMaskProbeTests : IDisposable
         public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => inner.CheckToolchain(folder, around);
 
         public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy) => [path];
+
+        public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders) => inner.NeverShownAround(homeDirectory, runtimeFolders);
     }
 }

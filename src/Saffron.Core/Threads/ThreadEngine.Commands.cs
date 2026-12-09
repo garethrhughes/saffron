@@ -95,8 +95,11 @@ internal sealed partial class ThreadEngine
         }
 
         // ADR 0059: the same folders for an agent's run tool call and a workflow's run step; only from the user's settings.
+        // The sandbox names the folders a work tree around the thread's folder may not be, hold or sit inside.
+        IReadOnlyList<string> runtimeFolders = Toolchains?.RuntimeFolders ?? [];
         SandboxPolicy policy = Commands.CommandPolicy.For(
-            workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree, Toolchains?.Current ?? [], Toolchains?.RuntimeFolders, Toolchains?.WritableFolders);
+            workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree, Toolchains?.Current ?? [], runtimeFolders, Toolchains?.WritableFolders,
+            commands.NeverShownAround(homeDirectory, runtimeFolders));
 
         // R-054 option (b): a worktree's commands read the main repository's config only as the settings git needs.
         return kind == FolderKind.Worktree && commonDirectory is not null ? Commands.CommandPolicy.HidingRepositoryConfig(policy, commonDirectory) : policy;

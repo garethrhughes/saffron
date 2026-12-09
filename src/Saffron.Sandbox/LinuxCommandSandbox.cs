@@ -276,6 +276,14 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => ToolchainFolders.Check(folder, around, AccountHomeFolder.Value);
+
+    public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(homeDirectory);
+        ArgumentNullException.ThrowIfNull(runtimeFolders);
+        return [.. ToolchainFolders.NeverShown(ToolchainFolders.Homes(homeDirectory, AccountHomeFolder.Value), runtimeFolders)];
+    }
+
     /// <summary>The account's home folder from the password file, when there is one: the head denies the runtime's login there too (infosec F-7).</summary>
     public static string? AccountHome => AccountHomeFolder.Value;
 
@@ -287,8 +295,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// neither rename a parent away nor make the folder later. Anything else is <see cref="SandboxReasons.ProtectedPathUnsafe"/>.
     /// A read-only entry outside the working folder is resolved by its parent and must not itself be a link; one missing is
     /// left out (no command can write there). The account's own home folder is hidden as well as the policy's. A folder shown
-    /// around the working folder (the rest of a work tree) is left out when it is, or holds, a hidden folder or Saffron's own
-    /// folder in a home folder: a home folder kept as a repository is never shown whole, whatever policy Core built.
+    /// around the working folder (the rest of a work tree) is left out when <see cref="NeverAround"/> says so, whatever policy
+    /// Core built; then every read-only entry outside the working folder is left out too.
     /// </summary>
     internal static SandboxPolicy Resolve(SandboxPolicy policy, string? accountHome)
     {
@@ -313,24 +321,30 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         IEnumerable<string> hiddenNames = [.. policy.Hidden, .. accountHome is null ? [] : new[] { accountHome }, .. SystemFolders];
         List<string> hidden = [.. hiddenNames.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists).Distinct(StringComparer.Ordinal)];
-        List<string> neverAround = [.. hidden, .. OwnFolders(policy, accountHome)];
-        List<string> around =
-        [
-            .. policy.ReadOnlyAround.Select(FolderPaths.Resolved).OfType<string>()
-                .Where(folder => Directory.Exists(folder) && BwrapArguments.IsInside(work, folder) && !neverAround.Any(held => BwrapArguments.IsInside(held, folder))),
-        ];
+        List<string> shownAround = [.. policy.ReadOnlyAround.Select(FolderPaths.Resolved).OfType<string>().Where(folder => Directory.Exists(folder) && BwrapArguments.IsInside(work, folder))];
+        List<string> around = [.. shownAround.Where(folder => !NeverAround(folder, policy, hidden, accountHome))];
+        if (around.Count < shownAround.Count)
+        {
+            // The work tree is not shown, nor is anything of it outside the working folder: its git folder (history, config) above all.
+            readOnly = [.. readOnly.Where(entry => BwrapArguments.IsInside(entry, work))];
+        }
+
         List<SandboxFile> files = [.. policy.Files.Select(file => Laid(file, work)).OfType<SandboxFile>()];
         return policy with { WorkingDirectory = work, ReadOnlyInside = [.. readOnly.Distinct(StringComparer.Ordinal)], Hidden = hidden, ReadOnlyAround = around, Files = files };
     }
 
-    /// <summary>Saffron's own folder in the policy's home folder and in the account's, for every channel, resolved.</summary>
-    private static IEnumerable<string> OwnFolders(SandboxPolicy policy, string? accountHome)
+    /// <summary>
+    /// The rest of a work tree, <paramref name="folder"/>, may not be shown: it is or holds a hidden folder or one of Saffron's
+    /// data folders; or it is, holds or sits inside a folder never shown (the deny list, Saffron's own folder in a home
+    /// folder, a runtime's own folder), by any path that folder is known by, links followed.
+    /// </summary>
+    private static bool NeverAround(string folder, SandboxPolicy policy, IReadOnlyList<string> hidden, string? accountHome)
     {
-        string? home = policy.Environment.TryGetValue("HOME", out string? named) && named.Length > 0 ? named : null;
-        return new[] { home, accountHome }.OfType<string>()
-            .SelectMany(each => AppIdentity.KnownChannels.Select(channel => Path.Combine(each, "." + channel)))
-            .Select(folder => FolderPaths.Resolved(folder) ?? folder)
-            .Select(Path.TrimEndingDirectorySeparator);
+        List<string> homes = ToolchainFolders.HomesOf(policy, accountHome);
+        IEnumerable<string> held = hidden.Concat(ToolchainFolders.AllForms(ToolchainFolders.SaffronData(homes, ToolchainFolders.DataDirectoryOf(policy))));
+        return held.Any(each => BwrapArguments.IsInside(each, folder))
+            || ToolchainFolders.AllForms(ToolchainFolders.NeverShown(homes, ToolchainFolders.RuntimeFoldersOf(policy)))
+                .Any(each => BwrapArguments.IsInside(each, folder) || BwrapArguments.IsInside(folder, each));
     }
 
     /// <summary>

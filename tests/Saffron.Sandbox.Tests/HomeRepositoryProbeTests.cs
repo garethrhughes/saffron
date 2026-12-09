@@ -61,20 +61,27 @@ public sealed class HomeRepositoryProbeTests : IDisposable
         SandboxPolicy policy = CommandPolicy.For(Project, [gitDir], Home, _rig.Data, gitDir, Home) with { ReadOnlyAround = [Home] };
 
         CommandResult result = await _rig.Runner.RunAsync(
-            policy, $"cat '{Path.Combine(Home, ".ssh", "id_probe")}' 2>/dev/null; cat own.txt", Project, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+            policy,
+            $"cat '{Path.Combine(Home, ".ssh", "id_probe")}' 2>/dev/null; cat '{Path.Combine(Home, ".bashrc")}' 2>/dev/null; cat own.txt",
+            Project,
+            TimeSpan.FromSeconds(60),
+            live: null,
+            TestContext.Current.CancellationToken);
 
+        // ~/.ssh is laid over by the deny list anyway; ~/.bashrc is not on it, so only leaving the home folder out hides it.
         result.Kept.ShouldNotContain("sshcanary");
+        result.Kept.ShouldNotContain("rccanary");
         result.Kept.ShouldContain("projectcanary");
     }
 
     [Fact]
-    public async Task Git_reports_the_files_outside_the_project_as_missing_when_the_rest_of_home_is_not_shown()
+    public async Task A_project_in_a_home_folder_kept_as_a_repository_has_no_repository_in_its_commands()
     {
-        CommandResult result = await ShAsync("git status --short");
+        CommandResult result = await ShAsync("git status --short 2>&1; echo end");
 
-        result.ExitCode.ShouldBe(0, result.Kept);
-        result.Kept.ShouldContain(" D ../.bashrc");
+        result.Kept.ShouldNotContain(".bashrc");
         result.Kept.ShouldNotContain("own.txt");
+        result.Kept.ShouldContain("end");
     }
 
     [Fact]

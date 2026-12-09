@@ -121,6 +121,56 @@ public sealed class CommandPolicyTests : IDisposable
         policy.ReadOnlyAround.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("/home/u/.config", "/home/u/.config/app")]
+    [InlineData("/home/u/.config/app", "/home/u/.config/app/sub")]
+    [InlineData("/home/u", "/home/u/proj")]
+    public void The_rest_of_a_work_tree_that_is_holds_or_sits_inside_a_folder_never_shown_is_not_shown(string root, string project)
+    {
+        SandboxPolicy policy = CommandPolicy.For(
+            project, [], "/home/other", "/var/saffron", root + "/.git", root, [], runtimeFolders: null, writableFolders: null, neverAround: ["/home/u/.config"]);
+
+        policy.ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_denied_folder_linked_into_the_work_tree_keeps_the_rest_of_it_from_being_shown()
+    {
+        string dotfiles = Path.Combine(_root, "dotfiles");
+        Directory.CreateDirectory(Path.Combine(dotfiles, "config", "app"));
+        string config = Path.Combine(_root, "home", ".config");
+        Directory.CreateDirectory(Path.Combine(_root, "home"));
+        Directory.CreateSymbolicLink(config, Path.Combine(dotfiles, "config"));
+
+        SandboxPolicy policy = CommandPolicy.For(
+            Path.Combine(dotfiles, "config", "app"), [], Path.Combine(_root, "home"), "/var/saffron", Path.Combine(dotfiles, ".git"), dotfiles, [], neverAround: [config]);
+
+        policy.ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_work_tree_not_shown_is_no_repository_to_its_commands_and_its_git_folders_are_not_bound()
+    {
+        string project = Path.Combine(_root, "home", "proj");
+        Directory.CreateDirectory(Path.Combine(project, "hooks"));
+        string home = Path.Combine(_root, "home");
+
+        SandboxPolicy policy = CommandPolicy.For(
+            project, [Path.Combine(home, ".git"), Path.Combine(home, ".git", "worktrees", "x"), Path.Combine(project, "hooks")], home, "/var/saffron", Path.Combine(home, ".git"), home);
+
+        policy.Environment["GIT_DIR"].ShouldBe(Path.Combine("/var/saffron", CommandPolicy.NoRepositoryFolder));
+        policy.Environment["GIT_WORK_TREE"].ShouldBe(project);
+        policy.ReadOnlyInside.ShouldBe([Path.Combine(project, "hooks")]);
+    }
+
+    [Fact]
+    public void The_policy_always_names_the_runtimes_own_folders_and_the_data_folder()
+    {
+        SandboxPolicy policy = CommandPolicy.For(Work, [], "/home/u", "/var/saffron", null, null, [], runtimeFolders: ["/home/u/.runtime"]);
+
+        (policy.Toolchains, policy.DataDirectory, policy.RuntimeFolders.Single()).ShouldBe((null, "/var/saffron", "/home/u/.runtime"));
+    }
+
     // --- the runtime's stubs (issue #2)
 
     [Fact]

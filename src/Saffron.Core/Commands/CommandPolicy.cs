@@ -45,18 +45,40 @@ public static class CommandPolicy
     /// As above, with the toolchain folders the user listed in Saffron's settings, bound read-only (ADR 0059);
     /// <paramref name="runtimeFolders"/>, the provider runtimes' own folders, are denied with the sandbox's deny list;
     /// <paramref name="writableFolders"/>, the folders commands can write, and the working folder are never bound either.
+    /// <paramref name="neverAround"/>, from the sandbox (<see cref="ICommandSandbox.NeverShownAround"/>), are folders the rest
+    /// of a work tree may not be, hold or sit inside.
     /// </summary>
     public static SandboxPolicy For(
         string workingDirectory, IReadOnlyList<string> readOnlyInside, string homeDirectory, string dataDirectory, string? gitDirectory, string? gitWorkTree,
-        IReadOnlyList<string> toolchains, IReadOnlyList<string>? runtimeFolders = null, IReadOnlyList<string>? writableFolders = null)
+        IReadOnlyList<string> toolchains, IReadOnlyList<string>? runtimeFolders = null, IReadOnlyList<string>? writableFolders = null,
+        IReadOnlyList<string>? neverAround = null)
     {
         ArgumentNullException.ThrowIfNull(toolchains);
         ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
         ArgumentNullException.ThrowIfNull(readOnlyInside);
         ArgumentException.ThrowIfNullOrEmpty(homeDirectory);
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
-        string tree = gitDirectory is not null && gitWorkTree is not null ? gitWorkTree : workingDirectory;
-        string git = gitDirectory is not null && gitWorkTree is not null ? gitDirectory : Path.Combine(dataDirectory, NoRepositoryFolder);
+        bool repository = gitDirectory is not null && gitWorkTree is not null;
+
+        // A project in a subfolder of its repository: the rest of the work tree is shown read-only (review M4), unless that
+        // would show the home folder, the data folder, Saffron's own folder in home or a folder the sandbox never shows (its
+        // deny list, the runtimes' own folders): then the working folder alone is bound, and the command has no repository,
+        // so neither the tree nor its git folder (history, config) is shown through git.
+        bool inSubfolder = repository
+            && !string.Equals(Path.TrimEndingDirectorySeparator(gitWorkTree!), Path.TrimEndingDirectorySeparator(workingDirectory), StringComparison.Ordinal)
+            && Diagnostics.FolderPaths.IsInside(workingDirectory, gitWorkTree!);
+        bool refused = inSubfolder
+            && (NeverHeldAround(homeDirectory, dataDirectory).Any(folder => Holds(gitWorkTree!, folder))
+                || (neverAround ?? []).Concat(OwnFolders(homeDirectory)).Any(folder => Holds(gitWorkTree!, folder) || Holds(folder, gitWorkTree!)));
+        if (refused)
+        {
+            repository = false;
+            readOnlyInside = [.. readOnlyInside.Where(entry => Holds(workingDirectory, entry))];
+        }
+
+        bool subfolder = inSubfolder && !refused;
+        string tree = repository ? gitWorkTree! : workingDirectory;
+        string git = repository ? gitDirectory! : Path.Combine(dataDirectory, NoRepositoryFolder);
         Dictionary<string, string> environment = new(StringComparer.Ordinal)
         {
             ["PATH"] = SearchPath,
@@ -81,14 +103,11 @@ public static class CommandPolicy
             environment["GIT_CONFIG_VALUE_" + number] = GitOverrides[index].Value;
         }
 
-        // A project in a subfolder of its repository: the rest of the work tree is shown read-only (review M4), unless that
-        // would show the home folder, the data folder or Saffron's own folder in home: then the working folder alone is bound.
-        bool subfolder = !string.Equals(Path.TrimEndingDirectorySeparator(tree), Path.TrimEndingDirectorySeparator(workingDirectory), StringComparison.Ordinal)
-            && Diagnostics.FolderPaths.IsInside(workingDirectory, tree)
-            && !NeverShownAround(homeDirectory, dataDirectory).Any(folder => Holds(tree, folder));
         return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment)
         {
             ReadOnlyAround = subfolder ? [tree] : [],
+            RuntimeFolders = [.. (runtimeFolders ?? []).Where(folder => folder.Length > 0)],
+            DataDirectory = dataDirectory,
             Toolchains = toolchains.Count == 0 ? null : new ToolchainRequest(homeDirectory, dataDirectory, [.. toolchains])
             {
                 RuntimeFolders = [.. runtimeFolders ?? []],
@@ -99,10 +118,14 @@ public static class CommandPolicy
 
     /// <summary>
     /// Folders the rest of a work tree may not be, nor hold: a home folder kept as a git work tree (a dotfiles repository)
-    /// with a project inside it that has no repository of its own would otherwise show all of home to every command.
+    /// with a project inside it that has no repository of its own would otherwise show all of home to every command. A
+    /// worktree inside the data folder may still be shown around its project.
     /// </summary>
-    private static IEnumerable<string> NeverShownAround(string homeDirectory, string dataDirectory) =>
-        [homeDirectory, dataDirectory, .. Contracts.Hosting.AppIdentity.KnownChannels.Select(channel => Path.Combine(homeDirectory, "." + channel))];
+    private static IEnumerable<string> NeverHeldAround(string homeDirectory, string dataDirectory) => [homeDirectory, dataDirectory];
+
+    /// <summary>Saffron's own folder in home, for every channel: the rest of a work tree may not be, hold or sit inside one.</summary>
+    private static IEnumerable<string> OwnFolders(string homeDirectory) =>
+        Contracts.Hosting.AppIdentity.KnownChannels.Select(channel => Path.Combine(homeDirectory, "." + channel));
 
     /// <summary><paramref name="tree"/> is <paramref name="folder"/> or holds it, each resolved through its links; the root holds everything.</summary>
     private static bool Holds(string tree, string folder)

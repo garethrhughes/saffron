@@ -103,6 +103,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>What <see cref="SelfTestMasked"/> answers: none.</summary>
     public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy) => [];
 
+    /// <summary>What <see cref="NeverShownAround"/> answers: none unless a test sets some.</summary>
+    public IReadOnlyList<string> NeverShown { get; set; } = [];
+
+    public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders) => NeverShown;
+
     /// <summary>What <see cref="CheckToolchain"/> answers for a folder, by its path; a folder not here is allowed.</summary>
     public Dictionary<string, ToolchainRefusal> ToolchainRefusals { get; } = new(StringComparer.Ordinal);
 

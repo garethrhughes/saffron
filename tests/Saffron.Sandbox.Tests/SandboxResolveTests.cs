@@ -69,6 +69,59 @@ public sealed class SandboxResolveTests : IDisposable
         LinuxCommandSandbox.Resolve(Showing(Path.Combine(Home, "proj"), link), accountHome: null).ReadOnlyAround.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(".config", ".config/app")]
+    [InlineData(".config/gh", ".config/gh/app")]
+    [InlineData(".var/app/org.example", ".var/app/org.example/proj")]
+    [InlineData("snap/tool", "snap/tool/proj")]
+    public void A_folder_around_that_is_or_sits_inside_a_denied_folder_is_not_shown(string root, string project)
+    {
+        Directory.CreateDirectory(Path.Combine(Home, project));
+
+        LinuxCommandSandbox.Resolve(Showing(Path.Combine(Home, project), Path.Combine(Home, root)), accountHome: null).ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_folder_around_that_holds_a_denied_folder_by_the_path_it_resolves_to_is_not_shown()
+    {
+        string dotfiles = Path.Combine(Home, "dotfiles");
+        Directory.CreateDirectory(Path.Combine(dotfiles, "config", "app"));
+        Directory.CreateSymbolicLink(Path.Combine(Home, ".config"), Path.Combine(dotfiles, "config"));
+
+        LinuxCommandSandbox.Resolve(Showing(Path.Combine(dotfiles, "config", "app"), dotfiles), accountHome: null).ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_folder_around_that_holds_a_runtimes_own_folder_is_not_shown_with_no_toolchains_listed()
+    {
+        string repo = Path.Combine(Home, "code", "repo");
+        Directory.CreateDirectory(Path.Combine(repo, "login"));
+        SandboxPolicy policy = Showing(Path.Combine(repo, "sub"), repo) with { RuntimeFolders = [Path.Combine(repo, "login")] };
+
+        LinuxCommandSandbox.Resolve(policy, accountHome: null).ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_folder_around_that_is_not_shown_takes_every_read_only_entry_outside_the_working_folder_with_it()
+    {
+        string work = Path.Combine(Home, "proj");
+        Directory.CreateDirectory(Path.Combine(Home, ".git"));
+        Directory.CreateDirectory(Path.Combine(work, "hooks"));
+        SandboxPolicy policy = Showing(work, Home) with { ReadOnlyInside = [Path.Combine(Home, ".git"), Path.Combine(work, "hooks")] };
+
+        LinuxCommandSandbox.Resolve(policy, accountHome: null).ReadOnlyInside.ShouldBe([Path.Combine(work, "hooks")]);
+    }
+
+    [Fact]
+    public void A_worktree_inside_the_data_folder_is_still_shown_around_its_project()
+    {
+        string tree = Path.Combine(Data, "worktrees", "p", "t");
+        Directory.CreateDirectory(Path.Combine(tree, "sub"));
+        SandboxPolicy policy = Showing(Path.Combine(tree, "sub"), tree) with { DataDirectory = Data };
+
+        LinuxCommandSandbox.Resolve(policy, accountHome: null).ReadOnlyAround.ShouldBe([tree]);
+    }
+
     [Fact]
     public void The_rest_of_an_ordinary_work_tree_is_still_shown()
     {

@@ -239,28 +239,55 @@ public static class ToolchainFolders
     }
 
     /// <summary>The home folder and the account's own, when it differs; without trailing separators.</summary>
-    private static List<string> Homes(string homeDirectory, string? accountHome) =>
-        [.. new[] { homeDirectory, accountHome }.OfType<string>().Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.Ordinal)];
+    internal static List<string> Homes(string? homeDirectory, string? accountHome) =>
+        [.. new[] { homeDirectory, accountHome }.OfType<string>().Where(home => home.Length > 0).Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.Ordinal)];
 
     /// <summary>
     /// Every folder no listing may reach: the deny list and each channel's own folders in each home folder, this build's
     /// data folder and each channel's beside it, and the provider runtimes' own folders.
     /// </summary>
-    private static IEnumerable<string> DeniedFolders(IReadOnlyList<string> homes, string? dataDirectory, IReadOnlyList<string> runtimeFolders)
+    private static IEnumerable<string> DeniedFolders(IReadOnlyList<string> homes, string? dataDirectory, IReadOnlyList<string> runtimeFolders) =>
+        NeverShown(homes, runtimeFolders).Concat(SaffronData(homes, dataDirectory)).Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The folders no command is shown, nor a work tree around one that is, holds or sits inside one: the deny list and
+    /// Saffron's own folder in each home folder, and the provider runtimes' own folders.
+    /// </summary>
+    internal static IEnumerable<string> NeverShown(IReadOnlyList<string> homes, IReadOnlyList<string> runtimeFolders) =>
+        homes.SelectMany(home => DeniedInHome.Concat(AppIdentity.KnownChannels.Select(channel => "." + channel)).Select(name => Path.Combine(home, name)))
+            .Concat(runtimeFolders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator))
+            .Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Saffron's data folders: each channel's in each home folder, this build's and each channel's beside it. A work tree
+    /// may sit inside one (a thread's worktree) but never be or hold one.
+    /// </summary>
+    internal static IEnumerable<string> SaffronData(IReadOnlyList<string> homes, string? dataDirectory)
     {
-        IEnumerable<string> inHomes = homes.SelectMany(home => DeniedInHome
-            .Concat(AppIdentity.KnownChannels.Select(channel => "." + channel))
-            .Concat(AppIdentity.KnownChannels.Select(channel => DataHome + "/" + channel))
-            .Select(name => Path.Combine(home, name)));
-        IEnumerable<string> data = [];
-        if (!string.IsNullOrEmpty(dataDirectory))
+        IEnumerable<string> inHomes = homes.SelectMany(home => AppIdentity.KnownChannels.Select(channel => Path.Combine(home, DataHome, channel)));
+        if (string.IsNullOrEmpty(dataDirectory))
         {
-            string trimmed = Path.TrimEndingDirectorySeparator(dataDirectory);
-            data = Path.GetDirectoryName(trimmed) is string parent ? [trimmed, .. AppIdentity.KnownChannels.Select(channel => Path.Combine(parent, channel))] : [trimmed];
+            return inHomes;
         }
 
-        return inHomes.Concat(data).Concat(runtimeFolders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator)).Distinct(StringComparer.Ordinal);
+        string trimmed = Path.TrimEndingDirectorySeparator(dataDirectory);
+        IEnumerable<string> data = Path.GetDirectoryName(trimmed) is string parent ? [trimmed, .. AppIdentity.KnownChannels.Select(channel => Path.Combine(parent, channel))] : [trimmed];
+        return inHomes.Concat(data).Distinct(StringComparer.Ordinal);
     }
+
+    /// <summary>Every path each of <paramref name="folders"/> is known by: as written, and resolved through its links now.</summary>
+    internal static IEnumerable<string> AllForms(IEnumerable<string> folders) => WithForms(folders).SelectMany(folder => folder.Forms).Distinct(StringComparer.Ordinal);
+
+    /// <summary>The home folders of <paramref name="policy"/>: its <c>HOME</c> and the account's, when known; without trailing separators.</summary>
+    internal static List<string> HomesOf(SandboxPolicy policy, string? accountHome) =>
+        Homes(policy.Environment.TryGetValue("HOME", out string? named) ? named : null, accountHome);
+
+    /// <summary>The runtimes' own folders a policy names, with or without toolchain folders listed.</summary>
+    internal static IReadOnlyList<string> RuntimeFoldersOf(SandboxPolicy policy) =>
+        [.. policy.RuntimeFolders.Concat(policy.Toolchains?.RuntimeFolders ?? []).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>Saffron's data folder a policy names, with or without toolchain folders listed.</summary>
+    internal static string? DataDirectoryOf(SandboxPolicy policy) => policy.DataDirectory ?? policy.Toolchains?.DataDirectory;
 
     /// <summary>
     /// Every denied folder or file and every masked path that a folder the command is shown holds (the working folder, the
@@ -272,16 +299,10 @@ public static class ToolchainFolders
     public static ShownOverlays Overlays(SandboxPolicy policy, string? accountHome)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        string? home = policy.Environment.TryGetValue("HOME", out string? named) && named.Length > 0 ? named : null;
-        List<string> homes = [.. new[] { home, accountHome }.OfType<string>().Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.Ordinal)];
-        if (homes.Count == 0)
-        {
-            return new ShownOverlays([], []);
-        }
-
+        List<string> homes = HomesOf(policy, accountHome);
         string work = policy.WorkingDirectory;
         List<string> shown = [work, .. policy.ReadOnlyAround, .. policy.ReadOnlyInside];
-        IEnumerable<string> candidates = DeniedFolders(homes, policy.Toolchains?.DataDirectory, policy.Toolchains?.RuntimeFolders ?? [])
+        IEnumerable<string> candidates = DeniedFolders(homes, DataDirectoryOf(policy), RuntimeFoldersOf(policy))
             .Concat(homes.SelectMany(each => MaskedInHome.Select(name => Path.Combine(each, name))));
         SortedSet<string> folders = new(StringComparer.Ordinal);
         SortedSet<string> files = new(StringComparer.Ordinal);
