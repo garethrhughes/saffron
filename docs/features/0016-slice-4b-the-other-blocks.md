@@ -456,7 +456,7 @@ Then infosec over the whole part, its findings fixed, and `decision-log`.
 | AC-2, AC-3, AC-11 | `WorkflowBlocksRunTests` (engine, real SQLite, fake provider): branch taken, else, skipped events, rounds, sessions per `context`, restart inside round 2, a 4a cursor |
 | AC-4 | `RoundsExhaustedTests`: each `on_exhausted`, each answer, Retry on `fail`, the card and its notification; UI: `QuestionCardTests` |
 | AC-5 | `GateTests`: each answer, feedback sent to the next round's step, after a restart; UI: `QuestionCardTests` (the card's view model) |
-| AC-6, AC-7 | `RunStepTests` with a fake `ICommandSandbox`: exit codes, ask/deny/always-allow, kill on stop; `CommandsFileTests` |
+| AC-6, AC-7 | `RunStepTests` with a fake `ICommandSandbox`: exit codes, asked every round with no Always allow, deny, the card's source line, kill on stop; `WorkflowRunPermissionTests`; `CommandsFileTests` |
 | AC-8 | `ThreadDiffTests` against a real git repository in a temp folder |
 | AC-9 | `ReportStepTests`: content, name clash, refused path |
 | AC-10 | `SaffronRootTests`: listing, hiding (the reason names the root), read-only, skills from home only, a root inside a project or the home folder refused; the shipped files load; Build with review runs to the end; UI: `SaffronRootViewTests`; `check-live.sh` S4b-0 |
