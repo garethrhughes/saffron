@@ -122,6 +122,25 @@ public sealed class SandboxResolveTests : IDisposable
         LinuxCommandSandbox.Resolve(policy, accountHome: null).ReadOnlyAround.ShouldBe([tree]);
     }
 
+    [Theory]
+    [InlineData(".gradle/init.d", ".gradle/init.d/proj")]
+    [InlineData(".dotnet/corefx/x509stores", ".dotnet/corefx/x509stores/proj")]
+    public void A_folder_around_that_is_or_sits_inside_a_masked_one_is_not_shown(string root, string project)
+    {
+        Directory.CreateDirectory(Path.Combine(Home, project));
+
+        LinuxCommandSandbox.Resolve(Showing(Path.Combine(Home, project), Path.Combine(Home, root)), accountHome: null).ReadOnlyAround.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_folder_around_that_only_holds_a_masked_file_is_still_shown_with_the_file_laid_over()
+    {
+        string cargo = Path.Combine(Home, ".cargo");
+        Directory.CreateDirectory(Path.Combine(cargo, "proj"));
+
+        LinuxCommandSandbox.Resolve(Showing(Path.Combine(cargo, "proj"), cargo), accountHome: null).ReadOnlyAround.ShouldBe([cargo]);
+    }
+
     [Fact]
     public void The_rest_of_an_ordinary_work_tree_is_still_shown()
     {

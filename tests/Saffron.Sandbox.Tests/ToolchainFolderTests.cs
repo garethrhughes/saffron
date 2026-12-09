@@ -476,4 +476,82 @@ public sealed class ToolchainFolderTests : IDisposable
 
         (overlays.Folders.Count, overlays.Files.Count).ShouldBe((0, 0));
     }
+
+    // --- a link out of home (N-2) and the folders above a mask in the working folder (F-4)
+
+    [Fact]
+    public void A_denied_folder_and_a_masked_file_that_link_outside_every_hidden_folder_are_laid_over_at_their_targets()
+    {
+        string outside = Directory.CreateDirectory(Path.Combine("/var/tmp", "saffron-n2-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(outside, "ssh"));
+            File.WriteAllText(Path.Combine(outside, "credentials.toml"), "token\n");
+            Directory.Delete(In(".ssh"));
+            Directory.CreateSymbolicLink(In(".ssh"), Path.Combine(outside, "ssh"));
+            Directory.CreateDirectory(In(".cargo"));
+            File.CreateSymbolicLink(In(".cargo/credentials.toml"), Path.Combine(outside, "credentials.toml"));
+
+            ShownOverlays overlays = ToolchainFolders.Overlays(Shown(In("code")), accountHome: null);
+
+            overlays.Folders.ShouldContain(Path.Combine(outside, "ssh"));
+            overlays.Files.ShouldContain(Path.Combine(outside, "credentials.toml"));
+        }
+        finally
+        {
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_target_inside_a_hidden_folder_is_not_laid_over_again()
+    {
+        Directory.CreateDirectory(In("keys"));
+        Directory.Delete(In(".ssh"));
+        Directory.CreateSymbolicLink(In(".ssh"), In("keys"));
+
+        ShownOverlays overlays = ToolchainFolders.Overlays(Shown(In("code")), accountHome: null);
+
+        overlays.Folders.ShouldNotContain(In("keys"));
+    }
+
+    [Fact]
+    public void A_target_inside_the_sandboxs_own_tmp_is_not_laid_over()
+    {
+        string scratch = Directory.CreateDirectory(Path.Combine("/tmp", "saffron-n2-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            Directory.Delete(In(".ssh"));
+            Directory.CreateSymbolicLink(In(".ssh"), scratch);
+
+            ToolchainFolders.Overlays(Shown(In("code")), accountHome: null).Folders.ShouldNotContain(scratch);
+        }
+        finally
+        {
+            Directory.Delete(scratch);
+        }
+    }
+
+    [Fact]
+    public void Each_folder_between_the_working_folder_and_a_mask_in_it_is_pinned_parents_first()
+    {
+        string work = In("code");
+        Directory.CreateDirectory(Path.Combine(work, "share", "keyrings"));
+        Directory.CreateDirectory(Path.Combine(work, "a", "b"));
+
+        IReadOnlyList<string> pinned = ToolchainFolders.PinnedAbove(
+            work, [Path.Combine(work, "share", "keyrings"), Path.Combine(work, "a", "b", "c.toml"), Path.Combine(work, "direct.toml"), In(".ssh")]);
+
+        pinned.ShouldBe([Path.Combine(work, "a"), Path.Combine(work, "share"), Path.Combine(work, "a", "b")]);
+    }
+
+    [Fact]
+    public void A_step_above_a_mask_that_is_a_link_is_not_pinned()
+    {
+        string work = In("code");
+        Directory.CreateDirectory(Path.Combine(work, "real", "keyrings"));
+        Directory.CreateSymbolicLink(Path.Combine(work, "share"), Path.Combine(work, "real"));
+
+        ToolchainFolders.PinnedAbove(work, [Path.Combine(work, "share", "keyrings")]).ShouldBeEmpty();
+    }
 }

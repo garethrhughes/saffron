@@ -118,5 +118,7 @@ public sealed class SelfTestMaskProbeTests : IDisposable
         public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy) => [path];
 
         public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders) => inner.NeverShownAround(homeDirectory, runtimeFolders);
+
+        public IReadOnlyList<string> NotInsideAround(string homeDirectory) => inner.NotInsideAround(homeDirectory);
     }
 }

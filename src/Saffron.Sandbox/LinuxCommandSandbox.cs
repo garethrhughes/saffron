@@ -120,7 +120,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 toolchains.Binds,
                 maskedFolders,
                 [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
-                toolchains.RuntimeDirectory);
+                toolchains.RuntimeDirectory)
+            {
+                Pinned = ToolchainFolders.PinnedAbove(resolved.WorkingDirectory, maskedFolders.Concat(maskedFiles)),
+            };
             return Started(resolved, mounts, filter, nothing, files, masks, program, arguments);
         }
         finally
@@ -284,6 +287,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return [.. ToolchainFolders.NeverShown(ToolchainFolders.Homes(homeDirectory, AccountHomeFolder.Value), runtimeFolders)];
     }
 
+    public IReadOnlyList<string> NotInsideAround(string homeDirectory)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(homeDirectory);
+        return [.. ToolchainFolders.MaskedIn(ToolchainFolders.Homes(homeDirectory, AccountHomeFolder.Value))];
+    }
+
     /// <summary>The account's home folder from the password file, when there is one: the head denies the runtime's login there too (infosec F-7).</summary>
     public static string? AccountHome => AccountHomeFolder.Value;
 
@@ -336,7 +345,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>
     /// The rest of a work tree, <paramref name="folder"/>, may not be shown: it is or holds a hidden folder or one of Saffron's
     /// data folders; or it is, holds or sits inside a folder never shown (the deny list, Saffron's own folder in a home
-    /// folder, a runtime's own folder), by any path that folder is known by, links followed.
+    /// folder, a runtime's own folder), by any path that folder is known by, links followed; or it is or sits inside a masked
+    /// one (a key store, a credential folder: <see cref="ToolchainFolders.MaskedInHome"/>), which it may hold.
     /// </summary>
     private static bool NeverAround(string folder, SandboxPolicy policy, IReadOnlyList<string> hidden, string? accountHome)
     {
@@ -344,7 +354,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         IEnumerable<string> held = hidden.Concat(ToolchainFolders.AllForms(ToolchainFolders.SaffronData(homes, ToolchainFolders.DataDirectoryOf(policy))));
         return held.Any(each => BwrapArguments.IsInside(each, folder))
             || ToolchainFolders.AllForms(ToolchainFolders.NeverShown(homes, ToolchainFolders.RuntimeFoldersOf(policy)))
-                .Any(each => BwrapArguments.IsInside(each, folder) || BwrapArguments.IsInside(folder, each));
+                .Any(each => BwrapArguments.IsInside(each, folder) || BwrapArguments.IsInside(folder, each))
+            || ToolchainFolders.AllForms(ToolchainFolders.MaskedIn(homes)).Any(each => BwrapArguments.IsInside(folder, each));
     }
 
     /// <summary>

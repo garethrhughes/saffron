@@ -10,7 +10,14 @@ public sealed record MaskedFile(string Path, int Fd);
 /// What the toolchain folders add to one command's mounts (ADR 0059): the read-only binds, the key stores laid over with
 /// an empty folder and the credential files with an empty file, and the 0700 folder <c>XDG_RUNTIME_DIR</c> names.
 /// </summary>
-public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOnlyList<string> MaskedFolders, IReadOnlyList<MaskedFile> MaskedFiles, string? RuntimeDirectory);
+public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOnlyList<string> MaskedFolders, IReadOnlyList<MaskedFile> MaskedFiles, string? RuntimeDirectory)
+{
+    /// <summary>
+    /// Each folder between the working folder and a mask inside it, parents first: bound onto itself, writable, so it is a
+    /// mount point a command can neither rename nor remove, and a later command's mask is still laid at the same path.
+    /// </summary>
+    public IReadOnlyList<string> Pinned { get; init; } = [];
+}
 
 /// <summary>
 /// The bwrap argument list of one command (proposal 0002, section 4; feature 0006, section 3.2; spike S10's
@@ -94,6 +101,14 @@ public static class BwrapArguments
         }
 
         list.AddRange(["--bind", work, work]);
+
+        // Each folder above a mask in the working folder, onto itself and still writable, before the read-only folders in
+        // it are bound: a mount point, so no command renames or removes it and the next command's mask lands where this one's did.
+        foreach (string folder in mounts.Pinned.Where(folder => IsInside(folder, work) && !string.Equals(folder.TrimEnd('/'), work.TrimEnd('/'), StringComparison.Ordinal)))
+        {
+            list.AddRange(["--bind", folder, folder]);
+        }
+
         foreach (string folder in policy.ReadOnlyInside.Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal))
         {
             list.AddRange(["--ro-bind", folder, folder]);

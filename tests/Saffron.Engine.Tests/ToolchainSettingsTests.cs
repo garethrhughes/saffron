@@ -212,7 +212,14 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_project_in_a_repository_whose_root_the_sandbox_never_shows_is_given_no_repository_and_no_rest_of_the_tree()
+    public async Task A_project_in_a_repository_whose_root_the_sandbox_never_shows_is_given_no_repository_and_no_rest_of_the_tree() =>
+        await RunInARepositoryTheSandboxRefusesAsync(sandbox => sandbox.NeverShown = [Path.Combine(_fixture.Root, "projects", "dotfiles")]);
+
+    [Fact]
+    public async Task A_project_in_a_repository_whose_root_sits_inside_a_masked_folder_is_given_no_repository_and_no_rest_of_the_tree() =>
+        await RunInARepositoryTheSandboxRefusesAsync(sandbox => sandbox.NotInside = [Path.Combine(_fixture.Root, "projects")]);
+
+    private async System.Threading.Tasks.Task RunInARepositoryTheSandboxRefusesAsync(Action<FakeCommandSandbox> refuse)
     {
         await _fixture.StartAsync();
         string repository = Path.Combine(_fixture.Root, "projects", "dotfiles");
@@ -221,7 +228,7 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
         string common = Path.Combine(repository, ".git");
         Directory.CreateDirectory(common);
         _fixture.Git.AddRepository(project, new Core.Git.RepositoryFacts(repository, common, common, "app", "main", null), [new BaseBranch("main", false)]);
-        _fixture.CommandSandbox.NeverShown = [repository];
+        refuse(_fixture.CommandSandbox);
         string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
         WriteFlow("project.commands.check");

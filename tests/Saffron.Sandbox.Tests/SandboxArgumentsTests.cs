@@ -104,6 +104,18 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
+    public void Each_folder_above_a_mask_in_the_working_folder_is_bound_onto_itself_writable_after_the_working_folder_and_before_the_masks()
+    {
+        SandboxPolicy policy = new("/home/u/.local", [], ["/home/u", "/data"], new Dictionary<string, string>(StringComparer.Ordinal));
+        ToolchainMounts mounts = new([], ["/home/u/.local/share/keyrings"], [], null) { Pinned = ["/home/u/.local/share"] };
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [], mounts, "/bin/bash", []);
+
+        string.Join(' ', arguments).ShouldContain(
+            "--bind /home/u/.local /home/u/.local --bind /home/u/.local/share /home/u/.local/share --tmpfs /home/u/.local/share/keyrings --chdir ");
+    }
+
+    [Fact]
     public void A_mask_in_a_listed_folder_that_the_rest_of_the_work_tree_holds_is_laid_after_the_work_tree_is_bound()
     {
         SandboxPolicy policy = new("/home/u/.cargo/proj", ["/home/u/.cargo/.git"], ["/home/u", "/data"], new Dictionary<string, string>(StringComparer.Ordinal))

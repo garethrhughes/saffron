@@ -108,6 +108,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders) => NeverShown;
 
+    /// <summary>What <see cref="NotInsideAround"/> answers: none unless a test sets some.</summary>
+    public IReadOnlyList<string> NotInside { get; set; } = [];
+
+    public IReadOnlyList<string> NotInsideAround(string homeDirectory) => NotInside;
+
     /// <summary>What <see cref="CheckToolchain"/> answers for a folder, by its path; a folder not here is allowed.</summary>
     public Dictionary<string, ToolchainRefusal> ToolchainRefusals { get; } = new(StringComparer.Ordinal);
 

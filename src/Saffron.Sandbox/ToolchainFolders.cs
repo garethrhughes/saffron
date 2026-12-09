@@ -258,6 +258,10 @@ public static class ToolchainFolders
             .Concat(runtimeFolders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator))
             .Distinct(StringComparer.Ordinal);
 
+    /// <summary>Each masked path (<see cref="MaskedInHome"/>) in each home folder.</summary>
+    internal static IEnumerable<string> MaskedIn(IReadOnlyList<string> homes) =>
+        homes.SelectMany(home => MaskedInHome.Select(name => Path.Combine(home, name))).Distinct(StringComparer.Ordinal);
+
     /// <summary>
     /// Saffron's data folders: each channel's in each home folder, this build's and each channel's beside it. A work tree
     /// may sit inside one (a thread's worktree) but never be or hold one.
@@ -278,6 +282,45 @@ public static class ToolchainFolders
     /// <summary>Every path each of <paramref name="folders"/> is known by: as written, and resolved through its links now.</summary>
     internal static IEnumerable<string> AllForms(IEnumerable<string> folders) => WithForms(folders).SelectMany(folder => folder.Forms).Distinct(StringComparer.Ordinal);
 
+    /// <summary>The folders the sandbox makes for itself, empty: nothing of the host's in them is shown to lay over.</summary>
+    private static IReadOnlyList<string> SandboxOwnFolders { get; } = ["/tmp", "/run", "/dev", "/proc"];
+
+    /// <summary>
+    /// Each folder between <paramref name="workingDirectory"/> and a mask inside it, parents first (by depth, then by name):
+    /// the folders <see cref="ToolchainMounts.Pinned"/> binds onto themselves. The walk down from the working folder follows
+    /// no link: it stops at a step that is one, or that is not a folder.
+    /// </summary>
+    public static IReadOnlyList<string> PinnedAbove(string workingDirectory, IEnumerable<string> masks)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
+        ArgumentNullException.ThrowIfNull(masks);
+        string work = Path.TrimEndingDirectorySeparator(workingDirectory);
+        HashSet<string> pinned = new(StringComparer.Ordinal);
+        foreach (string mask in masks)
+        {
+            if (StrictlyBelow(Path.TrimEndingDirectorySeparator(mask), work) is not string relative)
+            {
+                continue;
+            }
+
+            string[] steps = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            string path = work;
+            foreach (string step in steps.SkipLast(1))
+            {
+                path = Path.Combine(path, step);
+                DirectoryInfo folder = new(path);
+                if (step is "." or ".." || folder.LinkTarget is not null || !folder.Exists)
+                {
+                    break;
+                }
+
+                pinned.Add(path);
+            }
+        }
+
+        return [.. pinned.OrderBy(path => path.Count(character => character == '/')).ThenBy(path => path, StringComparer.Ordinal)];
+    }
+
     /// <summary>The home folders of <paramref name="policy"/>: its <c>HOME</c> and the account's, when known; without trailing separators.</summary>
     internal static List<string> HomesOf(SandboxPolicy policy, string? accountHome) =>
         Homes(policy.Environment.TryGetValue("HOME", out string? named) ? named : null, accountHome);
@@ -290,11 +333,12 @@ public static class ToolchainFolders
     internal static string? DataDirectoryOf(SandboxPolicy policy) => policy.DataDirectory ?? policy.Toolchains?.DataDirectory;
 
     /// <summary>
-    /// Every denied folder or file and every masked path that a folder the command is shown holds (the working folder, the
-    /// rest of the work tree, the read-only folders, each at its own path: <paramref name="policy"/> as the sandbox resolved
-    /// it), to be laid over with an empty one after every bind. One that is a link is not laid over (its target is, where a
-    /// shown folder holds that); one that holds the working folder is not either, or the working folder would be hidden.
-    /// The toolchain folders' own masks are <see cref="Plan"/>'s.
+    /// Every denied folder or file and every masked path that the command could reach, to be laid over with an empty one
+    /// after every bind: one a folder the command is shown holds (the working folder, the rest of the work tree, the
+    /// read-only folders, each at its own path: <paramref name="policy"/> as the sandbox resolved it), and one outside every
+    /// hidden folder and the sandbox's own, which the read-only root shows (a denied entry in a home folder that links out of
+    /// it, R-054). One that is a link is not laid over (its target is); one that holds the working folder is not either, or
+    /// the working folder would be hidden. The toolchain folders' own masks are <see cref="Plan"/>'s.
     /// </summary>
     public static ShownOverlays Overlays(SandboxPolicy policy, string? accountHome)
     {
@@ -302,13 +346,16 @@ public static class ToolchainFolders
         List<string> homes = HomesOf(policy, accountHome);
         string work = policy.WorkingDirectory;
         List<string> shown = [work, .. policy.ReadOnlyAround, .. policy.ReadOnlyInside];
+        List<string> unseen = [.. policy.Hidden.Select(folder => FolderPaths.Resolved(folder) ?? folder).Select(Path.TrimEndingDirectorySeparator), .. SandboxOwnFolders];
         IEnumerable<string> candidates = DeniedFolders(homes, DataDirectoryOf(policy), RuntimeFoldersOf(policy))
             .Concat(homes.SelectMany(each => MaskedInHome.Select(name => Path.Combine(each, name))));
         SortedSet<string> folders = new(StringComparer.Ordinal);
         SortedSet<string> files = new(StringComparer.Ordinal);
         foreach ((string _, IReadOnlyList<string> forms) in WithForms(candidates))
         {
-            foreach (string form in forms.Where(form => shown.Any(folder => Below(form, Path.TrimEndingDirectorySeparator(folder))) && !BwrapArguments.IsInside(work, form)))
+            bool Reached(string form) =>
+                shown.Any(folder => Below(form, Path.TrimEndingDirectorySeparator(folder))) || !unseen.Any(folder => BwrapArguments.IsInside(form, folder));
+            foreach (string form in forms.Where(form => Reached(form) && !BwrapArguments.IsInside(work, form)))
             {
                 // Only a path the kernel reaches as written, with no link on it: bwrap mounts over that path itself.
                 if (!string.Equals(FolderPaths.Resolved(form), form, StringComparison.Ordinal))

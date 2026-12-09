@@ -133,6 +133,18 @@ public sealed class CommandPolicyTests : IDisposable
         policy.ReadOnlyAround.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("/home/u/.gradle/init.d", "/home/u/.gradle/init.d/proj", false)]
+    [InlineData("/home/u/.gradle/init.d/x", "/home/u/.gradle/init.d/x/proj", false)]
+    [InlineData("/home/u/.gradle", "/home/u/.gradle/proj", true)]
+    public void The_rest_of_a_work_tree_that_is_or_sits_inside_a_masked_folder_is_not_shown_and_one_that_holds_it_is(string root, string project, bool shown)
+    {
+        SandboxPolicy policy = CommandPolicy.For(
+            project, [], "/home/other", "/var/saffron", root + "/.git", root, [], notInsideAround: ["/home/u/.gradle/init.d"]);
+
+        (policy.ReadOnlyAround.Count == 1).ShouldBe(shown);
+    }
+
     [Fact]
     public void A_denied_folder_linked_into_the_work_tree_keeps_the_rest_of_it_from_being_shown()
     {

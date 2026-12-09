@@ -7,7 +7,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Added
 
 - **Saffron ships a workflow.** Build with review, with its own developer and reviewer, is listed under Saffron in the agent chip and on Agents and skills, read-only. A file of the same name in the project or your home folder takes its place. Agents are told Saffron owns git.
-- **Commands can use your toolchains.** Agent commands and workflow checks can read, never change, the folders listed in Settings: ~/.dotnet, ~/.nuget/packages, ~/.asdf where found. Keys and credential configs in them stay hidden; a folder holding keys, Saffron's files or a project is refused.
+- **Commands can use your toolchains.** Commands and workflow checks can read, never change, the folders listed in Settings: ~/.dotnet, ~/.nuget/packages, ~/.asdf where found. Keys and credential configs stay hidden, even when linked; a folder holding keys, Saffron's files or a project is refused.
 - **Workflows run commands and write reports.** A `run` step runs a command, or one from `.saffron/commands.yml`, in the sandbox after asking; later steps read its exit code and output. `thread.diff` gives a step the thread's changes, `report` writes a summary, and Retry reruns a run step.
 - **Earlier rounds fold.** A loop's earlier rounds fold into one row, "Rounds 1 and 2", that opens to show them. While a card waits that your message can't answer, the composer says to answer the card first. Approve keeps your draft.
 - **Workflows ask you.** A `gate` waits for your sign-off: Approve, Request changes (your message is the feedback the next round gets) or Stop. A loop that used its rounds asks: One more round, Accept as it is or Stop. An answer Saffron couldn't save says so and can be sent again.

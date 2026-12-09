@@ -46,12 +46,13 @@ public static class CommandPolicy
     /// <paramref name="runtimeFolders"/>, the provider runtimes' own folders, are denied with the sandbox's deny list;
     /// <paramref name="writableFolders"/>, the folders commands can write, and the working folder are never bound either.
     /// <paramref name="neverAround"/>, from the sandbox (<see cref="ICommandSandbox.NeverShownAround"/>), are folders the rest
-    /// of a work tree may not be, hold or sit inside.
+    /// of a work tree may not be, hold or sit inside; <paramref name="notInsideAround"/>
+    /// (<see cref="ICommandSandbox.NotInsideAround"/>), folders it may hold but not be or sit inside.
     /// </summary>
     public static SandboxPolicy For(
         string workingDirectory, IReadOnlyList<string> readOnlyInside, string homeDirectory, string dataDirectory, string? gitDirectory, string? gitWorkTree,
         IReadOnlyList<string> toolchains, IReadOnlyList<string>? runtimeFolders = null, IReadOnlyList<string>? writableFolders = null,
-        IReadOnlyList<string>? neverAround = null)
+        IReadOnlyList<string>? neverAround = null, IReadOnlyList<string>? notInsideAround = null)
     {
         ArgumentNullException.ThrowIfNull(toolchains);
         ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
@@ -69,7 +70,8 @@ public static class CommandPolicy
             && Diagnostics.FolderPaths.IsInside(workingDirectory, gitWorkTree!);
         bool refused = inSubfolder
             && (NeverHeldAround(homeDirectory, dataDirectory).Any(folder => Holds(gitWorkTree!, folder))
-                || (neverAround ?? []).Concat(OwnFolders(homeDirectory)).Any(folder => Holds(gitWorkTree!, folder) || Holds(folder, gitWorkTree!)));
+                || (neverAround ?? []).Concat(OwnFolders(homeDirectory)).Any(folder => Holds(gitWorkTree!, folder) || Holds(folder, gitWorkTree!))
+                || (notInsideAround ?? []).Any(folder => Holds(folder, gitWorkTree!)));
         if (refused)
         {
             repository = false;

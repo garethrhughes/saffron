@@ -103,6 +103,9 @@ public sealed partial class CommandRunner
     public IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders) =>
         _sandbox?.NeverShownAround(homeDirectory, runtimeFolders) ?? [];
 
+    /// <summary>The sandbox's folders the rest of a work tree may hold but not be or sit inside (<see cref="ICommandSandbox.NotInsideAround"/>); none without a sandbox.</summary>
+    public IReadOnlyList<string> NotInsideAround(string homeDirectory) => _sandbox?.NotInsideAround(homeDirectory) ?? [];
+
     /// <summary>
     /// The self-test, once per app session (the first caller runs it; every later one gets its answer): null when commands
     /// may run, else one of <see cref="SandboxReasons"/>. <paramref name="probe"/> is a policy whose working folder exists

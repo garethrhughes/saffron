@@ -126,24 +126,90 @@ public sealed class DeniedAroundProbeTests : IDisposable
         result.Kept.ShouldContain("projectcanary");
     }
 
-    /// <summary>
-    /// F-4: a mask inside the working folder is planned by name, each command. A command renames a folder above the mask;
-    /// whether the next command then reads what was masked. It does (2026-12-10): the gap is open, its fix is proposed to
-    /// infosec, and this probe is the check for it.
-    /// </summary>
-    [Fact(Skip = "Infosec F-4: reproduces; a mask in the working folder is planned by name. Open until its fix is decided.")]
-    public async Task A_folder_above_a_mask_in_the_working_folder_renamed_by_one_command_still_hides_it_from_the_next()
+    /// <summary>A project at <c>~/.local</c> holding a keyring under <c>share/keyrings</c>, a denied folder laid over in it.</summary>
+    private SandboxPolicy KeyringProject()
     {
         string project = In(".local");
         Directory.CreateDirectory(Path.Combine(project, "share", "keyrings"));
         File.WriteAllText(Path.Combine(project, "share", "keyrings", "login.keyring"), "keyringcanary\n");
-        SandboxPolicy policy = CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
+        return CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
+    }
 
-        CommandResult first = await RunAsync(policy, "cat share/keyrings/login.keyring 2>/dev/null; mv share moved && echo renamed");
-        CommandResult second = await RunAsync(policy, "cat moved/keyrings/login.keyring 2>/dev/null; echo end");
+    /// <summary>A renamed parent can't uncover a mask in the working folder for a later command.</summary>
+    [Fact]
+    public async Task A_folder_above_a_mask_in_the_working_folder_cannot_be_renamed_to_uncover_it()
+    {
+        SandboxPolicy policy = KeyringProject();
+
+        CommandResult first = await RunAsync(policy, "cat share/keyrings/login.keyring 2>/dev/null; mv share moved 2>/dev/null && echo renamed; echo end");
+        CommandResult second = await RunAsync(policy, "cat share/keyrings/login.keyring moved/keyrings/login.keyring 2>/dev/null; echo end");
 
         first.Kept.ShouldNotContain("keyringcanary");
-        first.Kept.ShouldContain("renamed");
+        first.Kept.ShouldNotContain("renamed");
         second.Kept.ShouldNotContain("keyringcanary");
+        File.Exists(In(".local/share/keyrings/login.keyring")).ShouldBeTrue();
+    }
+
+    /// <summary>A removed parent can't uncover a mask in the working folder, nor take what it covers with it.</summary>
+    [Fact]
+    public async Task A_folder_above_a_mask_in_the_working_folder_cannot_be_removed()
+    {
+        SandboxPolicy policy = KeyringProject();
+
+        CommandResult first = await RunAsync(policy, "rm -rf share 2>/dev/null; test -d share && echo still-there");
+        CommandResult second = await RunAsync(policy, "cat share/keyrings/login.keyring 2>/dev/null; echo end");
+
+        first.Kept.ShouldContain("still-there");
+        second.Kept.ShouldNotContain("keyringcanary");
+        File.Exists(In(".local/share/keyrings/login.keyring")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_folder_above_a_mask_in_the_working_folder_can_still_be_written()
+    {
+        SandboxPolicy policy = KeyringProject();
+
+        CommandResult result = await RunAsync(policy, "echo written > share/new.txt && mkdir share/sub && rm share/new.txt && touch share/sub/x && echo writes-ok");
+
+        result.Kept.ShouldContain("writes-ok");
+        File.Exists(In(".local/share/sub/x")).ShouldBeTrue();
+    }
+
+    /// <summary>A denied entry in home that links to a folder outside it: its target is laid over, not shown by the read-only root.</summary>
+    [Fact]
+    public async Task A_denied_folder_that_links_outside_the_home_folder_is_laid_over_at_its_target()
+    {
+        string persisted = Path.Combine(_rig.Root, "persist", "ssh");
+        Directory.CreateDirectory(persisted);
+        File.WriteAllText(Path.Combine(persisted, "id_probe"), "sshcanary\n");
+        Directory.CreateSymbolicLink(In(".ssh"), persisted);
+        string project = In("proj");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "own.txt"), "projectcanary\n");
+        SandboxPolicy policy = CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
+
+        CommandResult result = await RunAsync(policy, $"cat '{Path.Combine(persisted, "id_probe")}' 2>/dev/null; cat own.txt");
+
+        result.Kept.ShouldNotContain("sshcanary");
+        result.Kept.ShouldContain("projectcanary");
+    }
+
+    /// <summary>A masked file in home that links to one outside it: its target reads empty.</summary>
+    [Fact]
+    public async Task A_masked_file_that_links_outside_the_home_folder_reads_empty_at_its_target()
+    {
+        string persisted = Path.Combine(_rig.Root, "persist", "cargo-credentials.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(persisted)!);
+        File.WriteAllText(persisted, "cargocanary\n");
+        Directory.CreateDirectory(In(".cargo"));
+        File.CreateSymbolicLink(In(".cargo/credentials.toml"), persisted);
+        string project = In("proj");
+        Directory.CreateDirectory(project);
+        SandboxPolicy policy = CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
+
+        CommandResult result = await RunAsync(policy, $"cat '{persisted}'; echo end");
+
+        result.Kept.ShouldNotContain("cargocanary");
+        result.Kept.ShouldContain("end");
     }
 }

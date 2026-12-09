@@ -97,6 +97,13 @@ public interface ICommandSandbox
     /// tree out of the policy and treats the command as having no repository. The sandbox checks the same again.
     /// </summary>
     IReadOnlyList<string> NeverShownAround(string homeDirectory, IReadOnlyList<string> runtimeFolders);
+
+    /// <summary>
+    /// The folders the rest of a work tree may not be or sit inside, though it may hold them (the key stores and credential
+    /// files the sandbox lays over, in <paramref name="homeDirectory"/> and the account's home folder): Core treats such a
+    /// tree as <see cref="NeverShownAround"/>'s.
+    /// </summary>
+    IReadOnlyList<string> NotInsideAround(string homeDirectory);
 }
 
 /// <summary>One sandboxed program, running.</summary>
