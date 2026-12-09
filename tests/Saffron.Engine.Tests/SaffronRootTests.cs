@@ -1,0 +1,259 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0016, section 9 and AC-10 (ADR 0058, point 9; ADR 0052): Saffron's own root, read-only, listed after home; a
+/// project or home definition of the same name hides a shipped one; the shipped developer, reviewer and "Build with review"
+/// load, and Build with review runs to its end on a project with a <c>check</c> command.
+/// </summary>
+public sealed class SaffronRootTests : IAsyncDisposable
+{
+    private const string Task = "Add a dark theme";
+    private const string Built = """{"summary":"Made it.","files_changed":["a.txt"],"tests":"passed","touches_security":false,"pr_draft":[]}""";
+    private const string Passed = """{"verdict":"pass","summary":"Fine.","findings":[]}""";
+
+    private readonly EngineFixture _fixture = new();
+    private string _projectId = string.Empty;
+
+    public SaffronRootTests()
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        _fixture.SaffronRoot = Path.Combine(_fixture.Root, "defaults");
+        Directory.CreateDirectory(HomeRoot);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <summary>The root as the heads ship it: <c>defaults/</c> beside the app, which the build copies from Saffron.Core.</summary>
+    private static string Shipped => Path.Combine(AppContext.BaseDirectory, "defaults");
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string HomeRoot => Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+
+    private string SaffronRoot => _fixture.SaffronRoot!;
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task The_shipped_agents_and_workflows_are_listed_after_home_ones_as_Saffrons()
+    {
+        WorkflowFiles.Agent(HomeRoot, "mine", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Workflow(HomeRoot, "own", "Own", "mine");
+        WorkflowFiles.Workflow(SaffronRoot, "shipped", "Shipped", "helper");
+        await _fixture.StartAsync();
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        choices.Select(choice => (choice.Key, choice.Origin, choice.CanChoose)).ShouldBe(
+        [
+            ("assistant", AgentOrigin.BuiltIn, true),
+            ("mine", AgentOrigin.EveryProject, true),
+            ("helper", AgentOrigin.Saffron, true),
+            ("workflow:own", AgentOrigin.EveryProject, true),
+            ("workflow:shipped", AgentOrigin.Saffron, true),
+        ]);
+    }
+
+    [Fact]
+    public async Task A_home_agent_or_workflow_of_the_same_name_hides_the_shipped_one()
+    {
+        WorkflowFiles.Agent(HomeRoot, "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Workflow(HomeRoot, "flow", "Mine", "helper");
+        WorkflowFiles.Workflow(SaffronRoot, "flow", "Shipped", "helper");
+        await _fixture.StartAsync();
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        AgentChoice agent = choices.Single(choice => choice.Key == "helper" && choice.Origin == AgentOrigin.Saffron);
+        AgentChoice workflow = choices.Single(choice => choice.Key == "workflow:flow" && choice.Origin == AgentOrigin.Saffron);
+        agent.Unavailable.ShouldBe("Hidden by an agent of the same name in this project or every project.");
+        workflow.Unavailable.ShouldBe("Hidden: this project or every project has a workflow of the same file name.");
+        choices.Single(choice => choice.Key == "helper" && choice.Origin == AgentOrigin.EveryProject).CanChoose.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_project_agent_of_the_same_name_hides_the_shipped_one_in_that_project()
+    {
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Agent(Path.Combine(project, AppIdentity.ProjectFolderName), "helper", "  summary: { type: text }\n");
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
+
+        choices.Single(choice => choice.Key == "helper" && choice.Origin == AgentOrigin.Saffron).CanChoose.ShouldBeFalse();
+        choices.Single(choice => choice.Key == "helper" && choice.Origin == AgentOrigin.Project).CanChoose.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_Agents_screen_lists_shipped_agents_as_Saffrons_and_no_shipped_skills()
+    {
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(SaffronRoot, "skills", "kit", "SKILL.md"), "---\nname: kit\ndescription: A kit.\n---\n\nUse it.\n");
+        await _fixture.StartAsync();
+
+        DefinitionCatalog catalog = await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token);
+
+        catalog.Agents.Select(row => row.Ref).ShouldBe([new DefinitionRef(DefinitionKind.Agent, "helper", AgentOrigin.Saffron)]);
+        catalog.Skills.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_shipped_agent_opens_but_saving_it_is_refused_and_the_file_is_unchanged()
+    {
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        string file = Path.Combine(SaffronRoot, "agents", "helper.md");
+        string before = File.ReadAllText(file);
+        await _fixture.StartAsync();
+        DefinitionRef helper = new(DefinitionKind.Agent, "helper", AgentOrigin.Saffron);
+
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(new ScratchpadSource(), helper, Token)).ShouldNotBeNull();
+        DefinitionSaveResult saved = await Threads.SaveDefinitionAsync(new ScratchpadSource(), helper, document.Text + "\nMore.\n", document.Version, Token);
+
+        document.ShownPath.ShouldBe("Saffron/agents/helper.md");
+        saved.ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable));
+        File.ReadAllText(file).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task A_shipped_agent_runs_a_thread_from_its_copy_kept_as_Saffrons_across_a_restart()
+    {
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n", body: "SHIPPED-INSTRUCTIONS");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
+
+        StartThreadResult started = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "helper", AgentOrigin.Saffron, Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForAsync(thread, ThreadState.Done);
+        File.Delete(Path.Combine(SaffronRoot, "agents", "helper.md"));
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Again."}"""));
+        (await Threads.SendAsync(thread, "Once more", Token)).ShouldBe(SendBlock.None);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Items.OfType<UserMessageItem>().Count() == 2 && seen.Header?.State == ThreadState.Done);
+
+        _fixture.Column("SELECT root FROM thread_definition WHERE kind = 'agent'").ShouldBe(["saffron"]);
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[1].InstructionsFile!, Token)).ShouldStartWith("SHIPPED-INSTRUCTIONS");
+    }
+
+    [Fact]
+    public async Task A_shipped_workflow_runs_a_home_agent_of_the_same_name_and_never_a_projects()
+    {
+        // As a home workflow's (infosec review of 3a, M-2): a repository cannot change what Saffron's own workflow runs.
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n", body: "SHIPPED-INSTRUCTIONS");
+        WorkflowFiles.Workflow(SaffronRoot, "flow", "Shipped", "helper");
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Agent(Path.Combine(project, AppIdentity.ProjectFolderName), "helper", "  summary: { type: text }\n", body: "PROJECT-INSTRUCTIONS");
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
+        await RunShippedFlowAsync();
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[0].InstructionsFile!, Token)).ShouldStartWith("SHIPPED-INSTRUCTIONS");
+
+        WorkflowFiles.Agent(HomeRoot, "helper", "  summary: { type: text }\n", body: "HOME-INSTRUCTIONS");
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
+        await RunShippedFlowAsync();
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[1].InstructionsFile!, Token)).ShouldStartWith("HOME-INSTRUCTIONS");
+        _fixture.Column("SELECT root FROM thread_workflow").ShouldBe(["saffron", "saffron"]);
+    }
+
+    [Fact]
+    public async Task The_shipped_developer_reviewer_and_Build_with_review_load_in_a_project_with_a_check_command()
+    {
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
+
+        choices.Where(choice => choice.Origin == AgentOrigin.Saffron).Select(choice => (choice.Key, choice.Title, choice.Unavailable)).ShouldBe(
+        [
+            ("developer", "developer", (string?)null),
+            ("reviewer", "reviewer", null),
+            ("workflow:build-with-review", "Build with review", null),
+        ]);
+    }
+
+    [Fact]
+    public void The_shipped_files_name_no_vendor_and_carry_no_skills()
+    {
+        foreach (string file in Directory.GetFiles(Shipped, "*", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            foreach (string word in new[] { "Claude", "Anthropic", "CLI", "MCP", "skills:" })
+            {
+                text.ShouldNotContain(word, Case.Insensitive, file);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Build_with_review_loops_until_the_check_and_the_reviewer_pass_then_writes_its_report()
+    {
+        // AC-10: developer, check, reviewer, in a loop; round 1's check fails, so its reviewer is passed over.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: test -f fixed.txt\n");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
+        {
+            File.WriteAllText(Path.Combine(_fixture.Provider.Requests[^1].WorkingDirectory, "fixed.txt"), "yes\n");
+            return System.Threading.Tasks.Task.CompletedTask;
+        }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:build-with-review", AgentOrigin.Saffron, Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            // Each run of the check is asked for, as an agent's command is (ADR 0058, point 5).
+            for (int asked = 0; asked < 2; asked++)
+            {
+                await view.WaitForAsync(seen => seen.Approval is not null);
+                (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+                await view.WaitForAsync(seen => seen.Approval is null);
+            }
+
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') FROM event WHERE kind = 'step_started' ORDER BY seq")
+            .ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "reviewer:2", "report:"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'skipped'").ShouldBe(["reviewer"]);
+        string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
+        File.Exists(Path.Combine(project, report)).ShouldBeTrue(report);
+        _fixture.Provider.Requests[1].AfterPreamble().ShouldContain("### check\n```\nExited 1");
+    }
+
+    private async Task<string> AddProjectAsync()
+    {
+        string folder = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(folder);
+        _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+        return folder;
+    }
+
+    private async Task RunShippedFlowAsync()
+    {
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:flow", AgentOrigin.Saffron, Token);
+        await WaitForAsync(started.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
+    }
+
+    private async Task WaitForAsync(ThreadId thread, ThreadState state)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(state);
+    }
+}

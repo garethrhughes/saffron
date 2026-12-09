@@ -44,14 +44,15 @@ internal sealed partial class ThreadEngine
                     listing.State == AgentListingState.Ready ? listing.Model : null,
                     listing.State switch
                     {
-                        AgentListingState.Hidden => "Hidden by this project's agent of the same name.",
+                        AgentListingState.Hidden => listing.Root == DefinitionRootKind.Saffron ? ShippedAgentHidden : "Hidden by this project's agent of the same name.",
                         AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
                         _ => null,
                     },
                     listing.State == AgentListingState.Hidden))];
                 List<DefinitionRow> skills = [];
                 HashSet<string> seen = new(StringComparer.Ordinal);
-                foreach (DefinitionRoot root in roots)
+                // Saffron's own root ships no skills, and no agent loads one from it (feature 0016, section 9).
+                foreach (DefinitionRoot root in roots.Where(root => root.Kind != DefinitionRootKind.Saffron))
                 {
                     foreach (string name in SafeSkillNames(root.Path))
                     {
@@ -137,7 +138,7 @@ internal sealed partial class ThreadEngine
                 }
 
                 using IDisposable? lease = await HoldProjectAsync(target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, root, cancellationToken).ConfigureAwait(false);
-                if (!ImportWriter.IsWritable(root))
+                if (!CanWrite(root))
                 {
                     return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
                 }
@@ -211,7 +212,7 @@ internal sealed partial class ThreadEngine
 
         // No command runs in the project from the link check to the move: 3d's save shares 3e's race (infosec 3e, M-1 (a)).
         using IDisposable? lease = await HoldProjectAsync(definition.Origin, root, cancellationToken).ConfigureAwait(false);
-        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, file)
+        if (!CanWrite(root) || DefinitionStore.HasLinkFrom(root, file)
             || FolderPaths.Resolved(Path.Combine(root, DefinitionStore.AgentsFolder)) is not string agents)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
@@ -327,7 +328,12 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        DefinitionRootKind kind = definition.Origin == AgentOrigin.Project ? DefinitionRootKind.Project : DefinitionRootKind.Home;
+        if (definition.Origin == AgentOrigin.BuiltIn || (definition.Kind == DefinitionKind.Skill && definition.Origin == AgentOrigin.Saffron))
+        {
+            return null;
+        }
+
+        DefinitionRootKind kind = KindOf(definition.Origin);
         if (Roots(place).FirstOrDefault(root => root.Kind == kind) is not { } found)
         {
             return null;
@@ -341,13 +347,17 @@ internal sealed partial class ThreadEngine
 
     private static string Shown(DefinitionRef definition)
     {
-        string root = definition.Origin == AgentOrigin.Project ? AppIdentity.ProjectFolderName : "~/" + AppIdentity.GlobalFolderName;
+        string root = definition.Origin switch
+        {
+            AgentOrigin.Project => AppIdentity.ProjectFolderName,
+            AgentOrigin.Saffron => DefinitionStore.SaffronRootName,
+            _ => "~/" + AppIdentity.GlobalFolderName,
+        };
         return definition.Kind == DefinitionKind.Agent
             ? $"{root}/{DefinitionStore.AgentsFolder}/{definition.Name}.md"
             : $"{root}/{DefinitionStore.SkillsFolder}/{definition.Name}/{SkillParser.FileName}";
     }
 
-    private static AgentOrigin OriginOf(DefinitionRootKind root) => root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject;
 
     /// <summary>A skills folder that cannot be listed lists nothing, rather than failing the whole list (infosec 3d, I-3).</summary>
     private static IEnumerable<string> SafeSkillNames(string root)

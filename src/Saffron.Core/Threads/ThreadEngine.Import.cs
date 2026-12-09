@@ -160,7 +160,7 @@ internal sealed partial class ThreadEngine
     {
         (string root, ImportTarget target, string? projectName) = ImportRoot(into)
             ?? throw new ImportFolderException(ImportRefusal.TargetUnwritable, null);
-        if (!ImportWriter.IsWritable(root))
+        if (!CanWrite(root))
         {
             throw new ImportFolderException(ImportRefusal.TargetUnwritable, null);
         }

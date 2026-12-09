@@ -1,0 +1,24 @@
+name: Build with review
+description: A developer builds the task, the project's check command runs, and a reviewer reviews it, until both pass.
+steps:
+  - loop:
+      until:
+        all:
+          - check.exit_code == 0
+          - reviewer.verdict in ["pass", "pass_with_comments"]
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - id: developer
+          agent: developer
+          context: continue
+          with: { check: check.summary, check_output: check.output, findings: reviewer.findings }
+        - id: check
+          run: project.commands.check
+        - if: check.exit_code == 0
+          steps:
+            - id: reviewer
+              agent: reviewer
+              context: fresh
+              with: { request: thread.task, diff: thread.diff }
+  - report: { from: all, save_to: .saffron/reports/ }

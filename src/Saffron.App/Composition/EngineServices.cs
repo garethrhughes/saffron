@@ -60,6 +60,9 @@ public static class EngineServices
                 // The Providers card shows paths with the home folder as ~ (feature 0002, section 2.6); Core reads no environment.
                 HomeDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
                 Yaml = new Saffron.Yaml.YamlDotNetReader(),
+
+                // Saffron's own read-only agents and workflows, beside the app (feature 0016, section 9).
+                SaffronRoot = EngineOptions.InstalledSaffronRoot,
             };
             return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });

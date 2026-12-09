@@ -83,6 +83,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
 
+    /// <summary>Saffron's own read-only definitions root (feature 0016, section 9); null, as by default, gives the engine none.</summary>
+    public string? SaffronRoot { get; set; }
+
     /// <summary>The engine is told no home folder at all (feature 0006, review M5).</summary>
     public bool NoHomeDirectory { get; set; }
 
@@ -123,6 +126,7 @@ public sealed class EngineFixture : IAsyncDisposable
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
             HomeDirectory = NoHomeDirectory ? null : HomeDirectory,
+            SaffronRoot = SaffronRoot,
             Yaml = WrapYaml?.Invoke(new Saffron.Yaml.YamlDotNetReader()) ?? new Saffron.Yaml.YamlDotNetReader(),
             Git = RealGit?.Invoke(loggers) ?? Git,
             Files = RealFiles ?? Files,

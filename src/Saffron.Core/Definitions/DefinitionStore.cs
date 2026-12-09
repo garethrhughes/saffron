@@ -266,7 +266,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 return new WorkflowLoad(null, workflow.Name, workflow.Description, new DefinitionProblem(shown, notRun.Line, WorkflowSupport.Reason(notRun)), NotYet: true);
             }
 
-            IReadOnlyList<DefinitionRoot> agentRoots = root.Kind == DefinitionRootKind.Home ? [.. roots.Where(candidate => candidate.Kind == DefinitionRootKind.Home)] : roots;
+            IReadOnlyList<DefinitionRoot> agentRoots = AgentRootsFor(root, roots);
             List<LoadedAgent> agents = [];
             foreach (string name in workflow.AgentNames())
             {
@@ -380,7 +380,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
             // Infosec review of 3a, M-2: an agent from every project's folder carries only every project's skills, so a
             // repository cannot change what the user's own agent reads. A project's agent finds the project's first.
-            IReadOnlyList<DefinitionRoot> skillRoots = root.Kind == DefinitionRootKind.Home ? [.. roots.Where(candidate => candidate.Kind == DefinitionRootKind.Home)] : roots;
+            IReadOnlyList<DefinitionRoot> skillRoots = SkillRootsFor(root, roots);
             List<LoadedSkill> skills = [];
             for (int index = 0; index < agent.Skills.Count; index++)
             {
@@ -405,6 +405,21 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             return new AgentLoad(null, description, new DefinitionProblem(shown, null, "The file could not be read."));
         }
     }
+
+    /// <summary>
+    /// The roots a workflow in <paramref name="root"/> finds its agents in (feature 0013, section 3): a project's workflow, every
+    /// root, the project's first; a home or Saffron workflow, home then Saffron's (feature 0016, section 9), never the
+    /// project's, so a repository cannot change what the user's own or Saffron's workflow runs (infosec review of 3a, M-2).
+    /// </summary>
+    internal static IReadOnlyList<DefinitionRoot> AgentRootsFor(DefinitionRoot root, IReadOnlyList<DefinitionRoot> roots) =>
+        root.Kind == DefinitionRootKind.Project ? roots : [.. roots.Where(candidate => candidate.Kind != DefinitionRootKind.Project)];
+
+    /// <summary>
+    /// The roots an agent in <paramref name="root"/> finds its skills in: a project's agent, the project's then home; a home or
+    /// Saffron agent, home only (infosec review of 3a, M-2). Saffron's own root ships no skills and is never searched for one.
+    /// </summary>
+    internal static IReadOnlyList<DefinitionRoot> SkillRootsFor(DefinitionRoot root, IReadOnlyList<DefinitionRoot> roots) =>
+        [.. roots.Where(candidate => candidate.Kind == DefinitionRootKind.Home || (root.Kind == DefinitionRootKind.Project && candidate.Kind == DefinitionRootKind.Project))];
 
     /// <summary>
     /// The provider's model aliases, read once per listing or load, and only when an agent names a model (review of the
@@ -676,7 +691,17 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
     /// <summary>The file as a problem names it: relative to its root, with the root's own name in front.</summary>
     private static string Shown(DefinitionRoot root, string file) =>
-        Path.Combine(Path.GetFileName(Path.TrimEndingDirectorySeparator(root.Path)), Path.GetRelativePath(root.Path, file)).Replace(Path.DirectorySeparatorChar, '/');
+        Path.Combine(ShownRoot(root), Path.GetRelativePath(root.Path, file)).Replace(Path.DirectorySeparatorChar, '/');
+
+    /// <summary>A root as a problem names it: its folder's name, or "Saffron" for Saffron's own, wherever the app is installed.</summary>
+    public static string ShownRoot(DefinitionRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        return root.Kind == DefinitionRootKind.Saffron ? SaffronRootName : Path.GetFileName(Path.TrimEndingDirectorySeparator(root.Path));
+    }
+
+    /// <summary>How Saffron's own root is named in a shown path and a problem (feature 0016, section 9).</summary>
+    public const string SaffronRootName = "Saffron";
 }
 
 /// <summary>Agents and skills as files (proposal 0001, section 7: one store with a list of roots, project first).</summary>

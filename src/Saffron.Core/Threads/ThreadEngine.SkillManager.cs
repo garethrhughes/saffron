@@ -80,6 +80,9 @@ internal sealed partial class ThreadEngine
     {
         return [.. agents
             .Where(agent => agent.State == AgentListingState.Ready && agent.ReadsSkills == readsSkills && !(agent.Skills ?? []).Any(use => use.Name == skill.Name))
+
+            // Saffron's own agents are read-only (feature 0016, section 9): none is offered a skill to carry.
+            .Where(agent => agent.Root != DefinitionRootKind.Saffron)
             .Where(agent => skill.Origin == AgentOrigin.Project
                 ? agent.Root == DefinitionRootKind.Project
                 : agent.Root == DefinitionRootKind.Home || !projectHasIt)
@@ -226,7 +229,7 @@ internal sealed partial class ThreadEngine
 
         // No command runs in the project from the name's check to the move (infosec 3e, M-1 (a)).
         using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
-        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, folder))
+        if (!CanWrite(root) || DefinitionStore.HasLinkFrom(root, folder))
         {
             // The link looked for again once the project is held (infosec re-check of 3e step 2, M-1), as a save does.
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
@@ -284,7 +287,7 @@ internal sealed partial class ThreadEngine
                     return (DefinitionSaveResult)new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "That agent can't carry this skill here.");
                 }
 
-                DefinitionRef target = new(DefinitionKind.Agent, agent, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject);
+                DefinitionRef target = new(DefinitionKind.Agent, agent, OriginOf(listing.Root));
                 if (await ReadDefinitionAsync(place, target, cancellationToken).ConfigureAwait(false) is not DefinitionDocument document)
                 {
                     return new DefinitionNotSaved(DefinitionSaveRefusal.Gone);

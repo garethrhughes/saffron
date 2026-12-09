@@ -34,8 +34,54 @@ internal sealed partial class ThreadEngine
     /// <summary>The definition a thread's agent was copied from, for the failure card's Open the agent (DQ-86); null for the assistant.</summary>
     private static DefinitionRef? AgentRefOf(ThreadAgent? agent) => agent is null
         ? null
-        : new DefinitionRef(DefinitionKind.Agent, agent.Name, agent.Copy.AgentRoot == RootProject ? AgentOrigin.Project : AgentOrigin.EveryProject);
+        : new DefinitionRef(DefinitionKind.Agent, agent.Name, OriginOfCopy(agent.Copy.AgentRoot));
     private const string RootHome = "home";
+    private const string RootSaffron = "saffron";
+
+    /// <summary>A hidden shipped agent's reason (feature 0016, section 9): a project's or a home agent of its name hides it. PLACEHOLDER, DQ-184.</summary>
+    internal const string ShippedAgentHidden = "Hidden by an agent of the same name in this project or every project.";
+
+    /// <summary>A hidden shipped workflow's reason, as <see cref="ShippedAgentHidden"/>. PLACEHOLDER, DQ-184.</summary>
+    internal const string ShippedWorkflowHidden = "Hidden: this project or every project has a workflow of the same file name.";
+
+    /// <summary>
+    /// Saffron's own read-only definitions root (feature 0016, section 9; ADR 0058, point 9), listed after home; null for none.
+    /// Nothing Saffron writes ever goes there (<see cref="CanWrite"/>).
+    /// </summary>
+    public string? SaffronRoot { get; init; }
+
+    /// <summary>The menu's and the destination's origin of a definition from <paramref name="root"/>.</summary>
+    internal static AgentOrigin OriginOf(DefinitionRootKind root) => root switch
+    {
+        DefinitionRootKind.Project => AgentOrigin.Project,
+        DefinitionRootKind.Saffron => AgentOrigin.Saffron,
+        _ => AgentOrigin.EveryProject,
+    };
+
+    /// <summary>The root a definition of <paramref name="origin"/> is in; the built-in assistant has none.</summary>
+    internal static DefinitionRootKind KindOf(AgentOrigin origin) => origin switch
+    {
+        AgentOrigin.Project => DefinitionRootKind.Project,
+        AgentOrigin.EveryProject => DefinitionRootKind.Home,
+        AgentOrigin.Saffron => DefinitionRootKind.Saffron,
+        _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, "The built-in assistant has no root."),
+    };
+
+    /// <summary>The origin of a thread's copy, from the root name it was stored with.</summary>
+    private static AgentOrigin OriginOfCopy(string root) => root switch
+    {
+        RootProject => AgentOrigin.Project,
+        RootSaffron => AgentOrigin.Saffron,
+        _ => AgentOrigin.EveryProject,
+    };
+
+    /// <summary>
+    /// Whether Saffron may write into <paramref name="root"/>: never into its own shipped root, whatever the folder's
+    /// permissions (feature 0016, section 9: Save, Duplicate, a new file and Import never write there); otherwise as before.
+    /// </summary>
+    private bool CanWrite(string root) =>
+        !(SaffronRoot is string shipped && string.Equals(Path.GetFullPath(root), Path.GetFullPath(shipped), StringComparison.Ordinal))
+        && Saffron.Core.Definitions.Import.ImportWriter.IsWritable(root);
     private const string InstructionsFileName = "instructions.md";
     private const string RunSkillsFolder = "skills";
 
@@ -51,7 +97,7 @@ internal sealed partial class ThreadEngine
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string agent, AgentOrigin origin, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(agent);
-        if (origin is not (AgentOrigin.Project or AgentOrigin.EveryProject))
+        if (origin is not (AgentOrigin.Project or AgentOrigin.EveryProject or AgentOrigin.Saffron))
         {
             throw new ArgumentOutOfRangeException(nameof(origin), origin, "The built-in assistant is started without an agent.");
         }
@@ -82,8 +128,8 @@ internal sealed partial class ThreadEngine
                 AgentLoad load = from switch
                 {
                     null => await Definitions.LoadAgentAsync(Roots(source), agent, cancellationToken).ConfigureAwait(false),
-                    AgentOrigin.Project => await Definitions.LoadAgentAsync(Roots(source), agent, DefinitionRootKind.Project, cancellationToken).ConfigureAwait(false),
-                    AgentOrigin.EveryProject => await Definitions.LoadAgentAsync(Roots(source), agent, DefinitionRootKind.Home, cancellationToken).ConfigureAwait(false),
+                    AgentOrigin.Project or AgentOrigin.EveryProject or AgentOrigin.Saffron =>
+                        await Definitions.LoadAgentAsync(Roots(source), agent, KindOf(from.Value), cancellationToken).ConfigureAwait(false),
                     _ => throw new ArgumentOutOfRangeException(nameof(from), from, "The built-in assistant is started without an agent."),
                 };
                 if (load.Agent is not LoadedAgent loaded)
@@ -109,14 +155,14 @@ internal sealed partial class ThreadEngine
         {
             string? unavailable = listing.State switch
             {
-                AgentListingState.Hidden => "Hidden by this project's agent of the same name.",
+                AgentListingState.Hidden => listing.Root == DefinitionRootKind.Saffron ? ShippedAgentHidden : "Hidden by this project's agent of the same name.",
                 AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
                 _ => null,
             };
-            choices.Add(new AgentChoice(listing.Name, Cleaned(listing.Description), listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable, listing.Model));
+            choices.Add(new AgentChoice(listing.Name, Cleaned(listing.Description), OriginOf(listing.Root), unavailable, listing.Model));
         }
 
-        // Feature 0013, section 5: the workflows after the agents, project first, then home.
+        // Feature 0013, section 5: the workflows after the agents, project first, then home, then Saffron's (feature 0016).
         IReadOnlyList<WorkflowListing> workflows = await Definitions.ListWorkflowsAsync(Roots(source), cancellationToken).ConfigureAwait(false);
         choices.AddRange(workflows.Select(WorkflowChoice));
         return choices;
@@ -128,14 +174,14 @@ internal sealed partial class ThreadEngine
         string? unavailable = listing.State switch
         {
             // DQ-145, as WorkflowRows draws it.
-            WorkflowListingState.Hidden => "Hidden: this project has a workflow of the same file name.",
+            WorkflowListingState.Hidden => listing.Root == DefinitionRootKind.Saffron ? ShippedWorkflowHidden : "Hidden: this project has a workflow of the same file name.",
             WorkflowListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
 
             // DQ-146: a valid file this build can't run yet says only why; the file and line are for a real problem.
             WorkflowListingState.NotYet => listing.Problem?.Reason ?? "The file cannot be used.",
             _ => null,
         };
-        return new AgentChoice(listing.File, Cleaned(listing.Description), listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable)
+        return new AgentChoice(listing.File, Cleaned(listing.Description), OriginOf(listing.Root), unavailable)
         {
             Kind = AgentChoiceKind.Workflow,
             Key = WorkflowKeys.Prefix + listing.File,
@@ -150,7 +196,10 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private static string? Cleaned(string? text) => text is null ? null : Text.HiddenCharacters.Replace(text);
 
-    /// <summary>The roots for a new thread in <paramref name="source"/>: the project's <c>.saffron/</c> first, then the home one (AC-1).</summary>
+    /// <summary>
+    /// The roots for a new thread in <paramref name="source"/>: the project's <c>.saffron/</c> first, then the home one (AC-1),
+    /// then Saffron's own (feature 0016, section 9), so a project's or home definition of the same name hides a shipped one.
+    /// </summary>
     private List<DefinitionRoot> Roots(ThreadSource source)
     {
         List<DefinitionRoot> roots = [];
@@ -162,6 +211,11 @@ internal sealed partial class ThreadEngine
         if (homeDirectory is not null)
         {
             roots.Add(new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(homeDirectory, AppIdentity.GlobalFolderName)));
+        }
+
+        if (SaffronRoot is not null)
+        {
+            roots.Add(new DefinitionRoot(DefinitionRootKind.Saffron, SaffronRoot));
         }
 
         return roots;
@@ -182,7 +236,12 @@ internal sealed partial class ThreadEngine
         [.. agent.Skills.Select(skill => new SkillCopyRecord(
             skill.Skill.Name, RootName(skill.Root), skill.ManifestHash, [.. skill.Files.Select(file => new DefinitionFileCopy(file.Path, file.Hash, file.Bytes))]))]);
 
-    private static string RootName(DefinitionRootKind root) => root == DefinitionRootKind.Project ? RootProject : RootHome;
+    private static string RootName(DefinitionRootKind root) => root switch
+    {
+        DefinitionRootKind.Project => RootProject,
+        DefinitionRootKind.Saffron => RootSaffron,
+        _ => RootHome,
+    };
 
     /// <summary>
     /// Gives a loaded thread its agent from its copy. A copy that can no longer be read leaves the thread with no agent

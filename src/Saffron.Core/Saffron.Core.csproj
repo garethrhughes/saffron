@@ -10,6 +10,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Saffron's own read-only definitions root (feature 0016, section 9; ADR 0058, point 9): copied beside the app as
+         defaults/, so the heads' build and publish output (and so the .deb) carry it. The heads point the engine at it. -->
+    <Content Include="Defaults\**\*" Link="defaults\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
     <ProjectReference Include="..\Saffron.Bridge.Protocol\Saffron.Bridge.Protocol.csproj" />
   </ItemGroup>

@@ -40,7 +40,7 @@ internal sealed partial class ThreadEngine
                 }
 
                 using IDisposable? lease = await HoldProjectAsync(target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, root, cancellationToken).ConfigureAwait(false);
-                if (!ImportWriter.IsWritable(root))
+                if (!CanWrite(root))
                 {
                     return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
                 }
@@ -219,7 +219,7 @@ internal sealed partial class ThreadEngine
 
         // No command runs in the project from the link check to the move (infosec 3e, M-1 (a)).
         using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
-        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, full) || FolderPaths.Resolved(folder) is not string real)
+        if (!CanWrite(root) || DefinitionStore.HasLinkFrom(root, full) || FolderPaths.Resolved(folder) is not string real)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         }
@@ -273,7 +273,7 @@ internal sealed partial class ThreadEngine
 
         // No command runs in the project from the link check to the move (infosec 3e, M-1 (a)).
         using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
-        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, folder) || FolderPaths.Resolved(folder) is not string real)
+        if (!CanWrite(root) || DefinitionStore.HasLinkFrom(root, folder) || FolderPaths.Resolved(folder) is not string real)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         }
@@ -348,7 +348,13 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        DefinitionRootKind kind = skill.Origin == AgentOrigin.Project ? DefinitionRootKind.Project : DefinitionRootKind.Home;
+        if (skill.Origin is not (AgentOrigin.Project or AgentOrigin.EveryProject))
+        {
+            // Saffron's own root ships no skills (feature 0016, section 9).
+            return null;
+        }
+
+        DefinitionRootKind kind = KindOf(skill.Origin);
         if (Roots(place).FirstOrDefault(root => root.Kind == kind) is not { } found)
         {
             return null;

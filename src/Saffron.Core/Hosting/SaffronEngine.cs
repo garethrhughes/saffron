@@ -25,6 +25,15 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     public string? HomeDirectory { get; init; }
 
     /// <summary>
+    /// Saffron's own read-only definitions root (feature 0016, section 9; ADR 0058, point 9): the shipped agents and workflows,
+    /// listed after home. The heads give <see cref="InstalledSaffronRoot"/>; null (tests, unless they set one) lists none.
+    /// </summary>
+    public string? SaffronRoot { get; init; }
+
+    /// <summary>Where the build puts the shipped definitions: <c>defaults/</c> beside the app, copied from Saffron.Core.</summary>
+    public static string InstalledSaffronRoot => Path.Combine(AppContext.BaseDirectory, "defaults");
+
+    /// <summary>
     /// Where every agent command runs (feature 0006; ADR 0038): the platform's sandbox, registered by the head. Null where
     /// there is none (macOS and Windows while commands are paused there): every command is then refused by a fixed rule.
     /// </summary>
@@ -203,6 +212,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Signals = options.Signals,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
+            SaffronRoot = options.SaffronRoot,
         };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());

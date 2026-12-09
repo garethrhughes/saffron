@@ -1,10 +1,14 @@
 namespace Saffron.Core.Definitions;
 
-/// <summary>Which root a definition came from (feature 0007, section 2): the project's <c>.saffron/</c> or the home one.</summary>
+/// <summary>
+/// Which root a definition came from (feature 0007, section 2): the project's <c>.saffron/</c>, the home one, or Saffron's
+/// own read-only root shipped with the app, listed last (feature 0016, section 9).
+/// </summary>
 public enum DefinitionRootKind
 {
     Project,
     Home,
+    Saffron,
 }
 
 /// <summary>A folder definitions are read from: a project's <c>.saffron/</c> or <c>~/.saffron/</c> (the channel's).</summary>

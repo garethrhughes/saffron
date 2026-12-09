@@ -9,6 +9,9 @@
           BeforeTargets="CreateDeb">
     <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/apparmor/saffron-bwrap')"
            Text="The .deb has no apparmor/saffron-bwrap under $(_DebInstallPrefix): the postinst would install nothing." />
+    <!-- Saffron's own read-only root (feature 0016, section 9), which Saffron.Core copies beside the app as defaults/. -->
+    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/workflows/build-with-review.yml')"
+           Text="The .deb has no defaults/ under $(_DebInstallPrefix): Saffron's shipped agents and workflow would be missing." />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)deb/postinst;$(MSBuildThisFileDirectory)deb/postrm"
           DestinationFolder="$(_DebStagingDir)/DEBIAN" />
     <Exec Command="chmod 0755 &quot;$(_DebStagingDir)/DEBIAN/postinst&quot; &quot;$(_DebStagingDir)/DEBIAN/postrm&quot;" />

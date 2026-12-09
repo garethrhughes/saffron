@@ -17,6 +17,9 @@ public enum AgentOrigin
 
     /// <summary>The home <c>.saffron/agents/</c>, offered in every project and the Scratchpad.</summary>
     EveryProject,
+
+    /// <summary>Saffron's own read-only root, shipped with the app and listed after home (feature 0016, section 9).</summary>
+    Saffron,
 }
 
 /// <summary>What a row of the agent chip's menu starts (feature 0013, section 5).</summary>

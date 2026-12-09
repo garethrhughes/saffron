@@ -291,9 +291,10 @@ internal sealed partial class ThreadEngine
         ThreadSource source, string text, Placement? placement, string file, AgentOrigin? from, CancellationToken cancellationToken)
     {
         List<DefinitionRoot> roots = Roots(source);
-        // Feature 0016, section 6: a home workflow is read from home only, and a project command from the project's own root.
-        WorkflowLoad load = from == AgentOrigin.EveryProject
-            ? await Definitions.LoadWorkflowAsync(roots, file, DefinitionRootKind.Home, cancellationToken).ConfigureAwait(false)
+        // Feature 0016, section 6: a home workflow is read from home only, and a project command from the project's own root;
+        // section 9: a shipped one from Saffron's own root only.
+        WorkflowLoad load = from is AgentOrigin.EveryProject or AgentOrigin.Saffron
+            ? await Definitions.LoadWorkflowAsync(roots, file, KindOf(from.Value), cancellationToken).ConfigureAwait(false)
             : await Definitions.LoadWorkflowAsync(roots, file, cancellationToken).ConfigureAwait(false);
         string? refusal = load.Workflow switch
         {

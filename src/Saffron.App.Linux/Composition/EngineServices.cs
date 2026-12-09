@@ -110,6 +110,9 @@ public static class EngineServices
             {
                 // The Providers card shows paths with the home folder as ~ (feature 0002, section 2.6); Core reads no environment.
                 HomeDirectory = home,
+
+                // Saffron's own read-only agents and workflows, beside the app (feature 0016, section 9).
+                SaffronRoot = EngineOptions.InstalledSaffronRoot,
                 Yaml = new Saffron.Yaml.YamlDotNetReader(),
                 BridgeHub = hub,
                 Processes = processes,
