@@ -446,9 +446,10 @@ Then infosec over the whole part, its findings fixed, and `decision-log`.
 | AC-6, AC-7 | `RunStepTests` with a fake `ICommandSandbox`: exit codes, ask/deny/always-allow, kill on stop; `CommandsFileTests` |
 | AC-8 | `ThreadDiffTests` against a real git repository in a temp folder |
 | AC-9 | `ReportStepTests`: content, name clash, refused path |
-| AC-10 | `SaffronRootTests`: listing, hiding, read-only; the shipped files load; Build with review runs to the end |
+| AC-10 | `SaffronRootTests`: listing, hiding (the reason names the root), read-only, skills from home only, a root inside a project or the home folder refused; the shipped files load; Build with review runs to the end; UI: `SaffronRootViewTests`; `check-live.sh` S4b-0 |
 | AC-12 | log-capture tests as 4a's |
 | AC-13 | the above, plus `check-live.sh` scenarios S4b-1 to S4b-4 |
+| AC-14 | `SaffronPreambleTests`: once per turn before the message, one-agent and step alike, the step's number and count, none after the workflow ends, no vendor words, an agent file's old git paragraph changes nothing, never stored or logged |
 
 Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-tests-wait-on-definite-signals.md)).
 

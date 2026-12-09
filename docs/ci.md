@@ -78,6 +78,7 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
 7. On Ubuntu 24.04 the listed packages are enough for the head to start under Xvfb: **verified** (GTK 4.14). GTK 4.14's theme framed a window drawn without a compositor; the app's stylesheet takes that off.
 8. Geist renders with the same metrics on the runner: **false on Ubuntu 24.04**. With GTK 4.14 and Pango 1.52, text buttons are 2 px taller and a header's text narrower, so Main, MainMinimum and Providers missed by 2 to 40 px (CI run 47013317756). In an `ubuntu:26.04` container (GTK 4.22, Pango 1.57, as on the owner's machine) every frame is within 1 px, so the fidelity job runs there. What a 24.04 user sees is that 2 px taller text: not checked against the frames.
 9. `pipx` and Semgrep 1.164.0 on `ubuntu-24.04`: **verified**.
+10. Saffron's shipped definitions (`Saffron.Core`'s `Defaults/`, feature 0016 §9) land at `AppContext.BaseDirectory/defaults` in the Windows and Mac Catalyst heads, as they do in the Linux head and its `.deb`: **unverified** (added 2026-12-10, after the jobs were turned off). On Mac Catalyst `AppContext.BaseDirectory` is inside the `.app` bundle; check that `defaults/` is there when the jobs return.
 10. `dotnet list package --vulnerable` keeps the sentence the job greps for: unverified (no vulnerable package yet).
 11. The pinned action commits ran as the tags named: **verified** (each ran).
 12. Line endings: a Windows checkout turned LF into CRLF and `dotnet format` failed (IDE0055); `.gitattributes` now sets `* text=auto eol=lf`.
