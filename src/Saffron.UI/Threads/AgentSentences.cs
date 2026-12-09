@@ -1,3 +1,5 @@
+using Saffron.Contracts.Threads;
+
 namespace Saffron.UI.Threads;
 
 /// <summary>
@@ -14,6 +16,21 @@ public static class AgentSentences
 
     /// <summary>The section over the agents in the home <c>.saffron/</c>.</summary>
     public const string EveryProject = "Every project";
+
+    /// <summary>
+    /// The section over Saffron's own shipped agents and workflows, read-only, after every project's (feature 0016, section 9).
+    /// PLACEHOLDER, DQ-165.
+    /// </summary>
+    public const string Saffron = "Saffron";
+
+    /// <summary>A row's section heading by where it comes from; null for the built-in assistant, which has none.</summary>
+    public static string? SectionOf(AgentOrigin origin) => origin switch
+    {
+        AgentOrigin.Project => ThisProject,
+        AgentOrigin.EveryProject => EveryProject,
+        AgentOrigin.Saffron => Saffron,
+        _ => null,
+    };
 
     /// <summary>The line under the chips when the chosen agent's file could not be loaded as the thread started (AC-7; DQ-151).</summary>
     public static string Refused(string reason) => "The agent couldn't be started: " + RefusalReason.AfterColon(reason);

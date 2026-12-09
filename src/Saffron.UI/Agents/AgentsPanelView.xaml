@@ -5,6 +5,7 @@
              xmlns:a="clr-namespace:Saffron.UI.Agents"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Agents.AgentsPanelView"
              x:DataType="a:AgentsViewModel">
     <ContentView.Resources>
@@ -138,6 +139,23 @@
                         </Grid>
                     </Border>
                 </c:ContentButton>
+                <!-- Saffron's own shipped agents, read-only, after the import (feature 0016, section 9; PLACEHOLDER, DQ-186). -->
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}" IsVisible="{Binding HasSaffronAgents}">
+                    <BoxView HeightRequest="{x:Static d:Metrics+Agents.SectionDividerHeight}" Margin="{x:Static d:Metrics+Agents.SectionDividerMargin}"
+                             Color="{DynamicResource Color.BorderColor}" />
+                    <HorizontalStackLayout Margin="{x:Static d:Metrics+Agents.SectionHeadingMargin}"
+                                           Padding="{x:Static d:Metrics+Agents.SectionHeadingPadding}" Spacing="{x:Static d:Metrics+Agents.SectionHeadingGap}"
+                                           SemanticProperties.HeadingLevel="Level3" SemanticProperties.Description="{Binding SaffronHeading}">
+                        <Label Text="{x:Static t:AgentSentences.Saffron}" Style="{StaticResource Text.PanelHeading}"
+                               TextColor="{DynamicResource Color.TitleInk}" />
+                        <Label Text="{Binding SaffronCount}" Style="{StaticResource Text.Mono11}" VerticalOptions="End"
+                               Margin="{x:Static d:Metrics+Agents.SectionCountMargin}"
+                               TextColor="{DynamicResource Color.TextSecondary}" />
+                    </HorizontalStackLayout>
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
+                                         BindableLayout.ItemsSource="{Binding SaffronAgents}"
+                                         BindableLayout.ItemTemplate="{StaticResource Row}" />
+                </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>
 

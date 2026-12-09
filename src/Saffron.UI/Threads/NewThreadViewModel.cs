@@ -451,18 +451,19 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Another project, or the Scratchpad: the engine selects its new-thread form, which replaces this one.</summary>
     /// <summary>
-    /// The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5); then,
-    /// under a divider, the workflows under their own heading, project before home (feature 0013, section 5; DQ-124, WorkflowRows).
+    /// The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5), then
+    /// Saffron's own (feature 0016, section 9); then, under a divider, the workflows under their own heading, project before
+    /// home, Saffron's last under its own (feature 0013, section 5; DQ-124, WorkflowRows; DQ-165, DQ-185).
     /// </summary>
     private IEnumerable<PopoverItem> AgentItems()
     {
         AgentOrigin? section = null;
         foreach (AgentChoice agent in _agents.Where(choice => choice.Kind == AgentChoiceKind.Agent))
         {
-            if (agent.Origin != AgentOrigin.BuiltIn && agent.Origin != section)
+            if (agent.Origin != section && AgentSentences.SectionOf(agent.Origin) is string heading)
             {
                 section = agent.Origin;
-                yield return PopoverItem.Section(agent.Origin == AgentOrigin.Project ? AgentSentences.ThisProject : AgentSentences.EveryProject);
+                yield return PopoverItem.Section(heading);
             }
 
             yield return AgentItem(agent);
@@ -473,8 +474,16 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         {
             yield return PopoverItem.Separator();
             yield return PopoverItem.Section(WorkflowSentences.Workflows);
+            bool shipped = false;
             foreach (AgentChoice workflow in workflows)
             {
+                if (workflow.Origin == AgentOrigin.Saffron && !shipped)
+                {
+                    // Feature 0016, section 9: Saffron's own workflows, after the places', under their own heading (DQ-185).
+                    shipped = true;
+                    yield return PopoverItem.Section(AgentSentences.Saffron);
+                }
+
                 yield return WorkflowItem(workflow);
             }
         }

@@ -273,7 +273,7 @@
                     <!-- The line-number gutter, the accent bar beside changed lines and a refused line tinted (DQ-88); the front
                          matter's fences in text-secondary and its keys in accent, as the frame colours them. -->
                     <Editor Grid.Column="1" d:DesignId.Id="textarea:file" Text="{Binding Text, Mode=TwoWay}" Style="{StaticResource Control.DefinitionEditor}"
-                            TextColor="{DynamicResource Color.TextPrimary}" AutoSize="Disabled"
+                            TextColor="{DynamicResource Color.TextPrimary}" AutoSize="Disabled" IsReadOnly="{Binding IsReadOnly}"
                             IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.DefinitionEditor}"
                             c:EditorGutter.Shows="True"
