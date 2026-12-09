@@ -6,7 +6,9 @@
 run; the review's BLOCK fixed the same day). **Stream B is built** (2026-12-08: §4's rounds card and §5 `gate`, engine,
 contracts and UI; `gate` runs; geometry within 1 px on WsRounds and ThreadCards' gate card). **Stream C is built**
 (2026-12-08: §6 `run` and `.saffron/commands.yml`, §7 `thread.diff`, §8 `report`; every block but `publish` and `call`
-runs). Stream D is to come.
+runs). **Stream D is built** (2026-12-10: §9 Saffron's own read-only root with the shipped `developer`, `reviewer` and
+Build with review, in the `.deb`; Saffron's preamble on every agent turn, AC-14; the live scenarios S4b-0 to S4b-4,
+written, not yet run; the open inner fold's test). Infosec over the whole part and `decision-log` are to come.
 **Source:** Manual: Gareth Hughes, 2026-12-08, "okay start 4b with create-feature". Scope from
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md) and [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md);
 decisions in [ADR 0058](../decisions/0058-slice-4bs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
@@ -389,6 +391,32 @@ steps:
 
 Saffron's own repository gets `.saffron/commands.yml` with `check` (build and test, as the PR commands in AGENTS.md).
 
+**As built (stream D).** The files live in `src/Saffron.Core/Defaults/`, copied beside every head as `defaults/` (Core's
+content items), so the `.deb` has them under `/usr/lib/saffron/defaults/`; `Saffron.Deb.targets` fails a package without
+`defaults/workflows/build-with-review.yml`. The heads and the harness set `EngineOptions.SaffronRoot` to
+`EngineOptions.InstalledSaffronRoot`. Roots are project, home, then Saffron; the store's first-root-wins rule is the name
+rule, so a project's or a home definition of the same name (a workflow: of the same file name) hides the shipped one,
+whose row says why (placeholders, DQ-184). Nothing writes there: `CanWrite` refuses the root whatever the folder's
+permissions, for Save, a new file, Duplicate, Import and adding a skill to an agent (a shipped agent is not offered).
+Saffron's root ships no skills and is never searched for one: a shipped agent loads skills from home only, as a home
+agent does. A home or shipped workflow finds its agents in home, then Saffron, never in the project (as infosec M-2 of
+4a set for home). Duplicate is a skills action only (feature 0012) and Saffron ships no skill, so there is no Duplicate of
+a shipped agent: to change one, the user writes a file of its name at home or in the project, which hides it. A thread's
+copy stores the root `saffron` (migration 0011 widens the `thread_definition` and `thread_workflow` root checks, rebuilding
+both tables). The chip's menu lists shipped agents after every project's under "Saffron", and shipped workflows last under
+the Workflows heading with their own "Saffron" sub-heading (DQ-185); the Agents screen lists them in a "Saffron" section
+after the import, apart from the place's Agents count, and one opens in a read-only editor with no Save and a sentence
+of its own (DQ-186). Shown paths read `Saffron/agents/<name>.md`.
+
+**The preamble, as built (stream D, AC-14).** `SaffronPreamble` (Core) is a fixed text, "## From Saffron", then the git
+rule (Saffron owns git; no branch, commit, push or pull request, whatever other instructions say), for a workflow step
+"You are step N of M…" (plus "put any question for the user in your returned fields" when a gate later shows the step),
+then the refused-command rule; then a rule line, then the message. `RunStepAsync`, the one place a turn request is built,
+puts it before the composed message (so before the fenced `with:` values, the task last) after `thread.diff`'s rebuild,
+for one-agent threads and steps alike; the ask-again of a malformed return does not carry it. It is never stored (events
+keep the message as before) and never logged; no vendor or CLI word is in it, and an agent file's own git paragraph,
+kept or deleted, changes nothing.
+
 **Streams**, each through developer (test first) → reviewer → fixes, committed to `main` when green:
 
 | Stream | Content |
@@ -455,6 +483,13 @@ again" (owner's decision of 2026-12-08: Send is refused there; Run it again and 
 the step never uses). Built as placeholders in stream C: DQ-168 ("<workflow> wants to run a command"), DQ-169
 ("Exited 3." / "Exited 3 after 75 s." / "Timed out after 600 s."), and DQ-170 (the run is the command row an agent's
 command draws, with no header of its own).
+
+From stream D (placeholders): DQ-184 the reason on a shipped agent or workflow hidden by a project's or a home file of
+the same name ("Hidden by an agent of the same name in this project or every project." / "Hidden: this project or every
+project has a workflow of the same file name."); DQ-185 the "Saffron" sub-heading under Workflows in the agent chip's
+menu; DQ-186 the Agents screen's "Saffron" section (after the import, with its count) and the line under a shipped agent's
+read-only editor ("Saffron's own file, shipped with the app and read-only here. An agent of the same name in this project
+or in your home folder takes its place.").
 
 ## Decisions
 
