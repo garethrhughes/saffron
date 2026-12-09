@@ -147,6 +147,32 @@ public sealed class SaffronRootTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_shipped_agents_skill_is_never_taken_from_the_project_or_Saffrons_root_only_from_home()
+    {
+        // Review of stream D, M2: as a home agent's (infosec review of 3a, M-2), a repository cannot add to what a shipped
+        // agent is told, and Saffron's own root is never searched for a skill.
+        WorkflowFiles.Write(Path.Combine(SaffronRoot, "agents", "kitted.md"), "---\nname: kitted\ndescription: Uses a kit.\ntools: [Read]\nskills: [kit]\nreturns:\n  summary: { type: text }\n---\nUse the kit.\n");
+        Skill(SaffronRoot, "SHIPPED-KIT");
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        Skill(Path.Combine(project, AppIdentity.ProjectFolderName), "PROJECT-KIT");
+
+        AgentChoice refused = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "kitted");
+        refused.CanChoose.ShouldBeFalse();
+        refused.Unavailable.ShouldNotBeNull().ShouldContain("The skill kit is not in");
+
+        Skill(HomeRoot, "HOME-KIT");
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "kitted", AgentOrigin.Saffron, Token);
+        await WaitForAsync(started.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
+
+        _fixture.Column("SELECT kind || ':' || name || ':' || root FROM thread_definition ORDER BY position").ShouldBe(["agent:kitted:saffron", "skill:kit:home"]);
+    }
+
+    private static void Skill(string root, string body) =>
+        WorkflowFiles.Write(Path.Combine(root, "skills", "kit", "SKILL.md"), $"---\nname: kit\ndescription: A kit.\n---\n{body}\n");
+
+    [Fact]
     public async Task A_shipped_workflow_runs_a_home_agent_of_the_same_name_and_never_a_projects()
     {
         // As a home workflow's (infosec review of 3a, M-2): a repository cannot change what Saffron's own workflow runs.
