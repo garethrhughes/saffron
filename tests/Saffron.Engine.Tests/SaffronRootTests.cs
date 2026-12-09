@@ -283,6 +283,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'skipped'").ShouldBe(["reviewer"]);
         string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
         File.Exists(Path.Combine(project, report)).ShouldBeTrue(report);
+        string written = await File.ReadAllTextAsync(Path.Combine(project, report), Token);
+        written.ShouldContain("### exit_code");
+        written.ShouldNotContain("### output");
         _fixture.Provider.Requests[1].AfterPreamble().ShouldContain("### check\n```\nExited 1");
     }
 

@@ -343,6 +343,9 @@ policy into the working folder; an existing file of that name gets `-2`, `-3`. C
 then per execution `## <n>. <step> (round r)`, the agent or block kind, the outcome, and each returned field as 4a §4.3
 renders values (fenced). Output `{ path }`. A write the policy refuses fails the step (`report_refused`, retryable).
 
+**As built (stream D, infosec L-3).** A run step is listed with its `exit_code` and `summary` only, never its `output`,
+which may hold what a command printed from the machine and the report may be checked in.
+
 **As built (stream C).** A report with no `id` is given one as an agent step is (`report`, `report-2`, …), so its output is
 kept. `ReportFile.WriteAsync` (Core) makes `save_to` a folder at a time in the resolved working folder, refusing a link,
 a file in the way, a `.git` part or a write-protected folder; the file is made new (never replaced, never through a

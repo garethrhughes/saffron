@@ -13,13 +13,20 @@ public sealed record ReportExecution(string Step, string Doer, int? Round, strin
 
 /// <summary>
 /// A workflow's <c>report</c> (feature 0016, section 8; ADR 0058, point 8): its file name, and its Markdown, each step execution
-/// in order with its round, outcome and returned fields as a step is sent them (4a, section 4.3). Pure. The content is the
+/// in order with its round, outcome and returned fields as a step is sent them (4a, section 4.3), a run step's exit code and
+/// summary only. Pure. The content is the
 /// thread's own (confidential): written into the user's folder, never logged.
 /// </summary>
 public static class WorkflowReport
 {
     /// <summary>How much of the thread's id names the file: its last characters, the random part of a version 7 GUID (its first are the time).</summary>
     public const int IdCharacters = 8;
+
+    /// <summary>The doer of a <c>run</c> step: its block's kind.</summary>
+    public const string RunDoer = "run";
+
+    /// <summary>The only fields of a <c>run</c> step a report keeps: never its <c>output</c> (infosec of stream D, L-3).</summary>
+    private static readonly HashSet<string> RunFields = new(StringComparer.Ordinal) { "exit_code", "summary" };
 
     /// <summary>The line of a report whose workflow has run no step: not reached by a workflow, whose report comes after a step.</summary>
     public const string NothingRan = "No step has run.";
@@ -57,6 +64,12 @@ public static class WorkflowReport
             {
                 foreach (JsonProperty field in output.EnumerateObject())
                 {
+                    if (execution.Doer == RunDoer && !RunFields.Contains(field.Name))
+                    {
+                        // Infosec of stream D, L-3: a command's output stays out of a file that may be checked in.
+                        continue;
+                    }
+
                     report.Append(StepMessage.Fenced(field.Name, field.Value)).Append("\n\n");
                 }
             }

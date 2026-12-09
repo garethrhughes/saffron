@@ -66,12 +66,6 @@ public sealed class WorkflowReportTests
             Exited 0.
             ```
 
-            ### output
-            ````
-            ok ``` fenced
-
-            ````
-
             ## 3. reviewer (round 1)
 
             agent reviewer, skipped
@@ -81,6 +75,21 @@ public sealed class WorkflowReportTests
             gate, failed
 
             """.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void A_run_steps_output_is_never_in_the_report_only_its_exit_code_and_summary()
+    {
+        // Infosec of stream D, L-3: a command's output may hold what it printed from the user's machine; the report, a file
+        // in the user's folder that may be checked in, keeps the exit code and the summary only.
+        using JsonDocument check = JsonDocument.Parse("""{"exit_code":1,"summary":"Exited 1.","output":"SECRET-LINE"}""");
+
+        string report = WorkflowReport.Compose("Flow", Day, [new("check", WorkflowReport.RunDoer, null, "completed", check.RootElement)]);
+
+        report.ShouldNotContain("SECRET-LINE");
+        report.ShouldNotContain("### output");
+        report.ShouldContain("### exit_code");
+        report.ShouldContain("Exited 1.");
     }
 
     [Fact]
