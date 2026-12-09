@@ -22,7 +22,9 @@
 # user's is read or written) and picks a second throwaway project, which holds an agent written by hand under .saffron/
 # and a copy of this repository's .claude/ (agents, RULES.md, rules/, templates/: read only) to import from. The fifth,
 # workflows, is slice 4a (feature 0013): on the same project and with a HOME of its own, a two-agent workflow written by
-# hand runs from the agent chip, and its second step is given the first step's returned field with with:.
+# hand runs from the agent chip, and its second step is given the first step's returned field with with:; then slice 4b's
+# blocks (feature 0016, S4b-1 to S4b-4: a loop, the rounds card, a gate, a run step deciding an if, a report), and the
+# chip lists Saffron's own Build with review under the heading Saffron (S4b-0).
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -146,6 +148,116 @@ steps:
     with:
       seed: sower.word
 RELAY
+# Slice 4b's blocks (feature 0016, AC-13), all on haiku with as few turns as each check needs:
+#   S4b-1  Fix and judge: fixer writes fixed.txt, judge reads it and passes, so the loop ends after round 1; then
+#          Never satisfied: stickler always blocks and max_rounds is 1, so the rounds card asks, answered Accept as it is.
+#   S4b-2  Note with sign-off: a gate inside a loop; Request changes with a note runs round 2, whose noter is given the
+#          note through with:, then Approve ends it.
+#   S4b-3  Check decides: the run step runs the project's check command (test -f ready.txt, so it exits 1), and its exit
+#          code decides the if, whose agent step is skipped; no model turn.
+#   S4b-4  the same thread's report is written under .saffron/reports/ in its working folder.
+cat > "$AGENTS/.saffron/commands.yml" << 'COMMANDS'
+check: test -f ready.txt
+COMMANDS
+cat > "$AGENTS/.saffron/agents/fixer.md" << FIXER
+---
+name: fixer
+description: Writes fixed.txt.
+model: haiku
+tools: [Write]
+returns:
+  summary: { type: text }
+---
+Use the Write tool once to write the file fixed.txt in the current folder, holding the one line fixed-$CANARY
+Then return your declared fields: summary is "wrote fixed.txt".
+FIXER
+cat > "$AGENTS/.saffron/agents/judge.md" << 'JUDGE'
+---
+name: judge
+description: Passes when fixed.txt is there.
+model: haiku
+tools: [Read]
+returns:
+  verdict: { type: one_of, values: [pass, block] }
+---
+Use the Read tool once on the file fixed.txt in the current folder. If it holds a line that starts with fixed-, the field
+verdict is pass; otherwise it is block. Then return your declared fields.
+JUDGE
+cat > "$AGENTS/.saffron/agents/stickler.md" << 'STICKLER'
+---
+name: stickler
+description: Always blocks.
+model: haiku
+returns:
+  verdict: { type: one_of, values: [pass, block] }
+---
+You use no tools. Return your declared fields at once: the field verdict is block.
+STICKLER
+cat > "$AGENTS/.saffron/agents/noter.md" << 'NOTER'
+---
+name: noter
+description: Returns a note.
+model: haiku
+returns:
+  note: { type: text }
+---
+You use no tools. Under "What you are given" there is a value named feedback. If it is (none) or empty, the field note
+is exactly first-draft; otherwise note is exactly that value, unchanged. Return your declared fields at once.
+NOTER
+cat > "$AGENTS/.saffron/workflows/fix-and-judge.yml" << 'FIXJUDGE'
+name: Fix and judge
+description: fixer writes a file and judge checks it, until judge passes.
+steps:
+  - loop:
+      until: judge.verdict == "pass"
+      max_rounds: 2
+      on_exhausted: ask
+      steps:
+        - id: fixer
+          agent: fixer
+        - id: judge
+          agent: judge
+FIXJUDGE
+cat > "$AGENTS/.saffron/workflows/never-satisfied.yml" << 'NEVER'
+name: Never satisfied
+description: stickler always blocks, so the one round runs out and Saffron asks.
+steps:
+  - loop:
+      until: stickler.verdict == "pass"
+      max_rounds: 1
+      on_exhausted: ask
+      steps:
+        - id: stickler
+          agent: stickler
+NEVER
+cat > "$AGENTS/.saffron/workflows/sign-off.yml" << 'SIGNOFF'
+name: Note with sign-off
+description: noter returns a note and you sign it off, until you approve.
+steps:
+  - loop:
+      until: signoff.decision == "accept"
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - id: noter
+          agent: noter
+          with: { feedback: signoff.feedback }
+        - id: signoff
+          gate:
+            show: [noter.note]
+SIGNOFF
+cat > "$AGENTS/.saffron/workflows/check-decides.yml" << 'CHECK'
+name: Check decides
+description: the project's check command runs, and its exit code decides whether sower runs; then a report.
+steps:
+  - id: check
+    run: project.commands.check
+  - if: check.exit_code == 0
+    steps:
+      - id: sower
+        agent: sower
+  - report: { from: all, save_to: .saffron/reports/ }
+CHECK
 for part in agents RULES.md rules templates; do
   [ -e "$REPO/.claude/$part" ] && cp -r "$REPO/.claude/$part" "$AGENTS/.claude/"
 done

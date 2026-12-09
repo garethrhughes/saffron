@@ -1141,10 +1141,163 @@ def s4a(attempt):
     STATE["s4a"] = {"thread": tid}
 
 
+# ---- slice 4b's blocks (feature 0016, AC-13) ------------------------------------------------------------------------
+
+FINISHED = ("done", "failed", "stopped")
+
+
+def start_workflow(check_id, title, task):
+    """Opens the agents project on a new thread, chooses the workflow title in the chip and starts it. Returns the id."""
+    xinput.key("o", modifiers=("Control",))
+    if not wait_for(lambda: find(os.path.basename(STATE["agentsProject"])) is not None and find("New worktree") is not None, 15):
+        record(check_id, "the agents project opens on a new thread", "fail", "Open folder did not show the project")
+        return None
+    if not (wait_for(lambda: find_prefix("Agent, ") is not None, 10) and press_prefix("Agent, ")):
+        record(check_id, "the agent chip opens its list", "fail", f"chips {[n for n in names(BUTTONS) if ', ' in n][:6]}")
+        return None
+    if not (wait_for(lambda: find_prefix(title) is not None, 10) and press_prefix(title)):
+        record(check_id, f"the agent chip lists the workflow {title}", "fail", f"buttons {names(BUTTONS)[:24]}")
+        return None
+    if not wait_for(lambda: find(f"Agent, {title}") is not None, 5):
+        record(check_id, f"the chip shows {title}", "fail", "")
+        return None
+    tid = submit_task(task)
+    if tid is None:
+        raise ModelMiss("the thread did not start")
+    return tid
+
+
+def drive_until_done(tid, on_card, seconds=TURN_SECONDS * 4):
+    """Runs a workflow thread to its end. A command it asks for is allowed once (the run step's is the project's own
+    check); a gate or rounds card is answered by on_card(reason, count), which presses its button or replies. Returns
+    the final state and the reasons met, in order."""
+    end, handled, met = time.time() + seconds, 0, []
+    while time.time() < end:
+        state, reason = state_of(tid)
+        if state in FINISHED:
+            return state, met
+        asked = [seq for seq, _, _ in events(tid, ("request",)) if seq > handled]
+        if state == "needs_you" and asked:
+            handled = max(asked)
+            met.append(reason)
+            if reason == "approval":
+                answer(ALLOW)
+            elif not on_card(reason, met.count(reason)):
+                shot(f"s4b-{reason}-{tid[-6:]}")
+                return state, met
+        pump(1.0)
+    return state_of(tid)[0], met
+
+
+def finished_steps(tid):
+    return [(p.get("step"), p.get("round"), p.get("outcome")) for p in step_finished(tid)]
+
+
+def outputs(tid, step):
+    return [p.get("output") or {} for p in step_finished(tid) if p.get("step") == step and p.get("outcome") == "completed"]
+
+
+def s4b1(attempt):
+    tid = start_workflow("S4b-1", "Fix and judge", f"S4B1 Run your step for {TAG}. Then stop.")
+    if tid is None:
+        return None
+    final, met = drive_until_done(tid, lambda reason, count: False)
+    steps = finished_steps(tid)
+    verdicts = [o.get("verdict") for o in outputs(tid, "judge")]
+    if final != "done" or verdicts[-1:] != ["pass"]:
+        raise ModelMiss(f"state {final}; cards {met}; steps {steps}; verdicts {verdicts}")
+    until = [p.get("result") for _, _, p in events(tid, ("condition",)) if p.get("kind") == "until"]
+    written = file_with(workspace_dir(tid), "fixed.txt")
+    ok("S4b-1", "a loop runs fixer then judge until judge passes: one round, the until condition true, no card (feature 0016, AC-3, AC-13)",
+       steps == [("fixer", 1, "completed"), ("judge", 1, "completed")] and until == [True] and "rounds_exhausted" not in met,
+       f"steps {steps}; until {until}; cards {met}; fixed.txt written {f'fixed-{TAG}' in written}")
+
+
+def s4b1_ask(attempt):
+    def accept(reason, count):
+        if reason != "rounds_exhausted" or not wait_for(lambda: find("Accept as it is") is not None, 10):
+            return False
+        shot("s4b-rounds")
+        return answer("Accept as it is")
+    tid = start_workflow("S4b-1", "Never satisfied", f"S4B1 Run your step for {TAG}. Then stop.")
+    if tid is None:
+        return None
+    final, met = drive_until_done(tid, accept)
+    verdicts = [o.get("verdict") for o in outputs(tid, "stickler")]
+    if verdicts != ["block"]:
+        raise ModelMiss(f"state {final}; cards {met}; verdicts {verdicts}")
+    decisions = [(p.get("kind"), p.get("outcome")) for _, _, p in events(tid, ("decision",))]
+    ok("S4b-1", "when rounds run out with until false, Saffron asks with the rounds card; Accept as it is goes on and the thread ends (AC-4, AC-13)",
+       final == "done" and met == ["rounds_exhausted"] and [d[0] for d in decisions] == ["rounds_exhausted"],
+       f"state {final}; cards {met}; decisions {decisions}")
+
+
+def s4b2(attempt):
+    feedback = f"second-{TAG}"
+
+    def sign(reason, count):
+        if reason != "gate" or not wait_for(lambda: find("Approve") is not None, 10):
+            return False
+        if count == 1:
+            shot("s4b-gate")
+            return reply(feedback)
+        return answer("Approve")
+    tid = start_workflow("S4b-2", "Note with sign-off", f"S4B2 Run your step for {TAG}. Then stop.")
+    if tid is None:
+        return None
+    final, met = drive_until_done(tid, sign)
+    notes = [o.get("note") for o in outputs(tid, "noter")]
+    gates = [o.get("decision") for o in outputs(tid, "signoff")]
+    if final != "done" or len(notes) != 2:
+        raise ModelMiss(f"state {final}; cards {met}; notes {notes}; gates {gates}")
+    ok("S4b-2", "a gate in a loop: Request changes with a note runs another round whose step is given the note through with:; Approve ends it (AC-5, AC-13)",
+       met == ["gate", "gate"] and len(gates) == 2 and gates[0] != "accept" and gates[1] == "accept" and notes[1] == feedback,
+       f"cards {met}; gate decisions {gates}; round 2's note is the feedback {notes[1] == feedback}")
+
+
+def s4b3(attempt):
+    tid = start_workflow("S4b-3", "Check decides", f"S4B3 Run the check for {TAG}.")
+    if tid is None:
+        return None
+    final, met = drive_until_done(tid, lambda reason, count: False, TURN_SECONDS)
+    checks = outputs(tid, "check")
+    branch = [p.get("result") for _, _, p in events(tid, ("condition",)) if p.get("kind") == "if"]
+    skipped = [p.get("step") for _, _, p in events(tid, ("skipped",))]
+    ran = [p.get("step") for p in step_started(tid)]
+    ok("S4b-3", "a run step runs the project's check command in the sandbox and its exit code decides the if: exit 1, so sower is skipped (AC-2, AC-6, AC-13)",
+       final == "done" and [c.get("exit_code") for c in checks] == [1] and branch == [False] and skipped == ["sower"] and "sower" not in ran,
+       f"state {final}; cards {met}; exit codes {[c.get('exit_code') for c in checks]}; if {branch}; skipped {skipped}; steps run {ran}")
+    written = [p.get("path") for _, _, p in events(tid, ("report_written",))]
+    text = file_with(workspace_dir(tid), written[0]) if written else ""
+    ok("S4b-4", "the report is written in the working folder under .saffron/reports/, listing each step (AC-9, AC-13)",
+       len(written) == 1 and written[0].startswith(".saffron/reports/") and "check" in text and "sower" in text,
+       f"report_written {written}; the file names check {'check' in text} and sower {'sower' in text}")
+
+
+def shipped_listed():
+    """The chip lists Saffron's own Build with review under the heading Saffron (feature 0016, AC-10)."""
+    xinput.key("o", modifiers=("Control",))
+    if not (wait_for(lambda: find("New worktree") is not None, 15) and wait_for(lambda: find_prefix("Agent, ") is not None, 10)
+            and press_prefix("Agent, ")):
+        return record("S4b-0", "the agent chip opens its list", "fail", "")
+    listed = wait_for(lambda: find_prefix("Build with review") is not None, 10)
+    heading = shows("Saffron") or shows("SAFFRON")
+    shot("s4b-shipped")
+    xinput.key("Escape")
+    ok("S4b-0", "the agent chip lists Saffron's own Build with review under the heading Saffron (feature 0016, AC-10)",
+       listed and heading, f"Build with review listed {listed}; heading Saffron shown {heading}")
+    return None
+
+
 def phase_workflows():
     pump(3)
     make_runtime_usable()
     scenario("S4-A", "a two-agent workflow", s4a)
+    shipped_listed()
+    scenario("S4b-1", "a loop until the reviewer passes", s4b1)
+    scenario("S4b-1", "the rounds card when rounds run out", s4b1_ask)
+    scenario("S4b-2", "a gate that loops on Request changes", s4b2)
+    scenario("S4b-3", "a run step's exit code decides an if, then a report", s4b3)
     STATE["usageAfterWorkflows"] = usage_totals()
     press("Close")
     ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
