@@ -171,6 +171,39 @@ connected; `sandbox_enabled` is no longer checked. The stream maps `mcp__saffron
 `Bash` becomes `Bash (CLI)`, never granted, so an ask for it is refused and a success is a breach. The CLI-sandbox failure
 paths (`SandboxHelperFailure`, Z-3's `config.lock`) are gone.
 
+### 3.7 Amended 2026-12-10: the rest of the work tree, and the deny list everywhere
+
+Hardening built 2026-12-09 and 2026-12-10 (commits 1d28f99, 7204efc, ad7617c, ece1b98, 2388c7e), accepted on record
+([ADR 0042](../decisions/0042-what-comes-to-the-owner.md)): each point is stricter than sections 3.1 and 3.2 above, which
+stand where this does not change them. Recorded in
+[ADR 0040's Amended 2026-12-10](../decisions/0040-the-run-tool-the-sandbox-policy-and-the-self-test.md#amended-2026-12-10).
+"Never shown" means the sandbox's deny list ([ADR 0059](../decisions/0059-the-sandbox-mounts-named-toolchain-folders-read-only.md))
+in `HOME` and in the account's home, Saffron's own `~/.<channel>`, and the provider runtimes' own folders.
+
+1. **Read-only around it (amends 3.1, D-12).** The rest of a subfolder project's work tree is not shown when it is, holds
+   or sits inside a never-shown folder; when it is or holds the home folder, another hidden folder, or Saffron's data
+   folder (a worktree inside the data folder is still shown); or when it is or sits inside a masked folder (it may hold
+   one). The checks are made on the written and the resolved paths. Core decides first, from the sandbox's lists
+   (`ICommandSandbox.NeverShownAround`, `NotInsideAround`, used by `CommandPolicy.For`); the sandbox re-checks on its own.
+2. **No repository then.** Such a command's git is pinned to `<data>/no-git-repository`, which never exists, as a
+   Scratchpad's is; no git folder and no read-only entry outside the working folder is bound. Its git reports "not a git
+   repository" (R-066).
+3. **Deny list and masks over every shown folder (amends 3.1, 3.2).** Laid over the working folder, the rest of the work
+   tree and every read-only entry, and over the resolved target of any denied or masked entry that lies outside every
+   hidden folder and outside the sandbox's own `/tmp`, `/run`, `/dev` and `/proc`. This is so with or without toolchain
+   folders listed: every policy carries the runtimes' folders and the data folder.
+4. **Mount order (amends 3.2).** As before up to and including the working folder; then a writable bind of each folder between the working folder and a mask inside it onto itself, so it cannot be
+   renamed or removed; the read-only entries inside the working folder; the second pass of hidden folders; every mask;
+   then the policy's own files.
+5. **Links (amends 3.2).** A denied or masked path whose written path below the working folder passes through a link
+   refuses the command (`protected_path_unsafe`), as a read-only entry already did.
+6. **The self-test (amends 3.5)** also checks that each mask with something behind it on the host shows nothing.
+
+Residuals: a project the user chose that is itself a denied folder, or inside one, is shown whole as the working folder;
+a pinned folder's contents can still be deleted (only the mount points are held); asdf's per-version npm config is not
+masked; the check-then-mount gap stays until bubblewrap 0.10.0 (R-065); a folder moved out of home by a bind mount, not a
+link, is not followed (R-054); a home or denied folder kept as a git repository (R-066).
+
 ## 4. Checks (proposal 0002, section 7)
 
 | Check | Result |

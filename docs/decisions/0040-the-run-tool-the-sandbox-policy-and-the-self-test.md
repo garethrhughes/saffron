@@ -9,8 +9,10 @@ accepted; the points below are the build's reading of them, taken on his behalf.
 [0008](0008-process-boundaries.md) (the bridge carries a second tool)
 **Amended by:** [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) (2026-12-08, owner: point 3's hidden
 home folder gains read-only binds of the toolchain folders the user lists, with a deny list; the environment gains their
-PATH entries and tool home variables)
-**Risks:** R-054 raised; R-029, R-031 narrowed; R-052 and Y-1 closed pending the owner (feature 0006, section 6)
+PATH entries and tool home variables); this record's own [Amended 2026-12-10](#amended-2026-12-10) section (when the rest
+of a work tree is shown, the deny list and masks over every shown folder, the mount order), accepted on record (ADR 0042)
+**Risks:** R-054 raised; R-029, R-031 narrowed; R-052 and Y-1 closed pending the owner (feature 0006, section 6).
+2026-12-10: R-054 narrowed, R-065's mitigations grown, R-066 raised
 
 ## Context
 
@@ -66,6 +68,41 @@ Point 3's policy gains three things, accepted on record (ADR 0042); the owner ch
 made this turn are left out of the agent's `git status` through `core.excludesFile` (command scope) naming a read-only file
 in the sandbox's `/run`. A listing still shows them: the run tool's description says they are the runtime's
 ([feature 0006](../features/0006-slice-2e-command-sandbox.md), section 9).
+
+## Amended 2026-12-10
+
+Hardening built on 2026-12-09 and 2026-12-10 (commits 1d28f99, 7204efc, ad7617c, ece1b98, 2388c7e). Each point makes
+point 3's policy stricter than before, so each is accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)). The
+text above stands; where it differs, this section wins. "Never shown" below means the sandbox's deny list
+([0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md)) in `HOME` and in the account's home from the
+password file, Saffron's own folder in home (`~/.<channel>`, every known channel) and the provider runtimes' own folders.
+
+1. **When the rest of a work tree is shown (point 3, "a subfolder project sees its work tree read-only").** Not when the
+   work tree is, holds or sits inside a never-shown folder; nor when it is or holds the home folder, another folder the
+   sandbox hides, or Saffron's data folder (a worktree inside the data folder is still shown); nor when it is or sits
+   inside a masked folder (it may hold one). Each check is made on the path as written and as resolved. Core decides
+   first, with the sandbox's own lists (`ICommandSandbox.NeverShownAround` and `NotInsideAround`); the sandbox checks the
+   same again on its own and does not rely on Core's answer.
+2. **No work tree, no repository.** A command whose work tree is not shown has no repository: its git is pinned to a
+   folder that never exists (as a Scratchpad's is), and no git folder, and no read-only entry outside the working folder,
+   is bound. Git there reports "not a git repository" (R-066).
+3. **The deny list and masks over every shown folder.** They are laid over every folder a command is shown (the working
+   folder, the rest of the work tree, and the read-only entries), and over the resolved target of any denied or masked
+   entry that lies outside every hidden folder and outside the sandbox's own `/tmp`, `/run`, `/dev` and `/proc`. This
+   holds whether or not the user lists any toolchain folders: every policy carries the runtimes' folders and the data
+   folder.
+4. **Mount order.** As before up to and including the working folder; then a writable bind of each folder between the working
+   folder and a mask inside it, onto itself, so that folder becomes a mount point that cannot be renamed or removed; the
+   read-only entries inside the working folder; the second pass of hidden folders; every mask; and last the policy's own
+   files.
+5. **Links below the working folder.** A denied or masked path whose written path below the working folder passes
+   through a link refuses the command (`ProtectedPathUnsafe`), as a read-only entry there already did.
+6. **The self-test** also checks that each mask with something behind it on the host shows nothing inside the sandbox.
+
+Residuals: a project the user chose that is itself a denied folder, or sits inside one, is still shown whole as the
+working folder; the folders pinned in point 4 cannot be renamed or removed, but their contents can still be deleted; the
+check-then-mount gap stays until bubblewrap 0.10.0 can bind by file descriptor (R-065); a folder moved out of home by a
+bind mount rather than a link is not followed (R-054).
 
 ## Related Decisions
 

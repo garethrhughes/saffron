@@ -39,9 +39,9 @@
 | [0035](0035-the-changes-panel-as-built.md) | The Changes panel as built against the frame: no Commit bar, undrawn states, one open flag, three keyboard stops | Accepted on record (ADR 0042) | 2026-12-01 |
 | [0036](0036-exception-slice-2d-residual-security-risks.md) | Security exception: three residual risks of snapshots and the diff (R-051, R-052, R-046) | Accepted by the owner, 2026-12-03: (c) accepted, (a) changed (git warning); (b) closed, on record ([review](owner-review-2026-12-03.md)) | 2026-12-01 |
 | [0037](0037-applying-the-2026-12-01-design-answers.md) | Applying the 2026-12-01 design answers: what changes outside the UI | Accepted on record (ADR 0042) | 2026-12-02 |
-| [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) | Saffron runs every agent command in its own sandbox | Accepted (design: proposal 0002, slice 2e) | 2026-12-03 |
+| [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) | Saffron runs every agent command in its own sandbox (amended 2026-12-10: sandbox hardening, R-066) | Accepted (design: proposal 0002, slice 2e); amendment accepted on record (ADR 0042) | 2026-12-03 |
 | [0039](0039-drop-the-flatpak-target.md) | The Flatpak target is dropped | Accepted | 2026-12-03 |
-| [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md) | The run tool, the sandbox policy and the self-test (slice 2e) | Accepted: on record (ADR 0042); point 3 residual (R-054) by the owner, (b) as a follow-up, 2026-12-03 ([review](owner-review-2026-12-03.md)) | 2026-12-03 |
+| [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md) | The run tool, the sandbox policy and the self-test (slice 2e; amended 2026-12-10: when the rest of a work tree is shown, the deny list and masks over every shown folder, mount order) | Accepted: on record (ADR 0042); point 3 residual (R-054) by the owner, (b) as a follow-up, 2026-12-03 ([review](owner-review-2026-12-03.md)); 2026-12-10 amendment on record | 2026-12-03 |
 | [0041](0041-spawn-contract-9.md) | Spawn contract 9: no Bash, the bridge's run allowed | Accepted on record (ADR 0042) | 2026-12-03 |
 | [0042](0042-what-comes-to-the-owner.md) | What comes to the owner, and what Claude decides on record | Accepted | 2026-12-03 |
 | [0043](0043-live-checks-and-the-nightly-run.md) | Live checks and the nightly run (the live fixture, an AT-SPI crash correction) | Accepted on record (ADR 0042) | 2026-12-03 |
@@ -60,6 +60,6 @@
 | [0056](0056-tests-wait-on-definite-signals.md) | Tests wait on definite signals: no delays, data-free engine hooks, shared wait helpers, tagged held processes | Accepted on record (ADR 0042) | 2026-12-08 |
 | [0057](0057-applying-the-2026-12-08-design-answers.md) | Applying the 2026-12-08 design answers: unopenable skill files, workflow rows, sentences, the geometry check | Accepted on record (ADR 0042) | 2026-12-08 |
 | [0058](0058-slice-4bs-decisions.md) | Slice 4b's decisions: conditions, loops, gates, run, report and Saffron's own root | Accepted on record (ADR 0042) | 2026-12-08 |
-| [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) | The sandbox mounts named toolchain folders from the home folder, read-only (amends 0038, 0040; R-065; built and amended 2026-12-08: masks, writable folders refused, deny list grown) | Accepted (owner, security exception); amendments accepted on record | 2026-12-08 |
+| [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) | The sandbox mounts named toolchain folders from the home folder, read-only (amends 0038, 0040; R-065; built and amended 2026-12-08: masks, writable folders refused, deny list grown; amended 2026-12-10: Cargo and Gradle settings masked, PATH entries into writable folders left out, masks mounted last) | Accepted (owner, security exception); amendments accepted on record | 2026-12-08 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

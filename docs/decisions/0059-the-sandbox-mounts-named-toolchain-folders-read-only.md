@@ -11,7 +11,9 @@ folder: it sees the folders the user listed, read-only) · [0040](0040-the-run-t
 point 3 (the policy's "the home and data folders hidden" gains the exception below; the fixed environment gains PATH
 entries and tool home variables) · **Amended by:** this record's own
 [Amended 2026-12-08](#amended-2026-12-08) section (what was built: where the list is stored, masks, writable folders
-refused, the deny list grown, the environment), accepted on record (ADR 0042)
+refused, the deny list grown, the environment), accepted on record (ADR 0042) ·
+[Amended 2026-12-10](#amended-2026-12-10) (masks grown, PATH entries that resolve into writable folders left out, masks
+mounted last), accepted on record (ADR 0042)
 **Privacy:** screening all No: no new data class, no new processor, nothing new leaves the machine by Saffron's own
 action. Noted: files in the folders the user lists become readable by agent commands, and a command's output reaches the
 model and the provider as any command's does (ADR 0040, point 4), so a command that prints a listed file sends it there.
@@ -148,6 +150,26 @@ accepted on record by the orchestrator ([ADR 0042](0042-what-comes-to-the-owner.
    `check` in the sandbox, passes. It needed changes to this repository's own `.saffron/commands.yml` (commit 2012f4d:
    no MSBuild nodes, NuGet audit off in the sandboxed restore only, `Category=Host` tests left out, a whitespace-only
    format check; CI keeps the full set) and a repository `.tool-versions`. Neither is a change to the sandbox policy.
+
+## Amended 2026-12-10
+
+Part of the sandbox hardening of 2026-12-09 and 2026-12-10 (commits 1d28f99, 7204efc, ad7617c, ece1b98, 2388c7e; the
+policy points are in [ADR 0040's Amended 2026-12-10](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md#amended-2026-12-10)).
+The 2026-12-08 points stand; these make them stricter, so each is accepted on record
+([ADR 0042](0042-what-comes-to-the-owner.md)).
+
+1. **Masks (adds to 2026-12-08 point 2).** Also masked: the files `.cargo/config`, `.cargo/config.toml`,
+   `.gradle/init.gradle` and `.gradle/init.gradle.kts`, and the folder `.gradle/init.d`. **User-visible:** the user's own
+   user-wide Cargo and Gradle settings no longer apply inside commands; a build that relies on them (a registry, a
+   mirror, an init script) behaves as it would without them.
+2. **PATH (narrows 2026-12-08 point 5).** A listed folder's `shims` or `bin` that resolves into a folder commands can
+   write, or holds one, or cannot be resolved, is left off PATH.
+3. **Mount order.** Masks are laid over every folder a command is shown, not only the listed toolchain folders, and are
+   the last of the mounts but for the policy's own files, so no later bind can uncover one. The self-test checks each mask
+   that has something behind it on the host.
+
+Residuals, carried in R-065: asdf's per-version npm global config is still not masked; the check-then-mount gap stays
+until bubblewrap 0.10.0.
 
 ## Related Decisions
 
