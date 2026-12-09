@@ -287,6 +287,10 @@ public sealed class SaffronRootTests : IAsyncDisposable
         written.ShouldContain("### exit_code");
         written.ShouldNotContain("### output");
         _fixture.Provider.Requests[1].AfterPreamble().ShouldContain("### check\n```\nExited 1");
+
+        // Infosec of stream D, L-4: the check runs the tests, so the shipped reviewer reads and runs nothing itself.
+        _fixture.Provider.Requests[0].GrantedTools.ShouldContain("Bash");
+        _fixture.Provider.Requests[2].GrantedTools.ShouldBe(["Read", "Grep", "Glob"], ignoreOrder: true);
     }
 
     private async Task<string> AddProjectAsync()

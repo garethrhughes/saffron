@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Saffron's basic code reviewer. Reviews a change against its request and returns a verdict with findings.
-tools: [Read, Grep, Glob, Bash]
+tools: [Read, Grep, Glob]
 returns:
   verdict:  { type: one_of, values: [pass, pass_with_comments, block] }
   summary:  { type: text, shows: The step's one-line summary }
