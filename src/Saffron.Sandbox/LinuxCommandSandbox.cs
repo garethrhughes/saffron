@@ -92,10 +92,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
-        (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles) = Planned(policy);
+        (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
         if (toolchains.Refused > 0)
         {
             ToolchainsRefused(logger, toolchains.Refused);
+        }
+
+        if (outsideHidden > 0)
+        {
+            TargetsLaidOverOutside(logger, outsideHidden);
         }
 
         resolved = WithToolchains(resolved, toolchains);
@@ -140,7 +145,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// mounts are built), and every mask: the toolchain folders' own, and the deny list and the masks over every other folder
     /// shown (the working folder, the rest of the work tree, the read-only folders).
     /// </summary>
-    private static (SandboxPolicy Resolved, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles) Planned(SandboxPolicy policy)
+    private static (SandboxPolicy Resolved, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles, int OutsideHidden) Planned(SandboxPolicy policy)
     {
         SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
         if (ToolchainFolders.LinkedInWorkingFolder(resolved, AccountHomeFolder.Value) is not null)
@@ -153,7 +158,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
         List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         List<string> maskedFiles = [.. toolchains.MaskedFiles.Concat(overlays.Files).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        return (resolved, toolchains, maskedFolders, maskedFiles);
+        return (resolved, toolchains, maskedFolders, maskedFiles, overlays.OutsideHidden);
     }
 
     public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy)
@@ -161,7 +166,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         try
         {
-            (_, _, List<string> folders, List<string> files) = Planned(policy);
+            (_, _, List<string> folders, List<string> files, _) = Planned(policy);
             return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent))];
         }
         catch (SandboxStartException)
@@ -542,6 +547,11 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     // The count only: never a path (ADR 0059; the settings say which, and why).
     [LoggerMessage(EventId = 7001, Level = LogLevel.Warning, Message = "Toolchain folders left out of a command by the deny list: {Count}")]
     private static partial void ToolchainsRefused(ILogger logger, int count);
+
+    // The count only, never a path: a denied entry in home that links out of it is laid over at its target, which other
+    // programs may use too (an empty folder over a system one), so a command that breaks can be traced to this.
+    [LoggerMessage(EventId = 7002, Level = LogLevel.Information, Message = "Denied or masked targets laid over outside the hidden folders: {Count}")]
+    private static partial void TargetsLaidOverOutside(ILogger logger, int count);
 
     private sealed class BwrapProcess(Process process) : ISandboxProcess
     {

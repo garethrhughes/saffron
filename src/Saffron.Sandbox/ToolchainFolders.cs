@@ -25,7 +25,11 @@ public sealed record ToolchainPlan(IReadOnlyList<ToolchainBind> Binds, IReadOnly
 }
 
 /// <summary>What is laid over the folders a command is shown at their own path, after every bind: denied folders and key stores emptied, credential files emptied.</summary>
-public sealed record ShownOverlays(IReadOnlyList<string> Folders, IReadOnlyList<string> Files);
+public sealed record ShownOverlays(IReadOnlyList<string> Folders, IReadOnlyList<string> Files)
+{
+    /// <summary>How many of them lie outside every hidden folder and every folder the command is shown (a link out of home).</summary>
+    public int OutsideHidden { get; init; }
+}
 
 /// <summary>
 /// ADR 0059: the toolchain folders the user listed, bound read-only into every command, and the deny list that no listing
@@ -433,7 +437,9 @@ public static class ToolchainFolders
             }
         }
 
-        return new ShownOverlays([.. folders], [.. files]);
+        bool OutsideEverything(string path) =>
+            !shown.Any(folder => Below(path, Path.TrimEndingDirectorySeparator(folder))) && !unseen.Any(folder => BwrapArguments.IsInside(path, folder));
+        return new ShownOverlays([.. folders], [.. files]) { OutsideHidden = folders.Concat(files).Count(OutsideEverything) };
     }
 
     /// <summary>Each folder by its lexical path, with that path and the path it resolves to now.</summary>

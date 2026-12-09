@@ -496,6 +496,7 @@ public sealed class ToolchainFolderTests : IDisposable
 
             overlays.Folders.ShouldContain(Path.Combine(outside, "ssh"));
             overlays.Files.ShouldContain(Path.Combine(outside, "credentials.toml"));
+            overlays.OutsideHidden.ShouldBe(2);
         }
         finally
         {

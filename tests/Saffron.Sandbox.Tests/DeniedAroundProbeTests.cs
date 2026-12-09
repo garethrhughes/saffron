@@ -150,14 +150,17 @@ public sealed class DeniedAroundProbeTests : IDisposable
         File.Exists(In(".local/share/keyrings/login.keyring")).ShouldBeTrue();
     }
 
-    /// <summary>A removed parent can't uncover a mask in the working folder, nor take what it covers with it.</summary>
+    /// <summary>
+    /// A removed parent can't uncover a mask in the working folder, nor take what it covers with it. The mask alone stops
+    /// <c>rm -rf share</c> (its mount point stays); moving the parent aside first is what only the parent's own bind stops.
+    /// </summary>
     [Fact]
     public async Task A_folder_above_a_mask_in_the_working_folder_cannot_be_removed()
     {
         SandboxPolicy policy = KeyringProject();
 
-        CommandResult first = await RunAsync(policy, "rm -rf share 2>/dev/null; test -d share && echo still-there");
-        CommandResult second = await RunAsync(policy, "cat share/keyrings/login.keyring 2>/dev/null; echo end");
+        CommandResult first = await RunAsync(policy, "mv share old 2>/dev/null; rm -rf old share 2>/dev/null; test -d share && echo still-there");
+        CommandResult second = await RunAsync(policy, "cat share/keyrings/login.keyring old/keyrings/login.keyring 2>/dev/null; echo end");
 
         first.Kept.ShouldContain("still-there");
         second.Kept.ShouldNotContain("keyringcanary");
@@ -192,6 +195,25 @@ public sealed class DeniedAroundProbeTests : IDisposable
 
         result.Kept.ShouldNotContain("sshcanary");
         result.Kept.ShouldContain("projectcanary");
+    }
+
+    /// <summary>What was laid over outside every hidden folder is logged as a count, never a path, so a command it breaks can be traced.</summary>
+    [Fact]
+    public async Task Targets_laid_over_outside_the_hidden_folders_are_logged_as_a_count()
+    {
+        string persisted = Path.Combine(_rig.Root, "persist", "pki");
+        Directory.CreateDirectory(persisted);
+        Directory.CreateSymbolicLink(In(".pki"), persisted);
+        string project = In("proj");
+        Directory.CreateDirectory(project);
+        SandboxPolicy policy = CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
+        CapturingLogger<LinuxCommandSandbox> logger = new();
+        CommandRunner runner = new(new LinuxCommandSandbox(logger), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        await runner.RunAsync(policy, "echo end", project, Wait, live: null, TestContext.Current.CancellationToken);
+
+        logger.Entries.Where(entry => entry.Id.Id == 7002).Select(entry => entry.Message)
+            .ShouldBe(["Denied or masked targets laid over outside the hidden folders: 1"]);
     }
 
     /// <summary>A masked file in home that links to one outside it: its target reads empty.</summary>
