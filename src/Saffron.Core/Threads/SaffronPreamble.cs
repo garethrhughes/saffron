@@ -12,7 +12,8 @@ public sealed record PreambleStep(int Number, int Count, bool ShownAtGate);
 /// <summary>
 /// Saffron's fixed preamble on every agent turn (ADR 0058, point 11; feature 0016, AC-14): written here, never in an agent
 /// file, so no agent can remove or change it. It comes first in the message a turn is sent, before what a step is given,
-/// and the task stays last. Agent-facing wording, as 4a's data line is: never shown to the user, never stored, never logged.
+/// and the task stays last. Agent-facing wording, as 4a's data line is: never shown to the user, never stored by Saffron
+/// (the runtime may keep the turns it is sent), never logged.
 /// It describes Saffron's rules; the git guard and the command sandbox enforce them, and it promises nothing about either.
 /// The only thing filled in is "step N of M".
 /// </summary>

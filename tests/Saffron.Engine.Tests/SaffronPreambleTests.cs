@@ -93,6 +93,24 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_message_after_the_workflow_ended_is_sent_the_one_agent_preamble_naming_no_step()
+    {
+        // Review of stream D, s1: no step runs then, so none is named; the last step's agent answers as a one-agent turn.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartWorkflowAsync();
+        await ApproveGateAsync(thread);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        (await _fixture.Engine.Threads.SendAsync(thread, "And the icons", Token)).ShouldBe(SendBlock.None);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(shown => shown.Items.OfType<UserMessageItem>().Count() == 2 && shown.Header?.State == ThreadState.Done);
+
+        _fixture.Provider.Requests[2].UserMessage.ShouldStartWith(SaffronPreamble.For(step: null) + SaffronPreamble.Separator);
+    }
+
+    [Fact]
     public void A_step_is_told_its_number_and_the_count_and_one_a_gate_shows_is_told_to_ask_in_its_fields()
     {
         string shown = SaffronPreamble.For(new PreambleStep(2, 5, ShownAtGate: true));

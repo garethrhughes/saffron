@@ -116,12 +116,18 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         new WorkflowCursor(Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null), EventJson.Default.WorkflowCursor);
 
     /// <summary>
-    /// Where the turn's step is, for Saffron's preamble (feature 0016, AC-14): the step whose agent runs (<see cref="Owner"/>),
+    /// Where the turn's step is, for Saffron's preamble (feature 0016, AC-14): the running step, null when none runs,
     /// its number and the workflow's count, and whether any gate shows one of its fields.
     /// </summary>
-    public PreambleStep PreambleStep()
+    public PreambleStep? PreambleStep()
     {
-        AgentBlock step = Owner;
+        // Only a running step is named; a message after the workflow ended, or between steps, is a one-agent turn
+        // (review of stream D, s1).
+        if (Running is not AgentBlock step)
+        {
+            return null;
+        }
+
         bool shown = Definition.AllBlocks().OfType<GateBlock>()
             .Any(gate => gate.Show.Any(reference => reference.Kind == ReferenceKind.Step && reference.Name == step.StepId));
         return new PreambleStep(Walker.Number(step), Walker.StepCount, shown);
