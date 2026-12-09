@@ -1190,7 +1190,15 @@ def drive_until_done(tid, on_card, seconds=TURN_SECONDS * 4):
 
 
 def finished_steps(tid):
-    return [(p.get("step"), p.get("round"), p.get("outcome")) for p in step_finished(tid)]
+    """Each step execution's end as (step, round, outcome). step_finished carries no round, so it is the round of the
+    step_started that began that step most recently (review of stream D, M1)."""
+    rounds, ended = {}, []
+    for _, kind, payload in events(tid, ("step_started", "step_finished")):
+        if kind == "step_started":
+            rounds[payload.get("step")] = payload.get("round")
+        else:
+            ended.append((payload.get("step"), rounds.get(payload.get("step")), payload.get("outcome")))
+    return ended
 
 
 def outputs(tid, step):
@@ -1275,17 +1283,24 @@ def s4b3(attempt):
 
 
 def shipped_listed():
-    """The chip lists Saffron's own Build with review under the heading Saffron (feature 0016, AC-10)."""
+    """The chip lists Saffron's own Build with review under the heading Saffron (feature 0016, AC-10). The window's
+    title bar says Saffron too, so the headings are counted before the list opens and after (review of stream D, m1):
+    opening it adds at least the workflows' Saffron section."""
+    def saffrons():
+        return sum(1 for _, _, found, _ in entries() if found in ("Saffron", "SAFFRON"))
     xinput.key("o", modifiers=("Control",))
-    if not (wait_for(lambda: find("New worktree") is not None, 15) and wait_for(lambda: find_prefix("Agent, ") is not None, 10)
-            and press_prefix("Agent, ")):
+    if not (wait_for(lambda: find("New worktree") is not None, 15) and wait_for(lambda: find_prefix("Agent, ") is not None, 10)):
+        return record("S4b-0", "the agents project opens on a new thread", "fail", "")
+    before = saffrons()
+    if not press_prefix("Agent, "):
         return record("S4b-0", "the agent chip opens its list", "fail", "")
     listed = wait_for(lambda: find_prefix("Build with review") is not None, 10)
-    heading = shows("Saffron") or shows("SAFFRON")
+    after = saffrons()
+    heading = after > before
     shot("s4b-shipped")
     xinput.key("Escape")
     ok("S4b-0", "the agent chip lists Saffron's own Build with review under the heading Saffron (feature 0016, AC-10)",
-       listed and heading, f"Build with review listed {listed}; heading Saffron shown {heading}")
+       listed and heading, f"Build with review listed {listed}; Saffron labels {before} before the list opened, {after} after")
     return None
 
 
