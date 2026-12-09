@@ -208,7 +208,7 @@ public sealed class TurnTests : IAsyncDisposable
         requests[1].ProviderStateDirectory.ShouldBe(requests[0].ProviderStateDirectory);
         requests[0].WorkingDirectory.ShouldBe(_fixture.Paths.ScratchDirectory(thread.Value));
         requests[0].ProviderStateDirectory.ShouldBe(_fixture.Paths.ProviderStateDirectory("fake", thread.Value));
-        requests[1].UserMessage.ShouldBe("Second");
+        requests[1].AfterPreamble().ShouldBe("Second");
         // Slice 2a (feature 0002, section 3.2): every Scratchpad turn has the five file tools and the pinned program.
         requests.ShouldAllBe(request => request.GrantedTools.SequenceEqual(ScratchpadPolicy.Tools) && request.ModelAlias == "fake-default");
         requests.ShouldAllBe(request => request.Runtime == FakeProvider.Pin(FakeProvider.TestedVersion, 4242, FakeProvider.FoundPath, FakeProvider.TargetPath));

@@ -156,7 +156,7 @@ public sealed class DeclaredOutputTests : IAsyncDisposable
             await after.WaitForStateAsync(ThreadState.Done);
         }
 
-        _fixture.Provider.Requests[2].UserMessage.ShouldBe(
+        _fixture.Provider.Requests[2].AfterPreamble().ShouldBe(
             "Your reply did not return the JSON your instructions declare. Problems: No JSON was returned. Return it again; change nothing else.");
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.attempt'), 1) FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["1", "2", "1"]);
     }

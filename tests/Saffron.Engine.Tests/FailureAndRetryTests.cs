@@ -45,7 +45,7 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
 
         TurnRequest retried = _fixture.Provider.Requests[^1];
         retried.Session.ShouldBe(new ResumeSession(_fixture.Provider.Requests[0].Session.ShouldBeOfType<NewSession>().Id.ToString()));
-        retried.UserMessage.ShouldBe("Continue from where you stopped. Your last tool call may already have run: check before repeating a change.");
+        retried.AfterPreamble().ShouldBe("Continue from where you stopped. Your last tool call may already have run: check before repeating a change.");
         retried.WorkingDirectory.ShouldBe(_fixture.Provider.Requests[0].WorkingDirectory);
         view.Failure.ShouldBeNull();
         UserMessageItem sent = view.Items.OfType<UserMessageItem>().Last();
@@ -66,7 +66,7 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
         (await _fixture.Engine.Threads.RetryAsync(thread, "Only the second file is left.", Token)).ShouldBe(SendBlock.None);
         await _fixture.Provider.RequestedAsync(2);
 
-        _fixture.Provider.Requests[^1].UserMessage.ShouldBe("Only the second file is left.");
+        _fixture.Provider.Requests[^1].AfterPreamble().ShouldBe("Only the second file is left.");
         _fixture.Provider.Requests[^1].Session.ShouldBeOfType<ResumeSession>();
     }
 
@@ -84,7 +84,7 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
         await view.WaitForTurnAsync(userMessages: 2, ThreadState.Done);
 
         _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>();
-        _fixture.Provider.Requests[^1].UserMessage.ShouldBe("The original question");
+        _fixture.Provider.Requests[^1].AfterPreamble().ShouldBe("The original question");
         view.Items.OfType<UserMessageItem>().Last().IsRetry.ShouldBeTrue();
         view.Items.OfType<UserMessageItem>().Last().Text.ShouldBe(string.Empty, "DQ-33: the divider shows the note alone, never the resent message");
     }

@@ -262,7 +262,7 @@ public sealed class GateTests : IAsyncDisposable
 
         view.Gate!.RequestSeq.ShouldBeGreaterThan(long.Parse(_fixture.Column("SELECT min(seq) FROM event WHERE kind = 'request'").Single(), System.Globalization.CultureInfo.InvariantCulture));
         _fixture.Provider.Requests.Count.ShouldBe(2);
-        _fixture.Provider.Requests[1].UserMessage.ShouldBe("One more thing");
+        _fixture.Provider.Requests[1].AfterPreamble().ShouldBe("One more thing");
     }
 
     [Fact]

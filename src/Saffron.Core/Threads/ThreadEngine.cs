@@ -1147,6 +1147,15 @@ internal sealed partial class ThreadEngine(
                 {
                     // Feature 0016, section 7: a step given thread.diff is sent the diff up to this step's snapshot.
                     request = request with { UserMessage = await WithThreadDiffAsync(entry, turn, text, new StepStart(stepExecutionId, before)).ConfigureAwait(false) };
+
+                    // Feature 0016, AC-14 (ADR 0058, point 11): Saffron's preamble first, on every turn, never stored or logged.
+                    PreambleStep? place;
+                    lock (entry.Gate)
+                    {
+                        place = entry.Workflow?.PreambleStep();
+                    }
+
+                    request = request with { UserMessage = SaffronPreamble.Before(place, request.UserMessage) };
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                     turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
                     TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);

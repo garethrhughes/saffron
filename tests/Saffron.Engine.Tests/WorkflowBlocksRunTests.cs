@@ -372,7 +372,7 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         await view.WaitForTurnAsync(userMessages: 2, ThreadState.Done);
 
         view.Items.OfType<StepHeaderItem>().Select(header => (header.Round, header.Outcome)).ShouldBe([(1, StepOutcome.HandedOff), (2, StepOutcome.Done)]);
-        _fixture.Provider.Requests[^1].UserMessage.ShouldBe(Task + "\n\nCarry on");
+        _fixture.Provider.Requests[^1].AfterPreamble().ShouldBe(Task + "\n\nCarry on");
         _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>();
         _fixture.Column("SELECT json_extract(payload_json, '$.round') || ':' || coalesce(json_extract(payload_json, '$.begins'), 0) FROM event WHERE kind = 'step_started' ORDER BY seq")
             .ShouldBe(["1:1", "2:1"]);

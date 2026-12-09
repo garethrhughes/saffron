@@ -334,7 +334,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         await WaitForAsync(thread, ThreadState.Done);
 
         Rounds().ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2", "developer:3", "reviewer:3", "closer:"]);
-        _fixture.Provider.Requests[4].UserMessage.ShouldBe(Task + "\n\nGo on");
+        _fixture.Provider.Requests[4].AfterPreamble().ShouldBe(Task + "\n\nGo on");
         UserMessages().ShouldBe([Task, "Go on"]);
     }
 
@@ -352,7 +352,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         }
 
         Rounds().ShouldBe(["developer:1", "reviewer:1", "developer:2", "reviewer:2", "developer:3", "reviewer:3"]);
-        _fixture.Provider.Requests[4].UserMessage.ShouldBe(Task + "\n\nGo on");
+        _fixture.Provider.Requests[4].AfterPreamble().ShouldBe(Task + "\n\nGo on");
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         (await Threads.RetryAsync(thread, "Try harder", Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Done);
 
-        _fixture.Provider.Requests[4].UserMessage.ShouldBe(Task + "\n\nTry harder");
+        _fixture.Provider.Requests[4].AfterPreamble().ShouldBe(Task + "\n\nTry harder");
         _fixture.Column("SELECT json_extract(payload_json, '$.text') || ':' || json_extract(payload_json, '$.note') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.origin') = 'retry'")
             .ShouldBe(["Try harder:Try harder"]);
     }

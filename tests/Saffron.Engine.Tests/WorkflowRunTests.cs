@@ -135,8 +135,8 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         await RunAsync(ThreadState.Done);
 
-        _fixture.Provider.Requests[0].UserMessage.ShouldBe(Task);
-        _fixture.Provider.Requests[1].UserMessage.ShouldBe(ReviewerMessage);
+        _fixture.Provider.Requests[0].AfterPreamble().ShouldBe(Task);
+        _fixture.Provider.Requests[1].AfterPreamble().ShouldBe(ReviewerMessage);
         _fixture.Column("SELECT json_extract(payload_json, '$.given') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(
             [Task.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewerMessage.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user'").ShouldBe([Task]);
@@ -158,7 +158,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             view.Items.OfType<UserMessageItem>().Single().Text.ShouldBe(Task);
         }
 
-        _fixture.Provider.Requests[0].UserMessage.ShouldBe(Given + "\n\n### rule\n```\nBe careful.\n```\n\n## Your task\n\n" + Task);
+        _fixture.Provider.Requests[0].AfterPreamble().ShouldBe(Given + "\n\n### rule\n```\nBe careful.\n```\n\n## Your task\n\n" + Task);
         _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user'").ShouldBe([Task]);
     }
 
@@ -217,7 +217,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Done);
 
-        _fixture.Provider.Requests[^1].UserMessage.ShouldStartWith("Your reply did not return the JSON your instructions declare.");
+        _fixture.Provider.Requests[^1].AfterPreamble().ShouldStartWith("Your reply did not return the JSON your instructions declare.");
         _fixture.Provider.Requests[^1].Session.ShouldBeOfType<ResumeSession>();
     }
 
@@ -276,7 +276,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         _fixture.Provider.Requests.Count.ShouldBe(2);
         (await File.ReadAllTextAsync(_fixture.Provider.Requests[1].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
-        _fixture.Provider.Requests[1].UserMessage.ShouldBe(ReviewerMessage);
+        _fixture.Provider.Requests[1].AfterPreamble().ShouldBe(ReviewerMessage);
         WriteCommand made = _writes.Single(command => command.Ops.OfType<InsertThread>().Any());
         WorkflowCopyRecord copy = made.Ops.OfType<InsertWorkflowCopy>().Single().Copy;
         copy.Agents.Select(agent => agent.Name).ShouldBe(["developer", "reviewer"]);
@@ -380,7 +380,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         TurnRequest retried = _fixture.Provider.Requests[2];
         (await File.ReadAllTextAsync(retried.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
         retried.Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
-        retried.UserMessage.ShouldBe("Continue from where you stopped. Your last tool call may already have run: check before repeating a change.");
+        retried.AfterPreamble().ShouldBe("Continue from where you stopped. Your last tool call may already have run: check before repeating a change.");
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.outcome') = 'completed' ORDER BY seq")
             .ShouldBe(["developer", "reviewer"]);
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.begins'), 0) FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["1", "1", "0"]);
@@ -400,7 +400,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         (await Threads.RetryAsync(thread, note: "Try harder", Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Done);
 
-        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage + "\n\nTry harder");
+        _fixture.Provider.Requests[2].AfterPreamble().ShouldBe(ReviewerMessage + "\n\nTry harder");
         _fixture.Provider.Requests[2].Session.ShouldBeOfType<NewSession>();
         _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.origin') = 'retry'").ShouldBe(["Try harder"]);
         _fixture.Column("SELECT count(*) FROM event WHERE payload_json LIKE '%What you are given%'").ShouldBe(["0"]);
@@ -430,7 +430,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         TurnRequest resumed = _fixture.Provider.Requests[2];
         resumed.Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
-        resumed.UserMessage.ShouldBe("Carry on");
+        resumed.AfterPreamble().ShouldBe("Carry on");
         (await File.ReadAllTextAsync(resumed.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
     }
 
@@ -450,7 +450,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Done);
 
-        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage + "\n\nCarry on");
+        _fixture.Provider.Requests[2].AfterPreamble().ShouldBe(ReviewerMessage + "\n\nCarry on");
     }
 
     [Fact]
@@ -474,7 +474,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         await WaitForAsync(thread, ThreadState.Done);
 
         _fixture.Provider.Requests.Count.ShouldBe(3);
-        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage);
+        _fixture.Provider.Requests[2].AfterPreamble().ShouldBe(ReviewerMessage);
         (await File.ReadAllTextAsync(_fixture.Provider.Requests[2].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
     }
 
@@ -525,7 +525,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         _fixture.Provider.Requests.Count.ShouldBe(3);
         TurnRequest last = _fixture.Provider.Requests[2];
-        last.UserMessage.ShouldBe("One more look");
+        last.AfterPreamble().ShouldBe("One more look");
         last.Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
         (await File.ReadAllTextAsync(last.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.step'), '-') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["developer", "reviewer", "-"]);
@@ -773,7 +773,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         _fixture.Provider.Requests.Count.ShouldBe(3);
         _fixture.Provider.Requests[1].Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[0])));
-        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage);
+        _fixture.Provider.Requests[2].AfterPreamble().ShouldBe(ReviewerMessage);
         (await File.ReadAllTextAsync(_fixture.Provider.Requests[2].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
         after.Items.OfType<StepHeaderItem>().Select(header => header.Outcome).ShouldBe([StepOutcome.HandedOff, StepOutcome.Done]);
         _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":2}],"last_ran":[{"i":1}]}"""]);
@@ -795,7 +795,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         await WaitForAsync(thread, ThreadState.Done);
 
         _fixture.Provider.Requests[2].Session.ShouldBeOfType<NewSession>();
-        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage);
+        _fixture.Provider.Requests[2].AfterPreamble().ShouldBe(ReviewerMessage);
     }
 
     [Fact]
@@ -948,7 +948,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         _fixture.Provider.Requests.Count.ShouldBe(3);
         _fixture.Provider.Requests[1].OutputSchema!.ShouldContain("\"files\"");
         _fixture.Provider.Requests[1].Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[0])));
-        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage);
+        _fixture.Provider.Requests[2].AfterPreamble().ShouldBe(ReviewerMessage);
     }
 
     [Fact]
@@ -1208,7 +1208,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         TurnRequest reviewer = _fixture.Provider.Requests[^1];
         _fixture.Provider.Requests.Count.ShouldBe(2);
-        reviewer.UserMessage.ShouldBe(ReviewerMessage + "\n\nCarry on");
+        reviewer.AfterPreamble().ShouldBe(ReviewerMessage + "\n\nCarry on");
         reviewer.Session.ShouldBeOfType<NewSession>();
         (await File.ReadAllTextAsync(reviewer.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
         view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.HandedOff), ("reviewer", StepOutcome.Done)]);
