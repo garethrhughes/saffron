@@ -382,6 +382,28 @@ public sealed class RoundsFoldTests : IDisposable
     }
 
     [Fact]
+    public void An_inner_fold_left_open_goes_back_to_its_rows_when_the_outer_round_header_arrives()
+    {
+        // Feature 0016, section 5, "Nested loops" (owed from streams A and B): the inner fold the user opened dissolves
+        // as a closed one does, and the thread is drawn as it is when loaded, with no row left twice or lost.
+        List<ThreadItem> items = NestedRoundsTwiceInside();
+        ThreadViewModel loaded = _harness.Ui.Run(() => Shown(items));
+        ThreadViewModel live = _harness.Ui.Run(() => Shown([items[0]]));
+        foreach (ThreadItem item in items.Skip(1).Take(items.Count - 2))
+        {
+            _harness.Ui.Post(() => live.Apply(new ThreadDeltaBatch([new ItemsAppended([item])])));
+        }
+
+        RoundsFoldRow inner = _harness.Ui.Run(() => live.Rows.Rows.OfType<RoundsFoldRow>().Single(fold => fold.Folded.Any(row => row.Seq == 20)));
+        _harness.Ui.Post(() => inner.ToggleCommand.Execute(null));
+        _harness.Ui.Run(() => inner.IsExpanded).ShouldBeTrue();
+
+        _harness.Ui.Post(() => live.Apply(new ThreadDeltaBatch([new ItemsAppended([items[^1]])])));
+
+        Shape(live).ShouldBe(Shape(loaded));
+    }
+
+    [Fact]
     public void An_inner_loops_second_round_in_the_newest_outer_round_stays_with_that_round()
     {
         // The first scan took a header by its round alone: the inner loop's round 2 began the outer round 2.
