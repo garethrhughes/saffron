@@ -121,7 +121,22 @@ public sealed class SaffronRootTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_shipped_root_in_the_home_folder_outside_the_data_folder_offers_nothing()
+    public async Task A_shipped_root_in_the_data_folder_under_home_offers_nothing()
+    {
+        // The data folder holds the Scratchpad's working folders and the worktrees, which agents write, and nothing ships
+        // into it: it has no exemption. (Not under scratch/, whose folders with no thread are swept at the start.)
+        _fixture.HomeDirectory = _fixture.Root;
+        _fixture.SaffronRoot = Path.Combine(_fixture.Paths.DataDirectory, "defaults");
+        WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
+        await _fixture.StartAsync();
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        choices.ShouldNotContain(choice => choice.Origin == AgentOrigin.Saffron);
+    }
+
+    [Fact]
+    public async Task A_shipped_root_in_the_home_folder_offers_nothing()
     {
         _fixture.SaffronRoot = Path.Combine(_fixture.HomeDirectory, "src", "saffron", "bin", "defaults");
         WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");

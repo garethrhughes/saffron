@@ -134,7 +134,10 @@ public sealed record RunBlock(string StepId, int Line, string Command, IReadOnly
     /// <summary>What a line that names a project's command starts with (feature 0016, section 6).</summary>
     public const string ProjectCommandsPrefix = "project.commands.";
 
-    public override string Kind => "run";
+    /// <summary>A run step's kind, which a report names as the step's doer (feature 0016, section 8).</summary>
+    public const string KindName = "run";
+
+    public override string Kind => KindName;
 
     /// <summary>The name in <c>project.commands.&lt;name&gt;</c>, from the thread's copy of <c>.saffron/commands.yml</c>; null for a line run as written.</summary>
     public string? ProjectCommand =>

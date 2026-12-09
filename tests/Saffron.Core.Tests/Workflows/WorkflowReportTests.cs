@@ -84,7 +84,7 @@ public sealed class WorkflowReportTests
         // in the user's folder that may be checked in, keeps the exit code and the summary only.
         using JsonDocument check = JsonDocument.Parse("""{"exit_code":1,"summary":"Exited 1.","output":"SECRET-LINE"}""");
 
-        string report = WorkflowReport.Compose("Flow", Day, [new("check", WorkflowReport.RunDoer, null, "completed", check.RootElement)]);
+        string report = WorkflowReport.Compose("Flow", Day, [new("check", RunBlock.KindName, null, "completed", check.RootElement)]);
 
         report.ShouldNotContain("SECRET-LINE");
         report.ShouldNotContain("### output");

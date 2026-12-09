@@ -1,3 +1,4 @@
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
@@ -105,6 +106,47 @@ public sealed class DeletionTests : IAsyncDisposable
         // The other thread is untouched.
         Directory.Exists(_fixture.Paths.ScratchDirectory(kept.Value)).ShouldBeTrue();
         Directory.Exists(_fixture.Paths.ProviderStateDirectory("fake", kept.Value)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Delete_removes_what_a_workflow_threads_run_step_stored()
+    {
+        // Feature 0016, section 6: a run step's output (its step_finished, its command's result) and the thread's copy of the
+        // workflow go with the thread. The output is made by the command, so the workflow file on disk does not hold it.
+        const string Output = "runout-quokka-7781";
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        string home = Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+        WorkflowFiles.Agent(home, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(home, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: "printf 'runout%s\\n' -quokka-7781"
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Made it."}"""));
+        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(
+            new ScratchpadSource(), "Make the tests pass", new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", TestContext.Current.CancellationToken);
+        ThreadId doomed = started.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(doomed))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            (await _fixture.Engine.Threads.AnswerAsync(doomed, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, TestContext.Current.CancellationToken))
+                .ShouldBe(AnswerResult.Accepted);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.output.output') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'tests'")
+            .ShouldBe([Output + "\n"]);
+        _fixture.Column($"SELECT count(*) FROM thread_definition WHERE thread_id = '{doomed.Value}'").ShouldNotBe(["0"]);
+
+        await _fixture.Engine.Threads.DeleteAsync(doomed, TestContext.Current.CancellationToken);
+
+        _fixture.Column($"SELECT count(*) FROM event WHERE thread_id = '{doomed.Value}'").ShouldBe(["0"]);
+        _fixture.Column($"SELECT count(*) FROM thread_definition WHERE thread_id = '{doomed.Value}'").ShouldBe(["0"]);
+        await _fixture.CloseAsync();
+        EngineFixture.FilesContaining(_fixture.Root, Output).ShouldBeEmpty();
     }
 
     [Fact]

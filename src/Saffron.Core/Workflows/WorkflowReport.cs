@@ -22,9 +22,6 @@ public static class WorkflowReport
     /// <summary>How much of the thread's id names the file: its last characters, the random part of a version 7 GUID (its first are the time).</summary>
     public const int IdCharacters = 8;
 
-    /// <summary>The doer of a <c>run</c> step: its block's kind.</summary>
-    public const string RunDoer = "run";
-
     /// <summary>The only fields of a <c>run</c> step a report keeps: never its <c>output</c> (infosec of stream D, L-3).</summary>
     private static readonly HashSet<string> RunFields = new(StringComparer.Ordinal) { "exit_code", "summary" };
 
@@ -64,7 +61,7 @@ public static class WorkflowReport
             {
                 foreach (JsonProperty field in output.EnumerateObject())
                 {
-                    if (execution.Doer == RunDoer && !RunFields.Contains(field.Name))
+                    if (execution.Doer == RunBlock.KindName && !RunFields.Contains(field.Name))
                     {
                         // Infosec of stream D, L-3: a command's output stays out of a file that may be checked in.
                         continue;

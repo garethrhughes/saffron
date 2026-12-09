@@ -234,8 +234,8 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Whether Saffron's own root may be offered (infosec of stream D, L-1): not when it resolves inside a registered project,
-    /// or in the home folder outside Saffron's data folder, as a dev build's <c>bin/</c> under its repository does, since an
-    /// agent can write there. An installed build's root (<c>/usr/lib/saffron/defaults</c>) is neither. A refused root offers
+    /// or anywhere in the home folder, as a dev build's <c>bin/</c> under its repository does, since an agent can write there.
+    /// Saffron's data folder has no exemption: agents write its Scratchpad folders and worktrees, and nothing ships into it. An installed build's root (<c>/usr/lib/saffron/defaults</c>) is neither. A refused root offers
     /// no shipped definitions, and is logged once with no path.
     /// </summary>
     private bool IsTrustedShippedRoot(string root)
@@ -246,8 +246,7 @@ internal sealed partial class ThreadEngine
         }
 
         bool inProject = projects.All().Any(project => FolderPaths.Resolved(project.Path) is string folder && IsInside(real, folder));
-        bool inHome = homeDirectory is not null && FolderPaths.Resolved(homeDirectory) is string home && IsInside(real, home)
-            && !(FolderPaths.Resolved(paths.DataDirectory) is string data && IsInside(real, data));
+        bool inHome = homeDirectory is not null && FolderPaths.Resolved(homeDirectory) is string home && IsInside(real, home);
         if (!inProject && !inHome)
         {
             return true;

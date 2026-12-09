@@ -1285,7 +1285,7 @@ def s4b3(attempt):
 def shipped_listed():
     """The chip lists Saffron's own Build with review under the heading Saffron (feature 0016, AC-10). The window's
     title bar says Saffron too, so the headings are counted before the list opens and after (review of stream D, m1):
-    opening it adds at least the workflows' Saffron section."""
+    opening it adds two: the shipped agents' Saffron section and the Workflows heading's Saffron sub-heading."""
     def saffrons():
         return sum(1 for _, _, found, _ in entries() if found in ("Saffron", "SAFFRON"))
     xinput.key("o", modifiers=("Control",))
@@ -1296,7 +1296,8 @@ def shipped_listed():
         return record("S4b-0", "the agent chip opens its list", "fail", "")
     listed = wait_for(lambda: find_prefix("Build with review") is not None, 10)
     after = saffrons()
-    heading = after > before
+    # Both the agents' Saffron section and the Workflows heading's Saffron sub-heading (review of the final fixes).
+    heading = after >= before + 2
     shot("s4b-shipped")
     xinput.key("Escape")
     ok("S4b-0", "the agent chip lists Saffron's own Build with review under the heading Saffron (feature 0016, AC-10)",
