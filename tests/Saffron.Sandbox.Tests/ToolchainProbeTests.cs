@@ -139,14 +139,27 @@ public sealed class ToolchainProbeTests : IDisposable
     {
         Directory.CreateDirectory(In(".cargo/bin"));
         File.WriteAllText(In(".cargo/credentials.toml"), "cargocanary\n");
-        File.WriteAllText(In(".cargo/config.toml"), "configcanary\n");
+        File.WriteAllText(In(".cargo/env"), "envcanary\n");
 
         CommandResult result = await ShAsync(
-            $"cat '{In(".cargo/config.toml")}'; cat '{In(".cargo/credentials.toml")}'; echo \"size=$(wc -c < '{In(".cargo/credentials.toml")}')\"", In(".cargo"));
+            $"cat '{In(".cargo/env")}'; cat '{In(".cargo/credentials.toml")}'; echo \"size=$(wc -c < '{In(".cargo/credentials.toml")}')\"", In(".cargo"));
 
         result.ExitCode.ShouldBe(0, result.Kept);
-        result.Kept.ShouldContain("configcanary");
+        result.Kept.ShouldContain("envcanary");
         result.Kept.ShouldNotContain("cargocanary");
+        result.Kept.ShouldContain("size=0");
+    }
+
+    [Fact]
+    public async Task Cargos_own_config_under_a_listed_folder_reads_empty()
+    {
+        Directory.CreateDirectory(In(".cargo/bin"));
+        File.WriteAllText(In(".cargo/config.toml"), "configcanary\n");
+
+        CommandResult result = await ShAsync($"cat '{In(".cargo/config.toml")}'; echo \"size=$(wc -c < '{In(".cargo/config.toml")}')\"", In(".cargo"));
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.ShouldNotContain("configcanary");
         result.Kept.ShouldContain("size=0");
     }
 

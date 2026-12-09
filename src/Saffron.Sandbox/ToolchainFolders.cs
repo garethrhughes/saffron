@@ -59,13 +59,15 @@ public static class ToolchainFolders
     /// Key stores and credential files that toolchain folders hold (review of ADR 0059's build; infosec F-3): hidden even when
     /// the folder holding them is listed (a folder laid over with an empty one, a file with an empty read-only file), and a
     /// listed folder inside one is refused. <c>~/.dotnet/corefx</c> is the .NET certificate store, private keys included.
-    /// It may grow by record.
+    /// Cargo's own config (<c>config</c>, <c>config.toml</c>) may hold a registry token or a proxy's password, and Gradle's
+    /// init scripts repository credentials: they are hidden whole, settings and all (ADR 0059 review, C-2); a project's own
+    /// config still applies. It may grow by record.
     /// </summary>
     public static IReadOnlyList<string> MaskedInHome { get; } =
     [
-        ".dotnet/corefx", ".cargo/credentials", ".cargo/credentials.toml", ".gradle/gradle.properties", ".m2/settings.xml",
-        ".m2/settings-security.xml", ".terraform.d/credentials.tfrc.json", ".gem/credentials", ".pub-cache/credentials.json",
-        ".android/adbkey", ".android/debug.keystore",
+        ".dotnet/corefx", ".cargo/credentials", ".cargo/credentials.toml", ".cargo/config", ".cargo/config.toml", ".gradle/gradle.properties",
+        ".gradle/init.gradle", ".gradle/init.gradle.kts", ".gradle/init.d", ".m2/settings.xml", ".m2/settings-security.xml",
+        ".terraform.d/credentials.tfrc.json", ".gem/credentials", ".pub-cache/credentials.json", ".android/adbkey", ".android/debug.keystore",
     ];
 
     /// <summary>The writable scratch the tool home variables name: in the sandbox's own private <c>/tmp</c>.</summary>
@@ -110,6 +112,7 @@ public static class ToolchainFolders
         List<string> searchPath = [];
         Dictionary<string, string> environment = new(StringComparer.Ordinal);
         int refused = 0;
+        List<(string Path, IReadOnlyList<string> Forms)> writable = [.. WithForms(request.WritableFolders)];
         foreach (string folder in request.Folders.Distinct(StringComparer.Ordinal))
         {
             (string? source, ToolchainRefusal? refusal) = Resolve(folder, request, accountHome);
@@ -131,7 +134,10 @@ public static class ToolchainFolders
                 searchPath.Add(target);
             }
 
-            searchPath.AddRange(ProgramFolders.Where(name => Directory.Exists(Path.Combine(source, name))).Select(name => Path.Combine(target, name)));
+            // C-3: a program folder that resolves into, or holds, a folder commands can write never goes on PATH.
+            searchPath.AddRange(ProgramFolders
+                .Where(name => Directory.Exists(Path.Combine(source, name)) && !ReachesWritable(Path.Combine(source, name), writable))
+                .Select(name => Path.Combine(target, name)));
             if (string.Equals(target, Path.Combine(Path.TrimEndingDirectorySeparator(request.HomeDirectory), NuGetPackages), StringComparison.Ordinal))
             {
                 environment["NUGET_PACKAGES"] = target;
@@ -218,6 +224,18 @@ public static class ToolchainFolders
         return FirstHeld(listed, resolved, writable) is string holds
             ? (null, new ToolchainRefusal(ToolchainRefusalKind.HoldsWritable, holds))
             : (resolved, null);
+    }
+
+    /// <summary>The program folder, resolved through its links, is, is inside or holds one of <paramref name="writable"/>; or cannot be resolved.</summary>
+    private static bool ReachesWritable(string programFolder, IReadOnlyList<(string Path, IReadOnlyList<string> Forms)> writable)
+    {
+        if (FolderPaths.Resolved(programFolder) is not string resolved)
+        {
+            return true;
+        }
+
+        resolved = Path.TrimEndingDirectorySeparator(resolved);
+        return FirstReaching([programFolder, resolved], writable) is not null || FirstHeld(programFolder, resolved, writable) is not null;
     }
 
     /// <summary>The home folder and the account's own, when it differs; without trailing separators.</summary>

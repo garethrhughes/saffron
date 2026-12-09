@@ -326,10 +326,24 @@ public sealed class ToolchainFolderTests : IDisposable
     {
         ToolchainFolders.MaskedInHome.ShouldBe(
         [
-            ".dotnet/corefx", ".cargo/credentials", ".cargo/credentials.toml", ".gradle/gradle.properties", ".m2/settings.xml",
-            ".m2/settings-security.xml", ".terraform.d/credentials.tfrc.json", ".gem/credentials", ".pub-cache/credentials.json",
-            ".android/adbkey", ".android/debug.keystore",
+            ".dotnet/corefx", ".cargo/credentials", ".cargo/credentials.toml", ".cargo/config", ".cargo/config.toml", ".gradle/gradle.properties",
+            ".gradle/init.gradle", ".gradle/init.gradle.kts", ".gradle/init.d", ".m2/settings.xml", ".m2/settings-security.xml",
+            ".terraform.d/credentials.tfrc.json", ".gem/credentials", ".pub-cache/credentials.json", ".android/adbkey", ".android/debug.keystore",
         ]);
+    }
+
+    [Fact]
+    public void Cargos_own_config_and_gradles_init_scripts_under_a_listed_folder_are_laid_over()
+    {
+        Directory.CreateDirectory(In(".cargo/bin"));
+        Directory.CreateDirectory(In(".gradle/init.d"));
+        File.WriteAllText(In(".cargo/config.toml"), "[registry]\ntoken = \"x\"\n");
+        File.WriteAllText(In(".gradle/init.gradle"), "// credentials\n");
+
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In(".cargo"), In(".gradle")]), accountHome: null);
+
+        plan.MaskedFolders.ShouldBe([In(".gradle/init.d")]);
+        plan.MaskedFiles.ShouldBe([In(".cargo/config.toml"), In(".gradle/init.gradle")]);
     }
 
     [Fact]
@@ -383,6 +397,35 @@ public sealed class ToolchainFolderTests : IDisposable
         ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In(".dotnet")]), accountHome: null);
 
         (plan.MaskedFolders.Count, plan.MaskedFiles.Count).ShouldBe((0, 0));
+    }
+
+    // --- PATH (C-3)
+
+    [Fact]
+    public void A_program_folder_that_leads_into_a_folder_commands_can_write_is_left_off_PATH()
+    {
+        string project = In("code/proj");
+        Directory.CreateDirectory(Path.Combine(project, "bin"));
+        Directory.CreateDirectory(In("tool/shims"));
+        Directory.CreateSymbolicLink(In("tool/bin"), Path.Combine(project, "bin"));
+
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In("tool")]) { WritableFolders = [project] }, accountHome: null);
+
+        plan.Binds.ShouldBe([new ToolchainBind(In("tool"), In("tool"))]);
+        plan.SearchPath.ShouldBe([In("tool/shims")]);
+    }
+
+    [Fact]
+    public void A_program_folder_that_leads_to_a_folder_holding_one_commands_can_write_is_left_off_PATH()
+    {
+        string project = In("code/proj");
+        Directory.CreateDirectory(project);
+        Directory.CreateDirectory(In("tool"));
+        Directory.CreateSymbolicLink(In("tool/shims"), In("code"));
+
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In("tool")]) { WritableFolders = [project] }, accountHome: null);
+
+        plan.SearchPath.ShouldBeEmpty();
     }
 
     // --- the deny list and the masks over every shown folder

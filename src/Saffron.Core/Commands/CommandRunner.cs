@@ -54,6 +54,12 @@ public sealed partial class CommandRunner
 
     private const string SelfTestOk = "saffron-sandbox-ok";
     private const string SelfTestFail = "FAIL:";
+
+    /// <summary>
+    /// In the self-test's arguments, the mark after the hidden paths before the masked ones (ADR 0059 review, C-4): a full
+    /// path never reads so, so it cannot be taken for one.
+    /// </summary>
+    public const string SelfTestMaskedMark = "--masked";
     private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
@@ -143,8 +149,11 @@ public sealed partial class CommandRunner
 
     private static async Task<string?> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
+        // The masks the probe's policy lays that hold something on the host, after their mark: each must show nothing (C-4).
+        IReadOnlyList<string> masked = sandbox.SelfTestMasked(probe);
+        IReadOnlyList<string> probes = masked.Count == 0 ? hiddenPaths : [.. hiddenPaths, SelfTestMaskedMark, .. masked];
         (string output, string control, int? exit, string? failure) = await StartAndReadAsync(
-            sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. hiddenPaths], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
+            sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;

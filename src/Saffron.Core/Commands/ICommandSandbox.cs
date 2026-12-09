@@ -74,6 +74,13 @@ public interface ICommandSandbox
     /// </summary>
     /// <param name="around">What the folder is checked against: the home and data folders, the provider runtimes' own folders and the folders commands can write. Its <see cref="ToolchainRequest.Folders"/> are not read.</param>
     ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around);
+
+    /// <summary>
+    /// The paths a command under <paramref name="policy"/> sees laid over with an empty one that hold something on the host
+    /// now (a key store with entries, a credential file with content), at their path in the sandbox: the self-test checks
+    /// each shows nothing (ADR 0059 review, C-4).
+    /// </summary>
+    IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy);
 }
 
 /// <summary>One sandboxed program, running.</summary>

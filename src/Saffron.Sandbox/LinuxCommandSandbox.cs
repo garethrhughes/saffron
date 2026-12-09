@@ -32,14 +32,21 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>
     /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails; none of
     /// the paths Core names (Saffron's database, an entry of the home folder that exists) is there (proposal 0002, section 4;
-    /// S10 A1, S1, S3, N1, F2; infosec F-8).
+    /// S10 A1, S1, S3, N1, F2; infosec F-8). After <see cref="CommandRunner.SelfTestMaskedMark"/>, each path is a mask, which
+    /// must show nothing: an empty folder, an empty file (ADR 0059 review, C-4).
     /// </summary>
     public string SelfTestScript =>
         "echo saffron-sandbox-ok\n"
         + "if bwrap --ro-bind / / true 2>/dev/null; then echo FAIL:nested; fi\n"
         + "if command -v unshare >/dev/null && unshare -U true 2>/dev/null; then echo FAIL:unshare; fi\n"
         + "if timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
-        + "for hidden in \"$@\"; do if [ -e \"$hidden\" ] || [ -L \"$hidden\" ]; then echo FAIL:hidden; fi; done\n";
+        + "masked=\n"
+        + "for path in \"$@\"; do\n"
+        + "  if [ \"$path\" = " + CommandRunner.SelfTestMaskedMark + " ]; then masked=1; continue; fi\n"
+        + "  if [ -z \"$masked\" ]; then if [ -e \"$path\" ] || [ -L \"$path\" ]; then echo FAIL:hidden; fi\n"
+        + "  elif [ -d \"$path\" ]; then if [ -n \"$(ls -A \"$path\" 2>/dev/null)\" ]; then echo FAIL:masked; fi\n"
+        + "  elif [ -s \"$path\" ]; then echo FAIL:masked; fi\n"
+        + "done\n";
 
     public string? Unavailable()
     {
@@ -85,19 +92,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
-        SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
-
-        // ADR 0059: the listed toolchain folders, checked against the deny list now, as this command's mounts are built.
-        ToolchainPlan toolchains = ToolchainFolders.Plan(policy.Toolchains, AccountHomeFolder.Value);
+        (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles) = Planned(policy);
         if (toolchains.Refused > 0)
         {
             ToolchainsRefused(logger, toolchains.Refused);
         }
 
-        // The deny list and the masks over every other folder shown: the working folder, the rest of the work tree, the read-only folders.
-        ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
-        List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        List<string> maskedFiles = [.. toolchains.MaskedFiles.Concat(overlays.Files).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         resolved = WithToolchains(resolved, toolchains);
         using SafeFileHandle filter = SeccompProgram.Handle();
         using SafeFileHandle nothing = File.OpenHandle("/dev/null", FileMode.Open, FileAccess.Read);
@@ -129,6 +129,62 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             {
                 file.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// The policy resolved, the toolchain folders planned (ADR 0059: checked against the deny list now, as this command's
+    /// mounts are built), and every mask: the toolchain folders' own, and the deny list and the masks over every other folder
+    /// shown (the working folder, the rest of the work tree, the read-only folders).
+    /// </summary>
+    private static (SandboxPolicy Resolved, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles) Planned(SandboxPolicy policy)
+    {
+        SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
+        ToolchainPlan toolchains = ToolchainFolders.Plan(policy.Toolchains, AccountHomeFolder.Value);
+        ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
+        List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        List<string> maskedFiles = [.. toolchains.MaskedFiles.Concat(overlays.Files).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        return (resolved, toolchains, maskedFolders, maskedFiles);
+    }
+
+    public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        try
+        {
+            (_, _, List<string> folders, List<string> files) = Planned(policy);
+            return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent))];
+        }
+        catch (SandboxStartException)
+        {
+            // The policy cannot be mounted: starting the self-test fails with the reason.
+            return [];
+        }
+    }
+
+    /// <summary>The folder, as the host reaches it, has an entry.</summary>
+    private static bool HoldsEntries(string folder)
+    {
+        try
+        {
+            return FolderPaths.Resolved(folder) is string resolved && Directory.Exists(resolved) && Directory.EnumerateFileSystemEntries(resolved).Any();
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The file, as the host reaches it, is not empty.</summary>
+    private static bool HoldsContent(string file)
+    {
+        try
+        {
+            return FolderPaths.Resolved(file) is string resolved && File.Exists(resolved) && new FileInfo(resolved).Length > 0;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
@@ -220,7 +276,6 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => ToolchainFolders.Check(folder, around, AccountHomeFolder.Value);
-
     /// <summary>The account's home folder from the password file, when there is one: the head denies the runtime's login there too (infosec F-7).</summary>
     public static string? AccountHome => AccountHomeFolder.Value;
 
