@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
@@ -17,6 +18,14 @@ public sealed class TooltipTests
 {
     private static readonly KeyChord Escape = new(KeyModifiers.None, KeyNames.Escape);
 
+    /// <summary>
+    /// Each grid a test hangs a view in, held for as long as that view lives: MAUI holds a parent weakly, so a grid held by
+    /// nothing else can be collected under load and leave the view with no parent.
+    /// </summary>
+    private static readonly ConditionalWeakTable<View, Grid> Holders = new();
+
+    private static void InGrid(View child) => Holders.AddOrUpdate(child, new Grid { Children = { child } });
+
     private static (TooltipPresenter Presenter, ContentButton Anchor, Harness Harness) Built(string text = "Changes", string keys = "Ctrl Shift D")
     {
         Harness harness = new();
@@ -24,7 +33,7 @@ public sealed class TooltipTests
         ContentButton anchor = new();
         Tooltip.SetText(anchor, text);
         Tooltip.SetKeyShortcuts(anchor, keys);
-        _ = new Grid { Children = { anchor } };
+        InGrid(anchor);
         return (presenter, anchor, harness);
     }
 
@@ -115,7 +124,7 @@ public sealed class TooltipTests
         using (harness)
         {
             Grid panel = (Grid)anchor.Parent;
-            _ = new Grid { Children = { panel } };
+            InGrid(panel);
             presenter.KeyboardFocus(anchor, true);
 
             panel.IsVisible = false;
@@ -286,6 +295,22 @@ public sealed class TooltipTests
             presenter.KeyboardFocus(new ContentButton(), true);
 
             presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void The_anchors_grid_outlives_a_collection()
+    {
+        // MAUI holds an element's parent weakly: a grid nothing else holds can be collected under load, leaving the anchor
+        // with no parent (Another_control_takes_the_tooltip_over failed so on main, ece1b98). Forced here, not waited for.
+        (_, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            anchor.Parent.ShouldBeOfType<Grid>();
         }
     }
 
