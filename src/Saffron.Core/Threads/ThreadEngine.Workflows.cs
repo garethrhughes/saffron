@@ -65,6 +65,9 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// </summary>
     public WorkflowBlock? Current => Walker.StepAt(Frames);
 
+    /// <summary>Whose workflow file the thread's copy was taken from: the project's, the home folder's or Saffron's own (infosec L-1).</summary>
+    public AgentOrigin From { get; init; } = AgentOrigin.Project;
+
     /// <summary>The project's commands as the thread's copy holds them (feature 0016, section 6); empty when it holds none. Never logged.</summary>
     public IReadOnlyDictionary<string, string> Commands { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -452,7 +455,7 @@ internal sealed partial class ThreadEngine
                 return null;
             }
 
-            ThreadWorkflow workflow = new(definition, agents, task) { Commands = commands };
+            ThreadWorkflow workflow = new(definition, agents, task) { Commands = commands, From = OriginOfCopy(copy.Root) };
             if (starting)
             {
                 workflow.Start = workflow.Walker.Start(workflow);

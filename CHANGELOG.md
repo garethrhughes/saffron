@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **A workflow's command says where it's from.** A run step's card says where its command came from and asks in every round; Always allow isn't offered. A report can't be saved where Saffron reads agents, skills or workflows.
 - **Saffron ships a workflow.** Build with review, with its own developer and reviewer, is listed under Saffron in the agent chip and on Agents and skills, read-only. A file of the same name in the project or your home folder takes its place. Agents are told Saffron owns git.
 - **Commands can use your toolchains.** Commands and workflow checks can read, never change, the folders listed in Settings: ~/.dotnet, ~/.nuget/packages, ~/.asdf where found. Keys and credential configs stay hidden, even when linked; a folder holding keys, Saffron's files or a project is refused.
 - **Workflows run commands and write reports.** A `run` step runs a command, or one from `.saffron/commands.yml`, in the sandbox after asking; later steps read its exit code and output. `thread.diff` gives a step the thread's changes, `report` writes a summary, and Retry reruns a run step.

@@ -304,6 +304,26 @@ public static class RunSentences
     /// <summary>PLACEHOLDER (DQ-168, feature 0016, section 6): a workflow's run step's card names the workflow.</summary>
     public static string WorkflowApprovalTitle(string workflow) => $"{workflow} wants to run a command";
 
+    /// <summary>
+    /// PLACEHOLDER (DQ-187; infosec L-1, feature 0016's final review): where a run step's command came from, on its own
+    /// line under the command: the project's commands file and the command's name, or whose workflow file it is written in.
+    /// </summary>
+    public static string RunSource(RunCommandSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.ProjectCommand is string name)
+        {
+            return $"From this project's {AppIdentity.ProjectFolderName}/commands.yml ({name}).";
+        }
+
+        return source.WorkflowFrom switch
+        {
+            AgentOrigin.EveryProject => $"From the workflow file in ~/{AppIdentity.GlobalFolderName}.",
+            AgentOrigin.Saffron => "From Saffron's own workflow file.",
+            _ => "From the workflow file in this project.",
+        };
+    }
+
     public const string AllowOnce = "Allow once";
     public const string Deny = "Deny";
     /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>

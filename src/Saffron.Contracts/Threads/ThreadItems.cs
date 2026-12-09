@@ -143,10 +143,25 @@ public enum ApprovalOfferKind { None, Prefix, Exact }
 /// <param name="RuleSentence">Which rule caught it, as a sentence (Core writes it).</param>
 /// <param name="OfferLabel">For Prefix: the words, drawn in Geist Mono. Null otherwise.</param>
 /// <param name="MoreWaiting">Requests queued behind this one.</param>
-/// <param name="Workflow">For a workflow's <c>run</c> step (feature 0016, section 6): the workflow's name, which the title names; null for an agent's call.</param>
+/// <param name="Workflow">
+/// For a workflow's <c>run</c> step (feature 0016, section 6): the workflow's name, cleaned of hidden characters, which the
+/// title names; null for an agent's call.
+/// </param>
+/// <param name="Source">For a workflow's <c>run</c> step: where its command came from (infosec L-1, DQ-187); null for an agent's call.</param>
 public sealed record ApprovalCard(
     long RequestSeq, long CallSeq, string Tool, ToolKind Kind, string Input, string? Reason,
-    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting, string? Workflow = null);
+    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting, string? Workflow = null, RunCommandSource? Source = null);
+
+/// <summary>
+/// Where a workflow's <c>run</c> step's command came from (feature 0016, section 6; infosec L-1, final review): the project's
+/// commands file, or the workflow file itself, and whose that file is.
+/// </summary>
+/// <param name="ProjectCommand">
+/// The command's name in the project's <c>.saffron/commands.yml</c>, for a step that runs <c>project.commands.&lt;name&gt;</c>;
+/// null for a command written in the workflow file.
+/// </param>
+/// <param name="WorkflowFrom">Whose workflow file the step is in: the project's, the home folder's or Saffron's own.</param>
+public sealed record RunCommandSource(string? ProjectCommand, AgentOrigin WorkflowFrom);
 
 /// <summary>The user's answer to the approval card.</summary>
 public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny }

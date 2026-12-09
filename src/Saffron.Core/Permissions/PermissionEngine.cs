@@ -60,8 +60,23 @@ public static class PermissionRules
     /// <summary>The card's rule line for <see cref="SkillScripts"/>.</summary>
     public const string SkillScriptsSentence = "This runs a file of a skill that asks before its scripts run.";
 
+    /// <summary>
+    /// A workflow's <c>run</c> step (feature 0016, section 6; infosec L-3, final review): asked about every round, after the
+    /// fixed rules and before the thread's rules, with no Always allow, since an earlier agent step can change what an approved
+    /// plain command runs.
+    /// </summary>
+    public const string WorkflowRun = "ask:workflow_run";
+
+    /// <summary>PLACEHOLDER (DQ-187): the card's rule line for <see cref="WorkflowRun"/>.</summary>
+    public const string WorkflowRunSentence = "A workflow's command asks every time it runs.";
+
     /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
-    public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule == SkillScripts ? SkillScriptsSentence : SentenceFor(offer);
+    public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule switch
+    {
+        SkillScripts => SkillScriptsSentence,
+        WorkflowRun => WorkflowRunSentence,
+        _ => SentenceFor(offer),
+    };
 
     /// <summary>
     /// The row's last line for a refusal (DQ-58): Saffron's own sentence for the git guard's commit or push and for a git
@@ -133,8 +148,10 @@ public static class PermissionEngine
 {
     /// <param name="commandsUnavailable">What the agent is told when no command can run on this machine (the sandbox is missing or failed its self-test); null when commands can run.</param>
     /// <param name="askFolders">The folders of the thread's copies of the skills that ask before their scripts run (feature 0012, section 8).</param>
+    /// <param name="workflowRun">The command is a workflow's <c>run</c> step's, not an agent's (feature 0016, section 6).</param>
     public static PermissionEvaluation Evaluate(
-        PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null)
+        PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
+        bool workflowRun = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -198,6 +215,12 @@ public static class PermissionEngine
         if (askFolders is not null && askFolders.Any(folder => Names(command, folder)))
         {
             return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.SkillScripts, null, new CommandOffer(ApprovalOfferKind.None, null));
+        }
+
+        // Infosec L-3 (feature 0016's final review): a workflow's run step is asked about every round; no rule covers it.
+        if (workflowRun)
+        {
+            return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.WorkflowRun, null, new CommandOffer(ApprovalOfferKind.None, null));
         }
 
         foreach (CommandRule rule in threadRules)

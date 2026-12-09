@@ -50,6 +50,9 @@ public static partial class Fixtures
     public const string WaitingApproval = "waiting-approval";
     public const string WaitingApprovalNoOffer = "waiting-approval-no-offer";
     public const string TwoWaiting = "two-waiting";
+
+    /// <summary>A workflow's run step waiting for the user: the card names the workflow and where the command came from (infosec L-1, DQ-187).</summary>
+    public const string WaitingRunStep = "waiting-run-step";
     public const string NewThreadProject = "new-thread-project";
     public const string NewThreadNotARepo = "new-thread-not-a-repo";
     public const string ThreadInWorktree = "thread-in-worktree";
@@ -103,7 +106,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
@@ -144,6 +147,7 @@ public static partial class Fixtures
             WaitingApproval => Waiting(time, [new WaitingCommand("npm install --save-dev msw", ApprovalOfferKind.Exact)]),
             WaitingApprovalNoOffer => Waiting(time, [new WaitingCommand("python3 scripts/stall.py", ApprovalOfferKind.None)]),
             TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact), new WaitingCommand("echo b", ApprovalOfferKind.Exact)]),
+            WaitingRunStep => Waiting(time, [new WaitingCommand("dotnet test", ApprovalOfferKind.None, "Build with review", new RunCommandSource("check", AgentOrigin.Project))]),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),
             ThreadInWorktree => InWorktree(time),
@@ -519,7 +523,10 @@ public static partial class Fixtures
         return world;
     }
 
-    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer);
+    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null);
+
+    /// <summary>Core's rule line for a workflow's run step (infosec L-3; PLACEHOLDER, DQ-187).</summary>
+    private const string WorkflowCommandAsks = "A workflow's command asks every time it runs.";
 
     /// <summary>Core's sentence for the one catching rule of slice 2b (feature 0003, section 4.4, DQ-36).</summary>
     private const string EveryCommandAsks = "Every command asks first in this thread.";
@@ -548,8 +555,9 @@ public static partial class Fixtures
             items.Add(ToolCall(callSeq, "Bash", ToolKind.Command, command.Command, ToolCallStatus.WaitingForYou));
             cards.Add(new ApprovalCard(
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
-                "It adds a dev dependency so the contract tests can fake a provider that stalls.",
-                command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0));
+                command.Workflow is not null ? null : "It adds a dev dependency so the contract tests can fake a provider that stalls.",
+                command.Workflow is not null ? WorkflowCommandAsks : command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0,
+                command.Workflow, command.Source));
         }
 
         world.Threads.AddThread(

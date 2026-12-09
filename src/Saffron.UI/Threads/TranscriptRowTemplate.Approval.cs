@@ -17,6 +17,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of the rule line's shield (ThreadCards, DQ-36).</summary>
     public const string RuleShieldId = "svg:rule-shield";
 
+    /// <summary>The line under a run step's command that says where it came from (infosec L-1; PLACEHOLDER, DQ-187).</summary>
+    public const string CardSourceId = "span:card-source";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
@@ -69,6 +72,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _title = new();
         private readonly Border _commandBox;
         private readonly SelectableLabel _command = new() { LineBreakMode = LineBreakMode.CharacterWrap };
+        private readonly Label _source = new();
         private readonly Label _body = new();
         private readonly Label _rule = new() { VerticalOptions = LayoutOptions.Center };
         private readonly ActivityIndicator _allowOnceSpinner = Spinner();
@@ -108,6 +112,12 @@ public sealed partial class TranscriptRowTemplate
             _commandBox.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
             AutomationProperties.SetIsInAccessibleTree(_commandBox, true);
 
+            // Infosec L-1: a run step's source, in the rule line's caption style, under the command (PLACEHOLDER, DQ-187).
+            _source.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            _source.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _source.IsVisible = false;
+            DesignId.SetId(_source, CardSourceId);
+
             _body.SetDynamicResource(StyleProperty, TextStyles.ThreadText);
             _body.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
 
@@ -142,7 +152,7 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _body, ruleLine, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _source, _body, ruleLine, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -192,6 +202,8 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _command.Text = row.Command;
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
+            _source.Text = row.SourceSentence;
+            _source.IsVisible = row.HasSource;
             _body.Text = row.Body;
             _body.IsVisible = row.HasBody;
             _rule.Text = row.RuleSentence;

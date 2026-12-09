@@ -1,4 +1,5 @@
 using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
@@ -40,6 +41,27 @@ public sealed class ApprovalCardTests : IDisposable
 
         (step.Title, step.AccessibleName).ShouldBe(("Build with review wants to run a command", "Build with review wants to run a command"));
         agent.Title.ShouldBe(RunSentences.ApprovalTitle);
+    }
+
+    [Theory]
+    [InlineData("check", AgentOrigin.EveryProject, "From this project's .saffron/commands.yml (check).")]
+    [InlineData(null, AgentOrigin.Project, "From the workflow file in this project.")]
+    [InlineData(null, AgentOrigin.EveryProject, "From the workflow file in ~/" + AppIdentity.GlobalFolderName + ".")]
+    [InlineData(null, AgentOrigin.Saffron, "From Saffron's own workflow file.")]
+    public void A_run_steps_card_names_where_its_command_came_from(string? command, AgentOrigin from, string sentence)
+    {
+        // Infosec L-1 (final review): PLACEHOLDER words, DQ-187.
+        ApprovalCardRow step = new(Card() with { Workflow = "Build with review", Source = new RunCommandSource(command, from) }, (_, _) => System.Threading.Tasks.Task.CompletedTask);
+
+        (step.HasSource, step.SourceSentence).ShouldBe((true, sentence));
+    }
+
+    [Fact]
+    public void An_agents_card_names_no_source()
+    {
+        ApprovalCardRow agent = new(Card(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+
+        (agent.HasSource, agent.SourceSentence).ShouldBe((false, string.Empty));
     }
 
     private static ThreadItem[] Items() =>

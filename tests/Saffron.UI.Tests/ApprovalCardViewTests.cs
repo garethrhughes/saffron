@@ -70,6 +70,24 @@ public sealed class ApprovalCardViewTests
     }
 
     [Fact]
+    public void A_run_steps_card_draws_where_its_command_came_from_on_its_own_line()
+    {
+        ApprovalCard card = CardRow().Card with { Workflow = "Build with review", Source = new RunCommandSource("check", AgentOrigin.Project) };
+        View view = Bound(new ApprovalCardRow(card, (_, _) => Task.CompletedTask));
+
+        Label source = Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardSourceId);
+        (source.Text, source.IsVisible).ShouldBe(("From this project's .saffron/commands.yml (check).", true));
+    }
+
+    [Fact]
+    public void An_agents_card_draws_no_source_line()
+    {
+        View view = Bound(CardRow());
+
+        Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardSourceId).IsVisible.ShouldBeFalse();
+    }
+
+    [Fact]
     public void With_no_reason_the_body_line_is_hidden()
     {
         View view = Bound(CardRow(reason: null));

@@ -274,7 +274,14 @@ The step runs inside the turn with no provider: its `step_started` is written as
 so no header row); the command is asked for through the same `DecideAsync` as an agent's `Bash` call, with the resolved
 command as the request's command (the card shows it cleaned by `CommandRules`; an always-allow rule matches the resolved
 text, never the alias), so the run's row is the command row an agent's command draws. The card's title names the
-workflow (`ApprovalCard.Workflow`, DQ-168 placeholder). It runs in the working folder with `CommandRunner.LongestTimeout`
+workflow (`ApprovalCard.Workflow`, DQ-168 placeholder).
+**As built (final infosec review).** The workflow's name on the card is cleaned with `HiddenCharacters.Replace` as other
+shown names are (L-2). The card carries `ApprovalCard.Source` (`RunCommandSource`: the project command's name, or none
+for a literal `run:`, and whose workflow file it is: project, home or Saffron's own) and draws it on its own line under
+the command (L-1; placeholder, DQ-187). A run step is asked about every round: `PermissionRules.WorkflowRun` comes after
+the fixed rules (the git guard included) and before the thread's rules, with no Always allow, so neither an earlier
+Always allow nor one an agent's card stored covers it, since an earlier agent step can change what an approved plain
+command such as `./check.sh` runs (L-3). An agent's own command cards are unchanged. It runs in the working folder with `CommandRunner.LongestTimeout`
 (10 minutes; the 2-minute default is too short for a build) and a timeout is an outcome (`exit_code` null, "Timed out after
 <n> s."). Denied (by the user, a fixed rule or the git guard) ends `failed` with `run_denied` (`RunErrorKind.RunDenied`);
 a sandbox that is unavailable or does not start ends `failed` with the sandbox's reason as the code
@@ -342,6 +349,9 @@ with "(cut at 64 KiB)" and the "N more files changed." line is never cut off.
 policy into the working folder; an existing file of that name gets `-2`, `-3`. Content: `# <workflow name>`, the date,
 then per execution `## <n>. <step> (round r)`, the agent or block kind, the outcome, and each returned field as 4a §4.3
 renders values (fenced). Output `{ path }`. A write the policy refuses fails the step (`report_refused`, retryable).
+
+**As built (final infosec review, N-1).** A `save_to` under `.saffron/agents`, `.saffron/skills` or `.saffron/workflows`
+(compared ignoring case) is a parse problem: "save_to is not a folder Saffron reads agents, skills or workflows from."
 
 **As built (stream D, infosec L-3).** A run step is listed with its `exit_code` and `summary` only, never its `output`,
 which may hold what a command printed from the machine and the report may be checked in.
@@ -467,9 +477,10 @@ Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-test
 
 ## Risks
 
-- A repository's `.saffron/commands.yml` names commands a home workflow runs. Mitigated: they run in the sandbox and are
-  asked for under the thread's permission mode, shown as they will run (ADR 0058 point 6). In Auto mode they run unasked,
-  as an agent's commands do.
+- A repository's `.saffron/commands.yml` names commands a home workflow runs. Mitigated: they run in the sandbox and every
+  one is asked for, shown as it will run (ADR 0058 point 6): there is no mode that runs a command unasked
+  (`PermissionModes` has only `AskBeforeCommands`). A run step's card says where its command came from and offers no
+  Always allow, so it asks in every round (infosec L-1 and L-3, final review). See R-067.
 - A loop with no cap and no gate can run until stopped; each round is visible and Stop works.
 
 ## Open Questions
@@ -498,6 +509,11 @@ your home folder's developer.md."); DQ-185 the "Saffron" sub-heading under Workf
 menu; DQ-186 the Agents screen's "Saffron" section (after the import, with its count) and the line under a shipped agent's
 read-only editor ("Saffron's own file, shipped with the app and read-only here. An agent of the same name in this project
 or in your home folder takes its place.").
+
+From the final infosec review (placeholders): DQ-187 the line on a run step's approval card that says where its command
+came from, under the command in the rule line's caption style ("From this project's .saffron/commands.yml (check).",
+"From the workflow file in this project.", "From the workflow file in ~/.saffron.", "From Saffron's own workflow file."),
+and the card's rule line for a run step, which offers no Always allow ("A workflow's command asks every time it runs.").
 
 ## Decisions
 

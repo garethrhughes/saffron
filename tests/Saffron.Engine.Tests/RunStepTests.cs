@@ -53,6 +53,7 @@ public sealed class RunStepTests : IAsyncDisposable
             await view.WaitForAsync(seen => seen.Approval is not null);
             ApprovalCard card = view.Approval!;
             (card.Tool, card.Kind, card.Input, card.Workflow).ShouldBe(("Bash", ToolKind.Command, Command, "Checked"));
+            card.Source.ShouldBe(new RunCommandSource(ProjectCommand: null, AgentOrigin.EveryProject));
             (await Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
             await view.WaitForStateAsync(ThreadState.Done);
 
@@ -104,8 +105,9 @@ public sealed class RunStepTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Always_allow_for_the_exact_command_runs_it_again_without_asking()
+    public async Task A_run_steps_card_offers_no_always_allow_and_asks_again_in_every_round()
     {
+        // Infosec L-3 (final review): an earlier agent step can change what an approved plain command runs.
         WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
             name: Twice
             steps:
@@ -124,12 +126,41 @@ public sealed class RunStepTests : IAsyncDisposable
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Approval is not null);
-        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        ApprovalCard first = view.Approval!;
+        first.Offer.ShouldBe(ApprovalOfferKind.None);
+        // Answered Always allow all the same (an old card, or a caller that ignores the offer): no rule is stored.
+        (await Threads.AnswerAsync(thread, first.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForAsync(seen => seen.Approval is { } card && card.RequestSeq != first.RequestSeq);
+        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
+        (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["1"]);
-        _fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe(["user", "thread_rule"]);
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["2"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe(["user", "user"]);
+        _fixture.Column("SELECT count(*) FROM permission_rule").ShouldBe(["0"]);
         Rounds().ShouldBe(["developer:1", "tests:1", "developer:2", "tests:2"]);
+    }
+
+    [Fact]
+    public async Task A_project_workflows_name_is_shown_on_the_card_cleaned_of_hidden_characters_and_its_command_named_as_the_workflow_files()
+    {
+        // Infosec L-1 and L-2 (final review).
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "workflows", "flow.yml"), """
+            name: "Che\u202Eck"
+            steps:
+              - agent: developer
+              - id: tests
+                run: exit 0
+            """);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+
+        (view.Approval!.Workflow, view.Approval.Source).ShouldBe(("Che\uFFFDck", new RunCommandSource(ProjectCommand: null, AgentOrigin.Project)));
     }
 
     [Fact]
@@ -416,6 +447,7 @@ public sealed class RunStepTests : IAsyncDisposable
         File.WriteAllText(commands, "check: printf 'edited\\n'\n");
 
         view.Approval!.Input.ShouldBe("printf 'copied\\n'");
+        view.Approval.Source.ShouldBe(new RunCommandSource(ProjectCommand: "check", AgentOrigin.EveryProject));
         (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
 

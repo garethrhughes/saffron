@@ -44,6 +44,11 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     public bool HasBody => Body.Length > 0;
 
+    /// <summary>For a workflow's run step: where its command came from, on its own line (infosec L-1; PLACEHOLDER, DQ-187). Empty otherwise.</summary>
+    public string SourceSentence => Card.Source is RunCommandSource source ? RunSentences.RunSource(source) : string.Empty;
+
+    public bool HasSource => Card.Source is not null;
+
     /// <summary>Which rule caught the call, on its own 12px line with the shield (DQ-36).</summary>
     public string RuleSentence => Card.RuleSentence;
 

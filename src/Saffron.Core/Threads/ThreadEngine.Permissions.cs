@@ -129,9 +129,10 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Section 5.1: the call's row is found or made, the call decided by rule or the user asked, and the answer returned once durable.</summary>
+    /// <param name="runStep">For a workflow's <c>run</c> step (feature 0016, section 6): what its card names; null for an agent's call.</param>
     private async ValueTask<PermissionDecision> DecideAsync(
         ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, CancellationToken cancellationToken, string? commandsUnavailable = null,
-        string? workflow = null)
+        RunStepAsk? runStep = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
@@ -157,7 +158,7 @@ internal sealed partial class ThreadEngine
 
             List<WriteOp> ops = [];
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
-            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry));
+            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null);
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(
@@ -169,7 +170,7 @@ internal sealed partial class ThreadEngine
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind),
-                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0, Workflow: workflow);
+                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, runStep?.Source);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)
@@ -223,6 +224,12 @@ internal sealed partial class ThreadEngine
         notifier.NeedsYou(new ThreadId(entry.Id), pending.NotificationId);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// What a workflow's <c>run</c> step's card names (feature 0016, section 6): the workflow, cleaned of hidden characters
+    /// (infosec L-2, final review), and where the command came from (L-1).
+    /// </summary>
+    private sealed record RunStepAsk(string Workflow, RunCommandSource Source);
 
     /// <summary>No timeout (AC-5): only the user, the runtime giving up, or the turn stopping ends the wait.</summary>
     private async Task<PermissionDecision> WaitForAnswerAsync(ThreadEntry entry, ActiveTurn turn, PendingApproval pending, string stepExecutionId, CancellationToken cancellationToken)

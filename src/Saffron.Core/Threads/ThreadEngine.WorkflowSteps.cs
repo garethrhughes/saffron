@@ -83,13 +83,17 @@ internal sealed partial class ThreadEngine
     private async Task<TurnEnd> RunCommandStepAsync(ThreadEntry entry, ActiveTurn turn, RunBlock run, TurnFolder folder, string stepExecutionId)
     {
         string command;
-        string workflowName;
+        RunStepAsk asked;
         lock (entry.Gate)
         {
             // Infosec I-2 (review of streams A and B): a project's command is read only from the copy the thread took at its start.
             ThreadWorkflow workflow = entry.Workflow!;
             command = run.ProjectCommand is string name ? workflow.Commands[name] : run.Command;
-            workflowName = workflow.Definition.Name;
+            // Infosec L-1 and L-2 (final review): the card names the workflow cleaned of hidden characters, as other shown
+            // names are, and where the command came from.
+            asked = new RunStepAsk(
+                Text.HiddenCharacters.Replace(workflow.Definition.Name),
+                new RunCommandSource(run.ProjectCommand is string named ? Text.HiddenCharacters.Replace(named) : null, workflow.From));
         }
 
         SandboxPolicy? policy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
@@ -108,7 +112,7 @@ internal sealed partial class ThreadEngine
         PermissionRequest request = new(
             callId, CommandTool, ToolEffect.Runs, TargetOf(command), CommandInput(command), ToolVerdict.Allowed, command, Reason: null, PermissionFlags.None);
         PermissionDecision decision = await DecideAsync(
-            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, unavailable is null ? null : SandboxMessages.For(unavailable), workflowName).ConfigureAwait(false);
+            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, unavailable is null ? null : SandboxMessages.For(unavailable), asked).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
             // A stop while it was asked for stops the step; the call is closed interrupted with the turn's end.
