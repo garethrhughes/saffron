@@ -1,7 +1,7 @@
 # 0060 — A stray file in the preflight canary is named and can be allowed, not Blocked
 
 **Date:** 2026-12-10
-**Status:** Proposed; for the owner (a security check loosened and user-visible behaviour, [ADR 0042](0042-what-comes-to-the-owner.md)).
+**Status:** Accepted by the owner, Gareth Hughes, 2026-12-10 ("ADR 0060 and risk R-068. accept"), as built; a security check loosened and user-visible behaviour ([ADR 0042](0042-what-comes-to-the-owner.md)).
 Approved in principle by Gareth Hughes, 2026-12-10 ("Yes please" to: name the file, fix the card's sentence, move
 `wrote_files` from Blocked to an untested-style allowance recorded for him to accept). Built 2026-12-10 (feature 0017),
 stricter than that approval: see [Amended 2026-12-10: as built](#amended-2026-12-10-as-built). It stays for the owner,
@@ -53,8 +53,7 @@ canary saying which it is.
 What was built ([feature 0017](../features/0017-the-canary-names-a-stray-file.md), decisions D-1 to D-24, after reviewer
 and infosec rounds). The decision above stands as the owner approved it in principle; these points narrow it to match
 the build. Each is stricter than that approval, so each is accepted on record
-([ADR 0042](0042-what-comes-to-the-owner.md)). The record as a whole stays **Proposed, for the owner**: it still
-loosens a security check.
+([ADR 0042](0042-what-comes-to-the-owner.md)). The record as a whole was accepted by the owner on 2026-12-10.
 
 1. **Only added plain files can be allowed (narrows points 2 and 4).** `preflight_isolation_wrote_files` now means only
    added regular files and folders outside every `.git`, `.claude` and `.saffron` folder; the names are compared without

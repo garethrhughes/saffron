@@ -1,7 +1,7 @@
 # 0017 — The canary names a stray file, and a stray file can be allowed
 
 **Date:** 2026-12-10
-**Status:** Implemented (pending review); ADR 0060 and R-068 for the owner. Decisions: [ADR 0060](../decisions/0060-a-stray-file-in-the-canary-is-not-blocked.md).
+**Status:** Built 2026-12-10 (f5b584f); ADR 0060 and R-068 accepted by the owner, 2026-12-10. Decisions: [ADR 0060](../decisions/0060-a-stray-file-in-the-canary-is-not-blocked.md).
 **Source:** Gareth Hughes, 2026-12-10: CLI 2.1.340 shown Blocked ("would load a project's Claude files") on a standard
 install; approved "Yes please" to the three changes below.
 **Related proposal:** None: a change inside the Claude Code adapter's preflight and the provider card.
