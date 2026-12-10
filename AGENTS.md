@@ -130,6 +130,9 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 ## Open
 
 - Offering the subscription-token path in a public build: deferred by the owner (R-006).
+- A stray file in the CLI preflight canary is named and, if only plain files were added, can be allowed per pin and
+  exact file set, not Blocked (amends 0020): built 2026-12-10, for the owner's acceptance
+  ([0060](docs/decisions/0060-a-stray-file-in-the-canary-is-not-blocked.md), [feature 0017](docs/features/0017-the-canary-names-a-stray-file.md), R-068).
 - Slice 2's decisions: the owner answered the review on 2026-12-03
   ([owner-review-2026-12-03](docs/decisions/owner-review-2026-12-03.md#answers-2026-12-03)); the rest
   are accepted on record ([0042](docs/decisions/0042-what-comes-to-the-owner.md)). Follow-ups for Claude:

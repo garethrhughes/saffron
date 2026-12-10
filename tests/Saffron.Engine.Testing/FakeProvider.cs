@@ -186,6 +186,9 @@ public sealed class FakeProvider : IProvider
     /// <summary>The one preflight code the fake says no check again can pass (DQ-56).</summary>
     public const string BlockingPreflightCode = "preflight_fake_blocked";
 
+    /// <summary>The one preflight code the fake says means only that its run left a file it doesn't expect (feature 0017).</summary>
+    public const string UnexpectedFileCode = "preflight_fake_unexpected_file";
+
     private readonly Lock _gate = new();
     private readonly Queue<FakeTurn> _turns = new();
     private readonly List<TurnRequest> _requests = [];
@@ -240,7 +243,12 @@ public sealed class FakeProvider : IProvider
 
     string? IProvider.RuntimeProjectFiles => ProjectFilesWords;
 
-    bool IProvider.PreflightBlocks(string code) => code == BlockingPreflightCode;
+    /// <summary>Set to make the fake also call its unexpected-file code blocking (reviewer Minor, feature 0017).</summary>
+    public bool UnexpectedFileBlocks { get; set; }
+
+    bool IProvider.PreflightBlocks(string code) => code == BlockingPreflightCode || (UnexpectedFileBlocks && code == UnexpectedFileCode);
+
+    bool IProvider.PreflightLeftUnexpectedFile(string code) => code == UnexpectedFileCode;
 
     /// <summary>PATH searches, each with its one version run.</summary>
     public int ResolveCalls => Volatile.Read(ref _resolveCalls);

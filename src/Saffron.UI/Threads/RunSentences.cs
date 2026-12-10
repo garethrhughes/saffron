@@ -371,6 +371,7 @@ public static class RunSentences
         { Trust: RuntimeTrust.PreflightFailed } => "Check failed",
         { Trust: RuntimeTrust.UnsupportedPlatform } => "Not supported here",
         { Trust: RuntimeTrust.Blocked } => "Blocked",
+        { Trust: RuntimeTrust.UnexpectedFile } => "Unexpected file",
         { State: RuntimeState.Unusable } => "Found, but it won't run",
         _ => "Not checked",
     };
@@ -391,8 +392,10 @@ public static class RunSentences
         { Trust: RuntimeTrust.Untested } => UntestedSentence(runtime),
         { Trust: RuntimeTrust.PreflightFailed } => "Saffron couldn't finish checking this version. Check again.",
         { Trust: RuntimeTrust.UnsupportedPlatform } => $"{runtime.Name} can't be used on this operating system yet.",
+        { Trust: RuntimeTrust.Blocked, UnexpectedFile: { } first } => BlockedFilesSentence(first, runtime.UnexpectedFileMore),
         { Trust: RuntimeTrust.Blocked } =>
             $"This version would load a project's {runtime.ProjectFiles ?? "own files"}, so Saffron won't run it. Install a different version, then Check again.",
+        { Trust: RuntimeTrust.UnexpectedFile } => UnexpectedFileSentence(runtime),
         { State: RuntimeState.Unusable } => $"{runtime.Name} was found, but it won't run.",
         _ => "Saffron hasn't checked this version yet.",
     };
@@ -410,6 +413,39 @@ public static class RunSentences
     };
 
     private const string CheckAgain = "Check again";
+
+    /// <summary>
+    /// ADR 0060: the first file the test run added, in quotes, as the engine sent it (hidden characters drawn visibly, a long
+    /// path cut in its middle; feature 0017, AC-8), how many more (D-10), and that nothing of the project's loaded.
+    /// </summary>
+    private static string UnexpectedFileSentence(RuntimeCard runtime)
+    {
+        const string Rest = "It loaded none of the project's own files.";
+        if (runtime.UnexpectedFile is not { } first)
+        {
+            return $"In its test run this version left a file Saffron doesn't expect. {Rest}";
+        }
+
+        return runtime.UnexpectedFileMore <= 0
+            ? $"In its test run this version left a file Saffron doesn't expect: \"{first}\". {Rest}"
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"In its test run this version left files Saffron doesn't expect: \"{first}\" and {runtime.UnexpectedFileMore} more. {Rest}");
+    }
+
+    /// <summary>
+    /// Feature 0017, D-20: a check blocked by files its test run changed or added (not by loading the project's files) names
+    /// the first, as the engine sent it, and how many more.
+    /// </summary>
+    private static string BlockedFilesSentence(string first, int more)
+    {
+        const string Rest = "Install a different version, then Check again.";
+        return more <= 0
+            ? $"In its test run this version changed or added files Saffron doesn't allow: \"{first}\". {Rest}"
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"In its test run this version changed or added files Saffron doesn't allow: \"{first}\" and {more} more. {Rest}");
+    }
 
     /// <summary>DQ-29: names the version Saffron was tested with, and whether the one found is newer or older.</summary>
     private static string UntestedSentence(RuntimeCard runtime)

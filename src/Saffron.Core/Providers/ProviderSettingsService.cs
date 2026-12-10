@@ -272,9 +272,22 @@ internal sealed partial class ProviderSettingsService(
 
     /// <summary>Called under the lock.</summary>
     private bool WorktreeIsolationCheckedFor(RuntimePin pin) =>
-        _runtime is { Preflight: PreflightOutcome.Passed, WorktreeIsolationChecked: true } runtime
+        _runtime is { WorktreeIsolationChecked: true } runtime
+        && (runtime.Preflight == PreflightOutcome.Passed || StrayFileAllowed(runtime))
         && runtime.ContractVersion == provider.RuntimeContractVersion
         && pin.Equals(runtime.Pin);
+
+    /// <summary>
+    /// ADR 0060, D-11: the stored preflight failed only on stray files, and the user allowed exactly that set for this pin.
+    /// A code the adapter also calls blocking is never waived (reviewer Minor).
+    /// </summary>
+    private bool StrayFileAllowed(RuntimeSetting runtime) =>
+        runtime is { Preflight: PreflightOutcome.Failed, PreflightCode: string code, PreflightStray: { } stray, AllowedStray: string allowed }
+        && IsOnlyStray(code)
+        && string.Equals(allowed, stray.Fingerprint, StringComparison.Ordinal);
+
+    /// <summary>The adapter calls <paramref name="code"/> only stray files, and not blocking.</summary>
+    private bool IsOnlyStray(string code) => provider.PreflightLeftUnexpectedFile(code) && !provider.PreflightBlocks(code);
 
     /// <summary>Called under the lock.</summary>
     private SendBlock BlockNow() => Connection() switch
@@ -421,7 +434,7 @@ internal sealed partial class ProviderSettingsService(
                         return;
                     }
 
-                    allowed = _runtime! with { UntestedAllowed = true, Preflight = PreflightOutcome.NotRun, PreflightCode = null, PreflightAt = null };
+                    allowed = _runtime! with { UntestedAllowed = true, Preflight = PreflightOutcome.NotRun, PreflightCode = null, PreflightStray = null, PreflightAt = null };
                     _runtime = allowed;
                 }
 
@@ -429,6 +442,41 @@ internal sealed partial class ProviderSettingsService(
                 LogRuntime();
                 Publish();
                 await PreflightOnceAsync(allowed.Pin!).WaitAsync(cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// ADR 0060: only in the Unexpected file state, and only for the set on record when it is the one the card showed
+    /// (<paramref name="shownSet"/>; D-11, D-16). The allowance is for this pin, apart from the untested one; any resolution,
+    /// any recorded preflight that is not this set, clears it (D-12). The stored result already shows every other check
+    /// held, so nothing runs again now.
+    /// </summary>
+    public Task AllowUnexpectedFileAsync(ProviderId provider, string shownSet, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        EnsureKnown(provider);
+        return Task.Run(
+            async () =>
+            {
+                RuntimeSetting allowed;
+                lock (_gate)
+                {
+                    if (Evaluate().Trust != RuntimeTrust.UnexpectedFile
+                        || _runtime!.PreflightStray is not { } stray
+                        || !string.Equals(stray.Fingerprint, shownSet, StringComparison.Ordinal))
+                    {
+                        return;
+                    }
+
+                    allowed = _runtime with { AllowedStray = shownSet };
+                    _runtime = allowed;
+                }
+
+                await SaveRuntimeAsync(allowed, cancellationToken).ConfigureAwait(false);
+                UnexpectedFileAllowed(logger, allowed.Pin!.Version);
+                LogRuntime();
+                Publish();
             },
             cancellationToken);
     }
@@ -732,11 +780,21 @@ internal sealed partial class ProviderSettingsService(
         {
             if (_runtime is { Pin: not null } current && current.Pin.Equals(pin))
             {
+                // Feature 0017: a stray file is the adapter's last signal, so its worktree run's answer stands with it.
+                bool onlyStray = !result.Passed && result.Code is string code && IsOnlyStray(code);
+                // D-20: a blocking result's files are kept too, so a Blocked card can name them after a restart.
+                PreflightStrayFiles? stray = result.Passed ? null : result.Stray;
+
+                // D-12, infosec L-1: the allowance holds only while the recorded result is the very set it was given for.
+                bool keepAllowance = onlyStray && stray is not null
+                    && string.Equals(current.AllowedStray, stray.Fingerprint, StringComparison.Ordinal);
                 recorded = current with
                 {
                     Preflight = result.Passed ? PreflightOutcome.Passed : PreflightOutcome.Failed,
                     PreflightCode = result.Passed ? null : result.Code,
-                    WorktreeIsolationChecked = result.Passed && result.WorktreeIsolationChecked,
+                    PreflightStray = stray,
+                    AllowedStray = keepAllowance ? current.AllowedStray : null,
+                    WorktreeIsolationChecked = (result.Passed || onlyStray) && result.WorktreeIsolationChecked,
                     ContractVersion = provider.RuntimeContractVersion,
                     PreflightAt = time.GetUtcNow().ToUnixTimeMilliseconds(),
                 };
@@ -998,11 +1056,22 @@ internal sealed partial class ProviderSettingsService(
         string? version = pin?.Version ?? _resolution?.Version;
         RuntimeView view = Evaluate();
         RuntimeState state = pin is not null ? RuntimeState.Found : view.Missing ? RuntimeState.Missing : RuntimeState.Unusable;
+
+        // Feature 0017, AC-8: the first file, made safe and cut in its middle (infosec L-3); none named, nothing to allow.
+        // D-20: a Blocked check names its files the same way, with nothing to allow.
+        // D-24: only when the code shown is the stored check's own, never a refusal at spawn or another check's code.
+        PreflightStrayFiles? named = view.Trust is RuntimeTrust.UnexpectedFile or RuntimeTrust.Blocked
+            && string.Equals(view.Code, _runtime.PreflightCode, StringComparison.Ordinal)
+            && _runtime.PreflightStray is { Paths.Count: > 0 } kept ? kept : null;
+        PreflightStrayFiles? allowable = view.Trust == RuntimeTrust.UnexpectedFile ? named : null;
         return new RuntimeCard(
             provider.RuntimeName, state, version, version is not null && provider.IsTestedVersion(version),
             Home(found), string.Equals(found, resolved, StringComparison.Ordinal) ? null : Home(resolved),
-            view.Trust, view.Code, CanAllowUntested: view.Trust == RuntimeTrust.Untested,
-            provider.TestedVersion, provider.RuntimeProjectFiles);
+            view.Trust, view.Code, CanAllowUntested: view.Trust == RuntimeTrust.Untested || allowable is not null,
+            provider.TestedVersion, provider.RuntimeProjectFiles,
+            UnexpectedFile: named is not null ? Text.ShownPaths.Of(named.Paths[0]) : null,
+            UnexpectedFileMore: named is not null ? named.Total - 1 : 0,
+            UnexpectedFileSet: allowable?.Fingerprint);
     }
 
     private string? Home(string? path)
@@ -1078,14 +1147,23 @@ internal sealed partial class ProviderSettingsService(
         return preflight switch
         {
             PreflightOutcome.Passed => new RuntimeView(RuntimeTrust.Trusted, Code: null, PreflightDue: false, Missing: false),
+            PreflightOutcome.Failed when StrayFileAllowed(_runtime) => new RuntimeView(RuntimeTrust.Trusted, Code: null, PreflightDue: false, Missing: false),
             PreflightOutcome.Failed => new RuntimeView(FailedTrust(_runtime.PreflightCode), _runtime.PreflightCode, PreflightDue: false, Missing: false),
             _ => new RuntimeView(RuntimeTrust.NotChecked, Code: null, PreflightDue: true, Missing: false),
         };
     }
 
-    /// <summary>A failed check the adapter says no check again can pass is Blocked (DQ-56); any other is Check failed.</summary>
-    private RuntimeTrust FailedTrust(string? code) =>
-        code is not null && provider.PreflightBlocks(code) ? RuntimeTrust.Blocked : RuntimeTrust.PreflightFailed;
+    /// <summary>
+    /// A failed check the adapter says no check again can pass is Blocked (DQ-56); one it says only left a file it doesn't
+    /// expect is Unexpected file (ADR 0060); any other is Check failed.
+    /// </summary>
+    private RuntimeTrust FailedTrust(string? code) => code switch
+    {
+        null => RuntimeTrust.PreflightFailed,
+        _ when provider.PreflightBlocks(code) => RuntimeTrust.Blocked,
+        _ when provider.PreflightLeftUnexpectedFile(code) => RuntimeTrust.UnexpectedFile,
+        _ => RuntimeTrust.PreflightFailed,
+    };
 
     /// <summary>
     /// The keychain first (nothing can be known about a credential without it), then the credential, then the
@@ -1144,6 +1222,9 @@ internal sealed partial class ProviderSettingsService(
 
     [LoggerMessage(EventId = 1025, Level = LogLevel.Warning, Message = "The stored git say-so could not be read; it is treated as none")]
     private static partial void GitConsentUnreadable(ILogger logger);
+
+    [LoggerMessage(EventId = 1027, Level = LogLevel.Information, Message = "Unexpected file allowed by the user for the pinned runtime, version {Version}")]
+    private static partial void UnexpectedFileAllowed(ILogger logger, string version);
 
     [LoggerMessage(EventId = 1026, Level = LogLevel.Information, Message = "A credential was found in the keychain again after it was seen gone; it is counted as a new one")]
     private static partial void CredentialSeenBack(ILogger logger);

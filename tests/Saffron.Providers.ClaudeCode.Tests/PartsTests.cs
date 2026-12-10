@@ -224,6 +224,18 @@ public sealed class PartsTests : IDisposable
     [Theory]
     [InlineData("preflight_isolation_hook", true)]
     [InlineData("preflight_isolation_instructions", true)]
+    [InlineData("preflight_isolation_mcp", true)]
+    [InlineData("preflight_isolation_env", true)]
+    [InlineData("preflight_isolation_runtime_files", true)]
+    [InlineData("preflight_isolation_skill", true)]
+    [InlineData("preflight_isolation_command", true)]
+    [InlineData("preflight_isolation_agent", true)]
+    [InlineData("preflight_isolation_changed_files", true)]
+    [InlineData("preflight_isolation_wrote_git", true)]
+    [InlineData("preflight_isolation_wrote_link", true)]
+    [InlineData("preflight_isolation_wrote_definitions", true)]
+    [InlineData("preflight_isolation_wrote_files", false)]
+    [InlineData("preflight_wrote_files", false)]
     [InlineData("preflight_timeout", false)]
     [InlineData("init_tools", false)]
     public void Only_an_isolation_failure_blocks(string code, bool blocks)
@@ -231,6 +243,23 @@ public sealed class PartsTests : IDisposable
         IProvider provider = _fixture.Provider;
 
         provider.PreflightBlocks(code).ShouldBe(blocks);
+    }
+
+    /// <summary>Feature 0017, AC-3 and AC-4: only the canary's stray-file signal is an unexpected file; run 0's own write check is not.</summary>
+    [Theory]
+    [InlineData("preflight_isolation_wrote_files", true)]
+    [InlineData("preflight_wrote_files", false)]
+    [InlineData("preflight_isolation_hook", false)]
+    [InlineData("preflight_isolation_changed_files", false)]
+    [InlineData("preflight_isolation_wrote_git", false)]
+    [InlineData("preflight_isolation_wrote_link", false)]
+    [InlineData("preflight_isolation_wrote_definitions", false)]
+    [InlineData("preflight_timeout", false)]
+    public void Only_the_canarys_stray_file_signal_is_an_unexpected_file(string code, bool unexpected)
+    {
+        IProvider provider = _fixture.Provider;
+
+        provider.PreflightLeftUnexpectedFile(code).ShouldBe(unexpected);
     }
 
     [Theory]

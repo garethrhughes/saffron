@@ -38,6 +38,12 @@ public enum RuntimeTrust
 
     /// <summary>Refused: the program found didn't answer with its version (DQ-126).</summary>
     NoVersion,
+
+    /// <summary>
+    /// The preflight's test run left a file Saffron doesn't expect, and loaded none of the project's own files (feature
+    /// 0017, ADR 0060). The user may use this version anyway; the card names the file.
+    /// </summary>
+    UnexpectedFile,
 }
 
 /// <summary>A program on the user's machine the provider needs. Null on a provider that needs none.</summary>
@@ -45,17 +51,29 @@ public enum RuntimeTrust
 /// <param name="FoundPath">Where it was found on PATH, home folder as <c>~</c>; the card is the only place it is shown, and it is never logged.</param>
 /// <param name="ResolvedPath">The file actually started, after every link; null when it is the found path.</param>
 /// <param name="ProblemCode">The refusal or preflight code behind a state other than Trusted, for the card's detail line.</param>
-/// <param name="CanAllowUntested">True when the card may offer "Use this version anyway" (O-2 b): the state is Untested.</param>
+/// <param name="CanAllowUntested">
+/// True when the card may offer "Use this version anyway": the state is Untested (O-2 b) or Unexpected file (ADR 0060).
+/// </param>
 /// <param name="TestedVersion">The version the adapter was tested with, for the Not a tested version sentence (DQ-29); null when it names none.</param>
 /// <param name="ProjectFiles">
 /// The adapter's words for the project files a Blocked version would load, such as a product's instruction and
 /// settings files (DQ-56); null when it gives none. It comes from the adapter.
 /// </param>
+/// <param name="UnexpectedFile">
+/// For Unexpected file, the first file the test run added, relative to Saffron's test folder, with hidden characters
+/// already drawn visibly and a long path cut in its middle by the engine (feature 0017, AC-8); null otherwise.
+/// </param>
+/// <param name="UnexpectedFileMore">For Unexpected file, how many more files the run added; 0 otherwise.</param>
+/// <param name="UnexpectedFileSet">
+/// For Unexpected file, the engine's name for the whole set of files shown, which "Use this version anyway" hands back so
+/// only that set is allowed (D-11, D-16); null otherwise.
+/// </param>
 public sealed record RuntimeCard(
     string Name, RuntimeState State, string? Version, bool IsTestedVersion,
     string? FoundPath = null, string? ResolvedPath = null,
     RuntimeTrust Trust = RuntimeTrust.NotChecked, string? ProblemCode = null, bool CanAllowUntested = false,
-    string? TestedVersion = null, string? ProjectFiles = null);
+    string? TestedVersion = null, string? ProjectFiles = null, string? UnexpectedFile = null, int UnexpectedFileMore = 0,
+    string? UnexpectedFileSet = null);
 
 public sealed record ModelChip(string Alias, bool IsDefault);
 

@@ -127,8 +127,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>What a version that fails the isolation canary would load from a project (DQ-56).</summary>
     string? IProvider.RuntimeProjectFiles => "Claude files (CLAUDE.md, settings, hooks)";
 
-    /// <summary>An isolation canary failure: the CLI read a project's own files, which no check again changes (DQ-56).</summary>
-    bool IProvider.PreflightBlocks(string code) => code.StartsWith(IsolationPrefix, StringComparison.Ordinal);
+    /// <summary>
+    /// An isolation canary failure: the CLI read a project's own files, which no check again changes (DQ-56). Not the stray-file
+    /// signal, which shows none loaded (ADR 0060).
+    /// </summary>
+    bool IProvider.PreflightBlocks(string code) => code.StartsWith(IsolationPrefix, StringComparison.Ordinal) && code != IsolationWroteFiles;
+
+    /// <summary>The canary's last signal: the CLI left a file in it Saffron doesn't expect, and loaded none of its plants (ADR 0060).</summary>
+    bool IProvider.PreflightLeftUnexpectedFile(string code) => code == IsolationWroteFiles;
 
     public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
     {

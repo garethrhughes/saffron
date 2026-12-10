@@ -61,5 +61,6 @@
 | [0057](0057-applying-the-2026-12-08-design-answers.md) | Applying the 2026-12-08 design answers: unopenable skill files, workflow rows, sentences, the geometry check | Accepted on record (ADR 0042) | 2026-12-08 |
 | [0058](0058-slice-4bs-decisions.md) | Slice 4b's decisions: conditions, loops, gates, run, report and Saffron's own root (amended 2026-12-08: report name; amended 2026-12-10: streams C and D as built, a run step asks every round with no Always allow, no Auto mode yet, R-067) | Accepted on record (ADR 0042) | 2026-12-08 |
 | [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) | The sandbox mounts named toolchain folders from the home folder, read-only (amends 0038, 0040; R-065; built and amended 2026-12-08: masks, writable folders refused, deny list grown; amended 2026-12-10: Cargo and Gradle settings masked, PATH entries into writable folders left out, masks mounted last) | Accepted (owner, security exception); amendments accepted on record | 2026-12-08 |
+| [0060](0060-a-stray-file-in-the-canary-is-not-blocked.md) | A stray file in the preflight canary is named and can be allowed, not Blocked (amends 0020, DQ-56; R-068) | Proposed, for the owner (built 2026-12-10) | 2026-12-10 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

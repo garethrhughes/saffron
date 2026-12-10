@@ -61,9 +61,17 @@ public enum PreflightOutcome { NotRun, Passed, Failed }
 /// The passed preflight included the worktree canary run, which needs git (feature 0004, section 7.4, D-29). A New
 /// worktree thread needs it; a setting stored before slice 2c reads as false.
 /// </param>
+/// <param name="PreflightStray">The files a failed preflight named with its unexpected-file code (feature 0017); null otherwise, and for a setting stored before it.</param>
+/// <param name="AllowedStray">
+/// The fingerprint of the set of files the user was shown when they chose "Use this version anyway" on Unexpected file
+/// for this pin (ADR 0060, D-11): a preflight whose only failure is the adapter's unexpected-file code, with exactly that
+/// set, counts as passed. Separate from <paramref name="UntestedAllowed"/>; cleared by any resolution and by any recorded
+/// preflight that is not that set (D-12).
+/// </param>
 public sealed record RuntimeSetting(
     RuntimePin? Pin, string? RefusedCode, PreflightOutcome Preflight, string? PreflightCode,
-    int ContractVersion, long? PreflightAt, bool UntestedAllowed, bool WorktreeIsolationChecked = false);
+    int ContractVersion, long? PreflightAt, bool UntestedAllowed, bool WorktreeIsolationChecked = false,
+    PreflightStrayFiles? PreflightStray = null, string? AllowedStray = null);
 
 /// <summary>What a resolution found (feature 0002, section 2.2).</summary>
 /// <param name="Pin">The pin when every check passed; null when refused or missing.</param>
@@ -88,8 +96,49 @@ public static class RuntimeRefusalCodes
 }
 
 /// <param name="Code">Null when it passed; otherwise a short machine code such as <c>preflight_timeout</c> or <c>init_tools</c>.</param>
-/// <param name="WorktreeIsolationChecked">The isolation canary's worktree run, which needs git, ran and passed (feature 0004, section 7.4, D-29).</param>
-public sealed record PreflightResult(bool Passed, string? Code, bool WorktreeIsolationChecked = false);
+/// <param name="WorktreeIsolationChecked">
+/// The isolation canary's worktree run, which needs git, ran and showed no sign of a project's files loading (feature 0004,
+/// section 7.4, D-29). With a code the adapter calls an unexpected file (<see cref="IProvider.PreflightLeftUnexpectedFile"/>)
+/// it may still be true: that signal is the last, so every other check of both runs held (feature 0017).
+/// </param>
+/// <param name="Stray">The files the run added, for a code the adapter calls an unexpected file; otherwise null (feature 0017).</param>
+public sealed record PreflightResult(bool Passed, string? Code, bool WorktreeIsolationChecked = false, PreflightStrayFiles? Stray = null);
+
+/// <summary>
+/// The files a preflight's test run added and Saffron doesn't expect (feature 0017, ADR 0060): paths relative to the
+/// adapter's own test folder, '/' between parts, as found (not yet made safe to draw); never their contents. The first
+/// <see cref="MostKept"/> in ordinal order are kept, with the count of all and a fingerprint of all, which an allowance is
+/// tied to (D-11).
+/// </summary>
+public sealed record PreflightStrayFiles(IReadOnlyList<string> Paths, int Total, string Fingerprint)
+{
+    /// <summary>How many paths are kept to show and store.</summary>
+    public const int MostKept = 20;
+
+    /// <summary>
+    /// The set of <paramref name="paths"/>: distinct, in ordinal order, the first <see cref="MostKept"/> kept, and the
+    /// lower-case hex SHA-256 of the count and every path, each ended by a NUL (no path holds one).
+    /// </summary>
+    public static PreflightStrayFiles Of(IEnumerable<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        List<string> all = [.. paths.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        System.Text.StringBuilder text = new();
+        text.Append(all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('\0');
+        foreach (string path in all)
+        {
+            text.Append(path).Append('\0');
+        }
+
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString()));
+        return new PreflightStrayFiles([.. all.Take(MostKept)], all.Count, Convert.ToHexStringLower(hash));
+    }
+
+    public bool Equals(PreflightStrayFiles? other) =>
+        other is not null && Total == other.Total && Fingerprint == other.Fingerprint && Paths.SequenceEqual(other.Paths, StringComparer.Ordinal);
+
+    public override int GetHashCode() => HashCode.Combine(Total, Fingerprint);
+}
 
 public readonly record struct RunId(string Value);
 
@@ -402,6 +451,13 @@ public interface IProvider
     /// check again can pass it, so the card says Blocked rather than Check failed (DQ-56). The code is the adapter's.
     /// </summary>
     bool PreflightBlocks(string code) => false;
+
+    /// <summary>
+    /// True when a failed preflight's <paramref name="code"/> means only that the program's test run left a file the
+    /// adapter doesn't expect, every other check having held (feature 0017, ADR 0060): the card says Unexpected file and
+    /// the user may allow it for the pin. The code is the adapter's.
+    /// </summary>
+    bool PreflightLeftUnexpectedFile(string code) => false;
 
     /// <summary>The one PATH search (feature 0002, section 2.2): finds the program, follows every link, applies every refusal, asks its version. Starts no process but the version run.</summary>
     Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken);

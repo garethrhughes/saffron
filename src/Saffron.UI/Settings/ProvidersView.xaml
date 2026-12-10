@@ -213,6 +213,11 @@
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
                                     Command="{Binding AllowUntestedRuntimeCommand}" VerticalOptions="Center"
                                     IsVisible="{Binding ShowsAllowUntested}" />
+                            <!-- Feature 0017 (D-16): Unexpected file's own button, drawn as the one above; one or neither shows. -->
+                            <Button Text="Use this version anyway" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
+                                    Command="{Binding AllowUnexpectedFileCommand}" VerticalOptions="Center"
+                                    IsVisible="{Binding ShowsAllowUnexpectedFile}" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
 

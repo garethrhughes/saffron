@@ -154,6 +154,26 @@ public sealed class RuntimePinTests : IAsyncDisposable
         (await CardAsync()).Runtime!.Trust.ShouldBe(RuntimeTrust.Trusted);
     }
 
+    /// <summary>
+    /// Feature 0017, D-24: a blocking refusal at spawn shows Blocked without naming the files stored from the preflight,
+    /// which are another check's.
+    /// </summary>
+    [Fact]
+    public async Task A_blocking_refusal_at_spawn_names_no_stored_file()
+    {
+        Provider.PreflightResult = new PreflightResult(
+            Passed: false, FakeProvider.UnexpectedFileCode, WorktreeIsolationChecked: true, PreflightStrayFiles.Of(["repo/new-cache.json"]));
+        await _fixture.StartAsync();
+        await _fixture.Engine.Providers.AllowUnexpectedFileAsync(Fake, (await CardAsync()).Runtime!.UnexpectedFileSet!, Token);
+        Provider.Enqueue(FakeTurn.Fails(RunErrorKind.RuntimeManaged, retryable: false, code: FakeProvider.BlockingPreflightCode));
+
+        await _fixture.RunThreadAsync(state: ThreadState.Failed);
+
+        RuntimeCard card = (await CardWhenAsync(found => found.Runtime?.Trust != RuntimeTrust.Trusted)).Runtime!;
+        (card.Trust, card.ProblemCode, card.UnexpectedFile, card.UnexpectedFileMore)
+            .ShouldBe((RuntimeTrust.Blocked, FakeProvider.BlockingPreflightCode, (string?)null, 0));
+    }
+
     /// <summary>AC-4 and O-2 b: an untested version is blocked with only its version run started; "Use this version anyway" preflights it and unblocks that pin only.</summary>
     [Fact]
     public async Task An_untested_version_is_blocked()

@@ -157,6 +157,21 @@ public sealed class FakeProviderSettings : IProviderSettings
         return Task.CompletedTask;
     }
 
+    private readonly List<(ProviderId Provider, string ShownSet)> _unexpectedFileAllowances = [];
+
+    /// <summary>Every "Use this version anyway" on Unexpected file asked for, with the set it named, in order (feature 0017).</summary>
+    public IReadOnlyList<(ProviderId Provider, string ShownSet)> UnexpectedFileAllowances => Snapshot(_unexpectedFileAllowances);
+
+    public Task AllowUnexpectedFileAsync(ProviderId provider, string shownSet, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _unexpectedFileAllowances.Add((provider, shownSet));
+        }
+
+        return Task.CompletedTask;
+    }
+
     /// <summary>What the Git line is told (feature 0004, section 9.6): git 2.53.0, ready, unless a test says otherwise.</summary>
     public GitCard Git { get; set; } = new(GitState.Ready, "2.53.0", "/usr/bin/git");
 

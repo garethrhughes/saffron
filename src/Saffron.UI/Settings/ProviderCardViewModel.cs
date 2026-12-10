@@ -191,6 +191,12 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
     /// <summary>"Use this version anyway" (O-2 b): only for an untested version the engine says may be allowed.</summary>
     public bool ShowsAllowUntested => Card.Runtime is { Trust: RuntimeTrust.Untested, CanAllowUntested: true };
 
+    /// <summary>
+    /// "Use this version anyway" on Unexpected file (ADR 0060): its own button, drawn as the Untested one (DQ-29), only for a
+    /// set of files the engine says may be allowed (D-16).
+    /// </summary>
+    public bool ShowsAllowUnexpectedFile => Card.Runtime is { Trust: RuntimeTrust.UnexpectedFile, CanAllowUntested: true, UnexpectedFileSet: not null };
+
     /// <summary>"Check again": the user's action that re-resolves the program (R-020). The new state arrives as a card.</summary>
     [RelayCommand]
     public Task CheckRuntimeAgainAsync() => Task.Run(() => settings.ResolveRuntimeAsync(Id, CancellationToken.None));
@@ -198,6 +204,17 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
     /// <summary>"Use this version anyway": allows the pinned untested version once its preflight passes. The new state arrives as a card.</summary>
     [RelayCommand]
     public Task AllowUntestedRuntimeAsync() => Task.Run(() => settings.AllowUntestedRuntimeAsync(Id, CancellationToken.None));
+
+    /// <summary>
+    /// "Use this version anyway" on Unexpected file (ADR 0060): allows the set of files this card shows, and no other (D-16):
+    /// the engine allows nothing if its set has changed since. The new state arrives as a card.
+    /// </summary>
+    [RelayCommand]
+    public Task AllowUnexpectedFileAsync()
+    {
+        string? shown = Card.Runtime?.UnexpectedFileSet;
+        return shown is null ? Task.CompletedTask : Task.Run(() => settings.AllowUnexpectedFileAsync(Id, shown, CancellationToken.None));
+    }
 
     /// <summary>What running a thread sends, and to whom (PIA 0001, condition 3).</summary>
     public string DataLine => $"Running a thread sends its messages, tool results and the files the agent reads to {Name}.";

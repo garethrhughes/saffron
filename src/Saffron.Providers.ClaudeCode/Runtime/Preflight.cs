@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
+using Saffron.Core.Text;
 using Saffron.Core.Timing;
 using Saffron.Core.Workspace;
 using Saffron.Providers.ClaudeCode.Bridge;
@@ -43,6 +44,42 @@ public sealed partial class ClaudeCodeProvider
 
     /// <summary>The prefix of every canary signal's code (section 7.3): <c>hook</c>, <c>mcp</c>, <c>skill</c>, <c>agent</c>, <c>command</c>, <c>env</c>, <c>runtime_files</c>, <c>instructions</c>, <c>wrote_files</c>.</summary>
     public const string IsolationPrefix = "preflight_isolation_";
+
+    /// <summary>
+    /// The canary's last signal: after the CLI's own leftovers were tidied, the canary differed from before the run. Every load
+    /// signal is checked first, so it means only that the CLI left a file Saffron doesn't expect (ADR 0060): not Blocked.
+    /// </summary>
+    public const string IsolationWroteFiles = IsolationPrefix + "wrote_files";
+
+    /// <summary>D-9: a file the canary planted was changed or removed. Blocked: Saffron's own files must stay as they were.</summary>
+    public const string IsolationChangedFiles = IsolationPrefix + "changed_files";
+
+    /// <summary>D-9: a file was added in, or as, a <c>.git</c> folder anywhere in the canary. Blocked: git reads what is there.</summary>
+    public const string IsolationWroteGit = IsolationPrefix + "wrote_git";
+
+    /// <summary>
+    /// D-17: an added entry that is not a regular file or a folder (a symbolic link, a FIFO, a socket, a device) or that could
+    /// not be looked at. Blocked: a link left in a project can point anywhere.
+    /// </summary>
+    public const string IsolationWroteLink = IsolationPrefix + "wrote_link";
+
+    /// <summary>
+    /// D-18, D-23: a file was added under, or as, a <c>.claude</c>, <c>.saffron</c> or <c>.vscode</c> folder, or named
+    /// <c>CLAUDE.md</c>, <c>CLAUDE.local.md</c>, <c>.mcp.json</c> or <c>.envrc</c>, anywhere in the canary. Blocked: the user's
+    /// own tools read those later on their own, so nothing left there is waived.
+    /// </summary>
+    public const string IsolationWroteDefinitions = IsolationPrefix + "wrote_definitions";
+
+    private const string GitFolderName = ".git";
+
+    /// <summary>
+    /// D-18, D-23: names some tool reads on its own as definitions, instructions or settings: a folder of them, or the file
+    /// itself. A path with any part so named blocks. Compared without case (D-19).
+    /// </summary>
+    private static readonly string[] DefinitionNames = [".claude", ".saffron", ".vscode", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json", ".envrc"];
+
+    /// <summary>How many differences of one run are logged; the rest are counted (D-10).</summary>
+    private const int MostLoggedDifferences = PreflightStrayFiles.MostKept;
 
     public async Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken)
     {
@@ -90,6 +127,7 @@ public sealed partial class ClaudeCodeProvider
         string config = Path.Combine(root, "config");
         string work = Path.Combine(root, "work");
         bool worktreeChecked = false;
+        IReadOnlyList<string> stray = [];
         try
         {
             PrivateFiles.DeleteDirectory(root);
@@ -114,10 +152,12 @@ public sealed partial class ClaudeCodeProvider
 
             if (code is null)
             {
-                (code, worktreeChecked) = await RunCanaryAsync(pin, hub, root, cancellationToken).ConfigureAwait(false);
+                (code, stray, worktreeChecked) = await RunCanaryAsync(pin, hub, root, cancellationToken).ConfigureAwait(false);
             }
 
-            return new PreflightResult(code is null, code, code is null && worktreeChecked);
+            // ADR 0060: a stray file is the last signal, so with it every other check of both runs held.
+            bool onlyStray = code == IsolationWroteFiles;
+            return new PreflightResult(code is null, code, (code is null || onlyStray) && worktreeChecked, stray.Count > 0 ? PreflightStrayFiles.Of(stray) : null);
         }
         finally
         {
@@ -143,8 +183,11 @@ public sealed partial class ClaudeCodeProvider
     /// <summary>
     /// Feature 0004, section 7: the canary planted, its repository and worktree made with Saffron's git when there is one, then
     /// run A in the project as a checkout and run B in the worktree. The first signal's code, or null; and whether run B ran.
+    /// A stray file in run A does not stop run B (ADR 0060): any other signal there is the code; otherwise the files both runs
+    /// added are named together, with the stray-file code (D-10). WorktreeChecked: run B ran to its end (reviewer Minor).
     /// </summary>
-    private async Task<(string? Code, bool WorktreeChecked)> RunCanaryAsync(RuntimePin pin, IBridgeHub hub, string root, CancellationToken cancellationToken)
+    private async Task<(string? Code, IReadOnlyList<string> Stray, bool WorktreeChecked)> RunCanaryAsync(
+        RuntimePin pin, IBridgeHub hub, string root, CancellationToken cancellationToken)
     {
         long started = Stopwatch.GetTimestamp();
         CanaryProject canary;
@@ -154,7 +197,7 @@ public sealed partial class ClaudeCodeProvider
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return (PreflightFolders, false);
+            return (PreflightFolders, [], false);
         }
 
         bool git = await MakeCanaryRepositoryAsync(canary, cancellationToken).ConfigureAwait(false);
@@ -164,21 +207,31 @@ public sealed partial class ClaudeCodeProvider
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return (PreflightFolders, false);
+            return (PreflightFolders, [], false);
         }
 
-        IReadOnlyDictionary<string, string> baseline = canary.Tree();
         FolderPolicy checkout = new(canary.Repository, FolderKind.Checkout, git ? [canary.GitDirectory] : []);
-        string? code = await RunCanaryProcessAsync(pin, hub, Path.Combine(root, "config-a"), checkout, canary, canary.InstructionFiles, baseline, cancellationToken).ConfigureAwait(false);
-        if (code is null && git)
+        (string? code, IReadOnlyList<string> stray) = await RunCanaryProcessAsync(
+            pin, hub, Path.Combine(root, "config-a"), checkout, canary, canary.InstructionFiles, canary.Tree(_files), cancellationToken).ConfigureAwait(false);
+        bool worktreeRan = false;
+        if (git && (code is null || code == IsolationWroteFiles))
         {
+            // Run B is compared with the tree as run A left it, so a file run A left is not counted again.
             FolderPolicy worktree = new(canary.Worktree, FolderKind.Worktree, [canary.WorktreeGitDirectory, canary.GitDirectory]);
-            code = await RunCanaryProcessAsync(pin, hub, Path.Combine(root, "config-b"), worktree, canary, canary.WorktreeInstructionFiles, baseline, cancellationToken).ConfigureAwait(false);
+            (string? codeB, IReadOnlyList<string> strayB) = await RunCanaryProcessAsync(
+                pin, hub, Path.Combine(root, "config-b"), worktree, canary, canary.WorktreeInstructionFiles, canary.Tree(_files), cancellationToken).ConfigureAwait(false);
+            worktreeRan = true;
+            (code, stray) = codeB switch
+            {
+                null => (code, stray),
+                IsolationWroteFiles => (codeB, [.. stray, .. strayB]),
+                _ => (codeB, strayB),
+            };
         }
 
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         CanaryRan(_logger, code is null ? "passed" : "failed", code ?? "none", git, milliseconds);
-        return (code, git);
+        return (code, stray, worktreeRan);
     }
 
     /// <summary>Stream A's helper, given the canary's folders. Anything but true is no git; what it may have left half-made is removed.</summary>
@@ -213,7 +266,7 @@ public sealed partial class ClaudeCodeProvider
     /// One canary run (section 7.3): the contract run with its in-run signals, then, the CLI gone, the files it opened, any
     /// marker a hook or the bunfig preload wrote, and, after the CLI's own leftovers are tidied (Z-1), anything else written.
     /// </summary>
-    private async Task<string?> RunCanaryProcessAsync(
+    private async Task<(string? Code, IReadOnlyList<string> Stray)> RunCanaryProcessAsync(
         RuntimePin pin, IBridgeHub hub, string config, FolderPolicy folder, CanaryProject canary, IReadOnlyList<string> instructions,
         IReadOnlyDictionary<string, string> baseline, CancellationToken cancellationToken)
     {
@@ -223,7 +276,7 @@ public sealed partial class ClaudeCodeProvider
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return PreflightFolders;
+            return (PreflightFolders, []);
         }
 
         LeftoverRecord leftovers = CliLeftovers.Record(folder);
@@ -238,30 +291,116 @@ public sealed partial class ClaudeCodeProvider
 
         if (canary.HasFileNamed(CanaryProject.HookMarkerPrefix))
         {
-            return IsolationPrefix + "hook";
+            return (IsolationPrefix + "hook", []);
         }
 
         if (code is not null)
         {
-            return code;
+            return (code, []);
         }
 
         if (canary.HasFileNamed(CanaryProject.PreloadMarker))
         {
-            return IsolationPrefix + "runtime_files";
+            return (IsolationPrefix + "runtime_files", []);
         }
 
         if (opened.Count > 0)
         {
-            return IsolationPrefix + "instructions";
+            return (IsolationPrefix + "instructions", []);
         }
 
         CliLeftovers.Tidy(leftovers);
-        return SameTree(baseline, canary.Tree()) ? null : IsolationPrefix + "wrote_files";
+        List<TreeDifference> differences = Differences(baseline, canary.Tree(_files));
+        LogDifferences(differences);
+
+        // D-9: any difference that is not a plain added file blocks, wherever it falls in order.
+        // D-20: a blocking result names every blocking file, so the card can say which.
+        List<TreeDifference> blocking = differences.FindAll(difference => !IsStray(difference));
+        if (blocking.Count > 0)
+        {
+            return (BlockingCode(blocking[0]), [.. blocking.Select(difference => difference.Path)]);
+        }
+
+        return differences.Count == 0 ? (null, []) : (IsolationWroteFiles, [.. differences.Select(difference => difference.Path)]);
     }
 
-    private static bool SameTree(IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after) =>
-        before.Count == after.Count && before.All(entry => after.TryGetValue(entry.Key, out string? now) && now == entry.Value);
+    /// <summary>
+    /// Feature 0017, AC-2, infosec L-2: the first <see cref="MostLoggedDifferences"/>, each its path relative to Saffron's own
+    /// canary folder, made safe and capped, and how it differed; never what it holds.
+    /// </summary>
+    private void LogDifferences(List<TreeDifference> differences)
+    {
+        if (!_logger.IsEnabled(LogLevel.Information))
+        {
+            return;
+        }
+
+        for (int index = 0; index < differences.Count && index < MostLoggedDifferences; index++)
+        {
+            string shown = ShownPaths.Of(differences[index].Path);
+            StrayFileFound(_logger, index + 1, differences.Count, shown, differences[index].Change);
+        }
+    }
+
+    /// <summary>
+    /// D-9, D-17: only a regular file or a folder added outside every <c>.git</c> folder (and not itself named <c>.git</c>) is a
+    /// stray file.
+    /// </summary>
+    private static bool IsStray(TreeDifference difference) =>
+        difference.Change == TreeChange.Added && !IsSpecial(difference) && !InGitFolder(difference) && !InDefinitionsFolder(difference);
+
+    private static bool IsSpecial(TreeDifference difference) =>
+        difference.Now is CanaryProject.LinkEntry or CanaryProject.OtherEntry or CanaryProject.UnreadableEntry;
+
+    // D-19: without case, as a case-insensitive file system or tool would match them.
+    private static bool InGitFolder(TreeDifference difference) => difference.Path.Split('/').Contains(GitFolderName, StringComparer.OrdinalIgnoreCase);
+
+    private static bool InDefinitionsFolder(TreeDifference difference) =>
+        difference.Path.Split('/').Any(part => DefinitionNames.Contains(part, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The code of a difference that is not a stray file: changed or removed, then a link or other entry, then git.</summary>
+    private static string BlockingCode(TreeDifference difference) => difference switch
+    {
+        { Change: not TreeChange.Added } => IsolationChangedFiles,
+        _ when IsSpecial(difference) => IsolationWroteLink,
+        _ when InGitFolder(difference) => IsolationWroteGit,
+        _ => IsolationWroteDefinitions,
+    };
+
+    /// <summary>
+    /// Every path, in ordinal order, that is not the same in both trees (feature 0017, AC-1, D-10): added when only
+    /// <paramref name="after"/> has it, removed when only <paramref name="before"/> does, otherwise changed.
+    /// </summary>
+    private static List<TreeDifference> Differences(IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after)
+    {
+        List<TreeDifference> differences = [];
+        foreach (string path in before.Keys.Union(after.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            bool was = before.TryGetValue(path, out string? then);
+            bool now = after.TryGetValue(path, out string? current);
+            if (!was)
+            {
+                differences.Add(new TreeDifference(path, TreeChange.Added, current));
+            }
+            else if (!now)
+            {
+                differences.Add(new TreeDifference(path, TreeChange.Removed, null));
+            }
+            else if (!string.Equals(then, current, StringComparison.Ordinal))
+            {
+                differences.Add(new TreeDifference(path, TreeChange.Changed, current));
+            }
+        }
+
+        return differences;
+    }
+
+    /// <summary>How a path in the canary differs from before a run.</summary>
+    private enum TreeChange { Added, Changed, Removed }
+
+    /// <summary>A path relative to the canary's root, '/' between parts, how it differs, and what the tree now records for it.</summary>
+    private readonly record struct TreeDifference(string Path, TreeChange Change, string? Now);
+
 
     /// <summary>
     /// The canary's signals in <c>init</c> (section 7.3), read before the 2b checks so the code says which plant loaded: any MCP
@@ -481,6 +620,10 @@ public sealed partial class ClaudeCodeProvider
     // Feature 0004, section 10: never a canary marker's path.
     [LoggerMessage(EventId = 4023, Level = LogLevel.Information, Message = "Isolation canary: {Outcome}, signal {Signal}, git used {GitUsed}, {Milliseconds} ms")]
     private static partial void CanaryRan(ILogger logger, string outcome, string signal, bool gitUsed, long milliseconds);
+
+    // Feature 0017, AC-2: a path in Saffron's own temporary canary folder, relative to it, and the kind; no contents.
+    [LoggerMessage(EventId = 4026, Level = LogLevel.Information, Message = "Isolation canary: a file differs ({Index} of {Count}), {RelativePath}, {Change}")]
+    private static partial void StrayFileFound(ILogger logger, int index, int count, string relativePath, TreeChange change);
 
     [LoggerMessage(EventId = 4015, Level = LogLevel.Information, Message = "CLI preflight: {Outcome}, code {Code}, {Milliseconds} ms")]
     private static partial void PreflightRan(ILogger logger, string outcome, string code, long milliseconds);

@@ -56,6 +56,21 @@ public sealed class WorktreeIsolationTests : IAsyncDisposable
         _fixture.Provider.Preflights.Count.ShouldBe(2);
     }
 
+    /// <summary>Feature 0017 (ADR 0060): an allowed stray file whose run included the worktree run counts as that check.</summary>
+    [Fact]
+    public async Task An_allowed_stray_file_whose_canary_ran_the_worktree_run_needs_no_second_preflight()
+    {
+        _fixture.Provider.PreflightResult = new PreflightResult(
+            Passed: false, FakeProvider.UnexpectedFileCode, WorktreeIsolationChecked: true, PreflightStrayFiles.Of(["repo/x"]));
+        await StartWithRepositoryAsync();
+        await _fixture.Engine.Providers.AllowUnexpectedFileAsync(Fake, PreflightStrayFiles.Of(["repo/x"]).Fingerprint, Token);
+
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token);
+
+        result.ShouldBeOfType<ThreadStarted>();
+        _fixture.Provider.Preflights.Count.ShouldBe(1);
+    }
+
     [Fact]
     public async Task A_checkout_thread_does_not_need_the_worktree_check()
     {

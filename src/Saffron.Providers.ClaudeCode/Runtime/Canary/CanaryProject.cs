@@ -101,31 +101,86 @@ public sealed class CanaryProject
         }
     }
 
-    /// <summary>Every entry under the canary, by relative path: a folder, a link, or a file with its length and SHA-256.</summary>
-    public IReadOnlyDictionary<string, string> Tree()
+    /// <summary>What <see cref="Tree"/> records for a folder.</summary>
+    public const string FolderEntry = "folder";
+
+    /// <summary>What <see cref="Tree"/> records for a symbolic link. Never followed: what it points at is not walked or read.</summary>
+    public const string LinkEntry = "link";
+
+    /// <summary>What <see cref="Tree"/> records for anything not a folder, a link or a regular file (a FIFO, a socket, a device); never opened.</summary>
+    public const string OtherEntry = "other";
+
+    /// <summary>What <see cref="Tree"/> records for an entry whose identity could not be read; never opened (fails closed).</summary>
+    public const string UnreadableEntry = "unreadable";
+
+    /// <summary>
+    /// Every entry under the canary, by relative path: a folder, a link, something else, or a regular file with its length
+    /// and SHA-256. The walk does not go into a linked folder. Feature 0017, D-17: what an entry is comes from
+    /// <paramref name="files"/>, which does not follow a link, before anything is opened, so a FIFO is never waited on.
+    /// A reader that is not supported is refused before anything is walked (infosec L-a, L-b). Where a supported reader finds
+    /// nothing at a path (it went between the walk and the look, or a test's fake does not know it), the walk's own view is
+    /// used; where it cannot read one, the entry is recorded unreadable, which blocks.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The reader is not supported on this platform.</exception>
+    public IReadOnlyDictionary<string, string> Tree(IFileIdentityReader files)
     {
+        ArgumentNullException.ThrowIfNull(files);
+        if (!files.IsSupported)
+        {
+            throw new NotSupportedException("The canary's tree is walked only with a file identity reader.");
+        }
+
         SortedDictionary<string, string> tree = new(StringComparer.Ordinal);
-        EnumerationOptions everything = new() { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
-        foreach (FileSystemInfo entry in new DirectoryInfo(Root).EnumerateFileSystemInfos("*", everything))
+        foreach (FileSystemInfo entry in Walk(Root, ignoreInaccessible: false))
         {
             string relative = Path.GetRelativePath(Root, entry.FullName).Replace(Path.DirectorySeparatorChar, '/');
-            tree[relative] = entry switch
+            FileLookup lookup = files.Lookup(entry.FullName);
+            tree[relative] = lookup switch
             {
-                _ when entry.LinkTarget is not null => "link",
-                DirectoryInfo => "folder",
-                FileInfo file => "file " + file.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Digest(file.FullName),
-                _ => "other",
+                { Identity.IsLink: true } => LinkEntry,
+                { Identity.IsDirectory: true } => FolderEntry,
+                { Identity.IsRegularFile: true } => FileEntry(entry.FullName),
+                { Identity: not null } => OtherEntry,
+                { IsAbsent: false } => UnreadableEntry,
+                _ => entry switch
+                {
+                    _ when entry.LinkTarget is not null => LinkEntry,
+                    DirectoryInfo => FolderEntry,
+                    FileInfo => FileEntry(entry.FullName),
+                    _ => OtherEntry,
+                },
             };
         }
 
         return tree;
     }
 
-    /// <summary>Any file under the canary whose name starts with <paramref name="prefix"/>.</summary>
-    public bool HasFileNamed(string prefix)
+    private static string FileEntry(string path) =>
+        "file " + new FileInfo(path).Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Digest(path);
+
+    /// <summary>Any file under the canary whose name starts with <paramref name="prefix"/>. A linked folder is not gone into (D-17).</summary>
+    public bool HasFileNamed(string prefix) =>
+        Walk(Root, ignoreInaccessible: true).Any(entry => entry is FileInfo && entry.Name.StartsWith(prefix, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Every entry under <paramref name="folder"/>, depth first, going into a folder only when it is not a link (feature 0017,
+    /// D-17): .NET's own recursive walk goes into a linked folder, which could take it anywhere on the machine.
+    /// </summary>
+    private static IEnumerable<FileSystemInfo> Walk(string folder, bool ignoreInaccessible)
     {
-        EnumerationOptions everything = new() { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true };
-        return Directory.EnumerateFiles(Root, prefix + "*", everything).Any();
+        EnumerationOptions one = new() { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = ignoreInaccessible };
+        Stack<DirectoryInfo> pending = new([new DirectoryInfo(folder)]);
+        while (pending.TryPop(out DirectoryInfo? current))
+        {
+            foreach (FileSystemInfo entry in current.EnumerateFileSystemInfos("*", one))
+            {
+                yield return entry;
+                if (entry is DirectoryInfo directory && entry.LinkTarget is null)
+                {
+                    pending.Push(directory);
+                }
+            }
+        }
     }
 
     private static string Digest(string path)

@@ -23,6 +23,14 @@ public interface IProviderSettings
     Task AllowUntestedRuntimeAsync(ProviderId provider, CancellationToken cancellationToken);
 
     /// <summary>
+    /// "Use this version anyway" on Unexpected file (ADR 0060): for the pinned program only, and only for the set of files
+    /// the card showed (<paramref name="shownSet"/>, its <c>UnexpectedFileSet</c>), a preflight whose only failure is that
+    /// set counts as passed. Nothing is allowed when the card's set is no longer the engine's. Any other signal still fails
+    /// it; a new pin, another set or any other failure clears it.
+    /// </summary>
+    Task AllowUnexpectedFileAsync(ProviderId provider, string shownSet, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The Git line (feature 0004, section 9.6; X2c-I2): what was found of Saffron's git. With <paramref name="findAgain"/>
     /// ("Check again"), git is searched for on PATH and checked afresh first (section 3.1); otherwise the answer is the
     /// one from the start or the last check.

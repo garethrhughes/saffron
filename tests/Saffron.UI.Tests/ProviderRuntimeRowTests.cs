@@ -15,20 +15,37 @@ public sealed class ProviderRuntimeRowTests
     private const string Target = "~/.local/share/claude/versions/2.1.332";
     private const string TestedVersion = "2.1.330";
     private const string ProjectFiles = "Claude files (CLAUDE.md, settings, hooks)";
+    private const string ShownSet = "the-set-the-card-showed";
 
-    private static ProviderCardViewModel Card(RuntimeTrust trust, string? resolved = Target, bool canAllow = false, bool tested = true, RuntimeState state = RuntimeState.Found, string? found = Found) =>
-        Card(out _, trust, resolved, canAllow, tested, state, found);
+    private static ProviderCardViewModel Card(
+        RuntimeTrust trust, string? resolved = Target, bool canAllow = false, bool tested = true, RuntimeState state = RuntimeState.Found, string? found = Found, string? unexpectedFile = null,
+        int more = 0) =>
+        Card(out _, trust, resolved, canAllow, tested, state, found, unexpectedFile, more);
 
-    private static ProviderCardViewModel Card(out FakeWorld world, RuntimeTrust trust, string? resolved = Target, bool canAllow = false, bool tested = true, RuntimeState state = RuntimeState.Found, string? found = Found)
+    private static ProviderCardViewModel Card(
+        out FakeWorld world, RuntimeTrust trust, string? resolved = Target, bool canAllow = false, bool tested = true, RuntimeState state = RuntimeState.Found,
+        string? found = Found, string? unexpectedFile = null, int more = 0)
     {
         world = Fixtures.Create(Fixtures.Providers)!;
         ProviderCard card = world.Providers.Cards[0] with
         {
             Runtime = new RuntimeCard(
                 "Claude Code", state, state == RuntimeState.Found ? "2.1.332" : null, tested, found, resolved, trust, ProblemCode: null, CanAllowUntested: canAllow,
-                TestedVersion: TestedVersion, ProjectFiles: ProjectFiles),
+                TestedVersion: TestedVersion, ProjectFiles: ProjectFiles, UnexpectedFile: unexpectedFile,
+                UnexpectedFileMore: more, UnexpectedFileSet: unexpectedFile is null ? null : ShownSet),
         };
         return new ProviderCardViewModel(world.Providers, card);
+    }
+
+    /// <summary>Feature 0017, D-20: a Blocked check that named files says which, not that the project's files would load.</summary>
+    [Theory]
+    [InlineData(0, "In its test run this version changed or added files Saffron doesn't allow: \"repo/.env\". Install a different version, then Check again.")]
+    [InlineData(2, "In its test run this version changed or added files Saffron doesn't allow: \"repo/.env\" and 2 more. Install a different version, then Check again.")]
+    public void A_blocked_check_that_named_files_names_the_first(int more, string sentence)
+    {
+        ProviderCardViewModel card = Card(RuntimeTrust.Blocked, unexpectedFile: "repo/.env", more: more);
+
+        (card.RuntimeStatusText, card.RuntimeSentence, card.ShowsAllowUnexpectedFile, card.ShowsAllowUntested).ShouldBe(("Blocked", sentence, false, false));
     }
 
     [Fact]
@@ -112,6 +129,7 @@ public sealed class ProviderRuntimeRowTests
     [InlineData(RuntimeTrust.PreflightFailed, RuntimeState.Found, "Claude Code check failed")]
     [InlineData(RuntimeTrust.UnsupportedPlatform, RuntimeState.Unusable, "Claude Code not supported here")]
     [InlineData(RuntimeTrust.Blocked, RuntimeState.Found, "Claude Code blocked")]
+    [InlineData(RuntimeTrust.UnexpectedFile, RuntimeState.Found, "Claude Code unexpected file")]
     public void The_header_says_what_the_program_row_says(RuntimeTrust trust, RuntimeState state, string header)
     {
         FakeWorld world = Fixtures.Create(Fixtures.Providers)!;
@@ -133,6 +151,7 @@ public sealed class ProviderRuntimeRowTests
     [InlineData(RuntimeTrust.NoVersion, true, "Check again")]
     [InlineData(RuntimeTrust.PreflightFailed, true, "Check again")]
     [InlineData(RuntimeTrust.Changed, true, "Check again")]
+    [InlineData(RuntimeTrust.UnexpectedFile, true, "Check again")]
     public void The_program_row_offers_the_check_its_sentence_names(RuntimeTrust trust, bool shows, string label)
     {
         ProviderCardViewModel card = Card(trust);
@@ -152,14 +171,60 @@ public sealed class ProviderRuntimeRowTests
         card.HasRuntimeVersion.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0017, AC-3: Unexpected file names the file, in the decision's words, with the row's cross.</summary>
+    [Fact]
+    public void An_unexpected_file_names_the_file_and_says_nothing_of_the_projects_loaded()
+    {
+        ProviderCardViewModel card = Card(RuntimeTrust.UnexpectedFile, canAllow: true, unexpectedFile: "repo/.claude/new-cache.json");
+
+        card.IsRuntimeReady.ShouldBeFalse();
+        card.RuntimeMark.ShouldBe(StatusMarkKind.Stopped);
+        card.RuntimeStatusText.ShouldBe("Unexpected file");
+        card.ShowsRuntimeProblem.ShouldBeTrue();
+        card.RuntimeSentence.ShouldBe(
+            "In its test run this version left a file Saffron doesn't expect: \"repo/.claude/new-cache.json\". It loaded none of the project's own files.");
+        card.ShowsAllowUnexpectedFile.ShouldBeTrue();
+        card.ShowsAllowUntested.ShouldBeFalse();
+        (card.ShowsRuntimeCheck, card.RuntimeCheckText).ShouldBe((true, "Check again"));
+    }
+
+    /// <summary>Feature 0017, AC-8: the sentence shows the path exactly as the engine made it safe; it adds no characters of its own.</summary>
+    [Fact]
+    public void An_unexpected_file_shows_the_path_as_the_engine_sent_it()
+    {
+        Card(RuntimeTrust.UnexpectedFile, unexpectedFile: "repo/evil\uFFFDtxt.md").RuntimeSentence
+            .ShouldContain(": \"repo/evil\uFFFDtxt.md\". ");
+    }
+
+    /// <summary>D-10: with more files than the one named, the sentence says how many more.</summary>
+    [Theory]
+    [InlineData(1, "In its test run this version left files Saffron doesn't expect: \"repo/a\" and 1 more. It loaded none of the project's own files.")]
+    [InlineData(2, "In its test run this version left files Saffron doesn't expect: \"repo/a\" and 2 more. It loaded none of the project's own files.")]
+    public void With_more_files_the_sentence_counts_them(int more, string sentence)
+    {
+        Card(RuntimeTrust.UnexpectedFile, unexpectedFile: "repo/a", more: more).RuntimeSentence.ShouldBe(sentence);
+    }
+
     [Fact]
     public void Use_this_version_anyway_is_offered_only_for_an_untested_version_the_engine_allows()
     {
         Card(RuntimeTrust.Untested, canAllow: true).ShowsAllowUntested.ShouldBeTrue();
+        Card(RuntimeTrust.UnexpectedFile, canAllow: true, unexpectedFile: "repo/x").ShowsAllowUntested.ShouldBeFalse();
         Card(RuntimeTrust.Untested, canAllow: false).ShowsAllowUntested.ShouldBeFalse();
         Card(RuntimeTrust.Changed, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
         Card(RuntimeTrust.Trusted, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
         Card(RuntimeTrust.Blocked, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
+    }
+
+    /// <summary>Reviewer suggestion (D-16): Unexpected file has its own button, shown only for a set the engine says may be allowed.</summary>
+    [Fact]
+    public void Use_this_version_anyway_on_an_unexpected_file_is_its_own_button()
+    {
+        Card(RuntimeTrust.UnexpectedFile, canAllow: true, unexpectedFile: "repo/x").ShowsAllowUnexpectedFile.ShouldBeTrue();
+        Card(RuntimeTrust.UnexpectedFile, canAllow: false, unexpectedFile: "repo/x").ShowsAllowUnexpectedFile.ShouldBeFalse();
+        Card(RuntimeTrust.UnexpectedFile, canAllow: true).ShowsAllowUnexpectedFile.ShouldBeFalse();
+        Card(RuntimeTrust.Untested, canAllow: true).ShowsAllowUnexpectedFile.ShouldBeFalse();
+        Card(RuntimeTrust.Blocked, canAllow: true, unexpectedFile: "repo/x").ShowsAllowUnexpectedFile.ShouldBeFalse();
     }
 
     /// <summary>DQ-29: the sentence says which way the found version differs from the tested one.</summary>
@@ -230,6 +295,30 @@ public sealed class ProviderRuntimeRowTests
 
         world.Providers.UntestedAllowances.ShouldBe([Fixtures.Provider]);
         world.Providers.Resolves.ShouldBeEmpty();
+    }
+
+    /// <summary>Feature 0017, D-16: the Unexpected file button asks for that allowance, naming the set the card showed.</summary>
+    [Fact]
+    public async Task Use_this_version_anyway_on_an_unexpected_file_asks_for_that_set()
+    {
+        ProviderCardViewModel card = Card(out FakeWorld world, RuntimeTrust.UnexpectedFile, canAllow: true, unexpectedFile: "repo/x");
+
+        await card.AllowUnexpectedFileCommand.ExecuteAsync(null);
+
+        world.Providers.UnexpectedFileAllowances.ShouldBe([(Fixtures.Provider, ShownSet)]);
+        world.Providers.UntestedAllowances.ShouldBeEmpty();
+        world.Providers.Resolves.ShouldBeEmpty();
+    }
+
+    /// <summary>D-16: the untested button never asks for the stray-file allowance, whatever the card says when it is pressed.</summary>
+    [Fact]
+    public async Task The_untested_button_never_asks_for_the_stray_file_allowance()
+    {
+        ProviderCardViewModel card = Card(out FakeWorld world, RuntimeTrust.UnexpectedFile, canAllow: true, unexpectedFile: "repo/x");
+
+        await card.AllowUntestedRuntimeCommand.ExecuteAsync(null);
+
+        world.Providers.UnexpectedFileAllowances.ShouldBeEmpty();
     }
 
     [Fact]

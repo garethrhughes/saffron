@@ -43,27 +43,9 @@ internal static class DiffText
     /// </summary>
     public static string Path(ReadOnlySpan<byte> path, int mostCharacters)
     {
+        // The bound counts the characters kept, not the ellipsis: one more in all, as it always was.
         string safe = Safe(Encoding.UTF8.GetString(path), int.MaxValue, expandTabs: false, hidden: null);
-        if (safe.Length <= mostCharacters)
-        {
-            return safe;
-        }
-
-        int head = mostCharacters / 2;
-        int tail = safe.Length - (mostCharacters - head);
-
-        // Never half of a surrogate pair on either side of the cut.
-        if (head > 0 && char.IsHighSurrogate(safe[head - 1]))
-        {
-            head--;
-        }
-
-        if (tail < safe.Length && char.IsLowSurrogate(safe[tail]))
-        {
-            tail++;
-        }
-
-        return string.Concat(safe.AsSpan(0, head), "\u2026", safe.AsSpan(tail));
+        return mostCharacters == int.MaxValue ? safe : ShownPaths.CutInMiddle(safe, mostCharacters + 1);
     }
 
     private static string Safe(ReadOnlySpan<char> text, int mostCharacters, bool expandTabs, List<HiddenCharacter>? hidden)

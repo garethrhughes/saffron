@@ -90,6 +90,8 @@ public sealed class DefaultModelProvider(IProvider inner, string modelAlias) : I
 
     public bool PreflightBlocks(string code) => inner.PreflightBlocks(code);
 
+    public bool PreflightLeftUnexpectedFile(string code) => inner.PreflightLeftUnexpectedFile(code);
+
     public Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken) => inner.ResolveRuntimeAsync(cancellationToken);
 
     public string? CheckRuntime(RuntimePin pin) => inner.CheckRuntime(pin);
