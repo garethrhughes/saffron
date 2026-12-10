@@ -238,6 +238,36 @@ public sealed class PreflightCanaryTests : IDisposable
         (await PreflightAsync()).Passed.ShouldBeTrue();
     }
 
+    /// <summary>What CLI 2.1.340's sandbox makes in a git folder at start, all empty: its Git LFS write-guard stubs.</summary>
+    private static void PlantLfsStubs(string git)
+    {
+        Directory.CreateDirectory(Path.Combine(git, "lfs", "tmp", ".claude-sandbox-noreplace"));
+        File.WriteAllBytes(Path.Combine(git, "lfs", ".claude-sandbox-noreplace"), []);
+    }
+
+    [Fact]
+    public async Task The_lfs_stubs_cli_2_1_340_makes_in_the_git_folder_are_not_writes()
+    {
+        WithGit();
+        Enqueue(act: _ => PlantLfsStubs(Path.Combine(Repository, ".git")));
+
+        (await PreflightAsync()).ShouldBe(new PreflightResult(true, null, WorktreeIsolationChecked: true));
+    }
+
+    [Fact]
+    public async Task A_file_with_content_under_the_lfs_folder_still_blocks_as_wrote_git()
+    {
+        WithGit();
+        Enqueue(act: _ =>
+        {
+            string git = Path.Combine(Repository, ".git");
+            PlantLfsStubs(git);
+            Write(git, "lfs/tmp/object");
+        });
+
+        ShouldBlock(await PreflightAsync(), WroteGit, "repo/.git/lfs");
+    }
+
     public static TheoryData<string, string> Markers => new()
     {
         { ".saffron-canary-hook-SessionStart", "preflight_isolation_hook" },

@@ -163,6 +163,42 @@ public sealed class CliLeftoversTests : IDisposable
     }
 
     [Fact]
+    public void The_lfs_stubs_cli_2_1_340_makes_are_tidied()
+    {
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
+        Directory.CreateDirectory(In(".git", "lfs", "tmp", ".claude-sandbox-noreplace"));
+        File.WriteAllBytes(In(".git", "lfs", ".claude-sandbox-noreplace"), []);
+
+        TidyResult tidy = CliLeftovers.Tidy(before);
+
+        (Directory.Exists(In(".git", "lfs")), tidy.Removed).ShouldBe((false, 4));
+    }
+
+    [Fact]
+    public void An_lfs_folder_holding_a_file_with_content_is_left()
+    {
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
+        Directory.CreateDirectory(In(".git", "lfs", "tmp", ".claude-sandbox-noreplace"));
+        File.WriteAllText(In(".git", "lfs", "tmp", "object"), "content\n");
+
+        CliLeftovers.Tidy(before);
+
+        File.ReadAllText(In(".git", "lfs", "tmp", "object")).ShouldBe("content\n");
+    }
+
+    [Fact]
+    public void An_lfs_folder_that_was_there_before_the_turn_is_left()
+    {
+        Directory.CreateDirectory(In(".git", "lfs"));
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
+        Directory.CreateDirectory(In(".git", "lfs", "tmp"));
+
+        CliLeftovers.Tidy(before);
+
+        Directory.Exists(In(".git", "lfs")).ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_commondir_holding_anything_but_a_dot_is_left()
     {
         LeftoverRecord before = CliLeftovers.Record(Checkout);

@@ -32,12 +32,17 @@ public static class CliLeftovers
     /// </summary>
     public static IReadOnlyList<string> WorkingFolderEntries { get; } = [.. FolderPlaceholders.Files, .. FolderPlaceholders.Folders, ".claude/.cc-writes"];
 
-    /// <summary>In each git folder (the git dir, the common dir): the CLI's mount-point entries (V2c-2).</summary>
+    /// <summary>
+    /// In each git folder (the git dir, the common dir): the CLI's mount-point entries (V2c-2). CLI 2.1.340 adds its Git LFS
+    /// write-guard stubs: <c>lfs</c>, <c>lfs/tmp</c> and a <c>.claude-sandbox-noreplace</c> in each. The tidy removes the
+    /// deepest first, so <c>lfs</c> goes only once it is empty of them.
+    /// </summary>
     public static IReadOnlyList<string> GitFolderEntries { get; } =
     [
         "branches", "remotes", "glab-cli", "NOTES_MERGE_WORKTREE", "worktrees", "config.worktree", "objects/info/alternates",
         "objects/info/commit-graphs", "info/.claude-sandbox-noreplace", "objects/info/.claude-sandbox-noreplace",
         "objects/info/commit-graphs/.claude-sandbox-noreplace", "commondir", "modules",
+        "lfs", "lfs/tmp", "lfs/.claude-sandbox-noreplace", "lfs/tmp/.claude-sandbox-noreplace",
     ];
 
     /// <summary>
