@@ -1,7 +1,7 @@
 # 0018 — Slice 4c: the workflow strip, the Stages view and Feature cycle
 
 **Date:** 2026-12-14
-**Status:** Planned. To be built through `create-feature` in four streams (§6), each developer in its own worktree.
+**Status:** In build. Built through `create-feature` in four streams (§6), each developer in its own worktree. **Stream A is built** (2026-12-14, merged 575adf4: the projection, Given rebuilt, the file read; reviewer PASS WITH COMMENTS after two rounds). Streams B and C are in review fixes; D is next.
 **Source:** Manual: Gareth Hughes, 2026-12-14, "Start 4c". Scope from [ADR 0051](../decisions/0051-slice-4-in-three-parts.md);
 decisions in [ADR 0061](../decisions/0061-slice-4cs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
 **Related proposal:** [0001](../proposals/0001-architecture-plan.md) §11, §14 (role table), §16
@@ -50,7 +50,7 @@ asking you to accept a feature document cannot open it (ADR 0058 point 12). The 
 - **AC-4** The strip shows, for a workflow thread, "WORKFLOW" then a pill per agent, gate and run step in file order,
   joined by the frame's rule; each pill's mark is its latest execution's; the current step's pill is the accent one. When
   the cursor is in a loop, the loop's sentence follows ("<Agent> and <Agent> loop until <condition as written>") and
-  "round n of m" (or "round n") sits at the right. 4b's round in the header moves here. A one-agent thread has no strip.
+  "round n of m" (or "round n") sits at the right. (4b put no round in the thread header; the step header row's "Step N · round R" stays.) A one-agent thread has no strip.
   When the pills do not fit, the row scrolls sideways and keeps the current pill in view; nothing is drawn over anything
   (DQ-189).
 - **AC-5** Clicking a pill opens Stages at that step's latest execution; "Stages" in the ⋯ menu and Ctrl+Shift+G
@@ -74,7 +74,7 @@ asking you to accept a feature document cannot open it (ADR 0058 point 12). The 
   the gate, architect and accept, developer, check (exit 0), reviewer `pass`, infosec skipped, decision-log, report.
 - **AC-10** S4c-1 in `scripts/fidelity/check-live.sh` (`PHASES=feature`): Feature cycle on a scratch git project with a
   `check` command, gates answered by hand, to "ready to commit"; the strip and Stages checked on the way.
-- **AC-11** Geometry within 1 px against `Main` (the strip row) and `RunView` (list and detail), at 1440x900 and the
+- **AC-11** Geometry within 1 px against `StagesDetails` (the strip with its switch; it supersedes `Main`'s strip, padding 8) and `RunView` (list and detail), at 1440x900 and the
   minimum window, in the three themes' boxes. New fixtures: `workflow-strip`, `stages-open`.
 - **AC-12** Logs gain nothing confidential: no field values, paths a step returned, file text or condition values; the
   file view logs only allowed/refused and the reason's kind.
