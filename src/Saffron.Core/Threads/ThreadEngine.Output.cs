@@ -29,7 +29,7 @@ internal sealed partial class ThreadEngine
     /// not drawn as the user's, and <c>step_started</c> with its attempt. The thread stays Working.
     /// </summary>
     /// <returns>The new step's ids.</returns>
-    private async Task<(string StepExecutionId, RunId RunId)> AskAgainAsync(ThreadEntry entry, string stepExecutionId, IReadOnlyList<string> problems, int attempt)
+    private async Task<(string StepExecutionId, RunId RunId)> AskAgainAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, IReadOnlyList<string> problems, int attempt)
     {
         string nextStep = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
@@ -43,7 +43,7 @@ internal sealed partial class ThreadEngine
             }
 
             CloseOpenCalls(entry, stepExecutionId, ops);
-            StepFinishedPayload missed = WithStep(entry, new StepFinishedPayload(StepOutcomes.OutputInvalid, Problems: problems));
+            StepFinishedPayload missed = WithStep(entry, new StepFinishedPayload(StepOutcomes.OutputInvalid, Problems: problems)).WithDiff(turn.TakeGivenDiff());
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(missed, EventJson.Default.StepFinishedPayload), stepExecutionId)));
             entry.FinishedCalls = 0;
             entry.OpenCalls.Clear();

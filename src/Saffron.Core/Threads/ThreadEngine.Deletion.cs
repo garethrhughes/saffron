@@ -318,6 +318,7 @@ internal sealed partial class ThreadEngine
         }
 
         entry.LogRows.CompleteAll();
+        entry.StageEvents.CompleteAll();
         entry.ChangeTicks.CompleteAll();
 
         if (!removeFiles)

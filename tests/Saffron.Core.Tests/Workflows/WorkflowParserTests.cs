@@ -267,6 +267,28 @@ public sealed class WorkflowParserTests
         Problem($"name: A\nsteps:\n  - agent: d\n  - if: {Nested(5)}\n    steps: [ {{ agent: e }} ]\n").Message.ShouldContain("nested more than 4 deep");
     }
 
+    [Fact]
+    public void A_loops_until_and_an_ifs_condition_keep_their_text_as_written_for_the_stages_view()
+    {
+        // Feature 0018, AC-1 and AC-4: "IF · <condition as written>", "... loop until <condition as written>".
+        WorkflowDefinition definition = Parse(
+            "name: A\nsteps:\n  - loop:\n      until: 'reviewer.verdict  ==  \"approved\"'\n      steps:\n        - agent: reviewer\n"
+            + "  - if: reviewer.verdict in [\"a\", \"b\"]\n    steps: [ { agent: e } ]\n");
+
+        ((LoopBlock)definition.Steps[0]).UntilText.ShouldBe("reviewer.verdict  ==  \"approved\"");
+        ((IfBlock)definition.Steps[1]).WhenText.ShouldBe("reviewer.verdict in [\"a\", \"b\"]");
+    }
+
+    [Fact]
+    public void An_all_or_any_condition_is_written_back_joined_by_and_or_or_with_a_nested_one_in_brackets()
+    {
+        // Feature 0018, as built: a condition written as a list has no one line to show, so it is joined.
+        WorkflowDefinition definition = Parse(
+            "name: A\nsteps:\n  - agent: d\n  - if: { all: [ d.x == 1, { any: [ d.y == 2, d is skipped ] } ] }\n    steps: [ { agent: e } ]\n");
+
+        ((IfBlock)definition.Steps[1]).WhenText.ShouldBe("d.x == 1 and (d.y == 2 or d is skipped)");
+    }
+
     /// <summary>Records holding lists compare by reference; this compares <see cref="WithValue"/> trees by content.</summary>
     private sealed class WithValueComparer : IEqualityComparer<WithValue>
     {

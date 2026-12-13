@@ -92,6 +92,21 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     /// <summary>The empty stubs the adapter said its runtime made this turn (issue #2); read and written under the thread's lock.</summary>
     public IReadOnlyList<string> RuntimeStubs { get; set; } = [];
 
+    /// <summary>
+    /// What the running step was sent for <c>thread.diff</c> (feature 0018, DQ-195); null when it was given none, or its
+    /// message was not the composed one. Set as the step's message is composed and taken by the step's end; read and written
+    /// under the thread's lock.
+    /// </summary>
+    public GivenDiff? GivenDiff { get; set; }
+
+    /// <summary>What <see cref="GivenDiff"/> holds, cleared so a later step of the turn does not record it.</summary>
+    public GivenDiff? TakeGivenDiff()
+    {
+        GivenDiff? given = GivenDiff;
+        GivenDiff = null;
+        return given;
+    }
+
     /// <summary>Completes when the turn has ended and everything it wrote is committed.</summary>
     public Task Completion => _done.Task;
 
@@ -306,6 +321,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public List<ThreadDelta> Outbox { get; } = [];
 
     public Broadcaster<EventLogRow> LogRows { get; } = new();
+
+    /// <summary>Every event, as it is numbered, for Stages and an opened row's observers (feature 0018, section 1 and AC-6).</summary>
+    public Broadcaster<Storage.StoredEvent> StageEvents { get; } = new();
 
     public ThreadRow Row => new(new ThreadId(Id), Title, State, Reason);
 

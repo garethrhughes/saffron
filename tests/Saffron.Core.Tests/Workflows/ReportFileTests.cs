@@ -51,6 +51,18 @@ public sealed class ReportFileTests : IDisposable
     }
 
     [Fact]
+    public async Task A_linked_saffron_folder_is_refused_for_the_default_reports_folder()
+    {
+        // Review of stream A, Major 1: the root is the working folder; no folder below it is trusted through a link.
+        string elsewhere = Path.Combine(_folder, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        Directory.CreateSymbolicLink(Path.Combine(Working, ".saffron"), elsewhere);
+
+        (await ReportFile.WriteAsync(Working, ".saffron/reports", "r.md", Content, [], Token)).ShouldBeNull();
+        Directory.EnumerateFileSystemEntries(elsewhere).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_file_where_a_folder_goes_is_refused()
     {
         File.WriteAllText(Path.Combine(Working, "reports"), "a file");

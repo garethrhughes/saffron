@@ -858,7 +858,7 @@ internal sealed partial class ThreadEngine
             CloseOpenCalls(entry, stepExecutionId, closes);
             List<WriteOp> ops = [.. closes];
             undo = new HandOffUndo(workflow, entry, turn);
-            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry)));
+            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry)).WithDiff(turn.TakeGivenDiff()));
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
             ops.Add(new AppendEvent(stepEnd));
             firstSeq = stepEnd.Seq;

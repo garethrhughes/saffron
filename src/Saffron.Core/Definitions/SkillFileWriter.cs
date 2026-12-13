@@ -77,7 +77,13 @@ internal static partial class SkillFileWriter
     /// was when its links were checked (so a folder at or above it swapped since is caught too). On Linux this is the path
     /// of the open file itself, so a swap after any check is still caught; elsewhere <paramref name="path"/> resolved now.
     /// </summary>
-    internal static bool OpenedInside(SafeFileHandle handle, string path, string folder)
+    internal static bool OpenedInside(SafeFileHandle handle, string path, string folder) => IsUnder(OpenedPath(handle, path), folder);
+
+    /// <summary>
+    /// Where the file open on <paramref name="handle"/> really is: on Linux the path of the open file itself, elsewhere
+    /// <paramref name="path"/> resolved now. Null when that cannot be told.
+    /// </summary>
+    internal static string? OpenedPath(SafeFileHandle handle, string path)
     {
         ArgumentNullException.ThrowIfNull(handle);
         string? opened = null;
@@ -87,7 +93,7 @@ internal static partial class SkillFileWriter
             opened = new FileInfo(descriptor).LinkTarget;
         }
 
-        return IsUnder(opened ?? FolderPaths.Resolved(path), folder);
+        return opened ?? FolderPaths.Resolved(path);
     }
 
     /// <summary>Whether a real path is inside the real folder <paramref name="folder"/>, compared ordinally with the folder plus a separator.</summary>
