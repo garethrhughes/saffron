@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The workflow strip under a workflow thread's header (feature 0018, section 2; Main, StagesDetails; DQ-188, DQ-189):
+     "WORKFLOW", the pills joined by rules, the loop's sentence, "round n of m" at the right, a 1 px divider, the
+     Conversation | Stages switch and, once a report is written, Open report. Parts are 10 apart, drawn as margins so a
+     hidden part takes no gap. As it narrows the sentence goes into the round's tooltip, then only the pills give way,
+     in a box that scrolls sideways with 24 px fades at an edge that has more (WorkflowStripFit, from the code-behind). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.WorkflowStripView"
+             x:DataType="t:WorkflowStripViewModel">
+    <Grid RowDefinitions="Auto,Auto" RowSpacing="0" BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+        <Grid Grid.Row="0" x:Name="Row" d:DesignId.Id="div:Workflow" Padding="{x:Static d:Metrics+WorkflowStrip.Padding}"
+              ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="0"
+              AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding AccessibleName}">
+            <Label Grid.Column="0" x:Name="WorkflowLabel" Text="{Binding WorkflowLabel}" Style="{StaticResource Text.SectionLabel}"
+                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+
+            <Grid Grid.Column="1" x:Name="PillsBox" d:DesignId.Id="div:pills" Margin="{x:Static d:Metrics+WorkflowStrip.GapBefore}" VerticalOptions="Center">
+                <ScrollView x:Name="PillsScroll" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                    <HorizontalStackLayout x:Name="Pills" Spacing="{x:Static d:Metrics+WorkflowStrip.Gap}"
+                                           BindableLayout.ItemsSource="{Binding Pills}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="t:StripPillViewModel">
+                                <HorizontalStackLayout Spacing="{x:Static d:Metrics+WorkflowStrip.Gap}">
+                                    <BoxView WidthRequest="{x:Static d:Metrics+WorkflowStrip.RuleWidth}"
+                                             HeightRequest="{x:Static d:Metrics+WorkflowStrip.RuleHeight}"
+                                             Color="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                             IsVisible="{Binding HasRuleBefore}" AutomationProperties.IsInAccessibleTree="False" />
+                                    <c:ContentButton Variant="StripPill" VerticalOptions="Center"
+                                                     d:DesignId.Id="{Binding Label, StringFormat='button:{0}'}"
+                                                     SemanticProperties.Description="{Binding AccessibleName}"
+                                                     Command="{Binding OpenCommand}">
+                                        <Border Padding="{x:Static d:Metrics+WorkflowStrip.PillPadding}"
+                                                StrokeThickness="{x:Static d:Metrics+WorkflowStrip.PillBorder}"
+                                                Stroke="{DynamicResource Color.BorderColor}">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                                            </Border.StrokeShape>
+                                            <Border.Triggers>
+                                                <DataTrigger TargetType="Border" Binding="{Binding IsCurrent}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
+                                                </DataTrigger>
+                                            </Border.Triggers>
+                                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+WorkflowStrip.PillGap}">
+                                                <c:StatusMark Kind="{Binding Mark}" GlyphSize="{x:Static d:Metrics+WorkflowStrip.PillMark}"
+                                                              VerticalOptions="Center" />
+                                                <Label Text="{Binding Label}" Style="{StaticResource Text.Caption}"
+                                                       TextColor="{DynamicResource Color.TextPrimary}" VerticalOptions="Center">
+                                                    <Label.Triggers>
+                                                        <DataTrigger TargetType="Label" Binding="{Binding IsCurrent}" Value="True">
+                                                            <Setter Property="Style" Value="{StaticResource Text.CaptionSemibold}" />
+                                                            <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                                        </DataTrigger>
+                                                    </Label.Triggers>
+                                                </Label>
+                                            </HorizontalStackLayout>
+                                        </Border>
+                                    </c:ContentButton>
+                                </HorizontalStackLayout>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </HorizontalStackLayout>
+                </ScrollView>
+                <!-- DQ-189: a 24 px fade at an edge that has more pills past it, as the diff's (DQ-70). -->
+                <Border StrokeThickness="0" x:Name="LeftFade" WidthRequest="{x:Static d:Metrics+WorkflowStrip.FadeWidth}" HorizontalOptions="Start"
+                         InputTransparent="True" IsVisible="False">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="{DynamicResource Color.SurfaceAlt}" Offset="0" />
+                            <GradientStop Color="{DynamicResource Color.SurfaceAltClear}" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Border StrokeThickness="0" x:Name="RightFade" WidthRequest="{x:Static d:Metrics+WorkflowStrip.FadeWidth}" HorizontalOptions="End"
+                         InputTransparent="True" IsVisible="False">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="{DynamicResource Color.SurfaceAltClear}" Offset="0" />
+                            <GradientStop Color="{DynamicResource Color.SurfaceAlt}" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+            </Grid>
+
+            <HorizontalStackLayout Grid.Column="2" x:Name="Sentence" Margin="{x:Static d:Metrics+WorkflowStrip.GapBefore}"
+                                   Spacing="{x:Static d:Metrics+WorkflowStrip.LoopGap}" VerticalOptions="Center"
+                                   IsVisible="{Binding SentenceShown}">
+                <Path c:Icon.Data="{x:Static c:IconPaths.Loop}" c:Icon.Size="{x:Static d:Metrics+WorkflowStrip.LoopIconSize}"
+                      c:Icon.StrokeWidth="{x:Static d:Metrics+WorkflowStrip.LoopIconStroke}"
+                      Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                <Label x:Name="SentenceLabel" Text="{Binding LoopSentence}" Style="{StaticResource Text.Caption}"
+                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+            </HorizontalStackLayout>
+
+            <Label Grid.Column="4" x:Name="RoundLabel" Text="{Binding RoundText}" Style="{StaticResource Text.Mono12}"
+                   Margin="{x:Static d:Metrics+WorkflowStrip.GapBefore}" d:DesignId.Id="span:round"
+                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" IsVisible="{Binding HasRound}"
+                   c:Tooltip.Text="{Binding RoundTooltip}" />
+
+            <BoxView Grid.Column="5" Margin="{x:Static d:Metrics+WorkflowStrip.GapBefore}"
+                     WidthRequest="{x:Static d:Metrics+WorkflowStrip.DividerWidth}"
+                     HeightRequest="{x:Static d:Metrics+WorkflowStrip.DividerHeight}"
+                     Color="{DynamicResource Color.BorderColor}" VerticalOptions="Center"
+                     AutomationProperties.IsInAccessibleTree="False" />
+
+            <!-- DQ-188: Conversation | Stages, drawn as the panel's view switch; both 500. -->
+            <Border Grid.Column="6" x:Name="Switch" d:DesignId.Id="div:Thread view" Margin="{x:Static d:Metrics+WorkflowStrip.GapBefore}"
+                    StrokeThickness="0" VerticalOptions="Center" Padding="{x:Static d:Metrics+WorkflowStrip.SwitchPadding}"
+                    BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                    AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding SwitchName}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+WorkflowStrip.SwitchRadius}" />
+                </Border.StrokeShape>
+                <HorizontalStackLayout Spacing="{x:Static d:Metrics+WorkflowStrip.SwitchGap}">
+                    <c:ContentButton Variant="Segment" d:DesignId.Id="button:Conversation"
+                                     SemanticProperties.Description="{Binding ConversationName}"
+                                     Command="{Binding ShowConversationCommand}">
+                        <Border StrokeThickness="0" Padding="{x:Static d:Metrics+WorkflowStrip.SwitchButtonPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+WorkflowStrip.SwitchButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsConversation}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Label Text="{Binding ConversationText}" Style="{StaticResource Text.CaptionMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                        </Border>
+                    </c:ContentButton>
+                    <c:ContentButton Variant="Segment" d:DesignId.Id="button:Stages"
+                                     SemanticProperties.Description="{Binding StagesName}"
+                                     Command="{Binding ShowStagesCommand}">
+                        <Border StrokeThickness="0" Padding="{x:Static d:Metrics+WorkflowStrip.SwitchButtonPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+WorkflowStrip.SwitchButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsStagesOpen}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Label Text="{Binding StagesText}" Style="{StaticResource Text.CaptionMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                        </Border>
+                    </c:ContentButton>
+                </HorizontalStackLayout>
+            </Border>
+
+            <!-- DQ-188: once a report is written. Opening it is the file view's (stream D): disabled until then. -->
+            <c:ContentButton Grid.Column="7" x:Name="ReportButton" Variant="Raised" d:DesignId.Id="button:Open report"
+                             Margin="{x:Static d:Metrics+WorkflowStrip.GapBefore}" VerticalOptions="Center"
+                             IsVisible="{Binding HasReport}" SemanticProperties.Description="{Binding OpenReportText}"
+                             Command="{Binding OpenReportCommand}">
+                <Border Padding="{x:Static d:Metrics+WorkflowStrip.ReportPadding}"
+                        StrokeThickness="{x:Static d:Metrics+WorkflowStrip.ReportBorder}"
+                        Stroke="{DynamicResource Color.BorderColor}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+WorkflowStrip.ReportRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="{Binding OpenReportText}" Style="{StaticResource Text.CaptionMedium}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+            </c:ContentButton>
+        </Grid>
+        <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+WorkflowStrip.BorderWidth}"
+                 Color="{DynamicResource Color.BorderColor}" />
+    </Grid>
+</ContentView>

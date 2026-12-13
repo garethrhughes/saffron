@@ -1,0 +1,10 @@
+{
+  "frame": "StagesDetails.dc.html, the strip with Stages selected and Open report (DQ-188); its mock sits at x 70, so sizes only",
+  "elements": [
+    { "id": "div:Workflow", "reference": "div:Workflow#2", "compare": ["h"] },
+    { "id": "div:Thread view", "reference": "div:Thread view#2", "compare": ["w", "h"] },
+    { "id": "button:Conversation", "reference": "button:Conversation#2", "compare": ["w", "h"] },
+    { "id": "button:Stages", "reference": "button:Stages#2", "compare": ["w", "h"] },
+    { "id": "button:Open report", "reference": "button:Open report", "compare": ["w", "h"] }
+  ]
+}

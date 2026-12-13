@@ -1,0 +1,12 @@
+{
+  "frame": "StagesDetails.dc.html, the strip with Conversation selected (DQ-188, DQ-189); its mock sits at x 70, so sizes only",
+  "elements": [
+    { "id": "div:Workflow", "reference": "div:Workflow#1", "compare": ["h"] },
+    { "id": "button:Architect", "reference": "button:Architect#1", "compare": ["w", "h"] },
+    { "id": "button:Developer", "reference": "button:Developer#1", "compare": ["w", "h"] },
+    { "id": "button:Reviewer", "reference": "button:Reviewer#1", "compare": ["w", "h"] },
+    { "id": "div:Thread view", "reference": "div:Thread view#1", "compare": ["w", "h"] },
+    { "id": "button:Conversation", "reference": "button:Conversation#1", "compare": ["w", "h"] },
+    { "id": "button:Stages", "reference": "button:Stages#1", "compare": ["w", "h"] }
+  ]
+}

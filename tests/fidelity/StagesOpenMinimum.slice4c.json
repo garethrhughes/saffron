@@ -1,0 +1,10 @@
+{
+  "frame": "REGRESSION GUARD StagesOpenMinimum.reference.json (RunView's rules at 960 by 640; not a designer frame)",
+  "elements": [
+    { "id": "nav:Stages", "compare": ["x", "y", "w", "h"] },
+    { "id": "section:Stage detail", "compare": ["x", "y", "w", "h"] },
+    { "id": "pre:json", "compare": ["x", "w"] },
+    { "id": "div:Thread view", "compare": ["x", "w", "h"] },
+    { "id": "button:Open report", "compare": ["x", "w", "h"] }
+  ]
+}

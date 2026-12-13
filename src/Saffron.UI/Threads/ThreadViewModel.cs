@@ -14,8 +14,17 @@ namespace Saffron.UI.Threads;
 /// <summary>What a thread view model is built from. One per window.</summary>
 /// <param name="Changes">What a thread changed, for its Changes panel (feature 0005).</param>
 /// <param name="Dialogs">The window's one modal dialog (frame Dialogs): deleting a thread asks there.</param>
+/// <param name="Stages">A workflow thread's strip and Stages view (feature 0018).</param>
 public sealed record ThreadServices(
-    IThreadService Threads, IUiDispatcher Ui, IKeyboardService Keyboard, ProviderDirectory Providers, TimeProvider Time, Action OpenProviders, IChangesService Changes, DialogPresenter Dialogs);
+    IThreadService Threads,
+    IUiDispatcher Ui,
+    IKeyboardService Keyboard,
+    ProviderDirectory Providers,
+    TimeProvider Time,
+    Action OpenProviders,
+    IChangesService Changes,
+    DialogPresenter Dialogs,
+    IThreadStages Stages);
 
 /// <summary>
 /// One open thread: its header, its transcript rows, its composer, its event log and its Changes panel. Every change arrives as
@@ -37,6 +46,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Opens and closes the right-hand panel on its Events view: Ctrl+Shift+E on Linux and Windows, ⌘E on macOS (DQ-16, item 5).</summary>
     public static readonly KeyChord EventsChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "E");
 
+    /// <summary>
+    /// Opens a workflow thread's Stages view at the step it is at, and from Stages goes back to the conversation: Ctrl+Shift+G
+    /// on Linux and Windows, ⌘⇧G on macOS (feature 0018, AC-5; DQ-188).
+    /// </summary>
+    public static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "G");
+
     /// <summary>The Delete key: what the ⋯ menu's Delete thread… row shows as its key cap (frame Dialogs).</summary>
     public static readonly KeyChord DeleteChord = new(KeyModifiers.None, KeyNames.Delete);
 
@@ -47,12 +62,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private IDisposable? _menuEscape;
     private IDisposable? _changesKey;
     private IDisposable? _eventsKey;
+    private IDisposable? _stagesKey;
+    private IDisposable? _stagesEscape;
+    private Subscription? _stagesSubscription;
     private bool _isShown;
     private long _oldestLoadedSeq;
     private bool _isLoadingOlder;
     private readonly string _eventsKeyCap;
     private readonly string _deleteKeyCap;
     private readonly RelayCommand _eventsFromMenu;
+    private readonly string _stagesKeyCap;
+    private readonly RelayCommand _stagesFromMenu;
     private readonly RelayCommand _deleteFromMenu;
     private FailureCardRow? _card;
     private ApprovalCardRow? _approval;
@@ -71,6 +91,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _eventsKeyCap = services.Keyboard.Describe(EventsChord);
         _deleteKeyCap = services.Keyboard.Describe(DeleteChord);
         _eventsFromMenu = new RelayCommand(EventsFromMenu);
+        _stagesKeyCap = services.Keyboard.Describe(StagesChord);
+        _stagesFromMenu = new RelayCommand(StagesFromMenu);
+        Strip = new WorkflowStripViewModel(OpenStages, ShowConversation);
+        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, ShowConversation);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         MoreMenu = BuildMoreMenu();
         Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync) };
@@ -99,6 +123,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public ComposerViewModel Composer { get; }
 
     public EventLogViewModel EventLog { get; }
+
+    /// <summary>The workflow strip under the header (feature 0018, section 2); not drawn on a thread that runs no workflow.</summary>
+    public WorkflowStripViewModel Strip { get; }
+
+    /// <summary>The Stages view (feature 0018, section 3), in place of the thread's middle and right panes while open.</summary>
+    public StagesViewModel Stages { get; }
+
+    /// <summary>Stages shows in place of the transcript, the composer and the right-hand panel (DQ-188).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsConversationShown))]
+    public partial bool IsStagesOpen { get; private set; }
+
+    /// <summary>The transcript and the composer show: Stages is not open.</summary>
+    public bool IsConversationShown => !IsStagesOpen;
 
     /// <summary>The Changes panel's content. It asks for nothing until the panel is open and this thread is shown.</summary>
     public ChangesViewModel Changes { get; }
@@ -251,6 +289,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public void Activate()
     {
         _subscription ??= Subscription.Start(token => _services.Threads.ObserveAsync(Id, PageSize, token), _services.Ui, Apply);
+        _stagesSubscription ??= Subscription.Start(token => _services.Stages.ObserveStagesAsync(Id, token), _services.Ui, ApplyStages);
         if (_isShown)
         {
             return;
@@ -267,8 +306,81 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             Toggle(ThreadPanelView.Events, PanelFocusReturn.WhereItWas);
             return true;
         });
+        _stagesKey = _services.Keyboard.Register(StagesChord, () =>
+        {
+            if (!Strip.IsShown)
+            {
+                return false;
+            }
+
+            if (IsStagesOpen)
+            {
+                ShowConversation();
+            }
+            else
+            {
+                OpenStages(null);
+            }
+
+            return true;
+        });
         ChangesPanel.PropertyChanged += OnChangesPanelChanged;
         FollowChangesPanel();
+    }
+
+    /// <summary>The thread's strip and Stages, whole, each time its workflow events change. A thread that runs none has neither.</summary>
+    public void ApplyStages(StagesView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        bool changed = !Strip.HasArrived || Strip.IsShown != view.IsWorkflow;
+        Stages.Apply(view);
+        Strip.Apply(view);
+        if (changed)
+        {
+            MoreMenu = BuildMoreMenu();
+        }
+
+        if (!view.IsWorkflow && IsStagesOpen)
+        {
+            ShowConversation();
+        }
+    }
+
+    /// <summary>
+    /// Opens Stages in place of the conversation (AC-5) at <paramref name="key"/>, or at the step the workflow is at when
+    /// it is null. A thread that runs no workflow has no Stages. Escape goes back while it shows.
+    /// </summary>
+    public void OpenStages(string? key)
+    {
+        if (!Strip.IsShown)
+        {
+            return;
+        }
+
+        SetMoreMenu(false);
+        IsStagesOpen = true;
+        Strip.IsStagesOpen = true;
+        Stages.Show(key);
+        _stagesEscape ??= _services.Keyboard.Register(EscapeChord, () =>
+        {
+            if (!IsStagesOpen)
+            {
+                return false;
+            }
+
+            ShowConversation();
+            return true;
+        });
+    }
+
+    /// <summary>Back to the thread's conversation, with its scroll as it was (AC-5).</summary>
+    public void ShowConversation()
+    {
+        IsStagesOpen = false;
+        Strip.IsStagesOpen = false;
+        Stages.Hide();
+        _stagesEscape?.Dispose();
+        _stagesEscape = null;
     }
 
     /// <summary>Applies one batch, in order. A delta of a kind this build does not know is ignored.</summary>
@@ -780,6 +892,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private IReadOnlyList<PopupMenuItem> BuildMoreMenu() =>
     [
         new PopupMenuItem(EventsViewText, _eventsFromMenu, IconPaths.List, _eventsKeyCap),
+        .. Strip.IsShown ? [new PopupMenuItem(StageSentences.Stages, _stagesFromMenu, IconPaths.Stages, _stagesKeyCap)] : Array.Empty<PopupMenuItem>(),
         new PopupMenuItem(PlaceSentences.DeleteThreadItem, _deleteFromMenu, IconPaths.Trash, _deleteKeyCap, IsDanger: true, StartsGroup: true),
     ];
 
@@ -789,6 +902,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         SetMoreMenu(false);
         Open(ThreadPanelView.Events, PanelFocusReturn.MoreButton);
     }
+
+    // Opens Stages at the step the workflow is at (DQ-188: "Stages" in ⋯ after Events).
+    private void StagesFromMenu()
+    {
+        SetMoreMenu(false);
+        OpenStages(null);
+    }
+
+    // The transcript's rows for an item of an opened Stages row: tools and messages drawn as the thread draws them.
+    private IEnumerable<TranscriptRow> DetailRowsFor(ThreadItem item) => item is StepHeaderItem step ? [new StepHeaderRow(step)] : RowsFor(item);
 
     private void DeleteFromMenu()
     {
@@ -840,6 +963,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _changesKey = null;
         _eventsKey?.Dispose();
         _eventsKey = null;
+        _stagesKey?.Dispose();
+        _stagesKey = null;
+        _stagesEscape?.Dispose();
+        _stagesEscape = null;
+        _stagesSubscription?.Dispose();
+        Stages.Dispose();
         if (_isShown)
         {
             _isShown = false;

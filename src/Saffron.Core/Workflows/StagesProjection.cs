@@ -104,7 +104,7 @@ public sealed class StagesFold
     public const string NeedsYouLabel = "needs you";
 
     /// <summary>A pill's label for a step that has not run (DQ-191); Stages draws no row for one.</summary>
-    public const string NotYetLabel = "not yet";
+    public const string NotYetLabel = StageLabels.NotYet;
 
     private const string Separator = " · ";
     private const string LevelSeparator = " › ";

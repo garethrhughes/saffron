@@ -6,6 +6,13 @@ namespace Saffron.Contracts.Threads;
 /// </summary>
 public enum StageMark { NotYet, Done, Working, NeedsYou, Failed, Stopped, Skipped }
 
+/// <summary>Words of the strip and Stages that the engine and the UI both write (DQ-191).</summary>
+public static class StageLabels
+{
+    /// <summary>A step that has not run: a pill's mark in words, and Stages' label for one (DQ-191).</summary>
+    public const string NotYet = "not yet";
+}
+
 /// <summary>What a Stages row stands for: a step execution of each kind, a step passed over, or the workflow's end.</summary>
 public enum StageKind { Agent, Gate, Run, Report, Skipped, Done }
 

@@ -1,0 +1,152 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>One line of what a step was given: DQ-195's diff line is drawn in the secondary ink where the diff went.</summary>
+public sealed record GivenLine(string Text, bool IsDiffLine);
+
+/// <summary>
+/// The opened Stages row (feature 0018, AC-6; RunView, StagesDetails): "STEP n · ROUND r" over its name, then the Result
+/// tab (the returned fields as the returned block draws them, the raw JSON beside, What happened next under the fields),
+/// What it was given, Tool calls and Conversation. Updated in place as the step runs.
+/// </summary>
+public sealed partial class StageDetailViewModel : ObservableObject
+{
+    private readonly Func<ThreadItem, IEnumerable<TranscriptRow>> _rowsFor;
+
+    /// <param name="rowsFor">The transcript's rows for an item, so the tabs draw tools and messages as the thread does.</param>
+    public StageDetailViewModel(StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor)
+    {
+        _rowsFor = rowsFor;
+        Update(detail);
+    }
+
+    public string JsonTitle { get; } = StageSentences.ReturnedJson.ToUpperInvariant();
+
+    public string JsonMatches { get; } = StageSentences.MatchesInterface;
+
+    public string NextTitle { get; } = StageSentences.WhatHappenedNext.ToUpperInvariant();
+
+    /// <summary>DQ-195's line above the text.</summary>
+    public string GivenNote { get; } = StageSentences.GivenRebuilt;
+
+    /// <summary>For a step that is sent nothing (a gate, a run step, a report): DQ-183's sentence.</summary>
+    public string GivenNothing { get; } = StageSentences.GivenNothing;
+
+    public string NoToolCalls { get; } = StageSentences.NoToolCalls;
+
+    public string NoMessages { get; } = StageSentences.NoMessages;
+
+    public VirtualRows<TranscriptRow> ToolRows { get; } = new();
+
+    public VirtualRows<TranscriptRow> ConversationRows { get; } = new();
+
+    /// <summary>The row's key: what the detail stands for.</summary>
+    [ObservableProperty]
+    public partial string Key { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string StepText { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string Name { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFields))]
+    public partial IReadOnlyList<ReturnedFieldRow> Fields { get; private set; } = [];
+
+    public bool HasFields => Fields.Count > 0;
+
+    /// <summary>What the Result tab says for a row that returned nothing: why, when the row says (AC-6).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasResultNote))]
+    public partial string? ResultNote { get; private set; }
+
+    public bool HasResultNote => ResultNote is not null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasJson))]
+    public partial string Json { get; private set; } = string.Empty;
+
+    public bool HasJson => Json.Length > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNext))]
+    public partial StageNext? Next { get; private set; }
+
+    public bool HasNext => Next is not null;
+
+    public string NextCondition => Next?.Condition ?? string.Empty;
+
+    /// <summary>"true" or "false", in Geist Mono (DQ-192): never a value the condition read.</summary>
+    public string NextResult => Next is { } next ? (next.Result ? "true" : "false") : string.Empty;
+
+    public string NextSentence => Next?.Sentence ?? string.Empty;
+
+    /// <summary>Said as one: "until reviewer.verdict == "approved", false. The loop went round again: Developer, round 2."</summary>
+    public string NextName => Next is null ? string.Empty : $"{NextTitle}: {NextCondition}, {NextResult}. {NextSentence}";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGiven), nameof(HasNoGiven))]
+    public partial IReadOnlyList<GivenLine> GivenLines { get; private set; } = [];
+
+    public bool HasGiven => GivenLines.Count > 0;
+
+    public bool HasNoGiven => !HasGiven;
+
+    [ObservableProperty]
+    public partial bool HasToolCalls { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasConversation { get; private set; }
+
+    /// <summary>Takes the row's latest value.</summary>
+    public void Update(StageDetail detail)
+    {
+        ArgumentNullException.ThrowIfNull(detail);
+        Key = detail.Row.Key;
+        StepText = StageSentences.StepLine(detail.Row);
+        Name = detail.Row.Name;
+        Fields = detail.Result is { } result ? [.. result.Fields.Select(field => new ReturnedFieldRow(field))] : [];
+        ResultNote = Fields.Count > 0 ? null : StageSentences.ResultNote(detail.Row);
+        Json = detail.Result?.Json ?? string.Empty;
+        Next = detail.Next;
+        OnPropertyChanged(nameof(NextCondition));
+        OnPropertyChanged(nameof(NextResult));
+        OnPropertyChanged(nameof(NextSentence));
+        OnPropertyChanged(nameof(NextName));
+        GivenLines = detail.Given is { } given
+            ? [.. given.Split('\n').Select(line => new GivenLine(line, detail.DiffLine is { } diff && line == diff))]
+            : [];
+        ToolRows.Reset(Grouped([.. detail.ToolCalls.SelectMany(_rowsFor)]));
+        ConversationRows.Reset([.. detail.Conversation.SelectMany(_rowsFor)]);
+        HasToolCalls = ToolRows.Count > 0;
+        HasConversation = ConversationRows.Count > 0;
+    }
+
+    // Calls side by side are one box, as the transcript draws them (feature 0002).
+    private static TranscriptRow[] Grouped(TranscriptRow[] rows)
+    {
+        for (int index = 0; index < rows.Length; index++)
+        {
+            if (rows[index] is not ToolCallRow call)
+            {
+                continue;
+            }
+
+            bool afterCall = index > 0 && rows[index - 1] is ToolCallRow;
+            bool beforeCall = index < rows.Length - 1 && rows[index + 1] is ToolCallRow;
+            call.Position = (afterCall, beforeCall) switch
+            {
+                (false, false) => GroupPosition.Only,
+                (false, true) => GroupPosition.First,
+                (true, true) => GroupPosition.Middle,
+                _ => GroupPosition.Last,
+            };
+        }
+
+        return rows;
+    }
+}

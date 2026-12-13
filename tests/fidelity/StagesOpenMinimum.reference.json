@@ -1,0 +1,13 @@
+{
+ "frame": "REGRESSION GUARD: Stages open at the minimum window (no frame; RunView's widths, feature 0018)",
+ "title": "Stages at 960 by 640, written from RunView's own rules: the list keeps its 320 from x 304 and the detail takes the rest, 336 from x 624; the Result tab's columns split 288 (336 less 24 each side) as flex 3 1 360 and 2 1 282 with a 24 gap shrink, 148.04 and 115.96, so the JSON box starts at 624 + 24 + 148.04 + 24 = 820.04 and its text block, inside its 1 px border, at 821.04, 113.96 wide. The thread is done, so its header has no Pause and is 56 tall, as RunView's; the strip under it is 43.5 and its border 1, so the panes start at y 144.5. The strip carries no round (the workflow has finished) and Open report: the switch ends 10 before Open report, which ends 20 from the right edge",
+ "viewport": { "w": 960, "h": 640 },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  { "tag": "nav", "label": "Stages", "x": 304, "y": 144.5, "w": 320, "h": 495.5 },
+  { "tag": "section", "label": "Stage detail", "x": 624, "y": 144.5, "w": 336, "h": 495.5 },
+  { "tag": "pre", "label": "json", "x": 821.04, "y": 0, "w": 113.96, "h": 0 },
+  { "tag": "div", "label": "Thread view", "x": 681, "y": 109, "w": 159.5, "h": 27.5 },
+  { "tag": "button", "label": "Open report", "x": 850.5, "y": 109, "w": 89.5, "h": 27.5 }
+ ]
+}

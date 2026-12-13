@@ -91,7 +91,8 @@ public sealed class SaffronApp : Application
                 TimeProvider.System,
                 shell.OpenProviders,
                 _services.GetRequiredService<IChangesService>(),
-                new DialogPresenter(_services.GetRequiredService<IKeyboardService>()));
+                new DialogPresenter(_services.GetRequiredService<IKeyboardService>()),
+                _services.GetRequiredService<IThreadStages>());
             return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers));
         });
         _ = session.StartAsync(CancellationToken.None);

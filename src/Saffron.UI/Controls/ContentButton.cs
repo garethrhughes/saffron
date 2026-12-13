@@ -64,6 +64,9 @@ public enum ButtonVariant
     /// <summary>A card's button with no fill and no border, in title ink: the sign-off card's Stop (ThreadCards, DQ-10).</summary>
     CardGhost,
 
+    /// <summary>A pill of the workflow strip: a step, which opens Stages at its latest execution (Main; StagesDetails).</summary>
+    StripPill,
+
     /// <summary>A row of a <see cref="Popover"/> list. One that can't be chosen dims its own words (WorkflowRows, DQ-124).</summary>
     PopoverRow,
 }

@@ -27,6 +27,9 @@ public static class DerivedRoles
         // DQ-74: a hidden character's tag. DQ-70: where the diff's right-edge fade starts, term-bg with nothing of it showing.
         ("warn-tag", "warn", 16),
         ("term-bg-clear", "term-bg", 0),
+
+        // DQ-189: where the workflow strip's edge fades start, surface-alt with nothing of it showing.
+        ("surface-alt-clear", "surface-alt", 0),
     ];
 
     /// <summary>

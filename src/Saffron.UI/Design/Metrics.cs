@@ -1459,4 +1459,145 @@ public static class Metrics
 
         public static readonly Thickness SeparatorMargin = new(0, SeparatorMarginVertical);
     }
+
+    /// <summary>
+    /// The workflow strip under a workflow thread's header (Main; StagesDetails, DQ-188 and DQ-189): surface-alt, padding
+    /// 8 by 20 (StagesDetails, the strip that carries the switch; Main's has none and pads 10), 10 between its parts, a
+    /// 1 px border under it (Main). "Workflow" in 11 px 500 capitals; pills of 12 px with 3 by 10 padding, a 1 px border
+    /// and the full radius, the mark 6 before the name, joined by an 18 by 1 rule; the loop's 13 px icon 6 before its
+    /// sentence; the round; a 1 by 20 divider; the Conversation | Stages switch (padding 2, radius 8, 2 between its
+    /// buttons, which pad 3 by 10 at radius 6); Open report, padding 4 by 10 in a 1 px border at radius 8.
+    /// </summary>
+    public static class WorkflowStrip
+    {
+        public const double PaddingVertical = 8;
+        public const double PaddingHorizontal = 20;
+        public const double Gap = 10;
+        public const double BorderWidth = 1;
+        public const double PillPaddingVertical = 3;
+        public const double PillPaddingHorizontal = 10;
+        public const double PillBorder = 1;
+        public const double PillGap = 6;
+        public const double PillMark = 11;
+        public const double RuleWidth = 18;
+        public const double RuleHeight = 1;
+        public const double LoopIconSize = 13;
+        public const double LoopIconStroke = 2;
+        public const double LoopGap = 6;
+        public const double DividerWidth = 1;
+        public const double DividerHeight = 20;
+        public const double SwitchPaddingAll = 2;
+        public const double SwitchGap = 2;
+        public const double SwitchRadius = 8;
+        public const double SwitchButtonRadius = 6;
+        public const double SwitchButtonPaddingVertical = 3;
+        public const double SwitchButtonPaddingHorizontal = 10;
+        public const double ReportPaddingVertical = 4;
+        public const double ReportPaddingHorizontal = 10;
+        public const double ReportBorder = 1;
+        public const double ReportRadius = 8;
+
+        /// <summary>DQ-189: a 24 px fade at each edge of the pills that has more, as the diff's (DQ-70).</summary>
+        public const double FadeWidth = 24;
+
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+        public static readonly Thickness PillPadding = new(PillPaddingHorizontal, PillPaddingVertical);
+        public static readonly Thickness SwitchPadding = new(SwitchPaddingAll);
+        public static readonly Thickness SwitchButtonPadding = new(SwitchButtonPaddingHorizontal, SwitchButtonPaddingVertical);
+        public static readonly Thickness ReportPadding = new(ReportPaddingHorizontal, ReportPaddingVertical);
+
+        /// <summary>The gap before a part that follows another in the row.</summary>
+        public static readonly Thickness GapBefore = new(Gap, 0, 0, 0);
+    }
+
+    /// <summary>
+    /// The Stages view in place of the thread's middle and right panes (RunView; StagesDetails, DQ-190 and DQ-191). The list
+    /// is 320 wide on surface-alt with a 1 px border at its right, padding 12 by 10, rows 2 apart: 7 by 9 padding at radius
+    /// 7, the mark 10 before the name (13 px 500) and the label (12 px secondary); a section's title in 10 px 700 capitals,
+    /// 10 above and 2 below, 9 in. Rows in a loop or an if go 12 further in than their title, a title 12 further per level
+    /// (DQ-190). The detail: its title block padded 16 24 12, the tabs 12 after it, padding 4 by 10 at radius 6 in a group
+    /// of padding 2 at radius 8; under it the body, padding 4 24 20, the Result tab's two columns 24 apart (flex 3 1 360 and
+    /// 2 1 280), the fields above What happened next 16 under them; the JSON block a 1 px border at radius 10, its title
+    /// row 8 by 14 over a 1 px rule, the text 12 by 14 in Geist Mono 12 at 1.65 on term-bg.
+    /// </summary>
+    public static class Stages
+    {
+        public const double ListWidth = 320;
+        public const double ListBorder = 1;
+        public const double ListPaddingVertical = 12;
+        public const double ListPaddingHorizontal = 10;
+        public const double RowGap = 2;
+        public const double RowRadius = 7;
+        public const double RowPaddingVertical = 7;
+        public const double RowPaddingRight = 9;
+        public const double RowItemGap = 10;
+
+        /// <summary>DQ-190: a row or a title outside every block sits 9 in; each level of nesting 12 more.</summary>
+        public const double IndentBase = 9;
+        public const double IndentStep = 12;
+        public const double TitleMarginTop = 10;
+        public const double TitleMarginBottom = 2;
+
+        public const double DetailHeaderGap = 12;
+        public const double DetailTitleGap = 2;
+        public const double TabsPaddingAll = 2;
+        public const double TabsGap = 2;
+        public const double TabsRadius = 8;
+        public const double TabRadius = 6;
+        public const double TabPaddingVertical = 4;
+        public const double TabPaddingHorizontal = 10;
+        public const double BodyGap = 24;
+        public const double ResultLeftBasis = 360;
+        public const double ResultLeftGrow = 3;
+        public const double ResultRightBasis = 280;
+        public const double ResultRightGrow = 2;
+        public const double ResultLeftGap = 16;
+        public const double CardBorder = 1;
+        public const double CardRadius = 10;
+        public const double CardGap = 6;
+        public const double NextLineGap = 4;
+        public const double JsonTitleGap = 10;
+        public const double JsonMark = 12;
+        public const double JsonMarkGap = 6;
+        public const double GivenGap = 3;
+        public const double GivenRadius = 8;
+
+        /// <summary>What happened next's condition and result: Geist Mono 12 (DQ-192).</summary>
+        public const double MonoSize = 12;
+
+        public static readonly Thickness ListPadding = new(ListPaddingHorizontal, ListPaddingVertical);
+        public static readonly Thickness DetailHeaderPadding = new(24, 16, 24, 12);
+        public static readonly Thickness TabsPadding = new(TabsPaddingAll);
+        public static readonly Thickness TabPadding = new(TabPaddingHorizontal, TabPaddingVertical);
+        public static readonly Thickness BodyPadding = new(24, 4, 24, 20);
+        public static readonly Thickness CardPadding = new(14, 12);
+        public static readonly Thickness JsonTitlePadding = new(14, 8);
+        public static readonly Thickness JsonPadding = new(14, 12);
+        public static readonly Thickness GivenPadding = new(12, 10);
+
+        /// <summary>A row's padding at <paramref name="indent"/> from the list's inner edge.</summary>
+        public static Thickness RowPadding(double indent) => new(indent, RowPaddingVertical, RowPaddingRight, RowPaddingVertical);
+
+        /// <summary>A section title's margin and padding at <paramref name="indent"/>.</summary>
+        public static Thickness TitleMargin(double indent) => new(indent, TitleMarginTop, RowPaddingRight, TitleMarginBottom);
+
+        /// <summary>
+        /// The Result tab's two columns in <paramref name="width"/> (the body inside its padding), as CSS lays out flex 3 1
+        /// 360 and 2 1 280 with a 24 gap: the JSON box's 280 is its content, so with its 1 px border it starts at 282. Free
+        /// room grows them 3 to 2; too little shrinks each by its start, neither below nothing. Each is the outer width.
+        /// </summary>
+        public static (double Left, double Right) ResultColumns(double width)
+        {
+            double rightBasis = ResultRightBasis + (2 * CardBorder);
+            double free = width - BodyGap - ResultLeftBasis - rightBasis;
+            if (free >= 0)
+            {
+                double grow = ResultLeftGrow + ResultRightGrow;
+                return (ResultLeftBasis + (free * ResultLeftGrow / grow), rightBasis + (free * ResultRightGrow / grow));
+            }
+
+            double scaled = ResultLeftBasis + rightBasis;
+            return (Math.Max(0, ResultLeftBasis + (free * ResultLeftBasis / scaled)), Math.Max(0, rightBasis + (free * rightBasis / scaled)));
+        }
+    }
 }

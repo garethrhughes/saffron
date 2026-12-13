@@ -20,6 +20,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of the { } JSON toggle.</summary>
     public const string JsonToggleId = "button:{ } JSON";
 
+    /// <summary>One returned field as the returned block draws it, for the Stages detail's Result tab (feature 0018, AC-6).</summary>
+    internal static Grid ReturnedFieldView(ReturnedFieldRow field) => ReturnedRowView.FieldView(field);
+
     /// <summary>
     /// The returned block (ThreadReturned): a box on surface-alt, the full width of the transcript. Its header row is
     /// "RETURNED", the field count and the { } JSON toggle at the right; then one row per field, its name in Geist Mono 12

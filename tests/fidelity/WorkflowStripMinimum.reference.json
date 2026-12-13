@@ -1,0 +1,13 @@
+{
+ "frame": "REGRESSION GUARD: the workflow strip at the minimum window (no frame; DQ-189, answered 2026-12-14)",
+ "title": "The strip at 960 by 640, written from DQ-189's rule with StagesDetails' widths: the thread region is 656 wide from x 304 (rail 56, side panel 248) and the strip spans it under the 58 header, padding 8 by 20; the loop's sentence has gone into the round's tooltip and only the pills give way. WORKFLOW 70, the round 86, the divider 1 and the switch 159.5 with 10 between parts leave the pills' box 616 - 356.5 = 259.5 from x 404; the switch ends 20 from the right edge; the current pill (Developer, the second) is in view without scrolling",
+ "viewport": { "w": 960, "h": 640 },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  { "tag": "div", "label": "Workflow", "x": 304, "y": 102, "w": 656, "h": 43.5 },
+  { "tag": "div", "label": "pills", "x": 404, "y": 111, "w": 259.5, "h": 25.5 },
+  { "tag": "button", "label": "Developer", "x": 531, "y": 111, "w": 95, "h": 25.5 },
+  { "tag": "span", "label": "round", "x": 673.5, "y": 115, "w": 86, "h": 17.5 },
+  { "tag": "div", "label": "Thread view", "x": 780.5, "y": 110, "w": 159.5, "h": 27.5 }
+ ]
+}

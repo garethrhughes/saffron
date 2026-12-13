@@ -74,8 +74,11 @@ public sealed partial class ThreadView : ContentView
             _thread.PanelOverlays = placement.Overlays;
         }
 
-        bool changes = _thread is { IsChangesOpen: true };
-        bool events = _thread is { IsEventsOpen: true };
+        // DQ-188: Stages takes the panel's place while it is open; the panel comes back as it was.
+        bool stages = _thread is { IsStagesOpen: true };
+        StagesPane.IsVisible = stages;
+        bool changes = _thread is { IsChangesOpen: true } && !stages;
+        bool events = _thread is { IsEventsOpen: true } && !stages;
         bool open = changes || events;
         if (open && !_panelWasOpen)
         {
@@ -298,7 +301,8 @@ public sealed partial class ThreadView : ContentView
 
     private void OnThreadChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(ThreadViewModel.IsChangesOpen) or nameof(ThreadViewModel.IsEventsOpen))
+        if (args.PropertyName is nameof(ThreadViewModel.IsChangesOpen) or nameof(ThreadViewModel.IsEventsOpen)
+            or nameof(ThreadViewModel.IsStagesOpen))
         {
             ShowPanel();
         }

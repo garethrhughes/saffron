@@ -1,0 +1,10 @@
+{
+  "frame": "REGRESSION GUARD WorkflowStripMinimum.reference.json (DQ-189 at 960 by 640; not a designer frame)",
+  "elements": [
+    { "id": "div:Workflow", "compare": ["x", "w", "h"] },
+    { "id": "div:pills", "compare": ["x", "w"], "textSized": true },
+    { "id": "button:Developer", "compare": ["x", "w"], "textSized": true },
+    { "id": "span:round", "compare": ["x", "w"], "textSized": true },
+    { "id": "div:Thread view", "compare": ["x", "w", "h"] }
+  ]
+}
