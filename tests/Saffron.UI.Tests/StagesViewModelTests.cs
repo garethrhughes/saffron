@@ -17,7 +17,7 @@ namespace Saffron.UI.Tests;
 /// </summary>
 public sealed class StagesViewModelTests
 {
-    private static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "G");
+    private static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "G");
 
     private static async Task<(Harness Harness, ThreadViewModel Thread)> OpenAsync(StagesView? view = null, bool withDetail = true)
     {
@@ -455,6 +455,224 @@ public sealed class StagesViewModelTests
             harness.Ui.Post(thread.Dispose);
 
             harness.Keyboard.Listening(StagesChord).ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public void The_stages_key_is_ctrl_shift_g_and_command_shift_g_on_macos()
+    {
+        // DQ-188: Ctrl+Shift+G, ⌘⇧G on macOS: Shift on every platform, not only where Primary is Ctrl.
+        ThreadViewModel.StagesChord.ShouldBe(StagesChord);
+    }
+
+    [Fact]
+    public async Task The_highlight_is_drawn_only_while_the_list_has_focus()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            await OpenReviewerAsync(harness, thread);
+            harness.Ui.Run(() => thread.Stages.Keys(new KeyChord(KeyModifiers.None, KeyboardStop.Down)));
+            harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Count(row => row.ShowsHighlight)).ShouldBe(0);
+
+            harness.Ui.Post(() => thread.Stages.IsListFocused = true);
+
+            harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Where(row => row.ShowsHighlight).Select(row => row.Key).ToList())
+                .ShouldBe(["s20"]);
+        }
+    }
+
+    [Fact]
+    public async Task Moving_the_highlight_says_the_rows_name()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            await OpenReviewerAsync(harness, thread);
+            List<string> said = [];
+            harness.Ui.Post(() => thread.Stages.Announced += said.Add);
+
+            harness.Ui.Run(() => thread.Stages.Keys(new KeyChord(KeyModifiers.None, KeyboardStop.Down)));
+
+            said.ShouldBe(["Developer, step 2, round 2, done, diff"]);
+        }
+    }
+
+    [Fact]
+    public async Task A_later_value_of_the_same_row_keeps_the_rows_drawn_and_adds_the_new_ones()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            StageDetailViewModel detail = await OpenReviewerAsync(harness, thread);
+            (TranscriptRow first, TranscriptRow second, TranscriptRow message) = harness.Ui.Run(() => (detail.ToolRows[0], detail.ToolRows[1], detail.ConversationRows[0]));
+
+            StageDetail later = Fixtures.ReviewerRoundOne with
+            {
+                ToolCalls = [.. Fixtures.ReviewerRoundOne.ToolCalls, new ToolCallItem(12, "Read", ToolKind.File, "test/providers/", ToolCallStatus.Succeeded, null)],
+
+                // Each value is a fresh projection: the same message in new lists.
+                Conversation = [.. Fixtures.ReviewerRoundOne.Conversation.OfType<AgentMessageItem>().Select(message =>
+                    message with { Blocks = [.. message.Blocks.Select(block => block with { Spans = [.. block.Spans] })] })],
+            };
+            harness.World.Stages.PublishDetail(Fixtures.MainThread, Fixtures.ReviewerRoundOneKey, later);
+            await harness.Ui.Until(() => detail.ToolRows.Count == 3);
+
+            harness.Ui.Run(() => (ReferenceEquals(detail.ToolRows[0], first), ReferenceEquals(detail.ToolRows[1], second), ReferenceEquals(detail.ConversationRows[0], message)))
+                .ShouldBe((true, true, true));
+            harness.Ui.Run(() => detail.ToolRows.Rows.OfType<ToolCallRow>().Select(row => row.Position).ToList())
+                .ShouldBe([GroupPosition.First, GroupPosition.Middle, GroupPosition.Last]);
+        }
+    }
+
+    [Fact]
+    public async Task A_later_value_says_once_that_the_detail_changed()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            StageDetailViewModel detail = await OpenReviewerAsync(harness, thread);
+            int updates = 0;
+            harness.Ui.Post(() => detail.Updated += () => updates++);
+
+            harness.World.Stages.PublishDetail(Fixtures.MainThread, Fixtures.ReviewerRoundOneKey, Fixtures.ReviewerRoundOne with { Next = null });
+            await harness.Ui.Until(() => !detail.HasNext);
+
+            harness.Ui.Run(() => updates).ShouldBe(1);
+        }
+    }
+
+    [Fact]
+    public async Task Disposing_the_thread_lets_go_of_its_stages_and_the_opened_rows_detail()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        {
+            await OpenReviewerAsync(harness, thread);
+            await harness.World.Stages.StagesReadersBecome(Fixtures.MainThread, 1);
+            await harness.World.Stages.DetailReadersBecome(Fixtures.MainThread, Fixtures.ReviewerRoundOneKey, 1);
+
+            harness.Ui.Post(thread.Dispose);
+
+            await harness.World.Stages.StagesReadersBecome(Fixtures.MainThread, 0);
+            await harness.World.Stages.DetailReadersBecome(Fixtures.MainThread, Fixtures.ReviewerRoundOneKey, 0);
+        }
+    }
+
+    [Fact]
+    public async Task The_key_and_the_menu_move_focus_into_the_list_and_going_back_by_key_returns_it_to_the_composer()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.StripView, withDetail: false);
+        using (harness)
+        using (thread)
+        {
+            List<StagesFocus> moves = [];
+            harness.Ui.Post(() => thread.StagesFocusMoves += moves.Add);
+
+            harness.Ui.Run(() => harness.Keyboard.Press(StagesChord));
+            harness.Ui.Run(() => harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Escape)));
+            harness.Ui.Post(() => thread.MoreMenu.Single(item => item.Text == "Stages").Command.Execute(null));
+            harness.Ui.Run(() => harness.Keyboard.Press(StagesChord));
+
+            moves.ShouldBe([StagesFocus.List, StagesFocus.Composer, StagesFocus.List, StagesFocus.Composer]);
+        }
+    }
+
+    [Fact]
+    public async Task A_pill_or_the_switch_opens_stages_without_moving_focus()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.StripView, withDetail: false);
+        using (harness)
+        using (thread)
+        {
+            List<StagesFocus> moves = [];
+            harness.Ui.Post(() => thread.StagesFocusMoves += moves.Add);
+
+            harness.Ui.Post(() => thread.Strip.Pills[0].OpenCommand.Execute(null));
+            harness.Ui.Post(() => thread.Strip.ShowConversationCommand.Execute(null));
+            harness.Ui.Post(() => thread.Strip.ShowStagesCommand.Execute(null));
+
+            harness.Ui.Run(() => (thread.IsStagesOpen, moves.Count)).ShouldBe((true, 0));
+        }
+    }
+
+    [Fact]
+    public async Task Opening_changes_from_the_header_with_stages_open_goes_back_to_the_conversation_first()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            harness.Ui.Post(() => thread.OpenStages(null));
+
+            harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+
+            harness.Ui.Run(() => (thread.IsStagesOpen, thread.IsChangesOpen)).ShouldBe((false, true));
+        }
+    }
+
+    [Fact]
+    public async Task The_events_key_with_stages_open_goes_back_to_the_conversation_and_opens_events()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            harness.Ui.Post(() => thread.OpenStages(null));
+
+            harness.Ui.Run(() => harness.Keyboard.Press(ThreadViewModel.EventsChord)).ShouldBeTrue();
+
+            harness.Ui.Run(() => (thread.IsStagesOpen, thread.IsEventsOpen)).ShouldBe((false, true));
+        }
+    }
+
+    [Fact]
+    public async Task A_gates_result_shows_its_decision_and_feedback_and_says_it_takes_no_message()
+    {
+        StageRow gate = new("g1", StageKind.Gate, "sign_off", "Sign-off", 2, null, StageMark.Done, "approved");
+        StageDetail detail = new(gate, new ReturnedItem(20,
+        [
+            new ReturnedField("decision", ReturnedValueKind.Status, ["approved"], ReturnedMeaning.Ok),
+            new ReturnedField("feedback", ReturnedValueKind.Text, ["Go ahead."]),
+        ], "{\n  \"decision\": \"approved\",\n  \"feedback\": \"Go ahead.\"\n}"), null, [], [], null);
+        StageDetailViewModel shown = await OpenDetailAsync(gate, detail);
+
+        shown.Fields.Select(field => field.Name).ToList().ShouldBe(["decision", "feedback"]);
+        (shown.StepText, shown.HasNoGiven, shown.GivenNothing).ShouldBe(
+            ("STEP 2", true, "Saffron runs this step itself, so it doesn't take a message."));
+    }
+
+    [Fact]
+    public async Task A_run_steps_result_shows_its_exit_code_summary_and_output()
+    {
+        StageRow run = new("r1", StageKind.Run, "check", "Check", 3, null, StageMark.Done, "exit 0");
+        StageDetail detail = new(run, new ReturnedItem(21,
+        [
+            new ReturnedField("exit_code", ReturnedValueKind.Value, ["0"]),
+            new ReturnedField("summary", ReturnedValueKind.Text, ["All 12 tests passed."]),
+            new ReturnedField("output", ReturnedValueKind.Text, ["ok 12"]),
+        ], "{\n  \"exit_code\": 0\n}"), null, [], [], null);
+        StageDetailViewModel shown = await OpenDetailAsync(run, detail);
+
+        shown.Fields.Select(field => field.Name).ToList().ShouldBe(["exit_code", "summary", "output"]);
+        (shown.Name, shown.HasJson, shown.HasNoGiven).ShouldBe(("Check", true, true));
+    }
+
+    private static async Task<StageDetailViewModel> OpenDetailAsync(StageRow row, StageDetail detail)
+    {
+        StagesView view = Fixtures.RunViewStages with { Sections = [new StageSection(StageSectionKind.Steps, null, [], null, [row])] };
+        (Harness harness, ThreadViewModel thread) = await OpenAsync(view, withDetail: false);
+        using (harness)
+        using (thread)
+        {
+            harness.World.Stages.PublishDetail(Fixtures.MainThread, row.Key, detail);
+            harness.Ui.Post(() => thread.OpenStages(row.Key));
+            await harness.Ui.Until(() => thread.Stages.Detail is not null);
+            return harness.Ui.Run(() => thread.Stages.Detail!);
         }
     }
 }

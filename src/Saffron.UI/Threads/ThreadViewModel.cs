@@ -50,7 +50,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// Opens a workflow thread's Stages view at the step it is at, and from Stages goes back to the conversation: Ctrl+Shift+G
     /// on Linux and Windows, ⌘⇧G on macOS (feature 0018, AC-5; DQ-188).
     /// </summary>
-    public static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "G");
+    public static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "G");
 
     /// <summary>The Delete key: what the ⋯ menu's Delete thread… row shows as its key cap (frame Dialogs).</summary>
     public static readonly KeyChord DeleteChord = new(KeyModifiers.None, KeyNames.Delete);
@@ -94,7 +94,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _stagesKeyCap = services.Keyboard.Describe(StagesChord);
         _stagesFromMenu = new RelayCommand(StagesFromMenu);
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation);
-        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, ShowConversation);
+        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         MoreMenu = BuildMoreMenu();
         Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync) };
@@ -315,11 +315,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
             if (IsStagesOpen)
             {
-                ShowConversation();
+                LeaveStages();
             }
             else
             {
-                OpenStages(null);
+                OpenStages(null, StagesFocus.List);
             }
 
             return true;
@@ -350,7 +350,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// Opens Stages in place of the conversation (AC-5) at <paramref name="key"/>, or at the step the workflow is at when
     /// it is null. A thread that runs no workflow has no Stages. Escape goes back while it shows.
     /// </summary>
-    public void OpenStages(string? key)
+    public void OpenStages(string? key) => OpenStages(key, focus: null);
+
+    /// <summary>
+    /// Where focus goes as Stages opens or closes by the keyboard or the menu: into the list, or back to the composer.
+    /// A pill or the switch is clicked where it is, and focus stays there.
+    /// </summary>
+    public event Action<StagesFocus>? StagesFocusMoves;
+
+    private void OpenStages(string? key, StagesFocus? focus)
     {
         if (!Strip.IsShown)
         {
@@ -368,9 +376,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 return false;
             }
 
-            ShowConversation();
+            LeaveStages();
             return true;
         });
+        if (focus is { } moved)
+        {
+            StagesFocusMoves?.Invoke(moved);
+        }
+    }
+
+    // Escape or the chord: back to the conversation, and focus to the composer.
+    private void LeaveStages()
+    {
+        ShowConversation();
+        StagesFocusMoves?.Invoke(StagesFocus.Composer);
     }
 
     /// <summary>Back to the thread's conversation, with its scroll as it was (AC-5).</summary>
@@ -803,7 +822,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     private void Toggle(ThreadPanelView view, PanelFocusReturn opener)
     {
-        if (ChangesPanel.IsOpen && ChangesPanel.View == view)
+        // The panel is hidden while Stages shows: asking for it goes back to the conversation with it open.
+        if (!IsStagesOpen && ChangesPanel.IsOpen && ChangesPanel.View == view)
         {
             ChangesPanel.IsOpen = false;
             return;
@@ -815,6 +835,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Opens the panel on <paramref name="view"/>, or switches it there; the control that opened a closed one is kept (DQ-114).</summary>
     private void Open(ThreadPanelView view, PanelFocusReturn opener)
     {
+        if (IsStagesOpen)
+        {
+            ShowConversation();
+        }
+
         if (!ChangesPanel.IsOpen)
         {
             PanelFocusTarget = opener;
@@ -907,7 +932,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private void StagesFromMenu()
     {
         SetMoreMenu(false);
-        OpenStages(null);
+        OpenStages(null, StagesFocus.List);
     }
 
     // The transcript's rows for an item of an opened Stages row: tools and messages drawn as the thread draws them.
@@ -1531,6 +1556,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int index = Rows.LastIndexOf(row => row is AgentBlockRow block && block.Seq == seq && block.BlockIndex == blockIndex);
         return index < 0 ? null : (index, (AgentBlockRow)Rows[index]);
     }
+}
+
+/// <summary>Where focus goes as Stages opens or closes by the keyboard or the ⋯ menu (feature 0018).</summary>
+public enum StagesFocus
+{
+    /// <summary>Into the Stages list.</summary>
+    List,
+
+    /// <summary>Back to the composer.</summary>
+    Composer,
 }
 
 /// <summary>Where focus goes when the right-hand panel closes from inside it (DQ-114).</summary>

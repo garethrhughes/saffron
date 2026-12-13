@@ -20,36 +20,46 @@
         <DataTemplate x:Key="RowTemplate" x:DataType="t:StageRowEntry">
             <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="{Binding DesignId}"
                              SemanticProperties.Description="{Binding AccessibleName}" Command="{Binding OpenCommand}">
-                <Border StrokeThickness="0" Padding="{Binding Padding}">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.RowRadius}" />
-                    </Border.StrokeShape>
-                    <Border.Triggers>
-                        <DataTrigger TargetType="Border" Binding="{Binding IsOpened}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
-                        </DataTrigger>
-                    </Border.Triggers>
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Stages.RowItemGap}">
-                        <c:StatusMark Grid.Column="0" Kind="{Binding Mark}" VerticalOptions="Center" />
-                        <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
-                               TextColor="{DynamicResource Color.TextPrimary}" VerticalOptions="Center" LineBreakMode="TailTruncation">
-                            <Label.Triggers>
-                                <DataTrigger TargetType="Label" Binding="{Binding IsOpened}" Value="True">
-                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
-                                </DataTrigger>
-                            </Label.Triggers>
-                        </Label>
-                        <Label Grid.Column="2" Text="{Binding RightLabel}" Style="{StaticResource Text.Caption}"
-                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                               IsVisible="{Binding HasRightLabel}">
-                            <Label.Triggers>
-                                <DataTrigger TargetType="Label" Binding="{Binding IsOpened}" Value="True">
-                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
-                                </DataTrigger>
-                            </Label.Triggers>
-                        </Label>
-                    </Grid>
-                </Border>
+                <Grid>
+                    <Border StrokeThickness="0" Padding="{Binding Padding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.RowRadius}" />
+                        </Border.StrokeShape>
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsOpened}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Stages.RowItemGap}">
+                            <c:StatusMark Grid.Column="0" Kind="{Binding Mark}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
+                                   TextColor="{DynamicResource Color.TextPrimary}" VerticalOptions="Center" LineBreakMode="TailTruncation">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsOpened}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Label Grid.Column="2" Text="{Binding RightLabel}" Style="{StaticResource Text.Caption}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                   IsVisible="{Binding HasRightLabel}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsOpened}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </Grid>
+                    </Border>
+                    <!-- The keyboard highlight while the list has focus: the focus ring of the designer's button states, drawn on
+                         the row, as rows 2 apart leave no room for it outside. -->
+                    <Border StrokeThickness="{x:Static d:ButtonStates.FocusRingWidth}" Stroke="{DynamicResource Color.FocusRing}"
+                            InputTransparent="True" IsVisible="{Binding ShowsHighlight}" AutomationProperties.IsInAccessibleTree="False">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.RowRadius}" />
+                        </Border.StrokeShape>
+                    </Border>
+                </Grid>
             </c:ContentButton>
         </DataTemplate>
         <t:StageEntryTemplateSelector x:Key="EntryTemplate" Section="{StaticResource SectionTemplate}" Row="{StaticResource RowTemplate}" />
@@ -243,10 +253,10 @@
                 </Grid>
             </ScrollView>
 
-            <c:VirtualList Grid.Row="1" x:Name="ToolList" IsVisible="False" SemanticProperties.Description="Tool calls"
+            <c:VirtualList Grid.Row="1" x:Name="ToolList" IsVisible="False" SemanticProperties.Description="{Binding ToolCallsText}"
                            RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
                            TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
-            <c:VirtualList Grid.Row="1" x:Name="MessageList" IsVisible="False" SemanticProperties.Description="Conversation"
+            <c:VirtualList Grid.Row="1" x:Name="MessageList" IsVisible="False" SemanticProperties.Description="{Binding ConversationText}"
                            RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
                            TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
             <Label Grid.Row="1" x:Name="EmptyTab" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}"

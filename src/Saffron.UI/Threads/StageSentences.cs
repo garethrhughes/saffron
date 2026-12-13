@@ -54,15 +54,15 @@ public static class StageSentences
     public const string GivenRebuilt = "Rebuilt from the workflow and the earlier steps' results, not a copy of what was sent.";
 
     /// <summary>
-    /// The Result tab of a row that returned nothing and has no label to say why (PLACEHOLDER: no frame draws it; feature
-    /// 0018, stream C).
+    /// The Result tab of a row that returned nothing and has no label to say why. PLACEHOLDER: no frame draws it; with the
+    /// designer as DQ-197.
     /// </summary>
     public const string NothingReturned = "Nothing returned.";
 
     /// <summary>DQ-183's sentence, for a step that is sent no message: a gate, a run step, a report.</summary>
     public const string GivenNothing = "Saffron runs this step itself, so it doesn't take a message.";
 
-    /// <summary>An execution with no tool call or no message (PLACEHOLDER: no frame draws it; feature 0018, stream C).</summary>
+    /// <summary>An execution with no tool call or no message. PLACEHOLDER: no frame draws it; with the designer as DQ-197.</summary>
     public const string NoToolCalls = "No tool calls.";
 
     public const string NoMessages = "No messages.";
@@ -85,7 +85,12 @@ public static class StageSentences
         _ => StageLabels.NotYet,
     };
 
-    /// <summary>The shape a mark is drawn with (WsStates; RunView): not yet is the ring, a skip the bar, failed and stopped the cross.</summary>
+    /// <summary>
+    /// The shape a mark is drawn with (WsStates; RunView): not yet is the ring, a skip the bar, failed and stopped the cross.
+    /// A step that completed is the tick whatever it returned: RunView and StagesDetails draw a danger cross on a reviewer
+    /// row whose verdict was "changes requested", but a row carries only its outcome, and Saffron does not decide that a
+    /// returned value is a bad one. That is with the designer as DQ-196.
+    /// </summary>
     public static StatusMarkKind MarkKind(StageMark mark) => mark switch
     {
         StageMark.Done => StatusMarkKind.Done,

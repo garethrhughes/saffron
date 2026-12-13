@@ -36,6 +36,7 @@ public sealed partial class ThreadView : ContentView
             _thread.PropertyChanged -= OnThreadChanged;
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
+            _thread.StagesFocusMoves -= MoveStagesFocus;
         }
 
         _thread = BindingContext as ThreadViewModel;
@@ -46,6 +47,7 @@ public sealed partial class ThreadView : ContentView
             _thread.PropertyChanged += OnThreadChanged;
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
+            _thread.StagesFocusMoves += MoveStagesFocus;
         }
 
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
@@ -295,6 +297,19 @@ public sealed partial class ThreadView : ContentView
 
         return _lastWidths.TryGetValue(key, out double last) ? last : null;
     }
+
+    // Stages opened or closed by its key or ⋯: focus into the list once it shows, or back to the composer once it is back.
+    private void MoveStagesFocus(StagesFocus target) => Dispatcher.Dispatch(() =>
+    {
+        if (target == StagesFocus.List)
+        {
+            StagesPane.FocusList();
+        }
+        else
+        {
+            Composer.FocusInput();
+        }
+    });
 
     // "The agent is waiting for you", once when the approval card appears. The card itself never takes focus (D-19).
     private static void OnAnnounced(string text) => ScreenReader.Announce(text);

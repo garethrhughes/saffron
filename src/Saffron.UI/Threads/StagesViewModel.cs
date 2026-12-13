@@ -67,6 +67,10 @@ public sealed partial class StageRowEntry : StageListEntry
     [ObservableProperty]
     public partial bool IsHighlighted { get; set; }
 
+    /// <summary>The highlight is drawn: the row is highlighted and the list has keyboard focus (a focus ring, ButtonStates).</summary>
+    [ObservableProperty]
+    public partial bool ShowsHighlight { get; set; }
+
     /// <summary>"Reviewer, step 3, round 1, done, changes requested", and ", open" while its detail shows.</summary>
     public string AccessibleName => StageSentences.RowName(_row, IsOpened);
 }
@@ -134,8 +138,17 @@ public sealed partial class StagesViewModel(IThreadStages stages, IUiDispatcher 
 
     public string ConversationName => ChangesSentences.ScopeName(ConversationText, IsConversationTab);
 
-    /// <summary>Raised when the highlight moves by a key, so the view can bring that row into view and focus it.</summary>
+    /// <summary>Raised when the highlight moves by a key, so the view can bring that row into view.</summary>
     public event Action<string>? HighlightMoved;
+
+    /// <summary>The row the highlight moved to, said by name: the rows are not focus stops, the list is.</summary>
+    public event Action<string>? Announced;
+
+    /// <summary>The list has keyboard focus; the view sets it. The highlight is drawn only then.</summary>
+    [ObservableProperty]
+    public partial bool IsListFocused { get; set; }
+
+    partial void OnIsListFocusedChanged(bool value) => DrawHighlight();
 
     /// <summary>The row Stages opens at with none named: the step the workflow is at, else the last row.</summary>
     public string? DefaultKey => _currentKey ?? Rows().LastOrDefault()?.Key;
@@ -161,6 +174,7 @@ public sealed partial class StagesViewModel(IThreadStages stages, IUiDispatcher 
             {
                 IsOpened = row.Key == OpenedKey,
                 IsHighlighted = row.Key == HighlightedKey,
+                ShowsHighlight = IsListFocused && row.Key == HighlightedKey,
             }));
         }
 
@@ -253,6 +267,7 @@ public sealed partial class StagesViewModel(IThreadStages stages, IUiDispatcher 
 
         Highlight(rows[to].Key);
         HighlightMoved?.Invoke(rows[to].Key);
+        Announced?.Invoke(rows[to].AccessibleName);
         return true;
     }
 
@@ -280,6 +295,16 @@ public sealed partial class StagesViewModel(IThreadStages stages, IUiDispatcher 
         foreach (StageRowEntry row in Rows())
         {
             row.IsHighlighted = row.Key == key;
+        }
+
+        DrawHighlight();
+    }
+
+    private void DrawHighlight()
+    {
+        foreach (StageRowEntry row in Rows())
+        {
+            row.ShowsHighlight = IsListFocused && row.IsHighlighted;
         }
     }
 

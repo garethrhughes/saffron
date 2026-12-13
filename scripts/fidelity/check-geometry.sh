@@ -106,7 +106,7 @@ expectations_of() {
 # What the boxes are compared with: the designer's reference, but for the minimum window, which no frame draws.
 reference_of() {
   case "$1" in
-    *Minimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    MainMinimum|WorkflowStripMinimum|StagesOpenMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
     ThreadMoreMenu) echo "$REPO/docs/design/reference/Details.geometry.json" ;;
@@ -132,7 +132,8 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
-  if [ "${FRAME%Minimum}" != "$FRAME" ]; then
+  # A hand-written guard (tests/fidelity/<Frame>.reference.json) is drawn at the minimum window, 960 by 640.
+  if [ -f "$REPO/tests/fidelity/$FRAME.reference.json" ]; then
     WIDTH=$((960 * SCALE)); HEIGHT=$((640 * SCALE))
   else
     WIDTH=$((1440 * SCALE)); HEIGHT=$((900 * SCALE))

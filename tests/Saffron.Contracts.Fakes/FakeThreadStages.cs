@@ -13,8 +13,9 @@ public sealed class FakeThreadStages : IThreadStages
     private readonly Dictionary<ThreadId, Feed<StagesView>> _viewFeeds = [];
     private readonly Dictionary<(ThreadId Thread, string Key), StageDetail?> _details = [];
     private readonly Dictionary<(ThreadId Thread, string Key), Feed<DetailValue>> _detailFeeds = [];
-    private readonly Dictionary<(ThreadId Thread, string Key), int> _detailReaders = [];
-    private readonly List<(ThreadId Thread, string Key, int Count, TaskCompletionSource Done)> _readerWaits = [];
+    // Open readers of a row's detail, and of the thread's view under a null key.
+    private readonly Dictionary<(ThreadId Thread, string? Key), int> _readers = [];
+    private readonly List<(ThreadId Thread, string? Key, int Count, TaskCompletionSource Done)> _readerWaits = [];
 
     /// <summary>Sets the thread's view, and sends it to whoever follows the thread.</summary>
     public void Publish(ThreadId thread, StagesView view)
@@ -41,36 +42,41 @@ public sealed class FakeThreadStages : IThreadStages
     {
         lock (_gate)
         {
-            return _detailReaders.TryGetValue((thread, key), out int count) ? count : 0;
+            return ReadersLocked(thread, key);
         }
     }
 
     /// <summary>Completes when exactly <paramref name="count"/> readers have row <paramref name="key"/> open; fails after ten seconds.</summary>
-    public Task DetailReadersBecome(ThreadId thread, string key, int count)
-    {
-        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_gate)
-        {
-            if (DetailReadersLocked(thread, key) == count)
-            {
-                return Task.CompletedTask;
-            }
+    public Task DetailReadersBecome(ThreadId thread, string key, int count) => ReadersBecome(thread, key, count);
 
-            _readerWaits.Add((thread, key, count, done));
-        }
+    /// <summary>Completes when exactly <paramref name="count"/> readers follow the thread's view; fails after ten seconds.</summary>
+    public Task StagesReadersBecome(ThreadId thread, int count) => ReadersBecome(thread, null, count);
 
-        return done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    public IAsyncEnumerable<StagesView> ObserveStagesAsync(ThreadId thread, CancellationToken cancellationToken)
+    public async IAsyncEnumerable<StagesView> ObserveStagesAsync(
+        ThreadId thread, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         Feed<StagesView> feed;
         lock (_gate)
         {
             feed = ViewFeed(thread);
+            SetReaders(thread, null, ReadersLocked(thread, null) + 1);
         }
 
-        return feed.ReadAsync(() => _views.TryGetValue(thread, out StagesView? view) ? view : StagesView.None, cancellationToken);
+        try
+        {
+            await foreach (StagesView view in feed.ReadAsync(
+                () => _views.TryGetValue(thread, out StagesView? current) ? current : StagesView.None, cancellationToken).ConfigureAwait(false))
+            {
+                yield return view;
+            }
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                SetReaders(thread, null, ReadersLocked(thread, null) - 1);
+            }
+        }
     }
 
     public Task<StageDetail?> ReadStageDetailAsync(ThreadId thread, string key, CancellationToken cancellationToken)
@@ -88,7 +94,7 @@ public sealed class FakeThreadStages : IThreadStages
         lock (_gate)
         {
             feed = DetailFeed(thread, key);
-            SetReaders(thread, key, DetailReadersLocked(thread, key) + 1);
+            SetReaders(thread, key, ReadersLocked(thread, key) + 1);
         }
 
         try
@@ -103,15 +109,31 @@ public sealed class FakeThreadStages : IThreadStages
         {
             lock (_gate)
             {
-                SetReaders(thread, key, DetailReadersLocked(thread, key) - 1);
+                SetReaders(thread, key, ReadersLocked(thread, key) - 1);
             }
         }
     }
 
-    private void SetReaders(ThreadId thread, string key, int count)
+    private Task ReadersBecome(ThreadId thread, string? key, int count)
     {
-        _detailReaders[(thread, key)] = count;
-        foreach ((ThreadId Thread, string Key, int Count, TaskCompletionSource Done) wait in _readerWaits.ToArray())
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (ReadersLocked(thread, key) == count)
+            {
+                return Task.CompletedTask;
+            }
+
+            _readerWaits.Add((thread, key, count, done));
+        }
+
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private void SetReaders(ThreadId thread, string? key, int count)
+    {
+        _readers[(thread, key)] = count;
+        foreach ((ThreadId Thread, string? Key, int Count, TaskCompletionSource Done) wait in _readerWaits.ToArray())
         {
             if (wait.Thread == thread && wait.Key == key && wait.Count == count)
             {
@@ -121,7 +143,7 @@ public sealed class FakeThreadStages : IThreadStages
         }
     }
 
-    private int DetailReadersLocked(ThreadId thread, string key) => _detailReaders.TryGetValue((thread, key), out int count) ? count : 0;
+    private int ReadersLocked(ThreadId thread, string? key) => _readers.TryGetValue((thread, key), out int count) ? count : 0;
 
     private Feed<StagesView> ViewFeed(ThreadId thread)
     {

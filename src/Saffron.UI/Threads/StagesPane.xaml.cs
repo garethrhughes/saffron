@@ -3,6 +3,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Infrastructure;
 
 namespace Saffron.UI.Threads;
 
@@ -26,12 +27,31 @@ public sealed partial class StagesPane : ContentView
 {
     private StagesViewModel? _stages;
     private StageDetailViewModel? _detail;
+    private bool _drawQueued;
 
     public StagesPane()
     {
         InitializeComponent();
         KeyboardStop.SetKeys(ListScroll, chord => _stages?.Keys(chord) ?? false);
         Page.SizeChanged += (_, _) => SplitColumns();
+        Loaded += (_, _) =>
+        {
+            KeyboardStop.FocusedChanged += OnFocusMoved;
+            OnFocusMoved();
+        };
+        Unloaded += (_, _) => KeyboardStop.FocusedChanged -= OnFocusMoved;
+    }
+
+    /// <summary>Moves keyboard focus into the list (Stages opened by its key or ⋯).</summary>
+    public void FocusList() => KeyboardStop.Focus(ListScroll);
+
+    // The highlight is drawn only while the list has focus; the rows themselves are not focus stops.
+    private void OnFocusMoved()
+    {
+        if (_stages is not null)
+        {
+            _stages.IsListFocused = ReferenceEquals(KeyboardStop.Focused, ListScroll);
+        }
     }
 
     protected override void OnBindingContextChanged()
@@ -41,6 +61,7 @@ public sealed partial class StagesPane : ContentView
         {
             _stages.PropertyChanged -= OnStagesChanged;
             _stages.HighlightMoved -= BringIntoView;
+            _stages.Announced -= ScreenReader.Announce;
         }
 
         _stages = BindingContext as StagesViewModel;
@@ -48,6 +69,8 @@ public sealed partial class StagesPane : ContentView
         {
             _stages.PropertyChanged += OnStagesChanged;
             _stages.HighlightMoved += BringIntoView;
+            _stages.Announced += ScreenReader.Announce;
+            OnFocusMoved();
         }
 
         Follow(_stages?.Detail);
@@ -71,7 +94,7 @@ public sealed partial class StagesPane : ContentView
     {
         if (_detail is not null)
         {
-            _detail.PropertyChanged -= OnDetailChanged;
+            _detail.Updated -= QueueDraw;
         }
 
         _detail = detail;
@@ -79,19 +102,27 @@ public sealed partial class StagesPane : ContentView
         MessageList.Source = detail?.ConversationRows;
         if (detail is not null)
         {
-            detail.PropertyChanged += OnDetailChanged;
+            detail.Updated += QueueDraw;
         }
 
         Draw();
     }
 
-    private void OnDetailChanged(object? sender, PropertyChangedEventArgs args)
+    // One draw for each value the detail takes, however many of its properties changed.
+    private void QueueDraw()
     {
-        Draw();
-        if (args.PropertyName is nameof(StageDetailViewModel.HasToolCalls) or nameof(StageDetailViewModel.HasConversation))
+        if (_drawQueued)
         {
-            ShowTab();
+            return;
         }
+
+        _drawQueued = true;
+        Dispatcher.Dispatch(() =>
+        {
+            _drawQueued = false;
+            Draw();
+            ShowTab();
+        });
     }
 
     // The opened row's parts, each time it changes. Its fields are rebuilt whole: a row returns a handful.
@@ -215,7 +246,8 @@ public sealed partial class StagesPane : ContentView
         return span;
     }
 
-    // The highlighted row, moved by a key, is brought into view and takes the ring.
+    // The highlighted row, moved by a key, is scrolled into view. The ring is the row's own (ShowsHighlight, in XAML);
+    // focus stays on the list, which is the one stop.
     private void BringIntoView(string key)
     {
         foreach (IView child in List.Children)

@@ -15,11 +15,15 @@ public sealed record GivenLine(string Text, bool IsDiffLine);
 public sealed partial class StageDetailViewModel : ObservableObject
 {
     private readonly Func<ThreadItem, IEnumerable<TranscriptRow>> _rowsFor;
+    private readonly ItemRows _toolItems;
+    private readonly ItemRows _conversationItems;
 
     /// <param name="rowsFor">The transcript's rows for an item, so the tabs draw tools and messages as the thread does.</param>
     public StageDetailViewModel(StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor)
     {
         _rowsFor = rowsFor;
+        _toolItems = new ItemRows(ToolRows, rowsFor);
+        _conversationItems = new ItemRows(ConversationRows, rowsFor);
         Update(detail);
     }
 
@@ -39,9 +43,13 @@ public sealed partial class StageDetailViewModel : ObservableObject
 
     public string NoMessages { get; } = StageSentences.NoMessages;
 
+    /// <summary>The execution's tool calls as the transcript draws them. A later value keeps the rows already drawn.</summary>
     public VirtualRows<TranscriptRow> ToolRows { get; } = new();
 
     public VirtualRows<TranscriptRow> ConversationRows { get; } = new();
+
+    /// <summary>Raised once after each value is taken, so the view draws once rather than per property.</summary>
+    public event Action? Updated;
 
     /// <summary>The row's key: what the detail stands for.</summary>
     [ObservableProperty]
@@ -102,10 +110,16 @@ public sealed partial class StageDetailViewModel : ObservableObject
     [ObservableProperty]
     public partial bool HasConversation { get; private set; }
 
-    /// <summary>Takes the row's latest value.</summary>
+    /// <summary>Takes the row's latest value. Another row's value starts its rows again.</summary>
     public void Update(StageDetail detail)
     {
         ArgumentNullException.ThrowIfNull(detail);
+        if (detail.Row.Key != Key)
+        {
+            _toolItems.Clear();
+            _conversationItems.Clear();
+        }
+
         Key = detail.Row.Key;
         StepText = StageSentences.StepLine(detail.Row);
         Name = detail.Row.Name;
@@ -120,16 +134,18 @@ public sealed partial class StageDetailViewModel : ObservableObject
         GivenLines = detail.Given is { } given
             ? [.. given.Split('\n').Select(line => new GivenLine(line, detail.DiffLine is { } diff && line == diff))]
             : [];
-        ToolRows.Reset(Grouped([.. detail.ToolCalls.SelectMany(_rowsFor)]));
-        ConversationRows.Reset([.. detail.Conversation.SelectMany(_rowsFor)]);
+        _toolItems.Follow(detail.ToolCalls);
+        Regroup(ToolRows.Rows);
+        _conversationItems.Follow(detail.Conversation);
         HasToolCalls = ToolRows.Count > 0;
         HasConversation = ConversationRows.Count > 0;
+        Updated?.Invoke();
     }
 
-    // Calls side by side are one box, as the transcript draws them (feature 0002).
-    private static TranscriptRow[] Grouped(TranscriptRow[] rows)
+    // Calls side by side are one box, as the transcript draws them (feature 0002). Set in place on the rows drawn.
+    private static void Regroup(IReadOnlyList<TranscriptRow> rows)
     {
-        for (int index = 0; index < rows.Length; index++)
+        for (int index = 0; index < rows.Count; index++)
         {
             if (rows[index] is not ToolCallRow call)
             {
@@ -137,7 +153,7 @@ public sealed partial class StageDetailViewModel : ObservableObject
             }
 
             bool afterCall = index > 0 && rows[index - 1] is ToolCallRow;
-            bool beforeCall = index < rows.Length - 1 && rows[index + 1] is ToolCallRow;
+            bool beforeCall = index < rows.Count - 1 && rows[index + 1] is ToolCallRow;
             call.Position = (afterCall, beforeCall) switch
             {
                 (false, false) => GroupPosition.Only,
@@ -146,7 +162,66 @@ public sealed partial class StageDetailViewModel : ObservableObject
                 _ => GroupPosition.Last,
             };
         }
+    }
 
-        return rows;
+    /// <summary>
+    /// A list's items and the rows drawn for each. A later value keeps the rows of every item before the first that
+    /// changed, and replaces only from there: a step that runs on adds rows at the end, and the list keeps its scroll.
+    /// </summary>
+    private sealed class ItemRows(VirtualRows<TranscriptRow> rows, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor)
+    {
+        private readonly List<ThreadItem> _items = [];
+        private readonly List<int> _counts = [];
+
+        public void Clear()
+        {
+            _items.Clear();
+            _counts.Clear();
+            rows.Reset([]);
+        }
+
+        public void Follow(IReadOnlyList<ThreadItem> items)
+        {
+            int same = 0;
+            while (same < _items.Count && same < items.Count && Same(_items[same], items[same]))
+            {
+                same++;
+            }
+
+            if (same < _items.Count)
+            {
+                int keep = _counts.Take(same).Sum();
+                rows.RemoveRange(keep, rows.Count - keep);
+                _items.RemoveRange(same, _items.Count - same);
+                _counts.RemoveRange(same, _counts.Count - same);
+            }
+
+            List<TranscriptRow> added = [];
+            foreach (ThreadItem item in items.Skip(same))
+            {
+                TranscriptRow[] drawn = [.. rowsFor(item)];
+                _items.Add(item);
+                _counts.Add(drawn.Length);
+                added.AddRange(drawn);
+            }
+
+            if (added.Count > 0)
+            {
+                rows.AddRange(added);
+            }
+        }
+
+        // Each value is a new projection: a message's blocks are new lists with the same contents, so they compare by value.
+        private static bool Same(ThreadItem before, ThreadItem after) => (before, after) switch
+        {
+            (AgentMessageItem was, AgentMessageItem now) => was.Seq == now.Seq && was.IsStreaming == now.IsStreaming
+                && was.WasInterrupted == now.WasInterrupted && was.Model == now.Model && was.Blocks.Count == now.Blocks.Count
+                && was.Blocks.Zip(now.Blocks).All(pair => SameBlock(pair.First, pair.Second)),
+            _ => Equals(before, after),
+        };
+
+        private static bool SameBlock(TextBlock was, TextBlock now) =>
+            was.Kind == now.Kind && was.Level == now.Level && was.Marker == now.Marker && was.IsClosed == now.IsClosed
+            && was.Spans.SequenceEqual(now.Spans);
     }
 }
