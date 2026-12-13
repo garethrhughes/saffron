@@ -134,16 +134,18 @@ public sealed partial class StageDetailViewModel : ObservableObject
         GivenLines = detail.Given is { } given
             ? [.. given.Split('\n').Select(line => new GivenLine(line, detail.DiffLine is { } diff && line == diff))]
             : [];
-        _toolItems.Follow(detail.ToolCalls);
-        Regroup(ToolRows.Rows);
+        int kept = _toolItems.Follow(detail.ToolCalls);
+        Regroup(ToolRows, kept);
         _conversationItems.Follow(detail.Conversation);
         HasToolCalls = ToolRows.Count > 0;
         HasConversation = ConversationRows.Count > 0;
         Updated?.Invoke();
     }
 
-    // Calls side by side are one box, as the transcript draws them (feature 0002). Set in place on the rows drawn.
-    private static void Regroup(IReadOnlyList<TranscriptRow> rows)
+    // Calls side by side are one box, as the transcript draws them (feature 0002). Set in place on the rows drawn; a row
+    // already drawn whose place in its group changed is measured again, as its height follows its place (ToolRows).
+    // The rows after `kept` are new and measured anyway.
+    private static void Regroup(VirtualRows<TranscriptRow> rows, int kept)
     {
         for (int index = 0; index < rows.Count; index++)
         {
@@ -154,13 +156,23 @@ public sealed partial class StageDetailViewModel : ObservableObject
 
             bool afterCall = index > 0 && rows[index - 1] is ToolCallRow;
             bool beforeCall = index < rows.Count - 1 && rows[index + 1] is ToolCallRow;
-            call.Position = (afterCall, beforeCall) switch
+            GroupPosition position = (afterCall, beforeCall) switch
             {
                 (false, false) => GroupPosition.Only,
                 (false, true) => GroupPosition.First,
                 (true, true) => GroupPosition.Middle,
                 _ => GroupPosition.Last,
             };
+            if (call.Position == position)
+            {
+                continue;
+            }
+
+            call.Position = position;
+            if (index < kept)
+            {
+                rows.Invalidate(index);
+            }
         }
     }
 
@@ -180,7 +192,8 @@ public sealed partial class StageDetailViewModel : ObservableObject
             rows.Reset([]);
         }
 
-        public void Follow(IReadOnlyList<ThreadItem> items)
+        // Returns how many rows were kept as they were drawn.
+        public int Follow(IReadOnlyList<ThreadItem> items)
         {
             int same = 0;
             while (same < _items.Count && same < items.Count && Same(_items[same], items[same]))
@@ -205,10 +218,13 @@ public sealed partial class StageDetailViewModel : ObservableObject
                 added.AddRange(drawn);
             }
 
+            int kept = rows.Count;
             if (added.Count > 0)
             {
                 rows.AddRange(added);
             }
+
+            return kept;
         }
 
         // Each value is a new projection: a message's blocks are new lists with the same contents, so they compare by value.

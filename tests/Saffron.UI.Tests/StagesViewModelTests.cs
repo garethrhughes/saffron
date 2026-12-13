@@ -518,8 +518,14 @@ public sealed class StagesViewModelTests
                 Conversation = [.. Fixtures.ReviewerRoundOne.Conversation.OfType<AgentMessageItem>().Select(message =>
                     message with { Blocks = [.. message.Blocks.Select(block => block with { Spans = [.. block.Spans] })] })],
             };
+            List<int> invalidated = [];
+            harness.Ui.Post(() => detail.ToolRows.Invalidated += invalidated.Add);
             harness.World.Stages.PublishDetail(Fixtures.MainThread, Fixtures.ReviewerRoundOneKey, later);
             await harness.Ui.Until(() => detail.ToolRows.Count == 3);
+
+            // Grep was the group's last row and is now its middle: its height changes, so the list measures it again.
+            // The row added after it is new and is measured anyway; Read, still first, is left alone.
+            harness.Ui.Run(() => invalidated.ToList()).ShouldBe([1]);
 
             harness.Ui.Run(() => (ReferenceEquals(detail.ToolRows[0], first), ReferenceEquals(detail.ToolRows[1], second), ReferenceEquals(detail.ConversationRows[0], message)))
                 .ShouldBe((true, true, true));
@@ -707,6 +713,23 @@ public sealed class StagesViewModelTests
 
             harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Single(row => row.Key == Fixtures.ReviewerRoundOneKey).Mark)
                 .ShouldBe(StatusMarkKind.Stopped);
+        }
+    }
+
+    [Fact]
+    public async Task The_changes_button_with_the_panel_open_behind_stages_goes_back_with_the_panel_still_open()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+            harness.Ui.Post(() => thread.OpenStages(null));
+            harness.Ui.Run(() => (thread.IsStagesOpen, thread.IsChangesOpen)).ShouldBe((true, true));
+
+            harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+
+            harness.Ui.Run(() => (thread.IsStagesOpen, thread.IsChangesOpen)).ShouldBe((false, true));
         }
     }
 }
