@@ -22,6 +22,9 @@ data folder:
   workflows slice 4a, on the same project and HOME: the hand-written workflow "Relay pair" chosen in the chip's Workflows
           section runs sower then reaper; both step header rows show their outcome, and reaper returns the word sower
           returned, which it was given only through with: (feature 0013, AC-1, AC-5, AC-6, AC-8)
+  feature  slice 4's exit (feature 0018, AC-10; ADR 0061, point 8), on a third project with a HOME of its own: Saffron's
+          own Feature cycle runs from a task to "ready to commit", each gate approved as a person would, the project's
+          check command allowed once each time it runs; the strip and Stages are looked at on the way (S4c-1)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
@@ -1146,10 +1149,11 @@ def s4a(attempt):
 FINISHED = ("done", "failed", "stopped")
 
 
-def start_workflow(check_id, title, task):
-    """Opens the agents project on a new thread, chooses the workflow title in the chip and starts it. Returns the id."""
+def start_workflow(check_id, title, task, project="agentsProject"):
+    """Opens the project (the agents project unless named) on a new thread, chooses the workflow title in the chip and
+    starts it. Returns the id."""
     xinput.key("o", modifiers=("Control",))
-    if not wait_for(lambda: find(os.path.basename(STATE["agentsProject"])) is not None and find("New worktree") is not None, 15):
+    if not wait_for(lambda: find(os.path.basename(STATE[project])) is not None and find("New worktree") is not None, 15):
         record(check_id, "the agents project opens on a new thread", "fail", "Open folder did not show the project")
         return None
     if not (wait_for(lambda: find_prefix("Agent, ") is not None, 10) and press_prefix("Agent, ")):
@@ -1305,6 +1309,81 @@ def shipped_listed():
     return None
 
 
+# ---- phase: feature (slice 4c, S4c-1) -------------------------------------------------------------------------------
+
+FEATURE_TASK = ("S4C1 Add greet.sh to this project: a POSIX sh script that prints Hello, then its first argument (so "
+                "sh greet.sh World prints Hello, World). tests.sh already checks it; keep the change that small.")
+
+
+def strip_and_stages(tid):
+    """S4c-1's look on the way (feature 0018, AC-4, AC-5): the strip under the header names the workflow and its steps,
+    and Ctrl+Shift+G opens Stages, with a row for the intake, and Escape goes back to the conversation. The names read
+    are the frame's words (WORKFLOW, a pill per step, Conversation | Stages); stream C's semantic names settle them."""
+    strip = wait_for(lambda: has_label("WORKFLOW") or shows("WORKFLOW"), 10)
+    pills = [step for step in ("intake", "brief_ok", "developer", "check", "reviewer") if any(step in found for found in names(BUTTONS))]
+    shot("s4c-strip")
+    xinput.key("g", modifiers=("Control", "Shift"))
+    stages = wait_for(lambda: find("Conversation") is not None and find_prefix("intake", BUTTONS + GROUPS + ("list item",)) is not None, 10)
+    shot("s4c-stages")
+    xinput.key("Escape")
+    back = wait_for(lambda: find(REPLY, ("text", "entry")) is not None or find("Approve") is not None, 10)
+    ok("S4c-1", "the strip names the workflow with a pill per step, and Stages opens with a row per step and goes back (feature 0018, AC-4, AC-5)",
+       strip and len(pills) >= 3 and stages and back,
+       f"WORKFLOW shown {strip}; pills found {pills}; Stages with an intake row {stages}; back to the conversation {back}")
+
+
+def s4c1(attempt):
+    looked = {"done": False}
+
+    def approve(reason, count):
+        if reason != "gate" or not wait_for(lambda: find("Approve") is not None, 10):
+            return False
+        if not looked["done"]:
+            looked["done"] = True
+            strip_and_stages(tid)
+            if not wait_for(lambda: find("Approve") is not None, 10):
+                return False
+        shot(f"s4c-gate-{count}")
+        return answer("Approve")
+    tid = start_workflow("S4c-1", "Feature cycle", FEATURE_TASK, project="featureProject")
+    if tid is None:
+        return None
+    final, met = drive_until_done(tid, approve, TURN_SECONDS * 15)
+    steps = finished_steps(tid)
+    ran = [step for step, _, outcome in steps if outcome == "completed"]
+    skipped = [p.get("step") for _, _, p in events(tid, ("skipped",))]
+    if final != "done" or "rounds_exhausted" in met:
+        shot(f"s4c-end-{tid[-6:]}")
+        raise ModelMiss(f"state {final}; cards {met}; steps {steps}")
+    checks = [o.get("exit_code") for o in outputs(tid, "check")]
+    verdicts = [o.get("verdict") for o in outputs(tid, "reviewer")]
+    written = [p.get("path") for _, _, p in events(tid, ("report_written",))]
+    greet = file_with(workspace_dir(tid), "greet.sh")
+    # Every shipped step ran, or was passed over by its condition: the architect and its sign-off for a change the intake
+    # called trivial, infosec when neither the change nor the screening asks for it.
+    trivial = [o.get("trivial") for o in outputs(tid, "intake")][-1:] == [True]
+    needed = ["intake", "brief_ok", "developer", "check", "reviewer", "decisions"] + ([] if trivial else ["architect", "proposal_ok"])
+    accounted = all(step in ran for step in needed) and ("infosec" in ran or "infosec" in skipped)
+    ok("S4c-1", "Feature cycle runs from the task to its report: intake, sign-off, (architect, sign-off), developer, check, reviewer, (infosec), decision-log, report (feature 0018, AC-9, AC-10)",
+       accounted and ran[:2] == ["intake", "brief_ok"] and [step for step in ran if step != "report"][-1:] == ["decisions"]
+       and checks[-1:] == [0] and verdicts[-1:] in (["pass"], ["pass_with_comments"]) and met.count("gate") >= 1 and greet != "",
+       f"completed {ran}; skipped {skipped}; check exits {checks}; verdicts {verdicts}; cards {met}; greet.sh written {greet != ''}")
+    ok("S4c-1", "the report is written under .saffron/reports/ and the thread ends ready to commit (feature 0018, AC-1, AC-10)",
+       len(written) == 1 and written[0].startswith(".saffron/reports/") and wait_for(lambda: shows("ready to commit"), 10),
+       f"report_written {written}; 'ready to commit' shown {shows('ready to commit')}")
+    shot("s4c-done")
+    STATE["s4c"] = {"thread": tid}
+
+
+def phase_feature():
+    pump(3)
+    make_runtime_usable()
+    scenario("S4c-1", "Feature cycle from a task to ready to commit", s4c1)
+    STATE["usageAfterFeature"] = usage_totals()
+    press("Close")
+    ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
+
+
 def phase_workflows():
     pump(3)
     make_runtime_usable()
@@ -1323,7 +1402,8 @@ Atspi.init()
 listener = Atspi.EventListener.new(on_event)
 listener.register("object:announcement")
 try:
-    {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents, "workflows": phase_workflows}[PHASE]()
+    {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents, "workflows": phase_workflows,
+     "feature": phase_feature}[PHASE]()
 except Exception as failure:  # noqa: BLE001  a broken phase is a failed check, with its screen
     record("DRIVER", f"the {PHASE} phase ran to its end", "fail", repr(failure))
 finally:

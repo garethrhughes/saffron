@@ -3,7 +3,7 @@
 # the real Claude Code CLI on model haiku, Saffron's own command sandbox and git, driven over AT-SPI in the isolated
 # session run-headless.sh starts (Xvfb, a private bus, no Wayland display). Costs a few cents of Haiku.
 #
-#   [PHASES="first second third agents workflows"] scripts/fidelity/check-live.sh <empty out-dir>
+#   [PHASES="first second third agents workflows feature"] scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
@@ -17,14 +17,18 @@
 # outside the thread's folder. The root, and the session folders the CLI kept for it under <login>/projects/ (matched by
 # name, -var-tmp-saffron-live-<id>*, never read), are deleted at the end; KEEP=1 keeps the root.
 #
-# Five launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk. The fourth,
+# Six launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk. The fourth,
 # agents, is slice 3 (features 0007 to 0010): it runs with a HOME of its own (PRIVATE_HOME, so no ~/.saffron of the
 # user's is read or written) and picks a second throwaway project, which holds an agent written by hand under .saffron/
 # and a copy of this repository's .claude/ (agents, RULES.md, rules/, templates/: read only) to import from. The fifth,
 # workflows, is slice 4a (feature 0013): on the same project and with a HOME of its own, a two-agent workflow written by
 # hand runs from the agent chip, and its second step is given the first step's returned field with with:; then slice 4b's
 # blocks (feature 0016, S4b-1 to S4b-4: a loop, the rounds card, a gate, a run step deciding an if, a report), and the
-# chip lists Saffron's own Build with review under the heading Saffron (S4b-0).
+# chip lists Saffron's own Build with review under the heading Saffron (S4b-0). The sixth, feature, is slice 4's exit
+# (feature 0018, AC-10; ADR 0061, point 8): with a HOME of its own, on a third throwaway project that has a check command
+# and nothing of Saffron's but .saffron/commands.yml, Saffron's own Feature cycle runs from a task to "ready to commit";
+# the driver approves each gate as a person would and allows the check each time it runs (S4c-1). It runs the shipped
+# agents, not ones written for the check, so it costs the most of the six launches.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -258,12 +262,33 @@ steps:
         agent: sower
   - report: { from: all, save_to: .saffron/reports/ }
 CHECK
+# Slice 4's exit (S4c-1): a scratch project whose check command is its own tests.sh, which fails until greet.sh exists
+# and prints Hello, <name>. Nothing else of Saffron's is in it, so Feature cycle and its agents come from Saffron's root.
+FEATURE="$ROOT/feature-$CANARY"
+mkdir -p "$FEATURE/.saffron" && git -C "$FEATURE" init -q -b main || fail "git init failed"
+cat > "$FEATURE/README.md" << 'FEATUREREADME'
+# Greeter
+
+A tiny POSIX sh project. `sh tests.sh` is its test suite; it must pass before a change is done. Keep feature documents
+under docs/features/, proposals under docs/proposals/ and decision records under docs/decisions/.
+FEATUREREADME
+cat > "$FEATURE/tests.sh" << 'FEATURETESTS'
+#!/bin/sh
+# The project's tests: greet.sh prints Hello, <first argument>.
+[ -f greet.sh ] || { echo "greet.sh is missing"; exit 1; }
+[ "$(sh greet.sh World)" = "Hello, World" ] || { echo "sh greet.sh World does not print Hello, World"; exit 1; }
+echo "1 test passed"
+FEATURETESTS
+cat > "$FEATURE/.saffron/commands.yml" << 'FEATURECOMMANDS'
+check: sh tests.sh
+FEATURECOMMANDS
+git -C "$FEATURE" add . && git -C "$FEATURE" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
 for part in agents RULES.md rules templates; do
   [ -e "$REPO/.claude/$part" ] && cp -r "$REPO/.claude/$part" "$AGENTS/.claude/"
 done
 
 cat > "$STATE_DIR/state.json" << EOF
-{"root": "$ROOT", "project": "$PROJECT", "agentsProject": "$AGENTS", "relayWord": "relay-$CANARY", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
+{"root": "$ROOT", "project": "$PROJECT", "agentsProject": "$AGENTS", "featureProject": "$FEATURE", "relayWord": "relay-$CANARY", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
 EOF
 
 launch() {
@@ -279,19 +304,22 @@ launch() {
   return 0
 }
 
-# PHASES picks launches, for working on one (default all five; the report says which ran). The agents and workflows
-# phases stand alone.
-PHASES="${PHASES:-first second third agents workflows}"
+# PHASES picks launches, for working on one (default all six; the report says which ran). The agents, workflows and
+# feature phases stand alone.
+PHASES="${PHASES:-first second third agents workflows feature}"
 for phase in $PHASES; do
   case "$phase" in
-    agents|workflows)
-      # A HOME of its own unless AGENTS_PRIVATE_HOME=off says otherwise, out loud (infosec 2026-12-07, L-2).
+    agents|workflows|feature)
+      # A HOME of its own unless AGENTS_PRIVATE_HOME=off says otherwise, out loud (infosec 2026-12-07, L-2). Saffron's
+      # own root is offered only outside the home folder, so the feature phase needs one to see Feature cycle.
       case "${AGENTS_PRIVATE_HOME-1}" in
         1) private=1 ;;
-        off) private= ; echo "check-live: the agents launch uses your real HOME and its ~/.saffron" >&2 ;;
+        off) private= ; echo "check-live: the $phase launch uses your real HOME and its ~/.saffron" >&2 ;;
         *) fail "AGENTS_PRIVATE_HOME is 1 or off" ;;
       esac
-      launch "$phase" "$AGENTS" "$private" ;;
+      pick="$AGENTS"
+      [ "$phase" = feature ] && pick="$FEATURE"
+      launch "$phase" "$pick" "$private" ;;
     first|second|third) launch "$phase" ;;
     *) fail "unknown phase $phase" ;;
   esac
@@ -349,7 +377,7 @@ python3 - "$OUT" "$STATE_DIR" "$STARTED" "$ROOT" "$HOME" << 'EOF'
 import json, os, sqlite3, sys, time
 out, state_dir, started, root, home = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 checks, announcements = [], []
-for phase in ("first", "second", "third", "agents", "workflows", "disk"):
+for phase in ("first", "second", "third", "agents", "workflows", "feature", "disk"):
     path = os.path.join(state_dir, f"checks-{phase}.json")
     if os.path.exists(path):
         data = json.load(open(path))

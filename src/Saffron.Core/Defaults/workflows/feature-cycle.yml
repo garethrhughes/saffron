@@ -1,0 +1,112 @@
+name: Feature cycle
+description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review when it is needed, the decision log and a report. Needs a check command in the project's .saffron/commands.yml.
+inputs:
+  brief: { from: task }
+steps:
+  # Intake: the feature document, revised until you accept it.
+  - loop:
+      until: brief_ok.decision == "accept"
+      max_rounds: 5
+      on_exhausted: ask
+      steps:
+        - id: intake
+          agent: feature-intake
+          context: continue
+          with:
+            brief: inputs.brief
+            feedback: brief_ok.feedback
+        - id: brief_ok
+          gate:
+            show: [intake.summary, intake.acceptance_criteria, intake.questions, intake.feature_doc]
+            answers: [accept, revise, stop]
+
+  # The proposal, revised until you accept it: passed over for a trivial change.
+  - if: intake.trivial == false
+    steps:
+      - loop:
+          until: proposal_ok.decision == "accept"
+          max_rounds: 5
+          on_exhausted: ask
+          steps:
+            - id: architect
+              agent: architect
+              context: continue
+              with:
+                brief: inputs.brief
+                feature_doc: intake.feature_doc
+                feedback: proposal_ok.feedback
+            - id: proposal_ok
+              gate:
+                show: [architect.summary, architect.proposal, architect.privacy_pia]
+                answers: [accept, revise, stop]
+
+  # Build, check and review; a security review when the change touches security or the privacy screening has a yes.
+  - loop:
+      until:
+        any:
+          - infosec is skipped
+          - infosec.verdict in ["approved", "approved_with_exception"]
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - loop:
+            until:
+              all:
+                - check.exit_code == 0
+                - reviewer.verdict in ["pass", "pass_with_comments"]
+            max_rounds: 4
+            on_exhausted: ask
+            steps:
+              - id: developer
+                agent: developer
+                context: continue
+                with:
+                  brief: inputs.brief
+                  feature_doc: intake.feature_doc
+                  proposal: architect.proposal
+                  check_exit_code: check.exit_code
+                  check: check.summary
+                  check_output: check.output
+                  review_findings: reviewer.findings
+                  infosec_findings: infosec.findings
+              - id: check
+                run: project.commands.check
+              - if: check.exit_code == 0
+                steps:
+                  - id: reviewer
+                    agent: reviewer
+                    context: fresh
+                    with:
+                      request: inputs.brief
+                      feature_doc: intake.feature_doc
+                      proposal: architect.proposal
+                      diff: thread.diff
+                      check: check.summary
+                      pr_draft: developer.pr_draft
+        - if:
+            any:
+              - developer.touches_security == true
+              - intake.privacy_pia == true
+          steps:
+            - id: infosec
+              agent: infosec
+              context: fresh
+              with:
+                request: inputs.brief
+                feature_doc: intake.feature_doc
+                diff: thread.diff
+                check: check.summary
+
+  # The decision log. Committing is yours, once the thread is ready to commit.
+  - id: decisions
+    agent: decision-log
+    with:
+      feature_doc: intake.feature_doc
+      proposal: architect.proposal
+      review: reviewer.summary
+      infosec: infosec.summary
+      infosec_exceptions: infosec.exceptions
+
+  - report:
+      from: all
+      save_to: .saffron/reports/
