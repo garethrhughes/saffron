@@ -206,9 +206,21 @@ public sealed record StepStartedPayload(
 /// Feature 0018, DQ-195: for an agent step given <c>thread.diff</c>, the characters of the diff it was sent. Written at its
 /// end: the diff is read from the snapshot taken after <c>step_started</c>. A size only, never the diff.
 /// </param>
+/// <param name="DiffNone">
+/// Feature 0018, DQ-195: true when such a step was sent no diff ("(none)": nothing changed, or the thread takes no snapshot).
+/// Both this and <paramref name="Diff"/> are null in a log written before either was, and on a step not given the diff.
+/// </param>
 public sealed record StepFinishedPayload(
     string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null,
-    int? Diff = null);
+    int? Diff = null, bool? DiffNone = null)
+{
+    /// <summary>This payload with what <paramref name="given"/> says the step was sent for <c>thread.diff</c>; unchanged when null.</summary>
+    internal StepFinishedPayload WithDiff(GivenDiff? given) =>
+        given is null ? this : this with { Diff = given.Characters, DiffNone = given.Characters is null ? true : null };
+}
+
+/// <summary>What a step given <c>thread.diff</c> was sent: the diff's characters, or null when it was sent "(none)".</summary>
+internal sealed record GivenDiff(int? Characters);
 
 /// <summary>A <c>report_written</c> (feature 0016, section 8): the report's path, relative to the working folder, '/'-separated.</summary>
 public sealed record ReportWrittenPayload(string Path);

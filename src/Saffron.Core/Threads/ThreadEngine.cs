@@ -1755,7 +1755,7 @@ internal sealed partial class ThreadEngine(
             };
 
             // Feature 0018, DQ-195: the size of the diff the step was sent, known only once its start snapshot was read.
-            StepFinishedPayload finished = WithStep(entry, ending with { Diff = turn.TakeGivenDiff() });
+            StepFinishedPayload finished = WithStep(entry, ending.WithDiff(turn.TakeGivenDiff()));
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
             ops.Add(new AppendEvent(stepEnd));
             if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)

@@ -96,7 +96,7 @@ public sealed class StagesTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_thread_diff_value_is_the_line_saying_its_size_not_the_diff()
+    public async Task A_thread_diff_value_a_step_was_sent_as_none_reads_none_as_the_composer_sent_it()
     {
         // AC-2 and DQ-195: nothing is read from the tree.
         ThreadId thread = await RunReviewLoopAsync();
@@ -104,9 +104,9 @@ public sealed class StagesTests : IAsyncDisposable
 
         StageDetail detail = (await Stages.ReadStageDetailAsync(thread, review.Key, Token))!;
 
-        // The Scratchpad takes no snapshot: the step was sent no diff.
-        detail.DiffLine.ShouldBe("The thread's diff when this step began: 0 characters. The diff itself isn't kept.");
-        detail.Given!.ShouldContain("### diff\n```\n" + detail.DiffLine + "\n```");
+        // The Scratchpad takes no snapshot: the step was sent "(none)", so no line about a diff stands in its place.
+        detail.DiffLine.ShouldBeNull();
+        detail.Given!.ShouldContain("### diff\n```\n(none)\n```");
     }
 
     [Fact]
@@ -182,20 +182,29 @@ public sealed class StagesTests : IAsyncDisposable
               - agent: architect
             """);
         await _fixture.StartAsync();
+        TurnGate started = new();
         TurnGate release = new();
-        _fixture.Provider.Enqueue(Held(release));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(started)
+            .Emit(new MessageStarted()).Emit(new TextDelta("Looking.")).Emit(new MessageCompleted("Looking."))
+            .Wait(release)
+            .Emit(new OutputReturned("""{"plan":"Four steps."}""")).Emit(new TurnCompleted()));
         ThreadId thread = await StartAsync();
+        await started.Reached.WaitAsync(Patience.Limit, Token);
         await using IAsyncEnumerator<StagesView> views = Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
         string key = (await NextAsync(views, view => view.CurrentKey is not null)).CurrentKey!;
 
+        // Opened before the step wrote anything of its own: the message comes only through the row's own events.
         await using IAsyncEnumerator<StageDetail?> details = Stages.ObserveStageDetailAsync(thread, key, Token).GetAsyncEnumerator(Token);
-        StageDetail running = (await NextDetailAsync(details, detail => detail is not null))!;
+        StageDetail opened = (await NextDetailAsync(details, detail => detail is not null))!;
+        started.Release();
+        StageDetail running = (await NextDetailAsync(details, detail => detail is { Conversation.Count: > 0 }))!;
         release.Release();
         StageDetail done = (await NextDetailAsync(details, detail => detail?.Row.Mark == StageMark.Done))!;
 
+        (opened.Row.Mark, opened.Conversation.Count).ShouldBe((StageMark.Working, 0));
         (running.Row.Mark, running.Result).ShouldBe((StageMark.Working, (ReturnedItem?)null));
+        running.Conversation.OfType<AgentMessageItem>().ShouldNotBeEmpty();
         done.Result!.Fields.Single().Lines.ShouldBe(["Four steps."]);
-        done.Conversation.OfType<AgentMessageItem>().ShouldNotBeEmpty();
     }
 
     [Fact]

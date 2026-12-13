@@ -93,15 +93,16 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     public IReadOnlyList<string> RuntimeStubs { get; set; } = [];
 
     /// <summary>
-    /// The characters of the <c>thread.diff</c> value the running step was sent (feature 0018, DQ-195); null when it was sent
-    /// none. Set as the step's message is composed and taken by the step's end; read and written under the thread's lock.
+    /// What the running step was sent for <c>thread.diff</c> (feature 0018, DQ-195); null when it was given none, or its
+    /// message was not the composed one. Set as the step's message is composed and taken by the step's end; read and written
+    /// under the thread's lock.
     /// </summary>
-    public int? GivenDiff { get; set; }
+    public GivenDiff? GivenDiff { get; set; }
 
-    /// <summary>The size <see cref="GivenDiff"/> holds, cleared so a later step of the turn does not record it.</summary>
-    public int? TakeGivenDiff()
+    /// <summary>What <see cref="GivenDiff"/> holds, cleared so a later step of the turn does not record it.</summary>
+    public GivenDiff? TakeGivenDiff()
     {
-        int? given = GivenDiff;
+        GivenDiff? given = GivenDiff;
         GivenDiff = null;
         return given;
     }

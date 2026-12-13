@@ -62,7 +62,9 @@ public static class StageDetails
         string? given = null;
         if (execution.Block is AgentBlock step)
         {
-            diffLine = WorkflowSupport.GivesDiff(step) ? DiffLine(execution.Diff) : null;
+            // A step sent "(none)" is shown "(none)", as the composer sent it; DQ-195's line stands only where a diff was sent, or
+            // where the log does not say (a log written before the size was, or a step still running).
+            diffLine = WorkflowSupport.GivesDiff(step) && execution.Diff is not { Characters: null } ? DiffLine(execution.Diff?.Characters) : null;
             given = Given(events, definition, step, execution.StartSeq, diffLine);
         }
 

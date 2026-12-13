@@ -512,6 +512,21 @@ public sealed class StagesProjectionTests
         StageDetails.Build(log.Events, definition, "e4")!.DiffLine.ShouldBe("The thread's diff when this step began. The diff itself isn't kept.");
     }
 
+    [Fact]
+    public void A_step_that_was_sent_no_diff_is_given_none_as_the_composer_sent_it()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(1, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Step("e2", "reviewer", [new(1, Round: 1), new(1)], begins: true, round: 1);
+        log.End("e2", "reviewer", Approved, ReviewerTypes, diffNone: true);
+
+        StageDetail detail = StageDetails.Build(log.Events, Parse(Diffed), "e2")!;
+
+        (detail.DiffLine, detail.Given!.Contains("### changes\n```\n(none)\n```", StringComparison.Ordinal)).ShouldBe(((string?)null, true));
+    }
+
     private const string Diffed = """
         name: Diffed
         steps:
@@ -554,9 +569,9 @@ public sealed class StagesProjectionTests
                     Given: given, Round: round, Frames: frames),
                 EventJson.Default.StepStartedPayload));
 
-        public void End(string execution, string step, string? output, IReadOnlyDictionary<string, string>? types, string outcome = "completed", int? diff = null) =>
+        public void End(string execution, string step, string? output, IReadOnlyDictionary<string, string>? types, string outcome = "completed", int? diff = null, bool? diffNone = null) =>
             Add(execution, EventKinds.StepFinished, JsonSerializer.Serialize(
-                new StepFinishedPayload(outcome, output is null ? null : JsonElement.Parse(output), types, Step: step, Diff: diff), EventJson.Default.StepFinishedPayload));
+                new StepFinishedPayload(outcome, output is null ? null : JsonElement.Parse(output), types, Step: step, Diff: diff, DiffNone: diffNone), EventJson.Default.StepFinishedPayload));
 
         public void Condition(string execution, IReadOnlyList<CursorFrame> path, string kind, bool result, int? round) =>
             Add(execution, EventKinds.Condition, JsonSerializer.Serialize(new ConditionPayload(path, kind, result, round), EventJson.Default.ConditionPayload));

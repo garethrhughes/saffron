@@ -83,6 +83,22 @@ public sealed class ThreadDiffTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Stages_shows_none_for_a_step_that_was_sent_no_diff()
+    {
+        // Feature 0018, DQ-195 (re-review of stream A, Minor): "(none)" as sent, no size line.
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        ThreadId thread = await RunAsync();
+
+        StageDetail detail = (await Fixture.Engine.Stages.ReadStageDetailAsync(thread, await ReviewerKeyAsync(thread), Token))!;
+        detail.DiffLine.ShouldBeNull();
+        detail.Given!.ShouldContain("### changes\n```\n(none)\n```");
+    }
+
+    [Fact]
     public async Task Stages_says_how_many_characters_of_diff_the_step_was_sent()
     {
         // Feature 0018, DQ-195 (review of stream A, item 9): the size is the diff's as sent; the diff itself is not kept.

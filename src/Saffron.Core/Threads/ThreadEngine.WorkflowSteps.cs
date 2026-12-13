@@ -314,10 +314,10 @@ internal sealed partial class ThreadEngine
         string? diff = await ThreadDiffAsync(entry, start, turn.Token).ConfigureAwait(false);
         if (diff is null)
         {
-            // Nothing changed, or the thread takes no snapshot: the step is sent "(none)", no diff (DQ-195 records 0).
+            // Nothing changed, or the thread takes no snapshot: the step is sent "(none)", and DQ-195's line is not shown.
             lock (entry.Gate)
             {
-                turn.GivenDiff = 0;
+                turn.GivenDiff = new GivenDiff(Characters: null);
             }
 
             return text;
@@ -328,7 +328,7 @@ internal sealed partial class ThreadEngine
             try
             {
                 workflow.Diff = diff;
-                turn.GivenDiff = diff.Length;
+                turn.GivenDiff = new GivenDiff(diff.Length);
                 return workflow.Compose() + text[before.Length..];
             }
             finally

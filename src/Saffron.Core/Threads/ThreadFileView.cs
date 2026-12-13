@@ -163,7 +163,9 @@ internal static class ThreadFileView
             }
         }
 
-        // A folder swapped for a link between the look and here moves the root elsewhere: refused.
+        // Defence in depth: the root is never resolved past its base, so a link below it could not widen it anyway (the path
+        // checked against it is resolved, and would not start with it); these checks refuse such a root outright. A folder
+        // swapped for a link between the look and here moves the root elsewhere: refused.
         return string.Equals(FolderPaths.Resolved(folder), folder, StringComparison.Ordinal) ? folder : null;
     }
 

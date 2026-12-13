@@ -67,8 +67,11 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
 
     public long FinishedSeq { get; set; }
 
-    /// <summary>The size of the <c>thread.diff</c> value it was sent, from the first <c>step_finished</c> that recorded one; null when none did.</summary>
-    public int? Diff { get; set; }
+    /// <summary>
+    /// What it was sent for <c>thread.diff</c>, from the first <c>step_finished</c> that recorded it: the diff's characters, or
+    /// null for "(none)". Null itself when no end recorded it (a log written before this was, or a step still running).
+    /// </summary>
+    public GivenDiff? Diff { get; set; }
 }
 
 /// <summary>
@@ -174,7 +177,7 @@ public sealed class StagesFold
                 && Read(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
                 execution.Finished = finished;
                 execution.FinishedSeq = stored.Seq;
-                execution.Diff ??= finished.Diff;
+                execution.Diff ??= finished.Diff is int characters ? new GivenDiff(characters) : finished.DiffNone == true ? new GivenDiff(Characters: null) : null;
                 break;
             case EventKinds.Skipped when Read(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
                 StageExecution skip = new(SkipKeyPrefix + stored.Seq.ToString(CultureInfo.InvariantCulture), skipped.Step, BlockAt(skipped.Path, skipped.Step), skipped.Path, stored.Seq)
