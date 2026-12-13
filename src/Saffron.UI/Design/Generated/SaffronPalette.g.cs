@@ -210,6 +210,9 @@ public sealed record SaffronPalette
     /// <summary>Color.TermBgClear.</summary>
     public required Color TermBgClear { get; init; }
 
+    /// <summary>Color.SurfaceAltClear.</summary>
+    public required Color SurfaceAltClear { get; init; }
+
     /// <summary>Color.RaisedHover.</summary>
     public required Color RaisedHover { get; init; }
 
@@ -302,6 +305,7 @@ public sealed record SaffronPalette
         WindowEdge = Color.FromRgba(0xd7, 0xdc, 0xe5, 0x1a), // --title-ink at 10% alpha
         WarnTag = Color.FromRgba(0xe5, 0xc0, 0x7b, 0x29), // --warn at 16% alpha
         TermBgClear = Color.FromRgba(0x21, 0x25, 0x2b, 0x00), // --term-bg at 0% alpha
+        SurfaceAltClear = Color.FromRgba(0x21, 0x25, 0x2b, 0x00), // --surface-alt at 0% alpha
         RaisedHover = Color.FromRgba(0x4a, 0x50, 0x5d, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x54, 0x59, 0x66, 0xff), // --press-wash over --surface-raised
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
@@ -380,6 +384,7 @@ public sealed record SaffronPalette
         WindowEdge = Color.FromRgba(0x0f, 0x17, 0x2a, 0x1a), // --title-ink at 10% alpha
         WarnTag = Color.FromRgba(0x92, 0x40, 0x0e, 0x29), // --warn at 16% alpha
         TermBgClear = Color.FromRgba(0xf8, 0xfa, 0xfc, 0x00), // --term-bg at 0% alpha
+        SurfaceAltClear = Color.FromRgba(0xf8, 0xfa, 0xfc, 0x00), // --surface-alt at 0% alpha
         RaisedHover = Color.FromRgba(0xd1, 0xd8, 0xe0, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0xc4, 0xca, 0xd4, 0xff), // --press-wash over --surface-raised
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
@@ -458,6 +463,7 @@ public sealed record SaffronPalette
         WindowEdge = Color.FromRgba(0xe6, 0xe4, 0xd9, 0x1a), // --title-ink at 10% alpha
         WarnTag = Color.FromRgba(0xd0, 0xa2, 0x15, 0x29), // --warn at 16% alpha
         TermBgClear = Color.FromRgba(0x1c, 0x1b, 0x1a, 0x00), // --term-bg at 0% alpha
+        SurfaceAltClear = Color.FromRgba(0x1c, 0x1b, 0x1a, 0x00), // --surface-alt at 0% alpha
         RaisedHover = Color.FromRgba(0x42, 0x41, 0x3e, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x4d, 0x4c, 0x49, 0xff), // --press-wash over --surface-raised
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border

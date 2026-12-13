@@ -83,6 +83,12 @@ public static class IconPaths
     /// and the Interrupted line's square (ThreadSingle, DQ-17; the frame's rect x 7, y 7, 10 by 10, rx 1, as a path).
     /// </summary>
     public const string Retry = "M4 12a8 8 0 0 1 14-5l2 2|M20 4v5h-5";
+
+    /// <summary>The workflow strip's loop, before its sentence (Main: 13 px at stroke 2).</summary>
+    public const string Loop = "M4 12a8 8 0 0 1 14-5l2 2|M20 4v5h-5|M20 12a8 8 0 0 1-14 5l-2-2|M4 20v-5h5";
+
+    /// <summary>Stages in the thread's ⋯ menu (DQ-188): the rail's Workflows mark, as no frame draws the row.</summary>
+    public const string Stages = Workflows;
     public const string Shield = "M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z";
     public const string StopSquare = "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z";
 

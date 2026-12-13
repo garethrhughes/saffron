@@ -180,6 +180,10 @@ where they differ the delta wins over this brief:
 - DQ-165, DQ-184 to DQ-186 rename Saffron's own root to "Built in" in the UI; that is part of applying the 2026-12-14
   answers, not of 4c.
 
+## Divergences
+
+- "Nothing returned.", "No tool calls." and "No messages." are placeholders no frame draws: DQ-197.
+
 ## Decisions
 
 ADR 0061, accepted on record (ADR 0042), 2026-12-14.

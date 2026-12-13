@@ -302,7 +302,7 @@ public sealed class Harness : IDisposable
         Providers = new ProviderDirectory(World.Providers, Ui);
         Providers.Apply(World.Providers.Cards);
         Dialogs = new DialogPresenter(Keyboard);
-        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes, Dialogs);
+        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes, Dialogs, World.Stages);
     }
 
     /// <summary>The window's dialog: what it shows, and the button a test chooses.</summary>

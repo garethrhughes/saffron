@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Stages view (StagesPane: the contracts already name a StagesView), in place of the thread's middle and right panes while it is open (feature 0018, section 3; RunView,
+     StagesDetails; DQ-188 to DQ-192, DQ-195). At the left the list, 320 wide: every step execution in its sections, a
+     loop's or an if's rows 12 further in than its title (DQ-190); one Tab stop whose arrows move a highlight that Enter
+     opens. At the right the opened row: "STEP n · ROUND r", its name and the four tabs, then the tab's content. RunView's
+     own header and "Run again from here" are not drawn: the switch is the strip's (DQ-188), running again is slice 8. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.StagesPane"
+             x:DataType="t:StagesViewModel">
+    <ContentView.Resources>
+        <DataTemplate x:Key="SectionTemplate" x:DataType="t:StageSectionEntry">
+            <Label Text="{Binding Title}" Style="{StaticResource Text.Eyebrow}" Margin="{Binding Margin}"
+                   TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level3"
+                   d:DesignId.Id="{Binding Title, StringFormat='p:{0}'}" />
+        </DataTemplate>
+        <DataTemplate x:Key="RowTemplate" x:DataType="t:StageRowEntry">
+            <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="{Binding DesignId}"
+                             SemanticProperties.Description="{Binding AccessibleName}" Command="{Binding OpenCommand}">
+                <Grid>
+                    <Border StrokeThickness="0" Padding="{Binding Padding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.RowRadius}" />
+                        </Border.StrokeShape>
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsOpened}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Stages.RowItemGap}">
+                            <c:StatusMark Grid.Column="0" Kind="{Binding Mark}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
+                                   TextColor="{DynamicResource Color.TextPrimary}" VerticalOptions="Center" LineBreakMode="TailTruncation">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsOpened}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Label Grid.Column="2" Text="{Binding RightLabel}" Style="{StaticResource Text.Caption}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                   IsVisible="{Binding HasRightLabel}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsOpened}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </Grid>
+                    </Border>
+                    <!-- The keyboard highlight while the list has focus: the focus ring of the designer's button states, drawn on
+                         the row, as rows 2 apart leave no room for it outside. -->
+                    <Border StrokeThickness="{x:Static d:ButtonStates.FocusRingWidth}" Stroke="{DynamicResource Color.FocusRing}"
+                            InputTransparent="True" IsVisible="{Binding ShowsHighlight}" AutomationProperties.IsInAccessibleTree="False">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.RowRadius}" />
+                        </Border.StrokeShape>
+                    </Border>
+                </Grid>
+            </c:ContentButton>
+        </DataTemplate>
+        <t:StageEntryTemplateSelector x:Key="EntryTemplate" Section="{StaticResource SectionTemplate}" Row="{StaticResource RowTemplate}" />
+    </ContentView.Resources>
+
+    <Grid ColumnSpacing="0" RowSpacing="0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="{x:Static d:Metrics+Stages.ListWidth}" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- The list (RunView's nav "Stages"). -->
+        <Grid Grid.Column="0" d:DesignId.Id="nav:Stages" ColumnDefinitions="*,Auto" ColumnSpacing="0" BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+            <ScrollView Grid.Column="0" x:Name="ListScroll"
+                        AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding ListName}">
+                <VerticalStackLayout x:Name="List" Padding="{x:Static d:Metrics+Stages.ListPadding}"
+                                     Spacing="{x:Static d:Metrics+Stages.RowGap}"
+                                     BindableLayout.ItemsSource="{Binding Entries}"
+                                     BindableLayout.ItemTemplateSelector="{StaticResource EntryTemplate}" />
+            </ScrollView>
+            <BoxView Grid.Column="1" WidthRequest="{x:Static d:Metrics+Stages.ListBorder}" Color="{DynamicResource Color.BorderColor}" />
+        </Grid>
+
+        <!-- The opened row (RunView's section "Stage detail"). -->
+        <Grid Grid.Column="1" x:Name="DetailPane" d:DesignId.Id="section:Stage detail" RowDefinitions="Auto,*" RowSpacing="0"
+              AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding DetailName}">
+            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+Stages.DetailHeaderPadding}" ColumnDefinitions="*,Auto"
+                  ColumnSpacing="{x:Static d:Metrics+Stages.DetailHeaderGap}" IsVisible="{Binding HasDetail}">
+                <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Stages.DetailTitleGap}" VerticalOptions="Center">
+                    <Label x:Name="StepLabel" Style="{StaticResource Text.Eyebrow}" TextColor="{DynamicResource Color.TextSecondary}" />
+                    <Label x:Name="TitleLabel" d:DesignId.Id="h2:stage" Style="{StaticResource Text.StageTitle}"
+                           TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level2" />
+                </VerticalStackLayout>
+                <Border Grid.Column="1" d:DesignId.Id="div:Stage detail" StrokeThickness="0" VerticalOptions="Center"
+                        Padding="{x:Static d:Metrics+Stages.TabsPadding}" BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                        AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding DetailName}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.TabsRadius}" />
+                    </Border.StrokeShape>
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Stages.TabsGap}">
+                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:Result" SemanticProperties.Description="{Binding ResultName}"
+                                         Command="{Binding ShowResultCommand}">
+                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Stages.TabPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.TabRadius}" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsResultTab}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{Binding ResultText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsResultTab}" Value="True">
+                                            <Setter Property="Style" Value="{StaticResource Text.CaptionSemibold}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </c:ContentButton>
+                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:What it was given" SemanticProperties.Description="{Binding GivenName}"
+                                         Command="{Binding ShowGivenCommand}">
+                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Stages.TabPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.TabRadius}" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsGivenTab}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{Binding GivenText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsGivenTab}" Value="True">
+                                            <Setter Property="Style" Value="{StaticResource Text.CaptionSemibold}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </c:ContentButton>
+                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:Tool calls" SemanticProperties.Description="{Binding ToolCallsName}"
+                                         Command="{Binding ShowToolCallsCommand}">
+                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Stages.TabPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.TabRadius}" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsToolCallsTab}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{Binding ToolCallsText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsToolCallsTab}" Value="True">
+                                            <Setter Property="Style" Value="{StaticResource Text.CaptionSemibold}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </c:ContentButton>
+                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:Conversation tab" SemanticProperties.Description="{Binding ConversationName}"
+                                         Command="{Binding ShowConversationTabCommand}">
+                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Stages.TabPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.TabRadius}" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsConversationTab}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{Binding ConversationText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsConversationTab}" Value="True">
+                                            <Setter Property="Style" Value="{StaticResource Text.CaptionSemibold}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </c:ContentButton>
+                    </HorizontalStackLayout>
+                </Border>
+            </Grid>
+
+            <!-- Result and What it was given scroll as one page; Tool calls and Conversation are the transcript's rows. -->
+            <ScrollView Grid.Row="1" x:Name="PageScroll" IsVisible="False">
+                <Grid x:Name="Page" Padding="{x:Static d:Metrics+Stages.BodyPadding}">
+                    <Grid x:Name="ResultPage" ColumnSpacing="{x:Static d:Metrics+Stages.BodyGap}" IsVisible="False">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="ResultLeft" Width="*" />
+                            <ColumnDefinition x:Name="ResultRight" Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Stages.ResultLeftGap}" VerticalOptions="Start">
+                            <VerticalStackLayout x:Name="Fields" Spacing="0" />
+                            <Label x:Name="ResultNote" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <!-- "What happened next" (RunView's card; DQ-192 draws the lines): the condition in Geist Mono, its
+                                 result, then the sentence. -->
+                            <Border x:Name="NextCard" d:DesignId.Id="div:What happened next" StrokeThickness="{x:Static d:Metrics+Stages.CardBorder}"
+                                    Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceAlt}"
+                                    Padding="{x:Static d:Metrics+Stages.CardPadding}" AutomationProperties.IsInAccessibleTree="True">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.CardRadius}" />
+                                </Border.StrokeShape>
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Stages.CardGap}">
+                                    <Label x:Name="NextTitle" Style="{StaticResource Text.Eyebrow}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                    <Label x:Name="NextLine" Style="{StaticResource Text.Body}" LineBreakMode="WordWrap" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </VerticalStackLayout>
+                        <!-- RETURNED JSON, and that it matched the agent's interface. -->
+                        <Border Grid.Column="1" x:Name="JsonBox" StrokeThickness="{x:Static d:Metrics+Stages.CardBorder}" VerticalOptions="Start"
+                                Stroke="{DynamicResource Color.BorderColor}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.CardRadius}" />
+                            </Border.StrokeShape>
+                            <VerticalStackLayout Spacing="0">
+                                <Grid Padding="{x:Static d:Metrics+Stages.JsonTitlePadding}" ColumnDefinitions="*,Auto"
+                                      ColumnSpacing="{x:Static d:Metrics+Stages.JsonTitleGap}">
+                                    <Label Grid.Column="0" x:Name="JsonTitle" Style="{StaticResource Text.Eyebrow}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                                    <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Stages.JsonMarkGap}" VerticalOptions="Center">
+                                        <Path c:Icon.Data="{x:Static c:IconPaths.Check}" c:Icon.Size="{x:Static d:Metrics+Stages.JsonMark}"
+                                              c:Icon.StrokeWidth="{x:Static d:Metrics+Marks.GlyphStroke}" d:DesignId.Id="svg:Valid"
+                                              Stroke="{DynamicResource Color.Ok}" VerticalOptions="Center" />
+                                        <Label x:Name="JsonMatches" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.Ok}"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Grid>
+                                <BoxView HeightRequest="{x:Static d:Metrics+Stages.CardBorder}" Color="{DynamicResource Color.BorderColor}" />
+                                <Border d:DesignId.Id="pre:json" StrokeThickness="0" Padding="{x:Static d:Metrics+Stages.JsonPadding}"
+                                        BackgroundColor="{DynamicResource Color.TermBg}">
+                                    <c:SelectableLabel x:Name="Json" Style="{StaticResource Text.StageJson}"
+                                                       TextColor="{DynamicResource Color.TextPrimary}" LineBreakMode="WordWrap" />
+                                </Border>
+                            </VerticalStackLayout>
+                        </Border>
+                    </Grid>
+
+                    <!-- What it was given: DQ-195's line above the text; the diff's line drawn in the secondary ink. -->
+                    <VerticalStackLayout x:Name="GivenPage" Spacing="{x:Static d:Metrics+Stages.GivenGap}" IsVisible="False">
+                        <Label x:Name="GivenNote" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                        <Border x:Name="GivenBox" StrokeThickness="0" BackgroundColor="{DynamicResource Color.TermBg}"
+                                Padding="{x:Static d:Metrics+Stages.GivenPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.GivenRadius}" />
+                            </Border.StrokeShape>
+                            <c:SelectableLabel x:Name="Given" Style="{StaticResource Text.StageGiven}" LineBreakMode="WordWrap" />
+                        </Border>
+                        <Label x:Name="GivenNothing" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
+                    </VerticalStackLayout>
+                </Grid>
+            </ScrollView>
+
+            <c:VirtualList Grid.Row="1" x:Name="ToolList" IsVisible="False" SemanticProperties.Description="{Binding ToolCallsText}"
+                           RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
+                           TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
+            <c:VirtualList Grid.Row="1" x:Name="MessageList" IsVisible="False" SemanticProperties.Description="{Binding ConversationText}"
+                           RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
+                           TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
+            <Label Grid.Row="1" x:Name="EmptyTab" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}"
+                   Margin="{x:Static d:Metrics+Stages.BodyPadding}" IsVisible="False" />
+        </Grid>
+    </Grid>
+</ContentView>

@@ -1,0 +1,174 @@
+using System.Globalization;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>The words of the workflow strip and the Stages view (feature 0018; Main, RunView, StagesDetails).</summary>
+public static class StageSentences
+{
+    /// <summary>The strip's first word, drawn in capitals (Main), and the strip's accessible name (StagesDetails: aria-label).</summary>
+    public const string Workflow = "Workflow";
+
+    /// <summary>The switch at the strip's right end (DQ-188).</summary>
+    public const string Conversation = "Conversation";
+
+    public const string Stages = "Stages";
+
+    /// <summary>The switch group's accessible name (StagesDetails: role group, aria-label "Thread view").</summary>
+    public const string ThreadView = "Thread view";
+
+    /// <summary>Beside the switch once a report is written (RunView, DQ-188).</summary>
+    public const string OpenReport = "Open report";
+
+    /// <summary>Said after a pill's mark when it is the step the workflow is at.</summary>
+    public const string CurrentStep = "current step";
+
+    /// <summary>Said after the opened row's name.</summary>
+    public const string Open = "open";
+
+    /// <summary>The list's accessible name (RunView: nav aria-label "Stages").</summary>
+    public const string List = "Stages";
+
+    /// <summary>The detail's accessible name (RunView: section aria-label "Stage detail").</summary>
+    public const string Detail = "Stage detail";
+
+    /// <summary>The detail's four tabs (RunView), the View segment control as Agents draws it.</summary>
+    public const string ResultTab = "Result";
+
+    public const string GivenTab = "What it was given";
+
+    public const string ToolCallsTab = "Tool calls";
+
+    public const string ConversationTab = "Conversation";
+
+    /// <summary>The raw JSON block's title, drawn in capitals, and its check (RunView).</summary>
+    public const string ReturnedJson = "Returned JSON";
+
+    public const string MatchesInterface = "matches the agent's interface";
+
+    /// <summary>The condition's card title, drawn in capitals (RunView).</summary>
+    public const string WhatHappenedNext = "What happened next";
+
+    /// <summary>DQ-195: one line above what a step was given.</summary>
+    public const string GivenRebuilt = "Rebuilt from the workflow and the earlier steps' results, not a copy of what was sent.";
+
+    /// <summary>
+    /// The Result tab of a row that returned nothing and has no label to say why. PLACEHOLDER: no frame draws it; with the
+    /// designer as DQ-197.
+    /// </summary>
+    public const string NothingReturned = "Nothing returned.";
+
+    /// <summary>DQ-183's sentence, for a step that is sent no message: a gate, a run step, a report.</summary>
+    public const string GivenNothing = "Saffron runs this step itself, so it doesn't take a message.";
+
+    /// <summary>An execution with no tool call or no message. PLACEHOLDER: no frame draws it; with the designer as DQ-197.</summary>
+    public const string NoToolCalls = "No tool calls.";
+
+    public const string NoMessages = "No messages.";
+
+    /// <summary>The section a report and the Done row sit in, for the detail's title line (RunView: "Finish").</summary>
+    public const string Finish = "Finish";
+
+    /// <summary>Between the condition's result and the sentence (StagesDetails, DQ-192).</summary>
+    public const string ResultSeparator = " · ";
+
+    /// <summary>A mark's word, for a pill's or a row's accessible name: "done", "working", "not yet" (DQ-191).</summary>
+    public static string MarkWord(StageMark mark) => mark switch
+    {
+        StageMark.Done => "done",
+        StageMark.Working => "working",
+        StageMark.NeedsYou => "needs you",
+        StageMark.Failed => "failed",
+        StageMark.Stopped => "stopped",
+        StageMark.Skipped => "skipped",
+        _ => StageLabels.NotYet,
+    };
+
+    /// <summary>The shape a mark is drawn with (WsStates; RunView): not yet is the ring, a skip the bar, failed and stopped the cross.</summary>
+    public static StatusMarkKind MarkKind(StageMark mark) => mark switch
+    {
+        StageMark.Done => StatusMarkKind.Done,
+        StageMark.Working => StatusMarkKind.Working,
+        StageMark.NeedsYou => StatusMarkKind.NeedsYou,
+        StageMark.Failed or StageMark.Stopped => StatusMarkKind.Stopped,
+        StageMark.Skipped => StatusMarkKind.Queued,
+        _ => StatusMarkKind.Waiting,
+    };
+
+    /// <summary>
+    /// A row's mark: its outcome's, but a completed agent row whose label the returned block calls Danger (changes
+    /// requested, failed) is the danger cross, as RunView and StagesDetails draw the reviewer that asked for changes.
+    /// Pills keep the outcome's mark: no frame draws a pill with the cross.
+    /// </summary>
+    public static StatusMarkKind RowMarkKind(StageRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row is { Kind: StageKind.Agent, Mark: StageMark.Done, LabelMeaning: ReturnedMeaning.Danger }
+            ? StatusMarkKind.Stopped
+            : MarkKind(row.Mark);
+    }
+
+    /// <summary>"round 2 of 3", or "round 2" for a loop with no most (Main).</summary>
+    public static string Round(StripLoop loop)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+        return loop.MaxRounds is int most
+            ? string.Create(CultureInfo.InvariantCulture, $"round {loop.Round} of {most}")
+            : string.Create(CultureInfo.InvariantCulture, $"round {loop.Round}");
+    }
+
+    /// <summary>"Developer, working, current step": a pill's accessible name.</summary>
+    public static string PillName(StripPill pill)
+    {
+        ArgumentNullException.ThrowIfNull(pill);
+        string name = $"{pill.Label}, {MarkWord(pill.Mark)}";
+        return pill.IsCurrent ? $"{name}, {CurrentStep}" : name;
+    }
+
+    /// <summary>"Reviewer, step 3, round 1, done, changes requested", and ", open" for the opened row.</summary>
+    public static string RowName(StageRow row, bool opened)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        List<string> parts = [row.Name];
+        if (row.Number is int number)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"step {number}"));
+        }
+
+        if (row.Round is int round)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"round {round}"));
+        }
+
+        parts.Add(MarkWord(row.Mark));
+        if (row.RightLabel is { Length: > 0 } label)
+        {
+            parts.Add(label);
+        }
+
+        if (opened)
+        {
+            parts.Add(Open);
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>"STEP 3 · ROUND 1" over the opened row's name (RunView), "STEP 3" outside a loop, "FINISH" for a report and Done.</summary>
+    public static string StepLine(StageRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        string line = row.Number is int number ? WorkflowSentences.Step(number, row.Round) : Finish;
+        return line.ToUpperInvariant();
+    }
+
+    /// <summary>A row that returned nothing: its label as a sentence ("Skipped, condition false."), else <see cref="NothingReturned"/>.</summary>
+    public static string ResultNote(StageRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.RightLabel is { Length: > 0 } label
+            ? string.Concat(label[..1].ToUpperInvariant(), label.AsSpan(1), ".")
+            : NothingReturned;
+    }
+}

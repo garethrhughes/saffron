@@ -78,6 +78,7 @@ public sealed class ThemeFlexokiDark : ResourceDictionary
         this["Color.WindowEdge"] = SaffronPalette.FlexokiDark.WindowEdge;
         this["Color.WarnTag"] = SaffronPalette.FlexokiDark.WarnTag;
         this["Color.TermBgClear"] = SaffronPalette.FlexokiDark.TermBgClear;
+        this["Color.SurfaceAltClear"] = SaffronPalette.FlexokiDark.SurfaceAltClear;
         this["Color.RaisedHover"] = SaffronPalette.FlexokiDark.RaisedHover;
         this["Color.RaisedPress"] = SaffronPalette.FlexokiDark.RaisedPress;
         this["Color.TopBarFieldBorder"] = SaffronPalette.FlexokiDark.TopBarFieldBorder;

@@ -166,6 +166,18 @@ public static class TextStyles
     /// <summary>The first-run card's title (DQ-15, FirstRun.dc.html): 14 px semibold.</summary>
     public const string NoticeTitle = "Text.NoticeTitle";
 
+    /// <summary>The workflow strip's current pill and a selected Stages tab: 12 px at 600 (Main, RunView).</summary>
+    public const string CaptionSemibold = "Text.CaptionSemibold";
+
+    /// <summary>The opened Stages row's name: 17 px at 600 in the inherited 1.45 (RunView's h2).</summary>
+    public const string StageTitle = "Text.StageTitle";
+
+    /// <summary>The Stages detail's raw JSON: Geist Mono 12 at 1.65, wrapped (RunView).</summary>
+    public const string StageJson = "Text.StageJson";
+
+    /// <summary>What a step was given: Geist Mono 12 at 1.6, wrapped (StagesDetails, DQ-195).</summary>
+    public const string StageGiven = "Text.StageGiven";
+
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
     public const string TextButton = "Control.TextButton";
     public const string Field = "Control.Field";
@@ -254,6 +266,10 @@ public static class TextStyles
         new(Tooltip, Fonts.Geist400, 12, TooltipLineHeight),
         new(PopoverTrailing, Fonts.Geist400, 11, InheritedLineHeight),
         new(NoticeTitle, Fonts.Geist600, 14, InheritedLineHeight),
+        new(CaptionSemibold, Fonts.Geist600, 12, InheritedLineHeight),
+        new(StageTitle, Fonts.Geist600, 17, InheritedLineHeight),
+        new(StageJson, Fonts.GeistMono400, 12, 1.65, SingleLine: false),
+        new(StageGiven, Fonts.GeistMono400, 12, 1.6, SingleLine: false),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>

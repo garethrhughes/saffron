@@ -123,4 +123,25 @@ public sealed class KeyboardStopTests : IDisposable
 
         asked.ShouldBe([stop]);
     }
+
+    [Fact]
+    public void Focus_entering_and_leaving_a_stop_is_said_once_each()
+    {
+        ContentView stop = Stop();
+        int changes = 0;
+        void Count() => changes++;
+        KeyboardStop.FocusedChanged += Count;
+        try
+        {
+            KeyboardStop.SetFocused(stop, true);
+            KeyboardStop.SetFocused(stop, true);
+            KeyboardStop.SetFocused(stop, false);
+        }
+        finally
+        {
+            KeyboardStop.FocusedChanged -= Count;
+        }
+
+        changes.ShouldBe(2);
+    }
 }

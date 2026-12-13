@@ -1,0 +1,21 @@
+{
+  "frame": "RunView.dc.html, Stages open on Reviewer, round 1 (feature 0018, AC-6). RunView's header is not built (DQ-188: the strip carries the switch), so the panes sit under the strip: x, w and h only. The title and the tabs drop RunView's Run again from here (slice 8), so the tabs are sizes only.",
+  "elements": [
+    { "id": "nav:Stages", "reference": "nav:Stages", "compare": ["x", "w"] },
+    { "id": "button:Architectplan", "reference": "button:Architectplan", "compare": ["x", "w", "h"] },
+    { "id": "button:Reviewerapproved", "reference": "button:Reviewerapproved", "compare": ["x", "w", "h"] },
+    { "id": "button:Reviewerchanges requested", "reference": "button:Reviewerchanges requested", "compare": ["x", "w", "h"] },
+    { "id": "button:Infosecskipped, condition false", "reference": "button:Infosecskipped, condition false", "compare": ["x", "w", "h"] },
+    { "id": "button:Reportwritten", "reference": "button:Reportwritten", "compare": ["x", "w", "h"] },
+    { "id": "button:Doneready to commit", "reference": "button:Doneready to commit", "compare": ["x", "w", "h"] },
+    { "id": "section:Stage detail", "reference": "section:Stage detail", "compare": ["x", "w"] },
+    { "id": "h2:stage", "reference": "h2:Reviewer", "compare": ["x", "h"] },
+    { "id": "div:Stage detail", "reference": "div:Stage detail", "compare": ["w", "h"] },
+    { "id": "button:Result", "reference": "button:Result", "compare": ["w", "h"] },
+    { "id": "button:What it was given", "reference": "button:What it was given", "compare": ["w", "h"] },
+    { "id": "button:Tool calls", "reference": "button:Tool calls", "compare": ["w", "h"] },
+    { "id": "button:Conversation tab", "reference": "button:Conversation#2", "compare": ["w", "h"] },
+    { "id": "svg:Valid", "reference": "svg:Valid", "compare": ["w", "h"] },
+    { "id": "pre:json", "reference": "pre:{ \"verdict\": \"changes_requested\", \"summary\": \"Th", "compare": ["x", "w"] }
+  ]
+}

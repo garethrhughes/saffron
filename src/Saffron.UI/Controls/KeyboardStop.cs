@@ -48,10 +48,14 @@ public static class KeyboardStop
 
     public static void SetRingOutside(BindableObject view, bool value) => view.SetValue(RingOutsideProperty, value);
 
+    /// <summary>Raised when <see cref="Focused"/> changes: a stop that draws where its highlight is (the Stages list) follows it.</summary>
+    public static event Action? FocusedChanged;
+
     /// <summary>Called by the platform when keyboard focus enters or leaves <paramref name="stop"/> or anything inside it.</summary>
     public static void SetFocused(View stop, bool focused)
     {
         ArgumentNullException.ThrowIfNull(stop);
+        View? before = Focused;
         if (focused)
         {
             Focused = GetKeys(stop) is null ? Focused : stop;
@@ -59,6 +63,11 @@ public static class KeyboardStop
         else if (ReferenceEquals(Focused, stop))
         {
             Focused = null;
+        }
+
+        if (!ReferenceEquals(before, Focused))
+        {
+            FocusedChanged?.Invoke();
         }
     }
 
@@ -76,7 +85,13 @@ public static class KeyboardStop
     /// <summary>Forgets the stop in focus and the platform's way to focus one: for a test, and for a window that closed.</summary>
     public static void Reset()
     {
+        bool had = Focused is not null;
         Focused = null;
+        if (had)
+        {
+            FocusedChanged?.Invoke();
+        }
+
         FocusRequested = null;
     }
 }

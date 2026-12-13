@@ -36,6 +36,7 @@ public sealed partial class ThreadView : ContentView
             _thread.PropertyChanged -= OnThreadChanged;
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
+            _thread.StagesFocusMoves -= MoveStagesFocus;
         }
 
         _thread = BindingContext as ThreadViewModel;
@@ -46,6 +47,7 @@ public sealed partial class ThreadView : ContentView
             _thread.PropertyChanged += OnThreadChanged;
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
+            _thread.StagesFocusMoves += MoveStagesFocus;
         }
 
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
@@ -74,8 +76,11 @@ public sealed partial class ThreadView : ContentView
             _thread.PanelOverlays = placement.Overlays;
         }
 
-        bool changes = _thread is { IsChangesOpen: true };
-        bool events = _thread is { IsEventsOpen: true };
+        // DQ-188: Stages takes the panel's place while it is open; the panel comes back as it was.
+        bool stages = _thread is { IsStagesOpen: true };
+        StagesPane.IsVisible = stages;
+        bool changes = _thread is { IsChangesOpen: true } && !stages;
+        bool events = _thread is { IsEventsOpen: true } && !stages;
         bool open = changes || events;
         if (open && !_panelWasOpen)
         {
@@ -293,12 +298,26 @@ public sealed partial class ThreadView : ContentView
         return _lastWidths.TryGetValue(key, out double last) ? last : null;
     }
 
+    // Stages opened or closed by its key or ⋯: focus into the list once it shows, or back to the composer once it is back.
+    private void MoveStagesFocus(StagesFocus target) => Dispatcher.Dispatch(() =>
+    {
+        if (target == StagesFocus.List)
+        {
+            StagesPane.FocusList();
+        }
+        else
+        {
+            Composer.FocusInput();
+        }
+    });
+
     // "The agent is waiting for you", once when the approval card appears. The card itself never takes focus (D-19).
     private static void OnAnnounced(string text) => ScreenReader.Announce(text);
 
     private void OnThreadChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(ThreadViewModel.IsChangesOpen) or nameof(ThreadViewModel.IsEventsOpen))
+        if (args.PropertyName is nameof(ThreadViewModel.IsChangesOpen) or nameof(ThreadViewModel.IsEventsOpen)
+            or nameof(ThreadViewModel.IsStagesOpen))
         {
             ShowPanel();
         }

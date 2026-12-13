@@ -112,6 +112,7 @@ public static partial class Fixtures
         ThreadReturned, SecondMiss,
         ChangesGitMissing, ChangesPanelFrame,
         WorkflowSteps, WorkflowMenu, WorkflowRefused, WorkflowRows, RoundsExhausted, GateWaiting,
+        WorkflowStrip, StagesOpen,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -172,6 +173,8 @@ public static partial class Fixtures
             WorkflowRows => WithWorkflowRows(time),
             RoundsExhausted => WithRoundsExhausted(time),
             GateWaiting => WithGateWaiting(time),
+            WorkflowStrip => WithStrip(time),
+            StagesOpen => WithStagesOpen(time),
             _ => null,
         };
         if (world is not null && parts.Length == 2)

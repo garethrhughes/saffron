@@ -63,10 +63,13 @@ public sealed partial class Gtk4Shell
         ("button:Pause", "surface-raised", palette => palette.SurfaceRaised, 4, 16),
         ("button:Replace token", "surface-raised", palette => palette.SurfaceRaised, 4, 16),
         ("button:Disconnect", "surface-alt", palette => palette.SurfaceAlt, 4, 16),
+        ("div:Workflow", "surface-alt", palette => palette.SurfaceAlt, 4, 4),
+        ("nav:Stages", "surface-alt", palette => palette.SurfaceAlt, 4, -8),
     ];
 
     /// <summary>The right panel's two views: in a window under 1180 wide they lie over the thread (DQ-71, DQ-81).</summary>
-    private static readonly string[] Overlays = ["aside:Changes", "aside:Events"];
+    /// Stages (feature 0018) lies over the thread's middle and right panes in the same way while it is open.
+    private static readonly string[] Overlays = ["aside:Changes", "aside:Events", "nav:Stages", "section:Stage detail"];
 
     partial void AfterAttach(Page page, Gtk.Window window)
     {
@@ -105,6 +108,12 @@ public sealed partial class Gtk4Shell
             if (world is not null && options.FidelityFixture == Fixtures.ThreadMoreMenu && shell.Workspace is { } menuThreadWorkspace)
             {
                 WhenOpenThread(menuThreadWorkspace, thread => thread.ToggleMoreMenuCommand.Execute(null));
+            }
+
+            // RunView and StagesDetails: Stages open on Reviewer, round 1, once the thread's workflow has arrived (feature 0018).
+            if (world is not null && options.FidelityFixture == Fixtures.StagesOpen && shell.Workspace is { } stagesWorkspace)
+            {
+                WhenOpenThread(stagesWorkspace, thread => WhenStagesArrive(thread, () => thread.OpenStages(Fixtures.ReviewerRoundOneKey)));
             }
 
             // WorkflowRows' refused start: the workflow chosen from that list, and a draft started, which the fixture refuses.
@@ -184,8 +193,30 @@ public sealed partial class Gtk4Shell
         workspace.PropertyChanged += OnChanged;
     }
 
+    // The thread's strip and Stages once the engine's first value is shown.
+    private static void WhenStagesArrive(ThreadViewModel thread, Action action)
+    {
+        if (thread.Strip.HasArrived)
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(WorkflowStripViewModel.HasArrived) && thread.Strip.HasArrived)
+            {
+                thread.Strip.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        thread.Strip.PropertyChanged += OnChanged;
+    }
+
+    // Main's strip is drawn with its Changes panel open, as Main's frame is.
     private static bool OpensChangesPanel(string fixture) =>
-        fixture == Fixtures.ThreadWithChanges || fixture.StartsWith(ChangesFixturePrefix, StringComparison.Ordinal);
+        fixture == Fixtures.ThreadWithChanges || fixture == Fixtures.WorkflowStrip || fixture.StartsWith(ChangesFixturePrefix, StringComparison.Ordinal);
 
     private static void WhenStarted(ShellViewModel shell, Action action)
     {
