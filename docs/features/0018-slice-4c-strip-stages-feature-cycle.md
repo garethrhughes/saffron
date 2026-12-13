@@ -165,15 +165,20 @@ Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-test
 
 ## Open Questions
 
-To the designer (placeholders until answered): DQ-188 how Stages is reached with the 2026-12-07 header (built: ⋯
-"Stages", Ctrl+Shift+G, and a pill click; Stages' own header per RunView); DQ-189 the strip with many steps and at the
-minimum window (built: sideways scroll keeping the current pill in view); DQ-190 section headers for a loop inside a loop
-(built: "LOOP · ROUND 2 · ROUND 1", the outer round first); DQ-191 a row's right label (built: an agent's first `one_of`
-field's value with `_` as spaces, else nothing; a gate's decision; a run's "exit n"; "skipped, condition false";
-"written"; "ready to commit"); DQ-192 the "What happened next" sentences for an `if` and for leaving a loop; DQ-193 the
-file view (built: a dialog with the file's path as its title and the AgentsMarkdown reading look); DQ-194 a refused
-path's sentences; DQ-195 a line saying "What it was given" is rebuilt from the workflow ("Rebuilt from the workflow and
-the earlier steps.").
+None. The designer answered DQ-188 to DQ-195 on 2026-12-14 ([delta](../design/DELTA-2026-12-14-design-answers.md), frame
+`StagesDetails`; the file view and refusals in `WorkflowCards`). **Build the answers, not the placeholders above**, and
+where they differ the delta wins over this brief:
+- DQ-188: the thread header does not change in Stages. Conversation | Stages sits at the strip's right end after the
+  round and a 1 px divider, with Open report beside it once a report exists. Also a pill, "Stages" in ⋯ after Events,
+  and Ctrl+Shift+G. Esc goes back. RunView's own header is not built.
+- DQ-189: only the pills scroll, with 24 px edge fades; the loop sentence moves into the round's tooltip when it does
+  not fit.
+- DQ-190: "LOOP · ROUND 1 › LOOP · ROUND 2", outer first, each level indented 12 px more.
+- DQ-191: as placeholder, plus "working", "needs you", "not yet", and a run's "timed out".
+- DQ-192, DQ-194, DQ-195: the delta's sentences. DQ-193: the dialog is 720 wide, at most 80% of the window's height,
+  with the path as its title, "Read-only" and Close; Esc closes it and focus returns to the link.
+- DQ-165, DQ-184 to DQ-186 rename Saffron's own root to "Built in" in the UI; that is part of applying the 2026-12-14
+  answers, not of 4c.
 
 ## Decisions
 
