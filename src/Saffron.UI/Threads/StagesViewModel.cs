@@ -36,7 +36,7 @@ public sealed partial class StageRowEntry : StageListEntry
         : base(indent)
     {
         _row = row;
-        Mark = StageSentences.MarkKind(row.Mark);
+        Mark = StageSentences.RowMarkKind(row);
         Padding = Metrics.Stages.RowPadding(indent);
         OpenCommand = new RelayCommand(() => open(row.Key));
     }

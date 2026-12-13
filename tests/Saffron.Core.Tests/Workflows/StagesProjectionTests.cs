@@ -141,6 +141,25 @@ public sealed class StagesProjectionTests
     }
 
     [Fact]
+    public void A_rows_label_carries_the_meaning_the_returned_block_gives_its_value_never_the_value()
+    {
+        // The returned block's own classes (DQ-86): changes_requested is Danger, approved is Ok; any other label is Plain.
+        StagesView view = StagesProjection.Build(FinishedBuildWithReview().Events, Parse(BuildWithReview));
+
+        view.Sections.SelectMany(section => section.Rows).Select(row => (row.Name, row.LabelMeaning)).ShouldBe(
+        [
+            ("architect", ReturnedMeaning.Plain),
+            ("developer", ReturnedMeaning.Plain),
+            ("reviewer", ReturnedMeaning.Danger),
+            ("developer", ReturnedMeaning.Plain),
+            ("reviewer", ReturnedMeaning.Ok),
+            ("infosec", ReturnedMeaning.Plain),
+            ("report", ReturnedMeaning.Plain),
+            ("Done", ReturnedMeaning.Plain),
+        ]);
+    }
+
+    [Fact]
     public void The_same_log_gives_the_same_rows_however_often_it_is_read()
     {
         // AC-1: a pure function of the log and the copy, so a restart that reads the log again shows the same rows.

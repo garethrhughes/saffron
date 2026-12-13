@@ -85,12 +85,7 @@ public static class StageSentences
         _ => StageLabels.NotYet,
     };
 
-    /// <summary>
-    /// The shape a mark is drawn with (WsStates; RunView): not yet is the ring, a skip the bar, failed and stopped the cross.
-    /// A step that completed is the tick whatever it returned: RunView and StagesDetails draw a danger cross on a reviewer
-    /// row whose verdict was "changes requested", but a row carries only its outcome, and Saffron does not decide that a
-    /// returned value is a bad one. That is with the designer as DQ-196.
-    /// </summary>
+    /// <summary>The shape a mark is drawn with (WsStates; RunView): not yet is the ring, a skip the bar, failed and stopped the cross.</summary>
     public static StatusMarkKind MarkKind(StageMark mark) => mark switch
     {
         StageMark.Done => StatusMarkKind.Done,
@@ -100,6 +95,19 @@ public static class StageSentences
         StageMark.Skipped => StatusMarkKind.Queued,
         _ => StatusMarkKind.Waiting,
     };
+
+    /// <summary>
+    /// A row's mark: its outcome's, but a completed agent row whose label the returned block calls Danger (changes
+    /// requested, failed) is the danger cross, as RunView and StagesDetails draw the reviewer that asked for changes.
+    /// Pills keep the outcome's mark: no frame draws a pill with the cross.
+    /// </summary>
+    public static StatusMarkKind RowMarkKind(StageRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row is { Kind: StageKind.Agent, Mark: StageMark.Done, LabelMeaning: ReturnedMeaning.Danger }
+            ? StatusMarkKind.Stopped
+            : MarkKind(row.Mark);
+    }
 
     /// <summary>"round 2 of 3", or "round 2" for a loop with no most (Main).</summary>
     public static string Round(StripLoop loop)

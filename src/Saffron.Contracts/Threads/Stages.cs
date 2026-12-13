@@ -33,7 +33,13 @@ public enum StageSectionKind { Steps, LoopRound, If, Else, Finish }
 /// decision (both with <c>_</c> as spaces), a run's "exit n" or "timed out", "written"; "skipped, condition false";
 /// "ready to commit"; null for none (a failed or stopped row, an agent with no <c>one_of</c>).
 /// </param>
-public sealed record StageRow(string Key, StageKind Kind, string Step, string Name, int? Number, int? Round, StageMark Mark, string? RightLabel);
+/// <param name="LabelMeaning">
+/// What the returned block makes of the value <paramref name="RightLabel"/> shows (DQ-86: changes_requested is Danger,
+/// approved Ok): its class only, never the value. Plain for every other label.
+/// </param>
+public sealed record StageRow(
+    string Key, StageKind Kind, string Step, string Name, int? Number, int? Round, StageMark Mark, string? RightLabel,
+    ReturnedMeaning LabelMeaning = ReturnedMeaning.Plain);
 
 /// <summary>A run of consecutive rows in the same block (feature 0018, AC-1).</summary>
 /// <param name="Title">

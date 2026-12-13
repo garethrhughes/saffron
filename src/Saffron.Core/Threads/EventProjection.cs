@@ -57,6 +57,9 @@ public static class EventProjection
         ["needs_you"] = ReturnedMeaning.NeedsYou,
     };
 
+    /// <summary>What a <c>one_of</c> value means to Saffron (DQ-86), as the returned block draws it: Plain for any value it does not know.</summary>
+    internal static ReturnedMeaning MeaningOf(string value) => KnownMeanings.GetValueOrDefault(value, ReturnedMeaning.Plain);
+
     /// <summary>The row the thread view draws for an event, or null for a kind it does not draw.</summary>
     public static ThreadItem? ToItem(StoredEvent stored)
     {
@@ -181,7 +184,7 @@ public static class EventProjection
         if (value.ValueKind != JsonValueKind.Array)
         {
             string returned = Scalar(value);
-            ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? KnownMeanings.GetValueOrDefault(returned, ReturnedMeaning.Plain) : ReturnedMeaning.Plain;
+            ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? MeaningOf(returned) : ReturnedMeaning.Plain;
             return new ReturnedField(Name(name), kind, [Shown(returned)], meaning);
         }
 

@@ -73,7 +73,7 @@ public sealed class StagesViewModelTests
                 "Architect | Done | plan",
                 "# LOOP · ROUND 1",
                 "Developer | Done | diff",
-                "Reviewer | Done | changes requested",
+                "Reviewer | Stopped | changes requested",
                 "# LOOP · ROUND 2",
                 "Developer | Done | diff",
                 "Reviewer | Done | approved",
@@ -673,6 +673,40 @@ public sealed class StagesViewModelTests
             harness.Ui.Post(() => thread.OpenStages(row.Key));
             await harness.Ui.Until(() => thread.Stages.Detail is not null);
             return harness.Ui.Run(() => thread.Stages.Detail!);
+        }
+    }
+
+    [Theory]
+    [InlineData(ReturnedMeaning.Danger, StatusMarkKind.Stopped)]
+    [InlineData(ReturnedMeaning.Plain, StatusMarkKind.Done)]
+    [InlineData(ReturnedMeaning.Ok, StatusMarkKind.Done)]
+    public void A_completed_agent_row_whose_label_means_danger_draws_the_danger_cross(ReturnedMeaning meaning, StatusMarkKind drawn)
+    {
+        // RunView and StagesDetails: the reviewer's "changes requested" row is the danger cross; any other completed row the tick.
+        StageRow row = new("s12", StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Done, "changes requested", meaning);
+
+        StageSentences.RowMarkKind(row).ShouldBe(drawn);
+    }
+
+    [Fact]
+    public void A_gate_whose_label_means_danger_keeps_its_tick()
+    {
+        StageRow row = new("g1", StageKind.Gate, "sign_off", "Sign-off", 2, null, StageMark.Done, "changes requested", ReturnedMeaning.Danger);
+
+        StageSentences.RowMarkKind(row).ShouldBe(StatusMarkKind.Done);
+    }
+
+    [Fact]
+    public async Task The_reviewer_row_that_asked_for_changes_is_drawn_with_the_cross_in_the_list()
+    {
+        (Harness harness, ThreadViewModel thread) = await OpenAsync();
+        using (harness)
+        using (thread)
+        {
+            harness.Ui.Post(() => thread.OpenStages(null));
+
+            harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Single(row => row.Key == Fixtures.ReviewerRoundOneKey).Mark)
+                .ShouldBe(StatusMarkKind.Stopped);
         }
     }
 }

@@ -231,8 +231,18 @@ public sealed class StagesFold
         int? number = execution.Block is WorkflowBlock block && _numbers.TryGetValue(block, out int found) ? found : null;
         StageMark mark = MarkOf(execution);
         return new StageRow(execution.Key, kind, execution.Step, NameOf(execution.Block, execution.Step, execution.Agent), number, RoundOf(execution.Frames), mark,
-            RightLabel(execution, kind, mark));
+            RightLabel(execution, kind, mark), LabelMeaning(execution, kind, mark));
     }
+
+    /// <summary>
+    /// The class the returned block gives the value an agent's label shows (DQ-86): the first <c>one_of</c> value, as the
+    /// label reads it. Only the class leaves Core; every other row is Plain.
+    /// </summary>
+    private static ReturnedMeaning LabelMeaning(StageExecution execution, StageKind kind, StageMark mark) =>
+        kind == StageKind.Agent && mark == StageMark.Done && execution.Finished?.Output is { ValueKind: JsonValueKind.Object } output
+            && FirstOneOfValue(output, execution.Finished.Types) is { } value
+            ? EventProjection.MeaningOf(value)
+            : ReturnedMeaning.Plain;
 
     /// <summary>The Done row (RunView): the workflow reached its end.</summary>
     internal static StageRow DoneRow() => new(DoneKey, StageKind.Done, string.Empty, DoneName, Number: null, Round: null, StageMark.Done, ReadyToCommit);
@@ -422,13 +432,17 @@ public sealed class StagesFold
         };
     }
 
-    private static string? FirstOneOf(JsonElement output, IReadOnlyDictionary<string, string>? types)
+    private static string? FirstOneOf(JsonElement output, IReadOnlyDictionary<string, string>? types) =>
+        FirstOneOfValue(output, types) is { } value ? Spaced(value) : null;
+
+    // The first top-level one_of field's value as returned, or null when it is missing or not a string.
+    private static string? FirstOneOfValue(JsonElement output, IReadOnlyDictionary<string, string>? types)
     {
         foreach ((string name, string type) in types ?? new Dictionary<string, string>())
         {
             if (type == OneOfType && !name.Contains(EventProjection.NestedSeparator, StringComparison.Ordinal))
             {
-                return output.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? Spaced(value.GetString()!) : null;
+                return output.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : null;
             }
         }
 
