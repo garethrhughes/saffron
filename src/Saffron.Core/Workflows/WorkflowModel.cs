@@ -113,12 +113,18 @@ public sealed record LoopBlock(string? Id, int Line, Condition Until, int? MaxRo
     : WorkflowBlock(Id, Line)
 {
     public override string Kind => "loop";
+
+    /// <summary><c>until:</c> as written in the file, for the strip's sentence (feature 0018, AC-4). Shown, never evaluated.</summary>
+    public string UntilText { get; init; } = string.Empty;
 }
 
 public sealed record IfBlock(string? Id, int Line, Condition When, IReadOnlyList<WorkflowBlock> Steps, IReadOnlyList<WorkflowBlock> Else)
     : WorkflowBlock(Id, Line)
 {
     public override string Kind => "if";
+
+    /// <summary><c>if:</c> as written in the file, for a Stages section's header (feature 0018, AC-1). Shown, never evaluated.</summary>
+    public string WhenText { get; init; } = string.Empty;
 }
 
 public sealed record GateBlock(string StepId, int Line, IReadOnlyList<Reference> Show, IReadOnlyList<string> Answers)

@@ -220,6 +220,12 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     public IThreadService Threads => _threads;
 
+    /// <summary>A workflow thread's strip and Stages (feature 0018, section 1).</summary>
+    public IThreadStages Stages => _threads;
+
+    /// <summary>A path a step returned, opened read-only in the window (feature 0018, section 4).</summary>
+    public IThreadFiles Files => _threads;
+
     public IWorkspaceService Workspace => _workspace;
 
     public IProviderSettings Providers => _settings;

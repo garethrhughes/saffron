@@ -361,6 +361,7 @@ internal sealed partial class ThreadEngine(
             }
 
             entry.LogRows.CompleteAll();
+            entry.StageEvents.CompleteAll();
             entry.ChangeTicks.CompleteAll();
         }
     }
@@ -493,6 +494,10 @@ internal sealed partial class ThreadEngine(
     {
         entry.LastEventSeq = Math.Max(entry.LastEventSeq, stored.Seq);
         entry.LogRows.Publish(EventProjection.ToRow(stored));
+        if (StagesProjection.Kinds.Contains(stored.Kind))
+        {
+            entry.StageEvents.Publish(stored);
+        }
     }
 
     private static string StateChanged(ThreadState from, ThreadState to, ThreadStateReason reason = ThreadStateReason.None) =>

@@ -71,6 +71,8 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Workspace);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Providers);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Changes);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Stages);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Files);
         return services;
     }
 }

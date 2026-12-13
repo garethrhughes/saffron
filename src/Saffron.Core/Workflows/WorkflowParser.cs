@@ -351,7 +351,8 @@ public static class WorkflowParser
             case "loop":
                 {
                     YamlMap loop = (YamlMap)map.Find("loop")!;
-                    Condition until = Condition(Required(loop, "until"), "until", 1, state);
+                    YamlNode untilNode = Required(loop, "until");
+                    Condition until = Condition(untilNode, "until", 1, state);
                     int? rounds = loop.Find("max_rounds") is { } r ? Integer(r, "max_rounds", 1, MaxRounds) : null;
                     OnExhausted exhausted = loop.Find("on_exhausted") is { } o
                         ? Text(o, "on_exhausted", 16) switch
@@ -362,11 +363,14 @@ public static class WorkflowParser
                             _ => throw new DefinitionFormatException(o.Line, "on_exhausted is ask, fail or continue."),
                         }
                         : OnExhausted.Ask;
-                    return new LoopBlock(block.Id, line, until, rounds, exhausted, Build(block.Steps, state));
+                    return new LoopBlock(block.Id, line, until, rounds, exhausted, Build(block.Steps, state)) { UntilText = ConditionText(untilNode) };
                 }
 
             case "if":
-                return new IfBlock(block.Id, line, Condition(map.Find("if")!, "if", 1, state), Build(block.Steps, state), Build(block.Else, state));
+                return new IfBlock(block.Id, line, Condition(map.Find("if")!, "if", 1, state), Build(block.Steps, state), Build(block.Else, state))
+                {
+                    WhenText = ConditionText(map.Find("if")!),
+                };
             case "gate":
                 {
                     YamlMap gate = Map(map.Find("gate")!, "gate");
@@ -553,6 +557,23 @@ public static class WorkflowParser
         string join = map.Entries[0].Key.Value;
         List<Condition> parts = [.. Items(map.Entries[0].Value, join, MaxConditions).Select(item => Condition(item, join, depth + 1, state))];
         return join == "all" ? new AllCondition(parts) : new AnyCondition(parts);
+    }
+
+    /// <summary>
+    /// A condition as written (feature 0018, AC-1): a one-line condition as it is; <c>all:</c> and <c>any:</c>, which have no
+    /// one line, their parts joined by "and" or "or", a nested list in brackets. Called once the condition has parsed.
+    /// </summary>
+    private static string ConditionText(YamlNode node, bool nested = false)
+    {
+        if (node is YamlScalar scalar)
+        {
+            return scalar.Value.Trim();
+        }
+
+        KeyValuePair<YamlScalar, YamlNode> entry = ((YamlMap)node).Entries[0];
+        IEnumerable<YamlNode> parts = entry.Value is YamlList list ? list.Items : [entry.Value];
+        string joined = string.Join(entry.Key.Value == "all" ? " and " : " or ", parts.Select(part => ConditionText(part, nested: true)));
+        return nested ? "(" + joined + ")" : joined;
     }
 
     private static void Note(Condition condition, int line, State state)

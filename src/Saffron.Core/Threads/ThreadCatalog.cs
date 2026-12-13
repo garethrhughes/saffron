@@ -307,6 +307,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     public Broadcaster<EventLogRow> LogRows { get; } = new();
 
+    /// <summary>The events Stages is built from (feature 0018, section 1), as they are numbered, for its observers.</summary>
+    public Broadcaster<Storage.StoredEvent> StageEvents { get; } = new();
+
     public ThreadRow Row => new(new ThreadId(Id), Title, State, Reason);
 
     /// <summary>
