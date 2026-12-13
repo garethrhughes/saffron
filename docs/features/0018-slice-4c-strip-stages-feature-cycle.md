@@ -1,0 +1,180 @@
+# 0018 — Slice 4c: the workflow strip, the Stages view and Feature cycle
+
+**Date:** 2026-12-14
+**Status:** Planned. To be built through `create-feature` in four streams (§6), each developer in its own worktree.
+**Source:** Manual: Gareth Hughes, 2026-12-14, "Start 4c". Scope from [ADR 0051](../decisions/0051-slice-4-in-three-parts.md);
+decisions in [ADR 0061](../decisions/0061-slice-4cs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
+**Related proposal:** [0001](../proposals/0001-architecture-plan.md) §11, §14 (role table), §16
+**Builds on:** [feature 0013](0013-slice-4a-workflow-files-and-agent-steps.md) (4a), [feature 0016](0016-slice-4b-the-other-blocks.md) (4b)
+**Frames:** `Main` (the strip), `RunView` (Stages), `ThreadHeader` (the ⋯ menu and what gives way), `AgentsMarkdown`
+(the Markdown reading look the file view reuses).
+
+## Summary
+
+A workflow thread shows where it is: a strip under the header with a pill per step and the loop it is in. Its Stages view
+lists every step execution, round and branch, and opening one shows what it returned (fields and raw JSON), what it was
+given, its tool calls, its conversation and the condition that decided what ran next. A path a step returned opens,
+read-only, inside Saffron. Saffron ships "Feature cycle", and slice 4's exit runs it from brief to "ready to commit".
+
+## Background / Motivation
+
+4b runs every block Feature cycle needs, but a run with loops and gates is hard to follow in the transcript, and a gate
+asking you to accept a feature document cannot open it (ADR 0058 point 12). The plan's pay-back point is Saffron running
+`create-feature` on a project folder.
+
+## Scope
+
+**In scope**
+- §1 `StagesProjection` (Core) and "what it was given" rebuilt; §2 the strip; §3 the Stages view; §4 opening a returned
+  path; §5 the shipped Feature cycle and its four agents; the live scenario S4c-1.
+
+**Out of scope**
+- "Run again from here" and the run history (slice 8). `publish` and the Commit panel (slice 5). `call` and the design
+  loop in Feature cycle. The side panel's "Agents in this thread" section (`Main`; a later part, no slice owns it yet:
+  noted for the plan). Editing a file from the file view. Opening a path with the OS.
+
+## Acceptance Criteria
+
+- **AC-1** `StagesProjection` builds, from a thread's events and its copy, one row per step execution in order: agent,
+  gate, run and report steps, and a row per `skipped` event. Rows sit in sections: a loop round ("LOOP · ROUND n"), an
+  `if` ("IF · <condition as written>"), and "FINISH" for the report and the Done row (DQ-190 for nested loops). Each row
+  carries the step's name, its mark (done, working, needs you, failed, stopped, skipped) and its right label (DQ-191). A
+  finished workflow ends with "Done" and "ready to commit". The projection is a pure function of the log and the copy:
+  the same log gives the same rows after a restart.
+- **AC-2** "What it was given" for an execution is the 4a composer's text over the copy's `with:` and the outputs that
+  existed when its `step_started` was written, never later ones. A `thread.diff` value shows "The thread's diff (N
+  characters)" from `Given`; nothing is read from the tree. Nothing new is written to the event log.
+- **AC-3** "What happened next" for an execution names the `condition` event that followed it in the same block, if any:
+  the condition as written in the file, its result (`true`/`false`; never a value), and the sentence of what ran next
+  (went round again, left the loop, took the branch, passed it over; DQ-192 placeholders).
+- **AC-4** The strip shows, for a workflow thread, "WORKFLOW" then a pill per agent, gate and run step in file order,
+  joined by the frame's rule; each pill's mark is its latest execution's; the current step's pill is the accent one. When
+  the cursor is in a loop, the loop's sentence follows ("<Agent> and <Agent> loop until <condition as written>") and
+  "round n of m" (or "round n") sits at the right. 4b's round in the header moves here. A one-agent thread has no strip.
+  When the pills do not fit, the row scrolls sideways and keeps the current pill in view; nothing is drawn over anything
+  (DQ-189).
+- **AC-5** Clicking a pill opens Stages at that step's latest execution; "Stages" in the ⋯ menu and Ctrl+Shift+G
+  (DQ-188) open it at the current one. In Stages the header holds Conversation | Stages and, once a report is written,
+  Open report; Conversation goes back to the thread with its scroll kept.
+- **AC-6** Opening a row shows "STEP n · ROUND r" and the agent's name, the Result tab (each returned field as the
+  returned block draws it, and the raw JSON beside with "matches the agent's interface"), What it was given, Tool calls
+  (the transcript's tool rows for that execution) and Conversation (that execution's messages). A gate row's Result is its
+  decision and feedback; a run row's is exit code, summary and output; a skipped row says why ("skipped, condition false").
+  It updates live while the step runs.
+- **AC-7** A `path` or `paths` value in the returned block, on the sign-off card or in Stages is a link. Opening it asks
+  the engine for the file: allowed only if it resolves, after links, to a regular file inside the thread's working folder
+  or the project's `.saffron/reports/`, of 2 MiB at most. Markdown is drawn as the Agents screen draws it, other text as
+  mono text, in a read-only view in the window (DQ-193). A refused path says why (outside the thread's folder, missing,
+  too large, not text; DQ-194). Nothing is passed to the OS to open. The report opens the same way from Open report.
+- **AC-8** Saffron's own root holds `workflows/feature-cycle.yml` and agents `feature-intake`, `architect`, `infosec` and
+  `decision-log` beside the shipped `developer` and `reviewer`. They load with no problem; a project or home file of the
+  same name takes each one's place as today. The workflow is the owner's shape (ADR 0061 point 6) and needs
+  `project.commands.check`; without it it is listed with 4b's problem naming `check`.
+- **AC-9** Feature cycle runs against the fake provider in an engine test from the task to the Done row: intake, accept at
+  the gate, architect and accept, developer, check (exit 0), reviewer `pass`, infosec skipped, decision-log, report.
+- **AC-10** S4c-1 in `scripts/fidelity/check-live.sh` (`PHASES=feature`): Feature cycle on a scratch git project with a
+  `check` command, gates answered by hand, to "ready to commit"; the strip and Stages checked on the way.
+- **AC-11** Geometry within 1 px against `Main` (the strip row) and `RunView` (list and detail), at 1440x900 and the
+  minimum window, in the three themes' boxes. New fixtures: `workflow-strip`, `stages-open`.
+- **AC-12** Logs gain nothing confidential: no field values, paths a step returned, file text or condition values; the
+  file view logs only allowed/refused and the reason's kind.
+
+## 1. `StagesProjection` (Core)
+
+In `src/Saffron.Core/Workflows/`. Input: the thread's events (already loaded for the transcript) and its copy. Output:
+contracts records in `Saffron.Contracts` (`StageSection`, `StageRow`, `StageDetail`), so `Saffron.UI` reads them through
+the engine as it reads transcript rows. Updates come with the existing batched deltas; the UI thread only applies them.
+"Given" uses the 4a composer (`StepMessage`) with an output lookup bounded by the execution's `step_started` sequence.
+The step number in "STEP n" is the step's position in file order among agent, gate and run steps, as the strip counts.
+
+## 2. The strip (UI)
+
+A row under the thread header (`Main`; read every size from `Main.dc.html` and `reference/Main.geometry.json`, do not
+round them).
+Pills are `ContentButton`s with the status marks of `WsStates`. Colours from Generated, sizes in `Metrics`, fonts from
+`TextStyles`. The row's view model is fed by `StagesProjection`'s pill list.
+
+## 3. The Stages view (UI)
+
+Replaces the thread's middle and right panes while open (`RunView`): the list at the frame's width, the detail beside it,
+the Result tab's fields and the raw JSON block. Tabs are the View segment control already used on Agents. Keyboard:
+arrows move in the list, Enter opens, Escape goes back to Conversation. Semantic names on every row (step, round, mark).
+
+## 4. Opening a returned path
+
+Engine: `IThreadFiles.ReadForViewAsync(threadId, path, ct)` returns text or a refusal kind; confinement as AC-7, done
+with the same symlink-safe opening the definition store uses (open then check the resolved handle, not check then open).
+UI: a `DialogRequest` holding the read-only view (provisional, DQ-193). The plan row in the returned block, the gate card's
+shown path and Stages fields use one link control.
+
+## 5. Feature cycle, shipped
+
+`src/Saffron.Core/Defaults/workflows/feature-cycle.yml` from `~/.saffron/workflows/feature.yml` (the owner's), minus the
+design loop and the `design_plan` inputs. New `src/Saffron.Core/Defaults/agents/` files: `feature-intake.md`,
+`architect.md`, `infosec.md`, `decision-log.md`, written fresh and basic like the shipped `developer` and `reviewer`
+(no skills, no vendor names, read `AGENTS.md` or `README.md` first, write documents where the project keeps them or under
+`docs/`), with proposal 0001 §14's interfaces; `feature-intake` as the owner's (`summary`, `acceptance_criteria`,
+`feature_doc`, `trivial`, `privacy_pia`, `questions`). The `.deb` carries them as it carries the others.
+
+## 6. Streams
+
+| Stream | Scope | Depends on |
+|---|---|---|
+| A | §1 projection and Given, §4's engine read, their tests | — |
+| B | §5 shipped files, AC-9's engine test, S4c-1 written | — |
+| C | §2 the strip, §3 Stages, the ⋯ menu entry and key, geometry fixtures | A |
+| D | §4's UI: the link control, the file view, Open report; geometry where a frame draws it | A, C |
+
+A and B run in parallel. Each stream: developer (test first, in a worktree) → reviewer → fixes → commit to `main`.
+Infosec over A+D (the file read) and over the whole part at the end; `decision-log` amends ADR 0061 with what was built.
+
+## 7. Tests (AC traceability)
+
+| AC | Tests |
+|---|---|
+| AC-1, AC-3 | `StagesProjectionTests` (Core): Build with review and Feature cycle logs, loop rounds, nested loops, if/else and skips, a failed and a stopped step, a restart, a 4a log |
+| AC-2 | `StageGivenTests`: outputs after the start are not used, `thread.diff`, a missing earlier step (null), no event written |
+| AC-4, AC-5, AC-6 | UI view-model tests: `WorkflowStripTests`, `StagesViewModelTests`; the ⋯ entry and key |
+| AC-7 | `ThreadFileViewTests` (engine, temp folder): inside, outside, `..`, a link out, a link in, a FIFO, a folder, 2 MiB + 1, invalid UTF-8, the reports folder; UI: `FileViewTests` |
+| AC-8, AC-9 | `SaffronRootTests` extended; `FeatureCycleRunTests` (real SQLite, fake provider, fake sandbox) |
+| AC-10 | `check-live.sh` S4c-1, by hand |
+| AC-11 | `check-geometry.sh` with the two fixtures |
+| AC-12 | log-capture tests as 4a's |
+
+Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-tests-wait-on-definite-signals.md)).
+
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | It shows what the log already holds; "Given" is rebuilt, not stored |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The same user sees the same thread's data in another view |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Nothing new is stored |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The shipped agents run through the existing provider, as any agent does |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
+
+**Result:** No PIA: the views show data the thread's log already holds, and nothing new is stored or leaves the machine. Data inventory: no change.
+
+## Risks
+
+- **The file view reads a path an agent chose.** Confined to the thread's working folder and the project's reports folder
+  after resolving links, regular files only, 2 MiB, read-only, never handed to the OS. A prompt-injected step can at most
+  make Saffron show a file from its own working folder, which the agent could already read (R-063's frame).
+- Rebuilt "Given" could differ from what was sent if the composer changes between versions; the copy pins the workflow,
+  and the composer is versioned with the app. Accepted: the view says it is rebuilt (DQ-195).
+
+## Open Questions
+
+To the designer (placeholders until answered): DQ-188 how Stages is reached with the 2026-12-07 header (built: ⋯
+"Stages", Ctrl+Shift+G, and a pill click; Stages' own header per RunView); DQ-189 the strip with many steps and at the
+minimum window (built: sideways scroll keeping the current pill in view); DQ-190 section headers for a loop inside a loop
+(built: "LOOP · ROUND 2 · ROUND 1", the outer round first); DQ-191 a row's right label (built: an agent's first `one_of`
+field's value with `_` as spaces, else nothing; a gate's decision; a run's "exit n"; "skipped, condition false";
+"written"; "ready to commit"); DQ-192 the "What happened next" sentences for an `if` and for leaving a loop; DQ-193 the
+file view (built: a dialog with the file's path as its title and the AgentsMarkdown reading look); DQ-194 a refused
+path's sentences; DQ-195 a line saying "What it was given" is rebuilt from the workflow ("Rebuilt from the workflow and
+the earlier steps.").
+
+## Decisions
+
+ADR 0061, accepted on record (ADR 0042), 2026-12-14.
