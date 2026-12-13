@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -103,8 +104,8 @@ public sealed class StagesTests : IAsyncDisposable
 
         StageDetail detail = (await Stages.ReadStageDetailAsync(thread, review.Key, Token))!;
 
-        detail.DiffLine!.ShouldStartWith("The thread's diff when this step began: ");
-        detail.DiffLine.ShouldEndWith(" characters. The diff itself isn't kept.");
+        // The Scratchpad takes no snapshot: the step was sent no diff.
+        detail.DiffLine.ShouldBe("The thread's diff when this step began: 0 characters. The diff itself isn't kept.");
         detail.Given!.ShouldContain("### diff\n```\n" + detail.DiffLine + "\n```");
     }
 
@@ -171,6 +172,77 @@ public sealed class StagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_open_row_follows_its_step_live_from_running_to_its_result()
+    {
+        // AC-6 (review of stream A, Major 3): the opened row's detail comes again as its own events are written; waited for by
+        // what it shows, never by time.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: One step
+            steps:
+              - agent: architect
+            """);
+        await _fixture.StartAsync();
+        TurnGate release = new();
+        _fixture.Provider.Enqueue(Held(release));
+        ThreadId thread = await StartAsync();
+        await using IAsyncEnumerator<StagesView> views = Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        string key = (await NextAsync(views, view => view.CurrentKey is not null)).CurrentKey!;
+
+        await using IAsyncEnumerator<StageDetail?> details = Stages.ObserveStageDetailAsync(thread, key, Token).GetAsyncEnumerator(Token);
+        StageDetail running = (await NextDetailAsync(details, detail => detail is not null))!;
+        release.Release();
+        StageDetail done = (await NextDetailAsync(details, detail => detail?.Row.Mark == StageMark.Done))!;
+
+        (running.Row.Mark, running.Result).ShouldBe((StageMark.Working, (ReturnedItem?)null));
+        done.Result!.Fields.Single().Lines.ShouldBe(["Four steps."]);
+        done.Conversation.OfType<AgentMessageItem>().ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_open_row_of_a_thread_without_a_workflow_is_null_once()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await _fixture.RunThreadAsync();
+
+        List<StageDetail?> details = [];
+        await foreach (StageDetail? detail in Stages.ObserveStageDetailAsync(thread, "anything", Token))
+        {
+            details.Add(detail);
+        }
+
+        details.ShouldBe([null]);
+    }
+
+    [Fact]
+    public async Task A_failed_step_retried_shows_working_again()
+    {
+        // Review of stream A, Major 2, at the engine: the retry goes on in the same row, which is working, not failed.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: One step
+            steps:
+              - agent: architect
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.ProviderError));
+        ThreadId thread = await StartAsync();
+        await using (ThreadView failed = _fixture.Observe(thread))
+        {
+            await failed.WaitForStateAsync(ThreadState.Failed);
+        }
+
+        TurnGate release = new();
+        _fixture.Provider.Enqueue(Held(release));
+        await using IAsyncEnumerator<StagesView> views = Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await NextAsync(views, view => view.Sections.SingleOrDefault()?.Rows.Single().Mark == StageMark.Failed)).ShouldNotBeNull();
+        (await _fixture.Engine.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+
+        StagesView working = await NextAsync(views, view => view.Sections.Single().Rows.Single().Mark == StageMark.Working);
+        release.Release();
+
+        working.Sections.Single().Rows.Single().RightLabel.ShouldBe("working");
+    }
+
+    [Fact]
     public async Task A_one_agent_thread_has_no_stages()
     {
         await _fixture.StartAsync();
@@ -225,6 +297,25 @@ public sealed class StagesTests : IAsyncDisposable
         await using IAsyncEnumerator<StagesView> views = Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
         (await views.MoveNextAsync()).ShouldBeTrue();
         return views.Current;
+    }
+
+    /// <summary>A turn that starts, waits at <paramref name="gate"/>, then returns a plan.</summary>
+    private static FakeTurn Held(TurnGate gate) =>
+        new FakeTurn().Session().Wait(gate).Emit(new MessageStarted()).Emit(new TextDelta("Done.")).Emit(new MessageCompleted("Done."))
+            .Emit(new OutputReturned("""{"plan":"Four steps."}""")).Emit(new TurnCompleted());
+
+    /// <summary>The first detail that shows <paramref name="met"/>: each follows an event written.</summary>
+    private static async Task<StageDetail?> NextDetailAsync(IAsyncEnumerator<StageDetail?> details, Func<StageDetail?, bool> met)
+    {
+        while (await details.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token))
+        {
+            if (met(details.Current))
+            {
+                return details.Current;
+            }
+        }
+
+        throw new InvalidOperationException("The details ended first.");
     }
 
     /// <summary>The first view that shows <paramref name="met"/>: each view follows an event written, so this waits on what the thread did.</summary>

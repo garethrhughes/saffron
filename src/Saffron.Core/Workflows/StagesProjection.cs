@@ -59,9 +59,16 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
 
     public bool IsSkip { get; init; }
 
+    /// <summary>The seq of its newest <c>step_started</c> (or of its <c>skipped</c>): the row the thread is at now has the largest.</summary>
+    public long LastSeq { get; set; } = startSeq;
+
+    /// <summary>How it ended last; cleared when it goes on again (a retry, a resume, a reply).</summary>
     public StepFinishedPayload? Finished { get; set; }
 
     public long FinishedSeq { get; set; }
+
+    /// <summary>The size of the <c>thread.diff</c> value it was sent, from the first <c>step_finished</c> that recorded one; null when none did.</summary>
+    public int? Diff { get; set; }
 }
 
 /// <summary>
@@ -110,6 +117,12 @@ public sealed class StagesFold
     private readonly Dictionary<WorkflowBlock, int> _numbers = new(ReferenceEqualityComparer.Instance);
     private readonly List<StageExecution> _executions = [];
     private readonly Dictionary<string, StageExecution> _byExecutionId = new(StringComparer.Ordinal);
+
+    // Review of stream A, suggestion: the newest row, and each step's newest row (with and without skips), kept as events
+    // come, so a view costs one pass over the rows.
+    private readonly Dictionary<string, StageExecution> _lastByStep = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StageExecution> _lastRunByStep = new(StringComparer.Ordinal);
+    private StageExecution? _latest;
     private readonly List<(long Seq, string? Execution, ConditionPayload Payload)> _conditions = [];
     private string? _state;
     private (long Seq, string From, string To)? _handoff;
@@ -139,6 +152,12 @@ public sealed class StagesFold
 
     internal WorkflowDefinition Definition => _definition;
 
+    /// <summary>The newest handoff: its seq and the step it named.</summary>
+    internal (long Seq, string To)? Handoff => _handoff is { } handoff ? (handoff.Seq, handoff.To) : null;
+
+    /// <summary>Whether the workflow reached its end.</summary>
+    internal bool Ended => _state == ThreadStateNames.Of(ThreadState.Done);
+
     /// <summary>A step the strip draws a pill for and "STEP n" counts: an agent, gate or run step (ADR 0061, point 3).</summary>
     public static bool IsPill(WorkflowBlock block) => block is AgentBlock or GateBlock or RunBlock;
 
@@ -155,12 +174,15 @@ public sealed class StagesFold
                 && Read(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
                 execution.Finished = finished;
                 execution.FinishedSeq = stored.Seq;
+                execution.Diff ??= finished.Diff;
                 break;
             case EventKinds.Skipped when Read(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
-                _executions.Add(new StageExecution(SkipKeyPrefix + stored.Seq.ToString(CultureInfo.InvariantCulture), skipped.Step, BlockAt(skipped.Path, skipped.Step), skipped.Path, stored.Seq)
+                StageExecution skip = new(SkipKeyPrefix + stored.Seq.ToString(CultureInfo.InvariantCulture), skipped.Step, BlockAt(skipped.Path, skipped.Step), skipped.Path, stored.Seq)
                 {
                     IsSkip = true,
-                });
+                };
+                _executions.Add(skip);
+                _lastByStep[skipped.Step] = skip;
                 break;
             case EventKinds.Condition when Read(stored.PayloadJson, EventJson.Default.ConditionPayload) is { } condition:
                 _conditions.Add((stored.Seq, stored.StepExecutionId, condition));
@@ -182,16 +204,16 @@ public sealed class StagesFold
     /// <summary>The view as the events so far leave it.</summary>
     public StagesView View()
     {
-        bool finished = _state == ThreadStateNames.Of(ThreadState.Done);
-        StageExecution? latest = _executions.LastOrDefault(execution => !execution.IsSkip);
-        bool pending = !finished && _handoff is { } handoff && (latest is null || handoff.Seq > latest.StartSeq);
+        bool finished = Ended;
+        StageExecution? latest = _latest;
+        bool pending = !finished && _handoff is { } handoff && (latest is null || handoff.Seq > latest.LastSeq);
         string? currentStep = finished ? null : pending ? _handoff!.Value.To : latest?.Step;
         string? currentKey = finished || pending ? null : latest?.Key;
 
         List<StripPill> pills = [];
         foreach (WorkflowBlock block in _definition.AllBlocks().Where(IsPill))
         {
-            StageExecution? last = _executions.LastOrDefault(execution => execution.Step == block.Id);
+            StageExecution? last = _lastByStep.GetValueOrDefault(block.Id!);
             pills.Add(new StripPill(block.Id!, KindOf(block, agent: null), NameOf(block, block.Id!, agent: null), last is null ? StageMark.NotYet : MarkOf(last),
                 block.Id == currentStep, last?.Key));
         }
@@ -217,6 +239,56 @@ public sealed class StagesFold
     {
         WorkflowBlock? found = Walk(frames).LastOrDefault();
         return found is not null && found.Id == step ? found : step is not null ? _byId.GetValueOrDefault(step) : null;
+    }
+
+    /// <summary>
+    /// The block the workflow goes to once the block at <paramref name="path"/> ends, from the copy: the first step after it in
+    /// its list, or after the <c>if</c> holding it. Null at the workflow's end, or inside a loop with nothing after it (whose
+    /// condition decides what comes next).
+    /// </summary>
+    internal WorkflowBlock? NextAfter(IReadOnlyList<CursorFrame> path)
+    {
+        List<WorkflowBlock> blocks = Walk(path);
+        for (int depth = Math.Min(path.Count, blocks.Count) - 1; depth >= 0; depth--)
+        {
+            IReadOnlyList<WorkflowBlock> list = depth == 0 ? _definition.Steps : blocks[depth - 1] switch
+            {
+                LoopBlock loop => loop.Steps,
+                IfBlock branch => path[depth - 1].Branch == "else" ? branch.Else : branch.Steps,
+                _ => [],
+            };
+            if (FirstStep(list.Skip(path[depth].I + 1)) is WorkflowBlock found)
+            {
+                return found;
+            }
+
+            if (depth > 0 && blocks[depth - 1] is LoopBlock)
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The first step block of <paramref name="blocks"/>, looking inside loops and ifs.</summary>
+    internal static WorkflowBlock? FirstStep(IEnumerable<WorkflowBlock> blocks)
+    {
+        foreach (WorkflowBlock block in blocks)
+        {
+            WorkflowBlock? found = block switch
+            {
+                LoopBlock loop => FirstStep(loop.Steps),
+                IfBlock inner => FirstStep(inner.Steps) ?? FirstStep(inner.Else),
+                _ => block,
+            };
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The blocks each frame of <paramref name="frames"/> points at, outermost first, as far as they resolve.</summary>
@@ -247,8 +319,8 @@ public sealed class StagesFold
     private void Started(long seq, string id, string step, StepStartedPayload started)
     {
         IReadOnlyList<CursorFrame> frames = started.Frames ?? [.. (started.Path ?? []).Select(index => new CursorFrame(index))];
-        StageExecution? last = _executions.LastOrDefault(execution => !execution.IsSkip);
-        StageExecution? same = _executions.LastOrDefault(execution => !execution.IsSkip && execution.Step == step);
+        StageExecution? last = _latest;
+        StageExecution? same = _lastRunByStep.GetValueOrDefault(step);
         bool agentStep = !string.IsNullOrEmpty(started.Agent);
         StageExecution? goesOn = started.Begins == true ? null
             // An agent step's retry, resume or reply asked for again is the same execution (feature 0013, section 4.2).
@@ -261,9 +333,19 @@ public sealed class StagesFold
             goesOn = new StageExecution(id, step, BlockAt(frames, step), frames, seq) { Agent = agentStep ? started.Agent : null, Given = started.Given };
             _executions.Add(goesOn);
         }
+        else
+        {
+            // Review of stream A, Major 2: it goes on, so how it ended before no longer holds; it is the row the thread is at.
+            goesOn.Finished = null;
+            goesOn.FinishedSeq = 0;
+            goesOn.LastSeq = seq;
+        }
 
         goesOn.Ids.Add(id);
         _byExecutionId[id] = goesOn;
+        _lastByStep[step] = goesOn;
+        _lastRunByStep[step] = goesOn;
+        _latest = goesOn;
     }
 
     private StageMark MarkOf(StageExecution execution)
@@ -290,7 +372,7 @@ public sealed class StagesFold
             return StageMark.NeedsYou;
         }
 
-        if (!ReferenceEquals(execution, _executions.LastOrDefault(candidate => !candidate.IsSkip)))
+        if (!ReferenceEquals(execution, _latest))
         {
             return StageMark.Stopped;
         }
@@ -361,7 +443,7 @@ public sealed class StagesFold
         _ => agent is null ? StageKind.Run : StageKind.Agent,
     };
 
-    private static string NameOf(WorkflowBlock? block, string step, string? agent) => block switch
+    internal static string NameOf(WorkflowBlock? block, string step, string? agent = null) => block switch
     {
         AgentBlock agentStep => agentStep.Agent,
         null => agent ?? step,
@@ -432,30 +514,39 @@ public sealed class StagesFold
     private static StageSection Finish() => new(StageSectionKind.Finish, FinishTitle, [], Condition: null, []);
 
     /// <summary>
-    /// The section of a step at <paramref name="frames"/> (DQ-190 placeholder): its loops' rounds, outer first, and the
-    /// <c>if</c> it is in when that is inside the innermost of them.
+    /// The section of a step at <paramref name="frames"/> (DQ-190): a level for every block it is in, outer first, "Loop ·
+    /// round n" for a loop and "If · condition" or "Else · condition" for an <c>if</c>, so a loop inside an <c>if</c> keeps the
+    /// <c>if</c> (review of stream A, Minor 8). Its kind and condition are the innermost level's.
     /// </summary>
     private StageSection SectionOf(IReadOnlyList<CursorFrame> frames)
     {
         List<CursorFrame> containers = [.. frames.Take(frames.Count - 1)];
         List<WorkflowBlock> blocks = Walk(containers);
-        List<int> rounds = [.. containers.Select(frame => frame.Round).OfType<int>()];
-        int lastRound = containers.FindLastIndex(frame => frame.Round is not null);
-        int branchAt = containers.FindLastIndex(frame => frame.Branch is not null);
-        IfBlock? branch = branchAt > lastRound && branchAt < blocks.Count ? blocks[branchAt] as IfBlock : null;
-
-        // DQ-190: a level per loop, outer first, "Loop · round 1 › Loop · round 2"; an if inside the innermost one last.
-        List<string> levels = [.. rounds.Select(round => "Loop" + Separator + "round " + round.ToString(CultureInfo.InvariantCulture))];
-        if (branch is not null)
+        List<string> levels = [];
+        StageSectionKind kind = StageSectionKind.Steps;
+        string? condition = null;
+        for (int depth = 0; depth < blocks.Count; depth++)
         {
-            bool otherwise = containers[branchAt].Branch == "else";
-            levels.Add((otherwise ? "Else" : "If") + Separator + branch.WhenText);
-            return new StageSection(otherwise ? StageSectionKind.Else : StageSectionKind.If, string.Join(LevelSeparator, levels), rounds, branch.WhenText, [], levels.Count - 1);
+            switch (blocks[depth])
+            {
+                case LoopBlock when containers[depth].Round is int round:
+                    levels.Add("Loop" + Separator + "round " + round.ToString(CultureInfo.InvariantCulture));
+                    (kind, condition) = (StageSectionKind.LoopRound, null);
+                    break;
+                case IfBlock branch:
+                    bool otherwise = containers[depth].Branch == "else";
+                    levels.Add((otherwise ? "Else" : "If") + Separator + branch.WhenText);
+                    (kind, condition) = (otherwise ? StageSectionKind.Else : StageSectionKind.If, branch.WhenText);
+                    break;
+                default:
+                    break;
+            }
         }
 
+        List<int> rounds = [.. containers.Select(frame => frame.Round).OfType<int>()];
         return levels.Count == 0
             ? new StageSection(StageSectionKind.Steps, Title: null, [], Condition: null, [])
-            : new StageSection(StageSectionKind.LoopRound, string.Join(LevelSeparator, levels), rounds, Condition: null, [], levels.Count - 1);
+            : new StageSection(kind, string.Join(LevelSeparator, levels), rounds, condition, [], levels.Count - 1);
     }
 
     /// <summary>
@@ -475,13 +566,13 @@ public sealed class StagesFold
             return null;
         }
 
-        StageExecution? ran = _executions.LastOrDefault(execution => !execution.IsSkip && execution.Step == from);
+        StageExecution? ran = _lastRunByStep.GetValueOrDefault(from);
         int round = 1;
         if (ran is not null && ran.Frames.Count > path.Count && ran.Frames.Take(path.Count).Select(frame => frame.I).SequenceEqual(path)
             && ran.Frames[path.Count - 1].Round is int at)
         {
             round = at;
-            bool again = _conditions.Any(condition => condition.Seq > ran.StartSeq && condition.Payload is { Kind: WorkflowWalker.UntilKind, Result: false }
+            bool again = _conditions.Any(condition => condition.Seq > ran.LastSeq && condition.Payload is { Kind: WorkflowWalker.UntilKind, Result: false }
                 && condition.Payload.Path.Select(frame => frame.I).SequenceEqual(path));
             round += again ? 1 : 0;
         }

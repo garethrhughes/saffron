@@ -373,6 +373,158 @@ public sealed class StagesProjectionTests
         StageDetails.Build(branch.Events, Parse(BuildWithReview), "e1")!.Next!.Sentence.ShouldBe("Took this branch: infosec.");
     }
 
+    [Fact]
+    public void A_failed_step_retried_is_working_again()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "architect", [new(0)], begins: true);
+        log.End("e1", "architect", output: null, types: null, outcome: "failed");
+        log.State("failed");
+        log.State("working");
+        log.Step("e1b", "architect", [new(0)], begins: null);
+        StagesView view = StagesProjection.Build(log.Events, Parse(BuildWithReview));
+        view.Sections.Single().Rows.Single().Mark.ShouldBe(StageMark.Working);
+    }
+
+    [Fact]
+    public void A_reply_to_an_earlier_agent_after_a_gate_stop_makes_it_current()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "intake", [new(0, Round: 1), new(0)], begins: true, round: 1, agent: "feature-intake");
+        log.End("e1", "intake", """{"summary":"S"}""", DeveloperTypes);
+        log.Handoff("e1", "intake", "brief_ok");
+        log.Step("g1", "brief_ok", [new(0, Round: 1), new(1)], begins: null, round: 1, agent: string.Empty);
+        log.End("g1", "brief_ok", """{"decision":"stop","feedback":null}""", new Dictionary<string, string> { ["decision"] = "one_of" });
+        log.State("stopped");
+        log.State("working");
+        log.Step("e1c", "intake", [new(0, Round: 1), new(0)], begins: null, round: 1, agent: "feature-intake");
+        StagesView view = StagesProjection.Build(log.Events, Parse(FeatureCycle));
+        view.Pills.Single(p => p.IsCurrent).Step.ShouldBe("intake");
+        view.Pills.Single(p => p.Step == "intake").Mark.ShouldBe(StageMark.Working);
+    }
+
+    [Fact]
+    public void A_gate_asked_again_after_a_stop_is_a_new_row_and_the_current_one()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "intake", [new(0, Round: 1), new(0)], begins: true, round: 1, agent: "feature-intake");
+        log.End("e1", "intake", """{"summary":"S"}""", DeveloperTypes);
+        log.Step("g1", "brief_ok", [new(0, Round: 1), new(1)], begins: null, round: 1, agent: string.Empty);
+        log.End("g1", "brief_ok", """{"decision":"stop","feedback":null}""", new Dictionary<string, string> { ["decision"] = "one_of" });
+        log.State("stopped");
+        log.Step("g2", "brief_ok", [new(0, Round: 1), new(1)], begins: null, round: 1, agent: string.Empty);
+        log.State("needs_you");
+
+        StagesView view = StagesProjection.Build(log.Events, Parse(FeatureCycle));
+
+        Rows(view).Select(row => (row.Key, row.Mark)).ShouldBe([("e1", StageMark.Done), ("g1", StageMark.Done), ("g2", StageMark.NeedsYou)]);
+        view.CurrentKey.ShouldBe("g2");
+    }
+
+    [Fact]
+    public void A_loop_inside_an_if_keeps_the_if_in_its_rows_section()
+    {
+        const string Guarded = """
+            name: Guarded
+            steps:
+              - agent: architect
+              - if: architect.plan == "big"
+                steps:
+                  - loop:
+                      until: reviewer.verdict == "approved"
+                      steps:
+                        - agent: developer
+                        - agent: reviewer
+            """;
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(1, Branch: "then"), new(0, Round: 2), new(0)], begins: true, round: 2);
+
+        StageSection section = StagesProjection.Build(log.Events, Parse(Guarded)).Sections.Single();
+
+        (section.Kind, section.Title, section.Depth).ShouldBe((StageSectionKind.LoopRound, "If · architect.plan == \"big\" › Loop · round 2", 1));
+    }
+
+    [Fact]
+    public void A_loop_that_ended_before_its_next_step_began_names_the_step_from_the_handoff_or_the_copy()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(1, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Step("e2", "reviewer", [new(1, Round: 1), new(1)], begins: true, round: 1);
+        log.End("e2", "reviewer", Approved, ReviewerTypes);
+        log.Condition("e2", [new(1, Round: 1)], "until", result: true, round: 1);
+        WorkflowDefinition definition = Parse(BuildWithReview);
+
+        string fromCopy = StageDetails.Build(log.Events, definition, "e2")!.Next!.Sentence;
+        log.Handoff("e2", "reviewer", "infosec");
+        string fromHandoff = StageDetails.Build(log.Events, definition, "e2")!.Next!.Sentence;
+
+        (fromCopy, fromHandoff).ShouldBe(("The loop ended. Next: infosec.", "The loop ended. Next: infosec."));
+    }
+
+    [Fact]
+    public void An_inner_loop_that_ends_with_nothing_after_it_in_its_outer_loop_says_only_that_it_ended()
+    {
+        const string Inner = """
+            name: Inner
+            steps:
+              - loop:
+                  until: reviewer.verdict == "approved"
+                  steps:
+                    - agent: reviewer
+                    - loop:
+                        until: developer.summary == "Made it."
+                        steps:
+                          - agent: developer
+              - agent: infosec
+            """;
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0, Round: 1), new(1, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Condition("e1", [new(0, Round: 1), new(1, Round: 1)], "until", result: true, round: 1);
+
+        StageNext next = StageDetails.Build(log.Events, Parse(Inner), "e1")!.Next!;
+
+        (next.Kind, next.Sentence).ShouldBe((StageNextKind.LoopEnded, "The loop ended."));
+    }
+
+    [Fact]
+    public void The_diff_line_gives_the_size_the_steps_end_recorded_and_no_number_for_an_older_log()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(1, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Step("e2", "reviewer", [new(1, Round: 1), new(1)], begins: true, round: 1);
+        log.End("e2", "reviewer", Changes, ReviewerTypes, diff: 12345);
+        log.Step("e3", "developer", [new(1, Round: 2), new(0)], begins: true, round: 2);
+        log.Step("e4", "reviewer", [new(1, Round: 2), new(1)], begins: true, round: 2);
+        log.End("e4", "reviewer", Approved, ReviewerTypes);
+        WorkflowDefinition definition = Parse(Diffed);
+
+        StageDetails.Build(log.Events, definition, "e2")!.DiffLine.ShouldBe("The thread's diff when this step began: 12,345 characters. The diff itself isn't kept.");
+        StageDetails.Build(log.Events, definition, "e4")!.DiffLine.ShouldBe("The thread's diff when this step began. The diff itself isn't kept.");
+    }
+
+    private const string Diffed = """
+        name: Diffed
+        steps:
+          - agent: architect
+          - loop:
+              until: reviewer.verdict == "approved"
+              steps:
+                - agent: developer
+                - agent: reviewer
+                  with:
+                    changes: thread.diff
+        """;
+
     private static List<(string Key, string Name, StageMark Mark, string? Label)> Rows(StagesView view) =>
         [.. view.Sections.SelectMany(section => section.Rows).Select(row => (row.Key, row.Name, row.Mark, row.RightLabel))];
 
@@ -402,9 +554,9 @@ public sealed class StagesProjectionTests
                     Given: given, Round: round, Frames: frames),
                 EventJson.Default.StepStartedPayload));
 
-        public void End(string execution, string step, string? output, IReadOnlyDictionary<string, string>? types, string outcome = "completed") =>
+        public void End(string execution, string step, string? output, IReadOnlyDictionary<string, string>? types, string outcome = "completed", int? diff = null) =>
             Add(execution, EventKinds.StepFinished, JsonSerializer.Serialize(
-                new StepFinishedPayload(outcome, output is null ? null : JsonElement.Parse(output), types, Step: step), EventJson.Default.StepFinishedPayload));
+                new StepFinishedPayload(outcome, output is null ? null : JsonElement.Parse(output), types, Step: step, Diff: diff), EventJson.Default.StepFinishedPayload));
 
         public void Condition(string execution, IReadOnlyList<CursorFrame> path, string kind, bool result, int? round) =>
             Add(execution, EventKinds.Condition, JsonSerializer.Serialize(new ConditionPayload(path, kind, result, round), EventJson.Default.ConditionPayload));

@@ -6,14 +6,26 @@ using Saffron.Core.Diagnostics;
 namespace Saffron.Core.Threads;
 
 /// <summary>
+/// A folder the file view may show a file from: <see cref="Base"/>, whose own links are trusted (a folder the user chose, or
+/// Saffron's), and the folders <see cref="Below"/> it ('/'-separated, empty for the base itself), none of which may be a link.
+/// A link below the base would make anywhere it points at a root (review of stream A, Major 1).
+/// </summary>
+internal sealed record FileViewRoot(string Base, string Below = "");
+
+/// <summary>For tests: what runs between the checks and the open, and between the size and the read, as a running command could.</summary>
+internal sealed record FileViewWindows(Action? BeforeOpen = null, Action? AfterSize = null);
+
+/// <summary>
 /// The file view's read (feature 0018, section 4; ADR 0061, point 5): a path a step returned, read-only, when it resolves after
 /// links to a regular file of at most 2 MiB of UTF-8 inside one of the thread's folders. The file is opened, then the open
-/// file itself is checked (where it really is, and that it is not a pipe or a device), as the definition store's reads are;
-/// the path is never handed to anything else. The text is the user's (confidential): never logged.
+/// file itself is checked (where it really is, outside any <c>.git</c> folder, and that it is not a pipe or a device), as the
+/// definition store's reads are; the path is never handed to anything else. The text is the user's (confidential): never logged.
 /// </summary>
 internal static class ThreadFileView
 {
     private const string GitFolder = ".git";
+
+    private const char ByteOrderMark = '﻿';
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -22,31 +34,25 @@ internal static class ThreadFileView
     /// <param name="path">Relative to the first of <paramref name="roots"/>, or absolute.</param>
     /// <param name="roots">The folders the file may be in: the thread's working folder first.</param>
     /// <param name="isRegularFile">Whether a path (no link) is a regular file; null where that cannot be told, which refuses every file.</param>
-    public static async Task<FileViewResult> ReadAsync(string path, IReadOnlyList<string> roots, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+    /// <param name="windows">For tests only.</param>
+    public static async Task<FileViewResult> ReadAsync(
+        string path, IReadOnlyList<FileViewRoot> roots, Func<string, bool>? isRegularFile, CancellationToken cancellationToken, FileViewWindows? windows = null)
     {
         if (string.IsNullOrWhiteSpace(path) || path.Contains('\0', StringComparison.Ordinal) || roots.Count == 0)
         {
             return Refused(FileViewRefusal.OutsideThread);
         }
 
-        string written = Path.IsPathRooted(path) ? path : Path.Combine(roots[0], path);
+        string written = Path.IsPathRooted(path) ? path : Path.Combine(roots[0].Base, roots[0].Below, path);
         if (FolderPaths.Resolved(written) is not string real)
         {
             return Refused(FileViewRefusal.Missing);
         }
 
-        string? inside = null;
-        foreach (string root in roots)
-        {
-            if (FolderPaths.Resolved(root) is string resolved && real.StartsWith(Path.TrimEndingDirectorySeparator(resolved) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            {
-                inside = resolved;
-                break;
-            }
-        }
+        string? inside = roots.Select(RealRoot).OfType<string>().FirstOrDefault(root => IsInside(real, root));
 
         // A git folder inside the working folder holds the repository's configuration: never shown.
-        if (inside is null || real[(Path.TrimEndingDirectorySeparator(inside).Length + 1)..].Split(Path.DirectorySeparatorChar).Any(part => part.Equals(GitFolder, StringComparison.OrdinalIgnoreCase)))
+        if (inside is null || InGitFolder(real, inside))
         {
             return Refused(FileViewRefusal.OutsideThread);
         }
@@ -69,12 +75,13 @@ internal static class ThreadFileView
 
         try
         {
+            windows?.BeforeOpen?.Invoke();
             FileStream stream = new(real, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1, FileOptions.Asynchronous);
             await using (stream.ConfigureAwait(false))
             {
-                if (!SkillFileWriter.OpenedInside(stream.SafeFileHandle, real, inside))
+                // A folder on the way swapped for a link after the path was resolved: the file opened is elsewhere, or in a git folder.
+                if (SkillFileWriter.OpenedPath(stream.SafeFileHandle, real) is not string opened || !IsInside(opened, inside) || InGitFolder(opened, inside))
                 {
-                    // A folder on the way was swapped for a link after the path was resolved: the file opened is elsewhere.
                     return Refused(FileViewRefusal.OutsideThread);
                 }
 
@@ -89,6 +96,7 @@ internal static class ThreadFileView
                 }
 
                 byte[] buffer = new byte[(int)stream.Length + 1];
+                windows?.AfterSize?.Invoke();
                 int read = 0;
                 int count;
                 while ((count = await stream.ReadAsync(buffer.AsMemory(read), cancellationToken).ConfigureAwait(false)) > 0)
@@ -107,9 +115,14 @@ internal static class ThreadFileView
                 }
 
                 string text = StrictUtf8.GetString(buffer, 0, read);
-                return text.Contains('\0', StringComparison.Ordinal)
-                    ? Refused(FileViewRefusal.NotText)
-                    : new FileViewText(text, MarkdownExtensions.Any(extension => real.EndsWith(extension, StringComparison.OrdinalIgnoreCase)));
+                if (text.Contains('\0', StringComparison.Ordinal))
+                {
+                    return Refused(FileViewRefusal.NotText);
+                }
+
+                return new FileViewText(
+                    text.Length > 0 && text[0] == ByteOrderMark ? text[1..] : text,
+                    MarkdownExtensions.Any(extension => real.EndsWith(extension, StringComparison.OrdinalIgnoreCase)));
             }
         }
         catch (DecoderFallbackException)
@@ -129,6 +142,37 @@ internal static class ThreadFileView
             return Refused(FileViewRefusal.NotAFile);
         }
     }
+
+    /// <summary>
+    /// The root's real path: its base resolved, then each folder below it as written. Null when one of those is a link (it
+    /// would make wherever it points a root) or the root is not there.
+    /// </summary>
+    private static string? RealRoot(FileViewRoot root)
+    {
+        if (FolderPaths.Resolved(root.Base) is not string folder)
+        {
+            return null;
+        }
+
+        foreach (string part in root.Below.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            folder = Path.Combine(folder, part);
+            if (DefinitionStore.IsLink(folder))
+            {
+                return null;
+            }
+        }
+
+        // A folder swapped for a link between the look and here moves the root elsewhere: refused.
+        return string.Equals(FolderPaths.Resolved(folder), folder, StringComparison.Ordinal) ? folder : null;
+    }
+
+    private static bool IsInside(string real, string root) =>
+        real.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    private static bool InGitFolder(string real, string root) =>
+        real[(Path.TrimEndingDirectorySeparator(root).Length + 1)..].Split(Path.DirectorySeparatorChar)
+            .Any(part => part.Equals(GitFolder, StringComparison.OrdinalIgnoreCase));
 
     private static FileViewRefused Refused(FileViewRefusal reason) => new(reason);
 }

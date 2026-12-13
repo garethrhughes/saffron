@@ -104,4 +104,11 @@ public interface IThreadStages
 
     /// <summary>The row <paramref name="key"/> opened; null when the thread or the row is not there. Writes nothing.</summary>
     Task<StageDetail?> ReadStageDetailAsync(ThreadId thread, string key, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The row <paramref name="key"/> opened, live (AC-6): first as the log stands, then again each time an event of its own,
+    /// or one Stages reads, is written. Null while the thread or the row is not there; a thread that runs no workflow gives
+    /// null once. Writes nothing.
+    /// </summary>
+    IAsyncEnumerable<StageDetail?> ObserveStageDetailAsync(ThreadId thread, string key, CancellationToken cancellationToken);
 }

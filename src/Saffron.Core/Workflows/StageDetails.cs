@@ -15,8 +15,11 @@ namespace Saffron.Core.Workflows;
 /// </summary>
 public static class StageDetails
 {
-    /// <summary>DQ-195: what stands where <c>thread.diff</c> went; the diff itself is not kept. {0} is the size <c>step_started</c> recorded.</summary>
+    /// <summary>DQ-195: what stands where <c>thread.diff</c> went; the diff itself is not kept. {0} is the size the step's <c>step_finished</c> recorded.</summary>
     public const string DiffLineFormat = "The thread's diff when this step began: {0} characters. The diff itself isn't kept.";
+
+    /// <summary>DQ-195, for a step whose events recorded no size (written before the size was, or still running).</summary>
+    public const string DiffLineWithoutSize = "The thread's diff when this step began. The diff itself isn't kept.";
 
     private static readonly CompositeFormat DiffLineComposite = CompositeFormat.Parse(DiffLineFormat);
 
@@ -24,8 +27,12 @@ public static class StageDetails
     /// The row <paramref name="key"/> of the thread whose events, in seq order, are <paramref name="events"/>; null when there
     /// is no such row.
     /// </summary>
-    public static StageDetail? Build(IReadOnlyList<StoredEvent> events, WorkflowDefinition definition, string key)
+    public static StageDetail? Build(IReadOnlyList<StoredEvent> events, WorkflowDefinition definition, string key) => Build(events, definition, key, out _);
+
+    /// <summary>As <see cref="Build(IReadOnlyList{StoredEvent}, WorkflowDefinition, string)"/>, with the step execution ids whose events are the row's own.</summary>
+    internal static StageDetail? Build(IReadOnlyList<StoredEvent> events, WorkflowDefinition definition, string key, out IReadOnlySet<string> ownIds)
     {
+        ownIds = new HashSet<string>(StringComparer.Ordinal);
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(key);
         StagesFold fold = new(definition);
@@ -55,11 +62,12 @@ public static class StageDetails
         string? given = null;
         if (execution.Block is AgentBlock step)
         {
-            diffLine = WorkflowSupport.GivesDiff(step) ? DiffLine(execution.Given) : null;
+            diffLine = WorkflowSupport.GivesDiff(step) ? DiffLine(execution.Diff) : null;
             given = Given(events, definition, step, execution.StartSeq, diffLine);
         }
 
         HashSet<string> ids = new(execution.Ids, StringComparer.Ordinal);
+        ownIds = ids;
         List<StoredEvent> own = [.. events.Where(stored => stored.StepExecutionId is string id && ids.Contains(id) && EventKinds.Items.Contains(stored.Kind))];
         List<ThreadItem> items = EventProjection.ToItems(own, [.. events.Where(stored => stored.Kind == EventKinds.ToolResult)]);
         return new StageDetail(
@@ -67,9 +75,10 @@ public static class StageDetails
             Next(fold, execution), diffLine);
     }
 
-    /// <summary>DQ-195's line, with the size the step's start recorded.</summary>
-    public static string DiffLine(int? characters) =>
-        string.Format(CultureInfo.InvariantCulture, DiffLineComposite, (characters ?? 0).ToString("N0", CultureInfo.InvariantCulture));
+    /// <summary>DQ-195's line, with the size of the diff the step was sent when its events recorded one.</summary>
+    public static string DiffLine(int? characters) => characters is int size
+        ? string.Format(CultureInfo.InvariantCulture, DiffLineComposite, size.ToString("N0", CultureInfo.InvariantCulture))
+        : DiffLineWithoutSize;
 
     /// <summary>
     /// AC-2: the 4a composer's text over the copy's <c>with:</c>, each step reference resolved against the latest completed
@@ -163,7 +172,11 @@ public static class StageDetails
     private static StageNext Until(StagesFold fold, LoopBlock loop, ConditionPayload condition, long seq)
     {
         StageExecution? next = fold.Executions.FirstOrDefault(candidate => !candidate.IsSkip && candidate.StartSeq > seq);
-        string? name = next is null ? null : fold.RowOf(next).Name;
+        string? name = next is not null ? fold.RowOf(next).Name
+            // Review of stream A, Minor 7: nothing has started since: the step the handoff named, or the copy's next block.
+            : fold.Handoff is { } handoff && handoff.Seq > seq ? StagesFold.NameOf(fold.BlockAt([], handoff.To), handoff.To)
+            : fold.NextAfter(condition.Path) is WorkflowBlock following ? StagesFold.NameOf(following, following.Id ?? string.Empty)
+            : null;
         if (!condition.Result)
         {
             int round = (condition.Round ?? 0) + 1;
@@ -172,16 +185,23 @@ public static class StageDetails
                 StageNextKind.WentRoundAgain, name, round);
         }
 
-        return name is null && fold.View().Finished
-            ? new StageNext(loop.UntilText, Result: true, "The loop ended, and so did the workflow.", StageNextKind.LoopAndWorkflowEnded)
-            : new StageNext(loop.UntilText, Result: true, $"The loop ended. Next: {name}.", StageNextKind.LoopEnded, name);
+        if (name is not null)
+        {
+            return new StageNext(loop.UntilText, Result: true, $"The loop ended. Next: {name}.", StageNextKind.LoopEnded, name);
+        }
+
+        // Nothing follows it: the workflow ends, unless an outer loop's condition decides what comes next.
+        bool inLoop = fold.Walk(condition.Path).Take(condition.Path.Count - 1).Any(block => block is LoopBlock);
+        return inLoop
+            ? new StageNext(loop.UntilText, Result: true, "The loop ended.", StageNextKind.LoopEnded)
+            : new StageNext(loop.UntilText, Result: true, "The loop ended, and so did the workflow.", StageNextKind.LoopAndWorkflowEnded);
     }
 
     private static StageNext If(StagesFold fold, IfBlock branch, ConditionPayload condition, long seq)
     {
         if (condition.Result)
         {
-            string? first = FirstStep(branch.Steps) is WorkflowBlock step ? (step as AgentBlock)?.Agent ?? step.Id : null;
+            string? first = StagesFold.FirstStep(branch.Steps) is WorkflowBlock step ? (step as AgentBlock)?.Agent ?? step.Id : null;
             return new StageNext(branch.WhenText, Result: true, $"Took this branch: {first}.", StageNextKind.TookBranch, first);
         }
 
@@ -195,25 +215,6 @@ public static class StageDetails
             _ => string.Create(CultureInfo.InvariantCulture, $"Passed this branch over: {named} and {passed.Count - 1} more were skipped."),
         };
         return new StageNext(branch.WhenText, Result: false, sentence, StageNextKind.PassedBranchOver, named, MoreSkipped: Math.Max(0, passed.Count - 1));
-    }
-
-    private static WorkflowBlock? FirstStep(IReadOnlyList<WorkflowBlock> blocks)
-    {
-        foreach (WorkflowBlock block in blocks)
-        {
-            WorkflowBlock? found = block switch
-            {
-                LoopBlock loop => FirstStep(loop.Steps),
-                IfBlock inner => FirstStep(inner.Steps) ?? FirstStep(inner.Else),
-                _ => block,
-            };
-            if (found is not null)
-            {
-                return found;
-            }
-        }
-
-        return null;
     }
 
     private static T? Read<T>(string json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)

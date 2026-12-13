@@ -494,10 +494,7 @@ internal sealed partial class ThreadEngine(
     {
         entry.LastEventSeq = Math.Max(entry.LastEventSeq, stored.Seq);
         entry.LogRows.Publish(EventProjection.ToRow(stored));
-        if (StagesProjection.Kinds.Contains(stored.Kind))
-        {
-            entry.StageEvents.Publish(stored);
-        }
+        entry.StageEvents.Publish(stored);
     }
 
     private static string StateChanged(ThreadState from, ThreadState to, ThreadStateReason reason = ThreadStateReason.None) =>
@@ -1184,7 +1181,7 @@ internal sealed partial class ThreadEngine(
 
                         // Review 0001, 3b n5: a stop that landed as the reply ended asks nothing again.
                         turn.Token.ThrowIfCancellationRequested();
-                        (step, RunId next) = await AskAgainAsync(entry, step, check.Problems, attempt + 1).ConfigureAwait(false);
+                        (step, RunId next) = await AskAgainAsync(entry, turn, step, check.Problems, attempt + 1).ConfigureAwait(false);
                         request = request with { RunId = next, Session = new ResumeSession(session), UserMessage = AskAgainText(check.Problems) };
 
                         // Review 0001, 3b m2: the caller opens it again to write the turn's end, so its end and failure log under this step.
@@ -1749,13 +1746,16 @@ internal sealed partial class ThreadEngine(
                 }
             }
 
-            StepFinishedPayload finished = WithStep(entry, end switch
+            StepFinishedPayload ending = end switch
             {
                 Completed { Returned: JsonElement returned } when entry.Agent is not null =>
                     new StepFinishedPayload(outcome, returned, ReturnedTypes(entry)),
                 Failed { Problems: { } problems } => new StepFinishedPayload(outcome, Problems: problems),
                 _ => new StepFinishedPayload(outcome),
-            });
+            };
+
+            // Feature 0018, DQ-195: the size of the diff the step was sent, known only once its start snapshot was read.
+            StepFinishedPayload finished = WithStep(entry, ending with { Diff = turn.TakeGivenDiff() });
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
             ops.Add(new AppendEvent(stepEnd));
             if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)

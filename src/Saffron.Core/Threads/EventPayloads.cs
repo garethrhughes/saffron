@@ -202,8 +202,13 @@ public sealed record StepStartedPayload(
 /// <param name="Types">With <paramref name="Output"/>: each top-level field's declared type (<c>text</c>, <c>one_of</c>, ...), for the thread's returned block.</param>
 /// <param name="Problems">On <c>output_invalid</c>, and on the failure that follows a second miss: Saffron's reasons, naming fields, never a value.</param>
 /// <param name="Step">Feature 0013: the workflow step's id, as on its <c>step_started</c>; null otherwise.</param>
+/// <param name="Diff">
+/// Feature 0018, DQ-195: for an agent step given <c>thread.diff</c>, the characters of the diff it was sent. Written at its
+/// end: the diff is read from the snapshot taken after <c>step_started</c>. A size only, never the diff.
+/// </param>
 public sealed record StepFinishedPayload(
-    string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null);
+    string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null,
+    int? Diff = null);
 
 /// <summary>A <c>report_written</c> (feature 0016, section 8): the report's path, relative to the working folder, '/'-separated.</summary>
 public sealed record ReportWrittenPayload(string Path);

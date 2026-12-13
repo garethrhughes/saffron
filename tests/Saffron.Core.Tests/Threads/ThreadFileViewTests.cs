@@ -1,0 +1,122 @@
+using System.Text;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Threads;
+
+/// <summary>
+/// Review of stream A, Majors 1 and 4 and Minors 5 and 10: the file view's checks on the open file, each shown to hold when the
+/// folder is changed in the window a running command has, and a root never widened by a link below its base.
+/// </summary>
+public sealed class ThreadFileViewTests : IDisposable
+{
+    private readonly string _root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-file-view-").FullName)!;
+    private readonly string _working;
+    private readonly string _outside;
+
+    public ThreadFileViewTests()
+    {
+        _working = Path.Combine(_root, "working");
+        _outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(Path.Combine(_working, "docs"));
+        Directory.CreateDirectory(Path.Combine(_outside, "docs"));
+        File.WriteAllText(Path.Combine(_working, "docs", "brief.md"), "In the thread.\n");
+        File.WriteAllText(Path.Combine(_outside, "docs", "brief.md"), "Not the thread's.\n");
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private Task<FileViewResult> ReadAsync(string path, FileViewWindows? windows = null, params FileViewRoot[] roots) =>
+        ThreadFileView.ReadAsync(path, roots.Length == 0 ? [new FileViewRoot(_working)] : roots, _ => true, Token, windows);
+
+    [Fact]
+    public async Task A_folder_swapped_for_a_link_between_the_checks_and_the_open_is_refused()
+    {
+        FileViewWindows windows = new(BeforeOpen: () =>
+        {
+            Directory.Move(Path.Combine(_working, "docs"), Path.Combine(_working, "docs-old"));
+            Directory.CreateSymbolicLink(Path.Combine(_working, "docs"), Path.Combine(_outside, "docs"));
+        });
+
+        (await ReadAsync("docs/brief.md", windows)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Fact]
+    public async Task A_folder_swapped_for_a_link_into_a_git_folder_before_the_open_is_refused()
+    {
+        string git = Path.Combine(_working, ".git", "docs");
+        Directory.CreateDirectory(git);
+        File.WriteAllText(Path.Combine(git, "brief.md"), "[core]\n");
+        FileViewWindows windows = new(BeforeOpen: () =>
+        {
+            Directory.Move(Path.Combine(_working, "docs"), Path.Combine(_working, "docs-old"));
+            Directory.CreateSymbolicLink(Path.Combine(_working, "docs"), git);
+        });
+
+        (await ReadAsync("docs/brief.md", windows)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Fact]
+    public async Task A_file_that_grows_past_the_limit_after_its_size_is_read_is_too_large()
+    {
+        string path = Path.Combine(_working, "docs", "brief.md");
+        FileViewWindows windows = new(AfterSize: () => File.AppendAllText(path, new string('a', FileViewText.MaxBytes)));
+
+        (await ReadAsync("docs/brief.md", windows)).ShouldBe(new FileViewRefused(FileViewRefusal.TooLarge));
+    }
+
+    [Fact]
+    public async Task A_file_that_grows_a_little_after_its_size_is_read_is_shown_whole()
+    {
+        string path = Path.Combine(_working, "docs", "brief.md");
+        FileViewWindows windows = new(AfterSize: () => File.AppendAllText(path, "More.\n"));
+
+        (await ReadAsync("docs/brief.md", windows)).ShouldBe(new FileViewText("In the thread.\nMore.\n", IsMarkdown: true));
+    }
+
+    [Fact]
+    public async Task A_folder_below_a_roots_base_that_is_a_link_is_not_a_root()
+    {
+        string project = Path.Combine(_root, "project");
+        Directory.CreateDirectory(Path.Combine(project, ".saffron"));
+        Directory.CreateSymbolicLink(Path.Combine(project, ".saffron", "reports"), _outside);
+
+        (await ReadAsync(Path.Combine(_outside, "docs", "brief.md"), windows: null, new FileViewRoot(_working), new FileViewRoot(project, ".saffron/reports")))
+            .ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Fact]
+    public async Task A_linked_saffron_folder_above_reports_is_not_a_root_either()
+    {
+        string project = Path.Combine(_root, "project");
+        Directory.CreateDirectory(Path.Combine(_outside, "reports"));
+        File.WriteAllText(Path.Combine(_outside, "reports", "r.md"), "Not the thread's.\n");
+        Directory.CreateDirectory(project);
+        Directory.CreateSymbolicLink(Path.Combine(project, ".saffron"), _outside);
+
+        (await ReadAsync(Path.Combine(_outside, "reports", "r.md"), windows: null, new FileViewRoot(_working), new FileViewRoot(project, ".saffron/reports")))
+            .ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Fact]
+    public async Task A_link_in_a_roots_base_is_trusted()
+    {
+        string linked = Path.Combine(_root, "linked-project");
+        Directory.CreateSymbolicLink(linked, _working);
+
+        (await ReadAsync("docs/brief.md", windows: null, new FileViewRoot(linked))).ShouldBe(new FileViewText("In the thread.\n", IsMarkdown: true));
+    }
+
+    [Fact]
+    public async Task A_byte_order_mark_is_not_part_of_the_text()
+    {
+        File.WriteAllBytes(Path.Combine(_working, "docs", "bom.txt"), [.. Encoding.UTF8.GetPreamble(), .. "Text.\n"u8.ToArray()]);
+
+        (await ReadAsync("docs/bom.txt")).ShouldBe(new FileViewText("Text.\n", IsMarkdown: false));
+    }
+}

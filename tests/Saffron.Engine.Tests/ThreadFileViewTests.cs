@@ -189,6 +189,30 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
         log.ShouldContain("\"Reason\":\"Missing\"");
     }
 
+    [Fact]
+    public async Task A_linked_reports_folder_does_not_widen_the_roots()
+    {
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "saffron-project");
+        string common = Path.Combine(project, ".git");
+        Directory.CreateDirectory(common);
+        _fixture.Git.AddRepository(project, new Core.Git.RepositoryFacts(project, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ProjectSource(projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        string home = Path.Combine(_fixture.Root, "fakehome");
+        Write(Path.Combine(home, ".ssh", "id_ed25519"), Canary);
+        Directory.CreateDirectory(Path.Combine(project, AppIdentity.ProjectFolderName));
+        Directory.CreateSymbolicLink(Path.Combine(project, AppIdentity.ProjectFolderName, "reports"), home);
+
+        (await Files.ReadForViewAsync(thread, Path.Combine(home, ".ssh", "id_ed25519"), Token)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
     private async Task<(ThreadId Thread, string Folder)> ThreadAsync()
     {
         await _fixture.StartAsync();

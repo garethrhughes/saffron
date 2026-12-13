@@ -82,11 +82,40 @@ public sealed class ThreadDiffTests : IAsyncDisposable
         Fixture.Provider.Requests[1].UserMessage.ShouldNotContain("diff --git");
     }
 
-    private async Task RunAsync()
+    [Fact]
+    public async Task Stages_says_how_many_characters_of_diff_the_step_was_sent()
+    {
+        // Feature 0018, DQ-195 (review of stream A, item 9): the size is the diff's as sent; the diff itself is not kept.
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n"))
+            .Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        ThreadId thread = await RunAsync();
+
+        const string Opening = "### changes\n```\n";
+        string sent = Fixture.Provider.Requests[1].UserMessage;
+        int start = sent.IndexOf(Opening, StringComparison.Ordinal) + Opening.Length;
+        int size = sent.IndexOf("\n```", start, StringComparison.Ordinal) - start;
+        StageDetail detail = (await Fixture.Engine.Stages.ReadStageDetailAsync(thread, await ReviewerKeyAsync(thread), Token))!;
+        size.ShouldBeGreaterThan(0);
+        detail.DiffLine.ShouldBe(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The thread's diff when this step began: {size:N0} characters. The diff itself isn't kept."));
+    }
+
+    private async Task<string> ReviewerKeyAsync(ThreadId thread)
+    {
+        await using IAsyncEnumerator<StagesView> views = Fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        return views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Name == "reviewer").Key;
+    }
+
+    private async Task<ThreadId> RunAsync()
     {
         StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:flow", Token);
         ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForStateAsync(ThreadState.Done);
+        return thread;
     }
 }
