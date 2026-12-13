@@ -119,8 +119,8 @@ geometry files are re-rendered.
 - **DQ-146.** Change: no slice names in the UI. "A step uses thread.diff, which this version of Saffron can't give
   yet."
 - **DQ-147.** As built.
-- **DQ-148.** Change: name the skill where it is known: "Two of the workflow's agents carry different skills named
-  {name}." (as built when it isn't).
+- **DQ-148.** Change: name the skill where it is known, after "The workflow couldn't be started:": "two of its
+  agents carry different skills named {name}." (as built when it isn't; corrected 2026-12-14, DQ-155).
 - **DQ-149.** Change: "The workflow couldn't be loaded."
 - **DQ-150.** As built, drawn: Done is Handed off's look with "Done"; Failed is the 12 px cross and "Failed" in
   `danger`. No outcome: nothing after the rule.

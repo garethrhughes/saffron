@@ -1,0 +1,731 @@
+{
+ "frame": "StagesDetails.dc.html",
+ "title": "Stages, the strip, lists and built-in files",
+ "viewport": {
+  "w": 1440,
+  "h": 3350
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Stages, the strip, lists and built-in filesSlice",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "Stages, the strip, lists and built-in files",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-188 · DQ-189Getting to Stages, and the stripT",
+   "x": 48,
+   "y": 149.5,
+   "w": 1344,
+   "h": 645
+  },
+  {
+   "tag": "h2",
+   "label": "Getting to Stages, and the strip",
+   "x": 157,
+   "y": 149.5,
+   "w": 209.5,
+   "h": 20.5
+  },
+  {
+   "tag": "header",
+   "label": "Model calls behind a ProviderPauseChangesTermina",
+   "x": 70,
+   "y": 253,
+   "w": 1238,
+   "h": 58
+  },
+  {
+   "tag": "h1",
+   "label": "Model calls behind a Provider",
+   "x": 90,
+   "y": 269,
+   "w": 239.5,
+   "h": 24.5
+  },
+  {
+   "tag": "button",
+   "label": "Pause",
+   "x": 1009.5,
+   "y": 265,
+   "w": 63.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1084.5,
+   "y": 266,
+   "w": 75.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 1172.5,
+   "y": 266,
+   "w": 73.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1258,
+   "y": 266,
+   "w": 30,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "Workflow",
+   "x": 70,
+   "y": 311,
+   "w": 1238,
+   "h": 43.5
+  },
+  {
+   "tag": "button",
+   "label": "Architect",
+   "x": 170,
+   "y": 320,
+   "w": 89,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Developer",
+   "x": 297,
+   "y": 320,
+   "w": 95,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Reviewer",
+   "x": 429.5,
+   "y": 320,
+   "w": 86.5,
+   "h": 25.5
+  },
+  {
+   "tag": "div",
+   "label": "Thread view",
+   "x": 1128.5,
+   "y": 319,
+   "w": 159.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Conversation",
+   "x": 1130.5,
+   "y": 321,
+   "w": 94,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Stages",
+   "x": 1226.5,
+   "y": 321,
+   "w": 59.5,
+   "h": 23.5
+  },
+  {
+   "tag": "header",
+   "label": "Model calls behind a ProviderPauseChangesTermina",
+   "x": 70,
+   "y": 400,
+   "w": 1238,
+   "h": 58
+  },
+  {
+   "tag": "h1",
+   "label": "Model calls behind a Provider",
+   "x": 90,
+   "y": 416.5,
+   "w": 239.5,
+   "h": 24.5
+  },
+  {
+   "tag": "button",
+   "label": "Pause",
+   "x": 1009.5,
+   "y": 412,
+   "w": 63.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1084.5,
+   "y": 413,
+   "w": 75.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 1172.5,
+   "y": 413,
+   "w": 73.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1258,
+   "y": 413,
+   "w": 30,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "Workflow",
+   "x": 70,
+   "y": 458,
+   "w": 1238,
+   "h": 43.5
+  },
+  {
+   "tag": "button",
+   "label": "Architect",
+   "x": 170,
+   "y": 467,
+   "w": 89,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Developer",
+   "x": 297,
+   "y": 467,
+   "w": 95,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Reviewer",
+   "x": 429.5,
+   "y": 467,
+   "w": 86.5,
+   "h": 25.5
+  },
+  {
+   "tag": "div",
+   "label": "Thread view",
+   "x": 1029.5,
+   "y": 466,
+   "w": 159.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Conversation",
+   "x": 1031.5,
+   "y": 468,
+   "w": 94,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Stages",
+   "x": 1127.5,
+   "y": 468,
+   "w": 59.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Open report",
+   "x": 1198.5,
+   "y": 466,
+   "w": 89.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Sign-off",
+   "x": 20,
+   "y": 660,
+   "w": 83.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Developer",
+   "x": 141.5,
+   "y": 660,
+   "w": 95,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Check",
+   "x": 274,
+   "y": 660,
+   "w": 74.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Reviewer",
+   "x": 386.5,
+   "y": 660,
+   "w": 89,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Infosec",
+   "x": 514,
+   "y": 660,
+   "w": 76,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Decision log",
+   "x": 628,
+   "y": 660,
+   "w": 103,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Report",
+   "x": 769,
+   "y": 660,
+   "w": 73,
+   "h": 25.5
+  },
+  {
+   "tag": "div",
+   "label": "Thread view",
+   "x": 648.5,
+   "y": 659,
+   "w": 159.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Conversation",
+   "x": 650.5,
+   "y": 661,
+   "w": 94,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Stages",
+   "x": 746.5,
+   "y": 661,
+   "w": 59.5,
+   "h": 23.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-190 · DQ-191The Stages listFeature cycle, wit",
+   "x": 48,
+   "y": 822.5,
+   "w": 656,
+   "h": 533
+  },
+  {
+   "tag": "h2",
+   "label": "The Stages list",
+   "x": 157,
+   "y": 822.5,
+   "w": 99.5,
+   "h": 20.5
+  },
+  {
+   "tag": "nav",
+   "label": "Stages",
+   "x": 69,
+   "y": 895,
+   "w": 320,
+   "h": 441.5
+  },
+  {
+   "tag": "button",
+   "label": "Intakeplan",
+   "x": 80,
+   "y": 904,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Sign-offapproved",
+   "x": 80,
+   "y": 939,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Developerdiff",
+   "x": 80,
+   "y": 1002.5,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Checkexit 0",
+   "x": 80,
+   "y": 1037,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Reviewerchanges requested",
+   "x": 80,
+   "y": 1100.5,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Developerworking",
+   "x": 80,
+   "y": 1164,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Infosecskipped, condition false",
+   "x": 80,
+   "y": 1227,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Reportnot yet",
+   "x": 80,
+   "y": 1290.5,
+   "w": 298,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-192 · DQ-195A stage, openedWhat happened next",
+   "x": 48,
+   "y": 1383.5,
+   "w": 656,
+   "h": 695.5
+  },
+  {
+   "tag": "h2",
+   "label": "A stage, opened",
+   "x": 157,
+   "y": 1383.5,
+   "w": 108,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-153 · DQ-154 · DQ-163Smaller answersDQ-153: k",
+   "x": 48,
+   "y": 2106.5,
+   "w": 656,
+   "h": 202.5
+  },
+  {
+   "tag": "h2",
+   "label": "Smaller answers",
+   "x": 216.5,
+   "y": 2106.5,
+   "w": 111,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-157 to DQ-162 · DQ-165 · DQ-184 · DQ-185The a",
+   "x": 736,
+   "y": 822.5,
+   "w": 656,
+   "h": 1080.5
+  },
+  {
+   "tag": "h2",
+   "label": "The agent chip's list",
+   "x": 1030,
+   "y": 822.5,
+   "w": 133,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "AgentsSingle agentNo agent file: Claude as it co",
+   "x": 757,
+   "y": 895,
+   "w": 360,
+   "h": 726.5
+  },
+  {
+   "tag": "div",
+   "label": "Single agentNo agent file: Claude as it comes",
+   "x": 762,
+   "y": 923.5,
+   "w": 350,
+   "h": 48.5
+  },
+  {
+   "tag": "div",
+   "label": "architectopus",
+   "x": 762,
+   "y": 995,
+   "w": 350,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "triageAdd Read to tools: the agent needs it to r",
+   "x": 762,
+   "y": 1026.5,
+   "w": 350,
+   "h": 65.5
+  },
+  {
+   "tag": "div",
+   "label": "release-noteshaiku",
+   "x": 762,
+   "y": 1115,
+   "w": 350,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "developersonnet",
+   "x": 762,
+   "y": 1168.5,
+   "w": 350,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "reviewerHidden: this project has its own reviewe",
+   "x": 762,
+   "y": 1200,
+   "w": 350,
+   "h": 48.5
+  },
+  {
+   "tag": "div",
+   "label": "Plan, build and reviewarchitect → developer → re",
+   "x": 762,
+   "y": 1305,
+   "w": 350,
+   "h": 48.5
+  },
+  {
+   "tag": "div",
+   "label": "broken.ymlbroken.yml, line 7: until needs a fiel",
+   "x": 762,
+   "y": 1354.5,
+   "w": 350,
+   "h": 48.5
+  },
+  {
+   "tag": "div",
+   "label": "Nightly Triage.ymlIts file name can only use low",
+   "x": 762,
+   "y": 1404.5,
+   "w": 350,
+   "h": 65.5
+  },
+  {
+   "tag": "div",
+   "label": "Feature cyclefeature-intake → architect → develo",
+   "x": 762,
+   "y": 1492.5,
+   "w": 350,
+   "h": 82
+  },
+  {
+   "tag": "div",
+   "label": "Import agents from a folder…",
+   "x": 762,
+   "y": 1585.5,
+   "w": 350,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-186Built-in agents on the Agents screenThe si",
+   "x": 736,
+   "y": 1931,
+   "w": 656,
+   "h": 793.5
+  },
+  {
+   "tag": "h2",
+   "label": "Built-in agents on the Agents screen",
+   "x": 785.5,
+   "y": 1931,
+   "w": 244,
+   "h": 20.5
+  },
+  {
+   "tag": "aside",
+   "label": "Agents2architectopustriagesonnetNew agentSkills1",
+   "x": 757,
+   "y": 2003.5,
+   "w": 248,
+   "h": 480.5
+  },
+  {
+   "tag": "h3",
+   "label": "Agents2",
+   "x": 766,
+   "y": 2016.5,
+   "w": 230,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "New agent",
+   "x": 766,
+   "y": 2106.5,
+   "w": 230,
+   "h": 31
+  },
+  {
+   "tag": "h3",
+   "label": "Skills1",
+   "x": 766,
+   "y": 2162.5,
+   "w": 230,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "New skill",
+   "x": 766,
+   "y": 2219.5,
+   "w": 230,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Import from a folder…",
+   "x": 766,
+   "y": 2275,
+   "w": 230,
+   "h": 31
+  },
+  {
+   "tag": "h3",
+   "label": "Built in6",
+   "x": 766,
+   "y": 2331,
+   "w": 230,
+   "h": 18
+  },
+  {
+   "tag": "svg",
+   "label": "; margin-top: 2px",
+   "x": 772,
+   "y": 2543,
+   "w": 13,
+   "h": 13
+  },
+  {
+   "tag": "button",
+   "label": "Duplicate",
+   "x": 1116.5,
+   "y": 2543,
+   "w": 75.5,
+   "h": 28
+  },
+  {
+   "tag": "section",
+   "label": "DQ-182Folders commands can readSettings › Provid",
+   "x": 736,
+   "y": 2752.5,
+   "w": 656,
+   "h": 542
+  },
+  {
+   "tag": "h2",
+   "label": "Folders commands can read",
+   "x": 785.5,
+   "y": 2752.5,
+   "w": 188,
+   "h": 20.5
+  },
+  {
+   "tag": "h2",
+   "label": "Folders commands can read",
+   "x": 757,
+   "y": 2825.5,
+   "w": 620,
+   "h": 16
+  },
+  {
+   "tag": "section",
+   "label": "Commands run in the project's folder and can't s",
+   "x": 757,
+   "y": 2849.5,
+   "w": 620,
+   "h": 288
+  },
+  {
+   "tag": "button",
+   "label": "Remove",
+   "x": 1296.5,
+   "y": 2918,
+   "w": 63.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove",
+   "x": 1296.5,
+   "y": 2962,
+   "w": 63.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove",
+   "x": 1296.5,
+   "y": 3012.5,
+   "w": 63.5,
+   "h": 25.5
+  },
+  {
+   "tag": "input",
+   "label": "Folder to add",
+   "x": 774,
+   "y": 3063.5,
+   "w": 527.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Add",
+   "x": 1309.5,
+   "y": 3063.5,
+   "w": 50.5,
+   "h": 33
+  }
+ ]
+}

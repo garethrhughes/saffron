@@ -1,6 +1,10 @@
 # Saffron design handoff
 
-Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01, twice on 2026-12-07, and 2026-12-08. Read this file first, then open the frame you are building.
+Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01, twice on 2026-12-07, 2026-12-08 and 2026-12-14. Read this file first, then open the frame you are building.
+
+## Answered on 2026-12-14
+
+DQ-153 to DQ-195 (the 2026-12-08 build, slice 4b's blocks and slice 4c's Stages and strip) are answered in `DELTA-2026-12-14-design-answers.md`. New answer frames: `WorkflowCards` and `StagesDetails`. No screen frame changed.
 
 ## Answered on 2026-12-08
 
@@ -43,7 +47,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Thirty-eight frames are exported: the seventeen screens and the twenty-one answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
+Forty frames are exported: the seventeen screens and the twenty-three answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 
