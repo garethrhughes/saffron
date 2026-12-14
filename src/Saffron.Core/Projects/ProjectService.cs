@@ -20,7 +20,7 @@ internal sealed partial class ProjectService(
     private readonly List<ProjectRecord> _projects = [];
 
     /// <summary>Opens a regular file without following a link or waiting (the file view, M-2); null where identities cannot be read.</summary>
-    internal Func<string, FileOpening>? RegularFileOpener => files.IsSupported ? files.OpenRegularFile : null;
+    internal Func<string, string, FileOpening>? RegularFileOpener => files.IsSupported ? files.OpenRegularFile : null;
 
     /// <summary>
     /// Whether a path is a regular file, not followed through a link; null where identities cannot be read, so the caller

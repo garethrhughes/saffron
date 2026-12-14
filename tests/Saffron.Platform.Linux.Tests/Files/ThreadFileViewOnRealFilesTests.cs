@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Diagnostics;
@@ -11,31 +12,78 @@ namespace Saffron.Platform.Linux.Tests.Files;
 
 /// <summary>
 /// Infosec over streams A and D, M-2: the file view opens a path without following a link and without waiting, then checks
-/// the open file itself, so a pipe or a device swapped in after the look is refused, never waited on. Each call here runs on
-/// the test's own thread; the reader's open(2) is wrapped so that one asked for without O_NONBLOCK or O_NOFOLLOW fails
-/// the test before it reaches the pipe, instead of waiting there. Nothing waits on time.
+/// the open file itself, so a pipe or a device swapped in after the look is refused, never waited on. R-070: it opens beneath
+/// the root with openat2, so a folder on the way swapped for a link out of the root opens nothing. Each call here runs on the
+/// test's own thread; the reader's open(2) and openat2(2) are wrapped so that one asked for without O_NONBLOCK or O_NOFOLLOW
+/// fails the test before it reaches the pipe, instead of waiting there, and each records what it opened. Nothing waits on time.
 /// </summary>
 public sealed class ThreadFileViewOnRealFilesTests : IDisposable
 {
-    private readonly string _root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-file-view-real-").FullName)!;
-    // Every open first proves it cannot wait or follow a link: a flag lost fails the test here, at once, rather than
-    // leaving the open on a pipe waiting for a writer that never comes.
-    private readonly StatxFileIdentityReader _reader = new((path, flags) =>
-    {
-        (flags & StatxFileIdentityReader.NeverWaitsOrFollows).ShouldBe(StatxFileIdentityReader.NeverWaitsOrFollows);
-        return StatxFileIdentityReader.SystemOpen(path, flags);
-    });
+    private const int NoSuchSystemCall = 38;
+    private const int NotPermitted = 1;
 
-    public ThreadFileViewOnRealFilesTests() => File.WriteAllText(Path.Combine(_root, "plan.md"), "# Plan\n");
+    private readonly string _root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-file-view-real-").FullName)!;
+
+    // Where every descriptor the reader opened pointed, as /proc/self/fd names it.
+    private readonly List<string> _opened = [];
+
+    // Every path asked of open(2), the fallback opener.
+    private readonly List<string> _openedWithoutBeneath = [];
+
+    private readonly StatxFileIdentityReader _reader;
+
+    public ThreadFileViewOnRealFilesTests()
+    {
+        File.WriteAllText(Path.Combine(_root, "plan.md"), "# Plan\n");
+        _reader = new(Open, OpenBeneath);
+    }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    // Every open of a file first proves it cannot wait or follow a link: a flag lost fails the test here, at once, rather
+    // than leaving the open on a pipe waiting for a writer that never comes.
+    private int Open(string path, int flags)
+    {
+        (flags & StatxFileIdentityReader.NeverWaitsOrFollows).ShouldBe(StatxFileIdentityReader.NeverWaitsOrFollows);
+        _openedWithoutBeneath.Add(path);
+        return Recorded(StatxFileIdentityReader.SystemOpen(path, flags));
+    }
+
+    // As Open, and a file is opened only beneath its root; the root's own open (O_PATH) reads nothing.
+    private int OpenBeneath(int directory, string path, int flags, ulong resolve)
+    {
+        if ((flags & StatxFileIdentityReader.PathOnly) == 0)
+        {
+            (flags & StatxFileIdentityReader.NeverWaitsOrFollows).ShouldBe(StatxFileIdentityReader.NeverWaitsOrFollows);
+            (resolve & StatxFileIdentityReader.ResolveBeneath).ShouldBe(StatxFileIdentityReader.ResolveBeneath);
+        }
+
+        return Recorded(StatxFileIdentityReader.SystemOpenBeneath(directory, path, flags, resolve));
+    }
+
+    private int Recorded(int descriptor)
+    {
+        if (descriptor >= 0)
+        {
+            _opened.Add(new FileInfo($"/proc/self/fd/{descriptor}").LinkTarget ?? "unnamed");
+        }
+
+        return descriptor;
+    }
+
+    // As a kernel before 5.6 (ENOSYS) or a seccomp filter that refuses the call (EPERM) answers openat2.
+    private static StatxFileIdentityReader.OpenBeneath Failing(int error) => (_, _, _, _) =>
+    {
+        Marshal.SetLastPInvokeError(error);
+        return -1;
+    };
+
     [Fact]
     public void A_regular_file_opens_read_only()
     {
-        using SafeFileHandle handle = _reader.OpenRegularFile(Path.Combine(_root, "plan.md")).Handle.ShouldNotBeNull();
+        using SafeFileHandle handle = _reader.OpenRegularFile(_root, "plan.md").Handle.ShouldNotBeNull();
         byte[] read = new byte[16];
 
         RandomAccess.Read(handle, read, 0).ShouldBe(7);
@@ -52,8 +100,8 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
         string device = Path.Combine(_root, "zero");
         File.CreateSymbolicLink(device, "/dev/zero");
 
-        new[] { fifo, link, device, "/dev/zero", _root, Path.Combine(_root, "absent") }
-            .Select(path => _reader.OpenRegularFile(path)).Select(opening => (opening.Handle is null, opening.Refusal)).ShouldBe(
+        new[] { (_root, "pipe"), (_root, "link.md"), (_root, "zero"), ("/dev", "zero"), (_root, "."), (_root, "absent") }
+            .Select(path => _reader.OpenRegularFile(path.Item1, path.Item2)).Select(opening => (opening.Handle is null, opening.Refusal)).ShouldBe(
             [
                 (true, FileOpenRefusal.NotRegular), (true, FileOpenRefusal.NotRegular), (true, FileOpenRefusal.NotRegular),
                 (true, FileOpenRefusal.NotRegular), (true, FileOpenRefusal.Folder), (true, FileOpenRefusal.Missing),
@@ -68,7 +116,7 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
         File.WriteAllText(secret, "x");
         File.SetUnixFileMode(secret, UnixFileMode.None);
 
-        _reader.OpenRegularFile(secret).Refusal.ShouldBe(FileOpenRefusal.NotAllowed);
+        _reader.OpenRegularFile(_root, "secret.md").Refusal.ShouldBe(FileOpenRefusal.NotAllowed);
     }
 
     [Fact]
@@ -100,9 +148,96 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_on_the_way_swapped_for_a_link_out_of_the_thread_is_outside_the_thread()
+    {
+        (await ReadWithFolderSwappedForLinkAsync("docs", "/dev", "docs/zero")).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Fact]
+    public async Task A_folder_on_the_way_swapped_for_a_link_to_the_devices_opens_no_device()
+    {
+        await ReadWithFolderSwappedForLinkAsync("docs", "/dev", "docs/zero");
+
+        _opened.ShouldNotContain(target => target.StartsWith("/dev/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_root_swapped_for_a_link_to_the_devices_opens_no_device()
+    {
+        // The reports root below the project: its folder swapped for a link after the root was checked.
+        Directory.CreateDirectory(Path.Combine(_root, "reports"));
+        File.WriteAllText(Path.Combine(_root, "reports", "zero"), "not a device\n");
+        FileViewWindows windows = new(BeforeOpen: () =>
+        {
+            Directory.Delete(Path.Combine(_root, "reports"), recursive: true);
+            Directory.CreateSymbolicLink(Path.Combine(_root, "reports"), "/dev");
+        });
+
+        await ThreadFileView.ReadAsync(Path.Combine(_root, "reports", "zero"), [new FileViewRoot(_root, "reports")], _reader.OpenRegularFile, Token, windows);
+
+        _opened.ShouldNotContain(target => target.StartsWith("/dev/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_folder_on_the_way_swapped_for_a_link_into_the_git_folder_is_outside_the_thread()
+    {
+        // A link inside the root is followed beneath it, so the open file's real place is what keeps .git out.
+        Directory.CreateDirectory(Path.Combine(_root, ".git"));
+        File.WriteAllText(Path.Combine(_root, ".git", "config"), "[core]\n");
+
+        (await ReadWithFolderSwappedForLinkAsync("docs", ".git", "docs/config")).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Theory]
+    [InlineData(NoSuchSystemCall)]
+    [InlineData(NotPermitted)]
+    public void Where_openat2_is_refused_the_file_opens_through_open(int error)
+    {
+        StatxFileIdentityReader reader = new(Open, Failing(error));
+
+        using SafeFileHandle handle = reader.OpenRegularFile(_root, "plan.md").Handle.ShouldNotBeNull();
+
+        RandomAccess.Read(handle, new byte[16], 0).ShouldBe(7);
+    }
+
+    [Theory]
+    [InlineData(NoSuchSystemCall)]
+    [InlineData(NotPermitted)]
+    public void Where_openat2_is_refused_the_fallback_still_refuses_a_pipe_without_waiting(int error)
+    {
+        MakeFifo(Path.Combine(_root, "pipe"));
+        StatxFileIdentityReader reader = new(Open, Failing(error));
+
+        reader.OpenRegularFile(_root, "pipe").Refusal.ShouldBe(FileOpenRefusal.NotRegular);
+    }
+
+    [Fact]
+    public void Where_openat2_works_open_is_never_asked()
+    {
+        using SafeFileHandle? handle = _reader.OpenRegularFile(_root, "plan.md").Handle;
+
+        _openedWithoutBeneath.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void The_open_never_waits_and_never_follows_a_link()
     {
         (StatxFileIdentityReader.OpenRegularFlags & StatxFileIdentityReader.NeverWaitsOrFollows).ShouldBe(StatxFileIdentityReader.NeverWaitsOrFollows);
+    }
+
+    // The file is there when the view looks; the folder holding it becomes a link to target just before the open.
+    private async Task<FileViewResult> ReadWithFolderSwappedForLinkAsync(string folder, string target, string path)
+    {
+        string swapped = Path.Combine(_root, folder);
+        Directory.CreateDirectory(swapped);
+        File.WriteAllText(Path.Combine(_root, path), "not a device\n");
+        FileViewWindows windows = new(BeforeOpen: () =>
+        {
+            Directory.Delete(swapped, recursive: true);
+            Directory.CreateSymbolicLink(swapped, target);
+        });
+
+        return await ThreadFileView.ReadAsync(path, [new FileViewRoot(_root)], _reader.OpenRegularFile, Token, windows);
     }
 
     private static void MakeFifo(string path)

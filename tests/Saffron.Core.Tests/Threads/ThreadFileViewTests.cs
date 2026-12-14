@@ -35,8 +35,9 @@ public sealed class ThreadFileViewTests : IDisposable
         ThreadFileView.ReadAsync(path, roots.Length == 0 ? [new FileViewRoot(_working)] : roots, OpenPlainFile, Token, windows);
 
     // As a platform without statx opens: the tests here change folders, never swap in a pipe (Saffron.Platform.Linux.Tests does).
-    private static FileOpening OpenPlainFile(string path)
+    private static FileOpening OpenPlainFile(string root, string relative)
     {
+        string path = Path.Combine(root, relative);
         try
         {
             return new FileOpening(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
@@ -63,12 +64,13 @@ public sealed class ThreadFileViewTests : IDisposable
     [InlineData(FileOpenRefusal.Folder, FileViewRefusal.Folder)]
     [InlineData(FileOpenRefusal.NotRegular, FileViewRefusal.NotAFile)]
     [InlineData(FileOpenRefusal.Missing, FileViewRefusal.Missing)]
+    [InlineData(FileOpenRefusal.Outside, FileViewRefusal.OutsideThread)]
     public async Task What_the_open_refused_is_the_reason_given(FileOpenRefusal opened, FileViewRefusal reason)
     {
         // DQ-199: permission denied, a folder and a pipe or device each say their own sentence.
         File.WriteAllText(Path.Combine(_working, "docs", "plan.md"), "plan");
 
-        (await ThreadFileView.ReadAsync("docs/plan.md", [new FileViewRoot(_working)], _ => FileOpening.Refused(opened), Token))
+        (await ThreadFileView.ReadAsync("docs/plan.md", [new FileViewRoot(_working)], (_, _) => FileOpening.Refused(opened), Token))
             .ShouldBe(new FileViewRefused(reason));
     }
 
