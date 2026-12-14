@@ -3,7 +3,7 @@
  "title": "Workflow cards: sign-off, rounds, run, errors and files",
  "viewport": {
   "w": 1440,
-  "h": 2230
+  "h": 2290
  },
  "units": "CSS px at 1x, origin top left",
  "elements": [
@@ -217,27 +217,27 @@
   },
   {
    "tag": "section",
-   "label": "DQ-193 · DQ-194Opening a path a step returnedFro",
+   "label": "DQ-193 · DQ-194 · DQ-198 · DQ-199Opening a path ",
    "x": 48,
    "y": 1521,
    "w": 656,
-   "h": 651.5
+   "h": 728.5
   },
   {
    "tag": "h2",
    "label": "Opening a path a step returned",
-   "x": 157,
+   "x": 276,
    "y": 1521,
    "w": 207.5,
    "h": 20.5
   },
   {
    "tag": "div",
-   "label": "docs/plans/provider-interface.mdRead-onlyProvide",
+   "label": "docs/plans/provider-interface.mdRead-only# Provi",
    "x": 69,
    "y": 1593.5,
    "w": 620,
-   "h": 278.5
+   "h": 317
   },
   {
    "tag": "h3",
@@ -256,26 +256,10 @@
    "h": 28
   },
   {
-   "tag": "h4",
-   "label": "Provider interface",
-   "x": 92,
-   "y": 1663.5,
-   "w": 574,
-   "h": 27
-  },
-  {
-   "tag": "h5",
-   "label": "Steps",
-   "x": 92,
-   "y": 1756,
-   "w": 574,
-   "h": 22.5
-  },
-  {
    "tag": "div",
    "label": "../secrets/.envThis file is outside the thread's",
    "x": 69,
-   "y": 1886,
+   "y": 1924.5,
    "w": 440,
    "h": 129
   },
@@ -283,7 +267,7 @@
    "tag": "h3",
    "label": "../secrets/.env",
    "x": 90,
-   "y": 1905,
+   "y": 1943.5,
    "w": 398,
    "h": 19
   },
@@ -291,7 +275,7 @@
    "tag": "button",
    "label": "Close",
    "x": 427.5,
-   "y": 1963.5,
+   "y": 2001.5,
    "w": 60.5,
    "h": 33
   },

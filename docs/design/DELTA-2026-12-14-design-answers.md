@@ -114,3 +114,16 @@ spacing from them, not widths. No existing frame changes, except one correction 
 - **DQ-195.** One line above the text: "Rebuilt from the workflow and the earlier steps' results, not a copy of what was
   sent." A diff value is a `text-secondary` line where the diff went: "The thread's diff when this step began: {N}
   characters. The diff itself isn't kept."
+
+## Added later on 2026-12-14: DQ-197 to DQ-199
+
+- **DQ-197.** As built, with one change: while the step is still running, "Nothing returned yet." Otherwise "Nothing
+  returned.", "No tool calls.", "No messages.", in 12.5 px `text-secondary` at the top left of the tab, where its first
+  row would be.
+- **DQ-198.** The raw view stands, and `WorkflowCards` is corrected: it wrongly drew a rendered look that the Agents
+  screen doesn't have. Every opened file, Markdown included, is text in the Agents screen's Markdown view look (Geist Mono
+  12.5 on `term-bg`, line height 1.7). Change: long lines **wrap** rather than being cut, since a Markdown paragraph is
+  one line; only a line past 2,000 characters is cut, ending "…" and the number of characters left. A rendered reading
+  look is a separate piece of design work, for later.
+- **DQ-199.** Each gets its own sentence: "Saffron isn't allowed to read this file." / "This is a folder, not a file." /
+  "This isn't a regular file, so Saffron won't open it." (a device, a socket or a pipe).
