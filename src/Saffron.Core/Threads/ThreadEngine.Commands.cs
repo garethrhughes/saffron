@@ -33,7 +33,14 @@ internal sealed partial class ThreadEngine
             notices.SandboxRefused(unavailable);
         }
 
-        PermissionDecision decision = await DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken, refusal, folders: FoldersOf(entry, policy)).ConfigureAwait(false);
+        // Review of c90393f, m3: the folder the check reads is the folder the command starts in, read once.
+        string? remembered;
+        lock (entry.Gate)
+        {
+            remembered = entry.CommandDirectory;
+        }
+
+        PermissionDecision decision = await DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken, refusal, folders: FoldersOf(policy, remembered)).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
             return new CommandReply(denied.Message, IsError: true, Allowed: false);
@@ -43,7 +50,7 @@ internal sealed partial class ThreadEngine
         IReadOnlyList<string> stubs;
         lock (entry.Gate)
         {
-            start = entry.CommandDirectory ?? policy!.WorkingDirectory;
+            start = remembered ?? policy!.WorkingDirectory;
             stubs = turn.RuntimeStubs;
         }
 
@@ -84,7 +91,8 @@ internal sealed partial class ThreadEngine
     /// The folders a command's text is checked against (feature 0022, AC-9 and AC-12): the working folder the policy is built
     /// from, and the folder the command starts in, both resolved; none when no policy could be made (nothing runs then).
     /// </summary>
-    private static CommandFolders? FoldersOf(ThreadEntry entry, SandboxPolicy? policy, bool fromWorkingFolder = false)
+    /// <param name="remembered">The folder the command starts in, as the caller read it once; null for the working folder.</param>
+    private static CommandFolders? FoldersOf(SandboxPolicy? policy, string? remembered)
     {
         if (policy is null)
         {
@@ -92,12 +100,6 @@ internal sealed partial class ThreadEngine
         }
 
         string working = FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
-        string? remembered;
-        lock (entry.Gate)
-        {
-            remembered = fromWorkingFolder ? null : entry.CommandDirectory;
-        }
-
         return new CommandFolders(working, remembered is null ? working : FolderPaths.Resolved(remembered) ?? remembered);
     }
 
@@ -116,11 +118,13 @@ internal sealed partial class ThreadEngine
 
         return new LiveOutput(time, text =>
         {
+            // Review of c90393f, m4 and infosec L-2: the tail is worked out here, once, and cut; the UI only draws it.
+            string? tail = OutputText.TailOf(text);
             using (entry.Enter())
             {
                 if (seq >= 0 && entry.OpenCalls.ContainsKey(callId))
                 {
-                    Post(entry, new ToolOutputChanged(seq, text));
+                    Post(entry, new ToolOutputChanged(seq, text, tail));
                 }
             }
         });

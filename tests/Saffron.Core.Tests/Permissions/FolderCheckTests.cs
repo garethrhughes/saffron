@@ -129,4 +129,56 @@ public sealed class FolderCheckTests
         FolderCheck.Leaves("cd src", Working, "/tmp").ShouldBeFalse();
         FolderCheck.Leaves("cd ..", Working, "/tmp").ShouldBeTrue();
     }
+
+    /// <summary>The review of c90393f, m1: forms that got round the check.</summary>
+    [Theory]
+    [InlineData("cd >/dev/null /")]
+    [InlineData("cd 2>/dev/null /etc")]
+    [InlineData("cd ..>/dev/null")]
+    [InlineData("cd &>/dev/null /etc")]
+    [InlineData("cd >>log /etc")]
+    [InlineData("cd 2>&1 /etc")]
+    [InlineData("cd </dev/null /etc")]
+    [InlineData("cd {..,}")]
+    [InlineData("cd {/etc,}")]
+    [InlineData("c\\\nd /etc")]
+    [InlineData("cd \\\n/etc")]
+    [InlineData("builtin cd /")]
+    [InlineData("command cd /")]
+    [InlineData("exec cd /")]
+    [InlineData("command -p cd /")]
+    [InlineData("builtin pushd /etc")]
+    [InlineData("CDPATH=/ cd etc")]
+    [InlineData("export CDPATH=/; cd etc")]
+    [InlineData("eval \"cd ..\"")]
+    [InlineData("eval ls")]
+    [InlineData("command eval ls")]
+    [InlineData("sh -c 'cd /; ls'")]
+    [InlineData("bash -c 'cd ..'")]
+    [InlineData("/bin/dash -c \"cd /etc\"")]
+    [InlineData("bash -lc 'cd /'")]
+    [InlineData("sh -c \"$X\"")]
+    public void A_cd_hidden_behind_a_redirection_a_brace_a_continued_line_or_another_shell_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    /// <summary>The review of c90393f, m2: commands that stay in the folder and were refused.</summary>
+    [Theory]
+    [InlineData("grep -r \"\\.\\./\" .")]
+    [InlineData("cat > docs/notes.md <<'EOF'\nSee [the ADR](../decisions/0001.md).\nEOF\nls")]
+    [InlineData("cat <<EOF > docs/notes.md\n[up](../../x.md) and cd /\nEOF")]
+    [InlineData("cat <<-EOF\n\tcd ..\n\tEOF\nls")]
+    [InlineData("sh -c 'ls src'")]
+    [InlineData("bash -c 'cd src && ls'")]
+    [InlineData("ls >/dev/null 2>&1")]
+    [InlineData("cd src 2>/dev/null")]
+    [InlineData("command -v dotnet")]
+    [InlineData("echo \"a\\nb\"")]
+    public void A_command_that_stays_in_the_folder_is_not_refused_for_a_quoted_escape_a_heredoc_or_a_redirection(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
+
+    [Fact]
+    public void A_heredoc_ends_at_its_word_and_what_follows_is_checked()
+    {
+        FolderCheck.Leaves("cat <<EOF\n../x\nEOF\ncd ..", Working, Working).ShouldBeTrue();
+    }
 }

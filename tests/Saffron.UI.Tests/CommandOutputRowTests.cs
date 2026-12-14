@@ -46,7 +46,7 @@ public sealed class CommandOutputRowTests : IDisposable
         ThreadViewModel thread = Create();
         thread.Apply(Reset(Command(1, ToolCallStatus.Running)));
 
-        thread.Apply(Batch(new ToolOutputChanged(1, "one\ntwo\n\nthree\n")));
+        thread.Apply(Batch(new ToolOutputChanged(1, "one\ntwo\n\nthree\n", "two\nthree")));
 
         Only(thread).TailLines.ShouldBe(["two", "three"]);
     }
@@ -59,7 +59,7 @@ public sealed class CommandOutputRowTests : IDisposable
         List<int> invalidated = [];
         thread.Rows.Invalidated += invalidated.Add;
 
-        thread.Apply(Batch(new ToolOutputChanged(1, "one\n")));
+        thread.Apply(Batch(new ToolOutputChanged(1, "one\n", "one")));
 
         invalidated.ShouldBe([0]);
     }
@@ -70,7 +70,7 @@ public sealed class CommandOutputRowTests : IDisposable
         ThreadViewModel thread = Create();
         thread.Apply(Reset(Command(1, ToolCallStatus.WaitingForYou)));
 
-        thread.Apply(Batch(new ToolOutputChanged(1, "one\n")));
+        thread.Apply(Batch(new ToolOutputChanged(1, "one\n", "one")));
 
         Only(thread).TailLines.ShouldBeEmpty();
     }
@@ -80,7 +80,7 @@ public sealed class CommandOutputRowTests : IDisposable
     {
         ThreadViewModel thread = Create();
         thread.Apply(Reset(Command(1, ToolCallStatus.Running)));
-        thread.Apply(Batch(new ToolOutputChanged(1, "live\n")));
+        thread.Apply(Batch(new ToolOutputChanged(1, "live\n", "live")));
 
         thread.Apply(Batch(new ItemReplaced(Command(1, ToolCallStatus.Succeeded, "kept"))));
 
@@ -161,7 +161,7 @@ public sealed class CommandOutputRowTests : IDisposable
         double closed = row.Height;
         row.ToggleCommand.Execute(null);
 
-        row.ShowLive(string.Join('\n', Enumerable.Range(1, 500)));
+        row.ShowLive(string.Join('\n', Enumerable.Range(1, 500)), "499\n500");
 
         row.Height.ShouldBe(closed + Metrics.ToolBox.Gap + Metrics.ToolBox.OutputMaxHeight + (2 * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + Metrics.ToolBox.TailMarginBottom);
     }
@@ -172,8 +172,8 @@ public sealed class CommandOutputRowTests : IDisposable
         ToolCallRow row = new(Command(1, ToolCallStatus.Running), GroupPosition.Only);
         row.ToggleCommand.Execute(null);
 
-        row.ShowLive("one\n");
-        row.ShowLive("one\ntwo\n");
+        row.ShowLive("one\n", "one");
+        row.ShowLive("one\ntwo\n", "one\ntwo");
 
         Shown(row).ShouldBe(["one", "two"]);
     }
@@ -222,7 +222,7 @@ public sealed class CommandOutputRowTests : IDisposable
         thread.Apply(Reset(Command(1, ToolCallStatus.Running)));
         ToolCallRow row = Only(thread);
         _harness.Ui.Run(() => { row.ToggleCommand.Execute(null); return 0; });
-        thread.Apply(Batch(new ToolOutputChanged(1, "live\n")));
+        thread.Apply(Batch(new ToolOutputChanged(1, "live\n", "live")));
 
         thread.Apply(Batch(new ItemReplaced(Command(1, ToolCallStatus.Succeeded, "kept 2"))));
         await _harness.Ui.Until(() => row.OutputRows.Count == 2);
@@ -275,4 +275,85 @@ public sealed class CommandOutputRowTests : IDisposable
 
         row.StatusWidth.ShouldBe(mark + Math.Ceiling(row.StatusText.Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1);
     }
+
+    [Fact]
+    public void A_running_commands_tail_is_the_one_the_engine_worked_out()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, ToolCallStatus.Running)));
+
+        thread.Apply(Batch(new ToolOutputChanged(1, "one\ntwo\n", "cut tail")));
+
+        Only(thread).TailLines.ShouldBe(["cut tail"]);
+    }
+
+    /// <summary>Review of c90393f, M1: what changed is removed and inserted; the list is never reset while the command runs.</summary>
+    [Theory]
+    [InlineData("a\nb\n", "a\nb\nc\n", "inserted 2+1")]
+    [InlineData("a\nprog 1", "a\nprog 2", "removed 1+1, inserted 1+1")]
+    [InlineData("a\nb\nc\n", "b\nc\nd\n", "removed 0+1, inserted 2+1")]
+    [InlineData("a\nb\n", "a\nb\n", "")]
+    public void Live_output_changes_only_the_lines_that_changed(string before, string after, string changes)
+    {
+        ToolCallRow row = new(Command(1, ToolCallStatus.Running), GroupPosition.Only);
+        row.ToggleCommand.Execute(null);
+        row.ShowLive(before, null);
+        List<string> seen = [];
+        row.OutputRows.WasReset += () => seen.Add("reset");
+        row.OutputRows.Removed += (index, count) => seen.Add($"removed {index}+{count}");
+        row.OutputRows.Inserted += (index, count) => seen.Add($"inserted {index}+{count}");
+
+        row.ShowLive(after, null);
+
+        string.Join(", ", seen).ShouldBe(changes);
+        Shown(row).ShouldBe(OutputLinesOf(after));
+    }
+
+    [Fact]
+    public void An_open_running_commands_list_scrolled_up_stays_where_it_is_as_lines_arrive()
+    {
+        // The list's own arithmetic, fed the rows' changes as VirtualList feeds it; a reset would start a new one at the end.
+        ToolCallRow row = new(Command(1, ToolCallStatus.Running), GroupPosition.Only);
+        row.ToggleCommand.Execute(null);
+        row.ShowLive(string.Join('\n', Enumerable.Range(1, 100)) + "\n", null);
+        Controls.VirtualListLayout layout = new(Metrics.ToolBox.TailLineHeight, 0) { FixedRowHeight = Metrics.ToolBox.TailLineHeight, FollowsTail = true };
+        layout.Reset(row.OutputRows.Count);
+        bool reset = false;
+        row.OutputRows.WasReset += () => reset = true;
+        row.OutputRows.Inserted += layout.Insert;
+        row.OutputRows.Removed += layout.Remove;
+        const double Viewport = 200;
+        const double ScrolledTo = 170;
+        layout.UserScrolledTo(ScrolledTo, Viewport);
+        Controls.RowAnchor anchor = layout.AnchorAt(ScrolledTo);
+
+        row.ShowLive(string.Join('\n', Enumerable.Range(1, 100)) + "\n101 half", null);
+        row.ShowLive(string.Join('\n', Enumerable.Range(1, 101)) + "\n", null);
+
+        (reset, layout.StickToBottom, layout.OffsetOf(anchor)).ShouldBe((false, false, ScrolledTo));
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Refused)]
+    [InlineData(ToolCallStatus.Denied)]
+    public void A_command_that_never_ran_does_not_open(ToolCallStatus status)
+    {
+        // Review of c90393f: its tail already says why; there is no output to open.
+        ToolCallRow row = new(Command(1, status, "Saffron refused this command."), GroupPosition.Only);
+
+        row.ToggleCommand.CanExecute(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void An_open_command_denied_closes()
+    {
+        ToolCallRow row = new(Command(1, ToolCallStatus.WaitingForYou), GroupPosition.Only);
+        row.ToggleCommand.Execute(null);
+
+        row.Update(Command(1, ToolCallStatus.Denied, "Denied."));
+
+        (row.IsOpen, row.ToggleCommand.CanExecute(null)).ShouldBe((false, false));
+    }
+
+    private static string[] OutputLinesOf(string text) => [.. text.Split('\n').SkipLast(text.EndsWith('\n') ? 1 : 0)];
 }

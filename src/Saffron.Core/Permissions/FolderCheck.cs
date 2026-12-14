@@ -9,6 +9,10 @@ namespace Saffron.Core.Permissions;
 /// the working folder; a <c>cd</c> to home, to the last folder, or to a target the text cannot tell (an expansion, a
 /// substitution or a glob); <c>popd</c>; and any relative word whose <c>..</c> climbs above the working folder. An absolute
 /// path that is not a <c>cd</c> or <c>pushd</c> target is not refused: the sandbox decides what it can see.
+/// Redirections and their targets are not arguments, a backslash before a line end joins the lines, and a heredoc's body is
+/// not command text. Also refused (review of c90393f, m1): a <c>cd</c> target with a brace, any <c>CDPATH</c> assignment,
+/// <c>eval</c>, and <c>sh</c>, <c>bash</c> or <c>dash</c> <c>-c</c> whose script leaves the folder by the same check or
+/// cannot be read; <c>builtin</c>, <c>command</c> and <c>exec</c> before a <c>cd</c> make it a <c>cd</c>.
 /// </summary>
 /// <remarks>
 /// A text check is defence in depth and can be got round by a command that hides its target (risk R-075): the remembered
@@ -20,6 +24,15 @@ public static class FolderCheck
     {
         "if", "then", "else", "elif", "do", "while", "until", "!", "{", "time",
     };
+
+    /// <summary>Words that run the command after them: <c>builtin cd /</c> is a <c>cd</c>.</summary>
+    private static readonly HashSet<string> RunsTheNextWord = new(StringComparer.Ordinal) { "builtin", "command", "exec" };
+
+    /// <summary>Shells whose <c>-c</c> script is read as a command of its own.</summary>
+    private static readonly HashSet<string> Shells = new(StringComparer.Ordinal) { "sh", "bash", "dash", "zsh", "ksh" };
+
+    /// <summary>The characters a backslash escapes inside double quotes; before any other, it is kept (review of c90393f, m2).</summary>
+    private const string EscapedInDoubleQuotes = "$`\"\\\n";
 
     /// <param name="workingFolder">The working folder, resolved (<c>FolderPaths.Resolved</c>), with no trailing separator.</param>
     /// <param name="startFolder">The folder the command starts in, resolved; taken as the working folder when it is outside it (AC-11).</param>
@@ -91,7 +104,8 @@ public static class FolderCheck
     }
 
     /// <summary>A word as the shell would see it: its text with quotes taken off, and what in it the text cannot tell.</summary>
-    private sealed record Word(string Text, bool Unknown, bool Tilde);
+    /// <param name="Brace">An unquoted <c>{</c>: a brace expansion the text does not expand.</param>
+    private sealed record Word(string Text, bool Unknown, bool Tilde, bool Brace = false);
 
     /// <summary>What the text is made of, in order: words, and the boundaries between commands.</summary>
     private abstract record Piece;
@@ -106,28 +120,42 @@ public static class FolderCheck
 
     private sealed record Close : Piece;
 
-    /// <summary>Reads the text into words and boundaries, quoting and escapes honoured, comments left out.</summary>
+    /// <summary>A redirection: the next word is its target, not an argument.</summary>
+    private sealed record Redirect : Piece;
+
+    /// <summary>A heredoc waiting for its body, which starts at the next line end. Not a piece: its body is skipped.</summary>
+    private sealed record Heredoc(string Word, bool StripsTabs);
+
+    /// <summary>Reads the text into words, redirections and boundaries, quoting and escapes honoured, comments and heredoc bodies left out.</summary>
     private static List<Piece> Pieces(string command)
     {
         StringBuilder text = new();
         bool inWord = false;
         bool unknown = false;
         bool tilde = false;
+        bool brace = false;
         char quote = '\0';
         Stack<char> quotes = new();
         List<Piece> pieces = [];
+        List<Heredoc> heredocs = [];
 
         void EndWord()
         {
             if (inWord)
             {
-                pieces.Add(new WordPiece(new Word(text.ToString(), unknown, tilde)));
+                pieces.Add(new WordPiece(new Word(text.ToString(), unknown, tilde, brace)));
             }
 
+            Clear();
+        }
+
+        void Clear()
+        {
             text.Clear();
             inWord = false;
             unknown = false;
             tilde = false;
+            brace = false;
         }
 
         for (int index = 0; index < command.Length; index++)
@@ -149,8 +177,23 @@ public static class FolderCheck
 
             if (character == '\\' && index + 1 < command.Length)
             {
+                char next = command[index + 1];
+                if (next == '\n')
+                {
+                    // A line continued: the two lines are one.
+                    index++;
+                    continue;
+                }
+
                 inWord = true;
-                text.Append(command[++index]);
+                if (quote == '"' && !EscapedInDoubleQuotes.Contains(next, StringComparison.Ordinal))
+                {
+                    text.Append(character);
+                    continue;
+                }
+
+                text.Append(next);
+                index++;
                 continue;
             }
 
@@ -214,7 +257,26 @@ public static class FolderCheck
                     }
 
                     break;
-                case ';' or '&' or '|' or '\n':
+                case '<' or '>':
+                    index = ReadRedirection(index);
+                    break;
+                case '&' when index + 1 < command.Length && command[index + 1] == '>':
+                    // &> and &>>: both streams to the target.
+                    EndWord();
+                    index++;
+                    if (index + 1 < command.Length && command[index + 1] == '>')
+                    {
+                        index++;
+                    }
+
+                    pieces.Add(new Redirect());
+                    break;
+                case '\n':
+                    EndWord();
+                    pieces.Add(new Boundary());
+                    index = SkipHeredocBodies(index);
+                    break;
+                case ';' or '&' or '|':
                     EndWord();
                     pieces.Add(new Boundary());
                     break;
@@ -241,6 +303,11 @@ public static class FolderCheck
                     inWord = true;
                     text.Append(character);
                     break;
+                case '{':
+                    brace = true;
+                    inWord = true;
+                    text.Append(character);
+                    break;
                 case '~' when !inWord:
                     tilde = true;
                     inWord = true;
@@ -259,11 +326,92 @@ public static class FolderCheck
         // The word so far ends where a substitution starts, and the whole word cannot be known.
         void EndWordKeepingUnknown()
         {
-            pieces.Add(new WordPiece(new Word(text.ToString(), Unknown: true, tilde)));
-            text.Clear();
-            inWord = false;
-            unknown = false;
-            tilde = false;
+            pieces.Add(new WordPiece(new Word(text.ToString(), Unknown: true, tilde, brace)));
+            Clear();
+        }
+
+        // < > >> >& <& >| <> and a number before them; << starts a heredoc, <<< takes a word.
+        int ReadRedirection(int index)
+        {
+            string written = text.ToString();
+            if (inWord && !unknown && written.Length > 0 && written.All(char.IsAsciiDigit))
+            {
+                // 2> : the number is the stream, not a word.
+                Clear();
+            }
+            else
+            {
+                EndWord();
+            }
+
+            if (command[index] == '<' && index + 1 < command.Length && command[index + 1] == '<')
+            {
+                if (index + 2 < command.Length && command[index + 2] == '<')
+                {
+                    pieces.Add(new Redirect());
+                    return index + 2;
+                }
+
+                return ReadHeredocWord(index + 2);
+            }
+
+            while (index + 1 < command.Length && command[index + 1] is '>' or '&' or '|')
+            {
+                index++;
+            }
+
+            pieces.Add(new Redirect());
+            return index;
+        }
+
+        // <<WORD or <<-WORD, the word's quotes taken off; its body starts at the next line end.
+        int ReadHeredocWord(int index)
+        {
+            bool stripsTabs = index < command.Length && command[index] == '-';
+            if (stripsTabs)
+            {
+                index++;
+            }
+
+            while (index < command.Length && command[index] is ' ' or '\t')
+            {
+                index++;
+            }
+
+            StringBuilder word = new();
+            while (index < command.Length && !char.IsWhiteSpace(command[index]) && command[index] is not (';' or '&' or '|' or '<' or '>' or '(' or ')'))
+            {
+                if (command[index] is not ('\'' or '"' or '\\'))
+                {
+                    word.Append(command[index]);
+                }
+
+                index++;
+            }
+
+            heredocs.Add(new Heredoc(word.ToString(), stripsTabs));
+            return index - 1;
+        }
+
+        // After a line end: the bodies of the heredocs started on the line, each up to its word on a line of its own.
+        int SkipHeredocBodies(int index)
+        {
+            foreach (Heredoc heredoc in heredocs)
+            {
+                while (index + 1 < command.Length)
+                {
+                    int lineEnd = command.IndexOf('\n', index + 1);
+                    string line = lineEnd < 0 ? command[(index + 1)..] : command[(index + 1)..lineEnd];
+                    index = lineEnd < 0 ? command.Length - 1 : lineEnd;
+                    if ((heredoc.StripsTabs ? line.TrimStart('\t') : line) == heredoc.Word)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            heredocs.Clear();
+            return index;
         }
     }
 
@@ -274,6 +422,7 @@ public static class FolderCheck
         private List<string> _current = [.. start];
         private string? _command;
         private readonly List<Word> _arguments = [];
+        private bool _redirectTarget;
 
         /// <summary>Takes one piece; true when the command leaves the folder.</summary>
         public bool Take(Piece piece)
@@ -281,9 +430,26 @@ public static class FolderCheck
             switch (piece)
             {
                 case WordPiece { Word: var word }:
-                    if (ClimbsAbove(word))
+                    if (ClimbsAbove(word) || SetsCdpath(word.Text))
                     {
                         return true;
+                    }
+
+                    if (_redirectTarget)
+                    {
+                        _redirectTarget = false;
+                        return false;
+                    }
+
+                    if (_command is not null && RunsTheNextWord.Contains(_command) && _arguments.Count == 0)
+                    {
+                        // builtin cd, command -p cd, exec cd: the next word that is not an option is the command.
+                        if (!word.Text.StartsWith('-'))
+                        {
+                            _command = word.Text;
+                        }
+
+                        return false;
                     }
 
                     if (_command is null)
@@ -300,6 +466,9 @@ public static class FolderCheck
                         _arguments.Add(word);
                     }
 
+                    return false;
+                case Redirect:
+                    _redirectTarget = true;
                     return false;
                 case Open:
                     if (EndCommand())
@@ -351,12 +520,42 @@ public static class FolderCheck
             List<Word> arguments = [.. _arguments];
             _command = null;
             _arguments.Clear();
+            _redirectTarget = false;
             return command switch
             {
-                "popd" => true,
+                null => false,
+                "popd" or "eval" => true,
                 "cd" or "pushd" => ChangesFolderOut(command, arguments),
+                _ when Shells.Contains(Path.GetFileName(command)) => ScriptLeaves(arguments),
                 _ => false,
             };
+        }
+
+        /// <summary><c>CDPATH=...</c> anywhere, alone or after <c>export</c>: it changes where every later <c>cd</c> goes.</summary>
+        private static bool SetsCdpath(string word) =>
+            word.StartsWith("CDPATH=", StringComparison.Ordinal) || word.StartsWith("CDPATH+=", StringComparison.Ordinal);
+
+        /// <summary>
+        /// A shell's <c>-c</c> script, read as a command started from the current folder; one that cannot be read is refused.
+        /// A shell given a file to run is not read: the remembered folder (AC-11) and the sandbox are behind it.
+        /// </summary>
+        private bool ScriptLeaves(List<Word> arguments)
+        {
+            int option = arguments.FindIndex(word => word.Text.Length > 1 && word.Text[0] == '-' && word.Text != "--" && word.Text.Contains('c', StringComparison.Ordinal));
+            if (option < 0)
+            {
+                return false;
+            }
+
+            int script = arguments.FindIndex(option + 1, word => !word.Text.StartsWith('-'));
+            if (script < 0)
+            {
+                return true;
+            }
+
+            Word text = arguments[script];
+            string here = _current.Count == 0 ? working : (working == "/" ? "/" : working + "/") + string.Join('/', _current);
+            return text.Unknown || Leaves(text.Text, working, here);
         }
 
         private bool ChangesFolderOut(string command, List<Word> arguments)
@@ -379,7 +578,7 @@ public static class FolderCheck
             }
 
             Word target = arguments[index];
-            if (target.Unknown || target.Tilde || target.Text == "-" || target.Text.Length == 0 || (command == "pushd" && target.Text[0] == '+'))
+            if (target.Unknown || target.Tilde || target.Brace || target.Text == "-" || target.Text.Length == 0 || (command == "pushd" && target.Text[0] == '+'))
             {
                 return true;
             }

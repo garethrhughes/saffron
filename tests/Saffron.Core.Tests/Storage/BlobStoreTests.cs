@@ -119,4 +119,18 @@ public sealed class BlobStoreTests : IDisposable
 
         Should.Throw<IOException>(() => _blobs.WriteIfLarge(Thread, new string('f', BlobStore.InlineLimitBytes + 1)));
     }
+
+    /// <summary>Infosec over c90393f, L-3: a blob file grown past the cap (not by Saffron) is read only up to it and a margin.</summary>
+    [Fact]
+    public async Task A_blob_is_read_no_further_than_its_cap_and_a_margin()
+    {
+        string hash = new('a', 64);
+        string folder = _paths.BlobDirectory(Thread);
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, hash), new string('x', BlobStore.CapBytes + (2 * BlobStore.ReadMarginBytes)), TestContext.Current.CancellationToken);
+
+        string? text = await _blobs.ReadAsync(Thread, hash, TestContext.Current.CancellationToken);
+
+        text!.Length.ShouldBe(BlobStore.CapBytes + BlobStore.ReadMarginBytes);
+    }
 }

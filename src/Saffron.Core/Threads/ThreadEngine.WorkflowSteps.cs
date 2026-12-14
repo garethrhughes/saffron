@@ -113,7 +113,7 @@ internal sealed partial class ThreadEngine
             callId, CommandTool, ToolEffect.Runs, TargetOf(command), CommandInput(command), ToolVerdict.Allowed, command, Reason: null, PermissionFlags.None);
         PermissionDecision decision = await DecideAsync(
             entry, turn, [CommandTool], stepExecutionId, request, turn.Token, unavailable is null ? null : SandboxMessages.For(unavailable), asked,
-            FoldersOf(entry, policy, fromWorkingFolder: true)).ConfigureAwait(false);
+            FoldersOf(policy, remembered: null)).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
             // A stop while it was asked for stops the step; the call is closed interrupted with the turn's end.

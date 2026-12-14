@@ -227,7 +227,7 @@ public sealed class StagesViewModelTests
 
             harness.Ui.Run(() => detail.Fields.Select(field => field.Name).ToList()).ShouldBe(["verdict", "summary", "findings"]);
             harness.Ui.Run(() => (thread.Stages.Tab, detail.HasJson, detail.JsonTitle, detail.JsonMatches))
-                .ShouldBe((StageTab.Result, true, "RETURNED JSON", "matches the agent's interface"));
+                .ShouldBe((StageTab.Result, true, "RETURNED", "matches the agent's interface"));
             harness.Ui.Run(() => detail.Json).ShouldBe(Fixtures.ReviewerRoundOne.Result!.Json);
         }
     }

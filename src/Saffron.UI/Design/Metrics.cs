@@ -614,7 +614,10 @@ public static class Metrics
         public const double WaitingDiamond = 6;
         public const double WaitingDiamondRadius = 1;
 
-        /// <summary>The status word's size (Text.ToolStatus): its column is counted in it, so the word is never cut (feature 0022, AC-7).</summary>
+        /// <summary>
+        /// The status word's size, as Text.ToolStatus draws it (TextStyles carries it for the style; kept here because the
+        /// status column and the opened output's width are counted in it): the word is never cut (feature 0022, AC-7).
+        /// </summary>
         public const double StatusFontSize = 11.5;
 
         /// <summary>

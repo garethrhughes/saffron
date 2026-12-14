@@ -25,6 +25,9 @@ public static class EventProjection
     /// <summary>The most items of one returned list the thread draws.</summary>
     public const int MaxShownLines = 50;
 
+    /// <summary>The most lines of one returned text the thread draws; a run step's output keeps its last <see cref="MaxShownLines"/>.</summary>
+    public const int MaxTextLines = 400;
+
     /// <summary>
     /// The most lines of the returned JSON (the declared output the agent returned, written again indented; not the reply's
     /// own text) the returned block's { } JSON view draws (as L-3: a long one cannot hold up the window).
@@ -160,11 +163,12 @@ public static class EventProjection
         }
 
         IReadOnlyDictionary<string, string> types = payload.Types ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        bool runStep = IsRunStep(types);
         List<ReturnedField> fields = [];
         foreach ((string name, string type) in types.Where(pair => !pair.Key.Contains(NestedSeparator, StringComparison.Ordinal)))
         {
             fields.Add(output.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null
-                ? FieldOf(name, type, value, types)
+                ? FieldOf(name, type, value, types, runOutput: runStep && name == Workflows.RunStepOutput.OutputField)
                 : new ReturnedField(Name(name), ValueKindOf(type), [], IsReturned: false));
         }
 
@@ -173,8 +177,13 @@ public static class EventProjection
             fields.Add(FieldOf(property.Name, type: null, property.Value, types));
         }
 
-        return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output));
+        return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output, runStep));
     }
+
+    /// <summary>A run step's reply: exactly its three fields with their types (feature 0016, section 6).</summary>
+    private static bool IsRunStep(IReadOnlyDictionary<string, string> types) =>
+        types.Count == Workflows.RunStepOutput.Types.Count
+        && Workflows.RunStepOutput.Types.All(pair => types.TryGetValue(pair.Key, out string? type) && type == pair.Value);
 
     /// <summary>What a gate shows for one <c>show:</c> field (feature 0016, section 5).</summary>
     public const string NoValue = "(none)";
@@ -198,7 +207,8 @@ public static class EventProjection
         _ => ReturnedValueKind.Text,
     };
 
-    private static ReturnedField FieldOf(string name, string? type, JsonElement value, IReadOnlyDictionary<string, string> types)
+    /// <param name="runOutput">A run step's <c>output</c>: a command's, cleaned as its row's is, and kept to its last lines.</param>
+    private static ReturnedField FieldOf(string name, string? type, JsonElement value, IReadOnlyDictionary<string, string> types, bool runOutput = false)
     {
         ReturnedValueKind kind = ValueKindOf(type);
 
@@ -209,6 +219,12 @@ public static class EventProjection
         {
             string returned = Scalar(value);
             ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? MeaningOf(returned) : ReturnedMeaning.Plain;
+            if (runOutput && value.ValueKind == JsonValueKind.String)
+            {
+                (List<string> last, string? note) = LastLines(Commands.OutputText.Clean(returned));
+                return new ReturnedField(Name(name), kind, last, meaning, Note: note);
+            }
+
             IReadOnlyList<string> valueLines = kind == ReturnedValueKind.Text ? TextLines(shown(returned.ReplaceLineEndings("\n"))) : [shown(returned)];
             return new ReturnedField(Name(name), kind, valueLines, meaning, PathLines: paths ? 1 : 0);
         }
@@ -232,19 +248,35 @@ public static class EventProjection
     }
 
     /// <summary>
-    /// Feature 0022, AC-8: a text value as its lines, so a run step's output reads as the command printed it. Past
-    /// <see cref="MaxShownLines"/>, its last lines after one that counts the rest: a command's end says how it went.
+    /// Feature 0022, AC-8: a text value as its lines. Whole up to <see cref="MaxTextLines"/>, then cut at its end with a line
+    /// that counts the rest, as a list is (review of c90393f, M2): an agent's prose keeps its start.
     /// </summary>
     private static List<string> TextLines(string text)
     {
         List<string> lines = [.. text.TrimEnd('\n').Split('\n')];
-        if (lines.Count <= MaxShownLines)
+        if (lines.Count <= MaxTextLines)
         {
             return lines;
         }
 
+        int more = lines.Count - MaxTextLines;
+        return [.. lines.Take(MaxTextLines), string.Create(CultureInfo.InvariantCulture, $"And {more} more lines.")];
+    }
+
+    /// <summary>
+    /// A run step's output as its last <see cref="MaxShownLines"/> lines, and the note that counts those before them, drawn as a
+    /// note (review of c90393f, M2): a command's end says how it went.
+    /// </summary>
+    private static (List<string> Lines, string? Note) LastLines(string cleaned)
+    {
+        List<string> lines = [.. Commands.OutputText.Lines(cleaned)];
+        if (lines.Count <= MaxShownLines)
+        {
+            return (lines, null);
+        }
+
         int earlier = lines.Count - MaxShownLines;
-        return [string.Create(CultureInfo.InvariantCulture, $"And {earlier} earlier lines."), .. lines.Skip(earlier)];
+        return ([.. lines.Skip(earlier)], string.Create(CultureInfo.InvariantCulture, $"And {earlier} earlier lines."));
     }
 
     /// <summary>An object's pairs; a nested field declared a path, number or boolean is literal, drawn in Geist Mono.</summary>
@@ -274,16 +306,17 @@ public static class EventProjection
     /// drawn as its lines, each indented under its name, so a run step's output reads as the command printed it. Cut as the
     /// JSON is.
     /// </summary>
-    private static string WithLinesOf(JsonElement output)
+    /// <param name="runStep">A run step's reply: its <c>output</c> is a command's, cleaned as its row's is (review of c90393f, m5).</param>
+    private static string WithLinesOf(JsonElement output, bool runStep)
     {
         StringBuilder text = new();
-        WriteWithLines(text, output, indent: 0);
+        WriteWithLines(text, output, indent: 0, runStep);
         return CutForView(HiddenCharacters.Replace(text.ToString().ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true));
     }
 
     private const int JsonIndent = 2;
 
-    private static void WriteWithLines(StringBuilder text, JsonElement value, int indent)
+    private static void WriteWithLines(StringBuilder text, JsonElement value, int indent, bool runStep = false)
     {
         string inner = new(' ', indent + JsonIndent);
         switch (value.ValueKind)
@@ -309,19 +342,27 @@ public static class EventProjection
                         text.Append(Quoted(name)).Append(':');
                     }
 
-                    if (member.ValueKind == JsonValueKind.String && member.GetString() is string multi && multi.Contains('\n', StringComparison.Ordinal))
+                    string? multi = member.ValueKind == JsonValueKind.String ? member.GetString() : null;
+                    if (multi is not null && runStep && indent == 0 && name == Workflows.RunStepOutput.OutputField)
                     {
-                        // Its lines under its name, one level in; no comma follows them.
-                        string under = name is null ? inner : inner + new string(' ', JsonIndent);
-                        string[] lines = multi.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
-                        for (int line = 0; line < lines.Length; line++)
-                        {
-                            if (line > 0 || name is not null)
-                            {
-                                text.Append('\n').Append(under);
-                            }
+                        multi = Commands.OutputText.Clean(multi);
+                    }
 
-                            text.Append(lines[line]);
+                    if (multi is not null && multi.Contains('\n', StringComparison.Ordinal))
+                    {
+                        // Its lines between its quotes, one level in, each escaped as JSON escapes a string (a quote is \"), so
+                        // none can pass for a field of the reply (infosec over c90393f, L-4).
+                        string under = inner + new string(' ', JsonIndent);
+                        text.Append(name is null ? "\"" : " \"");
+                        foreach (string line in multi.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n'))
+                        {
+                            text.Append('\n').Append(under).Append(JsonEncodedText.Encode(line, JavaScriptEncoder.UnsafeRelaxedJsonEscaping));
+                        }
+
+                        text.Append('\n').Append(inner).Append('"');
+                        if (index < members.Count - 1)
+                        {
+                            text.Append(',');
                         }
 
                         continue;

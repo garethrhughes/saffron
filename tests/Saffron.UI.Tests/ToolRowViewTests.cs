@@ -266,4 +266,15 @@ public sealed class ToolRowViewTests
         double right = rowWidth - Metrics.Transcript.PaddingHorizontal - Metrics.ToolBox.SideInset;
         (status.Frame.Width, LaidOut.RightIn(status, view)).ShouldBe((row.StatusWidth, right));
     }
+
+    [Fact]
+    public void A_refused_command_rows_button_is_off_and_not_dimmed()
+    {
+        // Review of c90393f: a command that never ran has nothing to open, and is not a tab stop; it looks as any row.
+        ToolCallRow row = CommandRow(1, ToolCallStatus.Refused);
+
+        ContentButton button = Tree(Bound(row)).OfType<ContentButton>().Single();
+
+        (button.IsEnabled, ButtonStates.ShapeOf(ButtonVariant.CommandRow).DisabledOpacity).ShouldBe((false, 1));
+    }
 }

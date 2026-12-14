@@ -281,6 +281,7 @@ public sealed partial class TranscriptRowTemplate
             if (_button is not null)
             {
                 SemanticProperties.SetDescription(_button, row.AccessibleName);
+                _button.IsEnabled = row.CanOpen;
             }
         }
 

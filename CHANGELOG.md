@@ -67,7 +67,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **Status words are never cut.** A tool row's "waiting for you", "allowed once · done" and the rest show in full. A step's text output reads as its lines, not as one escaped string, in the thread and in Stages. A command that ended outside the folder no longer makes the next start there.
+- **Status words are never cut.** A tool row's "waiting for you", "allowed once · done" and the rest show in full. A step's text output reads as its lines: a run step's output its last 50, other text up to 400. A command that ended outside the folder no longer makes the next start there.
 
 - **Claude Code 2.1.340's check no longer fails on Git LFS folders.** The empty `lfs` folders and markers it makes in a project's .git at start are tidied after each turn and the check, as earlier versions' are; anything with content there still blocks.
 - **A paused step shows Handed off at once.** A workflow step paused or blocked just as it finished now reads Handed off in the open thread straight away, not only after the thread is opened again. An input or with: name ending in a line break is refused.

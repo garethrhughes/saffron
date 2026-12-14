@@ -29,10 +29,10 @@ public enum ToolStatusMark { None, Working, NeedsYou }
 public sealed record OutputLine(string Text, bool IsNote = false);
 
 /// <summary>
-/// Reads a finished command's kept output off the UI thread and hands it to <paramref name="show"/> on it (feature 0022,
-/// AC-3); null when none is kept or it could not be read.
+/// Reads a finished command's kept output, and lays out its lines, off the UI thread, then hands them to
+/// <paramref name="show"/> on it (feature 0022, AC-3; review of c90393f, m4).
 /// </summary>
-public delegate void ToolOutputReader(long callSeq, Action<ToolOutput?> show);
+public delegate void ToolOutputReader(long callSeq, Action<OutputLine[]> show);
 
 /// <summary>
 /// One tool call: a fixed-height row of the box its consecutive calls share (feature 0002, section 6.2). Its
@@ -50,6 +50,12 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>A running command's output so far, cleaned in Core (AC-1); dropped when the call ends (AC-2).</summary>
     private string? _live;
+
+    /// <summary>Its last two lines as the engine worked them out, cut (review of c90393f, m4; infosec L-2).</summary>
+    private string? _liveTail;
+
+    /// <summary>Whether the opened output shows the live text, which follows by changes, or the kept output, set whole.</summary>
+    private bool _showsLive;
 
     /// <summary>A finished command's kept output once read: read once, however often the row opens.</summary>
     private OutputLine[]? _kept;
@@ -97,8 +103,11 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName))]
     public partial bool IsOpen { get; private set; }
 
-    /// <summary>A command row opens to show its output; a file call's does not (AC-6).</summary>
-    public bool CanOpen => Kind == ToolKind.Command;
+    /// <summary>
+    /// A command row opens to show its output; a file call's does not (AC-6), nor a command that never ran, refused or denied
+    /// (review of c90393f): its tail already says why.
+    /// </summary>
+    public bool CanOpen => Kind == ToolKind.Command && Status is not (ToolCallStatus.Refused or ToolCallStatus.Denied);
 
     /// <summary>Opens or closes the output: a press, or Enter or Space on the focused row (AC-3).</summary>
     public IRelayCommand ToggleCommand { get; }
@@ -171,7 +180,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         : Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
 
     /// <summary>What the tail is drawn from: a running command's live text, else the call's own tail.</summary>
-    private string? TailSource => Kind == ToolKind.Command && Status == ToolCallStatus.Running ? _live : Tail;
+    private string? TailSource => Kind == ToolKind.Command && Status == ToolCallStatus.Running ? _liveTail : Tail;
 
     /// <summary>
     /// The lines under the target: a command's last two non-empty lines, each on a line of its own (DQ-39); a file
@@ -225,9 +234,15 @@ public sealed partial class ToolCallRow : TranscriptRow
         {
             // AC-2: the live text goes when the call ends.
             _live = null;
+            _liveTail = null;
         }
 
-        if (IsOpen && wasRunning && !FollowsOutputEnd)
+        ToggleCommand.NotifyCanExecuteChanged();
+        if (IsOpen && !CanOpen)
+        {
+            IsOpen = false;
+        }
+        else if (IsOpen && wasRunning && !FollowsOutputEnd)
         {
             Fill();
         }
@@ -239,7 +254,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// A running command's output so far (feature 0022, AC-1): its last lines become the tail, and an open row shows it all.
     /// Ignored unless the command is running. Returns true when the row's height changed, so it must be measured again.
     /// </summary>
-    public bool ShowLive(string text)
+    /// <param name="tail">Its last two lines, worked out by the engine: the row does not split the text for them.</param>
+    public bool ShowLive(string text, string? tail)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (Kind != ToolKind.Command || Status != ToolCallStatus.Running)
@@ -249,9 +265,10 @@ public sealed partial class ToolCallRow : TranscriptRow
 
         double before = Height;
         _live = text;
+        _liveTail = tail;
         if (IsOpen)
         {
-            Show(LiveLines(text));
+            ShowLiveLines();
         }
 
         OnPropertyChanged(nameof(HasTail));
@@ -284,37 +301,37 @@ public sealed partial class ToolCallRow : TranscriptRow
     {
         if (FollowsOutputEnd)
         {
-            Show(LiveLines(_live ?? string.Empty));
+            ShowLiveLines();
             return;
         }
 
         if (_kept is not null)
         {
-            Show(_kept);
+            ShowWhole(_kept);
             return;
         }
 
         if (_readOutput is null)
         {
-            Show([new OutputLine(RunSentences.NoOutputKept, IsNote: true)]);
+            ShowWhole([new OutputLine(RunSentences.NoOutputKept, IsNote: true)]);
             return;
         }
 
-        Show([new OutputLine(RunSentences.ReadingOutput, IsNote: true)]);
+        ShowWhole([new OutputLine(RunSentences.ReadingOutput, IsNote: true)]);
         if (_reading)
         {
             return;
         }
 
         _reading = true;
-        _readOutput(Seq, output =>
+        _readOutput(Seq, lines =>
         {
             _reading = false;
-            _kept = KeptLines(output);
+            _kept = lines;
             if (IsOpen && !FollowsOutputEnd)
             {
                 double before = Height;
-                Show(_kept);
+                ShowWhole(_kept);
                 if (Height != before)
                 {
                     _measureAgain?.Invoke(this);
@@ -323,10 +340,69 @@ public sealed partial class ToolCallRow : TranscriptRow
         });
     }
 
-    private void Show(OutputLine[] lines)
+    /// <summary>The kept output, or a note: the rows set whole, read from their top.</summary>
+    private void ShowWhole(OutputLine[] lines)
     {
+        _showsLive = false;
         _longestLine = lines.Length == 0 ? 0 : lines.Max(line => line.Text.Length);
         OutputRows.Reset(lines);
+        Changed();
+    }
+
+    /// <summary>
+    /// The live text, changed by what changed (review of c90393f, M1): lines dropped from the top as the 64 Ki window slides,
+    /// then the lines after those still the same, so the list keeps its scroll and a selection in the lines that stayed. A
+    /// reset would put a list the user scrolled up back at its end every 100 ms.
+    /// </summary>
+    private void ShowLiveLines()
+    {
+        OutputLine[] lines = LiveLines(_live ?? string.Empty);
+        if (!_showsLive)
+        {
+            _showsLive = true;
+            _longestLine = 0;
+            OutputRows.Reset([]);
+        }
+
+        IReadOnlyList<OutputLine> shown = OutputRows.Rows;
+        OutputRows.RemoveRange(0, DroppedAtTop(shown, lines));
+        int same = 0;
+        while (same < shown.Count && same < lines.Length && shown[same] == lines[same])
+        {
+            same++;
+        }
+
+        OutputRows.RemoveRange(same, shown.Count - same);
+        OutputRows.InsertRange(same, lines[same..]);
+        _longestLine = lines.Length == 0 ? 0 : lines.Max(line => line.Text.Length);
+        Changed();
+    }
+
+    /// <summary>
+    /// How many rows at the top are no longer in <paramref name="lines"/>: where the first line now is among the rows, the
+    /// rows after it matching (the last row may have been written over). Zero when it is not found.
+    /// </summary>
+    private static int DroppedAtTop(IReadOnlyList<OutputLine> shown, OutputLine[] lines)
+    {
+        if (shown.Count == 0 || lines.Length == 0 || shown[0] == lines[0])
+        {
+            return 0;
+        }
+
+        for (int first = 1; first < shown.Count; first++)
+        {
+            int compared = Math.Min(shown.Count - first - 1, lines.Length);
+            if (shown[first] == lines[0] && Enumerable.Range(0, compared).All(index => shown[first + index] == lines[index]))
+            {
+                return first;
+            }
+        }
+
+        return 0;
+    }
+
+    private void Changed()
+    {
         OnPropertyChanged(nameof(OutputContentWidth));
         OnPropertyChanged(nameof(OutputHeight));
         OnPropertyChanged(nameof(Height));
@@ -339,7 +415,8 @@ public sealed partial class ToolCallRow : TranscriptRow
         return count == 0 ? [new OutputLine(RunSentences.NoOutputYet, IsNote: true)] : [.. lines.Take(count).Select(Line)];
     }
 
-    private static OutputLine[] KeptLines(ToolOutput? output) => output switch
+    /// <summary>A finished command's kept output as its rows: cut lines, the cut note, or what there is not. Run off the UI thread.</summary>
+    public static OutputLine[] KeptLines(ToolOutput? output) => output switch
     {
         null => [new OutputLine(RunSentences.NoOutputKept, IsNote: true)],
         { Lines.Count: 0, Truncated: false } => [new OutputLine(RunSentences.NoOutput, IsNote: true)],

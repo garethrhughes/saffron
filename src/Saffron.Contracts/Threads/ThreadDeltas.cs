@@ -30,7 +30,8 @@ public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;
 /// 100 ms while the call runs. Held in memory only: never an event, and a thread opened later never sees it. Its text is the
 /// user's (confidential).
 /// </summary>
-public sealed record ToolOutputChanged(long Seq, string Text) : ThreadDelta;
+/// <param name="Tail">Its last two non-empty lines, at most 200 characters, worked out once by the engine for the row's tail.</param>
+public sealed record ToolOutputChanged(long Seq, string Text, string? Tail = null) : ThreadDelta;
 
 /// <summary>The failure card appeared, changed, or went (null) because the thread left Failed.</summary>
 public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;

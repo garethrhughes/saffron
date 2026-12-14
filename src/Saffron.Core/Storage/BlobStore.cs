@@ -24,6 +24,9 @@ public sealed partial class BlobStore(IAppPaths paths, ILogger<BlobStore> logger
     /// <summary>The most kept of one field; past it the start is kept and the event says the field was cut.</summary>
     public const int CapBytes = 4 * 1024 * 1024;
 
+    /// <summary>How far past <see cref="CapBytes"/> a read goes, for a file Saffron did not write to that size (infosec over c90393f, L-3).</summary>
+    public const int ReadMarginBytes = 4 * 1024;
+
     private const string TemporarySuffix = ".tmp-";
 
     /// <summary>Null when <paramref name="text"/> is small enough to stay inline. Throws IOException or UnauthorizedAccessException when it cannot be written.</summary>
@@ -67,8 +70,13 @@ public sealed partial class BlobStore(IAppPaths paths, ILogger<BlobStore> logger
 
         try
         {
-            // Already a blob's name (checked above); its file name alone, as a second guard.
-            return await File.ReadAllTextAsync(Path.Combine(paths.BlobDirectory(threadId), Path.GetFileName(hash)), Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+            // Already a blob's name (checked above); its file name alone, as a second guard. Read no further than the cap and a
+            // margin, whatever the file's size.
+            string file = Path.Combine(paths.BlobDirectory(threadId), Path.GetFileName(hash));
+            await using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, useAsync: true);
+            byte[] buffer = new byte[(int)Math.Min(stream.Length, CapBytes + ReadMarginBytes)];
+            await stream.ReadExactlyAsync(buffer, cancellationToken).ConfigureAwait(false);
+            return Encoding.UTF8.GetString(buffer);
         }
         catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException)
         {

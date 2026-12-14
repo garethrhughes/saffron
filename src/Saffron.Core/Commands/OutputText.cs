@@ -14,11 +14,31 @@ public static class OutputText
 {
     private const char Escape = '\u001b';
     private const char Bell = '\u0007';
+    private const char StringTerminator = '\u009c';
 
     /// <summary>A command row's tail is at most this many characters (feature 0003, D-17).</summary>
     public const int TailCharacters = 200;
 
-    /// <summary>The output as it is drawn. A sequence the text ends inside is dropped: the rest of it has not arrived.</summary>
+    /// <summary>What an escape sequence that never ended is drawn as (infosec over c90393f, L-1): never nothing.</summary>
+    public const string UnfinishedMarker = "\\u{1B}…";
+
+    /// <summary>The most a title or device string's text runs (OSC, DCS, APC, PM, SOS), after its two opening characters.</summary>
+    public const int MaxStringSequence = 4 * 1024;
+
+    /// <summary>The most a control sequence (CSI) runs, its opening <c>ESC [</c> included.</summary>
+    public const int MaxControlSequence = 64;
+
+    /// <summary>
+    /// The most of one line that is drawn, as the file view's lines (2,000 characters): a longer one is cut, with how much
+    /// was left, before its hidden characters are expanded (infosec over c90393f, L-3).
+    /// </summary>
+    public const int MaxLineCharacters = 2000;
+
+    /// <summary>
+    /// The output as it is drawn. A sequence the text ends inside is dropped: the rest of it has not arrived. One that stops
+    /// before its end (a line end, a character outside its grammar, or its length bound) is drawn as
+    /// <see cref="UnfinishedMarker"/>, and what follows it is kept.
+    /// </summary>
     public static string Clean(string raw)
     {
         ArgumentNullException.ThrowIfNull(raw);
@@ -29,7 +49,13 @@ public static class OutputText
             char character = raw[index];
             if (character == Escape)
             {
-                index = SequenceEnd(raw, index);
+                (int last, bool unfinished) = SequenceEnd(raw, index);
+                if (unfinished)
+                {
+                    text.Append(UnfinishedMarker);
+                }
+
+                index = last;
                 continue;
             }
 
@@ -56,8 +82,27 @@ public static class OutputText
             }
         }
 
-        return CommandRules.ForDisplay(text.ToString());
+        return Shown(text.ToString());
     }
+
+    /// <summary>Each line cut at <see cref="MaxLineCharacters"/>, then its hidden characters drawn as escapes.</summary>
+    private static string Shown(string text)
+    {
+        if (!text.Split('\n').Any(line => line.Length > MaxLineCharacters))
+        {
+            return CommandRules.ForDisplay(text);
+        }
+
+        return string.Join('\n', text.Split('\n').Select(line => line.Length <= MaxLineCharacters
+            ? CommandRules.ForDisplay(line)
+            : CommandRules.ForDisplay(line[..Cut(line)]) + CutMarker(line.Length - Cut(line))));
+    }
+
+    /// <summary>Where a long line is cut: never inside a surrogate pair.</summary>
+    private static int Cut(string line) => char.IsHighSurrogate(line[MaxLineCharacters - 1]) ? MaxLineCharacters - 1 : MaxLineCharacters;
+
+    /// <summary>DQ-198's marker, as the file view ends a cut line: "…1,046 more characters".</summary>
+    private static string CutMarker(int left) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"…{left:N0} more characters");
 
     /// <summary>The last two non-empty lines of cleaned output, at most <see cref="TailCharacters"/>; null when there are none.</summary>
     public static string? TailOf(string text)
@@ -86,44 +131,60 @@ public static class OutputText
         return lines[^1].Length == 0 ? lines[..^1] : lines;
     }
 
-    /// <summary>The index of the last character of the sequence that starts at <paramref name="start"/>, or the text's end.</summary>
-    private static int SequenceEnd(string raw, int start)
+    /// <summary>
+    /// The index of the last character of the sequence that starts at <paramref name="start"/>, and whether it stopped before
+    /// its end. A sequence the text ends inside runs to the text's end and is not unfinished: the rest has not arrived.
+    /// </summary>
+    private static (int Last, bool Unfinished) SequenceEnd(string raw, int start)
     {
         int index = start + 1;
         if (index >= raw.Length)
         {
-            return raw.Length - 1;
+            return (raw.Length - 1, false);
         }
 
         switch (raw[index])
         {
             case '[':
-                // CSI: parameter and intermediate bytes, then one final byte from @ to ~.
+                // CSI: parameter bytes 0-?, intermediate bytes space to /, then one final byte from @ to ~; at most 64 in all.
                 for (index++; index < raw.Length; index++)
                 {
-                    if (raw[index] is >= '@' and <= '~')
+                    char character = raw[index];
+                    if (character is >= '@' and <= '~')
                     {
-                        return index;
+                        return (index, false);
+                    }
+
+                    if (character is not (>= ' ' and <= '?') || index - start >= MaxControlSequence)
+                    {
+                        return (index - 1, true);
                     }
                 }
 
-                return raw.Length - 1;
-            case ']':
-                // OSC: up to a bell or the string terminator ESC \.
+                return (raw.Length - 1, false);
+            case ']' or 'P' or '_' or '^' or 'X':
+                // OSC, DCS, APC, PM, SOS: up to a bell, the string terminator ESC \ or C1 ST; a line end or 4 KiB ends it unfinished.
+                int bound = index + MaxStringSequence;
                 for (index++; index < raw.Length; index++)
                 {
-                    if (raw[index] == Bell)
+                    char character = raw[index];
+                    if (character is Bell or StringTerminator)
                     {
-                        return index;
+                        return (index, false);
                     }
 
-                    if (raw[index] == Escape && index + 1 < raw.Length && raw[index + 1] == '\\')
+                    if (character == Escape && index + 1 < raw.Length && raw[index + 1] == '\\')
                     {
-                        return index + 1;
+                        return (index + 1, false);
+                    }
+
+                    if (character == '\n' || index > bound)
+                    {
+                        return (index - 1, true);
                     }
                 }
 
-                return raw.Length - 1;
+                return (raw.Length - 1, false);
             default:
                 // Intermediate bytes, then one final byte: ESC ( B, ESC =, ESC 7.
                 while (index < raw.Length && raw[index] is >= ' ' and <= '/')
@@ -131,7 +192,7 @@ public static class OutputText
                     index++;
                 }
 
-                return Math.Min(index, raw.Length - 1);
+                return (Math.Min(index, raw.Length - 1), false);
         }
     }
 }

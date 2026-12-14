@@ -48,9 +48,13 @@ public sealed record ReturnedPair(string Name, string Value, bool Literal);
 /// How many of <paramref name="Lines"/>, from the first, are paths a step returned, which the file view may open (feature
 /// 0018, AC-7); a count line after them ("And 10 more.") is not one. Zero for any field that is not a path or paths.
 /// </param>
+/// <param name="Note">
+/// Drawn before <paramref name="Lines"/> in the note style, never as a value: "And 5 earlier lines." over a run step's
+/// output kept to its last lines (review of c90393f, M2).
+/// </param>
 public sealed record ReturnedField(
     string Name, ReturnedValueKind Kind, IReadOnlyList<string> Lines, ReturnedMeaning Meaning = ReturnedMeaning.Plain, bool IsReturned = true,
-    IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects = null, int PathLines = 0);
+    IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects = null, int PathLines = 0, string? Note = null);
 
 /// <summary>What an agent's step returned (feature 0008, AC-2): each declared field in declaration order, under its message. Keyed by the <c>step_finished</c>'s seq.</summary>
 /// <param name="Json">The reply as indented JSON, for the block's { } JSON view (DQ-86); cut at a number of lines.</param>

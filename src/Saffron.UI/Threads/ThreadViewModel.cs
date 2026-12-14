@@ -1475,7 +1475,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int index = Rows.LastIndexOf(row => row is ToolCallRow && row.Seq == output.Seq);
         if (index >= 0)
         {
-            if (((ToolCallRow)Rows[index]).ShowLive(output.Text))
+            if (((ToolCallRow)Rows[index]).ShowLive(output.Text, output.Tail))
             {
                 Rows.Invalidate(index);
             }
@@ -1487,7 +1487,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             if (fold.Folded.Find(row => row is ToolCallRow && row.Seq == output.Seq) is ToolCallRow folded)
             {
-                folded.ShowLive(output.Text);
+                folded.ShowLive(output.Text, output.Tail);
                 return;
             }
         }
@@ -1497,15 +1497,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// Reads a finished command's kept output off the UI thread and shows it on it (feature 0022, AC-3). A read that fails
     /// shows "No output kept."; one the closing view stopped shows nothing.
     /// </summary>
-    private void ReadToolOutput(long callSeq, Action<ToolOutput?> show) => _ = ReadToolOutputAsync(callSeq, show);
+    private void ReadToolOutput(long callSeq, Action<OutputLine[]> show) => _ = ReadToolOutputAsync(callSeq, show);
 
-    private async Task ReadToolOutputAsync(long callSeq, Action<ToolOutput?> show)
+    private async Task ReadToolOutputAsync(long callSeq, Action<OutputLine[]> show)
     {
         CancellationToken stopped = _filesStopped.Token;
-        ToolOutput? output;
+        OutputLine[] lines;
         try
         {
-            output = await Task.Run(() => _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped), stopped).ConfigureAwait(false);
+            // Review of c90393f, m4: the lines are laid out here, off the UI thread; the post only shows them.
+            lines = await Task.Run(async () => ToolCallRow.KeptLines(await _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped).ConfigureAwait(false)), stopped).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {
@@ -1513,10 +1514,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            output = null;
+            lines = ToolCallRow.KeptLines(null);
         }
 
-        _services.Ui.Post(() => show(output));
+        _services.Ui.Post(() => show(lines));
     }
 
     /// <summary>A row whose height changed by itself (the returned block's { } JSON) is measured again.</summary>

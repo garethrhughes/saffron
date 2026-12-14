@@ -88,7 +88,8 @@ public sealed class ContentButtonTests
         // WorkflowRows, DQ-124: the words at 55%, the check and icon as they are.
         ButtonStates.ShapeOf(ButtonVariant.PopoverRow).DisabledOpacity.ShouldBe(1);
         ButtonStates.ShapeOf(ButtonVariant.PopoverRow).CornerRadius.ShouldBe(Metrics.Popover.RowRadius);
-        ButtonStates.Shapes.Where(shape => shape.Variant != ButtonVariant.PopoverRow).ShouldAllBe(shape => shape.DisabledOpacity == null);
+        // A command row that cannot open (review of c90393f) looks as any tool row: it keeps full opacity too.
+        ButtonStates.Shapes.Where(shape => shape.Variant is not (ButtonVariant.PopoverRow or ButtonVariant.CommandRow)).ShouldAllBe(shape => shape.DisabledOpacity == null);
     }
 
     [Theory]

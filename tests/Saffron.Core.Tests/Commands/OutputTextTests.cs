@@ -70,4 +70,51 @@ public sealed class OutputTextTests
         OutputText.Lines("a\n\nb").ShouldBe(["a", string.Empty, "b"]);
         OutputText.Lines(string.Empty).ShouldBeEmpty();
     }
+
+    /// <summary>Infosec over c90393f, L-1: a sequence never ended does not swallow what follows it.</summary>
+    [Fact]
+    public void Text_after_a_title_sequence_never_ended_is_shown_after_a_marker()
+    {
+        OutputText.Clean("a\u001b]0;title\nsecret line\n").ShouldBe("a" + OutputText.UnfinishedMarker + "\nsecret line\n");
+    }
+
+    [Fact]
+    public void A_title_sequence_ends_after_4_KiB()
+    {
+        string cleaned = OutputText.Clean("\u001b]" + new string('x', 5000) + "after");
+
+        cleaned.ShouldBe(OutputText.UnfinishedMarker + new string('x', 5000 - OutputText.MaxStringSequence) + "after");
+    }
+
+    [Theory]
+    [InlineData("\u001b[31\nnext", "\nnext")]
+    [InlineData("\u001b[31édone", "édone")]
+    [InlineData("\u001b[31\u001b[0mok", "ok")]
+    public void A_colour_sequence_ends_at_a_character_outside_its_grammar(string raw, string after) =>
+        OutputText.Clean(raw).ShouldBe(OutputText.UnfinishedMarker + after);
+
+    [Fact]
+    public void A_colour_sequence_ends_after_64_characters()
+    {
+        string cleaned = OutputText.Clean("\u001b[" + new string('1', 100) + "m");
+
+        cleaned.ShouldBe(OutputText.UnfinishedMarker + new string('1', 100 - OutputText.MaxControlSequence + 2) + "m");
+    }
+
+    [Theory]
+    [InlineData('P')]
+    [InlineData('_')]
+    [InlineData('^')]
+    [InlineData('X')]
+    public void Device_and_application_strings_are_removed_as_a_title_is(char kind) =>
+        OutputText.Clean("a\u001b" + kind + "payload\u001b\\b").ShouldBe("ab");
+
+    /// <summary>Infosec over c90393f, L-3: a line's hidden characters are expanded only after it is cut.</summary>
+    [Fact]
+    public void A_long_line_is_cut_before_its_hidden_characters_are_drawn_as_escapes()
+    {
+        string cleaned = OutputText.Clean(new string('\u200b', OutputText.MaxLineCharacters + 10));
+
+        cleaned.ShouldBe(string.Concat(Enumerable.Repeat("\\u{200B}", OutputText.MaxLineCharacters)) + "…10 more characters");
+    }
 }

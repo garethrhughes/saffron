@@ -55,6 +55,9 @@ public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPa
 
     public IReadOnlyList<string> Lines { get; } = field.Lines;
 
+    /// <summary>Drawn above the lines in the secondary ink, never as one of them: "And 48 earlier lines." (review of c90393f, M2).</summary>
+    public string? Note { get; } = field.Note;
+
     /// <summary>An object's pairs, per line; null for any other kind.</summary>
     public IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects { get; } = field.Objects;
 
@@ -80,7 +83,7 @@ public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPa
     };
 
     /// <summary>"files: src/a.cs, b.md".</summary>
-    public string AccessibleName => $"{Name}: {Placeholder ?? string.Join(", ", Lines)}";
+    public string AccessibleName => $"{Name}: {Placeholder ?? string.Join(", ", Note is null ? Lines : [Note, .. Lines])}";
 }
 
 /// <summary>

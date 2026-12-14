@@ -73,6 +73,7 @@ public sealed class CommandOutputTests : IAsyncDisposable
             await AllowAsync(thread, view, "echo");
             long call = view.ToolCalls.ShouldHaveSingleItem().Seq;
             await view.WaitForAsync(seen => seen.LiveOutputOf(call) is "live-42\nred\n");
+            view.LiveTailOf(call).ShouldBe("live-42\nred");
             view.ToolCalls.Single().Status.ShouldBe(ToolCallStatus.Running);
 
             await NamedPipe.WriteAsync(pipe, "done\n", Token);
@@ -142,6 +143,7 @@ public sealed class CommandOutputTests : IAsyncDisposable
             view.ToolCalls.ShouldHaveSingleItem().Status.ShouldBe(ToolCallStatus.Refused);
         }
 
+        // One start: the sandbox's own self-test before the first command. The refused command never reached the sandbox.
         _fixture.CommandSandbox.Started.Count.ShouldBe(1);
         _fixture.Column("SELECT json_extract(payload_json, '$.rule') FROM event WHERE kind = 'decision'").ShouldBe([PermissionRules.LeavesWorkingFolder]);
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);

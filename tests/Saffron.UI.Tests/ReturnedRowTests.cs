@@ -121,6 +121,18 @@ public sealed class ReturnedRowTests : IDisposable
         row.AccessibleName.ShouldBe("Returned, 2 fields. follow_ups: None. notes: Not returned.");
     }
 
+    [Fact]
+    public void A_run_steps_output_kept_to_its_last_lines_says_so_in_the_secondary_ink_above_them()
+    {
+        // Review of c90393f, M2: the count is a note, never drawn as a line of the output.
+        ReturnedRow row = new(new ReturnedItem(3, [new ReturnedField("output", ReturnedValueKind.Text, ["49", "50"], Note: "And 48 earlier lines.")]));
+
+        Label[] shown = [.. Labels(Bound(row)).Where(label => label.IsVisible).SkipWhile(label => label.Text != "output").Skip(1)];
+
+        shown.Select(label => label.Text).ShouldBe(["And 48 earlier lines.", "49", "50"]);
+        row.Fields[0].AccessibleName.ShouldBe("output: And 48 earlier lines., 49, 50");
+    }
+
     [Theory]
     [InlineData(ReturnedMeaning.Ok, StatusMarkKind.Done, "Color.Ok")]
     [InlineData(ReturnedMeaning.Danger, StatusMarkKind.Stopped, "Color.Danger")]
