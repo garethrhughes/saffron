@@ -285,6 +285,10 @@ public static class GitCommands
     public static IReadOnlyList<string> StagedRaw(string gitDirectory, string workTree) =>
         [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"];
 
+    /// <summary>The tree of <paramref name="commit"/>: what a commit really holds, hooks' changes included.</summary>
+    public static IReadOnlyList<string> TreeOf(string gitDirectory, string commit) =>
+        [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, commit + "^{tree}"];
+
     /// <summary>What <paramref name="after"/> changed from <paramref name="before"/>, in the same raw form as <see cref="StagedRaw"/>.</summary>
     public static IReadOnlyList<string> CommitRaw(string gitDirectory, string before, string after) =>
         [NoPager, GitDir + gitDirectory, "diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", EndOfOptions, before, after];

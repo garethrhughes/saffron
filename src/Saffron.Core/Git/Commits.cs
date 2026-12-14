@@ -38,7 +38,8 @@ public sealed record CommitOptions(bool RunHooks, string? HooksBaseline = null)
 /// modes, contents, link targets). Null when it could not be read.
 /// </param>
 /// <param name="WholeTree"><c>core.hooksPath</c> names the work tree's own root: every file of it is a hook. Commits are refused.</param>
-public sealed record HooksFacts(bool WillRun, string? Fingerprint, bool WholeTree = false)
+/// <param name="InsideTree">The hooks folder's path relative to the work tree, with <c>/</c>, when it is inside it; else null.</param>
+public sealed record HooksFacts(bool WillRun, string? Fingerprint, bool WholeTree = false, string? InsideTree = null)
 {
     /// <summary>The fingerprint of a hooks folder outside the work tree, which an agent cannot write.</summary>
     public const string Outside = "outside";
@@ -59,6 +60,9 @@ public sealed record GitCommitMade(string Commit, string Branch) : GitCommitOutc
 
     /// <summary>The commit's tree is not the tree staged for it: a hook changed or staged files (risk R-073).</summary>
     public bool ChangedByHooks { get; init; }
+
+    /// <summary>The tree the commit holds, as git made it (hooks' changes included). Null when it could not be read.</summary>
+    public string? Tree { get; init; }
 }
 
 /// <summary>Nothing was committed and the index is as it was.</summary>

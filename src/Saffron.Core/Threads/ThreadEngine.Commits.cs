@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Changes;
@@ -133,6 +134,8 @@ internal sealed partial class ThreadEngine : ICommitService
                 return new CommitRefused(CommitRefusal.Unavailable, Unavailable: CommitUnavailable.ThreadWorking);
             }
 
+            // Held to the end of the commit (infosec re-review, L-4): a turn of any thread to be given this folder waits for it.
+            using CommitFolderHold folderHold = await HoldCommitFolderAsync(looked.Place!.WorkTree, cancellationToken).ConfigureAwait(false);
             if (AnotherWorkingIn(entry, looked.Place!.WorkTree))
             {
                 // Risk R-073: a thread working in the same folder (My checkout) would have its files committed with these.
@@ -200,6 +203,36 @@ internal sealed partial class ThreadEngine : ICommitService
         }
     }
 
+    /// <summary>The folders a commit is being made in, one gate each; a gate is kept for the app's life (one per folder used).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _commitFolders = new(StringComparer.Ordinal);
+
+    private SemaphoreSlim CommitFolderGate(string workTree) =>
+        _commitFolders.GetOrAdd(Path.TrimEndingDirectorySeparator(workTree), _ => new SemaphoreSlim(1, 1));
+
+    private async Task<CommitFolderHold> HoldCommitFolderAsync(string workTree, CancellationToken cancellationToken)
+    {
+        SemaphoreSlim gate = CommitFolderGate(workTree);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new CommitFolderHold(gate);
+    }
+
+    /// <summary>
+    /// Before a turn is given <paramref name="workTree"/>: waits for a commit under way there to end. The turn is already Working,
+    /// so a commit that takes the gate later refuses <see cref="CommitRefusal.AnotherThreadWorking"/>.
+    /// </summary>
+    private async Task WaitForCommitInFolderAsync(string workTree, CancellationToken cancellationToken)
+    {
+        SemaphoreSlim gate = CommitFolderGate(workTree);
+        await new Hosting.SignalledAwait(gate.WaitAsync(cancellationToken), Signals.CommitInFolderAwaited);
+        gate.Release();
+    }
+
+    /// <summary>A held commit folder gate, released when disposed.</summary>
+    private sealed class CommitFolderHold(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
+
     /// <summary>Where the thread's commit is made: its work tree, its git folders, and for a worktree its branch.</summary>
     private static CommitPlace CommitPlaceOf(WorkspaceRecord workspace, SnapshotPlace place) =>
         new(place.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null);
@@ -213,9 +246,9 @@ internal sealed partial class ThreadEngine : ICommitService
     private async Task<CommitMade> RecordCommitAsync(ThreadEntry entry, GitCommitMade made, string tree, string message, IReadOnlyList<ReviewerExecution>? covering)
     {
         CommitMadePayload payload = new(
-            made.Commit, tree, made.Branch, message,
+            made.Commit, made.Tree ?? tree, made.Branch, message,
             covering is null ? null : [.. covering.Select(review => new CommitReviewPayload(review.Agent, review.Id, review.Step))],
-            WithoutReview: covering is null ? true : null, HooksRan: made.HooksRan, ChangedByHooks: made.ChangedByHooks ? true : null);
+            WithoutReview: covering is null ? true : null, HooksRan: made.HooksRan, ChangedByHooks: made.ChangedByHooks ? true : null, ReviewedTree: tree);
         ValueTask stored;
         DateTimeOffset at;
         using (entry.Enter())
@@ -253,7 +286,11 @@ internal sealed partial class ThreadEngine : ICommitService
     private sealed record Prepared(CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering, string? HooksBaseline = null);
 
     /// <summary>The thread's events a commit reads: reviewer executions, failed snapshots, its commits, and its hooks as it started.</summary>
-    private sealed record CommitHistory(IReadOnlyList<ReviewerExecution> Executions, IReadOnlyList<long> FailedSnapshotSeqs, CommitMade? LastCommit, string? LastTree, string? HooksBaseline = null);
+    /// <param name="LastTree">The snapshot tree the last commit was checked against: the next commit's files are counted from it.</param>
+    /// <param name="LastCommittedTree">When a hook changed the last commit, the tree git really made; else null.</param>
+    private sealed record CommitHistory(
+        IReadOnlyList<ReviewerExecution> Executions, IReadOnlyList<long> FailedSnapshotSeqs, CommitMade? LastCommit, string? LastTree,
+        string? HooksBaseline = null, string? LastCommittedTree = null);
 
     private static bool Working(ThreadEntry entry)
     {
@@ -324,6 +361,10 @@ internal sealed partial class ThreadEngine : ICommitService
             tree = capture.Tree;
             string from = history.LastTree ?? rows[0].CommitId;
             list = await git.ListChangesAsync(place, from, tree, CommitState.MostFiles + 1, cancellationToken).ConfigureAwait(false);
+            if (history.LastCommittedTree is { } committed)
+            {
+                list = await WithoutWhatHooksSettledAsync(place, list, committed, tree, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (GitOperationException failure)
         {
@@ -369,8 +410,57 @@ internal sealed partial class ThreadEngine : ICommitService
         {
             HooksWillRun = hooks.WillRun,
             Hooks = answer,
+            TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
         };
         return new Prepared(state, paths, covering, history.HooksBaseline);
+    }
+
+    /// <summary>
+    /// After a hook changed the last commit (re-review of stream A): a path the commit already holds as the folder has it now is
+    /// not offered again. Files the commit left out (a My checkout's own untracked files) are still counted from the reviewed tree.
+    /// When the commit's tree cannot be compared, the list is kept as it is.
+    /// </summary>
+    private async Task<ChangeList> WithoutWhatHooksSettledAsync(SnapshotPlace place, ChangeList list, string committed, string tree, CancellationToken cancellationToken)
+    {
+        if (list.TooLargeToList || list.Entries.Count == 0)
+        {
+            return list;
+        }
+
+        ChangeList sinceCommit = await git.ListChangesAsync(place, committed, tree, CommitState.MostFiles + 1, cancellationToken).ConfigureAwait(false);
+        if (sinceCommit.TooLargeToList || sinceCommit.Total > CommitState.MostFiles)
+        {
+            return list;
+        }
+
+        HashSet<string> unsettled = new(StringComparer.Ordinal);
+        foreach (ChangedEntry changed in sinceCommit.Entries)
+        {
+            unsettled.Add(Convert.ToBase64String(changed.Path.Span));
+            if (changed.Change == RawChange.Renamed)
+            {
+                unsettled.Add(Convert.ToBase64String(changed.OldPath.Span));
+            }
+        }
+
+        ChangedEntry[] kept = [.. list.Entries.Where(changed => unsettled.Contains(Convert.ToBase64String(changed.Path.Span))
+            || (changed.Change == RawChange.Renamed && unsettled.Contains(Convert.ToBase64String(changed.OldPath.Span))))];
+        return list with { Entries = kept, Total = kept.Length };
+    }
+
+    /// <summary>Whether <paramref name="path"/> is a <c>.gitattributes</c> file, or is under the hooks folder inside the tree.</summary>
+    private static bool TouchesHooksOrAttributes(ReadOnlySpan<byte> path, string? hooksInsideTree)
+    {
+        const string attributes = ".gitattributes";
+        string text = Encoding.UTF8.GetString(path);
+        string name = text[(text.LastIndexOf('/') + 1)..];
+        if (string.Equals(name, attributes, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return hooksInsideTree is { } hooks
+            && (string.Equals(text, hooks, StringComparison.Ordinal) || text.StartsWith(hooks.TrimEnd('/') + "/", StringComparison.Ordinal));
     }
 
     private static ChangeKind KindOf(RawChange change) => change switch
@@ -450,7 +540,8 @@ internal sealed partial class ThreadEngine : ICommitService
             made = MadeOf(commit, reviews, lastCommit!.At);
         }
 
-        return new CommitHistory(executions, failed, made, commit?.Tree, hooksBaseline);
+        string? committedTree = commit is { ChangedByHooks: true, ReviewedTree: not null } ? commit.Tree : null;
+        return new CommitHistory(executions, failed, made, commit?.ReviewedTree ?? commit?.Tree, hooksBaseline, committedTree);
     }
 
     private static CommitMade MadeOf(CommitMadePayload payload, IReadOnlyList<ReviewRef> reviews, DateTimeOffset at)

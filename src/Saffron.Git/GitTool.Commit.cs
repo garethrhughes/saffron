@@ -149,7 +149,7 @@ public sealed partial class GitTool
             (Exists(place.WorkTree, path) ? present : missing).Add(path);
         }
 
-        // Staging runs no hook; the user's call matters only for the commit itself.
+        // Staging can run hooks too (post-index-change), so it follows the user's answer as the commit does.
         GitCall user = new(UserHooks: options.RunHooks);
         if (present.Count > 0)
         {
@@ -222,7 +222,9 @@ public sealed partial class GitTool
         // A hook that staged or changed files makes a commit that is not what was staged for it: said, not hidden (R-073).
         GitRun made = await _runner.RunAsync(git, "commit_raw", GitCommands.CommitRaw(place.GitDirectory, before, commit), readOnly: true, [], _options.CommandTimeout, CancellationToken.None).ConfigureAwait(false);
         bool changed = !made.Succeeded || !made.Output.AsSpan().SequenceEqual(stagedRaw.Output);
-        return new GitCommitMade(commit, branchName) { HooksRan = options.RunHooks, ChangedByHooks = changed };
+        GitRun treeOf = await _runner.RunAsync(git, "commit_tree", GitCommands.TreeOf(place.GitDirectory, commit), readOnly: true, [], _options.CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+        string tree = treeOf.Text.Trim();
+        return new GitCommitMade(commit, branchName) { HooksRan = options.RunHooks, ChangedByHooks = changed, Tree = treeOf.Succeeded && IsObjectId(tree) ? tree : null };
     }
 
     /// <summary>The caller's second look: a look that fails is a changed tree; a cancelled one unstages before it goes on.</summary>

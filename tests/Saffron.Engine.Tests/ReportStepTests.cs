@@ -78,8 +78,9 @@ public sealed class ReportStepTests : IAsyncDisposable
             agent reviewer, skipped
 
             """.ReplaceLineEndings("\n"));
-        Output("report").ShouldBe($$"""{"path":"{{path}}"}""");
-        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'report_written'").ShouldBe([$$"""{"path":"{{path}}"}"""]);
+        // Infosec re-review of stream A, L-3: agents and the provider are given the report's name, never the data folder's path.
+        Output("report").ShouldBe($$"""{"path":"{{name}}"}""");
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'report_written'").ShouldBe([$$"""{"path":"{{name}}"}"""]);
         _fixture.Column("SELECT step_execution_id = (SELECT step_execution_id FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.step') = 'report') FROM event WHERE kind = 'report_written'")
             .ShouldBe(["1"]);
     }
@@ -125,7 +126,9 @@ public sealed class ReportStepTests : IAsyncDisposable
         ThreadId thread = await RunAsync(ThreadState.Done);
 
         File.ReadAllText(taken!).ShouldBe("mine");
-        Output("report").ShouldBe($$"""{"path":"{{Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), $"{Today}-{thread.Value[^8..]}-2.md")}}"}""");
+        string name = $"{Today}-{thread.Value[^8..]}-2.md";
+        Output("report").ShouldBe($$"""{"path":"{{name}}"}""");
+        File.Exists(Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), name)).ShouldBeTrue();
     }
 
     [Fact]

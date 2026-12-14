@@ -356,6 +356,43 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task After_a_hook_changed_the_commit_the_files_it_committed_are_not_offered_again()
+    {
+        // Re-review of stream A (Major): the next commit's files were listed from the reviewed tree, so a file the hook changed
+        // and staged was offered for ever, and every attempt was refused NothingToCommit.
+        _world.MakeRepository();
+        StandInExecutable.Write(Path.Combine(_world.Repository, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho more >> new.txt\ngit add new.txt\n");
+        ThreadId thread = await ReviewedAsync(Passed, made: true);
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        string worktree = _world.WorkingDirectory(thread);
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        _world.PlainGit(worktree, "status", "--porcelain").ShouldBeEmpty();
+        after.Files.ShouldBeEmpty();
+        Fixture.Column("SELECT json_extract(payload_json, '$.tree') || ' ' || json_extract(payload_json, '$.reviewed_tree') FROM event WHERE kind = 'commit_made'")
+            .ShouldBe([_world.PlainGit(worktree, "rev-parse", "HEAD^{tree}").Trim() + " " + state.Tree]);
+    }
+
+    [Fact]
+    public async Task After_a_hook_changed_the_commit_a_later_change_is_still_offered()
+    {
+        _world.MakeRepository();
+        StandInExecutable.Write(Path.Combine(_world.Repository, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho more >> new.txt\ngit add new.txt\n");
+        ThreadId thread = await ReviewedAsync(Passed, made: true);
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        File.WriteAllText(Path.Combine(_world.WorkingDirectory(thread), "src", "a.txt"), "changed again\n");
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        after.Files.Select(file => file.Path).ShouldBe(["src/a.txt"]);
+    }
+
+    [Fact]
     public async Task The_trees_own_hooks_folder_as_it_was_when_the_thread_started_runs()
     {
         // The baseline snapshot records the folder (ADR 0063, point 9), so a project's tracked hooks still run.
@@ -394,6 +431,35 @@ public sealed class CommitTests : IAsyncDisposable
 
         result.ShouldBe(new CommitRefused(CommitRefusal.HooksChanged));
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(".gitattributes")]
+    [InlineData("src/.gitattributes")]
+    [InlineData(".githooks/post-commit")]
+    public async Task A_commit_that_touches_the_hooks_folder_or_an_attributes_file_says_so_whatever_the_answer(string path)
+    {
+        // Infosec re-review of stream A, L-2: git runs these at the next commit or staging, so stream B can flag them.
+        _world.MakeRepository();
+        Directory.CreateDirectory(Path.Combine(_world.Repository, ".githooks"));
+        File.WriteAllText(Path.Combine(_world.Repository, ".githooks", ".keep"), string.Empty);
+        _world.Commit("hooks folder");
+        _world.PlainGit(_world.Repository, "config", "core.hooksPath", ".githooks");
+        ThreadId thread = await WritingAsync(path);
+        await Commits.SetHooksAnswerAsync(thread, runHooks: false, Token);
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        state.Files.Select(file => file.Path).ShouldContain(path);
+        state.TouchesHooksOrAttributes.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_commit_of_ordinary_files_touches_no_hooks_or_attributes()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+
+        (await Commits.ReadStateAsync(thread, Token)).TouchesHooksOrAttributes.ShouldBeFalse();
     }
 
     [Fact]
@@ -449,6 +515,45 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_turn_in_the_same_folder_waits_until_the_commit_is_done()
+    {
+        // Infosec re-review of stream A, L-4: the other-thread check holds for the whole commit, not only when it is made.
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n"))
+            .Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartedAsync(new Placement(WorkspaceKind.Checkout, null));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        TurnGate other = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(other));
+        TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.CommitInFolderAwaited = () => waiting.TrySetResult();
+        Task first = Task.CompletedTask;
+        Saffron.Core.Threads.ThreadEngine.BeforeSecondLook.Value = async () =>
+        {
+            (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Another", new Placement(WorkspaceKind.Checkout, null), Token)).ShouldBeOfType<ThreadStarted>();
+            first = await Task.WhenAny(waiting.Task, other.Reached);
+        };
+
+        CommitResult result;
+        try
+        {
+            result = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        }
+        finally
+        {
+            Saffron.Core.Threads.ThreadEngine.BeforeSecondLook.Value = null;
+            Fixture.Signals.CommitInFolderAwaited = null;
+        }
+
+        first.ShouldBeSameAs(waiting.Task);
+        result.ShouldBeOfType<Committed>();
+        await other.Reached;
+        other.Release();
+    }
+
+    [Fact]
     public async Task A_send_that_comes_after_the_first_look_and_before_the_gate_refuses_the_commit()
     {
         // Review of stream A, m1: the Working check again, under the gate.
@@ -492,6 +597,20 @@ public sealed class CommitTests : IAsyncDisposable
         }).Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
         Fixture.Provider.Enqueue(FakeTurn.Returning(verdict));
         return await StartedAsync(workflow: workflow, origin: origin);
+    }
+
+    /// <summary>A thread whose developer writes <paramref name="path"/> and whose reviewer passes; the repository is made.</summary>
+    private async Task<ThreadId> WritingAsync(string path)
+    {
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder =>
+        {
+            string file = Path.Combine(folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "* text\n");
+        }).Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        return await StartedAsync();
     }
 
     /// <summary>Starts the workflow and waits for Done; its turns are already queued.</summary>

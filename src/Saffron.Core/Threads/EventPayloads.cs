@@ -237,20 +237,31 @@ public sealed record StepFinishedPayload(
 /// <summary>What a step given <c>thread.diff</c> was sent: the diff's characters, or null when it was sent "(none)".</summary>
 internal sealed record GivenDiff(int? Characters);
 
-/// <summary>A <c>report_written</c> (feature 0016, section 8): the report's path, relative to the working folder, '/'-separated.</summary>
+/// <summary>
+/// A <c>report_written</c> (feature 0016, section 8; ADR 0063, point 10): the report's file name in the thread's reports folder
+/// (<c>&lt;data&gt;/reports/&lt;thread&gt;/</c>). It is also the step's returned <c>path</c>, so agents and the provider never see the
+/// data folder's path (infosec re-review of stream A, L-3). Older events hold a path relative to the working folder.
+/// </summary>
 public sealed record ReportWrittenPayload(string Path);
 
 /// <summary>A <c>commit_made</c> (feature 0020, AC-6).</summary>
 /// <param name="Commit">The commit's full id, in the user's repository.</param>
-/// <param name="Tree">The snapshot tree the commit holds, in the thread's store: the next commit's files are counted from it.</param>
+/// <param name="Tree">
+/// The tree the commit holds, as git made it, hooks' changes included (re-review of stream A). Before <paramref name="ReviewedTree"/>
+/// was written, the snapshot tree that was reviewed.
+/// </param>
 /// <param name="Reviews">The reviewer executions that covered the tree, one per requirement of the rule; null without review.</param>
 /// <param name="WithoutReview">True when the user chose "Commit without review".</param>
 /// <param name="Message">The message Saffron gave git (a hook may have added to it). Confidential: never logged.</param>
 /// <param name="HooksRan">True when the user's hooks were allowed to run; false when every hook was skipped (ADR 0063, point 9).</param>
 /// <param name="ChangedByHooks">True when the commit's tree is not the one staged for it: a hook changed or staged files (R-073).</param>
+/// <param name="ReviewedTree">
+/// The snapshot tree, in the thread's store, that the commit was checked against: the next commit's files are counted from it,
+/// less those a hook settled. Null on events written before it; <paramref name="Tree"/> is then that tree.
+/// </param>
 public sealed record CommitMadePayload(
     string Commit, string Tree, string Branch, string Message, IReadOnlyList<CommitReviewPayload>? Reviews = null, bool? WithoutReview = null,
-    bool? HooksRan = null, bool? ChangedByHooks = null);
+    bool? HooksRan = null, bool? ChangedByHooks = null, string? ReviewedTree = null);
 
 /// <summary>A review that covered a commit: the agent and its execution.</summary>
 public sealed record CommitReviewPayload(string Agent, string StepExecutionId, string? Step = null);

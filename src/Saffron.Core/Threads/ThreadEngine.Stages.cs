@@ -89,6 +89,15 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
         return result;
     }
 
+    /// <summary>
+    /// A report's event names only its file (infosec re-review of stream A, L-3); the view, for the file view alone, is given its
+    /// path in the thread's reports folder. A path from an older event is kept as it was.
+    /// </summary>
+    private StagesView WithReportPath(ThreadEntry entry, StagesView view) =>
+        view.ReportPath is { } name && Path.GetFileName(name) == name
+            ? view with { ReportPath = Path.Combine(paths.ReportDirectory(entry.Id), name) }
+            : view;
+
     private static WorkflowDefinition? DefinitionOf(ThreadEntry entry)
     {
         lock (entry.Gate)
@@ -131,7 +140,7 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
                 fold.Apply(stored);
             }
 
-            yield return fold.View();
+            yield return WithReportPath(entry, fold.View());
             while (await channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 bool changed = false;
@@ -146,7 +155,7 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
 
                 if (changed)
                 {
-                    yield return fold.View();
+                    yield return WithReportPath(entry, fold.View());
                 }
             }
         }

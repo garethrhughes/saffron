@@ -101,12 +101,18 @@ public sealed record CommitState(
 {
     /// <summary>
     /// Committing with hooks would run one of the user's (a <c>pre-commit</c>, <c>prepare-commit-msg</c>, <c>commit-msg</c>,
-    /// <c>post-commit</c> or <c>reference-transaction</c>), outside Saffron's sandbox (ADR 0063, point 9). The panel always says so.
+    /// <c>post-commit</c>, <c>reference-transaction</c> or <c>post-index-change</c>), outside Saffron's sandbox (ADR 0063, point 9). The panel always says so.
     /// </summary>
     public bool HooksWillRun { get; init; }
 
     /// <summary>The project's stored answer to running the user's hooks.</summary>
     public HooksAnswer Hooks { get; init; }
+
+    /// <summary>
+    /// The files to commit include something under the hooks folder git uses, or a <c>.gitattributes</c> file (infosec re-review of
+    /// stream A, L-2): what they hold runs at a later commit or staging, whatever the hooks answer. The panel flags it.
+    /// </summary>
+    public bool TouchesHooksOrAttributes { get; init; }
 
     /// <summary>The most files the state lists; the rest are counted in <see cref="MoreFiles"/>.</summary>
     public const int MostListed = 500;

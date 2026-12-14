@@ -7,7 +7,8 @@ namespace Saffron.Core.Commits;
 
 /// <summary>
 /// Each project's answer to "Run my git hooks on Saffron's commits?" (ADR 0063, point 9; risk R-071), kept in the user's own Saffron
-/// settings beside the review rule, never in a project file a repository could carry. An answer that cannot be read is not asked.
+/// settings beside the review rule, never in a project file a repository could carry. An answer that cannot be read is treated as never asked, so the user is asked
+/// again.
 /// </summary>
 internal sealed class HooksAnswers(IThreadStore store, TimeProvider time)
 {

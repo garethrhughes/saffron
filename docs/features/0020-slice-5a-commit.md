@@ -95,20 +95,25 @@ their controls are drawn off, each with its reason.
 - **AC-9:** A Scratchpad thread, or one whose folder is not a git repository, has no Commit panel. The Diff panel stays,
   with one sentence saying why.
 - **AC-10:** The event log gains `commit_made` (the hash, the tree, the review that covered it or "without review",
-  whether the user's hooks ran, and whether a hook changed what was committed) and `review_waived`. No message text, file contents or diff is logged; the event holds the message, as the transcript
+  whether the user's hooks ran, and whether a hook changed what was committed). Its tree is the one git made; the
+  reviewed snapshot tree is kept beside it, and the next commit's files are counted from it, less any a hook already
+  committed. Also `review_waived`. No message text, file contents or diff is logged; the event holds the message, as the transcript
   shows it.
 - **AC-11:** The geometry check passes against `WsDone` at 1440x900 and at the minimum window, within 1 px.
   Accessibility: every control has a semantic name and is reachable by keyboard.
 - **AC-12:** **The user's hooks are asked about once per project** (ADR 0063, point 9). The commit state says whether
-  any executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` or `reference-transaction` would run.
+  any executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `reference-transaction` or `post-index-change` would run.
   While it would and the project has no answer, the commit is refused `HooksNotAnswered`. The answer (run / skip) is
   kept in the user's own settings, never a project file. On "skip", git commits with every hook skipped and
   `commit_made` says so. A hooks folder inside the work tree runs only while it is as it was when the thread started
   (its baseline snapshot); a hooks path that is the tree's root is refused as an unsupported repository, and agents
-  may not write anywhere a hooks path points inside the tree.
+  may not write anywhere a hooks path points inside the tree. Whatever the answer, the commit state says when the files to
+  commit include anything under the hooks folder or a `.gitattributes` file (`TouchesHooksOrAttributes`), and no turn is
+  given the folder while a commit is being made in it.
 - **AC-13:** **A workflow's report is written in Saffron's own store** (`<data>/reports/<thread>/`, ADR 0063, point
   10), never in the project; it goes when its thread is deleted. `save_to` is no longer part of a workflow and is
-  refused with a load problem. Saving a report into the project is the user's action (stream B).
+  refused with a load problem. Agents and the provider are given only the report's file name, never the data folder's
+  path. Saving a report into the project is the user's action (stream B).
 
 ## 1. The review rule (engine)
 

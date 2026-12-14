@@ -179,6 +179,7 @@ internal sealed partial class ThreadEngine
         }
 
         await new Hosting.SignalledAwait(tail.WaitAsync(turn.Token), Signals.OwedSnapshotAwaited);
+        await WaitForCommitInFolderAsync(place.WorkTree, turn.Token).ConfigureAwait(false);
         Task<SnapshotResult> taking = SnapshotAsync(entry, place, SnapshotMoment.BeforeTurn, stepExecutionId, turn.Token);
         await new Hosting.SignalledAwait(taking, Signals.BeforeTurnSnapshotAwaited);
         return await taking.ConfigureAwait(false);

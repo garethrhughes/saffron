@@ -69,6 +69,7 @@ public sealed class GitCommandsTests
             "staged raw", [.. GitCommands.StagedRaw(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"]
         },
+        { "tree of", [.. GitCommands.TreeOf(Admin, Sha)], ["--no-pager", "--git-dir=" + Admin, "rev-parse", "--verify", "--end-of-options", Sha + "^{tree}"] },
         { "commit raw", [.. GitCommands.CommitRaw(Admin, Sha, Sha)], ["--no-pager", "--git-dir=" + Admin, "diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--end-of-options", Sha, Sha] },
         {
             "status", [.. GitCommands.Status(Admin, Worktree)],

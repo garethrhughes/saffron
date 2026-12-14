@@ -82,11 +82,12 @@ internal sealed partial class ThreadEngine
         _ => RootProject,
     };
 
-    private static AgentOrigin OriginOfCopy(string root) => root switch
+    /// <summary>A copy's root name as where it came from; a name not known is taken as the project's, never a trusted root (infosec re-review of 5a stream A, L-5).</summary>
+    internal static AgentOrigin OriginOfCopy(string root) => root switch
     {
-        RootProject => AgentOrigin.Project,
+        RootHome => AgentOrigin.EveryProject,
         RootSaffron => AgentOrigin.Saffron,
-        _ => AgentOrigin.EveryProject,
+        _ => AgentOrigin.Project,
     };
 
     /// <summary>

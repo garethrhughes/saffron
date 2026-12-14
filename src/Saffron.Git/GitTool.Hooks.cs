@@ -12,7 +12,7 @@ namespace Saffron.Git;
 public sealed partial class GitTool
 {
     /// <summary>The hooks a commit can run: the commit's own and the ref update's.</summary>
-    internal static readonly string[] CommitHookNames = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "reference-transaction"];
+    internal static readonly string[] CommitHookNames = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "reference-transaction", "post-index-change"];
 
     /// <summary>The most entries a hooks folder's fingerprint reads; past it, the folder is not known.</summary>
     internal const int MostHookEntries = 2_000;
@@ -56,7 +56,7 @@ public sealed partial class GitTool
         {
             null => new HooksFacts(willRun, HooksFacts.Outside),
             GitConfigScan.WholeTree => new HooksFacts(willRun, Fingerprint: null, WholeTree: true),
-            _ => new HooksFacts(willRun, Fingerprint(Path.Combine(place.WorkTree, inside))),
+            _ => new HooksFacts(willRun, Fingerprint(Path.Combine(place.WorkTree, inside)), InsideTree: inside.Replace('\\', '/')),
         };
     }
 

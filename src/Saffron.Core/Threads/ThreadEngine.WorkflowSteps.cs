@@ -13,7 +13,7 @@ namespace Saffron.Core.Threads;
 
 /// <summary>
 /// The steps Saffron runs itself, with no provider (feature 0016, sections 6 to 8; ADR 0058, points 5, 7 and 8): a
-/// <c>run</c> step's command, asked for and run as an agent's command is; a <c>report</c>, written into the working folder;
+/// <c>run</c> step's command, asked for and run as an agent's command is; a <c>report</c>, written in Saffron's store;
 /// and <c>thread.diff</c>, given to an agent step as its turn begins. Nothing of a command, its output, a diff or a report is
 /// logged: only kinds, counts and codes.
 /// </summary>
@@ -190,7 +190,8 @@ internal sealed partial class ThreadEngine
             : StagesProjection.Headline(await ReadAllEventsAsync(entry.Id, StagesProjection.Kinds, long.MaxValue, turn.Token).ConfigureAwait(false), definition);
         DateOnly today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         byte[] content = Encoding.UTF8.GetBytes(WorkflowReport.Compose(definition.Name, today, executions, headline));
-        string? written = await ReportFile.WriteToStoreAsync(paths.ReportDirectory(entry.Id), WorkflowReport.FileName(today, entry.Id), content, turn.Token).ConfigureAwait(false);
+        string fileName = WorkflowReport.FileName(today, entry.Id);
+        string? written = await ReportFile.WriteToStoreAsync(paths.ReportDirectory(entry.Id), fileName, content, turn.Token).ConfigureAwait(false);
 
         if (written is null)
         {
@@ -202,13 +203,13 @@ internal sealed partial class ThreadEngine
         using (entry.Enter())
         {
             StoredEvent reported = NewEvent(
-                entry, EventKinds.ReportWritten, JsonSerializer.Serialize(new ReportWrittenPayload(written), EventJson.Default.ReportWrittenPayload), stepExecutionId);
+                entry, EventKinds.ReportWritten, JsonSerializer.Serialize(new ReportWrittenPayload(Path.GetFileName(written)), EventJson.Default.ReportWrittenPayload), stepExecutionId);
             stored = Queue(new WriteCommand([new AppendEvent(reported)], Flush: true, entry.Id));
         }
 
         await stored.ConfigureAwait(false);
         ReportWritten(logger, executions.Count, content.Length);
-        return new Completed(Returned: JsonSerializer.SerializeToElement(new ReportWrittenPayload(written), EventJson.Default.ReportWrittenPayload));
+        return new Completed(Returned: JsonSerializer.SerializeToElement(new ReportWrittenPayload(Path.GetFileName(written)), EventJson.Default.ReportWrittenPayload));
     }
 
     /// <summary>
@@ -506,7 +507,7 @@ internal sealed partial class ThreadEngine
     [LoggerMessage(EventId = 1121, Level = LogLevel.Information, Message = "A workflow's report was written: {Executions} step executions, {Bytes} bytes")]
     private static partial void ReportWritten(ILogger logger, int executions, int bytes);
 
-    [LoggerMessage(EventId = 1122, Level = LogLevel.Warning, Message = "A workflow's report could not be written in the working folder ({Executions} step executions)")]
+    [LoggerMessage(EventId = 1122, Level = LogLevel.Warning, Message = "A workflow's report could not be written in Saffron's store ({Executions} step executions)")]
     private static partial void ReportNotWritten(ILogger logger, int executions);
 
     [LoggerMessage(EventId = 1123, Level = LogLevel.Information, Message = "A workflow step was given the thread's diff: {Files} files, {Characters} characters")]

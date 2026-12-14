@@ -94,7 +94,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
         await RunToDoneAsync();
 
-        string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
+        string report = Path.Combine(_fixture.Paths.ReportDirectory(_fixture.Column("SELECT thread_id FROM event WHERE kind = 'report_written'").Single()), _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single());
         string thread = _fixture.Column("SELECT id FROM thread").Single();
         Path.GetDirectoryName(report).ShouldBe(_fixture.Paths.ReportDirectory(thread));
         File.Exists(report).ShouldBeTrue(report);
@@ -302,7 +302,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
     private async Task<string> ReportFirstLineAsync()
     {
-        string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
+        string report = Path.Combine(_fixture.Paths.ReportDirectory(_fixture.Column("SELECT thread_id FROM event WHERE kind = 'report_written'").Single()), _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single());
         return (await File.ReadAllLinesAsync(report, Token))[0];
     }
 

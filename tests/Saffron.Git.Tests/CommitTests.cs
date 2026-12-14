@@ -413,6 +413,7 @@ public sealed class CommitTests : IDisposable
     [InlineData("commit-msg", true)]
     [InlineData("post-commit", true)]
     [InlineData("reference-transaction", true)]
+    [InlineData("post-index-change", true)]
     [InlineData("post-checkout", false)]
     [InlineData("pre-push", false)]
     public async Task Hooks_will_run_names_only_an_executable_commit_hook(string? hook, bool willRun)
@@ -500,6 +501,7 @@ public sealed class CommitTests : IDisposable
         GitCommitMade made = (await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token)).ShouldBeOfType<GitCommitMade>();
 
         made.ChangedByHooks.ShouldBeTrue();
+        made.Tree.ShouldBe(_sandbox.Git(repository, "rev-parse", "HEAD^{tree}").Trim());
         _sandbox.Git(repository, "show", "--name-only", "--format=", "HEAD").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(["a.txt", "c.txt"]);
     }
 
