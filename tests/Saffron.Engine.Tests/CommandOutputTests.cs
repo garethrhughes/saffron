@@ -94,7 +94,8 @@ public sealed class CommandOutputTests : IAsyncDisposable
     {
         // AC-3: past the event's inline size, the output is in its blob.
         TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        FakeTurn turn = Running((Command("c1", "seq 1 3000; printf 'a\\rb\\n'"), reply));
+        // It ends inside a title sequence: finished, that is drawn as the marker (re-check of 476eff0, infosec N-1).
+        FakeTurn turn = Running((Command("c1", "seq 1 3000; printf 'a\\rb\\n\\033]0;t'"), reply));
         (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", reply.Task)));
         await using (view)
         {
@@ -106,9 +107,10 @@ public sealed class CommandOutputTests : IAsyncDisposable
 
             output.ShouldNotBeNull();
             output.Truncated.ShouldBeFalse();
-            output.Lines.Count.ShouldBe(3001);
+            output.Lines.Count.ShouldBe(3002);
             output.Lines[0].ShouldBe("1");
-            output.Lines[^1].ShouldBe("b");
+            output.Lines.Skip(output.Lines.Count - 2).ShouldBe(["b", Saffron.Core.Commands.OutputText.UnfinishedMarker]);
+            view.ToolCalls.Single().Tail.ShouldBe("b\n" + Saffron.Core.Commands.OutputText.UnfinishedMarker);
         }
     }
 

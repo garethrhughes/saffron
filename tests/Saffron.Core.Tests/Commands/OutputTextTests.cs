@@ -117,4 +117,16 @@ public sealed class OutputTextTests
 
         cleaned.ShouldBe(string.Concat(Enumerable.Repeat("\\u{200B}", OutputText.MaxLineCharacters)) + "…10 more characters");
     }
+
+    [Theory]
+    [InlineData("x\u001b")]
+    [InlineData("x\u001b[31")]
+    [InlineData("x\u001b]0;title")]
+    [InlineData("x\u001bP1$r")]
+    [InlineData("x\u001b(")]
+    public void A_sequence_open_at_the_end_of_finished_output_is_drawn_as_the_marker(string raw)
+    {
+        // Re-check of 476eff0, infosec N-1: nothing more will arrive, so the sequence is shown as unfinished; live, it is dropped.
+        (OutputText.Clean(raw, complete: true), OutputText.Clean(raw)).ShouldBe(("x" + OutputText.UnfinishedMarker, "x"));
+    }
 }

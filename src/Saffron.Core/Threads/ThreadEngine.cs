@@ -276,7 +276,7 @@ internal sealed partial class ThreadEngine(
         }
 
         string? text = result.Output ?? (results[^1].BlobRef is string hash ? await blobs.ReadAsync(entry.Id, hash, cancellationToken).ConfigureAwait(false) : null);
-        return text is null ? null : new ToolOutput(Commands.OutputText.Lines(Commands.OutputText.Clean(text)), result.OutputTruncated);
+        return text is null ? null : new ToolOutput(Commands.OutputText.Lines(Commands.OutputText.Clean(text, complete: true)), result.OutputTruncated);
     }
 
     public async Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
@@ -464,17 +464,17 @@ internal sealed partial class ThreadEngine(
         return tail.Length <= TailLength ? tail : tail[..TailLength];
     }
 
-    /// <summary>The cleaned end of a command's output, enough for its tail: past 64 Ki characters, from the first whole line in them.</summary>
+    /// <summary>The cleaned end of a finished command's output, enough for its tail: past 64 Ki characters, from the first whole line in them.</summary>
     private static string CleanedEnd(string text)
     {
         if (text.Length <= Commands.LiveOutput.Characters)
         {
-            return Commands.OutputText.Clean(text);
+            return Commands.OutputText.Clean(text, complete: true);
         }
 
         string end = text[^Commands.LiveOutput.Characters..];
         int lineEnd = end.IndexOf('\n', StringComparison.Ordinal);
-        return Commands.OutputText.Clean(lineEnd < 0 ? end : end[(lineEnd + 1)..]);
+        return Commands.OutputText.Clean(lineEnd < 0 ? end : end[(lineEnd + 1)..], complete: true);
     }
 
     /// <summary>Queues a change for the thread's observers. Everything queued inside one <see cref="ThreadEntry.Enter"/> reaches them together.</summary>

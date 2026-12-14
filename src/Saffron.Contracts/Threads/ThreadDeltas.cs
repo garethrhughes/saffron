@@ -31,7 +31,11 @@ public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;
 /// user's (confidential).
 /// </summary>
 /// <param name="Tail">Its last two non-empty lines, at most 200 characters, worked out once by the engine for the row's tail.</param>
-public sealed record ToolOutputChanged(long Seq, string Text, string? Tail = null) : ThreadDelta;
+/// <param name="Appended">
+/// How many characters the command has written in all; the difference from the last one seen bounds how many lines can have
+/// left the top of the window (re-check of 476eff0, n3). Null when not known.
+/// </param>
+public sealed record ToolOutputChanged(long Seq, string Text, string? Tail = null, long? Appended = null) : ThreadDelta;
 
 /// <summary>The failure card appeared, changed, or went (null) because the thread left Failed.</summary>
 public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;

@@ -116,7 +116,7 @@ internal sealed partial class ThreadEngine
             seq = entry.OpenCalls.TryGetValue(callId, out OpenToolCall? open) ? open.Seq : -1;
         }
 
-        return new LiveOutput(time, text =>
+        return new LiveOutput(time, (text, appended) =>
         {
             // Review of c90393f, m4 and infosec L-2: the tail is worked out here, once, and cut; the UI only draws it.
             string? tail = OutputText.TailOf(text);
@@ -124,7 +124,7 @@ internal sealed partial class ThreadEngine
             {
                 if (seq >= 0 && entry.OpenCalls.ContainsKey(callId))
                 {
-                    Post(entry, new ToolOutputChanged(seq, text, tail));
+                    Post(entry, new ToolOutputChanged(seq, text, tail, appended));
                 }
             }
         });

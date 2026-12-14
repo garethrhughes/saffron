@@ -153,6 +153,19 @@ public sealed class EventProjectionTests
         item.JsonLines.ShouldContain("\n    red\n    done\n");
     }
 
+    [Fact]
+    public void A_run_steps_output_that_ends_inside_a_sequence_ends_with_the_marker()
+    {
+        // Re-check of 476eff0, infosec N-1: a run step's output is finished.
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"exit_code\":0,\"summary\":\"Exited 0.\",\"output\":\"ok\\n\\u001b[31\"},"
+            + "\"types\":{\"exit_code\":\"number\",\"summary\":\"text\",\"output\":\"text\"}}";
+
+        ReturnedItem item = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        item.Fields[2].Lines.ShouldBe(["ok", Saffron.Core.Commands.OutputText.UnfinishedMarker]);
+        item.JsonLines.ShouldContain("\n    " + Saffron.Core.Commands.OutputText.UnfinishedMarker + "\n", Case.Sensitive, "drawn once, not escaped again");
+    }
+
     private static string Number(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]

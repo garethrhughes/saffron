@@ -309,29 +309,77 @@ public sealed class CommandOutputRowTests : IDisposable
         Shown(row).ShouldBe(OutputLinesOf(after));
     }
 
-    [Fact]
-    public void An_open_running_commands_list_scrolled_up_stays_where_it_is_as_lines_arrive()
+    /// <summary>
+    /// Re-check of 476eff0, n3: rows are looked for at the top only as far as the characters written since could have pushed
+    /// out: one row per character, and the half line before them.
+    /// </summary>
+    [Theory]
+    [InlineData(0, "removed 0+3, inserted 0+2")]
+    [InlineData(2, "removed 0+1")]
+    public void Rows_dropped_at_the_top_are_looked_for_only_as_far_as_the_new_output_could_push(long written, string changes)
     {
-        // The list's own arithmetic, fed the rows' changes as VirtualList feeds it; a reset would start a new one at the end.
         ToolCallRow row = new(Command(1, ToolCallStatus.Running), GroupPosition.Only);
         row.ToggleCommand.Execute(null);
-        row.ShowLive(string.Join('\n', Enumerable.Range(1, 100)) + "\n", null);
+        row.ShowLive("x\na\nb\n", null, appended: 100);
+        List<string> seen = [];
+        row.OutputRows.Removed += (index, count) => seen.Add($"removed {index}+{count}");
+        row.OutputRows.Inserted += (index, count) => seen.Add($"inserted {index}+{count}");
+
+        row.ShowLive("a\nb\n", null, appended: 100 + written);
+
+        string.Join(", ", seen).ShouldBe(changes);
+    }
+
+    /// <summary>
+    /// The list's own arithmetic, fed the rows' changes as VirtualList feeds it: its place follows each insert and removal
+    /// (re-check of 476eff0, n2), and a reset would start a new layout at the end.
+    /// </summary>
+    [Theory]
+    [InlineData("lines arrive", 1, 101)]
+    [InlineData("the 64 Ki window slides", 3, 102)]
+    public void An_open_running_commands_list_scrolled_up_stays_where_it_is_as_lines_arrive(string what, int first, int last)
+    {
+        ToolCallRow row = new(Command(1, ToolCallStatus.Running), GroupPosition.Only);
+        row.ToggleCommand.Execute(null);
+        row.ShowLive(Numbers(1, 100) + "\n", null);
         Controls.VirtualListLayout layout = new(Metrics.ToolBox.TailLineHeight, 0) { FixedRowHeight = Metrics.ToolBox.TailLineHeight, FollowsTail = true };
         layout.Reset(row.OutputRows.Count);
-        bool reset = false;
-        row.OutputRows.WasReset += () => reset = true;
-        row.OutputRows.Inserted += layout.Insert;
-        row.OutputRows.Removed += layout.Remove;
         const double Viewport = 200;
         const double ScrolledTo = 170;
         layout.UserScrolledTo(ScrolledTo, Viewport);
-        Controls.RowAnchor anchor = layout.AnchorAt(ScrolledTo);
+        Controls.RowAnchor place = layout.AnchorAt(ScrolledTo);
+        string shownThere = row.OutputRows.Rows[place.Index].Text;
+        bool reset = false;
+        row.OutputRows.WasReset += () => reset = true;
+        row.OutputRows.Inserted += (index, count) =>
+        {
+            place = place.After(index, count);
+            layout.Insert(index, count);
+        };
+        row.OutputRows.Removed += (index, count) =>
+        {
+            place = place.AfterRemoving(index, count);
+            layout.Remove(index, count);
+        };
 
-        row.ShowLive(string.Join('\n', Enumerable.Range(1, 100)) + "\n101 half", null);
-        row.ShowLive(string.Join('\n', Enumerable.Range(1, 101)) + "\n", null);
+        row.ShowLive(Numbers(first, last - 1) + "\n" + last + " half", null);
+        row.ShowLive(Numbers(first, last) + "\n", null);
 
-        (reset, layout.StickToBottom, layout.OffsetOf(anchor)).ShouldBe((false, false, ScrolledTo));
+        (reset, layout.StickToBottom, row.OutputRows.Rows[place.Index].Text, place.Offset).ShouldBe((false, false, shownThere, layout.AnchorAt(ScrolledTo).Offset), what);
     }
+
+    [Theory]
+    [InlineData(10, 0, 2, 8)]
+    [InlineData(10, 8, 2, 8)]
+    [InlineData(10, 11, 2, 10)]
+    public void A_place_below_removed_rows_moves_up_with_its_row_and_one_above_them_stays(int index, int removedAt, int count, int expected) =>
+        new Controls.RowAnchor(index, 4).AfterRemoving(removedAt, count).ShouldBe(new Controls.RowAnchor(expected, 4));
+
+    [Fact]
+    public void A_place_on_a_removed_row_goes_to_the_top_of_where_it_was() =>
+        new Controls.RowAnchor(5, 4).AfterRemoving(4, 3).ShouldBe(new Controls.RowAnchor(4, 0));
+
+    private static string Numbers(int first, int last) => string.Join('\n', Enumerable.Range(first, last - first + 1));
 
     [Theory]
     [InlineData(ToolCallStatus.Refused)]

@@ -57,6 +57,12 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>Whether the opened output shows the live text, which follows by changes, or the kept output, set whole.</summary>
     private bool _showsLive;
 
+    /// <summary>How many characters the command had written when the live rows were last changed; null when not known.</summary>
+    private long? _rowsAppended;
+
+    /// <summary>How many it has written by the live text held now.</summary>
+    private long? _liveAppended;
+
     /// <summary>A finished command's kept output once read: read once, however often the row opens.</summary>
     private OutputLine[]? _kept;
     private bool _reading;
@@ -255,7 +261,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// Ignored unless the command is running. Returns true when the row's height changed, so it must be measured again.
     /// </summary>
     /// <param name="tail">Its last two lines, worked out by the engine: the row does not split the text for them.</param>
-    public bool ShowLive(string text, string? tail)
+    /// <param name="appended">How many characters it has written in all; bounds the rows looked for at the top (re-check of 476eff0, n3).</param>
+    public bool ShowLive(string text, string? tail, long? appended = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (Kind != ToolKind.Command || Status != ToolCallStatus.Running)
@@ -266,6 +273,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         double before = Height;
         _live = text;
         _liveTail = tail;
+        _liveAppended = appended;
         if (IsOpen)
         {
             ShowLiveLines();
@@ -357,6 +365,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     private void ShowLiveLines()
     {
         OutputLine[] lines = LiveLines(_live ?? string.Empty);
+        long? written = _rowsAppended is long before && _liveAppended is long now ? now - before : null;
+        _rowsAppended = _liveAppended;
         if (!_showsLive)
         {
             _showsLive = true;
@@ -365,7 +375,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         }
 
         IReadOnlyList<OutputLine> shown = OutputRows.Rows;
-        OutputRows.RemoveRange(0, DroppedAtTop(shown, lines));
+        OutputRows.RemoveRange(0, DroppedAtTop(shown, lines, written));
         int same = 0;
         while (same < shown.Count && same < lines.Length && shown[same] == lines[same])
         {
@@ -380,16 +390,20 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>
     /// How many rows at the top are no longer in <paramref name="lines"/>: where the first line now is among the rows, the
-    /// rows after it matching (the last row may have been written over). Zero when it is not found.
+    /// rows after it matching (the last row may have been written over). Zero when it is not found. Only as far as
+    /// <paramref name="written"/> characters could have pushed out (re-check of 476eff0, n3): each row that left took at least
+    /// its line end, and the half line before the next whole one goes with them; nothing written, nothing left.
     /// </summary>
-    private static int DroppedAtTop(IReadOnlyList<OutputLine> shown, OutputLine[] lines)
+    private static int DroppedAtTop(IReadOnlyList<OutputLine> shown, OutputLine[] lines, long? written)
     {
         if (shown.Count == 0 || lines.Length == 0 || shown[0] == lines[0])
         {
             return 0;
         }
 
-        for (int first = 1; first < shown.Count; first++)
+        long reach = written is long characters ? (characters <= 0 ? 0 : characters + 1) : shown.Count - 1;
+        int furthest = (int)Math.Min(shown.Count - 1, reach);
+        for (int first = 1; first <= furthest; first++)
         {
             int compared = Math.Min(shown.Count - first - 1, lines.Length);
             if (shown[first] == lines[0] && Enumerable.Range(0, compared).All(index => shown[first + index] == lines[index]))

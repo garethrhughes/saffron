@@ -181,4 +181,35 @@ public sealed class FolderCheckTests
     {
         FolderCheck.Leaves("cat <<EOF\n../x\nEOF\ncd ..", Working, Working).ShouldBeTrue();
     }
+
+    /// <summary>
+    /// The re-check of 476eff0 (reviewer n1, infosec N-2): text the check cannot finish reading is refused, and arithmetic
+    /// <c>&lt;&lt;</c> is not a heredoc, so nothing after it is skipped as a body.
+    /// </summary>
+    [Theory]
+    [InlineData("echo $((1<<2))\ncd ..")]
+    [InlineData("echo $(( 2 << 1 ))\ncd ..")]
+    [InlineData("(( x = 1 << 3 ))\ncd ..")]
+    [InlineData("echo \"$((1<<2))\"\ncd ..")]
+    [InlineData("cat <<\"E O\"\nx\nE O\ncd ..")]
+    [InlineData("cat <<\"E O\"\nx\nE O\ncd /\nE")]
+    [InlineData("cat <<EOF\ncd ..\nls")]
+    [InlineData("cat <<EOF")]
+    [InlineData("echo 'open")]
+    [InlineData("echo \"open")]
+    [InlineData("(ls")]
+    [InlineData("echo $(ls")]
+    [InlineData("(( x = 1")]
+    [InlineData("echo $(( 1 + $(cd ..) ))")]
+    public void Text_the_check_cannot_finish_reading_or_arithmetic_taken_for_a_heredoc_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("echo $((1<<2))\nls")]
+    [InlineData("(( x = 1 << 3 )) && ls")]
+    [InlineData("((ls); ls)")]
+    [InlineData("cat <<\"E O\"\ncd ..\nE O\nls")]
+    [InlineData("cat <<E\\O\ncd ..\nEO\nls")]
+    public void Arithmetic_and_a_quoted_heredoc_word_that_stay_in_the_folder_are_not_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
 }

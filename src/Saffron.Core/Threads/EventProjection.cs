@@ -180,7 +180,12 @@ public static class EventProjection
         return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output, runStep));
     }
 
-    /// <summary>A run step's reply: exactly its three fields with their types (feature 0016, section 6).</summary>
+    /// <summary>
+    /// A run step's reply: exactly its three fields with their types (feature 0016, section 6). Recognised by shape, as the
+    /// stored step_finished payload names no step kind: a marker there would be a change to stored events, and threads
+    /// recorded before it would still need this (re-check of 476eff0, n5). An agent that declares exactly these three fields
+    /// has its <c>output</c> drawn as a command's: cleaned and kept to its last lines, nothing hidden.
+    /// </summary>
     private static bool IsRunStep(IReadOnlyDictionary<string, string> types) =>
         types.Count == Workflows.RunStepOutput.Types.Count
         && Workflows.RunStepOutput.Types.All(pair => types.TryGetValue(pair.Key, out string? type) && type == pair.Value);
@@ -221,7 +226,7 @@ public static class EventProjection
             ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? MeaningOf(returned) : ReturnedMeaning.Plain;
             if (runOutput && value.ValueKind == JsonValueKind.String)
             {
-                (List<string> last, string? note) = LastLines(Commands.OutputText.Clean(returned));
+                (List<string> last, string? note) = LastLines(Commands.OutputText.Clean(returned, complete: true));
                 return new ReturnedField(Name(name), kind, last, meaning, Note: note);
             }
 
@@ -345,7 +350,7 @@ public static class EventProjection
                     string? multi = member.ValueKind == JsonValueKind.String ? member.GetString() : null;
                     if (multi is not null && runStep && indent == 0 && name == Workflows.RunStepOutput.OutputField)
                     {
-                        multi = Commands.OutputText.Clean(multi);
+                        multi = Commands.OutputText.Clean(multi, complete: true);
                     }
 
                     if (multi is not null && multi.Contains('\n', StringComparison.Ordinal))
@@ -354,9 +359,12 @@ public static class EventProjection
                         // none can pass for a field of the reply (infosec over c90393f, L-4).
                         string under = inner + new string(' ', JsonIndent);
                         text.Append(name is null ? "\"" : " \"");
+                        // Only a quote is escaped: the lines sit one level deeper than the reply's fields and its closing quote, so
+                        // an escaped quote is enough; hidden characters are drawn as escapes once, below, and a run step's
+                        // cleaned \u{1B}… is not escaped twice (re-check of 476eff0).
                         foreach (string line in multi.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n'))
                         {
-                            text.Append('\n').Append(under).Append(JsonEncodedText.Encode(line, JavaScriptEncoder.UnsafeRelaxedJsonEscaping));
+                            text.Append('\n').Append(under).Append(line.Replace("\"", "\\\"", StringComparison.Ordinal));
                         }
 
                         text.Append('\n').Append(inner).Append('"');
@@ -471,7 +479,7 @@ public static class EventProjection
         {
             ToolResultPayload payload = JsonSerializer.Deserialize(result.PayloadJson, EventJson.Default.ToolResultPayload)!;
             // Feature 0022, AC-5: a command's tail kept before its output was cleaned is cleaned as it is drawn.
-            string? tail = call.Kind == ToolKind.Command && payload.Tail is string kept ? Commands.OutputText.Clean(kept) : payload.Tail;
+            string? tail = call.Kind == ToolKind.Command && payload.Tail is string kept ? Commands.OutputText.Clean(kept, complete: true) : payload.Tail;
             return call with { Status = StatusOf(payload.Outcome), Tail = tail, Decision = ToolDecisions.Parse(payload.Decision) };
         }
         catch (JsonException)

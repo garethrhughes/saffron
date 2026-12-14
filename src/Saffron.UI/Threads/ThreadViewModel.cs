@@ -1475,7 +1475,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int index = Rows.LastIndexOf(row => row is ToolCallRow && row.Seq == output.Seq);
         if (index >= 0)
         {
-            if (((ToolCallRow)Rows[index]).ShowLive(output.Text, output.Tail))
+            if (((ToolCallRow)Rows[index]).ShowLive(output.Text, output.Tail, output.Appended))
             {
                 Rows.Invalidate(index);
             }
@@ -1487,7 +1487,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             if (fold.Folded.Find(row => row is ToolCallRow && row.Seq == output.Seq) is ToolCallRow folded)
             {
-                folded.ShowLive(output.Text, output.Tail);
+                folded.ShowLive(output.Text, output.Tail, output.Appended);
                 return;
             }
         }

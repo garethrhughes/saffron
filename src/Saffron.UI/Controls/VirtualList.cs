@@ -265,7 +265,7 @@ public sealed class VirtualList : ScrollView
     private void OnInserted(int index, int count)
     {
         // A page prepended above the view must not move what the view shows.
-        RowAnchor? anchor = _layout.StickToBottom ? null : _layout.AnchorAt(Math.Max(0, ScrollY - TopInset)).After(index, count);
+        RowAnchor? anchor = _layout.StickToBottom ? null : Place().After(index, count);
         _layout.Insert(index, count);
         _restore = anchor ?? _restore;
         Refresh();
@@ -273,9 +273,19 @@ public sealed class VirtualList : ScrollView
 
     private void OnRemoved(int index, int count)
     {
+        // Rows removed above the view (a live output's window sliding) must not move what it shows either (re-check of
+        // 476eff0, n2).
+        RowAnchor? anchor = _layout.StickToBottom ? null : Place().AfterRemoving(index, count);
         _layout.Remove(index, count);
+        _restore = anchor ?? _restore;
         Refresh();
     }
+
+    /// <summary>
+    /// Where the view is: the place still waiting to be scrolled to, when changes come together (a removal then an insert
+    /// before the scroll lands), else the row at the scroll offset.
+    /// </summary>
+    private RowAnchor Place() => _restore ?? _layout.AnchorAt(Math.Max(0, ScrollY - TopInset));
 
     private void OnInvalidated(int index)
     {

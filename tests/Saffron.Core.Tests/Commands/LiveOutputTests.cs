@@ -86,4 +86,17 @@ public sealed class LiveOutputTests
         _published.ShouldBe(["kept\n"]);
         live.Text.ShouldBe("kept\n");
     }
+
+    [Fact]
+    public void Each_handing_on_says_how_many_characters_were_written_in_all()
+    {
+        // Re-check of 476eff0, n3: the screen bounds its search for lines pushed out of the window by this.
+        List<long> written = [];
+        using LiveOutput live = new(_time, (_, appended) => written.Add(appended));
+        live.Append("one\n");
+        live.Append("two\n");
+        _time.Advance(LiveOutput.Interval);
+
+        written.ShouldBe([4, 8]);
+    }
 }

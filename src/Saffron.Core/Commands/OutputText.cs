@@ -35,11 +35,13 @@ public static class OutputText
     public const int MaxLineCharacters = 2000;
 
     /// <summary>
-    /// The output as it is drawn. A sequence the text ends inside is dropped: the rest of it has not arrived. One that stops
+    /// The output as it is drawn. A sequence the text ends inside is dropped while the command runs (the rest of it has not
+    /// arrived), and drawn as <see cref="UnfinishedMarker"/> when <paramref name="complete"/>: a finished command's output,
+    /// kept tail or run step output, where nothing more will come (re-check of 476eff0, infosec N-1). One that stops
     /// before its end (a line end, a character outside its grammar, or its length bound) is drawn as
     /// <see cref="UnfinishedMarker"/>, and what follows it is kept.
     /// </summary>
-    public static string Clean(string raw)
+    public static string Clean(string raw, bool complete = false)
     {
         ArgumentNullException.ThrowIfNull(raw);
         StringBuilder text = new(raw.Length);
@@ -49,7 +51,7 @@ public static class OutputText
             char character = raw[index];
             if (character == Escape)
             {
-                (int last, bool unfinished) = SequenceEnd(raw, index);
+                (int last, bool unfinished) = SequenceEnd(raw, index, complete);
                 if (unfinished)
                 {
                     text.Append(UnfinishedMarker);
@@ -133,14 +135,14 @@ public static class OutputText
 
     /// <summary>
     /// The index of the last character of the sequence that starts at <paramref name="start"/>, and whether it stopped before
-    /// its end. A sequence the text ends inside runs to the text's end and is not unfinished: the rest has not arrived.
+    /// its end. A sequence the text ends inside runs to the text's end, and is unfinished only when the text is complete.
     /// </summary>
-    private static (int Last, bool Unfinished) SequenceEnd(string raw, int start)
+    private static (int Last, bool Unfinished) SequenceEnd(string raw, int start, bool complete)
     {
         int index = start + 1;
         if (index >= raw.Length)
         {
-            return (raw.Length - 1, false);
+            return (raw.Length - 1, complete);
         }
 
         switch (raw[index])
@@ -161,7 +163,7 @@ public static class OutputText
                     }
                 }
 
-                return (raw.Length - 1, false);
+                return (raw.Length - 1, complete);
             case ']' or 'P' or '_' or '^' or 'X':
                 // OSC, DCS, APC, PM, SOS: up to a bell, the string terminator ESC \ or C1 ST; a line end or 4 KiB ends it unfinished.
                 int bound = index + MaxStringSequence;
@@ -184,7 +186,7 @@ public static class OutputText
                     }
                 }
 
-                return (raw.Length - 1, false);
+                return (raw.Length - 1, complete);
             default:
                 // Intermediate bytes, then one final byte: ESC ( B, ESC =, ESC 7.
                 while (index < raw.Length && raw[index] is >= ' ' and <= '/')
@@ -192,7 +194,7 @@ public static class OutputText
                     index++;
                 }
 
-                return (Math.Min(index, raw.Length - 1), false);
+                return index < raw.Length ? (index, false) : (raw.Length - 1, complete);
         }
     }
 }

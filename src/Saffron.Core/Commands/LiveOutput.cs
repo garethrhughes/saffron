@@ -16,7 +16,7 @@ public sealed class LiveOutput : IDisposable
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _time;
-    private readonly Action<string> _publish;
+    private readonly Action<string, long> _publish;
     private readonly OutputTail _tail = new(Characters);
     private long _appended;
     private long? _lastPublished;
@@ -25,6 +25,16 @@ public sealed class LiveOutput : IDisposable
 
     /// <param name="publish">Given the cleaned text; called with this object's lock held, so calls never overlap or reorder.</param>
     public LiveOutput(TimeProvider time, Action<string> publish)
+        : this(time, (text, _) => publish(text))
+    {
+        ArgumentNullException.ThrowIfNull(publish);
+    }
+
+    /// <param name="publish">
+    /// Given the cleaned text and how many characters were written in all (re-check of 476eff0, n3); called with this
+    /// object's lock held, so calls never overlap or reorder.
+    /// </param>
+    public LiveOutput(TimeProvider time, Action<string, long> publish)
     {
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(publish);
@@ -98,7 +108,7 @@ public sealed class LiveOutput : IDisposable
     private void PublishLocked()
     {
         _lastPublished = _time.GetTimestamp();
-        _publish(Cleaned());
+        _publish(Cleaned(), _appended);
     }
 
     /// <summary>The held text cleaned; once the start was let go, from the first whole line, so no cut sequence or half line shows.</summary>

@@ -31,6 +31,10 @@ public static class FolderCheck
     /// <summary>Shells whose <c>-c</c> script is read as a command of its own.</summary>
     private static readonly HashSet<string> Shells = new(StringComparer.Ordinal) { "sh", "bash", "dash", "zsh", "ksh" };
 
+    private const int NotArithmetic = -1;
+
+    private const int Unreadable = -2;
+
     /// <summary>The characters a backslash escapes inside double quotes; before any other, it is kept (review of c90393f, m2).</summary>
     private const string EscapedInDoubleQuotes = "$`\"\\\n";
 
@@ -44,7 +48,13 @@ public static class FolderCheck
         string working = Trimmed(workingFolder);
         List<string> start = Inside(Trimmed(startFolder), working) ?? [];
         Walker walker = new(working, start);
-        foreach (Piece piece in Pieces(command))
+        if (Pieces(command) is not { } pieces)
+        {
+            // Text the check cannot finish reading is refused, never skipped (re-check of 476eff0, n1 and N-2).
+            return true;
+        }
+
+        foreach (Piece piece in pieces)
         {
             if (walker.Take(piece))
             {
@@ -126,9 +136,15 @@ public static class FolderCheck
     /// <summary>A heredoc waiting for its body, which starts at the next line end. Not a piece: its body is skipped.</summary>
     private sealed record Heredoc(string Word, bool StripsTabs);
 
-    /// <summary>Reads the text into words, redirections and boundaries, quoting and escapes honoured, comments and heredoc bodies left out.</summary>
-    private static List<Piece> Pieces(string command)
+    /// <summary>
+    /// Reads the text into words, redirections and boundaries, quoting and escapes honoured, comments, arithmetic and heredoc
+    /// bodies left out. Null when the text cannot be read to its end: a quote, a <c>(</c>, <c>$(</c> or <c>((</c> left open, a
+    /// heredoc whose word never comes, or arithmetic with a substitution in it. A reader that skips text it takes for a body
+    /// must fail closed (re-check of 476eff0, n1 and N-2).
+    /// </summary>
+    private static List<Piece>? Pieces(string command)
     {
+        bool failed = false;
         StringBuilder text = new();
         bool inWord = false;
         bool unknown = false;
@@ -197,6 +213,24 @@ public static class FolderCheck
                 continue;
             }
 
+            if (character == '$' && index + 2 < command.Length && command[index + 1] == '(' && command[index + 2] == '(')
+            {
+                // $(( … )): arithmetic, a value the text cannot know; a << in it is a shift, not a heredoc.
+                int end = ArithmeticEnd(index + 3);
+                if (end == Unreadable)
+                {
+                    return null;
+                }
+
+                if (end != NotArithmetic)
+                {
+                    inWord = true;
+                    unknown = true;
+                    index = end;
+                    continue;
+                }
+            }
+
             if (character == '$' && index + 1 < command.Length && command[index + 1] == '(')
             {
                 // A substitution: its own commands, which a cd inside cannot outlast.
@@ -259,6 +293,11 @@ public static class FolderCheck
                     break;
                 case '<' or '>':
                     index = ReadRedirection(index);
+                    if (failed)
+                    {
+                        return null;
+                    }
+
                     break;
                 case '&' when index + 1 < command.Length && command[index + 1] == '>':
                     // &> and &>>: both streams to the target.
@@ -275,10 +314,25 @@ public static class FolderCheck
                     EndWord();
                     pieces.Add(new Boundary());
                     index = SkipHeredocBodies(index);
+                    if (failed)
+                    {
+                        return null;
+                    }
+
                     break;
                 case ';' or '&' or '|':
                     EndWord();
                     pieces.Add(new Boundary());
+                    break;
+                case '(' when index + 1 < command.Length && command[index + 1] == '(' && ArithmeticEnd(index + 2) is int end && end != NotArithmetic:
+                    // (( … )): an arithmetic command; a << in it is a shift, not a heredoc.
+                    if (end == Unreadable)
+                    {
+                        return null;
+                    }
+
+                    EndWord();
+                    index = end;
                     break;
                 case '(':
                     EndWord();
@@ -321,7 +375,7 @@ public static class FolderCheck
         }
 
         EndWord();
-        return pieces;
+        return quote != '\0' || quotes.Count > 0 || heredocs.Count > 0 ? null : pieces;
 
         // The word so far ends where a substitution starts, and the whole word cannot be known.
         void EndWordKeepingUnknown()
@@ -378,19 +432,79 @@ public static class FolderCheck
                 index++;
             }
 
+            // The word as the shell reads it, quotes honoured: <<"E O" ends at the line "E O" (re-check of 476eff0, n1).
             StringBuilder word = new();
-            while (index < command.Length && !char.IsWhiteSpace(command[index]) && command[index] is not (';' or '&' or '|' or '<' or '>' or '(' or ')'))
+            char quoted = '\0';
+            for (; index < command.Length; index++)
             {
-                if (command[index] is not ('\'' or '"' or '\\'))
+                char at = command[index];
+                if (quoted != '\0')
                 {
-                    word.Append(command[index]);
+                    if (at == quoted)
+                    {
+                        quoted = '\0';
+                    }
+                    else if (quoted == '"' && at == '\\' && index + 1 < command.Length && EscapedInDoubleQuotes.Contains(command[index + 1], StringComparison.Ordinal))
+                    {
+                        word.Append(command[++index]);
+                    }
+                    else
+                    {
+                        word.Append(at);
+                    }
+
+                    continue;
                 }
 
-                index++;
+                if (char.IsWhiteSpace(at) || at is ';' or '&' or '|' or '<' or '>' or '(' or ')')
+                {
+                    break;
+                }
+
+                if (at is '\'' or '"')
+                {
+                    quoted = at;
+                }
+                else if (at == '\\' && index + 1 < command.Length)
+                {
+                    word.Append(command[++index]);
+                }
+                else
+                {
+                    word.Append(at);
+                }
             }
 
+            failed |= quoted != '\0' || word.Length == 0;
             heredocs.Add(new Heredoc(word.ToString(), stripsTabs));
             return index - 1;
+        }
+
+        // From just inside (( or $((: the index of the closing "))"; NotArithmetic when a ")" closes alone, so the text is
+        // nested subshells, as "((ls); ls)" is; Unreadable when it never closes or holds a substitution.
+        int ArithmeticEnd(int from)
+        {
+            int depth = 0;
+            for (int at = from; at < command.Length; at++)
+            {
+                switch (command[at])
+                {
+                    case '`':
+                        return Unreadable;
+                    case '$' when at + 1 < command.Length && command[at + 1] == '(':
+                        return Unreadable;
+                    case '(':
+                        depth++;
+                        break;
+                    case ')' when depth > 0:
+                        depth--;
+                        break;
+                    case ')':
+                        return at + 1 < command.Length && command[at + 1] == ')' ? at + 1 : NotArithmetic;
+                }
+            }
+
+            return Unreadable;
         }
 
         // After a line end: the bodies of the heredocs started on the line, each up to its word on a line of its own.
@@ -398,16 +512,17 @@ public static class FolderCheck
         {
             foreach (Heredoc heredoc in heredocs)
             {
-                while (index + 1 < command.Length)
+                bool ended = false;
+                while (!ended && index + 1 < command.Length)
                 {
                     int lineEnd = command.IndexOf('\n', index + 1);
                     string line = lineEnd < 0 ? command[(index + 1)..] : command[(index + 1)..lineEnd];
                     index = lineEnd < 0 ? command.Length - 1 : lineEnd;
-                    if ((heredoc.StripsTabs ? line.TrimStart('\t') : line) == heredoc.Word)
-                    {
-                        break;
-                    }
+                    ended = (heredoc.StripsTabs ? line.TrimStart('\t') : line) == heredoc.Word;
                 }
+
+                // A word that never comes: the rest is not known to be a body, so the text is refused.
+                failed |= !ended;
             }
 
             heredocs.Clear();

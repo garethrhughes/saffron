@@ -66,6 +66,9 @@ codes, searching the output, file tools (already held beneath the root), the CLI
     point 9): a run step's `output` is cleaned and drawn as its last 50 lines under "And N earlier lines." in the note
     style; any other text field is drawn whole up to 400 lines, then "And N more lines.". The Stages box is titled
     "Returned" and keeps a multi-line string's lines between its quotes, a quote in them escaped.
+    Only a quote is escaped in those lines, so a run step's `\u{1B}…` marker is drawn once, not as `\\u{1B}…`. Finished
+    output (an opened row, the stored tail, a run step's `output`) that ends inside a terminal sequence ends with the marker;
+    live output drops it, as the rest may still arrive.
 
 ### Staying in the folder
 
@@ -92,6 +95,9 @@ codes, searching the output, file tools (already held beneath the root), the CLI
     backslash is kept unless it comes before `$`, a backtick, `"`, `\` or a line end. Also refused: a `cd` target with
     `{`, any `CDPATH` assignment, `eval`, `builtin`/`command`/`exec` before `cd` or `pushd`, and `sh`/`bash`/`dash -c`
     whose script leaves by the same check or cannot be read. The command runs from the folder the check read.
+  - After the re-check of 476eff0: text the check cannot read to its end is refused (a quote, `(`, `$(` or `((` left
+    open, a heredoc whose word never comes); `<<` inside `$((…))` or `((…))` is a shift, not a heredoc; a heredoc's word is
+    read with its quoting (`<<"E O"` ends at the line `E O`).
   - A workflow's `run` step from `.saffron/commands.yml` that does `cd ..` out of the folder is now refused, as an agent's
     command is.
 
