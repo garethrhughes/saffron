@@ -1,7 +1,7 @@
 # 0022 — Command output you can see, and commands stay in the folder
 
 **Date:** 2026-12-14
-**Status:** Planned.
+**Status:** Built (pending review), 2026-12-14.
 **Source:** Manual: Gareth Hughes, 2026-12-14, feedback on the 5a build (screenshot of a Feature cycle thread): "it's quite
 hard to see what's going on when an agent is doing something, displaying the output from the commands somewhere from
 std out would be good, also those texts 'waiting' are often out of position", then "yes please" and "can we disallow

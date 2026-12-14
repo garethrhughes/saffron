@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Threads;
 using Saffron.Core.Commands;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Permissions;
@@ -32,7 +33,7 @@ internal sealed partial class ThreadEngine
             notices.SandboxRefused(unavailable);
         }
 
-        PermissionDecision decision = await DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken, refusal).ConfigureAwait(false);
+        PermissionDecision decision = await DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken, refusal, folders: FoldersOf(entry, policy)).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
             return new CommandReply(denied.Message, IsError: true, Allowed: false);
@@ -50,7 +51,11 @@ internal sealed partial class ThreadEngine
         policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs);
 
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
-        CommandResult result = await commands.RunAsync(policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout), live: null, either.Token).ConfigureAwait(false);
+        CommandResult result;
+        using (LiveOutput live = LiveOutputFor(entry, request.CallId))
+        {
+            result = await commands.RunAsync(policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout), live.Append, either.Token).ConfigureAwait(false);
+        }
         if (result.SandboxFailure is string reason)
         {
             notices.SandboxRefused(reason);
@@ -66,12 +71,59 @@ internal sealed partial class ThreadEngine
                 return new CommandReply(result.ForModel, result.IsError, Allowed: true);
             }
 
-            // Only a folder inside the working folder carries over: anywhere else the next command starts afresh.
-            entry.CommandDirectory = result.Directory is string ended && FolderPaths.IsInside(ended, policy!.WorkingDirectory) ? ended : null;
+            // Feature 0022, AC-11: the folder it ended in is kept as it is; the runner starts the next command in the working
+            // folder, and says so, when it is outside it (a forged line included, infosec F-6).
+            entry.CommandDirectory = result.Directory;
             entry.CommandResults[request.CallId] = result;
         }
 
         return new CommandReply(result.ForModel, result.IsError, Allowed: true);
+    }
+
+    /// <summary>
+    /// The folders a command's text is checked against (feature 0022, AC-9 and AC-12): the working folder the policy is built
+    /// from, and the folder the command starts in, both resolved; none when no policy could be made (nothing runs then).
+    /// </summary>
+    private static CommandFolders? FoldersOf(ThreadEntry entry, SandboxPolicy? policy, bool fromWorkingFolder = false)
+    {
+        if (policy is null)
+        {
+            return null;
+        }
+
+        string working = FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
+        string? remembered;
+        lock (entry.Gate)
+        {
+            remembered = fromWorkingFolder ? null : entry.CommandDirectory;
+        }
+
+        return new CommandFolders(working, remembered is null ? working : FolderPaths.Resolved(remembered) ?? remembered);
+    }
+
+    /// <summary>
+    /// A running call's output for its row (feature 0022, AC-1 and AC-2): held in memory while it runs, handed to the
+    /// thread's observers at most every 100 ms through its batched deltas, and only while the call is still open. Never an
+    /// event, never logged.
+    /// </summary>
+    private LiveOutput LiveOutputFor(ThreadEntry entry, string callId)
+    {
+        long seq;
+        lock (entry.Gate)
+        {
+            seq = entry.OpenCalls.TryGetValue(callId, out OpenToolCall? open) ? open.Seq : -1;
+        }
+
+        return new LiveOutput(time, text =>
+        {
+            using (entry.Enter())
+            {
+                if (seq >= 0 && entry.OpenCalls.ContainsKey(callId))
+                {
+                    Post(entry, new ToolOutputChanged(seq, text));
+                }
+            }
+        });
     }
 
     /// <summary>

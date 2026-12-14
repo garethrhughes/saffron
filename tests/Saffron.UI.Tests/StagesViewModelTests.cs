@@ -756,6 +756,36 @@ public sealed class StagesViewModelTests
         (shown.Name, shown.HasJson, shown.HasNoGiven).ShouldBe(("Check", true, true));
     }
 
+    [Fact]
+    public async Task A_run_steps_json_beside_its_fields_draws_its_output_as_lines()
+    {
+        // Feature 0022, AC-8: the Result tab has no toggle back to the fields, so a string with line ends reads as its lines.
+        StageRow run = new("r1", StageKind.Run, "check", "Check", 3, null, StageMark.Done, "exit 1");
+        StageDetail detail = new(run, new ReturnedItem(21,
+            [new ReturnedField("output", ReturnedValueKind.Text, ["Build", "Failed: 1"])],
+            "{\n  \"output\": \"Build\\nFailed: 1\\n\"\n}",
+            "{\n  \"output\":\n    Build\n    Failed: 1\n}"), null, [], [], null);
+
+        StageDetailViewModel shown = await OpenDetailAsync(run, detail);
+
+        shown.Json.ShouldBe("{\n  \"output\":\n    Build\n    Failed: 1\n}");
+    }
+
+    [Fact]
+    public void A_command_row_opened_in_the_tool_calls_tab_is_measured_again()
+    {
+        // Feature 0022, AC-3: the tab draws the transcript's rows, and an opened command row is taller.
+        StageRow run = new("a1", StageKind.Agent, "developer", "Developer", 2, null, StageMark.Working, null);
+        ToolCallItem call = new(5, "run", ToolKind.Command, "dotnet test", ToolCallStatus.Running, null);
+        StageDetailViewModel shown = new(new StageDetail(run, null, null, [call], [], null), item => [new ToolCallRow((ToolCallItem)item, GroupPosition.Only)]);
+        List<int> invalidated = [];
+        shown.ToolRows.Invalidated += invalidated.Add;
+
+        ((ToolCallRow)shown.ToolRows[0]).ToggleCommand.Execute(null);
+
+        invalidated.ShouldContain(0);
+    }
+
     private static async Task<StageDetailViewModel> OpenDetailAsync(StageRow row, StageDetail detail)
     {
         StagesView view = Fixtures.RunViewStages with { Sections = [new StageSection(StageSectionKind.Steps, null, [], null, [row])] };

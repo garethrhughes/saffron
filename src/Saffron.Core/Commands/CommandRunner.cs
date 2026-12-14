@@ -52,6 +52,9 @@ public sealed partial class CommandRunner
         + "cd -- \"$1\" 2>/dev/null || cd -- \"$2\" || exit 125\n"
         + "{ eval \"$3\"; } 3>&-\n";
 
+    /// <summary>What a command's result begins with when the last one ended outside the working folder (feature 0022, AC-11).</summary>
+    public const string StartedOverNote = "Started in the project folder; the last command ended outside it.";
+
     private const string SelfTestOk = "saffron-sandbox-ok";
     private const string SelfTestFail = "FAIL:";
 
@@ -197,6 +200,13 @@ public sealed partial class CommandRunner
         // hidden home folder) is not there inside it.
         string fallback = Diagnostics.FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
         string start = Diagnostics.FolderPaths.Resolved(startDirectory) ?? fallback;
+
+        // Feature 0022, AC-11: a remembered folder outside the working folder is never started in; the agent is told.
+        bool startedOver = !Diagnostics.FolderPaths.IsInside(start, fallback);
+        if (startedOver)
+        {
+            start = fallback;
+        }
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = new();
         (_, string control, int? exit, string? failure) = await StartAndReadAsync(
@@ -227,6 +237,11 @@ public sealed partial class CommandRunner
 
         bool timedOut = exit is null;
         StringBuilder model = new();
+        if (startedOver)
+        {
+            model.Append(StartedOverNote).Append('\n');
+        }
+
         if (exit is int code && code != 0)
         {
             model.Append("Exit code ").Append(code.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -238,7 +253,12 @@ public sealed partial class CommandRunner
             model.Append("\nCommand timed out after ").Append(((long)timeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture)).Append(" ms");
         }
 
-        string text = model.Length == 0 ? "(no output)" : model.ToString();
+        if (model.Length == 0 || (startedOver && model.Length == StartedOverNote.Length + 1))
+        {
+            model.Append("(no output)");
+        }
+
+        string text = model.ToString();
         CommandRan(_logger, exit ?? -1, timedOut, output.TotalCharacters, milliseconds);
         return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters };
     }

@@ -13,6 +13,7 @@ public sealed class ThreadView : IAsyncDisposable
     private readonly List<ThreadItem> _items = [];
     private readonly List<ThreadDeltaBatch> _batches = [];
     private readonly Dictionary<(long Seq, int Block), string> _tails = [];
+    private readonly Dictionary<long, string> _live = [];
     private readonly List<(Func<ThreadView, bool> Condition, Func<ThreadView, string?>? Refuted, TaskCompletionSource Met)> _waiters = [];
     private readonly Task _pump;
 
@@ -119,6 +120,15 @@ public sealed class ThreadView : IAsyncDisposable
         if (_settle is not null)
         {
             await _settle().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The live output a running call's row was last given (feature 0022, AC-1); null when none was.</summary>
+    public string? LiveOutputOf(long seq)
+    {
+        lock (_gate)
+        {
+            return _live.GetValueOrDefault(seq);
         }
     }
 
@@ -300,6 +310,9 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case MessageClosed done:
                 Change(done.Seq, message => message with { IsStreaming = false, WasInterrupted = done.WasInterrupted });
+                break;
+            case ToolOutputChanged live:
+                _live[live.Seq] = live.Text;
                 break;
             case FailureChanged failure:
                 Failure = failure.Card;

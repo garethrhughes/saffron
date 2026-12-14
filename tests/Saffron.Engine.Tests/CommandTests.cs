@@ -231,7 +231,8 @@ public sealed class CommandTests : IAsyncDisposable
     [Fact]
     public async Task A_forged_folder_line_outside_the_working_folder_does_not_carry_over()
     {
-        // Infosec F-6, review m1: a command can forge the line; Core keeps a folder only inside the working folder.
+        // Infosec F-6, review m1: a command can forge the line; no command starts outside the working folder, and the next
+        // one is told it started over (feature 0022, AC-11).
         TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<CommandReply> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeTurn turn = Running(
@@ -244,7 +245,7 @@ public sealed class CommandTests : IAsyncDisposable
             await first.Task.WaitAsync(Token);
             await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.Input.StartsWith("pwd", StringComparison.Ordinal));
             await AllowAsync(thread, view);
-            (await second.Task.WaitAsync(Token)).Text.ShouldBe(_fixture.Paths.ScratchDirectory(thread.Value));
+            (await second.Task.WaitAsync(Token)).Text.ShouldBe(CommandRunner.StartedOverNote + "\n" + _fixture.Paths.ScratchDirectory(thread.Value));
             await view.WaitForStateAsync(ThreadState.Done);
         }
     }

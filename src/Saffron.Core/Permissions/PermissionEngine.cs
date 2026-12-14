@@ -42,6 +42,12 @@ public static class PermissionRules
     /// </summary>
     public const string SandboxUnavailable = "fixed:sandbox_unavailable";
 
+    /// <summary>
+    /// A command whose text leaves the thread's working folder (feature 0022, AC-9; ADR 0066, point 5): refused before it is
+    /// asked about or run, before the thread's rules, so no Always allow can let it through.
+    /// </summary>
+    public const string LeavesWorkingFolder = "fixed:leaves_working_folder";
+
     /// <summary>The catching rule as the card says it (DQ-36).</summary>
     public const string EveryCommandSentence = "Every command asks first in this thread.";
 
@@ -118,12 +124,21 @@ public static class PermissionMessages
     public const string GitUnsure = "Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.";
     public const string GitDir = "The repository's git folder is out of an agent's reach in Saffron.";
 
+    /// <summary>A command that leaves the working folder (feature 0022, AC-10).</summary>
+    public const string LeavesWorkingFolder = "Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.";
+
     /// <summary>The user answered but the decision could not be written (review fixes B): nothing runs on an unrecorded answer.</summary>
     public const string NotRecorded = "Saffron could not record your answer, so nothing ran.";
 
     /// <summary>The user's deny, with their note when one was typed.</summary>
     public static string UserDenied(string? note) => string.IsNullOrWhiteSpace(note) ? Denied : Denied + " Their note: " + note;
 }
+
+/// <summary>
+/// The folders a command's text is read against (feature 0022, AC-12): the working folder the command policy is built from
+/// and the folder the command starts in, both resolved (<c>FolderPaths.Resolved</c>).
+/// </summary>
+public sealed record CommandFolders(string Working, string Start);
 
 /// <summary>The result of evaluating one request: decided by a rule, or the user is asked (with what Always allow would store).</summary>
 /// <param name="By">For a decision: <see cref="PermissionBy.Fixed"/> or <see cref="PermissionBy.ThreadRule"/>. Null when asking.</param>
@@ -149,9 +164,10 @@ public static class PermissionEngine
     /// <param name="commandsUnavailable">What the agent is told when no command can run on this machine (the sandbox is missing or failed its self-test); null when commands can run.</param>
     /// <param name="askFolders">The folders of the thread's copies of the skills that ask before their scripts run (feature 0012, section 8).</param>
     /// <param name="workflowRun">The command is a workflow's <c>run</c> step's, not an agent's (feature 0016, section 6).</param>
+    /// <param name="folders">The folders the command's text is checked against (feature 0022, AC-9); none: it is not checked.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
-        bool workflowRun = false)
+        bool workflowRun = false, CommandFolders? folders = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -200,6 +216,12 @@ public static class PermissionEngine
         if (commandsUnavailable is not null)
         {
             return PermissionEvaluation.Deny(PermissionRules.SandboxUnavailable, commandsUnavailable);
+        }
+
+        // Feature 0022, AC-9: a command that leaves the working folder is refused before any rule or the user is asked.
+        if (folders is not null && FolderCheck.Leaves(command, folders.Working, folders.Start))
+        {
+            return PermissionEvaluation.Deny(PermissionRules.LeavesWorkingFolder, PermissionMessages.LeavesWorkingFolder);
         }
 
         // Feature 0004, section 6.2: before the thread's rules, so no Always allow can let a commit or push through.

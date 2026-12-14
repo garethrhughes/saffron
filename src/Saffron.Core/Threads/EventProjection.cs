@@ -173,7 +173,7 @@ public static class EventProjection
             fields.Add(FieldOf(property.Name, type: null, property.Value, types));
         }
 
-        return new ReturnedItem(seq, fields, IndentedOf(output));
+        return new ReturnedItem(seq, fields, IndentedOf(output), WithLinesOf(output));
     }
 
     /// <summary>What a gate shows for one <c>show:</c> field (feature 0016, section 5).</summary>
@@ -209,7 +209,8 @@ public static class EventProjection
         {
             string returned = Scalar(value);
             ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? MeaningOf(returned) : ReturnedMeaning.Plain;
-            return new ReturnedField(Name(name), kind, [shown(returned)], meaning, PathLines: paths ? 1 : 0);
+            IReadOnlyList<string> valueLines = kind == ReturnedValueKind.Text ? TextLines(shown(returned.ReplaceLineEndings("\n"))) : [shown(returned)];
+            return new ReturnedField(Name(name), kind, valueLines, meaning, PathLines: paths ? 1 : 0);
         }
 
         // Infosec review of 3b, L-3: a list is drawn up to a point, so a long reply cannot hold up the window.
@@ -228,6 +229,22 @@ public static class EventProjection
         }
 
         return new ReturnedField(Name(name), kind, lines, Objects: objects, PathLines: pathLines);
+    }
+
+    /// <summary>
+    /// Feature 0022, AC-8: a text value as its lines, so a run step's output reads as the command printed it. Past
+    /// <see cref="MaxShownLines"/>, its last lines after one that counts the rest: a command's end says how it went.
+    /// </summary>
+    private static List<string> TextLines(string text)
+    {
+        List<string> lines = [.. text.TrimEnd('\n').Split('\n')];
+        if (lines.Count <= MaxShownLines)
+        {
+            return lines;
+        }
+
+        int earlier = lines.Count - MaxShownLines;
+        return [string.Create(CultureInfo.InvariantCulture, $"And {earlier} earlier lines."), .. lines.Skip(earlier)];
     }
 
     /// <summary>An object's pairs; a nested field declared a path, number or boolean is literal, drawn in Geist Mono.</summary>
@@ -249,7 +266,95 @@ public static class EventProjection
         }
 
         // Inside a string a line break or tab is an escape; the raw ones left are the indenting writer's own.
-        string full = HiddenCharacters.Replace(Encoding.UTF8.GetString(buffer.ToArray()).ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true);
+        return CutForView(HiddenCharacters.Replace(Encoding.UTF8.GetString(buffer.ToArray()).ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true));
+    }
+
+    /// <summary>
+    /// Feature 0022, AC-8: the returned JSON laid out as <see cref="IndentedOf"/> lays it out, but a string with a line end is
+    /// drawn as its lines, each indented under its name, so a run step's output reads as the command printed it. Cut as the
+    /// JSON is.
+    /// </summary>
+    private static string WithLinesOf(JsonElement output)
+    {
+        StringBuilder text = new();
+        WriteWithLines(text, output, indent: 0);
+        return CutForView(HiddenCharacters.Replace(text.ToString().ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true));
+    }
+
+    private const int JsonIndent = 2;
+
+    private static void WriteWithLines(StringBuilder text, JsonElement value, int indent)
+    {
+        string inner = new(' ', indent + JsonIndent);
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object or JsonValueKind.Array:
+                bool isObject = value.ValueKind == JsonValueKind.Object;
+                List<(string? Name, JsonElement Value)> members = isObject
+                    ? [.. value.EnumerateObject().Select(property => ((string?)property.Name, property.Value))]
+                    : [.. value.EnumerateArray().Select(item => ((string?)null, item))];
+                text.Append(isObject ? '{' : '[');
+                if (members.Count == 0)
+                {
+                    text.Append(isObject ? '}' : ']');
+                    return;
+                }
+
+                for (int index = 0; index < members.Count; index++)
+                {
+                    (string? name, JsonElement member) = members[index];
+                    text.Append('\n').Append(inner);
+                    if (name is not null)
+                    {
+                        text.Append(Quoted(name)).Append(':');
+                    }
+
+                    if (member.ValueKind == JsonValueKind.String && member.GetString() is string multi && multi.Contains('\n', StringComparison.Ordinal))
+                    {
+                        // Its lines under its name, one level in; no comma follows them.
+                        string under = name is null ? inner : inner + new string(' ', JsonIndent);
+                        string[] lines = multi.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+                        for (int line = 0; line < lines.Length; line++)
+                        {
+                            if (line > 0 || name is not null)
+                            {
+                                text.Append('\n').Append(under);
+                            }
+
+                            text.Append(lines[line]);
+                        }
+
+                        continue;
+                    }
+
+                    if (name is not null)
+                    {
+                        text.Append(' ');
+                    }
+
+                    WriteWithLines(text, member, indent + JsonIndent);
+                    if (index < members.Count - 1)
+                    {
+                        text.Append(',');
+                    }
+                }
+
+                text.Append('\n').Append(' ', indent).Append(isObject ? '}' : ']');
+                return;
+            case JsonValueKind.String:
+                text.Append(Quoted(value.GetString()!));
+                return;
+            default:
+                text.Append(value.GetRawText());
+                return;
+        }
+    }
+
+    private static string Quoted(string text) => "\"" + JsonEncodedText.Encode(text, JavaScriptEncoder.UnsafeRelaxedJsonEscaping) + "\"";
+
+    /// <summary>A view's JSON past <see cref="MaxJsonLines"/> or <see cref="MaxJsonCharacters"/>, cut with a line that counts the rest.</summary>
+    private static string CutForView(string full)
+    {
         string[] lines = full.Split('\n');
         string shown = lines.Length <= MaxJsonLines ? full : string.Join('\n', lines.Take(MaxJsonLines));
         if (shown.Length > MaxJsonCharacters)
@@ -324,7 +429,9 @@ public static class EventProjection
         try
         {
             ToolResultPayload payload = JsonSerializer.Deserialize(result.PayloadJson, EventJson.Default.ToolResultPayload)!;
-            return call with { Status = StatusOf(payload.Outcome), Tail = payload.Tail, Decision = ToolDecisions.Parse(payload.Decision) };
+            // Feature 0022, AC-5: a command's tail kept before its output was cleaned is cleaned as it is drawn.
+            string? tail = call.Kind == ToolKind.Command && payload.Tail is string kept ? Commands.OutputText.Clean(kept) : payload.Tail;
+            return call with { Status = StatusOf(payload.Outcome), Tail = tail, Decision = ToolDecisions.Parse(payload.Decision) };
         }
         catch (JsonException)
         {

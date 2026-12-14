@@ -489,6 +489,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 case ItemReplaced replaced:
                     Replace(replaced.Item);
                     break;
+                case ToolOutputChanged output:
+                    ShowLiveOutput(output);
+                    break;
                 case BlockOpened opened:
                     OpenBlock(opened);
                     break;
@@ -1336,7 +1339,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);
                 break;
             case ToolCallItem tool:
-                yield return new ToolCallRow(tool, GroupPosition.Only);
+                yield return new ToolCallRow(tool, GroupPosition.Only, ReadToolOutput, MeasureAgain);
                 break;
             case AgentMessageItem agent:
                 if (agent.Model is { } model)
@@ -1461,6 +1464,59 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 rows.InsertRange(first, RowsFor(item));
                 return;
         }
+    }
+
+    /// <summary>
+    /// A running command's output so far (feature 0022, AC-1), at most every 100 ms from the engine: its row shows its last
+    /// lines, and all of it while open. A row folded away takes it too, so it is current when the fold opens.
+    /// </summary>
+    private void ShowLiveOutput(ToolOutputChanged output)
+    {
+        int index = Rows.LastIndexOf(row => row is ToolCallRow && row.Seq == output.Seq);
+        if (index >= 0)
+        {
+            if (((ToolCallRow)Rows[index]).ShowLive(output.Text))
+            {
+                Rows.Invalidate(index);
+            }
+
+            return;
+        }
+
+        foreach (RoundsFoldRow fold in Rows.Rows.OfType<RoundsFoldRow>())
+        {
+            if (fold.Folded.Find(row => row is ToolCallRow && row.Seq == output.Seq) is ToolCallRow folded)
+            {
+                folded.ShowLive(output.Text);
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads a finished command's kept output off the UI thread and shows it on it (feature 0022, AC-3). A read that fails
+    /// shows "No output kept."; one the closing view stopped shows nothing.
+    /// </summary>
+    private void ReadToolOutput(long callSeq, Action<ToolOutput?> show) => _ = ReadToolOutputAsync(callSeq, show);
+
+    private async Task ReadToolOutputAsync(long callSeq, Action<ToolOutput?> show)
+    {
+        CancellationToken stopped = _filesStopped.Token;
+        ToolOutput? output;
+        try
+        {
+            output = await Task.Run(() => _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped), stopped).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopped.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            output = null;
+        }
+
+        _services.Ui.Post(() => show(output));
     }
 
     /// <summary>A row whose height changed by itself (the returned block's { } JSON) is measured again.</summary>

@@ -49,6 +49,10 @@ public sealed class DeltaCoalescer(TimeProvider time)
             case ApprovalChanged:
                 _pending.RemoveAll(pending => pending is ApprovalChanged);
                 break;
+            case ToolOutputChanged live:
+                // Feature 0022, AC-1: only a call's newest output is worth sending.
+                _pending.RemoveAll(pending => pending is ToolOutputChanged earlier && earlier.Seq == live.Seq);
+                break;
             case ItemReplaced replaced:
                 if (FoldIntoPending(replaced))
                 {

@@ -613,6 +613,19 @@ public static class Metrics
         public const double WorkingDot = 7;
         public const double WaitingDiamond = 6;
         public const double WaitingDiamondRadius = 1;
+
+        /// <summary>The status word's size (Text.ToolStatus): its column is counted in it, so the word is never cut (feature 0022, AC-7).</summary>
+        public const double StatusFontSize = 11.5;
+
+        /// <summary>
+        /// Feature 0022, AC-3 (no frame yet; DQ-226): a command's opened output under its line and tail, indented to the
+        /// target, a 1px border-color box of radius 6 with 8 inside, its lines the tail's (11.5 at 1.5), at most 320 high
+        /// with its own scroll.
+        /// </summary>
+        public const double OutputMaxHeight = 320;
+        public const double OutputBorder = 1;
+        public const double OutputPadding = 8;
+        public const double OutputRadius = 6;
     }
 
     /// <summary>The failure card (WsFailed lines 91 to 99): 1px danger border, radius 10, padding 14, gap 10.</summary>

@@ -105,11 +105,23 @@ public sealed class EventProjectionTests
     }
 
     [Fact]
-    public void A_returned_text_keeps_its_line_breaks_and_tabs()
+    public void A_returned_text_is_drawn_as_its_lines_keeping_its_tabs()
     {
-        string payload = """{"outcome":"completed","output":{"summary":"one\n\ttwo"},"types":{"summary":"text"}}""";
+        // Feature 0022, AC-8: a run step's output reads as the command printed it, a line per line.
+        string payload = """{"outcome":"completed","output":{"summary":"one\r\n\ttwo\n"},"types":{"summary":"text"}}""";
 
-        EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Lines.ShouldBe(["one\n\ttwo"]);
+        EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Lines.ShouldBe(["one", "\ttwo"]);
+    }
+
+    [Fact]
+    public void A_returned_text_of_many_lines_keeps_its_last_lines_after_a_line_that_counts_the_rest()
+    {
+        string text = string.Join("\\n", Enumerable.Range(1, EventProjection.MaxShownLines + 5));
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"output\":\"" + text + "\"},\"types\":{\"output\":\"text\"}}";
+
+        IReadOnlyList<string> lines = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Lines;
+
+        lines.ShouldBe(["And 5 earlier lines.", .. Enumerable.Range(6, EventProjection.MaxShownLines).Select(number => number.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
     }
 
     [Fact]
@@ -386,6 +398,22 @@ public sealed class EventProjectionTests
         }
 
         ThreadStateNames.Of(ThreadState.NeedsYou).ShouldBe("needs_you");
+    }
+
+    /// <summary>
+    /// Feature 0022, AC-8: where the returned JSON is drawn without a toggle back to the fields (an opened Stages row), a string
+    /// with line ends is drawn as its lines under its name, not as one string with <c>\n</c> escapes.
+    /// </summary>
+    [Fact]
+    public void A_run_steps_output_with_line_ends_is_drawn_as_its_lines_in_the_json_shown_beside_the_fields()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"exit_code\":1,\"summary\":\"Exited 1.\",\"output\":\"Build\\n  Failed: 1\\n\",\"list\":[\"x\\ny\"]},"
+            + "\"types\":{\"exit_code\":\"number\",\"summary\":\"text\",\"output\":\"text\",\"list\":\"list\"}}";
+
+        ReturnedItem item = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        item.JsonLines.ShouldBe("{\n  \"exit_code\": 1,\n  \"summary\": \"Exited 1.\",\n  \"output\":\n    Build\n      Failed: 1\n  \"list\": [\n    x\n    y\n  ]\n}");
+        item.Json.ShouldContain("\"Build\\n  Failed: 1\\n\"");
     }
 
     private static StoredEvent Event(string kind, string payload) => new("t", 7, "step", kind, At, payload);

@@ -54,7 +54,11 @@ public sealed record ReturnedField(
 
 /// <summary>What an agent's step returned (feature 0008, AC-2): each declared field in declaration order, under its message. Keyed by the <c>step_finished</c>'s seq.</summary>
 /// <param name="Json">The reply as indented JSON, for the block's { } JSON view (DQ-86); cut at a number of lines.</param>
-public sealed record ReturnedItem(long Seq, IReadOnlyList<ReturnedField> Fields, string Json = "") : ThreadItem(Seq);
+/// <param name="JsonLines">
+/// The reply laid out as <paramref name="Json"/> is, but with a string that has line ends drawn as its lines under its name
+/// (feature 0022, AC-8): for the JSON shown beside the fields where there is no toggle back to them (an opened Stages row).
+/// </param>
+public sealed record ReturnedItem(long Seq, IReadOnlyList<ReturnedField> Fields, string Json = "", string JsonLines = "") : ThreadItem(Seq);
 
 /// <summary>
 /// Saffron asked the agent again because its reply did not match the declared fields (feature 0008, section 6). Keyed by
@@ -137,6 +141,10 @@ public enum ToolKind { File, Command, Other }
 /// <param name="Tail">Only for Failed and Denied: up to two lines that say why.</param>
 /// <param name="Decision">Who decided the call, when the user was asked or a thread rule the user made allowed it (DQ-41).</param>
 public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail, ToolCallDecision Decision = ToolCallDecision.None) : ThreadItem(Seq);
+
+/// <summary>A finished command's kept output, as its opened row draws it (feature 0022, AC-3): cleaned, one string per line.</summary>
+/// <param name="Truncated">More was written than the record keeps (4 MiB): the opened output says it was cut.</param>
+public sealed record ToolOutput(IReadOnlyList<string> Lines, bool Truncated);
 
 /// <summary>What the WsFailed card shows while a thread is Failed. A projection of the last error, not an item (D-11).</summary>
 /// <param name="CanRetry">False for a kind that cannot be retried; the card then offers Open Providers instead.</param>

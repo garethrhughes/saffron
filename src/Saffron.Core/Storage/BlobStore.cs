@@ -53,6 +53,29 @@ public sealed partial class BlobStore(IAppPaths paths, ILogger<BlobStore> logger
         return new BlobWrite(hash, truncated);
     }
 
+    /// <summary>
+    /// The text of the blob <paramref name="hash"/> of <paramref name="threadId"/> (feature 0022, AC-3); null when it is not
+    /// there or <paramref name="hash"/> is not a blob's name (64 lower-case hex digits), so no other file can be named.
+    /// </summary>
+    public async Task<string?> ReadAsync(string threadId, string hash, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hash);
+        if (hash.Length != 64 || !hash.All(character => char.IsAsciiDigit(character) || character is >= 'a' and <= 'f'))
+        {
+            return null;
+        }
+
+        try
+        {
+            // Already a blob's name (checked above); its file name alone, as a second guard.
+            return await File.ReadAllTextAsync(Path.Combine(paths.BlobDirectory(threadId), Path.GetFileName(hash)), Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The largest length up to <paramref name="limit"/> that does not end inside a UTF-8 character.</summary>
     private static int CharacterBoundary(byte[] bytes, int limit)
     {

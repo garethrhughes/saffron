@@ -132,7 +132,7 @@ internal sealed partial class ThreadEngine
     /// <param name="runStep">For a workflow's <c>run</c> step (feature 0016, section 6): what its card names; null for an agent's call.</param>
     private async ValueTask<PermissionDecision> DecideAsync(
         ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, CancellationToken cancellationToken, string? commandsUnavailable = null,
-        RunStepAsk? runStep = null)
+        RunStepAsk? runStep = null, CommandFolders? folders = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
@@ -158,7 +158,7 @@ internal sealed partial class ThreadEngine
 
             List<WriteOp> ops = [];
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
-            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null);
+            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders);
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(

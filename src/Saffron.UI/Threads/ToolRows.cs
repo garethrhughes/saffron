@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Threads;
@@ -24,6 +25,15 @@ public enum GroupPosition
 /// <summary>The mark before a tool row's status word (States): the working dot while it runs, the needs-you diamond while it waits.</summary>
 public enum ToolStatusMark { None, Working, NeedsYou }
 
+/// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("Output cut at 4 MiB.") in the secondary ink.</summary>
+public sealed record OutputLine(string Text, bool IsNote = false);
+
+/// <summary>
+/// Reads a finished command's kept output off the UI thread and hands it to <paramref name="show"/> on it (feature 0022,
+/// AC-3); null when none is kept or it could not be read.
+/// </summary>
+public delegate void ToolOutputReader(long callSeq, Action<ToolOutput?> show);
+
 /// <summary>
 /// One tool call: a fixed-height row of the box its consecutive calls share (feature 0002, section 6.2). Its
 /// height is known without measuring: 20 a line, plus the box's border and padding at the top of the first
@@ -35,9 +45,25 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>A command row's tail is at most this many lines (D-17).</summary>
     public const int MaxCommandTailLines = 2;
 
-    public ToolCallRow(ToolCallItem item, GroupPosition position)
+    private readonly ToolOutputReader? _readOutput;
+    private readonly Action<TranscriptRow>? _measureAgain;
+
+    /// <summary>A running command's output so far, cleaned in Core (AC-1); dropped when the call ends (AC-2).</summary>
+    private string? _live;
+
+    /// <summary>A finished command's kept output once read: read once, however often the row opens.</summary>
+    private OutputLine[]? _kept;
+    private bool _reading;
+    private int _longestLine;
+
+    /// <param name="readOutput">Reads a finished command's kept output when its row opens (feature 0022, AC-3).</param>
+    /// <param name="measureAgain">Told when the row's height changed by itself (it opened, or its output grew).</param>
+    public ToolCallRow(ToolCallItem item, GroupPosition position, ToolOutputReader? readOutput = null, Action<TranscriptRow>? measureAgain = null)
         : base(item.Seq)
     {
+        _readOutput = readOutput;
+        _measureAgain = measureAgain;
+        ToggleCommand = new RelayCommand(Toggle, () => CanOpen);
         Tool = item.Tool;
         Kind = item.Kind;
         Target = item.Target;
@@ -54,7 +80,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public string Target { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusMark), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusMark), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(FollowsOutputEnd))]
     public partial ToolCallStatus Status { get; private set; }
 
     [ObservableProperty]
@@ -63,8 +89,43 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(AccessibleName))]
     public partial ToolCallDecision Decision { get; private set; }
+
+    /// <summary>Whether the command's output is shown under the row (feature 0022, AC-3). Per row, not stored.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName))]
+    public partial bool IsOpen { get; private set; }
+
+    /// <summary>A command row opens to show its output; a file call's does not (AC-6).</summary>
+    public bool CanOpen => Kind == ToolKind.Command;
+
+    /// <summary>Opens or closes the output: a press, or Enter or Space on the focused row (AC-3).</summary>
+    public IRelayCommand ToggleCommand { get; }
+
+    /// <summary>The opened output's lines, drawn by a virtual list of its own: a large output is never one label (AC-3).</summary>
+    public VirtualRows<OutputLine> OutputRows { get; } = new();
+
+    /// <summary>A running command's opened output keeps its end in view until the user scrolls up; a finished one is read from its top.</summary>
+    public bool FollowsOutputEnd => Status is ToolCallStatus.Running or ToolCallStatus.WaitingForYou;
+
+    /// <summary>How wide the opened output's lines are, so it scrolls sideways to the end of the longest.</summary>
+    public double OutputContentWidth => Math.Ceiling(_longestLine * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + (2 * Metrics.ToolBox.OutputPadding);
+
+    /// <summary>The opened output's block: the 3 between, then its box, at most 320 high (DQ-226); nothing while closed.</summary>
+    public double OutputHeight => !IsOpen ? 0
+        : Metrics.ToolBox.Gap + Math.Min(Metrics.ToolBox.OutputMaxHeight, (2 * (Metrics.ToolBox.OutputBorder + Metrics.ToolBox.OutputPadding)) + (OutputRows.Count * Metrics.ToolBox.TailLineHeight));
+
+    /// <summary>
+    /// Feature 0022, AC-7: the status column's width, from the word's characters in Geist Mono (every glyph 0.6 em) and the
+    /// mark before it, plus 1 for rounding. The target column gives way to it, so the word is never cut.
+    /// </summary>
+    public double StatusWidth => StatusMark switch
+    {
+        ToolStatusMark.Working => Metrics.ToolBox.WorkingDot + Metrics.ToolBox.StatusMarkGap,
+        ToolStatusMark.NeedsYou => Metrics.ToolBox.WaitingDiamond + Metrics.ToolBox.StatusMarkGap,
+        _ => 0,
+    } + Math.Ceiling(StatusText.Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Top), nameof(Bottom), nameof(Height))]
@@ -102,12 +163,15 @@ public sealed partial class ToolCallRow : TranscriptRow
     };
 
     /// <summary>
-    /// A command shows its tail for every outcome once it has one (feature 0003, D-17); nothing new is drawn while it
-    /// runs or waits. A file call says why only when it failed or was denied (feature 0002, D-13).
+    /// A command shows its tail for every outcome once it has one (feature 0003, D-17), and while it runs, its live lines
+    /// (feature 0022, AC-1); nothing while it waits. A file call says why only when it failed or was denied (feature 0002, D-13).
     /// </summary>
-    public bool HasTail => !string.IsNullOrWhiteSpace(Tail) && (Kind == ToolKind.Command
-        ? Status is not (ToolCallStatus.Running or ToolCallStatus.WaitingForYou)
+    public bool HasTail => !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
+        ? Status is not ToolCallStatus.WaitingForYou
         : Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
+
+    /// <summary>What the tail is drawn from: a running command's live text, else the call's own tail.</summary>
+    private string? TailSource => Kind == ToolKind.Command && Status == ToolCallStatus.Running ? _live : Tail;
 
     /// <summary>
     /// The lines under the target: a command's last two non-empty lines, each on a line of its own (DQ-39); a file
@@ -122,7 +186,7 @@ public sealed partial class ToolCallRow : TranscriptRow
                 return [];
             }
 
-            string[] lines = Tail!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string[] lines = TailSource!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             return Kind == ToolKind.Command ? lines[^Math.Min(MaxCommandTailLines, lines.Length)..] : [string.Join(' ', lines)];
         }
     }
@@ -143,20 +207,147 @@ public sealed partial class ToolCallRow : TranscriptRow
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
     /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
-    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + Bottom;
+    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + OutputHeight + Bottom;
 
-    /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2).</summary>
-    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision);
+    /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4).</summary>
+    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision) + (IsOpen ? ", " + RunSentences.OutputShown : string.Empty);
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
     public bool Update(ToolCallItem item)
     {
+        ArgumentNullException.ThrowIfNull(item);
         double before = Height;
+        bool wasRunning = FollowsOutputEnd;
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
+        if (Status != ToolCallStatus.Running)
+        {
+            // AC-2: the live text goes when the call ends.
+            _live = null;
+        }
+
+        if (IsOpen && wasRunning && !FollowsOutputEnd)
+        {
+            Fill();
+        }
+
         return Height != before;
     }
+
+    /// <summary>
+    /// A running command's output so far (feature 0022, AC-1): its last lines become the tail, and an open row shows it all.
+    /// Ignored unless the command is running. Returns true when the row's height changed, so it must be measured again.
+    /// </summary>
+    public bool ShowLive(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (Kind != ToolKind.Command || Status != ToolCallStatus.Running)
+        {
+            return false;
+        }
+
+        double before = Height;
+        _live = text;
+        if (IsOpen)
+        {
+            Show(LiveLines(text));
+        }
+
+        OnPropertyChanged(nameof(HasTail));
+        OnPropertyChanged(nameof(TailLines));
+        OnPropertyChanged(nameof(TailText));
+        OnPropertyChanged(nameof(Lines));
+        OnPropertyChanged(nameof(TailHeight));
+        OnPropertyChanged(nameof(Height));
+        return Height != before;
+    }
+
+    private void Toggle()
+    {
+        if (!CanOpen)
+        {
+            return;
+        }
+
+        IsOpen = !IsOpen;
+        if (IsOpen)
+        {
+            Fill();
+        }
+
+        _measureAgain?.Invoke(this);
+    }
+
+    /// <summary>The opened output: the live text while the call runs or waits, else the kept output, read once.</summary>
+    private void Fill()
+    {
+        if (FollowsOutputEnd)
+        {
+            Show(LiveLines(_live ?? string.Empty));
+            return;
+        }
+
+        if (_kept is not null)
+        {
+            Show(_kept);
+            return;
+        }
+
+        if (_readOutput is null)
+        {
+            Show([new OutputLine(RunSentences.NoOutputKept, IsNote: true)]);
+            return;
+        }
+
+        Show([new OutputLine(RunSentences.ReadingOutput, IsNote: true)]);
+        if (_reading)
+        {
+            return;
+        }
+
+        _reading = true;
+        _readOutput(Seq, output =>
+        {
+            _reading = false;
+            _kept = KeptLines(output);
+            if (IsOpen && !FollowsOutputEnd)
+            {
+                double before = Height;
+                Show(_kept);
+                if (Height != before)
+                {
+                    _measureAgain?.Invoke(this);
+                }
+            }
+        });
+    }
+
+    private void Show(OutputLine[] lines)
+    {
+        _longestLine = lines.Length == 0 ? 0 : lines.Max(line => line.Text.Length);
+        OutputRows.Reset(lines);
+        OnPropertyChanged(nameof(OutputContentWidth));
+        OnPropertyChanged(nameof(OutputHeight));
+        OnPropertyChanged(nameof(Height));
+    }
+
+    private static OutputLine[] LiveLines(string text)
+    {
+        string[] lines = text.Split('\n');
+        int count = lines.Length > 0 && lines[^1].Length == 0 ? lines.Length - 1 : lines.Length;
+        return count == 0 ? [new OutputLine(RunSentences.NoOutputYet, IsNote: true)] : [.. lines.Take(count).Select(Line)];
+    }
+
+    private static OutputLine[] KeptLines(ToolOutput? output) => output switch
+    {
+        null => [new OutputLine(RunSentences.NoOutputKept, IsNote: true)],
+        { Lines.Count: 0, Truncated: false } => [new OutputLine(RunSentences.NoOutput, IsNote: true)],
+        _ => [.. output.Lines.Select(Line), .. output.Truncated ? [new OutputLine(RunSentences.OutputCut, IsNote: true)] : Array.Empty<OutputLine>()],
+    };
+
+    /// <summary>A line as a row draws it: cut where the file view cuts one, with its marker (DQ-198).</summary>
+    private static OutputLine Line(string text) => new(FileViewSentences.Cut(text).Text);
 }
 
 /// <summary>

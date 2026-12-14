@@ -194,6 +194,12 @@ public interface IThreadService
     /// <summary>The newest <paramref name="newestItems"/> items as a ThreadReset, then changes, until cancelled or the thread is removed.</summary>
     IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The kept output of the command call whose <c>tool_call</c> is <paramref name="callSeq"/>, cleaned, as lines (feature
+    /// 0022, AC-3); null when it is not a finished command call of the thread.
+    /// </summary>
+    Task<ToolOutput?> ReadToolOutputAsync(ThreadId thread, long callSeq, CancellationToken cancellationToken);
+
     Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken);
 
     IAsyncEnumerable<EventLogBatch> ObserveEventLogAsync(ThreadId thread, int newestRows, CancellationToken cancellationToken);
