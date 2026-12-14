@@ -126,6 +126,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - A workflow step is its own agent with its own tools and session, sent its `with:` values as fenced data before its task,
   which comes last; the handoff is one store write; an unreadable copy fails that thread closed
   ([0055](docs/decisions/0055-slice-4as-decisions.md); R-063 accepted by the owner).
+- A workflow's `run` of a project command can be `optional: true`; the shipped workflows run without a check command and say no tests ran; the Scratchpad is unchanged ([0064](docs/decisions/0064-a-workflows-check-command-is-optional.md), owner, 2026-12-14).
 - A stray file in the CLI preflight canary is named and, if only plain files were added, can be allowed per pin and
   exact file set, not Blocked; amends 0020 ([0060](docs/decisions/0060-a-stray-file-in-the-canary-is-not-blocked.md),
   [feature 0017](docs/features/0017-the-canary-names-a-stray-file.md); R-068 accepted by the owner, 2026-12-10).
