@@ -1,5 +1,5 @@
 name: Feature cycle
-description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review when it is needed, the decision log and a report. Needs a check command in the project's .saffron/commands.yml.
+description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review every round, the decision log and a report. Needs a check command in the project's .saffron/commands.yml.
 inputs:
   brief: { from: task }
 steps:
@@ -17,7 +17,7 @@ steps:
             feedback: brief_ok.feedback
         - id: brief_ok
           gate:
-            show: [intake.summary, intake.acceptance_criteria, intake.questions, intake.feature_doc]
+            show: [intake.summary, intake.acceptance_criteria, intake.questions, intake.feature_doc, intake.trivial, intake.privacy_pia]
             answers: [accept, revise, stop]
 
   # The proposal, revised until you accept it: passed over for a trivial change.
@@ -40,13 +40,11 @@ steps:
                 show: [architect.summary, architect.proposal, architect.privacy_pia]
                 answers: [accept, revise, stop]
 
-  # Build, check and review; a security review when the change touches security, the privacy screening has a yes or the
-  # architect wrote a privacy assessment. Once it asked for changes it runs every round until it approves.
+  # Build, check and review, then the security review, every round. The owner decided on 2026-12-14 that it always runs
+  # ("Always"): no step's own claim passes it over. The loop ends when infosec approves; a requires_changes goes round
+  # again, and at the round limit you are asked. The reviewer is settled by the inner loop, or by your Accept there.
   - loop:
-      until:
-        any:
-          - infosec is skipped
-          - infosec.verdict in ["approved", "approved_with_exception"]
+      until: infosec.verdict in ["approved", "approved_with_exception"]
       max_rounds: 3
       on_exhausted: ask
       steps:
@@ -84,21 +82,20 @@ steps:
                       diff: thread.diff
                       check: check.summary
                       pr_draft: developer.pr_draft
-        - if:
-            any:
-              - developer.touches_security == true
-              - intake.privacy_pia == true
-              - architect.privacy_pia in ["updated", "new"]
-              - infosec.verdict == "requires_changes"
-          steps:
-            - id: infosec
-              agent: infosec
-              context: fresh
-              with:
-                request: inputs.brief
-                feature_doc: intake.feature_doc
-                diff: thread.diff
-                check: check.summary
+        # What the developer and the intake said about security and privacy is context for infosec, never a reason to skip it.
+        - id: infosec
+          agent: infosec
+          context: fresh
+          with:
+            request: inputs.brief
+            feature_doc: intake.feature_doc
+            proposal: architect.proposal
+            diff: thread.diff
+            files_changed: developer.files_changed
+            touches_security: developer.touches_security
+            privacy_pia: intake.privacy_pia
+            privacy_assessment: architect.privacy_pia
+            check: check.summary
 
   # The decision log. Committing is yours, once the thread is ready to commit.
   - id: decisions
@@ -110,6 +107,10 @@ steps:
       infosec: infosec.summary
       infosec_exceptions: infosec.exceptions
 
+  # Its first line, and Stages' Done row, name infosec's last verdict.
   - report:
       from: all
       save_to: .saffron/reports/
+      headline:
+        title: Security review
+        field: infosec.verdict

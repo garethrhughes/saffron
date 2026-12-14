@@ -87,6 +87,23 @@ public sealed class StagesViewModelTests
     }
 
     [Fact]
+    public async Task The_done_row_keeps_ready_to_commit_at_its_right_and_says_its_headline_under_its_name()
+    {
+        // Review of 3206997, Major 2: the headline is a second line under "Done", never the right label (provisional, with the designer).
+        (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.HeadlinedStages);
+        using (harness)
+        using (thread)
+        {
+            // A finished run opens on its Done row.
+            harness.Ui.Post(() => thread.OpenStages(null));
+
+            harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Last() is var done
+                ? (done.Name, done.RightLabel, done.Note, done.HasNote, done.AccessibleName)
+                : default).ShouldBe(("Done", "ready to commit", Fixtures.HeadlineNote, true, "Done, done, ready to commit, " + Fixtures.HeadlineNote + ", open"));
+        }
+    }
+
+    [Fact]
     public async Task Rows_in_a_block_are_indented_12_more_than_its_title_and_a_finish_row_is_not()
     {
         (Harness harness, ThreadViewModel thread) = await OpenAsync();
@@ -241,7 +258,7 @@ public sealed class StagesViewModelTests
 
             harness.Ui.Run(() => (thread.Stages.Tab, detail.GivenNote)).ShouldBe(
                 (StageTab.Given, "Rebuilt from the workflow and the earlier steps' results, not a copy of what was sent."));
-            harness.Ui.Run(() => detail.GivenLines.Select(line => (line.Text, line.IsDiffLine)).ToList()).ShouldBe(
+            harness.Ui.Run(() => detail.GivenRows.Rows.Select(line => (line.Text, line.IsDiffLine)).ToList()).ShouldBe(
             [
                 ("## plan", false),
                 ("docs/plans/provider-interface.md", false),
@@ -249,6 +266,47 @@ public sealed class StagesViewModelTests
                 ("The thread's diff when this step began: 12,408 characters. The diff itself isn't kept.", true),
             ]);
         }
+    }
+
+    [Fact]
+    public void A_given_line_over_the_file_views_bound_is_cut_there_with_the_same_marker()
+    {
+        // Infosec's final review of 4c, M-3: what a step was given is drawn as rows, each at most 2,000 characters.
+        string longLine = new('x', FileViewSentences.MaxLineCharacters + 1234);
+        StageDetailViewModel detail = new(Fixtures.ReviewerRoundOne with { Given = "## plan\n" + longLine, DiffLine = null }, _ => []);
+
+        detail.GivenRows.Rows.Select(line => (line.Text, line.IsDiffLine, line.CutCharacters)).ShouldBe(
+        [
+            ("## plan", false, 0),
+            (new string('x', FileViewSentences.MaxLineCharacters) + "…1,234 more characters", false, 1234),
+        ]);
+    }
+
+    [Fact]
+    public void A_later_value_with_the_same_given_text_leaves_its_rows_as_they_were_drawn()
+    {
+        // Infosec's final review of 4c, M-3: a running step's updates do not redraw Given.
+        StageDetailViewModel detail = new(Fixtures.ReviewerRoundOne, _ => []);
+        int resets = 0;
+        detail.GivenRows.WasReset += () => resets++;
+
+        detail.Update(Fixtures.ReviewerRoundOne with { Given = new string(Fixtures.ReviewerRoundOne.Given!.AsSpan()) });
+        detail.Update(Fixtures.ReviewerRoundOne with { Given = Fixtures.ReviewerRoundOne.Given + "\nmore" });
+
+        resets.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_later_value_whose_diff_line_changed_draws_the_given_rows_again()
+    {
+        // Review of 3206997, a mutation that survived: the dedupe compares the diff line too, as it decides a row's ink.
+        StageDetailViewModel detail = new(Fixtures.ReviewerRoundOne, _ => []);
+        int resets = 0;
+        detail.GivenRows.WasReset += () => resets++;
+
+        detail.Update(Fixtures.ReviewerRoundOne with { DiffLine = null });
+
+        (resets, detail.GivenRows.Rows.Any(line => line.IsDiffLine)).ShouldBe((1, false));
     }
 
     [Fact]

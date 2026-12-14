@@ -34,6 +34,8 @@ public sealed partial class StagesPane : ContentView
         InitializeComponent();
         KeyboardStop.SetKeys(ListScroll, chord => _stages?.Keys(chord) ?? false);
         Page.SizeChanged += (_, _) => SplitColumns();
+        GivenPage.SizeChanged += (_, _) => FitGiven();
+        GivenList.RowMeasured += _ => FitGiven();
         Loaded += (_, _) =>
         {
             KeyboardStop.FocusedChanged += OnFocusMoved;
@@ -100,6 +102,7 @@ public sealed partial class StagesPane : ContentView
         _detail = detail;
         ToolList.Source = detail?.ToolRows;
         MessageList.Source = detail?.ConversationRows;
+        GivenList.Source = detail?.GivenRows;
         if (detail is not null)
         {
             detail.Updated += QueueDraw;
@@ -155,19 +158,19 @@ public sealed partial class StagesPane : ContentView
         GivenNote.Text = detail.GivenNote;
         GivenNote.IsVisible = detail.HasGiven;
         GivenBox.IsVisible = detail.HasGiven;
-        Given.FormattedText = GivenText(detail);
         GivenNothing.Text = detail.GivenNothing;
         GivenNothing.IsVisible = detail.HasNoGiven;
         SplitColumns();
+        FitGiven();
     }
 
     private void ShowTab()
     {
         StageTab tab = _stages?.Tab ?? StageTab.Result;
         bool shown = _detail is not null;
-        PageScroll.IsVisible = shown && tab is StageTab.Result or StageTab.Given;
+        PageScroll.IsVisible = shown && tab == StageTab.Result;
         ResultPage.IsVisible = tab == StageTab.Result;
-        GivenPage.IsVisible = tab == StageTab.Given;
+        GivenPage.IsVisible = shown && tab == StageTab.Given;
         ToolList.IsVisible = shown && tab == StageTab.ToolCalls && _detail!.HasToolCalls;
         MessageList.IsVisible = shown && tab == StageTab.Conversation && _detail!.HasConversation;
         string? empty = tab switch
@@ -218,18 +221,14 @@ public sealed partial class StagesPane : ContentView
         return text;
     }
 
-    // DQ-195: what the step was given, its diff's line in the secondary ink.
-    private static FormattedString GivenText(StageDetailViewModel detail)
+    // What it was given is as high as its rows, and at most the room the tab leaves under its note (M-3); the list scrolls inside.
+    private void FitGiven()
     {
-        FormattedString text = new();
-        for (int index = 0; index < detail.GivenLines.Count; index++)
+        double room = GivenPage.Height - GivenPage.Padding.VerticalThickness - GivenNote.Height - GivenPage.RowSpacing - GivenBox.Padding.VerticalThickness;
+        if (GivenPage.Height > 0 && room > 0)
         {
-            GivenLine line = detail.GivenLines[index];
-            string ending = index < detail.GivenLines.Count - 1 ? "\n" : string.Empty;
-            text.Spans.Add(Span(line.Text + ending, line.IsDiffLine ? "Color.TextSecondary" : "Color.TextPrimary", mono: false));
+            GivenList.HeightRequest = Math.Min(GivenList.Extent, room);
         }
-
-        return text;
     }
 
     // A run in its label's style; a literal in Geist Mono 12 (the label's own face otherwise).

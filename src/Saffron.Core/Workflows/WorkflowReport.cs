@@ -35,12 +35,21 @@ public static class WorkflowReport
         return date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "-" + threadId[^Math.Min(IdCharacters, threadId.Length)..] + ".md";
     }
 
-    /// <summary>The report: <c># name</c>, the date, then <c>## n. step (round r)</c>, its doer and outcome, and each returned field.</summary>
-    public static string Compose(string workflowName, DateOnly date, IReadOnlyList<ReportExecution> executions)
+    /// <summary>
+    /// The report: its <paramref name="headline"/> when the workflow's report has one (infosec's final review of 4c, M-1:
+    /// the first thing it says), then <c># name</c>, the date, then <c>## n. step (round r)</c>, its doer and outcome, and
+    /// each returned field.
+    /// </summary>
+    public static string Compose(string workflowName, DateOnly date, IReadOnlyList<ReportExecution> executions, string? headline = null)
     {
         ArgumentNullException.ThrowIfNull(workflowName);
         ArgumentNullException.ThrowIfNull(executions);
         StringBuilder report = new();
+        if (headline is not null)
+        {
+            report.Append(headline).Append("\n\n");
+        }
+
         report.Append("# ").Append(workflowName).Append("\n\n").Append(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append("\n\n");
         if (executions.Count == 0)
         {

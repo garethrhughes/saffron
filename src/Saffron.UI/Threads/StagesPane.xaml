@@ -30,7 +30,7 @@
                                 <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
                             </DataTrigger>
                         </Border.Triggers>
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Stages.RowItemGap}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Stages.RowItemGap}">
                             <c:StatusMark Grid.Column="0" Kind="{Binding Mark}" VerticalOptions="Center" />
                             <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
                                    TextColor="{DynamicResource Color.TextPrimary}" VerticalOptions="Center" LineBreakMode="TailTruncation">
@@ -49,6 +49,10 @@
                                     </DataTrigger>
                                 </Label.Triggers>
                             </Label>
+                            <!-- The Done row's headline under its name, wrapping, never cut (review of 3206997, Major 2; provisional). -->
+                            <Label Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Note}" d:DesignId.Id="{Binding NoteDesignId}"
+                                   Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="WordWrap"
+                                   Margin="{x:Static d:Metrics+Stages.RowNoteMargin}" IsVisible="{Binding HasNote}" />
                         </Grid>
                     </Border>
                     <!-- The keyboard highlight while the list has focus: the focus ring of the designer's button states, drawn on
@@ -184,7 +188,8 @@
                 </Border>
             </Grid>
 
-            <!-- Result and What it was given scroll as one page; Tool calls and Conversation are the transcript's rows. -->
+            <!-- Result scrolls as one page; What it was given is one row per line, and Tool calls and Conversation are the
+                 transcript's rows, each in a virtual list. -->
             <ScrollView Grid.Row="1" x:Name="PageScroll" IsVisible="False">
                 <Grid x:Name="Page" Padding="{x:Static d:Metrics+Stages.BodyPadding}">
                     <Grid x:Name="ResultPage" ColumnSpacing="{x:Static d:Metrics+Stages.BodyGap}" IsVisible="False">
@@ -237,21 +242,24 @@
                             </VerticalStackLayout>
                         </Border>
                     </Grid>
-
-                    <!-- What it was given: DQ-195's line above the text; the diff's line drawn in the secondary ink. -->
-                    <VerticalStackLayout x:Name="GivenPage" Spacing="{x:Static d:Metrics+Stages.GivenGap}" IsVisible="False">
-                        <Label x:Name="GivenNote" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
-                        <Border x:Name="GivenBox" StrokeThickness="0" BackgroundColor="{DynamicResource Color.TermBg}"
-                                Padding="{x:Static d:Metrics+Stages.GivenPadding}">
-                            <Border.StrokeShape>
-                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.GivenRadius}" />
-                            </Border.StrokeShape>
-                            <c:SelectableLabel x:Name="Given" Style="{StaticResource Text.StageGiven}" LineBreakMode="WordWrap" />
-                        </Border>
-                        <Label x:Name="GivenNothing" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
-                    </VerticalStackLayout>
                 </Grid>
             </ScrollView>
+
+            <!-- What it was given: DQ-195's line above the text; the diff's line drawn in the secondary ink. One row per line in a
+                 virtual list (infosec's final review of 4c, M-3), its height the rows' and at most the room left. -->
+            <Grid Grid.Row="1" x:Name="GivenPage" IsVisible="False" Padding="{x:Static d:Metrics+Stages.BodyPadding}"
+                  RowSpacing="{x:Static d:Metrics+Stages.GivenGap}" RowDefinitions="Auto,*">
+                <Label x:Name="GivenNote" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                <Label x:Name="GivenNothing" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
+                <Border Grid.Row="1" x:Name="GivenBox" d:DesignId.Id="pre:given" StrokeThickness="0" BackgroundColor="{DynamicResource Color.TermBg}" VerticalOptions="Start"
+                        Padding="{x:Static d:Metrics+Stages.GivenPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.GivenRadius}" />
+                    </Border.StrokeShape>
+                    <c:VirtualList x:Name="GivenList" SemanticProperties.Description="{Binding GivenText}"
+                                   RowTemplate="{x:Static t:GivenLineRowTemplate.Instance}" FollowsTail="False" />
+                </Border>
+            </Grid>
 
             <c:VirtualList Grid.Row="1" x:Name="ToolList" IsVisible="False" SemanticProperties.Description="{Binding ToolCallsText}"
                            RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"

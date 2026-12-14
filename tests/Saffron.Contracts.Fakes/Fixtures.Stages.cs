@@ -15,6 +15,18 @@ public static partial class Fixtures
     /// <summary>RunView's finished run, Stages open at the reviewer's first round on its Result tab (RunView).</summary>
     public const string StagesOpen = "stages-open";
 
+    /// <summary>As <see cref="StagesOpen"/>, with Feature cycle's longest headline under the Done row's name (review of 3206997, Major 2).</summary>
+    public const string StagesHeadline = "stages-headline";
+
+    /// <summary>
+    /// As <see cref="StagesOpen"/>, on its What it was given tab (review of 3206997, Minor 7), given <see cref="WrappedGiven"/>:
+    /// its box is as tall as its rows, so how a line wraps sets its height.
+    /// </summary>
+    public const string StagesGiven = "stages-given";
+
+    /// <summary>As <see cref="StagesGiven"/>, given more lines than the tab has room for and one past the 2,000-character cut.</summary>
+    public const string StagesGivenLong = "stages-given-long";
+
     /// <summary>The row <see cref="StagesOpen"/> opens: the reviewer of round 1.</summary>
     public const string ReviewerRoundOneKey = "s12";
 
@@ -81,6 +93,22 @@ public static partial class Fixtures
         Finished: true,
         ReportPath: ".saffron/reports/provider-interface.md");
 
+    /// <summary>The longest headline Feature cycle's Done row says (review of 3206997, Major 2).</summary>
+    public const string HeadlineNote = "Security review: requires changes, accepted at the round limit";
+
+    /// <summary>RunView's list with Feature cycle's headline under the Done row's name (review of 3206997, Major 2).</summary>
+    public static StagesView HeadlinedStages { get; } = RunViewStages with
+    {
+        Sections =
+        [
+            .. RunViewStages.Sections.Take(RunViewStages.Sections.Count - 1),
+            RunViewStages.Sections[^1] with
+            {
+                Rows = [RunViewStages.Sections[^1].Rows[0], RunViewStages.Sections[^1].Rows[1] with { Note = HeadlineNote }],
+            },
+        ],
+    };
+
     /// <summary>RunView's opened stage: the reviewer of round 1, what it returned, and the loop going round again.</summary>
     public static StageDetail ReviewerRoundOne { get; } = new(
         new StageRow(ReviewerRoundOneKey, StageKind.Agent, "review", "Reviewer", 3, 1, StageMark.Done, "changes requested", ReturnedMeaning.Danger),
@@ -140,13 +168,34 @@ public static partial class Fixtures
         return world;
     }
 
-    private static FakeWorld WithStagesOpen(TimeProvider? time)
+    /// <summary>
+    /// What <see cref="StagesGiven"/>'s reviewer was given: a line of ten 60-character words, which wraps to fewer rows at any
+    /// character than at spaces (re-review of 20175f1: the geometry guard tells CharacterWrap from WordWrap).
+    /// </summary>
+    public static string WrappedGiven { get; } = string.Join(
+        "\n",
+        [
+            "## plan", "docs/plans/provider-interface.md", "## findings",
+            string.Join(' ', Enumerable.Range(0, 10).Select(word => new string((char)('a' + word), 60))),
+            "## diff", ReviewerRoundOne.DiffLine!,
+        ]);
+
+    /// <summary>What <see cref="StagesGivenLong"/>'s reviewer was given: 80 numbered lines, one of 3,000 characters, then the diff's line.</summary>
+    public static string LongGiven { get; } = string.Join(
+        "\n",
+        [
+            "## plan", "docs/plans/provider-interface.md", "## findings", new string('x', 3000),
+            .. Enumerable.Range(1, 80).Select(line => "line " + line.ToString(System.Globalization.CultureInfo.InvariantCulture) + " of what the reviewer was given"),
+            "## diff", ReviewerRoundOne.DiffLine!,
+        ]);
+
+    private static FakeWorld WithStagesOpen(TimeProvider? time, StagesView? view = null, StageDetail? detail = null)
     {
         FakeWorld world = ActiveThread(time);
         world.Threads.AddThread(MainHeader(ThreadState.Done), WorkflowItems, new ComposerState(SendBlock.None, ReplyChips), ExampleEvents);
         world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.Done, ThreadStateReason.None), ProjectSaffron, 0));
-        world.Stages.Publish(MainThread, RunViewStages);
-        world.Stages.PublishDetail(MainThread, ReviewerRoundOneKey, ReviewerRoundOne);
+        world.Stages.Publish(MainThread, view ?? RunViewStages);
+        world.Stages.PublishDetail(MainThread, ReviewerRoundOneKey, detail ?? ReviewerRoundOne);
         return world;
     }
 }

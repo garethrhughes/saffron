@@ -111,9 +111,21 @@ public sealed partial class Gtk4Shell
             }
 
             // RunView and StagesDetails: Stages open on Reviewer, round 1, once the thread's workflow has arrived (feature 0018).
-            if (world is not null && options.FidelityFixture == Fixtures.StagesOpen && shell.Workspace is { } stagesWorkspace)
+            if (world is not null && (options.FidelityFixture == Fixtures.StagesOpen || options.FidelityFixture == Fixtures.StagesHeadline)
+                && shell.Workspace is { } stagesWorkspace)
             {
                 WhenOpenThread(stagesWorkspace, thread => WhenStagesArrive(thread, () => thread.OpenStages(Fixtures.ReviewerRoundOneKey)));
+            }
+
+            // The same, on What it was given (review of 3206997, Minor 7), short and past the tab's room.
+            if (world is not null && (options.FidelityFixture == Fixtures.StagesGiven || options.FidelityFixture == Fixtures.StagesGivenLong)
+                && shell.Workspace is { } givenWorkspace)
+            {
+                WhenOpenThread(givenWorkspace, thread => WhenStagesArrive(thread, () =>
+                {
+                    thread.OpenStages(Fixtures.ReviewerRoundOneKey);
+                    thread.Stages.ShowGivenCommand.Execute(null);
+                }));
             }
 
             // WorkflowCards' file view (DQ-193, DQ-194): the sign-off card's plan link opened, as a click would.

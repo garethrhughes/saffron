@@ -27,6 +27,7 @@ public static class WorkflowParser
     public const int MaxShown = 16;
     public const int MaxCommandLength = 4096;
     public const int MaxLiteralLength = 4096;
+    public const int MaxHeadlineTitleLength = 64;
 
     public static IReadOnlyList<string> DefaultAnswers { get; } = ["accept", "revise", "stop"];
 
@@ -54,12 +55,13 @@ public static class WorkflowParser
         ["call"] = ["call", "id", "with"],
     };
 
-    /// <summary>The keys inside a block's own value (<c>loop:</c>, <c>gate:</c>, ...), and inside an agent step's <c>limits:</c> and a publish's <c>pull_request:</c>.</summary>
+    /// <summary>The keys inside a block's own value (<c>loop:</c>, <c>gate:</c>, ...), and inside an agent step's <c>limits:</c>, a publish's <c>pull_request:</c> and a report's <c>headline:</c>.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> InnerKeys { get; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
     {
         ["loop"] = ["until", "max_rounds", "on_exhausted", "steps"],
         ["gate"] = ["show", "answers"],
-        ["report"] = ["from", "save_to"],
+        ["report"] = ["from", "save_to", "headline"],
+        ["headline"] = ["title", "field"],
         ["publish"] = ["pull_request"],
         ["pull_request"] = ["body_from"],
         ["limits"] = ["turns", "budget_usd"],
@@ -458,7 +460,7 @@ public static class WorkflowParser
                     }
 
                     string saveTo = report.Find("save_to") is { } s ? RelativeFolder(s) : ".saffron/reports/";
-                    return new ReportBlock(block.Id ?? block.GivenId!, line, from, saveTo);
+                    return new ReportBlock(block.Id ?? block.GivenId!, line, from, saveTo) { Headline = report.Find("headline") is { } h ? Headline(h, state) : null };
                 }
 
             case "publish":
@@ -640,6 +642,30 @@ public static class WorkflowParser
         }
 
         return new StepLimits(turns, budget);
+    }
+
+    /// <summary>
+    /// A report's <c>headline:</c> (infosec's final review of 4c, M-1): its title, and the one step field whose last value it
+    /// names. The title is shown as written, so a character that draws as nothing or moves its neighbours is refused.
+    /// </summary>
+    private static ReportHeadline Headline(YamlNode node, State state)
+    {
+        YamlMap headline = Map(node, "headline");
+        Known(headline, [.. InnerKeys["headline"]]);
+        YamlNode titleNode = Required(headline, "title");
+        string title = Text(titleNode, "title", MaxHeadlineTitleLength);
+        if (!string.Equals(HiddenCharacters.Replace(title), title, StringComparison.Ordinal))
+        {
+            throw new DefinitionFormatException(titleNode.Line, "title has a character that draws as nothing or moves its neighbours.");
+        }
+
+        YamlNode fieldNode = Required(headline, "field");
+        string text = Text(fieldNode, "field", 256);
+        Reference field = References.TryParse(text, out _) is { Kind: ReferenceKind.Step, Fields.Count: 1 } step
+            ? step
+            : throw new DefinitionFormatException(fieldNode.Line, "headline's field is one field of a step, such as infosec.verdict.");
+        state.Uses.Add((field, fieldNode.Line));
+        return new ReportHeadline(title, field);
     }
 
     private static string RelativeFolder(YamlNode node)

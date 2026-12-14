@@ -1,0 +1,25 @@
+{
+  "frame": "REGRESSION GUARD: What it was given at 1440 by 900 (no frame; RunView's body, review of 3206997)",
+  "elements": [
+    {
+      "id": "section:Stage detail",
+      "reference": "section:Stage detail",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "pre:given",
+      "reference": "pre:given",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

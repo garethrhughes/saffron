@@ -49,6 +49,14 @@ public sealed partial class StageRowEntry : StageListEntry
 
     public bool HasRightLabel => RightLabel.Length > 0;
 
+    /// <summary>The line under the name: the Done row's headline (review of 3206997, Major 2); empty for none.</summary>
+    public string Note => _row.Note ?? string.Empty;
+
+    public bool HasNote => Note.Length > 0;
+
+    /// <summary>The id the fidelity check knows the note by; null for a row with none.</summary>
+    public string? NoteDesignId => HasNote ? "div:" + Name + " note" : null;
+
     public StatusMarkKind Mark { get; }
 
     public Thickness Padding { get; }

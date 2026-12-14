@@ -88,6 +88,8 @@ public sealed class ReturnsDeclarationTests
     [InlineData("  x: { type: text, fields: { y: { type: text } } }\n", "has fields but is not objects")]
     [InlineData("  x: { type: objects, fields: { y: { type: objects, fields: { z: { type: text } } } } }\n", "one level only")]
     [InlineData("  x: { type: text, colour: red }\n", "unknown key colour")]
+    [InlineData("  x: { type: one_of, values: [approved, \"appro\u202Eved\"] }\n", "has a character that draws as nothing")]
+    [InlineData("  x: { type: one_of, values: [\"pass\u200B\"] }\n", "has a character that draws as nothing")]
     public void A_bad_declaration_is_refused_on_its_line(string block, string reason)
     {
         DefinitionFormatException problem = Should.Throw<DefinitionFormatException>(() => Returns(block));

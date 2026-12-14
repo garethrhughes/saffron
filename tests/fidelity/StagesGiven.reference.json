@@ -1,0 +1,27 @@
+{
+  "frame": "REGRESSION GUARD: What it was given at 1440 by 900 (no frame; RunView's body, review of 3206997)",
+  "title": "What it was given, short (review of 3206997, Minor 7; re-review of 20175f1): the box sits in the detail's body, 24 in from each side, so x 648 and 768 wide; its top is the measured place under DQ-195's line, 3 below it. It is as tall as its rows: 15 rows (each 60-character word on a row of its own) and 10 padding above and below, 313",
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "section",
+      "label": "Stage detail",
+      "x": 624,
+      "y": 144.5,
+      "w": 816,
+      "h": 755.5
+    },
+    {
+      "tag": "pre",
+      "label": "given",
+      "x": 648,
+      "y": 238,
+      "w": 768,
+      "h": 313
+    }
+  ]
+}

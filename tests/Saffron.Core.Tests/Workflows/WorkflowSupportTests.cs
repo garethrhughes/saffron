@@ -1,3 +1,4 @@
+using Saffron.Core.Definitions;
 using Saffron.Core.Workflows;
 using Shouldly;
 using Xunit;
@@ -42,4 +43,36 @@ public sealed class WorkflowSupportTests
 
         WorkflowSupport.FirstNotRun(Of(review)).ShouldBeNull();
     }
+
+    [Theory]
+    [InlineData("verdict", null)]
+    [InlineData("touches_security", null)]
+    [InlineData("summary", "infosec.summary is not a one_of or boolean field that infosec returns, so a headline cannot name it.")]
+    [InlineData("nothing", "infosec.nothing is not a one_of or boolean field that infosec returns, so a headline cannot name it.")]
+    public void A_headline_names_a_one_of_or_boolean_field_an_agent_returns(string field, string? problem)
+    {
+        // Review of 3206997, Minor 5, and infosec's note: a headline shows a value from a closed set, never free text.
+        ReturnsDeclaration returns = new(
+        [
+            new ReturnField("verdict", ReturnFieldType.OneOf, null, ["approved", "requires_changes"], []),
+            new ReturnField("touches_security", ReturnFieldType.Boolean, null, [], []),
+            new ReturnField("summary", ReturnFieldType.Text, null, [], []),
+        ]);
+        AgentBlock infosec = new("infosec", 3, "infosec", [], StepContext.Fresh, null);
+        WorkflowDefinition workflow = Of(infosec, Headlined(new Reference(ReferenceKind.Step, "infosec", [field])));
+
+        WorkflowSupport.HeadlineProblem(workflow, agent => agent == "infosec" ? returns : null).ShouldBe(problem is null ? ((int, string)?)null : (7, problem));
+    }
+
+    [Fact]
+    public void A_headline_may_name_a_gates_decision_and_never_a_run_steps_field()
+    {
+        WorkflowDefinition gated = Of(new GateBlock("ok", 3, [], ["accept", "stop"]), Headlined(new Reference(ReferenceKind.Step, "ok", ["decision"])));
+        WorkflowDefinition ran = Of(new RunBlock("check", 3, "make", []), Headlined(new Reference(ReferenceKind.Step, "check", ["exit_code"])));
+
+        (WorkflowSupport.HeadlineProblem(gated, _ => null), WorkflowSupport.HeadlineProblem(ran, _ => null)).ShouldBe(
+            (((int, string)?)null, (7, "check.exit_code is not a one_of or boolean field that check returns, so a headline cannot name it.")));
+    }
+
+    private static ReportBlock Headlined(Reference field) => new(null, 7, "all", "reports") { Headline = new ReportHeadline("Security review", field) };
 }

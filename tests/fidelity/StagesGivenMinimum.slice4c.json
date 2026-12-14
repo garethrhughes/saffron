@@ -1,0 +1,25 @@
+{
+  "frame": "REGRESSION GUARD: What it was given at 960 by 640, its words wrapped at any character (no frame; RunView's body, re-review of 20175f1)",
+  "elements": [
+    {
+      "id": "section:Stage detail",
+      "reference": "section:Stage detail",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "pre:given",
+      "reference": "pre:given",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

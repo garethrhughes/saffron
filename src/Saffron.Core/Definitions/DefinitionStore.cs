@@ -280,6 +280,11 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 agents.Add(agent.Agent);
             }
 
+            if (WorkflowSupport.HeadlineProblem(workflow, name => agents.FirstOrDefault(agent => agent.Agent.Name == name)?.Agent.Returns) is { } headline)
+            {
+                throw new DefinitionFormatException(headline.Line, headline.Message);
+            }
+
             LoadedCommands? commands = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
             return new WorkflowLoad(new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents, commands), workflow.Name, workflow.Description, null);
         }

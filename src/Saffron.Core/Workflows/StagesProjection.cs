@@ -26,6 +26,19 @@ public static class StagesProjection
         return fold.View();
     }
 
+    /// <summary>The headline the workflow's report names (infosec's final review of 4c, M-1); null when its report has none.</summary>
+    public static string? Headline(IEnumerable<StoredEvent> events, WorkflowDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        StagesFold fold = new(definition);
+        foreach (StoredEvent stored in events)
+        {
+            fold.Apply(stored);
+        }
+
+        return fold.Headline();
+    }
+
     /// <summary>The event kinds the view is built from: anything else leaves it as it is.</summary>
     public static IReadOnlyList<string> Kinds { get; } =
     [
@@ -91,6 +104,31 @@ public sealed class StagesFold
     public const string DoneName = "Done";
 
     public const string ReadyToCommit = "ready to commit";
+
+    /// <summary>A headline's outcome when its step was last passed over (infosec's final review of 4c, M-1).</summary>
+    public const string HeadlineSkipped = "skipped";
+
+    /// <summary>A headline's outcome when its step has not run.</summary>
+    public const string HeadlineNotRun = "not run";
+
+    /// <summary>A headline's outcome when its step ended without the field as text.</summary>
+    public const string HeadlineNoValue = "no value";
+
+    /// <summary>
+    /// After a headline's value when the loop holding its step ended at its limit with that field's own clause false, and
+    /// <c>on_exhausted: ask</c>: the user went on (Accept as it is).
+    /// </summary>
+    public const string AcceptedAtRoundLimit = ", accepted at the round limit";
+
+    /// <summary>As <see cref="AcceptedAtRoundLimit"/>, with <c>on_exhausted: continue</c>: nobody accepted anything (review of 3206997, Major 1).</summary>
+    public const string RoundsRanOut = ", rounds ran out";
+
+    /// <summary>A boolean headline value, as its JSON says it.</summary>
+    private const string JsonTrue = "true";
+
+    private const string JsonFalse = "false";
+
+    private const string HeadlineSeparator = ": ";
 
     /// <summary>The Done row's key.</summary>
     public const string DoneKey = "done";
@@ -246,8 +284,112 @@ public sealed class StagesFold
             ? EventProjection.MeaningOf(value)
             : ReturnedMeaning.Plain;
 
-    /// <summary>The Done row (RunView): the workflow reached its end.</summary>
-    internal static StageRow DoneRow() => new(DoneKey, StageKind.Done, string.Empty, DoneName, Number: null, Round: null, StageMark.Done, ReadyToCommit);
+    /// <summary>
+    /// The Done row (RunView): the workflow reached its end, "ready to commit". When its report has a headline, it is the row's
+    /// note, a line under its name (infosec's final review of 4c, M-1; review of 3206997, Major 2), so a security review
+    /// accepted at the round limit is never hidden and the right label stays short.
+    /// </summary>
+    internal StageRow DoneRow() => new(
+        DoneKey, StageKind.Done, string.Empty, DoneName, Number: null, Round: null, StageMark.Done, ReadyToCommit, Note: Headline());
+
+    /// <summary>
+    /// "&lt;title&gt;: &lt;outcome&gt;" for the workflow's report's headline (infosec's final review of 4c, M-1): the last value
+    /// its field returned, with underscores as spaces, followed by <see cref="AcceptedAtRoundLimit"/> or
+    /// <see cref="RoundsRanOut"/> when the loop holding the step ended at its limit with the field's own clause false; or
+    /// skipped, not run, or no value. Null when no report has a headline.
+    /// </summary>
+    internal string? Headline()
+    {
+        if (_definition.AllBlocks().OfType<ReportBlock>().LastOrDefault(report => report.Headline is not null)?.Headline is not { } headline)
+        {
+            return null;
+        }
+
+        StageExecution? last = _lastByStep.GetValueOrDefault(headline.Field.Name);
+        string outcome = last switch
+        {
+            null => HeadlineNotRun,
+            { IsSkip: true } => HeadlineSkipped,
+            { Finished: { Outcome: StepOutcomes.Completed, Output: { ValueKind: JsonValueKind.Object } output } }
+                when Said(StepMessage.Field(output, headline.Field.Fields)) is { } value
+                => value + RoundLimitSuffix(last, headline.Field, output),
+            _ => HeadlineNoValue,
+        };
+        return HiddenCharacters.Replace(headline.Title + HeadlineSeparator + outcome);
+    }
+
+    /// <summary>
+    /// A headline field's value as said: a one_of value with underscores as spaces, a boolean as its JSON (<c>true</c>,
+    /// <c>false</c>; re-review of 20175f1); null for anything else.
+    /// </summary>
+    private static string? Said(JsonElement? value) => value?.ValueKind switch
+    {
+        JsonValueKind.String => Spaced(value.Value.GetString()!),
+        JsonValueKind.True => JsonTrue,
+        JsonValueKind.False => JsonFalse,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The suffix the headline's value takes (review of 3206997, Major 1): only when the innermost loop holding the step's last
+    /// run ended after it with its <c>until</c> false, and the clauses of that <c>until</c> that read the field's step are false
+    /// for the value it returned, so the loop ran out on this field and not on another step's. ", accepted at the round
+    /// limit" when the loop asks, ", rounds ran out" when it goes on by itself; none otherwise.
+    /// </summary>
+    private string RoundLimitSuffix(StageExecution execution, Reference field, JsonElement output)
+    {
+        List<WorkflowBlock> blocks = Walk(execution.Frames);
+        for (int depth = Math.Min(execution.Frames.Count - 2, blocks.Count - 1); depth >= 0; depth--)
+        {
+            if (blocks[depth] is not LoopBlock loop)
+            {
+                continue;
+            }
+
+            // The loop's place: each frame's index and branch, as a condition's path names it.
+            List<(int I, string? Branch)> place = [.. execution.Frames.Take(depth + 1).Select(frame => (frame.I, frame.Branch))];
+            (long Seq, string? Execution, ConditionPayload Payload) until = _conditions.LastOrDefault(condition => condition.Seq > execution.LastSeq
+                && condition.Payload.Kind == WorkflowWalker.UntilKind && condition.Payload.Path.Select(frame => (frame.I, frame.Branch)).SequenceEqual(place));
+            if (until.Payload is not { Result: false })
+            {
+                return string.Empty;
+            }
+
+            List<Condition> own = [.. Clauses(loop.Until).Where(clause => ReadsStep(clause, field.Name))];
+            if (own.Count == 0 || own.Any(clause => ConditionEvaluator.Evaluate(clause, new OneStepValues(field.Name, output))))
+            {
+                return string.Empty;
+            }
+
+            return loop.OnExhausted == OnExhausted.Ask ? AcceptedAtRoundLimit : RoundsRanOut;
+        }
+
+        return string.Empty;
+    }
+
+    private static IEnumerable<Condition> Clauses(Condition condition) => condition switch
+    {
+        AllCondition all => all.Conditions.SelectMany(Clauses),
+        AnyCondition any => any.Conditions.SelectMany(Clauses),
+        _ => [condition],
+    };
+
+    private static bool ReadsStep(Condition clause, string step) => clause switch
+    {
+        CompareCondition compare => compare.Reference is { Kind: ReferenceKind.Step } reference && reference.Name == step,
+        InCondition within => within.Reference is { Kind: ReferenceKind.Step } reference && reference.Name == step,
+        SkippedCondition skipped => skipped.StepId == step,
+        _ => false,
+    };
+
+    /// <summary>What a clause reads, from the one step's output it was given: any other step's value is unknown.</summary>
+    private sealed class OneStepValues(string step, JsonElement output) : IWorkflowValues
+    {
+        public JsonElement? Resolve(Reference reference) =>
+            reference.Kind == ReferenceKind.Step && reference.Name == step ? StepMessage.Field(output, reference.Fields) : null;
+
+        public bool IsSkipped(string stepId) => false;
+    }
 
     /// <summary>The block a frame path points at, by the path, or by the step's id when the path does not resolve against the copy.</summary>
     internal WorkflowBlock? BlockAt(IReadOnlyList<CursorFrame> frames, string? step)
@@ -451,7 +593,8 @@ public sealed class StagesFold
         return null;
     }
 
-    private static string Spaced(string value) => value.Replace('_', ' ');
+    // A value an agent returned: an older log may hold one the declaration now refuses (infosec's final review of 4c, L-1).
+    private static string Spaced(string value) => HiddenCharacters.Replace(value.Replace('_', ' '));
 
     private static StageKind KindOf(WorkflowBlock? block, string? agent) => block switch
     {
@@ -465,7 +608,7 @@ public sealed class StagesFold
     internal static string NameOf(WorkflowBlock? block, string step, string? agent = null) => block switch
     {
         AgentBlock agentStep => agentStep.Agent,
-        null => agent ?? step,
+        null => HiddenCharacters.Replace(agent ?? step),
         _ => step,
     };
 
@@ -554,8 +697,10 @@ public sealed class StagesFold
                     break;
                 case IfBlock branch:
                     bool otherwise = containers[depth].Branch == "else";
-                    levels.Add((otherwise ? "Else" : "If") + Separator + branch.WhenText);
-                    (kind, condition) = (otherwise ? StageSectionKind.Else : StageSectionKind.If, branch.WhenText);
+                    // The parser refuses a hidden character in a condition's string; the copy is drawn safely anyway (L-1).
+                    string when = HiddenCharacters.Replace(branch.WhenText);
+                    levels.Add((otherwise ? "Else" : "If") + Separator + when);
+                    (kind, condition) = (otherwise ? StageSectionKind.Else : StageSectionKind.If, when);
                     break;
                 default:
                     break;
@@ -662,7 +807,8 @@ public sealed class StagesFold
             1 => agents[0] + " loops",
             _ => string.Join(", ", agents.Take(agents.Count - 1)) + " and " + agents[^1] + " loop",
         };
-        return new StripLoop(agents, loop.UntilText, round, loop.MaxRounds, who + " until " + loop.UntilText);
+        string until = HiddenCharacters.Replace(loop.UntilText);
+        return new StripLoop(agents, until, round, loop.MaxRounds, who + " until " + until);
     }
 
     private static IEnumerable<WorkflowBlock> Inner(IReadOnlyList<WorkflowBlock> blocks) =>

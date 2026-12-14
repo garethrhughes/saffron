@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 using Saffron.Core.Threads;
 
 namespace Saffron.Core.Workflows;
@@ -43,7 +44,7 @@ public static class StageDetails
 
         if (key == StagesFold.DoneKey)
         {
-            return fold.View().Finished ? new StageDetail(StagesFold.DoneRow(), Result: null, Given: null, [], [], Next: null) : null;
+            return fold.View().Finished ? new StageDetail(fold.DoneRow(), Result: null, Given: null, [], [], Next: null) : null;
         }
 
         if (fold.Executions.FirstOrDefault(candidate => candidate.Key == key) is not StageExecution execution)
@@ -65,7 +66,8 @@ public static class StageDetails
             // A step sent "(none)" is shown "(none)", as the composer sent it; DQ-195's line stands only where a diff was sent, or
             // where the log does not say (a log written before the size was, or a step still running).
             diffLine = WorkflowSupport.GivesDiff(step) && execution.Diff is not { Characters: null } ? DiffLine(execution.Diff?.Characters) : null;
-            given = Given(events, definition, step, execution.StartSeq, diffLine);
+            // Infosec's final review of 4c, L-2: the copy drawn, never what the agent was sent, has its hidden characters replaced.
+            given = HiddenCharacters.Replace(Given(events, definition, step, execution.StartSeq, diffLine), keepLineBreaksAndTabs: true);
         }
 
         HashSet<string> ids = new(execution.Ids, StringComparer.Ordinal);
@@ -74,7 +76,7 @@ public static class StageDetails
         List<ThreadItem> items = EventProjection.ToItems(own, [.. events.Where(stored => stored.Kind == EventKinds.ToolResult)]);
         return new StageDetail(
             row, result, given, [.. items.OfType<ToolCallItem>()], [.. items.Where(item => item is UserMessageItem or AgentMessageItem or AskedAgainItem)],
-            Next(fold, execution), diffLine);
+            Drawn(Next(fold, execution)), diffLine);
     }
 
     /// <summary>DQ-195's line, with the size of the diff the step was sent when its events recorded one.</summary>
@@ -170,6 +172,14 @@ public static class StageDetails
 
         return null;
     }
+
+    /// <summary>The condition as written and the sentence, drawn safely (infosec's final review of 4c, L-1): the parser refuses a hidden character in a condition's string.</summary>
+    private static StageNext? Drawn(StageNext? next) => next is null ? null : next with
+    {
+        Condition = HiddenCharacters.Replace(next.Condition),
+        Sentence = HiddenCharacters.Replace(next.Sentence),
+        Step = next.Step is null ? null : HiddenCharacters.Replace(next.Step),
+    };
 
     private static StageNext Until(StagesFold fold, LoopBlock loop, ConditionPayload condition, long seq)
     {

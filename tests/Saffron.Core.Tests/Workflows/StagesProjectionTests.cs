@@ -556,6 +556,345 @@ public sealed class StagesProjectionTests
         (detail.DiffLine, detail.Given!.Contains("### changes\n```\n(none)\n```", StringComparison.Ordinal)).ShouldBe(((string?)null, true));
     }
 
+    /// <summary>Feature cycle's security review (infosec's final review of 4c, M-1): a loop until infosec is skipped or approves, and a report that names it.</summary>
+    private const string Secured = """
+        name: Secured
+        steps:
+          - loop:
+              until:
+                any:
+                  - infosec is skipped
+                  - infosec.verdict in ["approved", "approved_with_exception"]
+              max_rounds: 2
+              on_exhausted: ask
+              steps:
+                - agent: developer
+                - if: developer.touches_security == true
+                  steps:
+                    - agent: infosec
+          - report:
+              headline:
+                title: Security review
+                field: infosec.verdict
+        """;
+
+    private static readonly Dictionary<string, string> InfosecTypes = new() { ["verdict"] = "one_of" };
+
+    /// <summary>Secured, with infosec's verdict in each round (null for a skip), the loop's until as it ended each round, then the report and done.</summary>
+    private static Log SecuredLog(params (string? Verdict, bool Until)[] rounds)
+    {
+        Log log = new();
+        log.State("working");
+        for (int index = 0; index < rounds.Length; index++)
+        {
+            int round = index + 1;
+            string developer = "d" + round.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            log.Step(developer, "developer", [new(0, Round: round), new(0)], begins: true, round: round);
+            log.End(developer, "developer", Developer, DeveloperTypes);
+            if (rounds[index].Verdict is string verdict)
+            {
+                log.Condition(developer, [new(0, Round: round), new(1)], "if", result: true, round: null);
+                string infosec = "i" + round.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                log.Step(infosec, "infosec", [new(0, Round: round), new(1, Branch: "then"), new(0)], begins: true, round: round);
+                log.End(infosec, "infosec", $$"""{"verdict":"{{verdict}}"}""", InfosecTypes);
+                log.Condition(infosec, [new(0, Round: round)], "until", result: rounds[index].Until, round: round);
+            }
+            else
+            {
+                log.Condition(developer, [new(0, Round: round), new(1)], "if", result: false, round: null);
+                log.Skip(developer, "infosec", [new(0, Round: round), new(1, Branch: "then"), new(0)]);
+                log.Condition(developer, [new(0, Round: round)], "until", result: rounds[index].Until, round: round);
+            }
+
+        }
+
+        log.Step("r", "report", [new(1)], begins: null, agent: string.Empty);
+        log.Report("r", "reports/2026-12-14-abcdef12.md");
+        log.End("r", "report", """{"path":"reports/2026-12-14-abcdef12.md"}""", new Dictionary<string, string> { ["path"] = "path" });
+        log.State("done");
+        return log;
+    }
+
+    /// <summary>The Done row's right label and the note under its name (review of 3206997, Major 2).</summary>
+    private static (string? Label, string? Note) Done(Log log, string workflow = Secured)
+    {
+        StageRow done = StagesProjection.Build(log.Events, Parse(workflow)).Sections[^1].Rows[^1];
+        return (done.RightLabel, done.Note);
+    }
+
+    [Fact]
+    public void The_done_row_keeps_ready_to_commit_and_names_a_security_review_that_approved_under_its_name()
+    {
+        // Infosec's final review of 4c, M-1; review of 3206997, Major 2: the headline is a second line, not the right label.
+        Done(SecuredLog(("approved", true))).ShouldBe(("ready to commit", "Security review: approved"));
+    }
+
+    [Fact]
+    public void The_done_row_names_a_security_review_that_still_asked_for_changes_when_its_rounds_ran_out()
+    {
+        Done(SecuredLog(("requires_changes", false), ("requires_changes", false))).Note.ShouldBe("Security review: requires changes, accepted at the round limit");
+    }
+
+    [Fact]
+    public void The_done_row_names_a_review_step_passed_over_as_skipped()
+    {
+        // The shipped Feature cycle always runs its security review (the owner, 2026-12-14); another workflow may pass its step over.
+        Done(SecuredLog((null, true))).Note.ShouldBe("Security review: skipped");
+    }
+
+    [Fact]
+    public void A_workflow_with_no_headline_has_a_done_row_with_no_note()
+    {
+        StagesProjection.Build(FinishedBuildWithReview().Events, Parse(BuildWithReview)).Sections[^1].Rows[^1].Note.ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_reports_headline_is_the_last_verdict_its_field_names()
+    {
+        StagesProjection.Headline(SecuredLog(("requires_changes", false), ("approved", true)).Events, Parse(Secured)).ShouldBe("Security review: approved");
+    }
+
+    [Fact]
+    public void A_workflow_whose_report_has_no_headline_has_none()
+    {
+        StagesProjection.Headline(FinishedBuildWithReview().Events, Parse(BuildWithReview)).ShouldBeNull();
+    }
+
+    /// <summary>A loop whose until needs both the reviewer and infosec (review of 3206997, Major 1).</summary>
+    private const string BothMustPass = """
+        name: Both
+        steps:
+          - loop:
+              until:
+                all:
+                  - reviewer.verdict == "pass"
+                  - infosec.verdict == "approved"
+              max_rounds: 1
+              on_exhausted: ask
+              steps:
+                - agent: reviewer
+                - agent: infosec
+          - report:
+              headline: { title: Security review, field: infosec.verdict }
+        """;
+
+    [Fact]
+    public void A_loop_ended_at_its_limit_by_another_steps_clause_adds_no_suffix_to_an_approved_verdict()
+    {
+        // Review of 3206997, Major 1: only the headline field's own clause being false is "accepted at the round limit".
+        Log log = new();
+        log.Step("r1", "reviewer", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("r1", "reviewer", """{"verdict":"block"}""", ReviewerTypes);
+        log.Step("i1", "infosec", [new(0, Round: 1), new(1)], begins: true, round: 1);
+        log.End("i1", "infosec", Approved, InfosecTypes);
+        log.Condition("i1", [new(0, Round: 1)], "until", result: false, round: 1);
+        log.State("done");
+
+        StagesProjection.Headline(log.Events, Parse(BothMustPass)).ShouldBe("Security review: approved");
+    }
+
+    [Fact]
+    public void A_loop_that_goes_on_when_its_rounds_run_out_says_so_and_never_that_anyone_accepted()
+    {
+        // Review of 3206997, Major 1: with on_exhausted: continue nobody accepted anything.
+        Log log = new();
+        log.Step("i1", "infosec", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("i1", "infosec", """{"verdict":"requires_changes"}""", InfosecTypes);
+        log.Condition("i1", [new(0, Round: 1)], "until", result: false, round: 1);
+
+        StagesProjection.Headline(log.Events, Parse("""
+            name: Continue
+            steps:
+              - loop:
+                  until: infosec.verdict == "approved"
+                  max_rounds: 1
+                  on_exhausted: continue
+                  steps:
+                    - agent: infosec
+              - report:
+                  headline: { title: Security review, field: infosec.verdict }
+            """)).ShouldBe("Security review: requires changes, rounds ran out");
+    }
+
+    [Fact]
+    public void A_false_until_written_before_the_steps_last_run_adds_no_suffix()
+    {
+        // Review of 3206997, mutation of EndedAtRoundLimit's seq check: a round's false until is followed by the next round.
+        Log log = new();
+        log.Step("i1", "infosec", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("i1", "infosec", """{"verdict":"requires_changes"}""", InfosecTypes);
+        log.Condition("i1", [new(0, Round: 1)], "until", result: false, round: 1);
+        log.Step("i2", "infosec", [new(0, Round: 2), new(0)], begins: true, round: 2);
+        log.End("i2", "infosec", """{"verdict":"requires_changes"}""", InfosecTypes);
+
+        StagesProjection.Headline(log.Events, Parse(InfosecLoop)).ShouldBe("Security review: requires changes");
+    }
+
+    [Fact]
+    public void A_false_until_of_a_loop_in_the_other_branch_adds_no_suffix()
+    {
+        // Review of 3206997, mutation of EndedAtRoundLimit's loop path: a frame's branch is part of the path.
+        Log log = new();
+        log.Step("i1", "infosec", [new(0, Branch: "else"), new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("i1", "infosec", """{"verdict":"requires_changes"}""", InfosecTypes);
+        log.Condition("i1", [new(0, Branch: "then"), new(0, Round: 1)], "until", result: false, round: 1);
+
+        StagesProjection.Headline(log.Events, Parse("""
+            name: Branches
+            steps:
+              - if: inputs.x == "y"
+                steps:
+                  - loop:
+                      until: infosec.verdict == "approved"
+                      steps:
+                        - id: other
+                          agent: infosec
+                else:
+                  - loop:
+                      until: infosec.verdict == "approved"
+                      steps:
+                        - agent: infosec
+              - report:
+                  headline: { title: Security review, field: infosec.verdict }
+            inputs:
+              x: { default: "y" }
+            """)).ShouldBe("Security review: requires changes");
+    }
+
+    [Fact]
+    public void A_headline_step_in_an_inner_loop_takes_the_suffix_from_that_loop_not_the_outer_one()
+    {
+        // Review of 3206997: the innermost loop holding the step decides; here it ended at its limit and the outer one passed.
+        Log log = new();
+        log.Step("i1", "infosec", [new(0, Round: 1), new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("i1", "infosec", """{"verdict":"requires_changes"}""", InfosecTypes);
+        log.Condition("i1", [new(0, Round: 1), new(0, Round: 1)], "until", result: false, round: 1);
+        log.Condition("i1", [new(0, Round: 1)], "until", result: true, round: 1);
+
+        StagesProjection.Headline(log.Events, Parse("""
+            name: Nested
+            steps:
+              - loop:
+                  until: infosec.summary == null
+                  steps:
+                    - loop:
+                        until: infosec.verdict == "approved"
+                        max_rounds: 1
+                        steps:
+                          - agent: infosec
+              - report:
+                  headline: { title: Security review, field: infosec.verdict }
+            """)).ShouldBe("Security review: requires changes, accepted at the round limit");
+    }
+
+    [Theory]
+    [InlineData("true", "Touches security: true")]
+    [InlineData("false", "Touches security: false")]
+    public void A_boolean_headline_field_says_its_value_as_the_json_does(string flag, string headline)
+    {
+        // Re-review of 20175f1, Major: a headline may name a boolean field, so its value is said, never "no value".
+        Log log = new();
+        log.Step("d1", "developer", [new(0)], begins: true);
+        log.End("d1", "developer", $$"""{"touches_security":{{flag}}}""", new Dictionary<string, string> { ["touches_security"] = "boolean" });
+
+        StagesProjection.Headline(log.Events, Parse("""
+            name: Flagged
+            steps:
+              - agent: developer
+              - report:
+                  headline: { title: Touches security, field: developer.touches_security }
+            """)).ShouldBe(headline);
+    }
+
+    private const string InfosecLoop = """
+        name: Infosec loop
+        steps:
+          - loop:
+              until: infosec.verdict == "approved"
+              max_rounds: 3
+              steps:
+                - agent: infosec
+          - report:
+              headline: { title: Security review, field: infosec.verdict }
+        """;
+
+    [Fact]
+    public void A_hidden_character_in_the_strips_loop_condition_is_drawn_with_the_replacement_character()
+    {
+        // Review of 3206997, a mutation that survived: the strip's sentence and its until.
+        WorkflowDefinition parsed = Parse(BuildWithReview);
+        WorkflowDefinition definition = parsed with
+        {
+            Steps = [parsed.Steps[0], (LoopBlock)parsed.Steps[1] with { UntilText = "reviewer.verdict == \"appro\u202Eved\"" }, parsed.Steps[2], parsed.Steps[3]],
+        };
+        Log log = new();
+        log.State("working");
+        log.Step("e2", "developer", [new(1, Round: 1), new(0)], begins: true, round: 1);
+
+        StripLoop loop = StagesProjection.Build(log.Events, definition).Loop!;
+
+        (loop.Until, loop.Sentence.Contains('\u202E', StringComparison.Ordinal)).ShouldBe(("reviewer.verdict == \"appro\uFFFDved\"", false));
+    }
+
+    [Fact]
+    public void A_step_the_copy_does_not_have_is_named_with_hidden_characters_replaced()
+    {
+        // Review of 3206997, a mutation that survived: a name the log gives for a step the copy does not have.
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "ghost", [new(9)], begins: true, agent: "dev\u202Eeloper");
+
+        Rows(StagesProjection.Build(log.Events, Parse(BuildWithReview))).Single().Name.ShouldBe("dev\uFFFDeloper");
+    }
+
+    [Fact]
+    public void A_hidden_character_in_a_verdict_from_an_older_log_is_drawn_with_the_replacement_character()
+    {
+        // Infosec's final review of 4c, L-1: the declaration refuses such a value now; a log written before is still shown safely.
+        Log log = SecuredLog(("appro\u202Eved", true));
+        StagesView view = StagesProjection.Build(log.Events, Parse(Secured));
+
+        (view.Sections.SelectMany(section => section.Rows).Single(row => row.Key == "i1").RightLabel, Done(log).Note).ShouldBe(
+            ("appro\uFFFDved", "Security review: appro\uFFFDved"));
+    }
+
+    [Fact]
+    public void A_hidden_character_in_a_condition_as_written_is_drawn_with_the_replacement_character()
+    {
+        // Infosec's final review of 4c, L-1, defence in depth: the parser refuses one in a string; the copy is still drawn safely.
+        WorkflowDefinition parsed = Parse(BuildWithReview);
+        LoopBlock loop = (LoopBlock)parsed.Steps[1];
+        IfBlock branch = (IfBlock)parsed.Steps[2];
+        WorkflowDefinition definition = parsed with
+        {
+            Steps = [parsed.Steps[0], loop with { UntilText = "reviewer.verdict == \"appro\u202Eved\"" }, branch with { WhenText = "reviewer.verdict == \"sec\u200Burity\"" }, parsed.Steps[3]],
+        };
+        Log log = FinishedBuildWithReview();
+
+        StagesView view = StagesProjection.Build(log.Events, definition);
+        StageNext next = StageDetails.Build(log.Events, definition, "e3")!.Next!;
+
+        (view.Sections[3].Title, view.Sections[3].Condition, next.Condition).ShouldBe(
+            ("If · reviewer.verdict == \"sec\uFFFDurity\"", "reviewer.verdict == \"sec\uFFFDurity\"", "reviewer.verdict == \"appro\uFFFDved\""));
+    }
+
+    [Fact]
+    public void What_a_step_was_given_is_drawn_with_hidden_characters_replaced_and_its_lines_kept()
+    {
+        // Infosec's final review of 4c, L-2: only the copy drawn; what the agent was sent is unchanged.
+        Log log = new();
+        log.Message("e1", "user", "Add a theme\u202E\nand\ttest it");
+        log.State("working");
+        log.Step("e1", "developer", [new(1, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Step("e2", "reviewer", [new(1, Round: 1), new(1)], begins: true, round: 1);
+        WorkflowDefinition definition = Parse(Diffed);
+
+        string given = StageDetails.Build(log.Events, definition, "e1")!.Given!;
+
+        (given.Contains("Add a theme\uFFFD\nand\ttest it", StringComparison.Ordinal), given.Contains('\u202E', StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
     private const string Diffed = """
         name: Diffed
         steps:

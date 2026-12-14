@@ -1601,6 +1601,12 @@ public static class Metrics
         public const double GivenGap = 3;
         public const double GivenRadius = 8;
 
+        /// <summary>
+        /// The Done row's headline, a line under its name (review of 3206997, Major 2): this far below the name. Provisional,
+        /// with the designer; RunView draws no such line.
+        /// </summary>
+        public const double RowNoteGap = 2;
+
         /// <summary>What happened next's condition and result: Geist Mono 12 (DQ-192).</summary>
         public const double MonoSize = 12;
 
@@ -1613,6 +1619,7 @@ public static class Metrics
         public static readonly Thickness JsonTitlePadding = new(14, 8);
         public static readonly Thickness JsonPadding = new(14, 12);
         public static readonly Thickness GivenPadding = new(12, 10);
+        public static readonly Thickness RowNoteMargin = new(0, RowNoteGap, 0, 0);
 
         /// <summary>A row's padding at <paramref name="indent"/> from the list's inner edge.</summary>
         public static Thickness RowPadding(double indent) => new(indent, RowPaddingVertical, RowPaddingRight, RowPaddingVertical);

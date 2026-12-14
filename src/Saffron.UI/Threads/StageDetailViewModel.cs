@@ -4,8 +4,11 @@ using Saffron.UI.Controls;
 
 namespace Saffron.UI.Threads;
 
-/// <summary>One line of what a step was given: DQ-195's diff line is drawn in the secondary ink where the diff went.</summary>
-public sealed record GivenLine(string Text, bool IsDiffLine);
+/// <summary>
+/// One row of what a step was given: DQ-195's diff line is drawn in the secondary ink where the diff went. A line over the
+/// file view's bound is cut there with its marker (infosec's final review of 4c, M-3).
+/// </summary>
+public sealed record GivenLine(string Text, bool IsDiffLine, int CutCharacters = 0);
 
 /// <summary>
 /// The opened Stages row (feature 0018, AC-6; RunView, StagesDetails): "STEP n · ROUND r" over its name, then the Result
@@ -99,11 +102,13 @@ public sealed partial class StageDetailViewModel : ObservableObject
     /// <summary>Said as one: "until reviewer.verdict == "approved", false. The loop went round again: Developer, round 2."</summary>
     public string NextName => Next is null ? string.Empty : $"{NextTitle}: {NextCondition}, {NextResult}. {NextSentence}";
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasGiven), nameof(HasNoGiven))]
-    public partial IReadOnlyList<GivenLine> GivenLines { get; private set; } = [];
+    /// <summary>
+    /// What it was given, one row per line, drawn by a virtual list (infosec's final review of 4c, M-3): only the rows in view
+    /// have views. Reset only when the text or its diff line changes, so a running step's updates leave it as drawn.
+    /// </summary>
+    public VirtualRows<GivenLine> GivenRows { get; } = new();
 
-    public bool HasGiven => GivenLines.Count > 0;
+    public bool HasGiven => GivenRows.Count > 0;
 
     public bool HasNoGiven => !HasGiven;
 
@@ -134,15 +139,38 @@ public sealed partial class StageDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(NextResult));
         OnPropertyChanged(nameof(NextSentence));
         OnPropertyChanged(nameof(NextName));
-        GivenLines = detail.Given is { } given
-            ? [.. given.Split('\n').Select(line => new GivenLine(line, detail.DiffLine is { } diff && line == diff))]
-            : [];
+        FollowGiven(detail.Given, detail.DiffLine);
         int kept = _toolItems.Follow(detail.ToolCalls);
         Regroup(ToolRows, kept);
         _conversationItems.Follow(detail.Conversation);
         HasToolCalls = ToolRows.Count > 0;
         HasConversation = ConversationRows.Count > 0;
         Updated?.Invoke();
+    }
+
+    private string? _given;
+    private string? _givenDiffLine;
+
+    private void FollowGiven(string? given, string? diffLine)
+    {
+        if (string.Equals(given, _given, StringComparison.Ordinal) && string.Equals(diffLine, _givenDiffLine, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _given = given;
+        _givenDiffLine = diffLine;
+        bool had = HasGiven;
+        GivenRows.Reset(given is null ? [] : given.Split('\n').Select(line =>
+        {
+            (string text, int cut) = FileViewSentences.Cut(line);
+            return new GivenLine(text, diffLine is not null && line == diffLine, cut);
+        }));
+        if (had != HasGiven)
+        {
+            OnPropertyChanged(nameof(HasGiven));
+            OnPropertyChanged(nameof(HasNoGiven));
+        }
     }
 
     // Calls side by side are one box, as the transcript draws them (feature 0002). Set in place on the rows drawn; a row

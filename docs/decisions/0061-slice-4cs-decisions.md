@@ -146,6 +146,25 @@ owner's.
   swapped for a link between resolving and opening can cause one non-blocking, `O_NOCTTY` open of a device, refused before
   anything is read (fix later: `openat2` with `RESOLVE_BENEATH`).
 
+### Amended after infosec's final review (2026-12-14)
+
+- **The security review always runs.** Feature cycle's infosec step is in no `if`: it runs every round after the reviewer,
+  and the outer loop ends when infosec approves. The reviewer is settled by the inner loop, or by the user's Accept at its
+  limit, which the outer loop does not overrule (review of 3206997, Major 1; corrections-log row 80). Decided by the owner, Gareth Hughes, 2026-12-14,
+  answering "Should the built-in Feature cycle always run its security review?": "Always". This replaces point 6's
+  condition and the paragraph above on when infosec runs. `developer.touches_security` and the privacy flags stay, given
+  to infosec as context. Corrections-log row 79.
+- **The outcome is shown.** A `report` may have a `headline:` (`title`, `field`, a `one_of` or boolean field, or a gate's
+  decision, checked at load): the report's first line, and a line under the Done row's name, name the field's last value.
+  The Done row's right label stays "ready to commit" (review of 3206997, Major 2; the line's look is provisional, with
+  the designer). It adds ", accepted at the round limit" (or ", rounds ran out" with `on_exhausted: continue`) only when
+  the loop holding the step ran out with the field's own clause false. Feature cycle's names `infosec.verdict`; its
+  intake sign-off shows `intake.trivial` and `intake.privacy_pia`. Accepted on record.
+- **Untrusted text.** The shipped agents treat the project's files, the diff and their values as data; infosec is given
+  `developer.files_changed` and the proposal and reads every changed file when the diff was cut. A hidden character is
+  refused in a condition's string and a `one_of` value, and replaced wherever Stages draws a condition, a label or what a
+  step was given. What it was given is one row per line, each cut at 2,000 characters, in a virtual list.
+
 ## Related Decisions
 
 [0010](0010-workflow-format-v1.md), [0011](0011-thread-model.md), [0051](0051-slice-4-in-three-parts.md),

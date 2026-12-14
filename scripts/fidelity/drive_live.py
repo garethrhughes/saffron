@@ -1396,17 +1396,21 @@ def s4c1(attempt):
     written = [p.get("path") for _, _, p in events(tid, ("report_written",))]
     greet = file_with(workspace_dir(tid), "greet.sh")
     # Every shipped step ran, or was passed over by its condition: the architect and its sign-off for a change the intake
-    # called trivial, infosec when neither the change nor the screening asks for it.
+    # called trivial. Infosec always runs (the owner, 2026-12-14: "Always").
     trivial = [o.get("trivial") for o in outputs(tid, "intake")][-1:] == [True]
-    needed = ["intake", "brief_ok", "developer", "check", "reviewer", "decisions"] + ([] if trivial else ["architect", "proposal_ok"])
-    accounted = all(step in ran for step in needed) and ("infosec" in ran or "infosec" in skipped)
-    ok("S4c-1", "Feature cycle runs from the task to its report: intake, sign-off, (architect, sign-off), developer, check, reviewer, (infosec), decision-log, report (feature 0018, AC-9, AC-10)",
+    needed = ["intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions"] + ([] if trivial else ["architect", "proposal_ok"])
+    accounted = all(step in ran for step in needed) and "infosec" not in skipped
+    ok("S4c-1", "Feature cycle runs from the task to its report: intake, sign-off, (architect, sign-off), developer, check, reviewer, infosec, decision-log, report (feature 0018, AC-9, AC-10)",
        accounted and ran[:2] == ["intake", "brief_ok"] and [step for step in ran if step != "report"][-1:] == ["decisions"]
        and checks[-1:] == [0] and verdicts[-1:] in (["pass"], ["pass_with_comments"]) and met.count("gate") >= 1 and greet != "",
        f"completed {ran}; skipped {skipped}; check exits {checks}; verdicts {verdicts}; cards {met}; greet.sh written {greet != ''}")
-    ok("S4c-1", "the report is written under .saffron/reports/ and the thread ends ready to commit (feature 0018, AC-1, AC-10)",
-       len(written) == 1 and written[0].startswith(".saffron/reports/") and wait_for(lambda: shows("ready to commit"), 10),
-       f"report_written {written}; 'ready to commit' shown {shows('ready to commit')}")
+    # Infosec's final review of 4c, M-1; review of 3206997, Major 2: the Done row keeps "ready to commit" at its right and
+    # names the security review's last verdict on a line under its name, which its accessible name reads after the label.
+    done_label = lambda: next((found for _, _, found, _ in entries()
+                               if found.startswith("Done, done, ready to commit, Security review: ") or found.startswith("Security review: ")), None)
+    ok("S4c-1", "the report is written under .saffron/reports/ and the thread ends ready to commit, naming the security review (feature 0018, AC-1, AC-10)",
+       len(written) == 1 and written[0].startswith(".saffron/reports/") and wait_for(lambda: done_label() is not None, 10),
+       f"report_written {written}; Done label shown {done_label()}")
     shot("s4c-done")
     STATE["s4c"] = {"thread": tid}
 

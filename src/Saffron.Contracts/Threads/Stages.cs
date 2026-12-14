@@ -37,9 +37,13 @@ public enum StageSectionKind { Steps, LoopRound, If, Else, Finish }
 /// What the returned block makes of the value <paramref name="RightLabel"/> shows (DQ-86: changes_requested is Danger,
 /// approved Ok): its class only, never the value. Plain for every other label.
 /// </param>
+/// <param name="Note">
+/// A line under the row's name: the Done row's headline, such as "Security review: approved" (infosec's final review of 4c,
+/// M-1; review of 3206997, Major 2). Null for none, and for every other row.
+/// </param>
 public sealed record StageRow(
     string Key, StageKind Kind, string Step, string Name, int? Number, int? Round, StageMark Mark, string? RightLabel,
-    ReturnedMeaning LabelMeaning = ReturnedMeaning.Plain);
+    ReturnedMeaning LabelMeaning = ReturnedMeaning.Plain, string? Note = null);
 
 /// <summary>A run of consecutive rows in the same block (feature 0018, AC-1).</summary>
 /// <param name="Title">

@@ -82,6 +82,8 @@ public sealed class ConditionParserTests
     [InlineData("a.Bad == 1", "B is not part of a condition")]
     [InlineData("a.b == 1 ; rm", "; is not part of a condition")]
     [InlineData("a.b == 1.2.3", "1.2.3 is not a number")]
+    [InlineData("a.b == \"appro\u202Eved\"", "draws as nothing or moves its neighbours")]
+    [InlineData("a.b in [\"ok\", \"appro\u200Bved\"]", "draws as nothing or moves its neighbours")]
     public void A_malformed_condition_says_why(string text, string reason)
     {
         Should.Throw<FormatException>(() => ConditionParser.Parse(text)).Message.ShouldContain(reason);
