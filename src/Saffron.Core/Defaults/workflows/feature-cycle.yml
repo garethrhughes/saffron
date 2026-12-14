@@ -41,13 +41,10 @@ steps:
                 answers: [accept, revise, stop]
 
   # Build, check and review, then the security review, every round. The owner decided on 2026-12-14 that it always runs
-  # ("Always"): no step's own claim passes it over. The loop ends when the reviewer and infosec both pass; a
-  # requires_changes from infosec goes round again, and at the round limit you are asked.
+  # ("Always"): no step's own claim passes it over. The loop ends when infosec approves; a requires_changes goes round
+  # again, and at the round limit you are asked. The reviewer is settled by the inner loop, or by your Accept there.
   - loop:
-      until:
-        all:
-          - reviewer.verdict in ["pass", "pass_with_comments"]
-          - infosec.verdict in ["approved", "approved_with_exception"]
+      until: infosec.verdict in ["approved", "approved_with_exception"]
       max_rounds: 3
       on_exhausted: ask
       steps:

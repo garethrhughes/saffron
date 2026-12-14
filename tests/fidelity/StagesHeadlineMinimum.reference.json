@@ -1,0 +1,43 @@
+{
+  "frame": "REGRESSION GUARD: the Done row's headline at 960 by 640 (no frame; RunView's rows, review of 3206997)",
+  "title": "The Done row with Feature cycle's longest headline under its name (review of 3206997, Major 2; the look is provisional, with the designer). The list keeps RunView's 320 from x 304, so its rows are 299 wide from x 314. The Report row is RunView's 33 tall at y 479.5 (this fixture's rows above it), so the Done row starts 2 below it, at 514.5. Its right label stays 'ready to commit'; the headline is a second line under the name: x 345 (the mark at 323, 12 wide, then the 10 gap), to the row's right padding at 604, so 259 wide; 2 below the name's 19 line, at 514.5 + 7 + 19 + 2 = 542.5; two 12 px caption lines, 35 tall, as it wraps and is never cut. The row is 7 + 19 + 2 + 35 + 7 = 70 tall",
+  "viewport": {
+    "w": 960,
+    "h": 640
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "nav",
+      "label": "Stages",
+      "x": 304,
+      "y": 144.5,
+      "w": 320,
+      "h": 495.5
+    },
+    {
+      "tag": "button",
+      "label": "Reportwritten",
+      "x": 314,
+      "y": 479.5,
+      "w": 299,
+      "h": 33
+    },
+    {
+      "tag": "button",
+      "label": "Doneready to commit",
+      "x": 314,
+      "y": 514.5,
+      "w": 299,
+      "h": 70
+    },
+    {
+      "tag": "div",
+      "label": "Done note",
+      "x": 345,
+      "y": 542.5,
+      "w": 259,
+      "h": 35
+    }
+  ]
+}

@@ -30,7 +30,7 @@
                                 <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
                             </DataTrigger>
                         </Border.Triggers>
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Stages.RowItemGap}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Stages.RowItemGap}">
                             <c:StatusMark Grid.Column="0" Kind="{Binding Mark}" VerticalOptions="Center" />
                             <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
                                    TextColor="{DynamicResource Color.TextPrimary}" VerticalOptions="Center" LineBreakMode="TailTruncation">
@@ -49,6 +49,10 @@
                                     </DataTrigger>
                                 </Label.Triggers>
                             </Label>
+                            <!-- The Done row's headline under its name, wrapping, never cut (review of 3206997, Major 2; provisional). -->
+                            <Label Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Note}" d:DesignId.Id="{Binding NoteDesignId}"
+                                   Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="WordWrap"
+                                   Margin="{x:Static d:Metrics+Stages.RowNoteMargin}" IsVisible="{Binding HasNote}" />
                         </Grid>
                     </Border>
                     <!-- The keyboard highlight while the list has focus: the focus ring of the designer's button states, drawn on
@@ -247,7 +251,7 @@
                   RowSpacing="{x:Static d:Metrics+Stages.GivenGap}" RowDefinitions="Auto,*">
                 <Label x:Name="GivenNote" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
                 <Label x:Name="GivenNothing" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
-                <Border Grid.Row="1" x:Name="GivenBox" StrokeThickness="0" BackgroundColor="{DynamicResource Color.TermBg}" VerticalOptions="Start"
+                <Border Grid.Row="1" x:Name="GivenBox" d:DesignId.Id="pre:given" StrokeThickness="0" BackgroundColor="{DynamicResource Color.TermBg}" VerticalOptions="Start"
                         Padding="{x:Static d:Metrics+Stages.GivenPadding}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Stages.GivenRadius}" />

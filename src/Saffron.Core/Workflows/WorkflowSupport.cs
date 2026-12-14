@@ -1,3 +1,5 @@
+using Saffron.Core.Definitions;
+
 namespace Saffron.Core.Workflows;
 
 /// <summary>
@@ -22,6 +24,43 @@ public static class WorkflowSupport
     }
 
     /// <summary>Whether <paramref name="step"/> is given <c>thread.diff</c> (feature 0016, section 7): its message is composed once the step's snapshot is taken.</summary>
+    /// <summary>The field a gate returns that holds one of its answers.</summary>
+    private const string GateDecision = "decision";
+
+    /// <summary>
+    /// Why a report's headline cannot name its field (review of 3206997, Minor 5, and infosec's note on it), at the report's
+    /// line: a headline shows a value from a closed set, so the field is a <c>one_of</c> or boolean field an agent step
+    /// declares, or a gate's decision. Null when every headline names one.
+    /// </summary>
+    /// <param name="returnsOf">What the agent of that name declares it returns; null when it is not known.</param>
+    public static (int Line, string Message)? HeadlineProblem(WorkflowDefinition workflow, Func<string, ReturnsDeclaration?> returnsOf)
+    {
+        ArgumentNullException.ThrowIfNull(workflow);
+        ArgumentNullException.ThrowIfNull(returnsOf);
+        foreach (ReportBlock report in workflow.AllBlocks().OfType<ReportBlock>())
+        {
+            if (report.Headline is not { } headline)
+            {
+                continue;
+            }
+
+            string step = headline.Field.Name;
+            string name = headline.Field.Fields[0];
+            bool closed = workflow.AllBlocks().FirstOrDefault(block => block.Id == step) switch
+            {
+                AgentBlock agent => returnsOf(agent.Agent)?.Fields.FirstOrDefault(field => field.Name == name) is { Type: ReturnFieldType.OneOf or ReturnFieldType.Boolean },
+                GateBlock => name == GateDecision,
+                _ => false,
+            };
+            if (!closed)
+            {
+                return (report.Line, $"{headline.Field} is not a one_of or boolean field that {step} returns, so a headline cannot name it.");
+            }
+        }
+
+        return null;
+    }
+
     public static bool GivesDiff(AgentBlock step)
     {
         ArgumentNullException.ThrowIfNull(step);

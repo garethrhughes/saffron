@@ -112,7 +112,7 @@ public static partial class Fixtures
         ThreadReturned, SecondMiss,
         ChangesGitMissing, ChangesPanelFrame,
         WorkflowSteps, WorkflowMenu, WorkflowRefused, WorkflowRows, RoundsExhausted, GateWaiting,
-        WorkflowStrip, StagesOpen, FileView, FileViewRefused, FileViewLarge,
+        WorkflowStrip, StagesOpen, StagesHeadline, StagesGiven, StagesGivenLong, FileView, FileViewRefused, FileViewLarge,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -175,6 +175,9 @@ public static partial class Fixtures
             GateWaiting => WithGateWaiting(time),
             WorkflowStrip => WithStrip(time),
             StagesOpen => WithStagesOpen(time),
+            StagesHeadline => WithStagesOpen(time, HeadlinedStages),
+            StagesGiven => WithStagesOpen(time),
+            StagesGivenLong => WithStagesOpen(time, detail: ReviewerRoundOne with { Given = LongGiven }),
             FileView => WithFileView(time, new FileViewText(FileViewPlan.ReplaceLineEndings("\n"), IsMarkdown: true)),
             FileViewRefused => WithFileView(time, new FileViewRefused(FileViewRefusal.OutsideThread)),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),

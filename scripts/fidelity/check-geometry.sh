@@ -34,6 +34,10 @@
 #     WorkflowStripMinimum and StagesOpenMinimum at 960 by 640 against tests/fidelity/<Frame>.reference.json, regression
 #     guards written from DQ-189's rule and RunView's widths, not designer frames; FileViewMinimum likewise on the
 #     file-view fixture: the box's 720 width and 80% cap and the text's capped height, written from DQ-193;
+#     StagesHeadline (1440 by 900) and StagesHeadlineMinimum, the Done row's headline line on the stages-headline fixture,
+#     and StagesGiven, StagesGivenLong and StagesGivenLongMinimum, What it was given short and long, also against
+#     tests/fidelity/<Frame>.reference.json, guards written from RunView's rows and body (review of 3206997); a frame
+#     whose name ends in Minimum is drawn at 960 by 640, every other at 1440 by 900;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -84,6 +88,9 @@ fixture_of() {
     GateCard) echo "gate-waiting" ;;
     WorkflowStrip|WorkflowStripMinimum) echo "workflow-strip" ;;
     StagesOpen|StagesStrip|StagesOpenMinimum) echo "stages-open" ;;
+    StagesHeadline|StagesHeadlineMinimum) echo "stages-headline" ;;
+    StagesGiven) echo "stages-given" ;;
+    StagesGivenLong|StagesGivenLongMinimum) echo "stages-given-long" ;;
     FileView|FileViewMinimum) echo "file-view" ;;
     FileViewRefused) echo "file-view-refused" ;;
     *) echo "$1" ;;
@@ -104,6 +111,7 @@ expectations_of() {
     WsRounds) echo "$REPO/tests/fidelity/$1.slice4b.json" ;;
     GateCard) echo "$REPO/tests/fidelity/ThreadCards.gate.slice4b.json" ;;
     WorkflowStrip|StagesStrip|StagesOpen|WorkflowStripMinimum|StagesOpenMinimum|FileView|FileViewRefused|FileViewMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
+    StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -113,6 +121,7 @@ expectations_of() {
 reference_of() {
   case "$1" in
     MainMinimum|WorkflowStripMinimum|StagesOpenMinimum|FileViewMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
     ThreadMoreMenu) echo "$REPO/docs/design/reference/Details.geometry.json" ;;
@@ -131,17 +140,19 @@ judge_of() {
     MainMinimum) echo " (REGRESSION GUARD written from the design's own rule, the answer to DQ-71 and DQ-81; not a designer frame)" ;;
     WorkflowStripMinimum|StagesOpenMinimum) echo " (REGRESSION GUARD written from DQ-189's rule and RunView's widths; not a designer frame)" ;;
     FileViewMinimum) echo " (REGRESSION GUARD written from DQ-193's width and 80% cap; not a designer frame)" ;;
+    StagesHeadline|StagesHeadlineMinimum) echo " (REGRESSION GUARD: the Done row's headline line, provisional until the designer answers; not a designer frame)" ;;
+    StagesGiven|StagesGivenLong|StagesGivenLongMinimum) echo " (REGRESSION GUARD written from RunView's body padding; not a designer frame)" ;;
     *) echo "" ;;
   esac
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum FileView FileViewRefused FileViewMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
-  # A hand-written guard (tests/fidelity/<Frame>.reference.json) is drawn at the minimum window, 960 by 640.
-  if [ -f "$REPO/tests/fidelity/$FRAME.reference.json" ]; then
+  # A *Minimum frame is drawn at the minimum window, 960 by 640; every other frame at the design size.
+  if [[ "$FRAME" == *Minimum ]]; then
     WIDTH=$((960 * SCALE)); HEIGHT=$((640 * SCALE))
   else
     WIDTH=$((1440 * SCALE)); HEIGHT=$((900 * SCALE))

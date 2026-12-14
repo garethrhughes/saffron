@@ -25,6 +25,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     private const string ChangesRequired = """{"verdict":"requires_changes","summary":"Fix the token.","findings":[{"severity":"high","where":"a.txt","finding":"A secret."}],"exceptions":[]}""";
     private const string Architected = """{"summary":"Tokens per theme.","needs_proposal":true,"proposal":["docs/proposals/0001-dark-theme.md"],"has_ui":true,"privacy_pia":"not_needed"}""";
     private const string Built = """{"summary":"Made it.","files_changed":["a.txt"],"tests":"passed","touches_security":false,"pr_draft":[]}""";
+    private const string Blocked = """{"verdict":"block","summary":"Not yet.","findings":[{"severity":"major","where":"a.txt","finding":"Wrong."}]}""";
     private const string Passed = """{"verdict":"pass","summary":"Reviewed: fine.","findings":[]}""";
     private const string Approved = """{"verdict":"approved","summary":"Nothing to fix.","findings":[],"exceptions":[]}""";
     private const string Logged = """{"summary":"One decision.","adrs":["docs/decisions/0001-dark-theme.md"]}""";
@@ -95,6 +96,19 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
         report.ShouldStartWith(".saffron/reports/");
         File.Exists(Path.Combine(_project, report)).ShouldBeTrue(report);
+    }
+
+    [Fact]
+    public async Task A_review_accepted_at_its_limit_goes_on_to_infosec_once_and_its_approval_has_no_suffix()
+    {
+        // Review of 3206997, Major 1: the user's Accept at the review loop's limit is not overruled by the outer loop.
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, Built, Blocked, Built, Blocked, Built, Blocked, Built, Blocked, Approved, Logged);
+
+        await RunToDoneAsync(acceptAtRoundLimit: true);
+
+        (StepsStarted().Count(step => step == "developer"), StepsStarted().Count(step => step == "infosec"), await ReportFirstLineAsync())
+            .ShouldBe((4, 1, "Security review: approved"));
     }
 
     [Fact]

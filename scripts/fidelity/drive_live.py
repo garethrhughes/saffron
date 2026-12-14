@@ -1404,8 +1404,10 @@ def s4c1(attempt):
        accounted and ran[:2] == ["intake", "brief_ok"] and [step for step in ran if step != "report"][-1:] == ["decisions"]
        and checks[-1:] == [0] and verdicts[-1:] in (["pass"], ["pass_with_comments"]) and met.count("gate") >= 1 and greet != "",
        f"completed {ran}; skipped {skipped}; check exits {checks}; verdicts {verdicts}; cards {met}; greet.sh written {greet != ''}")
-    # Infosec's final review of 4c, M-1: the Done row names the security review's last verdict after "ready to commit".
-    done_label = lambda: next((found for _, _, found, _ in entries() if found.startswith("ready to commit · Security review: ")), None)
+    # Infosec's final review of 4c, M-1; review of 3206997, Major 2: the Done row keeps "ready to commit" at its right and
+    # names the security review's last verdict on a line under its name, which its accessible name reads after the label.
+    done_label = lambda: next((found for _, _, found, _ in entries()
+                               if found.startswith("Done, done, ready to commit, Security review: ") or found.startswith("Security review: ")), None)
     ok("S4c-1", "the report is written under .saffron/reports/ and the thread ends ready to commit, naming the security review (feature 0018, AC-1, AC-10)",
        len(written) == 1 and written[0].startswith(".saffron/reports/") and wait_for(lambda: done_label() is not None, 10),
        f"report_written {written}; Done label shown {done_label()}")

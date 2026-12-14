@@ -22,13 +22,14 @@ public sealed class GivenLineRowTemplate : IVirtualRowTemplate
 
     private sealed class RowView : ContentView
     {
-        private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.WordWrap };
+        private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
 
         public RowView()
         {
             _text.SetDynamicResource(StyleProperty, TextStyles.StageGiven);
 
-            // GTK's label would draw a hyphen at a break inside a word that is not in the text (as the file view's lines).
+            // Wrapped at any character, as the file view's lines (review of 3206997, Minor 3); GTK's label would draw a hyphen at a
+            // break inside a word that is not in the text.
             _text.StyleClass = [ControlClasses.NoHyphens];
             Content = _text;
         }

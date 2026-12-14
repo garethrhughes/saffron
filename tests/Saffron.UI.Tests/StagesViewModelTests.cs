@@ -87,6 +87,23 @@ public sealed class StagesViewModelTests
     }
 
     [Fact]
+    public async Task The_done_row_keeps_ready_to_commit_at_its_right_and_says_its_headline_under_its_name()
+    {
+        // Review of 3206997, Major 2: the headline is a second line under "Done", never the right label (provisional, with the designer).
+        (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.HeadlinedStages);
+        using (harness)
+        using (thread)
+        {
+            // A finished run opens on its Done row.
+            harness.Ui.Post(() => thread.OpenStages(null));
+
+            harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Last() is var done
+                ? (done.Name, done.RightLabel, done.Note, done.HasNote, done.AccessibleName)
+                : default).ShouldBe(("Done", "ready to commit", Fixtures.HeadlineNote, true, "Done, done, ready to commit, " + Fixtures.HeadlineNote + ", open"));
+        }
+    }
+
+    [Fact]
     public async Task Rows_in_a_block_are_indented_12_more_than_its_title_and_a_finish_row_is_not()
     {
         (Harness harness, ThreadViewModel thread) = await OpenAsync();
@@ -277,6 +294,19 @@ public sealed class StagesViewModelTests
         detail.Update(Fixtures.ReviewerRoundOne with { Given = Fixtures.ReviewerRoundOne.Given + "\nmore" });
 
         resets.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_later_value_whose_diff_line_changed_draws_the_given_rows_again()
+    {
+        // Review of 3206997, a mutation that survived: the dedupe compares the diff line too, as it decides a row's ink.
+        StageDetailViewModel detail = new(Fixtures.ReviewerRoundOne, _ => []);
+        int resets = 0;
+        detail.GivenRows.WasReset += () => resets++;
+
+        detail.Update(Fixtures.ReviewerRoundOne with { DiffLine = null });
+
+        (resets, detail.GivenRows.Rows.Any(line => line.IsDiffLine)).ShouldBe((1, false));
     }
 
     [Fact]

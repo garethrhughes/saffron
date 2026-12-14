@@ -72,7 +72,7 @@ asking you to accept a feature document cannot open it (ADR 0058 point 12). The 
   `project.commands.check`; without it it is listed with 4b's problem naming `check`.
 - **AC-9** Feature cycle runs against the fake provider in an engine test from the task to the Done row: intake, accept at
   the gate, architect and accept, developer, check (exit 0), reviewer `pass`, infosec skipped, decision-log, report. *(Amended 2026-12-14: infosec always runs, the owner's
-  decision; [ADR 0061](../decisions/0061-slice-4cs-decisions.md#amended-after-infosecs-final-review-2026-12-14).)*
+  decision, and the outer loop ends when it approves; [ADR 0061](../decisions/0061-slice-4cs-decisions.md#amended-after-infosecs-final-review-2026-12-14).)*
 - **AC-10** S4c-1 in `scripts/fidelity/check-live.sh` (`PHASES=feature`): Feature cycle on a scratch git project with a
   `check` command, gates answered by hand, to "ready to commit"; the strip and Stages checked on the way.
 - **AC-11** Geometry within 1 px against `StagesDetails` (the strip with its switch; it supersedes `Main`'s strip, padding 8) and `RunView` (list and detail), at 1440x900 and the

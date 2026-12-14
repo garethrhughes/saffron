@@ -147,6 +147,11 @@ public static class StageSentences
             parts.Add(label);
         }
 
+        if (row.Note is { Length: > 0 } note)
+        {
+            parts.Add(note);
+        }
+
         if (opened)
         {
             parts.Add(Open);

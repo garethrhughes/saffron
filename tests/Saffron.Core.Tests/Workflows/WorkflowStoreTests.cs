@@ -96,6 +96,20 @@ public sealed class WorkflowStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_headline_naming_a_text_field_is_a_problem_at_its_reports_line()
+    {
+        // Review of 3206997, Minor 5: a headline shows a closed set of values, so it names a one_of or boolean field.
+        WriteAgent(_home, "developer");
+        Write(_home, "workflows/headed.yml",
+            "name: Headed\nsteps:\n  - agent: developer\n  - report:\n      headline: { title: Build, field: developer.summary }\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+
+        (listing.Problem!.Line, listing.Problem.Reason).ShouldBe(
+            ((int?)4, "developer.summary is not a one_of or boolean field that developer returns, so a headline cannot name it."));
+    }
+
+    [Fact]
     public async Task A_step_given_thread_diff_and_a_literal_run_and_a_report_are_ready_with_no_commands_file()
     {
         // Feature 0016, AC-8: thread.diff is given; a literal run needs no file and no project.

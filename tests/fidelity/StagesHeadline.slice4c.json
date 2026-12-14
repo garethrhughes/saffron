@@ -1,0 +1,45 @@
+{
+  "frame": "REGRESSION GUARD: the Done row's headline at 1440 by 900 (no frame; RunView's rows, review of 3206997)",
+  "elements": [
+    {
+      "id": "nav:Stages",
+      "reference": "nav:Stages",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Reportwritten",
+      "reference": "button:Reportwritten",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Doneready to commit",
+      "reference": "button:Doneready to commit",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:Done note",
+      "reference": "div:Done note",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

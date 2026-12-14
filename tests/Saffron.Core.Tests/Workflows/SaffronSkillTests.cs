@@ -166,7 +166,8 @@ public sealed partial class SaffronSkillTests
         foreach (string kind in WorkflowParser.BlockKinds)
         {
             HashSet<string> accepted = [.. WorkflowParser.StepKeys[kind], .. WorkflowParser.InnerKeys.GetValueOrDefault(kind) ?? [],
-                .. kind == "agent" ? WorkflowParser.InnerKeys["limits"] : [], .. kind == "publish" ? WorkflowParser.InnerKeys["pull_request"] : []];
+                .. kind == "agent" ? WorkflowParser.InnerKeys["limits"] : [], .. kind == "publish" ? WorkflowParser.InnerKeys["pull_request"] : [],
+                .. kind == "report" ? WorkflowParser.InnerKeys["headline"] : []];
             unknown.AddRange(ListedKeys(Section(FormatText, "### `" + kind + "`")).Where(key => !accepted.Contains(key)).Select(key => kind + "." + key));
         }
 
@@ -229,7 +230,8 @@ public sealed partial class SaffronSkillTests
             IEnumerable<string> keys = WorkflowParser.StepKeys[kind]
                 .Concat(WorkflowParser.InnerKeys.GetValueOrDefault(kind) ?? [])
                 .Concat(kind == "agent" ? WorkflowParser.InnerKeys["limits"] : [])
-                .Concat(kind == "publish" ? WorkflowParser.InnerKeys["pull_request"] : []);
+                .Concat(kind == "publish" ? WorkflowParser.InnerKeys["pull_request"] : [])
+                .Concat(kind == "report" ? WorkflowParser.InnerKeys["headline"] : []);
             missing.AddRange(keys.Where(key => !section.Contains("`" + key + "`", StringComparison.Ordinal)).Select(key => kind + "." + key));
         }
 

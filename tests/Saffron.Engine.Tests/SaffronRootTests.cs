@@ -591,14 +591,15 @@ public sealed class SaffronRootTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Feature_cycles_security_review_is_inside_no_if_and_its_loop_ends_only_when_infosec_and_the_reviewer_pass()
+    public void Feature_cycles_security_review_is_inside_no_if_and_its_loop_ends_when_infosec_approves()
     {
-        // The owner, 2026-12-14 ("Always"): no step's own claim passes the security review over.
+        // The owner, 2026-12-14 ("Always"): no step's own claim passes the security review over. Review of 3206997, Major 1:
+        // the reviewer is settled by the inner loop or by the user's Accept there, so the outer loop does not repeat it.
         WorkflowDefinition workflow = ShippedFeatureCycle();
         LoopBlock outer = workflow.Steps.OfType<LoopBlock>().Single(loop => loop.Steps.OfType<AgentBlock>().Any(step => step.StepId == "infosec"));
 
         (workflow.AllBlocks().OfType<IfBlock>().Any(branch => branch.Steps.OfType<AgentBlock>().Any(step => step.StepId == "infosec")), outer.UntilText).ShouldBe(
-            (false, "reviewer.verdict in [\"pass\", \"pass_with_comments\"] and infosec.verdict in [\"approved\", \"approved_with_exception\"]"));
+            (false, "infosec.verdict in [\"approved\", \"approved_with_exception\"]"));
     }
 
     [Fact]

@@ -223,10 +223,12 @@ steps:
 - `save_to`: the folder for the report, inside the thread's folder; the default is `.saffron/reports/`. It may not be
   absolute, use `\` or `:`, have a `.` or `..` part, or go into a `.git` folder. It may not be `.saffron/agents`,
   `.saffron/skills` or `.saffron/workflows`, nor any folder under them, whatever the letters' case.
-- `headline`: optional; a `title` and a `field`, one field of a step such as `infosec.verdict`. The report's first
-  line, and the Done row in Stages, then say `<title>: <the field's last value>`, its underscores as spaces, adding
-  `, accepted at the round limit` when the loop holding that step ended with its condition false; or `skipped` when an
-  `if` passed it over. The title may not hold a character that draws as nothing.
+- `headline`: optional; a `title` and a `field`, a `one_of` or boolean field of an agent step, such as
+  `infosec.verdict`, or a gate's `decision`. The report's first line, and a line under the Done row in Stages, then
+  say `<title>: <the field's last value>`, its underscores as spaces. When the loop holding that step ran out of rounds
+  with the field's own part of its `until` false, it adds `, accepted at the round limit` (`on_exhausted: ask`) or
+  `, rounds ran out` (`on_exhausted: continue`). It says `skipped` when an `if` passed the step over, `not run` when it
+  never ran, and `no value` when it ended without the field. The title may not hold a character that draws as nothing.
 - `id`: optional.
 
 The report lists every step run so far, in order, with its round, its outcome and the fields it returned; for a `run`
