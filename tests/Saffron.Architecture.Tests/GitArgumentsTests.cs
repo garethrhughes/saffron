@@ -23,7 +23,7 @@ public sealed partial class GitArgumentsTests
 
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.txt", "*.json"];
 
-    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign)|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
+    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=)|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
     private static partial Regex GitArgument();
 
     [Fact]
@@ -77,6 +77,13 @@ public sealed partial class GitArgumentsTests
             "\"GIT_INDEX_FILE\"", "\"GIT_ATTR_NOSYSTEM\"", "\"GIT_AUTHOR_DATE\"", "\"GIT_COMMITTER_DATE\"",
         ];
         foreach (string written in snapshots)
+        {
+            GitArgument().IsMatch(written).ShouldBeTrue(written);
+            git.ShouldContain(written);
+        }
+
+        // Feature 0020: the user's commit takes its paths and message on standard input.
+        foreach (string written in (string[])["\"--pathspec-from-file=-\"", "\"--pathspec-file-nul\"", "\"--cleanup=verbatim\"", "\"--ignored=matching\""])
         {
             GitArgument().IsMatch(written).ShouldBeTrue(written);
             git.ShouldContain(written);

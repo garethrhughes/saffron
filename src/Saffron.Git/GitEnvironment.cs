@@ -20,7 +20,7 @@ public static class GitEnvironment
     /// </summary>
     public static IReadOnlyList<KeyValuePair<string, string>> FixedPairs { get; } =
     [
-        new("core.hooksPath", "/dev/null"),
+        new(HooksPathKey, "/dev/null"),
         new("core.fsmonitor", "false"),
         new("submodule.recurse", "false"),
         new("diff.ignoreSubmodules", "all"),
@@ -58,6 +58,9 @@ public static class GitEnvironment
     public const string NoSystemConfigVariable = "GIT_CONFIG_NOSYSTEM";
     public const string ExcludesFileKey = "core.excludesFile";
 
+    /// <summary>The first of <see cref="FixedPairs"/>: left out on the user's own commit only.</summary>
+    public const string HooksPathKey = "core.hooksPath";
+
     private const string NoFile = "/dev/null";
 
     private static readonly string[] FilterCommands = ["smudge", "clean", "process"];
@@ -86,7 +89,13 @@ public static class GitEnvironment
     /// the config home, so neither the user's global config nor the system's is read (no stored credential helper,
     /// <c>insteadOf</c>, proxy or header), nor <c>~/.netrc</c>; no LFS smudge, and no protocol a user rule allows.
     /// </param>
-    public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null)
+    /// <param name="userHooks">
+    /// The user's own commit (feature 0020, AC-6; ADR 0063, point 2): <c>core.hooksPath</c> is not overridden, so the hooks the
+    /// user's configuration names run, as in their terminal. Never with <paramref name="store"/> or <paramref name="isolatedHome"/>.
+    /// </param>
+    public static Dictionary<string, string> Build(
+        IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
+        bool userHooks = false)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -108,7 +117,12 @@ public static class GitEnvironment
             environment["GIT_OPTIONAL_LOCKS"] = "0";
         }
 
-        List<KeyValuePair<string, string>> pairs = [.. FixedPairs];
+        if (userHooks && (store is not null || isolatedHome is not null))
+        {
+            throw new ArgumentException("Only the user's own commit runs their hooks.", nameof(userHooks));
+        }
+
+        List<KeyValuePair<string, string>> pairs = [.. FixedPairs.Where(pair => !userHooks || pair.Key != HooksPathKey)];
         if (isolatedHome is not null)
         {
             // Infosec 3e step 2, M-1: neither git nor curl finds the user's files through the home folder: no ~/.netrc,

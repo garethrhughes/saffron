@@ -52,6 +52,16 @@ public static class EventKinds
     /// <summary>A workflow's <c>report</c> was written (feature 0016, section 8; ADR 0058, point 8): its path in the working folder, nothing else.</summary>
     public const string ReportWritten = "report_written";
 
+    /// <summary>
+    /// The user committed the thread's files (feature 0020, AC-6): the commit, the snapshot tree it holds, the branch, the reviews
+    /// that covered it or that it was made without review, and the message as the user gave it. The message is the user's text:
+    /// shown in the thread, never logged; the event log shows its length only.
+    /// </summary>
+    public const string CommitMade = "commit_made";
+
+    /// <summary>The user chose "Commit without review" (feature 0020, AC-5): the tree it was for. Written only with its <c>commit_made</c>.</summary>
+    public const string ReviewWaived = "review_waived";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -225,6 +235,21 @@ internal sealed record GivenDiff(int? Characters);
 /// <summary>A <c>report_written</c> (feature 0016, section 8): the report's path, relative to the working folder, '/'-separated.</summary>
 public sealed record ReportWrittenPayload(string Path);
 
+/// <summary>A <c>commit_made</c> (feature 0020, AC-6).</summary>
+/// <param name="Commit">The commit's full id, in the user's repository.</param>
+/// <param name="Tree">The snapshot tree the commit holds, in the thread's store: the next commit's files are counted from it.</param>
+/// <param name="Reviews">The reviewer executions that covered the tree, one per requirement of the rule; null without review.</param>
+/// <param name="WithoutReview">True when the user chose "Commit without review".</param>
+/// <param name="Message">The message Saffron gave git (a hook may have added to it). Confidential: never logged.</param>
+public sealed record CommitMadePayload(
+    string Commit, string Tree, string Branch, string Message, IReadOnlyList<CommitReviewPayload>? Reviews = null, bool? WithoutReview = null);
+
+/// <summary>A review that covered a commit: the agent and its execution.</summary>
+public sealed record CommitReviewPayload(string Agent, string StepExecutionId, string? Step = null);
+
+/// <summary>A <c>review_waived</c> (feature 0020, AC-5): the tree the user committed without review.</summary>
+public sealed record ReviewWaivedPayload(string Tree);
+
 /// <summary>A <c>handoff</c> (feature 0013, section 4.2): from one step id to the next.</summary>
 public sealed record HandoffPayload(string From, string To);
 
@@ -307,6 +332,8 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(StepFinishedPayload))]
 [JsonSerializable(typeof(HandoffPayload))]
 [JsonSerializable(typeof(ReportWrittenPayload))]
+[JsonSerializable(typeof(CommitMadePayload))]
+[JsonSerializable(typeof(ReviewWaivedPayload))]
 [JsonSerializable(typeof(WorkflowCursor))]
 [JsonSerializable(typeof(ConditionPayload))]
 [JsonSerializable(typeof(SkippedPayload))]

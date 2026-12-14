@@ -35,6 +35,35 @@ public sealed class GitCommandsTests
             ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "config", "--list", "--includes", "--show-scope", "-z"]
         },
         { "check out", [.. GitCommands.CheckOut(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "reset", "--hard", "-q"] },
+        // Feature 0020: the user's commit. Nothing overrides their identity, hooks or signing; no --no-verify.
+        { "current branch", [.. GitCommands.CurrentBranch(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "symbolic-ref", "-q", "HEAD"] },
+        {
+            "staged names", [.. GitCommands.StagedNames(Admin, Worktree)],
+            ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--name-only", "-z", "--no-renames"]
+        },
+        {
+            "stage paths", [.. GitCommands.StagePaths(Admin, Worktree)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        },
+        {
+            "stage removals", [.. GitCommands.StageRemovals(Admin, Worktree)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "rm", "--cached", "-q", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        },
+        {
+            "unstage paths", [.. GitCommands.UnstagePaths(Admin, Worktree)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        },
+        {
+            "user commit", [.. GitCommands.UserCommit(Admin, Worktree)],
+            ["--no-pager", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "commit", "-q", "--cleanup=verbatim", "-F", "-"]
+        },
+        {
+            "hooks status", [.. GitCommands.HooksStatus(Admin, Worktree, ".githooks")],
+            [
+                "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z",
+                "--untracked-files=all", "--ignored=matching", "--ignore-submodules=all", "--", ".githooks",
+            ]
+        },
         {
             "status", [.. GitCommands.Status(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"]

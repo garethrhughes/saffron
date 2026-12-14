@@ -53,4 +53,7 @@ public sealed class UnavailableGitTool : IGitTool
 
     public Task<string> CloneAsync(string address, string folder, CloneLimits limits, CancellationToken cancellationToken) =>
         Task.FromException<string>(new GitOperationException(CloneCodes.Unavailable));
+
+    public Task<GitCommitOutcome> CommitAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, CancellationToken cancellationToken) =>
+        Task.FromResult<GitCommitOutcome>(new GitCommitRefused(CommitCodes.GitUnavailable, Reason: null));
 }

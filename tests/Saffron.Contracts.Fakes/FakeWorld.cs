@@ -53,6 +53,15 @@ public sealed class FakeWorld
     /// <summary>The folders commands can read (ADR 0059): one allowed and one refused, for the Providers page's placeholder card.</summary>
     public FakeToolchainSettings Toolchains { get; } = new();
 
+    /// <summary>A thread's commit (feature 0020). Not joined to the others: a fixture or a test sets each thread's state.</summary>
+    public FakeCommitService Commits { get; } = new();
+
+    /// <summary>Each project's review rule (feature 0020): the shipped reviewer until a test sets one.</summary>
+    public FakeReviewRules ReviewRules { get; } = new();
+
+    /// <summary>The drafted commit message (feature 0020, AC-4).</summary>
+    public FakeCommitMessageDrafts CommitDrafts { get; } = new();
+
     public FixtureScreen Screen { get; set; } = FixtureScreen.Workspace;
 
     /// <summary>The reply every accepted turn streams. Null: a turn stays working until a test publishes.</summary>

@@ -1,0 +1,356 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Saffron.Contracts.Commits;
+using Saffron.Core.Definitions;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Storage;
+
+namespace Saffron.Core.Commits;
+
+/// <summary>
+/// The projects' review rules (feature 0020, AC-1; ADR 0052): in Saffron's own settings, one setting per project, never read
+/// from a project file. A project's repository may suggest reviewers in <c>.saffron/review.yml</c>; what it suggests binds only
+/// once the user accepts it, and it can only add reviewers. Never logs an agent's name, a condition or a path.
+/// </summary>
+/// <param name="projectFolder">A registered project's folder by its id; null for no such project.</param>
+internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?> projectFolder, IYamlReader yaml, Func<string, bool>? isRegularFile, TimeProvider time)
+    : IReviewRules
+{
+    /// <summary>The setting's key: this, then the project's id.</summary>
+    public const string SettingPrefix = "review.rule.";
+
+    /// <summary>The suggestion file's bound.</summary>
+    public const int MostSuggestionBytes = 16 * 1024;
+
+    private const int MostConditionCharacters = 1024;
+
+    private const string Unreadable = "Saffron couldn't read this project's saved review rule, so no commit meets it. Set the reviewers again.";
+
+    private const string NoProject = "There is no such project.";
+
+    private const string Stale = "The repository's suggestion changed since it was shown. Look at it again.";
+
+    private static readonly ReviewRequirement[] DefaultRule = [new(ReviewRuleView.DefaultAgent, ReviewRuleView.DefaultCondition)];
+
+    private readonly Lock _gate = new();
+
+    /// <summary>The last read or change: each waits for the one before it, so two changes never write over each other.</summary>
+    private Task _tail = Task.CompletedTask;
+
+    private Task<T> OneAtATimeAsync<T>(Func<Task<T>> work)
+    {
+        lock (_gate)
+        {
+            Task<T> next = AfterAsync(_tail, work);
+            _tail = next;
+            return next;
+        }
+
+        static async Task<T> AfterAsync(Task previous, Func<Task<T>> work)
+        {
+            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return await work().ConfigureAwait(false);
+        }
+    }
+
+    public async Task<ReviewRuleView> ReadAsync(string projectId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(projectId);
+        return await ViewAsync(projectId, problem: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ReviewRuleView> SetAsync(string projectId, IReadOnlyList<ReviewRequirement> reviewers, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(projectId);
+        ArgumentNullException.ThrowIfNull(reviewers);
+        if (projectFolder(projectId) is null)
+        {
+            return await ViewAsync(projectId, NoProject, cancellationToken).ConfigureAwait(false);
+        }
+
+        ReviewRequirement[] cleaned = [.. reviewers.Select(requirement => requirement with { Agent = requirement.Agent.Trim(), Condition = requirement.Condition.Trim() })];
+        if (Check(cleaned) is string problem)
+        {
+            return await ViewAsync(projectId, problem, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await ChangeAsync(projectId, stored => stored with { Reviewers = [.. cleaned.Select(StoredRequirement.Of)] }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ReviewRuleView> AcceptSuggestionAsync(string projectId, string suggestionId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(projectId);
+        ArgumentNullException.ThrowIfNull(suggestionId);
+        return await OneAtATimeAsync(async () =>
+        {
+            (StoredRule? stored, bool readable) = await LoadAsync(projectId, cancellationToken).ConfigureAwait(false);
+            Suggested? suggested = await ReadSuggestionAsync(projectId, cancellationToken).ConfigureAwait(false);
+            if (!readable || suggested is not { Problem: null } || !string.Equals(suggested.Id, suggestionId, StringComparison.Ordinal))
+            {
+                return await ViewCoreAsync(projectId, readable ? Stale : Unreadable, cancellationToken).ConfigureAwait(false);
+            }
+
+            IReadOnlyList<ReviewRequirement> rule = RuleOf(stored);
+            ReviewRequirement[] merged = [.. rule, .. Adds(rule, suggested.Reviewers)];
+            if (merged.Length > ReviewRuleView.MostReviewers)
+            {
+                return await ViewCoreAsync(projectId, $"A rule names at most {ReviewRuleView.MostReviewers} reviewers.", cancellationToken).ConfigureAwait(false);
+            }
+
+            await SaveAsync(projectId, new StoredRule([.. merged.Select(StoredRequirement.Of)], suggestionId), cancellationToken).ConfigureAwait(false);
+            return await ViewCoreAsync(projectId, problem: null, cancellationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    }
+
+    public Task<ReviewRuleView> RefuseSuggestionAsync(string projectId, string suggestionId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(projectId);
+        ArgumentNullException.ThrowIfNull(suggestionId);
+        return ChangeAsync(projectId, stored => stored with { Answered = suggestionId }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The rule a commit is checked against, each requirement with its condition read. Null when the stored rule cannot be read:
+    /// nothing meets it (fail closed).
+    /// </summary>
+    internal async Task<IReadOnlyList<ReviewRequirement>?> RuleAsync(string projectId, CancellationToken cancellationToken)
+    {
+        (StoredRule? stored, bool readable) = await LoadAsync(projectId, cancellationToken).ConfigureAwait(false);
+        return readable ? RuleOf(stored) : null;
+    }
+
+    private Task<ReviewRuleView> ChangeAsync(string projectId, Func<StoredRule, StoredRule> change, CancellationToken cancellationToken) =>
+        OneAtATimeAsync(async () =>
+        {
+            (StoredRule? stored, bool readable) = await LoadAsync(projectId, cancellationToken).ConfigureAwait(false);
+
+            // An unreadable rule is replaced only by setting the reviewers again: refusing a suggestion does not make a rule.
+            StoredRule start = readable ? stored ?? new StoredRule(null, null) : new StoredRule([], null);
+            StoredRule changed = change(start);
+            if (!readable && changed.Reviewers is { Length: 0 })
+            {
+                return await ViewCoreAsync(projectId, Unreadable, cancellationToken).ConfigureAwait(false);
+            }
+
+            await SaveAsync(projectId, changed, cancellationToken).ConfigureAwait(false);
+            return await ViewCoreAsync(projectId, problem: null, cancellationToken).ConfigureAwait(false);
+        });
+
+    private Task<ReviewRuleView> ViewAsync(string projectId, string? problem, CancellationToken cancellationToken) =>
+        OneAtATimeAsync(() => ViewCoreAsync(projectId, problem, cancellationToken));
+
+    private async Task<ReviewRuleView> ViewCoreAsync(string projectId, string? problem, CancellationToken cancellationToken)
+    {
+        if (projectFolder(projectId) is null)
+        {
+            return new ReviewRuleView(projectId, DefaultRule, IsDefault: true, Suggestion: null, problem ?? NoProject);
+        }
+
+        (StoredRule? stored, bool readable) = await LoadAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (!readable)
+        {
+            return new ReviewRuleView(projectId, [], IsDefault: false, Suggestion: null, problem ?? Unreadable);
+        }
+
+        IReadOnlyList<ReviewRequirement> rule = RuleOf(stored);
+        RuleSuggestion? suggestion = null;
+        Suggested? suggested = await ReadSuggestionAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (suggested is not null && !string.Equals(stored?.Answered, suggested.Id, StringComparison.Ordinal))
+        {
+            ReviewRequirement[] adds = [.. Adds(rule, suggested.Reviewers)];
+            if (suggested.Problem is not null || adds.Length > 0)
+            {
+                suggestion = new RuleSuggestion(suggested.Id, adds, suggested.Problem);
+            }
+        }
+
+        return new ReviewRuleView(projectId, rule, IsDefault: stored?.Reviewers is null, suggestion, problem);
+    }
+
+    private static ReviewRequirement[] RuleOf(StoredRule? stored) =>
+        stored?.Reviewers is { } reviewers ? [.. reviewers.Select(reviewer => new ReviewRequirement(reviewer.Agent, reviewer.Condition))] : DefaultRule;
+
+    /// <summary>What a suggestion adds: the requirements the rule does not already have, by agent and condition alike.</summary>
+    private static IEnumerable<ReviewRequirement> Adds(IReadOnlyList<ReviewRequirement> rule, IReadOnlyList<ReviewRequirement> suggested) =>
+        suggested.Where(requirement => !rule.Contains(requirement)).Distinct();
+
+    /// <summary>Why the reviewers cannot be a rule; null when they can.</summary>
+    internal static string? Check(IReadOnlyList<ReviewRequirement> reviewers)
+    {
+        if (reviewers.Count == 0)
+        {
+            return "A rule names one reviewer at least.";
+        }
+
+        if (reviewers.Count > ReviewRuleView.MostReviewers)
+        {
+            return $"A rule names at most {ReviewRuleView.MostReviewers} reviewers.";
+        }
+
+        foreach (ReviewRequirement requirement in reviewers)
+        {
+            if (requirement.Condition.Length > MostConditionCharacters)
+            {
+                return $"A condition is at most {MostConditionCharacters} characters.";
+            }
+
+            if (ReviewRequirements.Parse(requirement, out string? problem) is null)
+            {
+                return problem;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<(StoredRule? Rule, bool Readable)> LoadAsync(string projectId, CancellationToken cancellationToken)
+    {
+        string? json = await store.ReadSettingAsync(SettingPrefix + projectId, cancellationToken).ConfigureAwait(false);
+        if (json is null)
+        {
+            return (null, true);
+        }
+
+        try
+        {
+            StoredRule? stored = JsonSerializer.Deserialize(json, ReviewRuleJson.Default.StoredRule);
+            if (stored is null
+                || (stored.Reviewers is { } reviewers
+                    && Check([.. reviewers.Select(reviewer => new ReviewRequirement(reviewer.Agent ?? string.Empty, reviewer.Condition ?? string.Empty))]) is not null))
+            {
+                return (null, false);
+            }
+
+            return (stored, true);
+        }
+        catch (JsonException)
+        {
+            return (null, false);
+        }
+    }
+
+    private async Task SaveAsync(string projectId, StoredRule rule, CancellationToken cancellationToken) =>
+        await store.WriteAsync(
+            new WriteCommand([new SetSetting(SettingPrefix + projectId, JsonSerializer.Serialize(rule, ReviewRuleJson.Default.StoredRule), time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// The project's <c>.saffron/review.yml</c> as Saffron reads every repository file: no link on the way, a regular file, bounded,
+    /// UTF-8. Null when there is none. Its id is the hash of its bytes, so a changed file is offered again.
+    /// </summary>
+    private async Task<Suggested?> ReadSuggestionAsync(string projectId, CancellationToken cancellationToken)
+    {
+        if (projectFolder(projectId) is not string project)
+        {
+            return null;
+        }
+
+        string folder = Path.Combine(project, ".saffron");
+        string path = Path.Combine(folder, ReviewRuleView.SuggestionFile);
+        if (!File.Exists(path) && !DefinitionStore.IsLink(path))
+        {
+            return null;
+        }
+
+        byte[] bytes;
+        try
+        {
+            string? real = FolderPaths.Resolved(folder);
+            if (DefinitionStore.HasLinkFrom(folder, path) || real is null || !DefinitionStore.IsWhereExpected(project, folder, real))
+            {
+                return Refused(DefinitionStore.Hash(System.Text.Encoding.UTF8.GetBytes(path)), "The file, or a folder on its way, is a symlink.");
+            }
+
+            bytes = await DefinitionStore.ReadFileAsync(path, MostSuggestionBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
+        }
+        catch (DefinitionFormatException failure)
+        {
+            return Refused(DefinitionStore.Hash(System.Text.Encoding.UTF8.GetBytes(failure.Message)), failure.Message);
+        }
+        catch (IOException)
+        {
+            return Refused("unreadable", "The file can't be read.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Refused("unreadable", "The file can't be read.");
+        }
+
+        string id = DefinitionStore.Hash(bytes);
+        try
+        {
+            return new Suggested(id, ParseSuggestion(yaml, DefinitionStore.Decode(bytes)), Problem: null);
+        }
+        catch (DefinitionFormatException failure)
+        {
+            string where = failure.Line is int line ? string.Create(CultureInfo.InvariantCulture, $"line {line}: ") : string.Empty;
+            return Refused(id, where + failure.Message);
+        }
+
+        static Suggested Refused(string id, string problem) => new(id, [], $".saffron/{ReviewRuleView.SuggestionFile} can't be used: {problem}");
+    }
+
+    /// <summary>
+    /// <c>reviewers:</c>, a list of <c>agent:</c> and <c>condition:</c> pairs. Pure. Throws <see cref="DefinitionFormatException"/> with the
+    /// first problem; a requirement the rule could not hold is a problem.
+    /// </summary>
+    internal static IReadOnlyList<ReviewRequirement> ParseSuggestion(IYamlReader reader, string text)
+    {
+        YamlNode root;
+        try
+        {
+            root = reader.Read(text);
+        }
+        catch (YamlReadException failure)
+        {
+            throw new DefinitionFormatException(failure.Line, failure.DuplicateKey ? "A key appears twice." : failure.Message, failure);
+        }
+
+        if (root is not YamlMap map || map.Entries.Count != 1 || map.Find("reviewers") is not YamlList list)
+        {
+            throw new DefinitionFormatException(root.Line, "The file is a list of reviewers under reviewers:.");
+        }
+
+        if (list.Items.Count is 0 or > ReviewRuleView.MostReviewers)
+        {
+            throw new DefinitionFormatException(list.Line, $"The file suggests one to {ReviewRuleView.MostReviewers} reviewers.");
+        }
+
+        List<ReviewRequirement> reviewers = [];
+        foreach (YamlNode item in list.Items)
+        {
+            if (item is not YamlMap entry || entry.Entries.Count != 2 || entry.Find("agent") is not YamlScalar agent || entry.Find("condition") is not YamlScalar condition)
+            {
+                throw new DefinitionFormatException(item.Line, "Each reviewer has an agent: and a condition:, and nothing else.");
+            }
+
+            ReviewRequirement requirement = new(agent.Value.Trim(), condition.Value.Trim());
+            if (Check([requirement]) is string problem)
+            {
+                throw new DefinitionFormatException(item.Line, problem);
+            }
+
+            reviewers.Add(requirement);
+        }
+
+        return reviewers;
+    }
+
+    private sealed record Suggested(string Id, IReadOnlyList<ReviewRequirement> Reviewers, string? Problem);
+}
+
+/// <summary>The setting's JSON. <see cref="Reviewers"/> null: the default rule. <see cref="Answered"/>: the suggestion last accepted or refused.</summary>
+internal sealed record StoredRule(
+    [property: JsonPropertyName("reviewers")] StoredRequirement[]? Reviewers,
+    [property: JsonPropertyName("answered")] string? Answered);
+
+internal sealed record StoredRequirement(
+    [property: JsonPropertyName("agent")] string Agent,
+    [property: JsonPropertyName("condition")] string Condition)
+{
+    public static StoredRequirement Of(ReviewRequirement requirement) => new(requirement.Agent, requirement.Condition);
+}
+
+[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(StoredRule))]
+internal sealed partial class ReviewRuleJson : JsonSerializerContext;

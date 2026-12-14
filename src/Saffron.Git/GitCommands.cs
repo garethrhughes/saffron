@@ -242,6 +242,48 @@ public static class GitCommands
         "clone", "--depth", "1", "--single-branch", "--no-tags", "--no-recurse-submodules", "--template=", "--quiet", PathsFollow, address, folder,
     ];
 
+    // Slice 5a (feature 0020, section 3): the user's own commit, in the thread's work tree, with its git folder and work tree
+    // named. Paths come on standard input, NUL-separated and literal; the message on standard input, as the user wrote it.
+    private const string PathsFromInput = "--pathspec-from-file=-";
+    private const string PathsSeparatedByNul = "--pathspec-file-nul";
+
+    /// <summary>The branch <c>HEAD</c> names, as <c>refs/heads/&lt;name&gt;</c>; exit 1 and nothing printed when it is detached.</summary>
+    public static IReadOnlyList<string> CurrentBranch(string gitDirectory, string workTree) =>
+        [NoPager, GitDir + gitDirectory, WorkTree + workTree, "symbolic-ref", "-q", "HEAD"];
+
+    /// <summary>The names of every staged change, NUL-separated: the index against <c>HEAD</c>. Reads only.</summary>
+    public static IReadOnlyList<string> StagedNames(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff", "--cached", "--name-only", "-z", "--no-renames"];
+
+    /// <summary>Stages the paths on standard input as they are in the work tree, a removal included.</summary>
+    public static IReadOnlyList<string> StagePaths(string gitDirectory, string workTree) =>
+        [NoPager, LiteralPathspecs, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "add", "-A", PathsFromInput, PathsSeparatedByNul];
+
+    /// <summary>Stages the removal of the paths on standard input, which are no longer in the work tree; one the index never had is passed over.</summary>
+    public static IReadOnlyList<string> StageRemovals(string gitDirectory, string workTree) =>
+        [NoPager, LiteralPathspecs, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "rm", "--cached", "-q", "--ignore-unmatch", PathsFromInput, PathsSeparatedByNul];
+
+    /// <summary>Puts the index entries of the paths on standard input back as <c>HEAD</c> has them; the work tree is not touched.</summary>
+    public static IReadOnlyList<string> UnstagePaths(string gitDirectory, string workTree) =>
+        [NoPager, LiteralPathspecs, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "reset", "-q", PathsFromInput, PathsSeparatedByNul];
+
+    /// <summary>
+    /// The user's commit: the message from standard input, kept as written, and nothing else said. No identity, hook, signing or
+    /// verification option: the user's own configuration decides (ADR 0063, point 2).
+    /// </summary>
+    public static IReadOnlyList<string> UserCommit(string gitDirectory, string workTree) =>
+        [NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "commit", "-q", "--cleanup=verbatim", "-F", "-"];
+
+    /// <summary>
+    /// What differs in the hooks folder inside the work tree from what the branch has: changed, untracked and ignored files alike,
+    /// never into a nested repository. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> HooksStatus(string gitDirectory, string workTree, string hooksFolder) =>
+    [
+        NoPager, "--no-optional-locks", LiteralPathspecs, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "status", "--porcelain=v1", "-z",
+        "--untracked-files=all", "--ignored=matching", "--ignore-submodules=all", PathsFollow, hooksFolder,
+    ];
+
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];
 }
