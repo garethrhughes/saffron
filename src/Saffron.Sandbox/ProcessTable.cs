@@ -1,4 +1,5 @@
 using System.Globalization;
+using Saffron.Core.Commands;
 
 namespace Saffron.Sandbox;
 
@@ -8,75 +9,95 @@ internal readonly record struct SocketOwner(bool InOurMountNamespace, string Com
 /// <summary>Who holds a socket, by its own inode; a test stands in for it (infosec N-1).</summary>
 internal interface IProcessTable
 {
-    /// <summary>Each process this user can see holding the socket <paramref name="socketInode"/>; none when none can be found.</summary>
+    /// <summary>
+    /// Each process this user can see holding the socket <paramref name="socketInode"/>; none when none can be found. Throws
+    /// <see cref="SandboxStartException"/> (<see cref="SandboxReasons.HostSocketUnsafe"/>) when the processes cannot be read.
+    /// </summary>
     IReadOnlyList<SocketOwner> OwnersOf(uint socketInode);
 }
 
 /// <summary>
-/// The host's processes, through <c>/proc</c>: each process's descriptors are read for a link to <c>socket:[N]</c>. Only this
-/// user's processes can be read; another user's or root's are passed over unread. A process's program name is read for the
-/// refusal only and never logged.
+/// The host's processes, through <c>/proc</c>, for one command: read once, when the first socket needs it (infosec C-2), into
+/// a map from each socket's inode to the processes whose descriptors link to <c>socket:[N]</c>. Only this user's processes can
+/// be read; another user's or root's, or one gone since the list was read, is passed over. Saffron's own mount namespace
+/// that cannot be read, a <c>/proc</c> that cannot be listed, or a listing that fails part way refuses the command (C-1): a
+/// holder in Saffron's namespace could otherwise be missed. A program's name is for the user's row only and never logged.
 /// </summary>
-internal sealed class SystemProcessTable : IProcessTable
+/// <param name="proc">Where <c>/proc</c> is; a test lays out its own.</param>
+/// <param name="list">Lists the folders of <paramref name="proc"/>; a test makes it fail.</param>
+internal sealed class SystemProcessTable(string proc = "/proc", Func<string, IEnumerable<string>>? list = null) : IProcessTable
 {
-    private const string Proc = "/proc";
+    private Dictionary<uint, List<SocketOwner>>? _owners;
 
     public IReadOnlyList<SocketOwner> OwnersOf(uint socketInode)
     {
-        string? ours = LinkOf("/proc/self/ns/mnt");
-        if (ours is null)
-        {
-            return [];
-        }
+        _owners ??= Read();
+        return _owners.TryGetValue(socketInode, out List<SocketOwner>? owners) ? owners : [];
+    }
 
-        string wanted = "socket:[" + socketInode.ToString(CultureInfo.InvariantCulture) + "]";
-        List<SocketOwner> owners = [];
-        IEnumerable<string> processes;
+    private Dictionary<uint, List<SocketOwner>> Read()
+    {
+        string ours = LinkOf(Path.Combine(proc, "self", "ns", "mnt")) ?? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+        Dictionary<uint, List<SocketOwner>> owners = [];
         try
         {
-            processes = Directory.EnumerateDirectories(Proc);
+            foreach (string process in (list ?? Directory.EnumerateDirectories)(proc))
+            {
+                if (!uint.TryParse(Path.GetFileName(process), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                {
+                    continue;
+                }
+
+                List<uint> held = SocketsOf(process);
+                if (held.Count == 0
+                    || LinkOf(Path.Combine(process, "ns", "mnt")) is not string theirs
+                    || ReadCommand(process) is not string command)
+                {
+                    continue;
+                }
+
+                SocketOwner owner = new(string.Equals(theirs, ours, StringComparison.Ordinal), command);
+                foreach (uint socket in held)
+                {
+                    if (!owners.TryGetValue(socket, out List<SocketOwner>? each))
+                    {
+                        owners[socket] = each = [];
+                    }
+
+                    each.Add(owner);
+                }
+            }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return [];
-        }
-
-        foreach (string process in processes)
-        {
-            if (!uint.TryParse(Path.GetFileName(process), NumberStyles.None, CultureInfo.InvariantCulture, out _) || !Holds(process, wanted))
-            {
-                continue;
-            }
-
-            string? theirs = LinkOf(Path.Combine(process, "ns", "mnt"));
-            string? command = ReadCommand(process);
-            if (theirs is not null && command is not null)
-            {
-                owners.Add(new SocketOwner(string.Equals(theirs, ours, StringComparison.Ordinal), command));
-            }
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
         }
 
         return owners;
     }
 
-    private static bool Holds(string process, string wanted)
+    /// <summary>The inode of each socket the process holds; none when its descriptors cannot be read.</summary>
+    private static List<uint> SocketsOf(string process)
     {
+        List<uint> sockets = [];
         try
         {
             foreach (string descriptor in Directory.EnumerateFileSystemEntries(Path.Combine(process, "fd")))
             {
-                if (string.Equals(LinkOf(descriptor), wanted, StringComparison.Ordinal))
+                if (LinkOf(descriptor) is string link && link.StartsWith("socket:[", StringComparison.Ordinal) && link.EndsWith(']')
+                    && uint.TryParse(link.AsSpan(8, link.Length - 9), NumberStyles.None, CultureInfo.InvariantCulture, out uint inode))
                 {
-                    return true;
+                    sockets.Add(inode);
                 }
             }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             // Another user's, or gone since the list was read.
+            return [];
         }
 
-        return false;
+        return sockets;
     }
 
     private static string? LinkOf(string path)

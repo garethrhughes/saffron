@@ -918,6 +918,7 @@ internal sealed partial class ThreadEngine
             entry.CommandDirectory = null;
             entry.CommandResults.Clear();
             entry.DeniedTails.Clear();
+            entry.SandboxTails.Clear();
             // Feature 0016: a run or report step is sent nothing; Saffron runs it as the turn goes on.
             text = workflow.Running is null ? string.Empty : workflow.Compose();
             StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: workflow.Running is null ? null : text.Length), nextStep);

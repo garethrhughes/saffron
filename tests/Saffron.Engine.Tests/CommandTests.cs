@@ -204,9 +204,9 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_self_test_refused_for_a_host_socket_tells_the_agent_which_program_holds_it()
+    public async Task A_self_test_refused_for_a_host_socket_names_the_program_to_the_user_and_never_to_the_agent()
     {
-        // Infosec N-1, the owner's answer: the agent and the row read the program's name, so the user can close it.
+        // Infosec N-1 and the round-5 decision on record: the program's name is shown to the user, never sent to the provider.
         _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
         _fixture.CommandSandbox.FailNextSelfTestHeldBy = "python3";
         TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -214,8 +214,32 @@ public sealed class CommandTests : IAsyncDisposable
         (_, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
         await using (view)
         {
-            (await first.Task.WaitAsync(Token)).Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+            CommandReply reply = await first.Task.WaitAsync(Token);
             await view.WaitForStateAsync(ThreadState.Done);
+
+            reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+            reply.Text.ShouldNotContain("python3");
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        }
+    }
+
+    [Fact]
+    public async Task A_command_refused_for_a_host_socket_names_the_program_to_the_user_and_never_to_the_agent()
+    {
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextStartHeldBy = "python3";
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            CommandReply reply = await first.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+            reply.Text.ShouldNotContain("python3");
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
         }
     }
 

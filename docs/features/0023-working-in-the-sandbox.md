@@ -105,7 +105,7 @@ behaviour).
 
 | # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | The project's command lines and the baseline check's last lines go to the thread's provider in the preamble, as a run step's output already does; nothing about a person |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | The project's command lines and the baseline check's last lines go to the thread's provider in the preamble, as a run step's output already does; nothing about a person. A refusal for a host socket names the program holding it (its `comm`, cleaned, 32 characters) on the user's row: shown to the user and kept in the thread's own record, never sent to the provider (the agent is told the plain reason) and never logged (round 5, decided on record) |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The agent already reads `.saffron/commands.yml` and run output. A command's sockets reach what it made itself and, where the cover leaves a gap (R-076: a socket a host process makes in a shown folder after the command's check), that one socket; the host's other sockets are hidden or covered |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The baseline run is stored as any run step is |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The sandbox still has no network; telemetry is turned off for dotnet |
@@ -191,6 +191,26 @@ The reviewer blocked on one Major; infosec approved with comments and asked for 
 - **N-3.** `mountinfo` and its escaped bytes are decoded as strict UTF-8; bytes that are not refuse.
 - **Records.** R-076 (c) the lease's cost to liveness, (d) as decided; R-077 FUSE and network mounts, kernels before 5.8,
   the snap case; the walk limit marked accepted by the owner here, in ADR 0067 and in R-077.
+
+## As built after infosec's round-4 comments, 2026-12-15 (round 5)
+
+- **C-1.** The process table refuses the command (`host_socket_unsafe`) when Saffron's own mount namespace cannot be read,
+  when `/proc` cannot be listed, or when its listing fails part way; one process that cannot be read is still passed over.
+- **C-2.** The table is read once per command, only when a socket first needs it, into a map from socket inode to holders.
+- **The holder's name is the user's, never the agent's** (decided on record). The agent is told the plain
+  `host_socket_unsafe` sentence; the refused row says "It is held by X; closing that program lets commands run again." The
+  name rides beside the refusal (`SandboxCheck.ForUser`, `CommandResult.HeldBy`) into the row's tail only, so it never
+  reaches the provider, a run step's recorded output, or the preamble. There is no thread notice for this reason (the
+  machine notice is for user namespaces only), so the row is where the user sees it. No contract changed.
+- **C-3.** R-077 names Linux 5.8 as the oldest kernel commands run on; R-076 (d) adds host-network containers with a volume
+  and non-dumpable holders.
+
+## Open
+
+- **For the owner: host-network containers are the main residual (R-076 (d)).** A container on the host network with a
+  volume (`network_mode: host`, `-v /opt/app/run:/run/app`) binds a socket under a name that is hidden here while its file
+  sits in a folder a command sees read-only and that is not walked; its holder is root in another mount namespace, so the
+  socket is passed over and a command can connect to it.
 
 ## Checks
 

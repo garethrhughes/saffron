@@ -110,6 +110,11 @@ internal sealed partial class ThreadEngine
         // The command is the request's own: the card shows it cleaned of hidden characters, and an always-allow rule matches
         // the command as it runs, never a project command's name (infosec I-2).
         string callId = "run-" + Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+        if (unavailable is not null)
+        {
+            KeepSandboxTail(entry, callId, check.HeldBy is null ? null : check.ForUser);
+        }
+
         PermissionRequest request = new(
             callId, CommandTool, ToolEffect.Runs, TargetOf(command), CommandInput(command), ToolVerdict.Allowed, command, Reason: null, PermissionFlags.None);
         PermissionDecision decision = await DecideAsync(
@@ -144,6 +149,7 @@ internal sealed partial class ThreadEngine
         if (result.SandboxFailure is string reason)
         {
             notices.SandboxRefused(reason);
+            KeepSandboxTail(entry, callId, result.HeldBy is null ? null : SandboxMessages.For(reason, result.HeldBy));
             await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, SandboxMessages.For(reason), OmittedBlocks: 0)).ConfigureAwait(false);
             RunStepEnded(logger, "not_started", exitCode: -1, outputChars: 0);
             return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);

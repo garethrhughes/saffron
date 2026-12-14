@@ -17,6 +17,9 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// <summary>The agent is told the call failed: a non-zero exit, a timeout or a sandbox that did not start.</summary>
     public bool IsError => TimedOut || SandboxFailure is not null || ExitCode != 0;
 
+    /// <summary>For a refusal for a host socket: the program holding it, for the user's row only; never in <see cref="ForModel"/>.</summary>
+    public string? HeldBy { get; init; }
+
     /// <summary>Every character the command wrote, kept or not: the record's length (review m2).</summary>
     public long TotalCharacters { get; init; }
 }
@@ -300,8 +303,9 @@ public sealed partial class CommandRunner
             .OrderBy(around => around.Length)
             .FirstOrDefault() ?? policy.WorkingDirectory;
 
+    /// <summary>A refusal: what the agent is told is plain; the program holding a host socket is kept apart, for the user's row.</summary>
     private static CommandResult Refused(string reason, string? heldBy = null) =>
-        new(SandboxMessages.For(reason, heldBy), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason);
+        new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason) { HeldBy = heldBy };
 
     /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>
     public static string? LastDirectory(string control)

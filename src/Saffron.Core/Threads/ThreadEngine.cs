@@ -1611,10 +1611,12 @@ internal sealed partial class ThreadEngine(
         BlobWrite? blob = WriteBlob(entry, result.Text);
         string outcome = Outcome(result.Outcome);
         string? denied;
+        string? sandboxTail;
         ToolCallDecision decision;
         lock (entry.Gate)
         {
             entry.DeniedTails.Remove(result.CallId, out denied);
+            entry.SandboxTails.Remove(result.CallId, out sandboxTail);
             entry.Decisions.Remove(result.CallId, out decision);
             if (entry.Refused.Remove(result.CallId) && result.Outcome == ToolOutcome.Denied)
             {
@@ -1624,7 +1626,8 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0003, section 6.4: a command shows its last lines for every outcome; a call the hub denied shows why.
         // Feature 0022, AC-5: a command's tail is drawn from its cleaned output, the lines its live output showed.
-        string? tail = result.Outcome == ToolOutcome.Denied && denied is not null ? denied
+        string? tail = sandboxTail is not null ? sandboxTail
+            : result.Outcome == ToolOutcome.Denied && denied is not null ? denied
             : open.Kind == ToolKind.Command ? Commands.OutputText.TailOf(CleanedEnd(result.Text))
             : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? TailOf(result.Text) : null;
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
@@ -1765,6 +1768,7 @@ internal sealed partial class ThreadEngine(
             bool asksAgain = walk is null && between is null && end is Completed && entry.Workflow is { Current: null, Gate: not null };
 
             entry.DeniedTails.Clear();
+            entry.SandboxTails.Clear();
             if (entry.Live is not null)
             {
                 ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: end is not Completed));

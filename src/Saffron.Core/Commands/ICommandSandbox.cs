@@ -156,7 +156,8 @@ public sealed class SandboxStartException : Exception
 
     /// <summary>
     /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>), when it is in
-    /// Saffron's own mount namespace; null when not known. Shown in the refusal only (<see cref="SandboxMessages.For(string, string?)"/>), never logged.
+    /// Saffron's own mount namespace; null when not known. Shown to the user only (<see cref="SandboxMessages.For(string, string?)"/>):
+    /// never logged, never in what the agent is told.
     /// </summary>
     public string? HeldBy { get; init; }
 }
@@ -279,6 +280,9 @@ public sealed class SelfTestListeners(IReadOnlyList<string> addresses, IDisposab
 /// <summary>The self-test's answer: null when commands may run, else one of <see cref="SandboxReasons"/>, with the program holding a host socket when known.</summary>
 public sealed record SandboxCheck(string? Reason, string? HeldBy)
 {
-    /// <summary>What the agent and the row are told; null when commands may run.</summary>
-    public string? Message => Reason is null ? null : SandboxMessages.For(Reason, HeldBy);
+    /// <summary>What the agent is told; null when commands may run. Never names a program: it goes to the provider.</summary>
+    public string? Message => Reason is null ? null : SandboxMessages.For(Reason);
+
+    /// <summary>What the user's row says: the program named when one is known (decided on record, feature 0023 round 5); null when commands may run.</summary>
+    public string? ForUser => Reason is null ? null : SandboxMessages.For(Reason, HeldBy);
 }

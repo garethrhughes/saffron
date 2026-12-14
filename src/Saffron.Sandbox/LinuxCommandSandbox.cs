@@ -411,7 +411,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         IHostFiles files = _sources.Files(table);
         IReadOnlySet<HostDevice> devices = HostSockets.VisibleDevices(mounts, table, files);
-        IReadOnlyList<string> named = HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, _sources.Processes);
+        IReadOnlyList<string> named = HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, _sources.Processes());
         long started = Stopwatch.GetTimestamp();
         (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, resolved.ReadOnlyAround), mounts: table);
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;

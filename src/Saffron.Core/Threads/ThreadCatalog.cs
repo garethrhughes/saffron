@@ -235,6 +235,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The tail a denied call's row shows, by call id, set when the hub denied it (section 6.4).</summary>
     public Dictionary<string, string> DeniedTails { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// A refused command's row tail when it says more than the agent was told: the program holding a host socket (feature
+    /// 0023, round 5). Shown to the user, kept in the row's event, never sent to the provider.
+    /// </summary>
+    public Dictionary<string, string> SandboxTails { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Who decided an open call, by call id, when the user was asked or a rule they made allowed it (DQ-41).</summary>
     public Dictionary<string, ToolCallDecision> Decisions { get; } = new(StringComparer.Ordinal);
 

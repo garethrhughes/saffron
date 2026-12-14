@@ -219,6 +219,25 @@ public sealed class RunStepTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_run_step_refused_for_a_host_socket_names_the_program_on_its_row_only()
+    {
+        // The round-5 decision on record: the name is shown to the user; the recorded output, which a report may carry, is plain.
+        WriteFlow("printf 'never\\n'");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextStartHeldBy = "python3";
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
+    }
+
+    [Fact]
     public async Task A_command_past_its_time_is_an_outcome_with_no_exit_code()
     {
         // Review of stream C, Minor 6: a timeout completes the step; the walk reads exit_code as null.

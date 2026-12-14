@@ -49,8 +49,9 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
      placed as any other if its folder resolves to a shown one; otherwise its name is looked at on the host, and it is passed
      over when the socket's own file is there with one link. When the name is gone, another file's, or one of several, its
      holders decide (the owner, 2026-12-15, "Skip other-namespace owners"): a holder in Saffron's own mount namespace refuses
-     the command, and the refusal names the program (its `comm`, cleaned, 32 characters, never logged) and says closing it
-     lets commands run again; a socket held only in another mount namespace (a snap, a PrivateTmp service) or with no holder
+     the command, and the user's row names the program (its `comm`, cleaned, 32 characters, never logged) and says closing
+     it lets commands run again; the agent is told the plain reason, so the name never goes to the provider (on record).
+     The processes are read once per command, when a socket first needs it; ones that cannot be read refuse; a socket held only in another mount namespace (a snap, a PrivateTmp service) or with no holder
      this user can see is passed over (R-076 (d)). A name under `/proc` on a shown file system always refuses.
    - Any other name must be UTF-8 (a throwing decoder), absolute and free of control characters, or the command is
      refused. The name is looked up on the host: a socket there with the same device and inode and one link is covered

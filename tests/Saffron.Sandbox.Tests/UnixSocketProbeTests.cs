@@ -155,7 +155,7 @@ public sealed class UnixSocketProbeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_refusal_for_a_socket_renamed_out_of_the_home_folder_names_the_program_holding_it()
+    public async Task A_refusal_for_a_socket_renamed_out_of_the_home_folder_finds_the_program_holding_it()
     {
         // Infosec N-1, the owner's answer: a holder in Saffron's own mount namespace is named, so the user can close it.
         string staging = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".saffron-test-" + Guid.NewGuid().ToString("N"))).FullName;
@@ -167,8 +167,9 @@ public sealed class UnixSocketProbeTests : IDisposable
 
             CommandResult result = await _rig.ShAsync("echo ran");
 
-            result.SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
-            result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+            // The name is the user's, kept apart; what the agent is told never carries it (round 5).
+            (result.SandboxFailure, result.HeldBy).ShouldBe((SandboxReasons.HostSocketUnsafe, "python3"));
+            result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
         }
         finally
         {
