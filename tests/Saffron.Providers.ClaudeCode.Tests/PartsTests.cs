@@ -210,6 +210,16 @@ public sealed class PartsTests : IDisposable
             "claude-token", "Claude token", "Paste the token from claude setup-token", new SecretKey("claude-token", "default"), SetupCommand: "claude setup-token"));
     }
 
+    /// <summary>Feature 0020, AC-4: the commit message draft runs on the provider's small model, which only the adapter names.</summary>
+    [Fact]
+    public async Task The_provider_names_its_small_model_from_its_own_list()
+    {
+        IProvider provider = _fixture.Provider;
+
+        provider.SmallModelAlias.ShouldBe("haiku");
+        (await provider.ModelsAsync(TestContext.Current.CancellationToken)).Select(model => model.Alias).ShouldContain(provider.SmallModelAlias!);
+    }
+
     /// <summary>DQ-29 and DQ-56: what the card's sentences need from the adapter, which alone knows its program.</summary>
     [Fact]
     public void The_provider_names_its_tested_version_and_the_project_files_a_blocked_version_would_load()

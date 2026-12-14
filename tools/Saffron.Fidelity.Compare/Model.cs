@@ -32,7 +32,11 @@ public sealed record ExpectationFile(string Frame, IReadOnlyList<Expectation> El
 /// A header control whose width comes from its words (DQ-111): GTK lays text out in whole pixels, so its x and w are
 /// judged within <see cref="GeometryComparison.TextSizedTolerance"/>; y and h keep the usual tolerance.
 /// </param>
-public sealed record Expectation(string Id, string? Reference = null, IReadOnlyList<string>? Compare = null, bool TextSized = false);
+/// <param name="Anchor">
+/// The id of another element, in both files: the box's y is judged from the anchor's top, not the window's, so a panel that sits
+/// higher or lower as a whole (WsDone under a strip of another height, DQ-221) still has every box inside it judged.
+/// </param>
+public sealed record Expectation(string Id, string? Reference = null, IReadOnlyList<string>? Compare = null, bool TextSized = false, string? Anchor = null);
 
 /// <summary>
 /// One entry of the app's samples.json: a point, in CSS pixels at 1x from the top left of the window, and

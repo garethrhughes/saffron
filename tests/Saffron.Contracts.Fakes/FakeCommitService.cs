@@ -14,6 +14,13 @@ public sealed class FakeCommitService : ICommitService
     private readonly Dictionary<ThreadId, CommitState> _states = [];
     private readonly List<(CommitRequest Request, bool WithoutReview)> _requests = [];
     private int _made;
+    private int _reads;
+
+    /// <summary>How many times the state was read.</summary>
+    public int Reads => Volatile.Read(ref _reads);
+
+    /// <summary>Thrown by each read in place of a state.</summary>
+    public Exception? ReadFailure { get; set; }
 
     /// <summary>The next commit is refused with this, once.</summary>
     public CommitRefused? NextRefusal { get; set; }
@@ -41,6 +48,12 @@ public sealed class FakeCommitService : ICommitService
 
     public Task<CommitState> ReadStateAsync(ThreadId thread, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _reads);
+        if (ReadFailure is { } failure)
+        {
+            return Task.FromException<CommitState>(failure);
+        }
+
         lock (_gate)
         {
             return Task.FromResult(_states.TryGetValue(thread, out CommitState? state) ? state : CommitState.Without(thread, CommitUnavailable.NotFound));

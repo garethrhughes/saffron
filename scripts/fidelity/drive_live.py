@@ -967,6 +967,21 @@ def file_with(folder, name):
     return open(path).read() if os.path.isfile(path) else ""
 
 
+def report_dir(thread_id):
+    """The thread's reports folder in Saffron's own store (feature 0020, AC-13; ADR 0063, point 10)."""
+    return os.path.join(STATE["appData"], "reports", thread_id)
+
+
+def stored_report(thread_id, written):
+    """The one report_written event's file name, checked to be a bare name, with the file's text from the thread's reports
+    folder in Saffron's store, and whether nothing was written into the project's .saffron/reports/ in its working folder."""
+    name = written[0] if len(written) == 1 and "/" not in written[0] and written[0] not in ("", ".", "..") else None
+    text = file_with(report_dir(thread_id), name) if name else ""
+    in_project = os.path.join(workspace_dir(thread_id) or "", ".saffron", "reports")
+    untouched = not os.path.isdir(in_project) or not os.listdir(in_project)
+    return name, text, untouched
+
+
 def s3a(attempt):
     name = f"scribe-{TAG}-{attempt}.txt"
     xinput.key("o", modifiers=("Control",))
@@ -1280,11 +1295,11 @@ def s4b3(attempt):
        final == "done" and [c.get("exit_code") for c in checks] == [1] and branch == [False] and skipped == ["sower"] and "sower" not in ran,
        f"state {final}; cards {met}; exit codes {[c.get('exit_code') for c in checks]}; if {branch}; skipped {skipped}; steps run {ran}")
     written = [p.get("path") for _, _, p in events(tid, ("report_written",))]
-    text = file_with(workspace_dir(tid), written[0]) if written else ""
-    ok("S4b-4", "the report is written in the working folder under .saffron/reports/, listing each step (AC-9, AC-13)",
-       len(written) == 1 and written[0].startswith(".saffron/reports/") and "check" in text and "sower" in text,
-       f"report_written {written}; the file names check {'check' in text} and sower {'sower' in text}")
-    s4c_file_view(written[0] if written else None)
+    name, text, untouched = stored_report(tid, written)
+    ok("S4b-4", "the report is kept in Saffron's store, <appData>/reports/<thread>/, listing each step, and nothing is written into the project's .saffron/reports/ (feature 0016 AC-9; feature 0020 AC-13)",
+       name is not None and text != "" and "check" in text and "sower" in text and untouched,
+       f"report_written {written}; in the store {text != ''}; the file names check {'check' in text} and sower {'sower' in text}; project's .saffron/reports/ untouched {untouched}")
+    s4c_file_view(name)
 
 
 def s4c_file_view(report):
@@ -1398,19 +1413,21 @@ def s4c1(attempt):
     # Every shipped step ran, or was passed over by its condition: the architect and its sign-off for a change the intake
     # called trivial. Infosec always runs (the owner, 2026-12-14: "Always").
     trivial = [o.get("trivial") for o in outputs(tid, "intake")][-1:] == [True]
-    needed = ["intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions"] + ([] if trivial else ["architect", "proposal_ok"])
-    accounted = all(step in ran for step in needed) and "infosec" not in skipped
-    ok("S4c-1", "Feature cycle runs from the task to its report: intake, sign-off, (architect, sign-off), developer, check, reviewer, infosec, decision-log, report (feature 0018, AC-9, AC-10)",
-       accounted and ran[:2] == ["intake", "brief_ok"] and [step for step in ran if step != "report"][-1:] == ["decisions"]
+    # The closing review of the tree as it will be committed runs last, after the decision log (ADR 0063).
+    needed = ["intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review"] + ([] if trivial else ["architect", "proposal_ok"])
+    accounted = all(step in ran for step in needed) and "infosec" not in skipped and "final_review" not in skipped
+    ok("S4c-1", "Feature cycle runs from the task to its report: intake, sign-off, (architect, sign-off), developer, check, reviewer, infosec, decision-log, final review, report (feature 0018, AC-9, AC-10)",
+       accounted and ran[:2] == ["intake", "brief_ok"] and [step for step in ran if step != "report"][-2:] == ["decisions", "final_review"]
        and checks[-1:] == [0] and verdicts[-1:] in (["pass"], ["pass_with_comments"]) and met.count("gate") >= 1 and greet != "",
        f"completed {ran}; skipped {skipped}; check exits {checks}; verdicts {verdicts}; cards {met}; greet.sh written {greet != ''}")
     # Infosec's final review of 4c, M-1; review of 3206997, Major 2: the Done row keeps "ready to commit" at its right and
     # names the security review's last verdict on a line under its name, which its accessible name reads after the label.
     done_label = lambda: next((found for _, _, found, _ in entries()
                                if found.startswith("Done, done, ready to commit, Security review: ") or found.startswith("Security review: ")), None)
-    ok("S4c-1", "the report is written under .saffron/reports/ and the thread ends ready to commit, naming the security review (feature 0018, AC-1, AC-10)",
-       len(written) == 1 and written[0].startswith(".saffron/reports/") and wait_for(lambda: done_label() is not None, 10),
-       f"report_written {written}; Done label shown {done_label()}")
+    name, text, untouched = stored_report(tid, written)
+    ok("S4c-1", "the report is kept in Saffron's store, <appData>/reports/<thread>/, nothing is written into the project's .saffron/reports/, and the thread ends ready to commit, naming the security review (feature 0018, AC-1, AC-10; feature 0020, AC-13)",
+       name is not None and text != "" and untouched and wait_for(lambda: done_label() is not None, 10),
+       f"report_written {written}; in the store {text != ''}; project's .saffron/reports/ untouched {untouched}; Done label shown {done_label()}")
     shot("s4c-done")
     STATE["s4c"] = {"thread": tid}
 

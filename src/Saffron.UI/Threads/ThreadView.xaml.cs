@@ -10,6 +10,7 @@ public sealed partial class ThreadView : ContentView
 {
     private readonly PanelViewSwitch _changesSwitch = new();
     private readonly PanelCloseButton _changesClose = new();
+    private readonly PanelCloseButton _commitClose = new();
     private readonly Dictionary<string, double> _lastWidths = [];
     private ThreadViewModel? _thread;
     private bool _fitQueued;
@@ -23,6 +24,7 @@ public sealed partial class ThreadView : ContentView
         InitializeComponent();
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
+        CommitPanel.CloseButton = _commitClose;
         OverlayShadowBox.Shadow = OverlayShadow();
         ChangesPanel.LeaveRequested += LeavePanel;
         EventsPanel.LeaveRequested += LeavePanel;
@@ -37,6 +39,7 @@ public sealed partial class ThreadView : ContentView
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
             _thread.StagesFocusMoves -= MoveStagesFocus;
+            _thread.HeaderTextChanged -= QueueFit;
         }
 
         _thread = BindingContext as ThreadViewModel;
@@ -48,11 +51,13 @@ public sealed partial class ThreadView : ContentView
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
             _thread.StagesFocusMoves += MoveStagesFocus;
+            _thread.HeaderTextChanged += QueueFit;
         }
 
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
         _changesSwitch.BindingContext = _thread;
         _changesClose.BindingContext = _thread;
+        _commitClose.BindingContext = _thread;
         ShowPanel();
         QueueFit();
     }
@@ -79,22 +84,24 @@ public sealed partial class ThreadView : ContentView
         // DQ-188: Stages takes the panel's place while it is open; the panel comes back as it was.
         bool stages = _thread is { IsStagesOpen: true };
         StagesPane.IsVisible = stages;
-        bool changes = _thread is { IsChangesOpen: true } && !stages;
+        bool commit = _thread is { ShowsCommit: true } && !stages;
+        bool changes = _thread is { ShowsChangesList: true } && !stages;
         bool events = _thread is { IsEventsOpen: true } && !stages;
-        bool open = changes || events;
+        bool open = changes || events || commit;
         if (open && !_panelWasOpen)
         {
             _focusBeforePanel = FocusedOutsidePanel();
         }
 
         _panelWasOpen = open;
-        bool focusInside = (ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus) || (EventsPanel.IsVisible && EventsPanel.HasKeyboardFocus);
+        bool focusInside = (ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus) || (EventsPanel.IsVisible && EventsPanel.HasKeyboardFocus)
+            || (CommitPanel.IsVisible && (CommitPanel.HasFocusedInput || (Controls.KeyboardStop.Focused is { } focused && IsInside(focused, CommitPanel))));
         if (focusInside && !open && _thread is not null)
         {
             // Closed from inside it (the chord): focus goes back to the control that opened it (DQ-114).
             ReturnFocus(_thread.PanelFocusTarget);
         }
-        else if (focusInside && ((ChangesPanel.IsVisible && !changes) || (EventsPanel.IsVisible && !events)))
+        else if (focusInside && ((ChangesPanel.IsVisible && !changes) || (EventsPanel.IsVisible && !events) || (CommitPanel.IsVisible && !commit)))
         {
             // Switched from inside it (the chord): focus goes where it was before it came into the panel, the composer (X2c-C4).
             Composer.FocusInput();
@@ -108,10 +115,12 @@ public sealed partial class ThreadView : ContentView
 
         Place(ChangesPanel, placement);
         Place(EventsPanel, placement);
+        Place(CommitPanel, placement);
         OverlayShadowLayer.IsVisible = open && placement.Overlays;
         OverlayShadowBox.WidthRequest = placement.Width;
         ChangesPanel.IsVisible = changes;
         EventsPanel.IsVisible = events;
+        CommitPanel.IsVisible = commit;
     }
 
     // Over the thread (DQ-91): no scrim, so the thread stays live and a click on it leaves the panel open; a shadow on
@@ -165,7 +174,7 @@ public sealed partial class ThreadView : ContentView
     // What had focus outside the panel as it opened: a keyboard stop, the composer's input or a header button; null otherwise.
     private View? FocusedOutsidePanel()
     {
-        if (Controls.KeyboardStop.Focused is { } stop && !IsInside(stop, ChangesPanel) && !IsInside(stop, EventsPanel))
+        if (Controls.KeyboardStop.Focused is { } stop && !IsInside(stop, ChangesPanel) && !IsInside(stop, EventsPanel) && !IsInside(stop, CommitPanel))
         {
             return stop;
         }
@@ -317,7 +326,7 @@ public sealed partial class ThreadView : ContentView
     private void OnThreadChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(ThreadViewModel.IsChangesOpen) or nameof(ThreadViewModel.IsEventsOpen)
-            or nameof(ThreadViewModel.IsStagesOpen))
+            or nameof(ThreadViewModel.IsStagesOpen) or nameof(ThreadViewModel.ShowsCommit))
         {
             ShowPanel();
         }

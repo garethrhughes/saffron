@@ -1,0 +1,59 @@
+{
+ "frame": "A commit row with its longest content at the minimum window (no frame)",
+ "title": "The transcript's commit row at 960 by 640.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "commit row",
+   "x": 328,
+   "y": 0,
+   "w": 608,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "commit first line",
+   "x": 466,
+   "y": 0,
+   "w": 221,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "commit branch",
+   "x": 695,
+   "y": 0.725,
+   "w": 200,
+   "h": 15
+  },
+  {
+   "tag": "span",
+   "label": "commit time",
+   "x": 903,
+   "y": 0.725,
+   "w": 33,
+   "h": 15
+  },
+  {
+   "tag": "span",
+   "label": "commit marks",
+   "x": 348,
+   "y": 21.4,
+   "w": 248,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "commit steps",
+   "x": 604,
+   "y": 21.4,
+   "w": 332,
+   "h": 17
+  }
+ ]
+}

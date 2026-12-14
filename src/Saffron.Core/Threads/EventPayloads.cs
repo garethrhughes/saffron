@@ -62,8 +62,8 @@ public static class EventKinds
     /// <summary>The user chose "Commit without review" (feature 0020, AC-5): the tree it was for. Written only with its <c>commit_made</c>.</summary>
     public const string ReviewWaived = "review_waived";
 
-    /// <summary>The kinds the thread view draws a row for.</summary>
-    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
+    /// <summary>The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7).</summary>
+    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade];
 }
 
 /// <summary>A <c>tool_result</c>'s outcome. <see cref="Interrupted"/> is written by Core for a call still open when its turn ended.</summary>
@@ -261,7 +261,10 @@ public sealed record ReportWrittenPayload(string Path);
 /// </param>
 public sealed record CommitMadePayload(
     string Commit, string Tree, string Branch, string Message, IReadOnlyList<CommitReviewPayload>? Reviews = null, bool? WithoutReview = null,
-    bool? HooksRan = null, bool? ChangedByHooks = null, string? ReviewedTree = null);
+    bool? HooksRan = null, bool? ChangedByHooks = null, string? ReviewedTree = null, IReadOnlyList<CommitStepPayload>? Steps = null);
+
+/// <summary>One step of the steps-ran summary a commit was made with: its name and how it ran (feature 0020, AC-7).</summary>
+public sealed record CommitStepPayload(string Name, Contracts.Commits.StepRanStatus Status);
 
 /// <summary>A review that covered a commit: the agent and its execution.</summary>
 public sealed record CommitReviewPayload(string Agent, string StepExecutionId, string? Step = null);

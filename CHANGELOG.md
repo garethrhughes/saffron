@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Commit panel.** A thread Done with changes shows Commit: its files, which steps ran, where each reviewer stands, a message drafted from the diff once you open the panel, Commit once the rule is met, or Commit without review after asking. Saves a report into the project.
 - **Commit with review (engine).** Commits your files with your git identity once the project's reviewers, from your own or Saffron's agents, passed that exact tree, or "without review". Your hooks run only if you said yes for the project. Reports stay in Saffron, not the project.
 - **No check command needed.** Build with review and Feature cycle run in any project: with no `check` in `.saffron/commands.yml` the check is skipped, the review decides, and the menu, Stages, the strip, the report and the agents say no tests ran. A project command's step can be `optional: true`.
 - **Feature cycle always reviews security.** Infosec runs every round, until it approves; the report's first line and a line under Done name its last verdict, and say so when changes were accepted at the round limit. Your sign-off shows whether the change is trivial and has a privacy yes.

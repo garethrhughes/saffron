@@ -65,6 +65,21 @@ public static class GeometryComparison
             {
                 compared.Add(new ComparedElement(expectation.Id, referenceBox, appBox, Verdict.Missing, "the element is not visible"));
             }
+            else if (expectation.Anchor is { } anchor)
+            {
+                DumpElement[] anchors = [.. dump.Where(element => element.Id == anchor)];
+                if (!referenceBoxes.TryGetValue(anchor, out Box referenceAnchor) || anchors.Length != 1)
+                {
+                    compared.Add(new ComparedElement(expectation.Id, referenceBox, appBox, Verdict.Missing, $"its anchor '{anchor}' is not in both files once"));
+                }
+                else
+                {
+                    // The app's box moved by as much as its anchor moved is where the reference puts it.
+                    Box app = appBox!.Value;
+                    Box moved = app with { Y = app.Y - (anchors[0].Y - referenceAnchor.Y) };
+                    compared.Add(Judge(expectation.Id, judged[index], expectation.TextSized, referenceBox.Value, moved));
+                }
+            }
             else
             {
                 compared.Add(Judge(expectation.Id, judged[index], expectation.TextSized, referenceBox.Value, appBox!.Value));

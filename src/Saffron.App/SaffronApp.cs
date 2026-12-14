@@ -93,7 +93,12 @@ public sealed class SaffronApp : Application
                 _services.GetRequiredService<IChangesService>(),
                 new DialogPresenter(_services.GetRequiredService<IKeyboardService>()),
                 _services.GetRequiredService<IThreadStages>(),
-                _services.GetRequiredService<IThreadFiles>());
+                _services.GetRequiredService<IThreadFiles>())
+            {
+                Commits = _services.GetRequiredService<Saffron.Contracts.Commits.ICommitService>(),
+                CommitDrafts = _services.GetRequiredService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
+                ReviewRules = _services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),
+            };
             return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers));
         });
         _ = session.StartAsync(CancellationToken.None);

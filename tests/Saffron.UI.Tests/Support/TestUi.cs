@@ -12,7 +12,8 @@ namespace Saffron.UI.Tests.Support;
 /// </summary>
 public sealed class TestDispatcher : IUiDispatcher
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    /// <summary>How long a test waits for a definite signal before it fails rather than hangs.</summary>
+    internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     private readonly Lock _gate = new();
     private readonly List<(Func<bool> Condition, TaskCompletionSource Done)> _waiters = [];
@@ -302,7 +303,12 @@ public sealed class Harness : IDisposable
         Providers = new ProviderDirectory(World.Providers, Ui);
         Providers.Apply(World.Providers.Cards);
         Dialogs = new DialogPresenter(Keyboard);
-        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes, Dialogs, World.Stages, World.Files);
+        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes, Dialogs, World.Stages, World.Files)
+        {
+            Commits = World.Commits,
+            CommitDrafts = World.CommitDrafts,
+            ReviewRules = World.ReviewRules,
+        };
     }
 
     /// <summary>The window's dialog: what it shows, and the button a test chooses.</summary>

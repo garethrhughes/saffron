@@ -6,6 +6,7 @@ namespace Saffron.Contracts.Fakes;
 /// <summary>
 /// The drafted commit message for the fixtures (feature 0020, AC-4; stream B's engine side is not built yet): <see cref="Draft"/>
 /// for every thread, or a draft that could not be made when it is null. Each thread asked for is kept in <see cref="Asked"/>.
+/// <see cref="Hold"/> keeps the answer until the test completes it; <see cref="Failure"/> is thrown in place of an answer.
 /// </summary>
 public sealed class FakeCommitMessageDrafts : ICommitMessageDrafts
 {
@@ -13,6 +14,18 @@ public sealed class FakeCommitMessageDrafts : ICommitMessageDrafts
     private readonly List<ThreadId> _asked = [];
 
     public string? Draft { get; set; } = "Add the commit panel\n\nShows the files the thread changed and commits them with review.";
+
+    /// <summary>While set, each draft waits for it before answering.</summary>
+    public TaskCompletionSource? Hold { get; set; }
+
+    /// <summary>Thrown by the next drafts in place of an answer.</summary>
+    public Exception? Failure { get; set; }
+
+    /// <summary>Completes when a draft is first asked for.</summary>
+    public TaskCompletionSource FirstAsked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The token the last draft was asked with.</summary>
+    public CancellationToken LastToken { get; private set; }
 
     public IReadOnlyList<ThreadId> Asked
     {
@@ -25,12 +38,23 @@ public sealed class FakeCommitMessageDrafts : ICommitMessageDrafts
         }
     }
 
-    public Task<CommitDraft> DraftAsync(ThreadId thread, CancellationToken cancellationToken)
+    public async Task<CommitDraft> DraftAsync(ThreadId thread, CancellationToken cancellationToken)
     {
+        TaskCompletionSource? hold;
         lock (_gate)
         {
             _asked.Add(thread);
-            return Task.FromResult(new CommitDraft(Draft));
+            LastToken = cancellationToken;
+            hold = Hold;
         }
+
+        FirstAsked.TrySetResult();
+
+        if (hold is not null)
+        {
+            await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return Failure is { } failure ? throw failure : new CommitDraft(Draft);
     }
 }

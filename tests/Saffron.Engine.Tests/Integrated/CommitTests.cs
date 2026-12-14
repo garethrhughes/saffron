@@ -93,6 +93,79 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_commit_shows_in_the_thread_as_its_row_live_and_when_the_thread_is_opened_again()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed;
+        await using (ThreadView live = Fixture.Observe(thread))
+        {
+            await live.WaitForStateAsync(ThreadState.Done);
+            committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+            await live.WaitForAsync(view => view.Items.OfType<CommitItem>().Any());
+            CommitItem row = live.Items.OfType<CommitItem>().Single();
+            (row.ShortCommit, row.FirstLine, row.Branch, row.WithoutReview, row.ChangedByHooks)
+                .ShouldBe((committed.Commit.ShortCommit, "Change a and add new", committed.Commit.Branch, false, false));
+        }
+
+        await using ThreadView reopened = Fixture.Observe(thread);
+        await reopened.WaitForStateAsync(ThreadState.Done);
+        CommitItem stored = reopened.Items.OfType<CommitItem>().Single();
+        (stored.ShortCommit, stored.FirstLine, stored.WithoutReview).ShouldBe((committed.Commit.ShortCommit, "Change a and add new", false));
+        reopened.Items[^1].ShouldBe(stored);
+    }
+
+    [Fact]
+    public async Task The_state_and_the_commits_row_say_which_steps_ran_on_these_changes()
+    {
+        // AC-7 (proposal 0003, C): the developer left these changes and the reviewer read them; the row keeps what the commit was made with.
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        state.Steps.ShouldBe([new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)]);
+
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        await using ThreadView reopened = Fixture.Observe(thread);
+        await reopened.WaitForStateAsync(ThreadState.Done);
+        reopened.Items.OfType<CommitItem>().Single().Steps.ShouldBe(state.Steps);
+    }
+
+    [Fact]
+    public async Task A_commits_row_draws_a_hidden_character_in_its_first_line_as_a_replacement()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Fix the\u202E parser"), Token)).ShouldBeOfType<Committed>();
+
+        committed.Commit.FirstLine.ShouldBe("Fix the\uFFFD parser");
+        await using ThreadView reopened = Fixture.Observe(thread);
+        await reopened.WaitForStateAsync(ThreadState.Done);
+        reopened.Items.OfType<CommitItem>().Single().FirstLine.ShouldBe("Fix the\uFFFD parser");
+    }
+
+    [Fact]
+    public async Task The_state_names_the_threads_project_so_the_panel_can_show_its_rule()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+
+        (await Commits.ReadStateAsync(thread, Token)).ProjectId.ShouldBe(_world.ProjectId);
+    }
+
+    [Fact]
+    public async Task A_commit_without_review_says_so_in_its_row()
+    {
+        ThreadId thread = await ReviewedAsync(Blocked);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        view.Items.OfType<CommitItem>().Single().WithoutReview.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_review_that_blocked_does_not_meet_the_rule_and_the_commit_is_refused()
     {
         ThreadId thread = await ReviewedAsync(Blocked);
@@ -286,6 +359,20 @@ public sealed class CommitTests : IAsyncDisposable
         CommitState state = await Commits.ReadStateAsync(thread, Token);
         state.HasChanges.ShouldBeTrue();
         state.Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.NotReviewed);
+    }
+
+    [Fact]
+    public async Task After_a_commit_the_steps_of_the_commit_before_are_not_listed_again()
+    {
+        // Decided on record (feature 0020, DQ-223): the summary covers what ran since the thread's last commit.
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState first = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        File.WriteAllText(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "the user's own\n");
+
+        CommitState next = await Commits.ReadStateAsync(thread, Token);
+
+        (next.HasChanges, next.Steps.Count).ShouldBe((true, 0));
     }
 
     [Fact]

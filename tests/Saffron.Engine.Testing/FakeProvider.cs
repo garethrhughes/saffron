@@ -393,6 +393,9 @@ public sealed class FakeProvider : IProvider
         }
     }
 
+    /// <summary>The small model a call such as the commit message draft runs on (feature 0020, AC-4).</summary>
+    public string? SmallModelAlias { get; set; } = "fake-small";
+
     /// <summary>When set, <see cref="ModelsAsync"/> throws it: the CLI missing, not yet checked, or a script refused.</summary>
     public Exception? ModelsFailure { get; set; }
 

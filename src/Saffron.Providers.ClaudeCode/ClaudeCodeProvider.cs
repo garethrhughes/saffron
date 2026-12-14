@@ -115,6 +115,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("sonnet", IsDefault: true), new ModelInfo("opus", IsDefault: false), new ModelInfo("haiku", IsDefault: false)]);
 
+    /// <summary>The commit message draft's model (feature 0020, AC-4): the smallest the CLI offers.</summary>
+    public string? SmallModelAlias => "haiku";
+
     public IReadOnlyCollection<string> KnownToolNames => SpawnContract.KnownTools;
 
     public int RuntimeContractVersion => SpawnContract.Version;

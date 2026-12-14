@@ -142,6 +142,10 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                 InkHex: Hex(palette.TextPrimary), CaretHex: Hex(palette.Accent), Selection(palette),
                 LineHeight: Factor(TextStyles.DefinitionEditorLineHeight),
                 PaddingLeft: Metrics.Agents.EditorPaddingLeft),
+            new Gtk4TextAreaStyle(
+                ControlClasses.CommitMessage, 0, 0,
+                InkHex: Hex(palette.TitleInk), CaretHex: Hex(palette.Accent), Selection(palette),
+                LineHeight: Factor(TextStyles.CommitEditorLineHeight)),
         ],
         EditorScrollBar: new Gtk4ScrollBarStyle(Hex(palette.SurfaceRaised), Metrics.Composer.ScrollBarWidth, Metrics.Composer.ScrollBarRadius));
 

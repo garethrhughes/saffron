@@ -28,6 +28,12 @@ public sealed class EngineSignals
     public Action? CommitInFolderAwaited { get; set; }
 
     /// <summary>
+    /// Saving a report into the project found a commit under way in that work tree and waits for it to end (infosec re-check of
+    /// slice 5a stream B, N-2). Called only when the await really suspends.
+    /// </summary>
+    public Action? ReportSaveFolderAwaited { get; set; }
+
+    /// <summary>
     /// A turn's snapshot of the folder before it is given to the provider is still being taken, and the turn awaits it
     /// (feature 0005, section 6.1, O-9). Called only when the await really suspends.
     /// </summary>

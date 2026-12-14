@@ -70,6 +70,19 @@ public sealed record AskedAgainItem(long Seq, DateTimeOffset? At = null) : Threa
 public sealed record ChangesNotRecordedItem(long Seq, DateTimeOffset At) : ThreadItem(Seq);
 
 /// <summary>
+/// A commit Saffron made in the thread (feature 0020, AC-7): the commit row in the transcript. The message's first line is the
+/// user's own text, shown as it is; nothing else of the message is.
+/// </summary>
+/// <param name="ShortCommit">The commit's first 7 characters, as git shows it.</param>
+/// <param name="WithoutReview">The user chose "Commit without review".</param>
+/// <param name="ChangedByHooks">A hook changed what was committed (risk R-073).</param>
+public sealed record CommitItem(long Seq, string ShortCommit, string FirstLine, string Branch, bool WithoutReview, bool ChangedByHooks, DateTimeOffset At) : ThreadItem(Seq)
+{
+    /// <summary>Which steps ran on what was committed (AC-7; proposal 0003, C); empty for a commit recorded before it was kept.</summary>
+    public IReadOnlyList<Commits.StepRan> Steps { get; init; } = [];
+}
+
+/// <summary>
 /// How a workflow step ended, for its header row (feature 0013, section 6). <see cref="None"/> while it has not ended: the
 /// row then shows "Working" if it is the thread's running step (<c>StepHeaderRow.ShowsWorking</c>), and nothing otherwise.
 /// </summary>

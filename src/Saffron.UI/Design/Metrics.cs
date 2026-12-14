@@ -772,6 +772,16 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A commit's row in the transcript (feature 0020, DQ-217; no frame): the Retried divider's look, the first line taking the room
+    /// left and cut at its end, the branch at most 200 wide; the marks and the steps-ran summary on the note line under it (reviewer of
+    /// stream B, Major 3).
+    /// </summary>
+    public static class CommitRow
+    {
+        public const double BranchMostWidth = 200;
+    }
+
+    /// <summary>
     /// What an agent returned (ThreadReturned and AgentsSheet, DQ-86): a 1px box, radius 10, on surface-alt. The header row:
     /// padding 8 10 8 14, its parts 10 apart, a 1px rule under it; the { } JSON toggle 1px, radius 7, padding 2 by 8. Each
     /// field: a 150 column for the name and the value 12 after it, padding 8 by 14, a 1px rule above every field but the
@@ -1645,5 +1655,74 @@ public static class Metrics
             double scaled = ResultLeftBasis + rightBasis;
             return (Math.Max(0, ResultLeftBasis + (free * ResultLeftBasis / scaled)), Math.Max(0, rightBasis + (free * rightBasis / scaled)));
         }
+    }
+
+    /// <summary>
+    /// The Commit panel (feature 0020; WsDone lines 113 to 139), 420 wide as the diff panel. Sizes the frame does not draw (the
+    /// reviewers, the rule, the report row, the status strip) follow its body's rhythm and are provisional (DQ-210 onwards).
+    /// </summary>
+    public static class CommitPanel
+    {
+        public static readonly Thickness HeaderPadding = new(16, 12);
+        public const double HeaderGap = 10;
+
+        /// <summary>View the whole diff is a button with a browser's padding, 1 6, round its 12 px words (WsDone: 116.5 by 19.5).</summary>
+        public static readonly Thickness LinkPadding = new(6, 1);
+        public const double LinkHeight = 19.5;
+
+        /// <summary>The file list: padding 0 8 10; a row 3 8, gap 8, its mark 12 wide.</summary>
+        public static readonly Thickness FileListPadding = new(8, 0, 8, 10);
+        public static readonly Thickness FileRowPadding = new(8, 3);
+        public const double FileRowGap = 8;
+        public const double FileMarkWidth = 12;
+
+        /// <summary>The body: padding 14 16, gap 14, under a 1 px rule.</summary>
+        public static readonly Thickness BodyPadding = new(16, 14);
+        public const double BodyGap = 14;
+        public const double Rule = 1;
+
+        /// <summary>The message: label, box and hint 6 apart; the box min 104 high, radius 8, padding 8 10.</summary>
+        public const double MessageGap = 6;
+        public const double MessageMinHeight = 104;
+        public const double MessageRadius = 8;
+        public const double MessageBorder = 1;
+        public static readonly Thickness MessagePadding = new(10, 8);
+
+        /// <summary>
+        /// The box's whole height: the textarea's 104 inside its padding and border, 122 as WsDone draws it. Fixed, as a textarea
+        /// with resize none is; a longer message scrolls inside it.
+        /// </summary>
+        public const double MessageBoxHeight = MessageMinHeight + (2 * 8) + (2 * MessageBorder);
+
+
+        /// <summary>A switch row: the words 1 apart, the switch 12 to their right, 34 by 20, its thumb 16, inset 2.</summary>
+        public const double SwitchRowGap = 12;
+        public const double SwitchWordsGap = 1;
+        public const double SwitchWidth = 34;
+        public const double SwitchHeight = 20;
+        public const double SwitchThumb = 16;
+        public const double SwitchRadius = SwitchHeight / 2;
+        public const double SwitchThumbRadius = SwitchThumb / 2;
+        public static readonly Thickness SwitchPadding = new(2);
+
+        /// <summary>DQ-216: a switch that can't be turned yet is drawn at half strength.</summary>
+        public const double OffOpacity = 0.5;
+
+        /// <summary>The footer: padding 10 16, gap 8; the primary button padding 7 12, radius 8.</summary>
+        public static readonly Thickness FooterPadding = new(16, 10);
+        public const double FooterGap = 8;
+        public static readonly Thickness PrimaryPadding = new(12, 7);
+
+        /// <summary>The primary button as WsDone draws it: 13 px words at 1.45 inside 7 and 7, 33 high.</summary>
+        public const double PrimaryHeight = 33;
+        public const double ButtonRadius = 8;
+
+        /// <summary>Provisional (DQ-211): the status strip over the footer, the body's horizontal padding, 8 high.</summary>
+        public static readonly Thickness StatusPadding = new(16, 8);
+
+        /// <summary>Provisional (DQ-211, DQ-218, DQ-219): lines in a section 4 apart; the rule's box at least 72 high.</summary>
+        public const double SectionGap = 4;
+        public const double RuleEditorHeight = 90;
+        public const double SectionButtonsGap = 8;
     }
 }

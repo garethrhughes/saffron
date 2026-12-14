@@ -208,4 +208,33 @@ public sealed class GeometryComparisonTests
         Should.Throw<FidelityInputException>(() => GeometryComparison.Compare(
             Reference, [], new ExpectationFile("Main.dc.html", [new Expectation("header:Top", Compare: [])])));
     }
+
+    // Review of slice 5a stream B: a panel that sits a little lower or higher as a whole is judged inside itself.
+
+    private static ComparedElement JudgeAnchored(double anchorY, double appY) =>
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Top", true, 0, anchorY, 1440, 44), new DumpElement("header:Thread", true, 304, appY, 1136, 58)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Anchor: "header:Top")])).Elements.ShouldHaveSingleItem();
+
+    [Fact]
+    public void An_anchored_box_is_judged_on_its_y_from_its_anchor()
+    {
+        JudgeAnchored(anchorY: 2.1, appY: 46.1).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Fact]
+    public void An_anchored_box_out_of_place_inside_its_anchor_is_a_defect()
+    {
+        JudgeAnchored(anchorY: 2.1, appY: 44).Verdict.ShouldBe(Verdict.Miss);
+    }
+
+    [Fact]
+    public void An_anchor_missing_from_the_dump_is_missing()
+    {
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Thread", true, 304, 44, 1136, 58)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Anchor: "header:Top")])).Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
+    }
 }

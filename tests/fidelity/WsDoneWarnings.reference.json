@@ -1,0 +1,51 @@
+{
+ "frame": "WsDone with its warnings (no frame)",
+ "title": "The Commit panel at 1440 by 900 with the rule not met, the hooks to run and an attributes change: each warning over the footer.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 144.4,
+   "w": 420,
+   "h": 755.6
+  },
+  {
+   "tag": "span",
+   "label": "commit rule line",
+   "x": 1037,
+   "y": 757,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit hooks line",
+   "x": 1037,
+   "y": 779,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit attributes line",
+   "x": 1037,
+   "y": 801,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 1351,
+   "y": 856,
+   "w": 73,
+   "h": 33
+  }
+ ]
+}
