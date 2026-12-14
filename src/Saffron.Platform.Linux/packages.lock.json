@@ -264,7 +264,6 @@
           "Microsoft.Maui.Resizetizer": "11.0.10"
         }
       }
-    },
-    "net11.0/linux-x64": {}
+    }
   }
 }
