@@ -7,7 +7,8 @@ namespace Saffron.Sandbox;
 /// <param name="DeviceMajor">The major number of the file system's device (the mount's, through <see cref="SystemHostFiles"/>).</param>
 /// <param name="DeviceMinor">The minor number of the file system's device.</param>
 /// <param name="MountId">The mount it is reached through (<c>stx_mnt_id</c>, as <c>/proc/self/mountinfo</c> numbers it); 0 when the kernel does not say.</param>
-internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ulong Inode, uint Links, uint Mode, ulong MountId = 0)
+/// <param name="Uid">The user that owns it: the only one, with no capability, who may change its mode.</param>
+internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ulong Inode, uint Links, uint Mode, ulong MountId = 0, uint Uid = 0)
 {
     private const uint TypeMask = 0xF000;
     private const uint SocketType = 0xC000;
@@ -45,7 +46,7 @@ internal static unsafe partial class Posix
     private const int AtSymlinkNoFollow = 0x100;
     private const int AtEmptyPath = 0x1000;
     private const uint StatxBasicStats = 0x7ff;
-    private const uint StatxNeeded = 0x1 | 0x2 | 0x4 | 0x100; // type, mode, nlink, ino
+    private const uint StatxNeeded = 0x1 | 0x2 | 0x4 | 0x8 | 0x100; // type, mode, nlink, uid, ino
     private const uint StatxMountId = 0x1000;
     private const uint StatxAsked = StatxBasicStats | StatxMountId;
 
@@ -83,6 +84,29 @@ internal static unsafe partial class Posix
         }
 
         return Of(buffer);
+    }
+
+    /// <summary>As <see cref="Lstat(string)"/>, links followed.</summary>
+    public static EntryStat? Stat(string path)
+    {
+        Statx buffer;
+        if (statx(AtCurrentDirectory, path, 0, StatxAsked, &buffer) != 0)
+        {
+            return Failed(Marshal.GetLastPInvokeError());
+        }
+
+        return Of(buffer);
+    }
+
+    /// <summary>The user this process acts as, whose files it may change the mode of.</summary>
+    public static uint EffectiveUser => geteuid();
+
+    /// <summary>This user may search the folder at <paramref name="path"/>, links followed.</summary>
+    public static bool CanSearch(string path)
+    {
+        const int Search = 1;
+        const int EffectiveIds = 0x200;
+        return faccessat_text(AtCurrentDirectory, path, Search, EffectiveIds) == 0;
     }
 
     /// <summary>As <see cref="Lstat(string)"/>, for a path given as raw bytes (a socket's name, which need not be UTF-8).</summary>
@@ -126,7 +150,7 @@ internal static unsafe partial class Posix
     private static EntryStat Of(Statx buffer) =>
         (buffer.Mask & StatxNeeded) != StatxNeeded
             ? throw new IOException("statx gave too little.")
-            : new EntryStat(buffer.DeviceMajor, buffer.DeviceMinor, buffer.Inode, buffer.Links, buffer.ModeAndType, (buffer.Mask & StatxMountId) != 0 ? buffer.MountId : 0);
+            : new EntryStat(buffer.DeviceMajor, buffer.DeviceMinor, buffer.Inode, buffer.Links, buffer.ModeAndType, (buffer.Mask & StatxMountId) != 0 ? buffer.MountId : 0, buffer.Uid);
 
     /// <summary>
     /// One <c>NETLINK_SOCK_DIAG</c> dump of every Unix socket in this process's network namespace, each datagram as received,
@@ -300,6 +324,12 @@ internal static unsafe partial class Posix
     [LibraryImport(LibC, EntryPoint = "faccessat", SetLastError = true)]
     private static partial int faccessat(int directory, byte* path, int mode, int flags);
 
+    [LibraryImport(LibC, EntryPoint = "faccessat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int faccessat_text(int directory, string path, int mode, int flags);
+
+    [LibraryImport(LibC, EntryPoint = "geteuid")]
+    private static partial uint geteuid();
+
     [LibraryImport(LibC, EntryPoint = "dup", SetLastError = true)]
     private static partial int dup(int descriptor);
 
@@ -321,6 +351,7 @@ internal static unsafe partial class Posix
     {
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(16)] public uint Links;
+        [FieldOffset(20)] public uint Uid;
         [FieldOffset(28)] public ushort ModeAndType;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(136)] public uint DeviceMajor;

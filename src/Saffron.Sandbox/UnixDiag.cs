@@ -104,8 +104,9 @@ internal static class UnixDiag
                 switch (type)
                 {
                     case Done:
-                        // The end: nothing may follow it.
-                        return Aligned(at + (int)length) >= datagram.Length && index == datagrams.Count - 1 ? sockets : throw Unsafe();
+                        // The end, its code 0 (a dump cut short by an error ends with the error's code): nothing may follow it.
+                        return body.Length >= sizeof(int) && BinaryPrimitives.ReadInt32LittleEndian(body) == 0
+                            && Aligned(at + (int)length) >= datagram.Length && index == datagrams.Count - 1 ? sockets : throw Unsafe();
                     case SockDiagByFamily:
                         sockets.Add(Socket(body));
                         break;

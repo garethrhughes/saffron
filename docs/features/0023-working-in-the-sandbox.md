@@ -205,12 +205,32 @@ The reviewer blocked on one Major; infosec approved with comments and asked for 
 - **C-3.** R-077 names Linux 5.8 as the oldest kernel commands run on; R-076 (d) adds host-network containers with a volume
   and non-dumpable holders.
 
+## As built after the review of rounds 3 to 5, 2026-12-15 (round 6)
+
+- **B-1.** A folder this user owns and made unsearchable is no wall: a command where it is writable runs `chmod 700` and
+  connects. The walk now refuses the command for a folder it cannot open unless this user can neither search it nor owns
+  it (`SocketWalk.PassesOver`); a socket's name behind a folder this user cannot search refuses when that folder is this
+  user's (`IHostFiles.Blocking`). Only a folder's owner may change its mode, and commands have no capability, so another
+  user's folder (a container volume, uid 999, mode 0700) stays passed over. The reviewer also asked to refuse when only a
+  parent is this user's; not built, as owning a parent lets a command rename the folder, not open it, and that rule would
+  refuse every project holding a container's data folder (R-077).
+- **M-1.** A socket name this user cannot reach no longer means "out of reach": its holders decide, as for a hidden name
+  whose file is gone. A holder in Saffron's own mount namespace refuses, named to the user; none, or only in another
+  namespace, is passed over, so root's private sockets keep working.
+- **Minors.** A run step whose self-test is refused records the plain sentence and names the program on its row only
+  (`RunStepTests`); the non-UTF-8 probe test unlinks its socket by its bytes, so its rig folder is removed (36 leftover
+  test folders under `/var/tmp` were removed); R-076 (c) names two projects' commands in different shown folders, (d) more
+  holders the table cannot see, and (i) a hidden place the host also mounts at a shown path (recorded, not built); the
+  walk's entry into a mount `mountinfo` does not list is tested. A dump whose end carries an error code refuses.
+
 ## Open
 
 - **For the owner: host-network containers are the main residual (R-076 (d)).** A container on the host network with a
   volume (`network_mode: host`, `-v /opt/app/run:/run/app`) binds a socket under a name that is hidden here while its file
   sits in a folder a command sees read-only and that is not walked; its holder is root in another mount namespace, so the
   socket is passed over and a command can connect to it.
+- **A hidden place also mounted at a shown path (R-076 (i)).** `/data/home` bind-mounted at `/home` on the host: a socket
+  under `/home` is passed over, yet a command reaches it at `/data/home`. Not built; `MountTable` does not read the root field.
 
 ## Checks
 

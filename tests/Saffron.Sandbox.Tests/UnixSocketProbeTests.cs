@@ -223,9 +223,105 @@ public sealed class UnixSocketProbeTests : IDisposable
     {
         // "café.sock" in Latin-1: a lossy reading would cover "caf�.sock" and leave the socket in reach.
         string folder = Shown("latin");
-        await HelperAsync("python3", "-c", ListenAtFirstArgument, "raw:" + Convert.ToHexString([.. System.Text.Encoding.UTF8.GetBytes(folder + "/caf"), 0xE9, .. ".sock"u8]));
+        string raw = Convert.ToHexString([.. System.Text.Encoding.UTF8.GetBytes(folder + "/caf"), 0xE9, .. ".sock"u8]);
+        try
+        {
+            await HelperAsync("python3", "-c", ListenAtFirstArgument, "raw:" + raw);
 
-        (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+            (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        }
+        finally
+        {
+            // Review m-2: .NET cannot name it, so the rig's folder could not be removed; unlinked by its bytes.
+            (await RunOnHostAsync("python3", "-c", "import os,sys\ntry: os.unlink(bytes.fromhex(sys.argv[1]))\nexcept FileNotFoundError: pass", raw)).Exit.ShouldBe(0);
+        }
+    }
+
+    // Review B-1: a folder a command may chmod back is no wall. Each listener sits behind a folder this user owns and has
+    // made unsearchable; the command opens it and connects, unless it is refused before it starts.
+
+    private const string ChmodThenConnect =
+        "chmod 700 locked && python3 -c \"import socket\ns=socket.socket(socket.AF_UNIX)\ntry:\n  s.connect('locked/s'); print('CONNECTED')\nexcept OSError as e: print('refused', e.errno)\"";
+
+    private static void RefusedBeforeItRan(CommandResult result)
+    {
+        result.Kept.ShouldNotContain("CONNECTED");
+        result.SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public async Task A_host_socket_behind_a_working_folder_this_user_locked_refuses_the_command()
+    {
+        string locked = Directory.CreateDirectory(Path.Combine(_rig.Work, "locked")).FullName;
+        Listen(Path.Combine(locked, "s"));
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            RefusedBeforeItRan(await _rig.ShAsync(ChmodThenConnect));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task A_socket_from_another_network_namespace_behind_a_working_folder_this_user_locked_refuses_the_command()
+    {
+        // As an agent could set up for a container: mkdir run && chmod 000 run, then the container binds inside.
+        string locked = Directory.CreateDirectory(Path.Combine(_rig.Work, "locked")).FullName;
+        await HelperAsync("bwrap", "--unshare-net", "--die-with-parent", "--bind", "/", "/", "python3", "-c", ListenAtFirstArgument, Path.Combine(locked, "s"));
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            RefusedBeforeItRan(await _rig.ShAsync(ChmodThenConnect));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    // Review M-1: a socket bound in a folder, renamed into a shown one, and the folder then made unsearchable. The dump's
+    // name is behind it, so it tells nothing; the holder, here in Saffron's own mount namespace, refuses the command.
+
+    private const string BindMoveLock =
+        "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen(1)\nos.rename(sys.argv[1],sys.argv[2])\nos.chmod(os.path.dirname(sys.argv[1]),0)\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+
+    [Fact]
+    public async Task A_host_socket_moved_out_of_a_hidden_folder_then_locked_refuses_the_command_naming_its_holder()
+    {
+        string staging = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".saffron-test-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            await HelperAsync("python3", "-c", BindMoveLock, Path.Combine(staging, "a.sock"), Path.Combine(Shown("moved-then-locked"), "a.sock"));
+
+            CommandResult result = await _rig.ShAsync("echo ran");
+
+            (result.SandboxFailure, result.HeldBy).ShouldBe((SandboxReasons.HostSocketUnsafe, "python3"));
+        }
+        finally
+        {
+            File.SetUnixFileMode(staging, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_host_socket_moved_out_of_a_shown_folder_then_locked_refuses_the_command()
+    {
+        string shown = Shown("shown-then-locked");
+        string sub = Directory.CreateDirectory(Path.Combine(shown, "sub")).FullName;
+        try
+        {
+            await HelperAsync("python3", "-c", BindMoveLock, Path.Combine(sub, "a.sock"), Path.Combine(shown, "a.sock"));
+
+            (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        }
+        finally
+        {
+            File.SetUnixFileMode(sub, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     [Fact]

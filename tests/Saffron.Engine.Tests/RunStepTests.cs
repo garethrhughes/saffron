@@ -238,6 +238,24 @@ public sealed class RunStepTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_run_step_whose_self_test_is_refused_for_a_host_socket_records_plain_output_and_names_the_program_on_its_row()
+    {
+        // Review m-1: the self-test's refusal is the run step's recorded output (what the next step and a report read); the
+        // program's name is the user's, on the row only.
+        WriteFlow("printf 'never\\n'");
+        _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextSelfTestHeldBy = "python3";
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
+        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+    }
+
+    [Fact]
     public async Task A_command_past_its_time_is_an_outcome_with_no_exit_code()
     {
         // Review of stream C, Minor 6: a timeout completes the step; the walk reads exit_code as null.

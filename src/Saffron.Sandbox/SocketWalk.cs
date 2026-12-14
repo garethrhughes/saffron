@@ -11,7 +11,8 @@ namespace Saffron.Sandbox;
 /// not followed. A folder on the same mount is entered whatever device <c>statx</c> gives it (a Btrfs subvolume), as is a
 /// writable mount inside (<see cref="Enters"/>); a read-only one is not. More than <see cref="MostEntries"/> entries or
 /// <see cref="Deepest"/> levels refuses the command (<see cref="SandboxReasons.FolderTooLarge"/>); so does a socket whose
-/// path is not UTF-8 text, or a folder this user may search but not read (<see cref="SandboxReasons.HostSocketUnsafe"/>).
+/// path is not UTF-8 text, or a folder it cannot open that this user may search or owns (<see cref="PassesOver"/>;
+/// <see cref="SandboxReasons.HostSocketUnsafe"/>).
 /// </summary>
 internal static class SocketWalk
 {
@@ -34,6 +35,14 @@ internal static class SocketWalk
     /// <summary>The host path of each socket file in <paramref name="roots"/> (absolute, resolved folders).</summary>
     public static IReadOnlyList<string> Find(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest) =>
         Walk(roots, mostEntries, deepest).Sockets;
+
+    /// <summary>
+    /// Review B-1: a folder the walk cannot open is passed over only when this user can neither search it nor owns it. One
+    /// it may search but not read could hold a socket a command reaches by its name; one it owns, a command in a writable
+    /// folder may <c>chmod</c> back and connect. Only a folder's owner (with no capability, as every command is) may change
+    /// its mode, so another user's (a container's volume, uid 999, mode 0700) stays out of reach.
+    /// </summary>
+    public static bool PassesOver(bool canSearch, uint owner, uint user) => !canSearch && owner != user;
 
     /// <summary>
     /// Whether a folder on mount <paramref name="to"/>, inside one on mount <paramref name="from"/>, is walked: always on the
@@ -133,9 +142,8 @@ internal static class SocketWalk
         }
         catch (UnauthorizedAccessException failure)
         {
-            // A folder this user cannot search is out of every command's reach too; one it can search but not read could
-            // hold a socket a command reaches by its name, and Saffron cannot see it.
-            if (Posix.CanSearch(parent, name))
+            // Gone since it was listed: nothing to enter. Otherwise see PassesOver.
+            if (Posix.LstatAt(parent, name) is EntryStat locked && !PassesOver(Posix.CanSearch(parent, name), locked.Uid, Posix.EffectiveUser))
             {
                 throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
             }

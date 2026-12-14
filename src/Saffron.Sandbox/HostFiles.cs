@@ -15,8 +15,11 @@ internal interface IHostFiles
     /// <summary>The folder as the kernel reaches it, links followed (<see cref="FolderPaths.Resolved"/>); null when it cannot be resolved.</summary>
     string? Resolved(string folder);
 
-    /// <summary>This user may not look at <paramref name="path"/>: a folder on the way to it cannot be searched.</summary>
-    bool OutOfReach(string path);
+    /// <summary>The first folder on the way to <paramref name="path"/> this user cannot search, links followed; null when there is none.</summary>
+    EntryStat? Blocking(string path);
+
+    /// <summary>The user Saffron and its commands run as.</summary>
+    uint User { get; }
 
     /// <summary>Each entry of the folder, by its raw name, with what <c>statx</c> says of it, not followed.</summary>
     IReadOnlyList<(byte[] Name, EntryStat Stat)> EntriesOf(string folder);
@@ -49,21 +52,30 @@ internal sealed class SystemHostFiles(MountTable? mounts) : IHostFiles
 
     public string? Resolved(string folder) => FolderPaths.Resolved(folder);
 
-    public bool OutOfReach(string path)
+    public uint User => Posix.EffectiveUser;
+
+    public EntryStat? Blocking(string path)
     {
-        try
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        string[] steps = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string folder = "/";
+        for (int index = 0; index < steps.Length; index++)
         {
-            _ = Posix.Lstat(path);
-            return false;
+            if (!Posix.CanSearch(folder))
+            {
+                // Its own parent could be searched, or the loop would have stopped there: it can be looked at.
+                return Posix.Stat(folder);
+            }
+
+            if (index == steps.Length - 1)
+            {
+                break;
+            }
+
+            folder = folder.TrimEnd('/') + "/" + steps[index];
         }
-        catch (UnauthorizedAccessException)
-        {
-            return true;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
+
+        return null;
     }
 
     public IReadOnlyList<(byte[] Name, EntryStat Stat)> EntriesOf(string folder)

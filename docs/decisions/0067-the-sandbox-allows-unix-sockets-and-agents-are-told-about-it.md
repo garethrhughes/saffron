@@ -56,13 +56,16 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
    - Any other name must be UTF-8 (a throwing decoder), absolute and free of control characters, or the command is
      refused. The name is looked up on the host: a socket there with the same device and inode and one link is covered
      where the sandbox shows it. Otherwise (renamed, replaced, hard-linked) its folder is searched for every entry with that
-     file and each is covered; fewer found than its links, or none, refuses the command.
+     file and each is covered; fewer found than its links, or none, refuses the command. A name behind a folder this user
+     cannot search refuses when that folder is this user's (a command where it is writable could `chmod` it back); behind
+     another user's, its holders decide as for a hidden name (feature 0023, round 6, review B-1 and M-1).
    - A socket that would refuse the command is taken to have closed, and passed over, only when two further dumps both
      leave it out.
    - Every folder a command may write and shares with the host (the working folder), and the rest of its work tree when it
      is shown read-only, is walked on the host side, without following links, and every socket file in it is covered,
      whoever holds it. The walk enters a folder on the same mount whatever device `statx` gives it (a Btrfs subvolume) and a
-     writable mount inside; not a read-only one. More than 1,000,000 entries or 256 folders deep refuses the command with
+     writable mount inside; not a read-only one. A folder it cannot open refuses the command unless this user can neither
+     search it nor owns it (only its owner may change its mode; round 6, review B-1). More than 1,000,000 entries or 256 folders deep refuses the command with
      `folder_too_large`: "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or
      folders nested deeper than 256." (the limit accepted by the owner, Gareth Hughes, 2026-12-15: "Yes, refuse and say
      why"; [feature 0023](../features/0023-working-in-the-sandbox.md)).

@@ -100,7 +100,8 @@ internal static class HostSockets
                 continue;
             }
 
-            covers.UnionWith(Unless(() => Places(laid, Readable(name), inode, device, files), inode, device, stillListed));
+            DiagSocket listed = socket;
+            covers.UnionWith(Unless(() => Places(laid, Readable(name), listed, files, processes), inode, device, stillListed));
         }
 
         return [.. covers];
@@ -254,11 +255,12 @@ internal static class HostSockets
     /// Point 2: where the socket with this file is, under its name. Its name's folder is resolved; the entry there must be a
     /// socket with the same device and inode and one link, and is covered. Otherwise (renamed, replaced, hard-linked) its
     /// folder is searched for every entry with that file, each covered; fewer found than it has links, or none, refuses the
-    /// command. A folder on the way this user cannot search is out of every command's reach too (each runs as the same user,
-    /// with no capability over the host's files).
+    /// command. A name behind a folder this user cannot search (<see cref="Unreachable"/>) tells nothing of where the file is.
     /// </summary>
-    private static IEnumerable<string> Places(List<(string Target, string? Source)> laid, string name, uint inode, HostDevice device, IHostFiles files)
+    private static IEnumerable<string> Places(List<(string Target, string? Source)> laid, string name, DiagSocket socket, IHostFiles files, IProcessTable? processes)
     {
+        uint inode = socket.FileInode!.Value;
+        HostDevice device = socket.FileDevice!.Value;
         string leaf = Path.GetFileName(name);
         if (leaf is "" or "." or ".." || Path.GetDirectoryName(name) is not string parent)
         {
@@ -272,14 +274,14 @@ internal static class HostSockets
             folder = files.Resolved(parent);
             if (folder is null)
             {
-                return files.OutOfReach(name) ? [] : throw Unsafe();
+                return Unreachable(files, name, socket, processes);
             }
 
             entry = files.Lstat(Path.Combine(folder, leaf));
         }
         catch (UnauthorizedAccessException)
         {
-            return [];
+            return Unreachable(files, name, socket, processes);
         }
         catch (IOException failure)
         {
@@ -326,8 +328,8 @@ internal static class HostSockets
     /// <summary>
     /// Where a socket named in a hidden place shows, if anywhere. Its folder is resolved: through a link to a shown folder, it
     /// is placed there as any other (<see cref="Places"/>). Otherwise its name is looked at on the host, byte for byte: the
-    /// socket itself there with one link is out of every command's reach, as is a name this user cannot search the way to.
-    /// When the name is gone, another file's, or one of several, its holders decide (infosec N-1, the owner's answer,
+    /// socket itself there with one link is out of every command's reach. When the name is gone, another file's, one of
+    /// several, or behind a folder this user cannot search (review M-1), its holders decide (infosec N-1, the owner's answer,
     /// 2026-12-15): one in Saffron's own mount namespace refuses the command, named (it may have renamed or linked the file
     /// into a shown folder); one only in another mount namespace (a snap's or a PrivateTmp service's own <c>/tmp</c>), or none
     /// this user can see, is passed over (R-076 (d)). A name under <c>/proc</c>, which named the binding process's own
@@ -345,7 +347,7 @@ internal static class HostSockets
 
         if (Shown(laid, name, files) is string shown)
         {
-            return Places(laid, shown, inode, device, files);
+            return Places(laid, shown, socket, files, processes);
         }
 
         EntryStat? entry;
@@ -355,7 +357,8 @@ internal static class HostSockets
         }
         catch (UnauthorizedAccessException)
         {
-            return [];
+            // Review M-1: a name this user cannot reach is not the file there alone; its holders decide.
+            return Held(processes, socket.SocketInode);
         }
         catch (IOException failure)
         {
@@ -367,12 +370,43 @@ internal static class HostSockets
             return [];
         }
 
+        return Held(processes, socket.SocketInode);
+    }
+
+    /// <summary>
+    /// A socket whose name is behind a folder this user cannot search (review B-1, M-1): a folder on the way this user owns
+    /// refuses the command, as a command where it is writable could <c>chmod</c> it back; otherwise its holders decide
+    /// (<see cref="Held"/>). No folder found that cannot be searched refuses too.
+    /// </summary>
+    private static IEnumerable<string> Unreachable(IHostFiles files, string name, DiagSocket socket, IProcessTable? processes)
+    {
+        EntryStat? blocking;
+        try
+        {
+            blocking = files.Blocking(name);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+        }
+
+        return blocking is not EntryStat folder || folder.Uid == files.User
+            ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = HolderHere(processes, socket.SocketInode) }
+            : Held(processes, socket.SocketInode);
+    }
+
+    /// <summary>
+    /// A socket whose name tells nothing of where its file is: a holder in Saffron's own mount namespace refuses the command,
+    /// named; none, or only in another, passes it over (R-076 (d)). With no process table, refused.
+    /// </summary>
+    private static IEnumerable<string> Held(IProcessTable? processes, uint socketInode)
+    {
         if (processes is null)
         {
             throw Unsafe();
         }
 
-        return HolderHere(processes, socket.SocketInode) is string holder
+        return HolderHere(processes, socketInode) is string holder
             ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = holder }
             : [];
     }

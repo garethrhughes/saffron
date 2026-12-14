@@ -90,6 +90,8 @@ public sealed class HostSocketTests : IDisposable
         { "a NUL inside a path name", [Dump(PathSocket("/srv/a\0b"u8.ToArray(), 1, Root))] },
         { "a file attribute too short", [Dump(Socket(attributes: Attribute(1, new byte[4])))] },
         { "something after the end", [[.. Done(), .. Done()]] },
+        { "an end carrying an error", [Message(3, [0xF4, 0xFF, 0xFF, 0xFF])] },
+        { "an end too short for its code", [Message(3, [])] },
     };
 
     [Theory]
@@ -209,11 +211,24 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
-    public void A_socket_named_in_a_hidden_place_this_user_cannot_search_is_out_of_every_commands_reach()
+    public void A_socket_named_in_a_hidden_place_this_user_cannot_search_with_no_holder_here_is_passed_over()
     {
+        // Root's own private sockets (postfix's, say) keep working.
         FakeFiles files = new FakeFiles().Denied("/home/u/locked/s.sock");
 
-        Covers(files, Socket("/home/u/locked/s.sock", 11, Root)).ShouldBeEmpty();
+        Covers(files, new FakeProcesses().Holds(SocketInodeOf, inOurs: false, "master"), Socket("/home/u/locked/s.sock", 11, Root)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_socket_named_in_a_hidden_place_this_user_cannot_search_held_here_refuses_the_command_naming_it()
+    {
+        // Review M-1: bound in ~/.x, renamed into a shown folder, then ~/.x made unsearchable; its name tells nothing.
+        FakeFiles files = new FakeFiles().Denied("/home/u/locked/s.sock", owner: FakeFiles.ThisUser);
+        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: true, "python3");
+
+        SandboxStartException refused = Should.Throw<SandboxStartException>(() => Covers(files, processes, Socket("/home/u/locked/s.sock", 11, Root)));
+
+        (refused.Reason, refused.HeldBy).ShouldBe((SandboxReasons.HostSocketUnsafe, "python3"));
     }
 
     [Fact]
@@ -302,11 +317,40 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
-    public void A_socket_in_a_folder_this_user_cannot_search_is_out_of_every_commands_reach()
+    public void A_socket_in_a_folder_this_user_can_neither_search_nor_change_with_no_holder_here_is_passed_over()
     {
         FakeFiles files = new FakeFiles().Denied("/var/lib/locked/s.sock");
 
-        Covers(files, Socket("/var/lib/locked/s.sock", 11, Root)).ShouldBeEmpty();
+        Covers(files, new FakeProcesses(), Socket("/var/lib/locked/s.sock", 11, Root)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_socket_in_a_folder_this_user_cannot_search_but_owns_refuses_the_command()
+    {
+        // Review B-1: a command could chmod the folder back and connect.
+        FakeFiles files = new FakeFiles().Denied("/var/lib/locked/s.sock", owner: FakeFiles.ThisUser);
+
+        Should.Throw<SandboxStartException>(() => Covers(files, new FakeProcesses(), Socket("/var/lib/locked/s.sock", 11, Root)))
+            .Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public void A_socket_in_a_folder_this_user_cannot_search_whose_folder_cannot_be_resolved_and_owns_refuses_the_command()
+    {
+        FakeFiles files = new FakeFiles().Resolves("/var/lib/locked", null).Denied("/var/lib/locked/s.sock", owner: FakeFiles.ThisUser);
+
+        Should.Throw<SandboxStartException>(() => Covers(files, new FakeProcesses(), Socket("/var/lib/locked/s.sock", 11, Root)))
+            .Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public void A_socket_in_a_folder_this_user_cannot_search_held_here_refuses_the_command_naming_it()
+    {
+        // Review M-1: bound in shown/sub, renamed to shown/, sub made unsearchable: its file is where a command reaches.
+        FakeFiles files = new FakeFiles().Denied("/var/lib/locked/s.sock");
+        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: true, "python3");
+
+        Should.Throw<SandboxStartException>(() => Covers(files, processes, Socket("/var/lib/locked/s.sock", 11, Root))).HeldBy.ShouldBe("python3");
     }
 
     [Fact]
@@ -476,6 +520,22 @@ public sealed class HostSocketTests : IDisposable
         (SocketWalk.Enters(40, 41, table), SocketWalk.Enters(40, 42, table)).ShouldBe((true, false));
     }
 
+    [Theory]
+    [InlineData(false, 0u, 1000u, true)]
+    [InlineData(false, 1000u, 1000u, false)]
+    [InlineData(true, 0u, 1000u, false)]
+    public void The_walk_passes_over_only_a_folder_this_user_can_neither_search_nor_own(bool canSearch, uint owner, uint user, bool passedOver)
+    {
+        // Another user's folder (a container's volume, uid 999, mode 0700) is out of every command's reach: chmod needs its owner.
+        SocketWalk.PassesOver(canSearch, owner, user).ShouldBe(passedOver);
+    }
+
+    [Fact]
+    public void The_walk_enters_a_mount_the_table_does_not_list()
+    {
+        SocketWalk.Enters(40, 99, MountTable.Parse(NestedMounts)).ShouldBeTrue();
+    }
+
     [Fact]
     public void The_walk_enters_a_folder_whose_mount_it_cannot_tell()
     {
@@ -545,14 +605,15 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
-    public void A_folder_in_the_working_folder_this_user_cannot_search_is_passed_over()
+    public void A_folder_in_the_working_folder_this_user_cannot_search_but_owns_refuses_the_command()
     {
+        // Review B-1: a command may chmod it back and connect to a socket inside.
         string work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
         string locked = Directory.CreateDirectory(Path.Combine(work, "locked")).FullName;
         File.SetUnixFileMode(locked, UnixFileMode.None);
         try
         {
-            SocketWalk.Find([work]).ShouldBeEmpty();
+            Should.Throw<SandboxStartException>(() => SocketWalk.Find([work])).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
         }
         finally
         {
@@ -814,7 +875,15 @@ public sealed class HostSocketTests : IDisposable
     {
         private readonly Dictionary<string, EntryStat> _entries = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string?> _resolved = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _denied = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, uint> _denied = new(StringComparer.Ordinal);
+
+        /// <summary>The user Saffron runs as, in these tests.</summary>
+        public const uint ThisUser = 1000;
+
+        /// <summary>Another user (root): a folder of theirs this user cannot change.</summary>
+        public const uint OtherUser = 0;
+
+        public uint User => ThisUser;
         private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
 
         public List<string> Looked { get; } = [];
@@ -840,16 +909,17 @@ public sealed class HostSocketTests : IDisposable
             return this;
         }
 
-        public FakeFiles Denied(string path)
+        /// <summary>A folder on the way to <paramref name="path"/> this user cannot search, owned by <paramref name="owner"/>.</summary>
+        public FakeFiles Denied(string path, uint owner = OtherUser)
         {
-            _denied.Add(path);
+            _denied[path] = owner;
             return this;
         }
 
         public EntryStat? Lstat(string path)
         {
             Looked.Add(path);
-            return _denied.Contains(path) ? throw new UnauthorizedAccessException() : _entries.TryGetValue(path, out EntryStat entry) ? entry : null;
+            return _denied.ContainsKey(path) ? throw new UnauthorizedAccessException() : _entries.TryGetValue(path, out EntryStat entry) ? entry : null;
         }
 
         /// <summary>A raw name, one character for each byte: the ASCII names the tests use read as themselves.</summary>
@@ -861,7 +931,8 @@ public sealed class HostSocketTests : IDisposable
             return _resolved.TryGetValue(folder, out string? to) ? to : folder;
         }
 
-        public bool OutOfReach(string path) => _denied.Contains(path);
+        public EntryStat? Blocking(string path) =>
+            _denied.TryGetValue(path, out uint owner) ? new EntryStat(Root.Major, Root.Minor, 1, 2, 0x4000, Uid: owner) : null;
 
         public IReadOnlyList<(byte[] Name, EntryStat Stat)> EntriesOf(string folder)
         {
