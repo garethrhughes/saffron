@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Threads;
@@ -50,6 +51,17 @@ public sealed class ThreadFileViewTests : IDisposable
         {
             return FileOpening.Refused(FileOpenRefusal.NotRegular);
         }
+    }
+
+    [Fact]
+    public async Task A_handle_the_stream_cannot_take_is_closed()
+    {
+        // Review of R-070's fix: until the stream owns it, the handle is the view's to close.
+        SafeFileHandle unusable = new(-1, ownsHandle: true);
+
+        await Should.ThrowAsync<ArgumentException>(() => ThreadFileView.ReadAsync("docs/brief.md", [new FileViewRoot(_working)], (_, _) => new FileOpening(unusable), Token));
+
+        unusable.IsClosed.ShouldBeTrue();
     }
 
     [Fact]

@@ -90,7 +90,18 @@ internal static class ThreadFileView
                 return Refused(ReasonFor(opening.Refusal));
             }
 
-            FileStream stream = new(handle, FileAccess.Read, bufferSize: 1);
+            FileStream stream;
+            try
+            {
+                stream = new(handle, FileAccess.Read, bufferSize: 1);
+            }
+            catch
+            {
+                // Until the stream owns it, the handle is the view's to close (review of R-070's fix).
+                handle.Dispose();
+                throw;
+            }
+
             await using (stream.ConfigureAwait(false))
             {
                 // A folder on the way swapped for a link after the path was resolved: the file opened is elsewhere (where the opener

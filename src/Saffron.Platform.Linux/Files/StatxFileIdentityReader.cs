@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Win32.SafeHandles;
 using Saffron.Core.Diagnostics;
 
@@ -40,9 +42,18 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     private readonly Func<string, int, int> _open;
     private readonly OpenBeneath _openBeneath;
+    private readonly ILogger _logger;
+
+    // 1 once openat2 has been refused for a root (ENOSYS or EPERM): from then on every file opens through open(2).
+    private int _beneathUnavailable;
 
     public StatxFileIdentityReader()
-        : this(null)
+        : this(null, null, null)
+    {
+    }
+
+    public StatxFileIdentityReader(ILogger<StatxFileIdentityReader> logger)
+        : this(null, null, logger)
     {
     }
 
@@ -50,10 +61,11 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     /// For tests: <paramref name="openFile"/> stands in for open(2) and <paramref name="openBeneath"/> for openat2(2), so a
     /// test sees the flags a call asks for, what it opened, and can make openat2 fail as an old kernel or a seccomp filter does.
     /// </summary>
-    internal StatxFileIdentityReader(Func<string, int, int>? openFile, OpenBeneath? openBeneath = null)
+    internal StatxFileIdentityReader(Func<string, int, int>? openFile, OpenBeneath? openBeneath = null, ILogger? logger = null)
     {
         _open = openFile ?? open;
         _openBeneath = openBeneath ?? SystemOpenBeneath;
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <summary>O_PATH: the flag of the root's own open, which names a folder and reads nothing.</summary>
@@ -69,7 +81,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     internal static int SystemOpenBeneath(int directory, string path, int flags, ulong resolve)
     {
         OpenHow how = new() { Flags = (ulong)(uint)flags, Mode = 0, Resolve = resolve };
-        return (int)syscall(OpenAt2SystemCall, directory, path, &how, (nuint)sizeof(OpenHow));
+        return (int)syscall((nint)OpenAt2SystemCall, directory, path, &how, (nuint)sizeof(OpenHow));
     }
 
     /// <summary>open(2)'s flags for <see cref="OpenRegularFile"/>: read-only, no link followed, never waiting.</summary>
@@ -138,45 +150,49 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     /// link anywhere on its path, since it is a real path already), then the file beneath it with openat2 and
     /// <c>RESOLVE_BENEATH</c>, so a folder on the way swapped for a link out of the root opens nothing (EXDEV). A link inside
     /// the root is still followed, as the view has always followed one and confined where it leads; the file view's re-check
-    /// of the open file's real place keeps <c>.git</c> out. Where openat2 is missing (ENOSYS) or a seccomp filter refuses it
-    /// (EPERM), the whole path is opened with open(2) as before, whose error, if any, is the answer.
+    /// of the open file's real place keeps <c>.git</c> out. Only where the root's openat2 is missing (ENOSYS) or refused by a
+    /// seccomp filter (EPERM) is the whole path opened with open(2), from then on, with one warning; once a root has opened,
+    /// the file's error is the answer and open(2) is never asked (review of R-070's fix).
     /// </summary>
     public FileOpening OpenRegularFile(string root, string relative)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(relative);
-        int descriptor = OpenBeneathRoot(root, relative, out int error);
-        if (descriptor < 0 && error is NoSuchSystemCall or NotPermitted)
+        if (Volatile.Read(ref _beneathUnavailable) == 0)
         {
-            descriptor = _open(Path.Combine(root, relative), OpenRegularFlags);
-            error = descriptor < 0 ? Marshal.GetLastPInvokeError() : 0;
+            int rootDescriptor = _openBeneath(AtCurrentDirectory, root, PathOnly | DirectoryOnly | CloseOnExec, ResolveNoSymlinks | ResolveNoMagicLinks);
+            if (rootDescriptor >= 0)
+            {
+                return OpenBeneathRoot(rootDescriptor, relative);
+            }
+
+            int error = Marshal.GetLastPInvokeError();
+            if (error is not (NoSuchSystemCall or NotPermitted))
+            {
+                // The root is a real path: a link on it now was swapped in, and leads out of it.
+                return FileOpening.Refused(error == TooManyLinks ? FileOpenRefusal.Outside : RefusalFor(error));
+            }
+
+            if (Interlocked.Exchange(ref _beneathUnavailable, 1) == 0)
+            {
+                OpeningWithoutBeneath(_logger, error);
+            }
         }
 
-        if (descriptor < 0)
-        {
-            return FileOpening.Refused(RefusalFor(error));
-        }
-
-        return CheckedRegular(descriptor);
+        int descriptor = _open(Path.Combine(root, relative), OpenRegularFlags);
+        return descriptor < 0 ? FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError())) : CheckedRegular(descriptor);
     }
 
-    /// <summary>The file beneath the root through openat2, or -1 and the error: the root's or the file's.</summary>
-    private int OpenBeneathRoot(string root, string relative, out int error)
+    /// <summary>The file beneath the open root through openat2; the root's descriptor is closed either way.</summary>
+    private FileOpening OpenBeneathRoot(int rootDescriptor, string relative)
     {
-        int rootDescriptor = _openBeneath(AtCurrentDirectory, root, PathOnly | DirectoryOnly | CloseOnExec, ResolveNoSymlinks | ResolveNoMagicLinks);
-        if (rootDescriptor < 0)
-        {
-            // The root is a real path: a link on it now was swapped in, and leads out of it.
-            error = Marshal.GetLastPInvokeError();
-            error = error == TooManyLinks ? CrossesDevice : error;
-            return -1;
-        }
-
         using SafeFileHandle rootHandle = new(rootDescriptor, ownsHandle: true);
         int descriptor = _openBeneath(rootDescriptor, relative, OpenRegularFlags, ResolveBeneath | ResolveNoMagicLinks);
-        error = descriptor < 0 ? Marshal.GetLastPInvokeError() : 0;
-        return descriptor;
+        return descriptor < 0 ? FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError())) : CheckedRegular(descriptor);
     }
+
+    [LoggerMessage(EventId = 2304, Level = LogLevel.Warning, Message = "openat2 is unavailable (error {Error}): the file view opens files without staying beneath their folder, as before R-070's fix")]
+    private static partial void OpeningWithoutBeneath(ILogger logger, int error);
 
     /// <summary>The open file kept only when it is a regular file; otherwise closed, and why.</summary>
     private static FileOpening CheckedRegular(int descriptor)
@@ -334,9 +350,10 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private static partial int open(string path, int flags);
 
     // syscall(2) is variadic; every argument here is an integer or a pointer, which the x86-64 and AArch64 Linux calling
-    // conventions pass in the same registers either way, and glibc's syscall reads them straight from those registers.
+    // conventions pass in the same registers either way, and glibc's syscall reads them straight from those registers. Its
+    // number and result are C longs: nint, the pointer's width, on every Linux target.
     [LibraryImport(LibC, EntryPoint = "syscall", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial long syscall(long number, int directory, string path, OpenHow* how, nuint size);
+    private static partial nint syscall(nint number, int directory, string path, OpenHow* how, nuint size);
 
     [LibraryImport(LibC, EntryPoint = "geteuid")]
     private static partial uint geteuid();

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Diagnostics;
@@ -72,6 +73,18 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
 
         return descriptor;
     }
+
+    // The root opens beneath nothing; the file's openat2 fails with error.
+    private static StatxFileIdentityReader.OpenBeneath FailingFileOnly(int error) => (directory, path, flags, resolve) =>
+    {
+        if ((flags & StatxFileIdentityReader.PathOnly) != 0)
+        {
+            return StatxFileIdentityReader.SystemOpenBeneath(directory, path, flags, resolve);
+        }
+
+        Marshal.SetLastPInvokeError(error);
+        return -1;
+    };
 
     // As a kernel before 5.6 (ENOSYS) or a seccomp filter that refuses the call (EPERM) answers openat2.
     private static StatxFileIdentityReader.OpenBeneath Failing(int error) => (_, _, _, _) =>
@@ -164,18 +177,51 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
     [Fact]
     public async Task A_root_swapped_for_a_link_to_the_devices_opens_no_device()
     {
-        // The reports root below the project: its folder swapped for a link after the root was checked.
-        Directory.CreateDirectory(Path.Combine(_root, "reports"));
-        File.WriteAllText(Path.Combine(_root, "reports", "zero"), "not a device\n");
-        FileViewWindows windows = new(BeforeOpen: () =>
-        {
-            Directory.Delete(Path.Combine(_root, "reports"), recursive: true);
-            Directory.CreateSymbolicLink(Path.Combine(_root, "reports"), "/dev");
-        });
-
-        await ThreadFileView.ReadAsync(Path.Combine(_root, "reports", "zero"), [new FileViewRoot(_root, "reports")], _reader.OpenRegularFile, Token, windows);
+        await ReadWithRootSwappedForLinkAsync();
 
         _opened.ShouldNotContain(target => target.StartsWith("/dev/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_root_swapped_for_a_link_out_of_the_thread_is_outside_the_thread()
+    {
+        (await ReadWithRootSwappedForLinkAsync()).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Fact]
+    public void A_file_openat2_refuses_with_EPERM_is_not_allowed()
+    {
+        StatxFileIdentityReader reader = new(Open, FailingFileOnly(NotPermitted));
+
+        reader.OpenRegularFile(_root, "plan.md").Refusal.ShouldBe(FileOpenRefusal.NotAllowed);
+    }
+
+    [Fact]
+    public void A_file_openat2_refuses_with_EPERM_is_never_opened_through_open()
+    {
+        StatxFileIdentityReader reader = new(Open, FailingFileOnly(NotPermitted));
+
+        reader.OpenRegularFile(_root, "plan.md").Handle?.Dispose();
+
+        _openedWithoutBeneath.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Once_openat2_is_refused_for_a_root_it_is_not_asked_again_and_one_warning_says_so()
+    {
+        int asked = 0;
+        Lines lines = new();
+        StatxFileIdentityReader reader = new(Open, (_, _, _, _) =>
+        {
+            asked++;
+            Marshal.SetLastPInvokeError(NoSuchSystemCall);
+            return -1;
+        }, lines);
+
+        reader.OpenRegularFile(_root, "plan.md").Handle?.Dispose();
+        reader.OpenRegularFile(_root, "plan.md").Handle?.Dispose();
+
+        $"{asked} asks; {string.Join(", ", lines.Written)}".ShouldBe("1 asks; (2304, Warning)");
     }
 
     [Fact]
@@ -238,6 +284,33 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
         });
 
         return await ThreadFileView.ReadAsync(path, [new FileViewRoot(_root)], _reader.OpenRegularFile, Token, windows);
+    }
+
+    // The reports root below the project: its folder swapped for a link to /dev after the root was checked.
+    private async Task<FileViewResult> ReadWithRootSwappedForLinkAsync()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "reports"));
+        File.WriteAllText(Path.Combine(_root, "reports", "zero"), "not a device\n");
+        FileViewWindows windows = new(BeforeOpen: () =>
+        {
+            Directory.Delete(Path.Combine(_root, "reports"), recursive: true);
+            Directory.CreateSymbolicLink(Path.Combine(_root, "reports"), "/dev");
+        });
+
+        return await ThreadFileView.ReadAsync(Path.Combine(_root, "reports", "zero"), [new FileViewRoot(_root, "reports")], _reader.OpenRegularFile, Token, windows);
+    }
+
+    private sealed class Lines : ILogger
+    {
+        public List<(int Id, LogLevel Level)> Written { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Written.Add((eventId.Id, logLevel));
     }
 
     private static void MakeFifo(string path)

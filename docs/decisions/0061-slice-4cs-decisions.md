@@ -110,7 +110,9 @@ owner's.
   with `openat2` and `RESOLVE_BENEATH|RESOLVE_NO_MAGICLINKS`, so a folder swapped for a link out of the root opens
   nothing and is refused as outside the thread. `RESOLVE_NO_SYMLINKS` is not used for the file: a link inside the root is
   followed and confined, as before, and the `/proc/self/fd` re-check is what keeps `.git` out. `open(2)` on the whole
-  path is the fallback where `openat2` is missing (ENOSYS) or refused by a seccomp filter (EPERM). `IFileIdentityReader.OpenRegularFile` has no default: every
+  path is the fallback only when the root's `openat2` is missing (ENOSYS) or refused by a seccomp filter (EPERM); the
+  reader remembers that and logs one warning. Once a root has opened, the file's own error is the answer: a file-level
+  EPERM is NotAllowed and never falls back. Only where `openat2` is unavailable (kernels before 5.6, or a seccomp policy on Saffron's own process refusing it) does the original one-open window remain; the file's type and real place are still checked before anything is read. Ubuntu 24.04 ships 6.8. `IFileIdentityReader.OpenRegularFile` has no default: every
   reader says how it opens, so none can fall back to looking first and opening after. Where it cannot be done, every file
   is refused.
 - **Roots.** Only the base the user chose (the project folder) is resolved through links; a folder below it on the way to
