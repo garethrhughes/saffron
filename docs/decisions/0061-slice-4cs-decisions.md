@@ -7,7 +7,7 @@ or the `RunView` and `Main` frames. None of them sends data off the machine, add
 decision. Asked for by Gareth Hughes, 2026-12-14: "Start 4c".
 **Feature:** [0018](../features/0018-slice-4c-strip-stages-feature-cycle.md)
 **Amended:** 2026-12-14, as built (streams A to D; points 2 to 8 and the Risks; see [As built](#as-built-2026-12-14)).
-**Privacy:** screening all No (feature 0018). · **Risks:** R-069 and R-070 raised (2026-12-14, open: awaiting the owner).
+**Privacy:** screening all No (feature 0018). · **Risks:** R-069 and R-070 raised and accepted by the owner (2026-12-14).
 
 ## Context
 
@@ -129,6 +129,8 @@ owner's.
 
 **Feature cycle (points 6 to 8)**
 
+- **The security review always runs** in the shipped Feature cycle, every round (Gareth Hughes, 2026-12-14, "Always", answering infosec's final review, M-1). Its verdict is named in the report and on the Done row.
+
 - The run step's id is `check`, so `check.exit_code` and the other steps' references read as the workflow means.
 - Infosec runs when the latest developer says it touches security, when the intake flags a privacy assessment, when the
   architect's `privacy_pia` is `updated` or `new`, or when infosec itself asked for changes in an earlier round. So once it
@@ -139,7 +141,7 @@ owner's.
 **Risks**
 
 - The Consequences' "No new risk-register entry" is corrected. Infosec over streams A and D left two residuals, both
-  open and awaiting the owner, for slice 5: [R-069](../risk-register.md), a hard link inside the thread's folder to a file
+  accepted by the owner (Gareth Hughes, 2026-12-14, "Yes"; R-070 to be fixed in slice 5): [R-069](../risk-register.md), a hard link inside the thread's folder to a file
   elsewhere passes confinement (possible fix: refuse `st_nlink > 1`); and [R-070](../risk-register.md), a parent folder
   swapped for a link between resolving and opening can cause one non-blocking, `O_NOCTTY` open of a device, refused before
   anything is read (fix later: `openat2` with `RESOLVE_BENEATH`).
