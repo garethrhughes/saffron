@@ -6,7 +6,11 @@ network? npm and nuget are obviously going to need network access". Claude offer
 full network for one approved run; registry-only access through a proxy. Claude recommended the second now and the third
 later as the default, keeping the second as the way out. The owner answered "both". Points 1 and 4 are a security
 exception, accepted by the owner. They amend proposal 0002's P-6 ("stays off") and ADR 0038. Points 2, 3 and 5 to 9 are
-accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)).
+accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)). **Re-confirmed by the owner, 2026-12-15:**
+after infosec's review of feature 0024 (M-2), Claude asked whether network runs should go ahead now that a network
+run could act as the user (the X display's abstract socket where X admits by uid; host loopback services such as an
+unauthenticated Docker API or a browser's debug port; cloud metadata), with abstract sockets blocked by Landlock scoping
+on kernels 6.12 and later. The owner answered "Confirm". See point 10.
 **Related:** [ADR 0038](0038-saffron-runs-commands-in-its-own-sandbox.md) and proposal 0002 (P-6),
 [ADR 0008](0008-process-boundaries.md) (no listening port), [ADR 0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md)
 (the user's settings, never a project file), [ADR 0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md)
@@ -62,6 +66,13 @@ sandbox. Agents then ask the user to run them by hand, or work around the failur
    (points 4 to 8) follows. The preamble's sandbox paragraph gains one sentence for each:
    - registries are reachable through the proxy;
    - for anything else, ask with `network: true`, which the user approves each time.
+
+10. **Abstract sockets in a network run** (infosec M-2; owner re-confirmed). Where the kernel offers Landlock's
+    `LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET` (ABI 6, Linux 6.12), a network run is scoped so it cannot connect to abstract
+    sockets made outside it; sockets it makes itself still work. On an older kernel the run goes on without it, and
+    the card says so. Host loopback services and the local network stay reachable: that is what sharing the network
+    means. R-078 says plainly that a network run can act as the user through them. The agent's reason is shown
+    cleaned, capped and apart from Saffron's own sentence (infosec M-1).
 
 ## Consequences
 
