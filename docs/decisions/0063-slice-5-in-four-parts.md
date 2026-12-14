@@ -11,6 +11,9 @@ put to Gareth Hughes on 2026-12-14. He answered:
 - notifications, "That's fine";
 - writing this record and 5a's brief, "Yes".
 
+**Amended:** 2026-12-14, points 9 to 11, from stream A's reviews. Points 9 and 10 were put to Gareth Hughes, who chose
+the recommended option each time; point 11 is accepted on record.
+
 **Related:** proposal 0001 §16, slice 5's row; [ADR 0012](0012-git-snapshots-and-publish.md);
 [ADR 0031](0031-snapshots-live-in-saffrons-own-store-per-thread.md); [ADR 0035](0035-the-changes-panel-as-built.md);
 [ADR 0052](0052-review-before-commit-and-shipped-defaults.md); [ADR 0058](0058-slice-4bs-decisions.md) point 10.
@@ -71,6 +74,22 @@ the queue touch the engine's scheduling and the launch screen, not git.
    needs you, finishes or fails, while Saffron's window is not focused.
 8. **Waiting for checks asks the host every 30 seconds, for at most 60 minutes.** After that it stops and says so; it
    can be started again. These are accepted on record, as the owner did not answer them; they can change on request.
+9. **Your git hooks run on Saffron's commits only if you say so, once per project** (Gareth Hughes, 2026-12-14, "Ask
+   once per project"). Hooks are yours and cannot be planted by an agent, but they run work-tree files an agent can
+   write (`.pre-commit-config.yaml`, a Makefile, `package.json` scripts) outside Saffron's sandbox, as you. The
+   first commit in a project whose hooks would run asks "Run my git hooks on Saffron's commits?" and keeps the answer
+   in your own settings. The Commit panel always says when hooks will run outside the sandbox; when the answer is no,
+   Saffron commits with hooks skipped and says so. A security exception under ADR 0042; risk R-071.
+10. **A workflow's report is kept in Saffron's own store, not the project** (Gareth Hughes, 2026-12-14, "Saffron's own
+    store"). Written after the reviewer, a report in the work tree voids the review that covers the commit, so no
+    shipped workflow could commit with review. The report is Saffron's record of the run, like a snapshot (ADR 0031):
+    it lives under `<data>/reports/<thread>/`, is shown in the thread, and can be saved to the project by hand.
+    Amends [ADR 0058](0058-slice-4bs-decisions.md) point 8 (`save_to`).
+11. **A review counts only from a reviewer you trust, in a workflow you trust.** A step's agent and its workflow must
+    both come from your home folder or Saffron's own root, unless your rule names a project agent explicitly; a
+    repository's suggestion can never add one. Otherwise a repository could ship its own `reviewer` that always
+    passes. The Feature cycle gains a final review after its decision records, so the reviewer is the last step to
+    touch the tree. Accepted on record.
 
 ## Consequences
 
