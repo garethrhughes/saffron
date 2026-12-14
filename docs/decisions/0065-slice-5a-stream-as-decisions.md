@@ -1,17 +1,19 @@
-# 0065 — Slice 5a stream A's decisions: the review rule, review coverage of an exact tree, and Saffron's commit
+# 0065 — Slice 5a's decisions: the review rule, review coverage of an exact tree, Saffron's commit, and the Commit panel
 
 **Date:** 2026-12-14
 **Status:** Accepted. Points 8 and 9 follow the owner's answers ([ADR 0063](0063-slice-5-in-four-parts.md) points 9 and
-10); the rest are accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)).
+10); point 15 is the owner's; the rest are accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)).
 **Decided by:** Claude, on record (ADR 0042), pending review; except points 8 and 9, decided by Gareth Hughes, 2026-12-14:
-"Ask once per project" (hooks) and "Saffron's own store" (reports), as recorded in ADR 0063.
-**Amends / Supersedes:** none. Each point builds out [ADR 0052](0052-review-before-commit-and-shipped-defaults.md) and
-ADR 0063 points 2, 9, 10 and 11, and changes no settled decision. (ADR 0058 point 8, `save_to`, was already amended by
-ADR 0063 point 10.)
+"Ask once per project" (hooks) and "Saffron's own store" (reports), as recorded in ADR 0063; and point 15, AC-8 parked by
+Gareth Hughes, 2026-12-14 (issue #27).
+**Amends / Supersedes:** none. Each point builds out [ADR 0052](0052-review-before-commit-and-shipped-defaults.md),
+ADR 0063 points 2, 6, 9, 10 and 11, and [ADR 0058](0058-slice-4bs-decisions.md) point 10 (the steps-ran summary), and
+changes no settled decision. (ADR 0058 point 8, `save_to`, was already amended by ADR 0063 point 10.)
 **Privacy:** screening in [feature 0020](../features/0020-slice-5a-commit.md#privacy-screening); stream A sends nothing off
-the machine (the drafted message is stream B's). · **Risks:** R-071 raised and accepted by the owner (security exception,
-ADR 0063 point 9); R-072 and R-073 raised and accepted on record.
-**Feature:** [0020](../features/0020-slice-5a-commit.md), stream A (§1 and §3).
+the machine. Stream B's draft sends the thread's diff to the thread's provider, accepted by the owner (ADR 0063 point 6);
+no new party. · **Risks:** R-071 raised and accepted by the owner (security exception, ADR 0063 point 9); R-072 and R-073
+raised and accepted on record. Stream B raises none.
+**Feature:** [0020](../features/0020-slice-5a-commit.md), stream A (§1 and §3) and stream B (§2).
 
 ## Context
 
@@ -20,6 +22,9 @@ review of a tree, and the commit Saffron makes itself. It was built in e6538c2, 
 re-reviewed in 8bdb8e3, and merged to `main` as 6aa3f17. The reviews raised two questions for the owner (hooks, where a
 report lives), answered in ADR 0063 points 9 and 10, and one accepted on record (trusted roots, point 11). This record
 collects what was built, so stream B (the panel) and 5b (push) build on it. Reviewer and infosec passed with comments.
+Stream B, the Commit panel, the drafted message, saving a report and the commit row, was built in d7ab8f2, fixed after
+review in 450cb12 and after the re-check in 16fd45e, and merged to `main` as 1f1345a; reviewer and infosec passed with
+comments. Its decisions are points 11 to 15.
 
 ## Decision
 
@@ -118,14 +123,72 @@ collects what was built, so stream B (the panel) and 5b (push) build on it. Revi
       the flags and the message's length.
     - The app log holds only codes and counts.
 
+### Stream B, as built (2026-12-14)
+
+11. **The message is drafted by one tool-less, text-only call** (AC-4; ADR 0063 point 6).
+    - **The call:** the thread's provider on its small model (`IProvider.SmallModelAlias`, else the thread's own model),
+      with no tools granted; a runtime that starts a tool anyway gets no draft. Every permission request is denied.
+    - **Its own place:** a scratch folder and provider state directory made for the one call under a fresh key, never
+      the thread's. Both, with the runtime's session, are deleted when the call ends, whatever the outcome; a crash's
+      leftovers are swept at the next start as folders of no thread.
+    - **The diff as data:** what the commit would take (from the first snapshot, or the last commit's reviewed tree, to
+      the folder now), fenced one backtick longer than its longest run (three at least), after instructions that say it
+      is data. At most 100 files' patches and 32 Ki characters; past that it is cut at a line with "(The diff is cut
+      here.)" and the files left out are counted.
+    - **Patience:** 60 s from start to reply; a timeout, a refusal, a blank reply or nothing to commit is no draft, and
+      committing never waits on it.
+    - **The reply** is cleaned: characters that draw as nothing or reorder a line become U+FFFD (line breaks and tabs
+      kept), a code fence around it is unwrapped, and it is cut to a commit message's length.
+    - **The log** holds sizes and codes only, never the diff or the reply.
+12. **The draft is asked for only while the Commit panel is shown** (review of stream B, Major 1).
+    - The panel is shown when the user opens it, or on its own when a thread seen working reaches Done with a commit to
+      offer (AC-3). A thread opened already Done does not open on it, and selecting a thread never sends its diff.
+    - At most one draft per tree; a draft never replaces what the user typed.
+    - **A stale draft is dropped:** each request belongs to a round, and a new tree (or the thread working again) starts
+      another, so a late reply for an old tree is discarded and an untyped box emptied.
+    - Disposing the panel cancels a draft in flight.
+13. **Saving a report into the project is the user's action, from the panel** (AC-13; ADR 0063 point 10).
+    - **The report** is named by its bare file name only (no separator, no `.` or `..`, no NUL) and read from the
+      thread's own folder of Saffron's store. It is opened beneath that folder without following a link and without
+      blocking, and must be a regular file within the file view's size, so a link, pipe or device in its place is
+      refused.
+    - **The folder** is relative to the working folder. Under `.saffron/` only `reports` (and below it) may be named; a
+      `.saffron` anywhere else in the path, or a NUL, is refused. The rest of the policy (rooted paths, `..`, `.git`,
+      links, folders the thread may not write, never replacing a file) is `ReportFile.WriteAsync`'s.
+    - **Gates:** the thread's snapshot gate, then the work tree's folder gate, keyed by the work tree as a commit and a
+      turn key it, so a report is never written into a tree being committed (infosec re-check, N-2).
+    - **One at a time:** the panel holds a busy guard, so a second save asked for while one runs is not started.
+    - A Scratchpad thread has no project to save into. The log holds the outcome and size only.
+14. **The panel, the commit row and the steps-ran summary.**
+    - **Where it shows:** the Commit panel takes the Changes view's place (DQ-210); View the whole diff goes back to the
+      diff, and Commit in the header returns.
+    - **The warnings** (the waiting sentence, the hooks line, the attributes line, a refusal, the committed line) sit in
+      one status strip over the footer that never scrolls away; the body above scrolls in what is left (DQ-225, review
+      Major 4).
+    - **The rule editor** is one `agent: condition` line per reviewer (DQ-218). A line starting `project ` marks a
+      project's own agent. That mark is read only from what the user types; a repository's suggestion is accepted
+      through the engine and can never set it (point 3).
+    - **The Windows and Mac head** (`src/Saffron.App`) registers the commit service and the drafts as the Linux head
+      does.
+    - **The steps-ran summary** (AC-7; ADR 0058 point 10; DQ-223), in the panel and under the commit row, lists only
+      executions that started after the thread's last `commit_made`, so a second commit does not list the first's steps.
+      A reviewer the rule names that never ran comes first ("didn't run"); then each step, by its workflow step id or a
+      one-agent thread's agent, its newest run speaking for it: ran (on this tree, with no failed snapshot since),
+      ran on an earlier version, or failed. An invalid output is left out. Names only, never a step's output.
+15. **AC-8, "Run another workflow on this thread", is parked** (owner, 2026-12-14; issue #27). It needs a thread to hold
+    more than one workflow copy, and today a thread has one `thread_workflow` row.
+
 ## Consequences
 
 - **Positive:** a commit needs a trusted reviewer's pass on the exact tree committed, enforced in the engine. Saffron's own
-  work can be committed with review once stream B draws the panel. Nothing in this stream leaves the machine.
+  work can be committed with review from the Commit panel. Only the draft's diff leaves the machine, to the thread's
+  own provider, and only while the panel is shown.
 - **Negative / trade-offs:**
   - A one-agent thread gets one review turn: a reviewer asked again in the same thread does not count.
   - Hooks that need the user's agent sockets or display fail (R-072).
   - The rule and the hooks answer are per project, so a new project starts with the default rule and is asked again.
+  - A diff past 32 Ki characters or 100 files is drafted from its start only.
+  - A thread runs one workflow until issue #27 (AC-8) is built.
 - **Risks:**
   - **R-071** (owner-accepted): on "run", hooks run work-tree files an agent could write, outside the sandbox. A
     `.gitattributes` filter runs at staging.
