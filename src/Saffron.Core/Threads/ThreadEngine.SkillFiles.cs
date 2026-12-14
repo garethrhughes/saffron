@@ -83,7 +83,7 @@ internal sealed partial class ThreadEngine
                 try
                 {
                     List<SkillFileRow> files = await SkillFolderFiles.ListAsync(folder, projects.RegularFileCheck, cancellationToken).ConfigureAwait(false);
-                    DefinitionRootKind root = skill.Origin == AgentOrigin.Project ? DefinitionRootKind.Project : DefinitionRootKind.Home;
+                    DefinitionRootKind root = KindOf(skill.Origin);
                     IReadOnlyList<AgentListing> agents = await Definitions.ListAgentsAsync(Roots(place), cancellationToken).ConfigureAwait(false);
                     List<string> carriedBy = [.. agents
                         .Where(agent => agent.State == AgentListingState.Ready && (agent.Skills ?? []).Contains(new SkillUse(skill.Name, root)))
@@ -348,9 +348,8 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        if (skill.Origin is not (AgentOrigin.Project or AgentOrigin.EveryProject))
+        if (skill.Origin is not (AgentOrigin.Project or AgentOrigin.EveryProject or AgentOrigin.Saffron))
         {
-            // Saffron's own root ships no skills (feature 0016, section 9).
             return null;
         }
 
@@ -364,10 +363,15 @@ internal sealed partial class ThreadEngine
         return Directory.Exists(folder) && !DefinitionStore.HasLinkFrom(found.Path, folder) ? (found.Path, folder) : null;
     }
 
-    /// <summary>The skill's folder as the header shows it: <c>.saffron/skills/caveman/</c>, or <c>~/.saffron/...</c>.</summary>
+    /// <summary>The skill's folder as the header shows it: <c>.saffron/skills/caveman/</c>, <c>~/.saffron/...</c>, or <c>Saffron/...</c> for a shipped one.</summary>
     private static string ShownFolder(DefinitionRef skill)
     {
-        string root = skill.Origin == AgentOrigin.Project ? AppIdentity.ProjectFolderName : "~/" + AppIdentity.GlobalFolderName;
+        string root = skill.Origin switch
+        {
+            AgentOrigin.Project => AppIdentity.ProjectFolderName,
+            AgentOrigin.Saffron => DefinitionStore.SaffronRootName,
+            _ => "~/" + AppIdentity.GlobalFolderName,
+        };
         return $"{root}/{DefinitionStore.SkillsFolder}/{skill.Name}/";
     }
 }

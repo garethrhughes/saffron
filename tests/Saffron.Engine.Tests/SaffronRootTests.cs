@@ -167,17 +167,80 @@ public sealed class SaffronRootTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_Agents_screen_lists_shipped_agents_as_Saffrons_and_no_shipped_skills()
+    public async Task The_Agents_screen_lists_shipped_agents_and_skills_as_Saffrons()
     {
+        // Feature 0019, AC-8 (ADR 0062, point 1): Saffron's own root now ships skills.
         WorkflowFiles.Agent(SaffronRoot, "helper", "  summary: { type: text }\n");
-        WorkflowFiles.Write(Path.Combine(SaffronRoot, "skills", "kit", "SKILL.md"), "---\nname: kit\ndescription: A kit.\n---\n\nUse it.\n");
+        Skill(SaffronRoot, "Use it.");
         await _fixture.StartAsync();
 
         DefinitionCatalog catalog = await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token);
 
         catalog.Agents.Select(row => row.Ref).ShouldBe([new DefinitionRef(DefinitionKind.Agent, "helper", AgentOrigin.Saffron)]);
-        catalog.Skills.ShouldBeEmpty();
+        catalog.Skills.Select(row => (row.Ref, row.Problem)).ShouldBe([(Kit, (string?)null)]);
     }
+
+    [Fact]
+    public async Task A_home_or_project_skill_of_the_same_name_hides_the_shipped_one_and_says_whose()
+    {
+        // As for a shipped agent (infosec of stream D, L-2), the reason names the root. Review of d7f9495, Minor 3: a
+        // project's skill replaces the shipped one for the project's agents only, and the row says so.
+        Skill(SaffronRoot, "SHIPPED-KIT");
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        Skill(Path.Combine(project, AppIdentity.ProjectFolderName), "PROJECT-KIT");
+
+        DefinitionRow byProjectOnly = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
+        Skill(HomeRoot, "HOME-KIT");
+        DefinitionRow byBoth = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
+        DefinitionRow byHomeOnly = (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Skills.Single(row => row.Ref == Kit);
+
+        // Re-review of b14804e: with both, the project's agents use the project's copy, and the row says so.
+        (byHomeOnly.Hidden, byHomeOnly.Problem).ShouldBe((true, "Your home folder's kit skill is used in its place."));
+        (byBoth.Hidden, byBoth.Problem).ShouldBe((true, "This project's agents use its own kit skill; your home folder's is used in its place everywhere else."));
+        (byProjectOnly.Hidden, byProjectOnly.Problem).ShouldBe((true, "This project's agents use its own kit skill; your home and Saffron's agents don't."));
+    }
+
+    [Fact]
+    public async Task A_shipped_skill_can_be_viewed_and_exported_and_nothing_else()
+    {
+        // Feature 0019, AC-8 (ADR 0062, point 6): never edited, deleted, duplicated, given a file or added to an agent here.
+        Skill(SaffronRoot, "SHIPPED-KIT");
+
+        // Review of d7f9495, Major 1: mine reads skills, so it would be offered the skill were the guard not there.
+        WorkflowFiles.Agent(HomeRoot, "mine", "  summary: { type: text }\n", tools: "[Read]");
+        string main = Path.Combine(SaffronRoot, "skills", "kit", "SKILL.md");
+        string before = File.ReadAllText(main);
+        await _fixture.StartAsync();
+        ScratchpadSource place = new();
+
+        SkillFolder folder = (await Threads.ReadSkillAsync(place, Kit, Token)).ShouldNotBeNull();
+        DefinitionDocument document = (await Threads.ReadSkillFileAsync(place, Kit, "SKILL.md", Token)).ShouldNotBeNull();
+        DefinitionDocument opened = (await Threads.ReadDefinitionAsync(place, Kit, Token)).ShouldNotBeNull();
+        string zip = Path.Combine(_fixture.Root, "kit.zip");
+        SkillExportResult exported = await Threads.ExportSkillAsync(place, Kit, zip, Token);
+        DefinitionSaveResult[] refused =
+        [
+            await Threads.SaveSkillFileAsync(place, Kit, "SKILL.md", document.Text + "\nMore.\n", document.Version, Token),
+            await Threads.SaveDefinitionAsync(place, Kit, document.Text + "\nMore.\n", document.Version, Token),
+            await Threads.AddSkillFileAsync(place, Kit, "notes.md", Token),
+            await Threads.DuplicateSkillAsync(place, Kit, Token),
+            await Threads.SetSkillScriptsAskAsync(place, Kit, ask: false, Token),
+            await Threads.AddSkillToAgentAsync(place, Kit, "mine", Token),
+        ];
+
+        (folder.ShownPath, folder.CanCarry, folder.Origin).ShouldBe(("Saffron/skills/kit/", (IReadOnlyList<string>?)null, (SkillOrigin?)null));
+        (document.ShownPath, opened.ShownPath).ShouldBe(("Saffron/skills/kit/SKILL.md", "Saffron/skills/kit/SKILL.md"));
+        exported.Exported.ShouldBeTrue();
+        File.Exists(zip).ShouldBeTrue();
+        refused.ShouldAllBe(result => result is DefinitionNotSaved);
+        File.ReadAllText(main).ShouldBe(before);
+        Directory.GetFileSystemEntries(Path.Combine(SaffronRoot, "skills")).ShouldBe([Path.Combine(SaffronRoot, "skills", "kit")]);
+        Directory.GetFileSystemEntries(Path.Combine(SaffronRoot, "skills", "kit")).ShouldBe([main]);
+        File.ReadAllText(Path.Combine(HomeRoot, "agents", "mine.md")).ShouldNotContain("kit");
+    }
+
+    private static readonly DefinitionRef Kit = new(DefinitionKind.Skill, "kit", AgentOrigin.Saffron);
 
     [Fact]
     public async Task A_shipped_agent_opens_but_saving_it_is_refused_and_the_file_is_unchanged()
@@ -218,26 +281,49 @@ public sealed class SaffronRootTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_shipped_agents_skill_is_never_taken_from_the_project_or_Saffrons_root_only_from_home()
+    public async Task A_shipped_agents_skill_is_taken_from_home_then_Saffrons_root_and_never_the_project()
     {
-        // Review of stream D, M2: as a home agent's (infosec review of 3a, M-2), a repository cannot add to what a shipped
-        // agent is told, and Saffron's own root is never searched for a skill.
+        // ADR 0062, point 2 (amends 0058, point 9): a repository still cannot add to what a shipped agent is told (review of
+        // stream D, M2; infosec review of 3a, M-2), and Saffron's own root is searched after home.
         WorkflowFiles.Write(Path.Combine(SaffronRoot, "agents", "kitted.md"), "---\nname: kitted\ndescription: Uses a kit.\ntools: [Read]\nskills: [kit]\nreturns:\n  summary: { type: text }\n---\nUse the kit.\n");
         Skill(SaffronRoot, "SHIPPED-KIT");
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
         Skill(Path.Combine(project, AppIdentity.ProjectFolderName), "PROJECT-KIT");
 
-        AgentChoice refused = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "kitted");
-        refused.CanChoose.ShouldBeFalse();
-        refused.Unavailable.ShouldNotBeNull().ShouldContain("The skill kit is not in");
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
+        StartThreadResult shipped = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "kitted", AgentOrigin.Saffron, Token);
+        await WaitForAsync(shipped.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
 
         Skill(HomeRoot, "HOME-KIT");
         _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
-        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "kitted", AgentOrigin.Saffron, Token);
-        await WaitForAsync(started.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
+        StartThreadResult home = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "kitted", AgentOrigin.Saffron, Token);
+        await WaitForAsync(home.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
 
-        _fixture.Column("SELECT kind || ':' || name || ':' || root FROM thread_definition ORDER BY position").ShouldBe(["agent:kitted:saffron", "skill:kit:home"]);
+        _fixture.Column("SELECT kind || ':' || name || ':' || root FROM thread_definition JOIN thread ON thread.id = thread_id ORDER BY thread.rowid, position")
+            .ShouldBe(["agent:kitted:saffron", "skill:kit:saffron", "agent:kitted:saffron", "skill:kit:home"]);
+    }
+
+    [Fact]
+    public async Task A_project_agent_gets_the_shipped_skill_only_when_neither_the_project_nor_home_has_one_of_that_name()
+    {
+        // Feature 0019, AC-2.
+        Skill(SaffronRoot, "SHIPPED-KIT");
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        string own = Path.Combine(project, AppIdentity.ProjectFolderName);
+        WorkflowFiles.Write(Path.Combine(own, "agents", "kitted.md"), "---\nname: kitted\ndescription: Uses a kit.\ntools: [Read]\nskills: [kit]\nreturns:\n  summary: { type: text }\n---\nUse the kit.\n");
+
+        List<string> roots = [];
+        foreach (Action add in new Action[] { () => { }, () => Skill(HomeRoot, "HOME-KIT"), () => Skill(own, "PROJECT-KIT") })
+        {
+            add();
+            _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
+            StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "kitted", AgentOrigin.Project, Token);
+            await WaitForAsync(started.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
+        }
+
+        _fixture.Column("SELECT root FROM thread_definition JOIN thread ON thread.id = thread_id WHERE kind = 'skill' ORDER BY thread.rowid").ShouldBe(["saffron", "home", "project"]);
     }
 
     private static void Skill(string root, string body) =>
@@ -282,6 +368,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
             ("feature-intake", "feature-intake", null),
             ("infosec", "infosec", null),
             ("reviewer", "reviewer", null),
+            ("workflow-author", "workflow-author", null),
             ("workflow:build-with-review", "Build with review", null),
             ("workflow:feature-cycle", "Feature cycle", null),
         ]);
@@ -306,7 +393,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
             ("feature-intake", null),
             ("infosec", null),
             ("reviewer", null),
+            ("workflow-author", null),
         ]);
+        catalog.Skills.Where(row => row.Ref.Origin == AgentOrigin.Saffron).Select(row => (row.Ref.Name, row.Problem)).ShouldBe([("saffron-workflows", (string?)null)]);
     }
 
     [Fact]
@@ -343,21 +432,24 @@ public sealed class SaffronRootTests : IAsyncDisposable
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
         string own = Path.Combine(project, AppIdentity.ProjectFolderName);
-        string[] agents = ["architect", "decision-log", "developer", "feature-intake", "infosec", "reviewer"];
+        string[] agents = ["architect", "decision-log", "developer", "feature-intake", "infosec", "reviewer", "workflow-author"];
         foreach (string name in agents)
         {
             WorkflowFiles.Agent(own, name, "  summary: { type: text }\n");
         }
 
         WorkflowFiles.Workflow(own, "feature-cycle", "Mine", "developer");
+        WorkflowFiles.Write(Path.Combine(own, "skills", "saffron-workflows", "SKILL.md"), "---\nname: saffron-workflows\ndescription: Mine.\n---\nMine.\n");
 
         IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
+        DefinitionRow skill = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref.Origin == AgentOrigin.Saffron);
 
         choices.Where(choice => choice.Origin == AgentOrigin.Saffron && choice.Key != "workflow:build-with-review").Select(choice => (choice.Key, choice.Unavailable)).ShouldBe(
         [
             .. agents.Select(name => (name, (string?)$"Hidden by this project's {name}.md.")),
             ("workflow:feature-cycle", "Hidden by this project's feature-cycle.yml."),
         ]);
+        (skill.Ref.Name, skill.Problem).ShouldBe(("saffron-workflows", "This project's agents use its own saffron-workflows skill; your home and Saffron's agents don't."));
     }
 
     [Fact]
@@ -365,16 +457,18 @@ public sealed class SaffronRootTests : IAsyncDisposable
     {
         // Review of stream B, suggestion 6: the home folder takes their place as a project does.
         _fixture.SaffronRoot = Shipped;
-        string[] agents = ["architect", "decision-log", "feature-intake", "infosec"];
+        string[] agents = ["architect", "decision-log", "feature-intake", "infosec", "workflow-author"];
         foreach (string name in agents)
         {
             WorkflowFiles.Agent(HomeRoot, name, "  summary: { type: text }\n");
         }
 
         WorkflowFiles.Workflow(HomeRoot, "feature-cycle", "Mine", "architect");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "skills", "saffron-workflows", "SKILL.md"), "---\nname: saffron-workflows\ndescription: Mine.\n---\nMine.\n");
         await _fixture.StartAsync();
 
         IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+        DefinitionRow skill = (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Skills.Single(row => row.Ref.Origin == AgentOrigin.Saffron);
 
         choices.Where(choice => choice.Origin == AgentOrigin.Saffron && (agents.Contains(choice.Key) || choice.Key == "workflow:feature-cycle"))
             .Select(choice => (choice.Key, choice.Unavailable)).ShouldBe(
@@ -382,13 +476,17 @@ public sealed class SaffronRootTests : IAsyncDisposable
             .. agents.Select(name => (name, (string?)$"Hidden by your home folder's {name}.md.")),
             ("workflow:feature-cycle", "Hidden by your home folder's feature-cycle.yml."),
         ]);
+        (skill.Hidden, skill.Problem).ShouldBe((true, "Your home folder's saffron-workflows skill is used in its place."));
     }
 
     [Fact]
     public void Every_step_field_a_shipped_workflow_reads_is_one_that_step_returns()
     {
         // Review of stream B, Minor 3: with:, show: and conditions, against each agent's returns:, a gate's and a run's fields.
-        foreach (string file in Directory.GetFiles(Path.Combine(Shipped, "workflows"), "*.yml"))
+        // Feature 0019: the skill's examples too, which use the shipped agents.
+        string examples = Path.Combine(Shipped, "skills", "saffron-workflows", "examples");
+        foreach (string file in Directory.GetFiles(Path.Combine(Shipped, "workflows"), "*.yml")
+            .Concat(Directory.GetFiles(examples, "*.yml").Where(file => Path.GetFileName(file) != CommandsFile.FileName)))
         {
             Unreturned(Path.GetFileName(file), File.ReadAllText(file)).ShouldBeEmpty(file);
         }
@@ -423,6 +521,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
                     break;
                 case RunBlock run:
                     returned[run.StepId] = ["exit_code", "summary", "output"];
+                    break;
+                case ReportBlock report:
+                    returned[report.Id!] = ["path"];
                     break;
             }
         }
@@ -472,17 +573,65 @@ public sealed class SaffronRootTests : IAsyncDisposable
     private static int CheckLine() =>
         Array.FindIndex(File.ReadAllLines(Path.Combine(Shipped, "workflows", "feature-cycle.yml")), line => line.Trim() == "- id: check") + 1;
 
+    private static readonly string[] VendorWords = ["Claude", "Anthropic", "CLI", "MCP"];
+
     [Fact]
-    public void The_shipped_files_name_no_vendor_and_carry_no_skills()
+    public void The_shipped_files_name_no_vendor_and_only_workflow_author_carries_a_skill()
     {
+        // Feature 0019, AC-7: workflow-author lists saffron-workflows; no other shipped file carries a skill.
+        string author = Path.Combine(Shipped, "agents", "workflow-author.md");
         foreach (string file in Directory.GetFiles(Shipped, "*", SearchOption.AllDirectories))
         {
             string text = File.ReadAllText(file);
-            foreach (string word in new[] { "Claude", "Anthropic", "CLI", "MCP", "skills:" })
+            foreach (string word in VendorWords.Concat(file == author ? [] : ["skills:"]))
             {
                 text.ShouldNotContain(word, Case.Insensitive, file);
             }
         }
+    }
+
+    [Fact]
+    public async Task The_shipped_workflow_author_loads_with_its_skill_tools_and_returns()
+    {
+        // Feature 0019, AC-7 (ADR 0062, point 5).
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        await AddProjectAsync();
+        YamlDotNetReader yaml = new();
+        string path = Path.Combine(Shipped, "agents", "workflow-author.md");
+        AgentDefinition author = AgentParser.Parse(yaml, Path.GetFileName(path), File.ReadAllText(path));
+
+        AgentChoice choice = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(listed => listed.Key == "workflow-author");
+
+        choice.CanChoose.ShouldBeTrue(choice.Unavailable);
+        author.Tools.ShouldBe(["Read", "Grep", "Glob", "Write", "Edit"], ignoreOrder: true);
+        author.Skills.ShouldBe(["saffron-workflows"]);
+        author.Returns.Fields.Select(field => (field.Name, field.Type, string.Join(',', field.Values))).ShouldBe(
+        [
+            ("action", ReturnFieldType.OneOf, "created,updated,reviewed"),
+            ("path", ReturnFieldType.Path, ""),
+            ("verdict", ReturnFieldType.OneOf, "sound,has_problems"),
+            ("findings", ReturnFieldType.Objects, ""),
+            ("summary", ReturnFieldType.Text, ""),
+        ]);
+        author.Returns.Fields.Single(field => field.Name == "findings").Fields.Select(field => field.Name).ShouldBe(["severity", "where", "what"]);
+        author.Returns.Fields.Single(field => field.Name == "summary").Shows.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_thread_on_the_shipped_workflow_author_carries_the_shipped_skill()
+    {
+        // Feature 0019, AC-2 and AC-7: copied like any other skill, from Saffron's own root.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        await AddProjectAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"action":"reviewed","path":".saffron/workflows/a.yml","verdict":"sound","findings":[],"summary":"Sound."}"""));
+
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow-author", AgentOrigin.Saffron, Token);
+        await WaitForAsync(started.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
+
+        _fixture.Column("SELECT kind || ':' || name || ':' || root FROM thread_definition ORDER BY position").ShouldBe(["agent:workflow-author:saffron", "skill:saffron-workflows:saffron"]);
+        _fixture.Provider.Requests[0].GrantedTools.ShouldBe(["Read", "Grep", "Glob", "Write", "Edit"], ignoreOrder: true);
     }
 
     [Fact]

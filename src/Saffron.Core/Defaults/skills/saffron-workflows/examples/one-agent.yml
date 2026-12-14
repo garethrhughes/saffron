@@ -1,0 +1,5 @@
+# One agent: the developer does the thread's task.
+name: Just build it
+description: The developer makes the change the task asks for.
+steps:
+  - agent: developer

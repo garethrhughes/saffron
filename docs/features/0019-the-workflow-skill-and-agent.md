@@ -1,7 +1,7 @@
 # 0019 — The workflow skill and the workflow-author agent
 
 **Date:** 2026-12-14
-**Status:** Planned. It is built through `create-feature` once 4c's stream D is merged.
+**Status:** Built (2026-12-14), through `create-feature`; review and infosec to follow.
 **Source:** Manual: Gareth Hughes, 2026-12-14: "We should add a skill to saffron for creating / updating / reviewing
 saffron workflows". He chose a skill plus an agent. The decisions are in [ADR 0062](../decisions/0062-saffron-ships-a-workflow-skill-and-agent.md).
 **Builds on:**
@@ -100,7 +100,8 @@ should be able to write a valid workflow from it.
 The agent should:
 - read `AGENTS.md` or `README.md` first;
 - write only under the project's `.saffron/workflows/`;
-- for a home workflow, return the text with where it goes;
+- for a workflow meant for every project, write a draft to `.saffron/drafts/<file>.yml` (never loaded) and say to move it
+  to `~/.saffron/workflows/`;
 - never write `commands.yml` without saying so in `summary`.
 
 ## 4. UI

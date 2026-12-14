@@ -92,6 +92,28 @@ public static class ConditionParser
     public const int MaxLength = 1000;
     public const int MaxInValues = 32;
 
+    /// <summary>The word that tests a value against a list: <c>&lt;ref&gt; in [..]</c>.</summary>
+    public const string InWord = "in";
+
+    /// <summary>The words that test a step for a skip: <c>&lt;id&gt; is skipped</c>.</summary>
+    public const string IsWord = "is";
+
+    public const string SkippedWord = "skipped";
+
+    /// <summary>The comparison operators, each to its meaning.</summary>
+    public static IReadOnlyDictionary<string, CompareOp> Operators { get; } = new Dictionary<string, CompareOp>(StringComparer.Ordinal)
+    {
+        ["=="] = CompareOp.Equal,
+        ["!="] = CompareOp.NotEqual,
+        [">"] = CompareOp.Greater,
+        ["<"] = CompareOp.Less,
+        [">="] = CompareOp.GreaterOrEqual,
+        ["<="] = CompareOp.LessOrEqual,
+    };
+
+    /// <summary>Every one-line form the parser knows: each operator, <c>in</c> and <c>is skipped</c> (the shipped skill's drift tests, feature 0019, AC-6).</summary>
+    public static IReadOnlyList<string> Forms { get; } = [.. Operators.Keys, InWord, IsWord + " " + SkippedWord];
+
     private enum TokenKind
     {
         Word,
@@ -125,7 +147,7 @@ public static class ConditionParser
         }
 
         string left = tokens[0].Text;
-        if (tokens.Count == 3 && tokens[1] is { Kind: TokenKind.Word, Text: "is" } && tokens[2] is { Kind: TokenKind.Word, Text: "skipped" })
+        if (tokens.Count == 3 && tokens[1] is { Kind: TokenKind.Word, Text: IsWord } && tokens[2] is { Kind: TokenKind.Word, Text: SkippedWord })
         {
             if (!References.StepIdPattern().IsMatch(left) || References.IsReservedId(left))
             {
@@ -141,7 +163,7 @@ public static class ConditionParser
             throw new FormatException($"{left} is not followed by ==, !=, >, <, >=, <=, in or is skipped.");
         }
 
-        if (tokens[1] is { Kind: TokenKind.Word, Text: "in" })
+        if (tokens[1] is { Kind: TokenKind.Word, Text: InWord })
         {
             return new InCondition(reference, ListOf(tokens));
         }
@@ -151,16 +173,11 @@ public static class ConditionParser
             throw new FormatException($"{tokens[1].Text} is not ==, !=, >, <, >=, <=, in or is skipped.");
         }
 
-        CompareOp op = tokens[1].Text switch
+        if (!Operators.TryGetValue(tokens[1].Text, out CompareOp op))
         {
-            "==" => CompareOp.Equal,
-            "!=" => CompareOp.NotEqual,
-            ">" => CompareOp.Greater,
-            "<" => CompareOp.Less,
-            ">=" => CompareOp.GreaterOrEqual,
-            "<=" => CompareOp.LessOrEqual,
-            _ => throw new FormatException($"{tokens[1].Text} is not ==, !=, >, <, >=, <=, in or is skipped."),
-        };
+            throw new FormatException($"{tokens[1].Text} is not ==, !=, >, <, >=, <=, in or is skipped.");
+        }
+
         if (tokens.Count != 3)
         {
             throw new FormatException(tokens.Count < 3 ? "The comparison has no value after it." : "The condition has more after its value; join conditions with all: or any:.");

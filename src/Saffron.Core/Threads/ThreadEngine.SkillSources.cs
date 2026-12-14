@@ -169,7 +169,8 @@ internal sealed partial class ThreadEngine
     /// <summary>The import record of a skill in a place, or null when no import wrote it.</summary>
     private async Task<ImportOriginRecord?> OriginOfAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken)
     {
-        if (SkillFolderOf(place, skill) is not (string root, string folder))
+        // A shipped skill was never imported, and Saffron's own root is no import's target (feature 0019, AC-8).
+        if (skill.Origin == AgentOrigin.Saffron || SkillFolderOf(place, skill) is not (string root, string folder))
         {
             return null;
         }

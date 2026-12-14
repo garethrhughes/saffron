@@ -365,6 +365,47 @@ public sealed class DefinitionStoreTests : IDisposable
         missing.Problem!.Reason.ShouldContain("The skill only-here is not");
     }
 
+    /// <summary>Feature 0019, AC-2 (ADR 0062, point 2): a project's agent searches the project, then home, then Saffron's own root.</summary>
+    [Fact]
+    public async Task A_project_agent_finds_a_skill_in_the_project_then_home_then_Saffrons_root()
+    {
+        DefinitionRoot saffron = Saffron;
+        IReadOnlyList<DefinitionRoot> roots = [_project, _home, saffron];
+        WriteAgent(_project, "local", "d", skills: "[kit]");
+        WriteSkill(saffron, "kit");
+
+        DefinitionRootKind shipped = (await _store.LoadAgentAsync(roots, "local", TestContext.Current.CancellationToken)).Agent!.Skills.Single().Root;
+        WriteSkill(_home, "kit");
+        DefinitionRootKind home = (await _store.LoadAgentAsync(roots, "local", TestContext.Current.CancellationToken)).Agent!.Skills.Single().Root;
+        WriteSkill(_project, "kit");
+        DefinitionRootKind project = (await _store.LoadAgentAsync(roots, "local", TestContext.Current.CancellationToken)).Agent!.Skills.Single().Root;
+
+        (shipped, home, project).ShouldBe((DefinitionRootKind.Saffron, DefinitionRootKind.Home, DefinitionRootKind.Project));
+    }
+
+    /// <summary>Feature 0019, AC-2: a home or Saffron agent searches home, then Saffron's own root, and never the project (3a's M-2 holds).</summary>
+    [Fact]
+    public async Task A_home_or_Saffron_agent_finds_a_skill_at_home_then_Saffrons_root_and_never_the_projects()
+    {
+        DefinitionRoot saffron = Saffron;
+        IReadOnlyList<DefinitionRoot> roots = [_project, _home, saffron];
+        WriteAgent(_home, "mine", "d", skills: "[kit]");
+        WriteAgent(saffron, "shipped", "d", skills: "[kit]");
+        WriteSkill(_project, "kit");
+        WriteSkill(saffron, "kit");
+
+        LoadedAgent mine = (await _store.LoadAgentAsync(roots, "mine", TestContext.Current.CancellationToken)).Agent!;
+        LoadedAgent shipped = (await _store.LoadAgentAsync(roots, "shipped", TestContext.Current.CancellationToken)).Agent!;
+        WriteSkill(_home, "kit");
+        LoadedAgent mineAfter = (await _store.LoadAgentAsync(roots, "mine", TestContext.Current.CancellationToken)).Agent!;
+        LoadedAgent shippedAfter = (await _store.LoadAgentAsync(roots, "shipped", TestContext.Current.CancellationToken)).Agent!;
+
+        new[] { mine, shipped, mineAfter, shippedAfter }.Select(agent => agent.Skills.Single().Root).ShouldBe(
+            [DefinitionRootKind.Saffron, DefinitionRootKind.Saffron, DefinitionRootKind.Home, DefinitionRootKind.Home]);
+    }
+
+    private DefinitionRoot Saffron => new(DefinitionRootKind.Saffron, Path.Combine(_folder, "defaults"));
+
     [Theory]
     [InlineData("../home/.saffron/agents/x")]
     [InlineData("Developer")]
