@@ -17,6 +17,12 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     /// mount point a command can neither rename nor remove, and a later command's mask is still laid at the same path.
     /// </summary>
     public IReadOnlyList<string> Pinned { get; init; } = [];
+
+    /// <summary>
+    /// ADR 0067, point 2: each host socket a command could see, at its path in the sandbox, laid over with an empty, read-only
+    /// file after every other mount, the policy's files included, so connecting to it fails.
+    /// </summary>
+    public IReadOnlyList<MaskedFile> CoveredSockets { get; init; } = [];
 }
 
 /// <summary>
@@ -142,6 +148,12 @@ public static class BwrapArguments
         for (int index = 0; index < policy.Files.Count; index++)
         {
             list.AddRange(["--ro-bind-data", fileFds[index].ToString(CultureInfo.InvariantCulture), policy.Files[index].Path]);
+        }
+
+        // ADR 0067, point 2: last of all, each host socket a command could still see, laid over so it cannot be connected to.
+        foreach (MaskedFile socket in mounts.CoveredSockets)
+        {
+            list.AddRange(["--ro-bind-data", socket.Fd.ToString(CultureInfo.InvariantCulture), socket.Path]);
         }
 
         list.AddRange(["--chdir", work, "--clearenv"]);

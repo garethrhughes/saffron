@@ -49,10 +49,11 @@ public static class SeccompRules
     /// <summary>The personality Flatpak allows (<c>PER_LINUX</c>).</summary>
     public const ulong PerLinux = 0;
 
-    public const ulong AfUnix = 1;
-
-    /// <summary>The socket families a command may open: unspecified, IPv4, IPv6 (loopback only: there is no network) and netlink, as Flatpak.</summary>
-    public static IReadOnlyList<ulong> AllowedFamilies { get; } = [0, 2, 10, 16];
+    /// <summary>
+    /// The socket families a command may open: unspecified, Unix (ADR 0067, point 1: a command reaches only sockets it can
+    /// see, and every host socket it could see is covered), IPv4, IPv6 (loopback only: there is no network) and netlink, as Flatpak.
+    /// </summary>
+    public static IReadOnlyList<ulong> AllowedFamilies { get; } = [0, 1, 2, 10, 16];
 
     /// <summary>One past the highest allowed family: every family from here up is refused.</summary>
     private const ulong FirstFamilyAboveAllowed = 17;
@@ -120,15 +121,15 @@ public static class SeccompRules
             new("io_uring_enter", EPERM),
             new("io_uring_register", EPERM),
 
-            // P-4 (taken as recommended, pending the owner's confirmation): no Unix socket, which would reach the session
-            // bus, an ssh agent or docker.sock. socketpair(2) is a different call and still works.
-            new("socket", EPERM, new SeccompArgument(0, SeccompCompare.Equal, AfUnix)),
+            // P-4, confirmed as option (b) by the owner (ADR 0067, point 1): Unix sockets are allowed. The host's sockets are
+            // out of reach by the mounts: /run, /tmp and the home folder hidden, every other one a command could see laid
+            // over (HostSockets), and abstract ones in the host's network namespace, which no command shares.
         ];
 
         // Flatpak's family allow list: every other family below the highest allowed one, then every one above it.
         for (ulong family = 0; family < FirstFamilyAboveAllowed; family++)
         {
-            if (family != AfUnix && !AllowedFamilies.Contains(family))
+            if (!AllowedFamilies.Contains(family))
             {
                 rules.Add(new SeccompRule("socket", EAFNOSUPPORT, new SeccompArgument(0, SeccompCompare.Equal, family)));
             }

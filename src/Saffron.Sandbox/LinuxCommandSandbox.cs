@@ -18,9 +18,15 @@ namespace Saffron.Sandbox;
 /// is killed with the app (<c>KillOnParentExit</c>, and bwrap's own <c>--die-with-parent</c> inside). The pid namespace
 /// ends every process of a command when it ends (S10 P2, P3).
 /// </summary>
+/// <param name="readHostSockets">
+/// ADR 0067, point 2: reads the host's <c>/proc/net/unix</c> whole, before each command; a test gives its own text. A read
+/// that fails refuses the command.
+/// </param>
 [SupportedOSPlatform("linux")]
-public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger) : ICommandSandbox
+public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger, Func<string>? readHostSockets = null) : ICommandSandbox
 {
+    private readonly Func<string> _readHostSockets = readHostSockets ?? (static () => File.ReadAllText(HostSockets.ProcNetUnix));
+
     /// <summary>The distribution's bwrap. Never looked up on PATH.</summary>
     public const string BwrapPath = "/usr/bin/bwrap";
 
@@ -33,20 +39,42 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails; none of
     /// the paths Core names (Saffron's database, an entry of the home folder that exists) is there (proposal 0002, section 4;
     /// S10 A1, S1, S3, N1, F2; infosec F-8). After <see cref="CommandRunner.SelfTestMaskedMark"/>, each path is a mask, which
-    /// must show nothing: an empty folder, an empty file (ADR 0059 review, C-4).
+    /// must show nothing: an empty folder, an empty file, never a socket (ADR 0059 review, C-4; ADR 0067, point 2: each host
+    /// socket a command could see is one of them). Where python3 is installed, a command makes a socket pair and a listening
+    /// socket in the working folder of its own and talks over each (ADR 0067, point 1), and cannot reach the host's session
+    /// bus by its usual path.
     /// </summary>
     public string SelfTestScript =>
         "echo saffron-sandbox-ok\n"
         + "if bwrap --ro-bind / / true 2>/dev/null; then echo FAIL:nested; fi\n"
         + "if command -v unshare >/dev/null && unshare -U true 2>/dev/null; then echo FAIL:unshare; fi\n"
         + "if timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
+        + "if command -v python3 >/dev/null; then python3 -c " + OwnSocketsProbe + " || echo FAIL:own-socket; fi\n"
         + "masked=\n"
         + "for path in \"$@\"; do\n"
         + "  if [ \"$path\" = " + CommandRunner.SelfTestMaskedMark + " ]; then masked=1; continue; fi\n"
         + "  if [ -z \"$masked\" ]; then if [ -e \"$path\" ] || [ -L \"$path\" ]; then echo FAIL:hidden; fi\n"
+        + "  elif [ -S \"$path\" ]; then echo FAIL:socket\n"
         + "  elif [ -d \"$path\" ]; then if [ -n \"$(ls -A \"$path\" 2>/dev/null)\" ]; then echo FAIL:masked; fi\n"
         + "  elif [ -s \"$path\" ]; then echo FAIL:masked; fi\n"
         + "done\n";
+
+    /// <summary>
+    /// ADR 0067, point 1, for the self-test: a socket pair and a listening socket in the working folder, each used, then
+    /// removed; and no session bus at its usual path. The socket is bound by its full path: a relative name in the
+    /// kernel's list cannot be placed, so a host process holding one refuses commands. In single quotes for bash; it holds none itself.
+    /// </summary>
+    private const string OwnSocketsProbe =
+        "'import os, socket\n"
+        + "a, b = socket.socketpair(); a.sendall(b\"x\"); assert b.recv(1) == b\"x\"\n"
+        + "p = os.path.abspath(\".saffron-self-test-%d.sock\" % os.getpid())\n"
+        + "s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)\n"
+        + "try:\n"
+        + "  c = socket.socket(socket.AF_UNIX); c.connect(p); d, _ = s.accept(); c.sendall(b\"y\"); assert d.recv(1) == b\"y\"\n"
+        + "finally:\n"
+        + "  os.unlink(p)\n"
+        + "bus = \"/run/user/%d/bus\" % os.getuid()\n"
+        + "assert not os.path.exists(bus)\n'";
 
     public string? Unavailable()
     {
@@ -93,6 +121,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
+        IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles);
+        if (sockets.Count > 0)
+        {
+            SocketsCovered(logger, sockets.Count);
+        }
+
         if (toolchains.Refused > 0)
         {
             ToolchainsRefused(logger, toolchains.Refused);
@@ -115,19 +149,17 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 files.Add(SeccompProgram.Sealed("saffron-file", System.Text.Encoding.UTF8.GetBytes(file.Content)));
             }
 
-            // Each credential file a shown folder holds: an empty, sealed file of its own laid over it (bwrap closes each).
-            foreach (string _ in maskedFiles)
+            // Each credential file a shown folder holds, and each host socket a command could see: an empty, sealed file of
+            // its own laid over it (bwrap closes each).
+            foreach (string _ in maskedFiles.Concat(sockets))
             {
                 masks.Add(SeccompProgram.Sealed("saffron-mask", []));
             }
 
-            ToolchainMounts mounts = new(
-                toolchains.Binds,
-                maskedFolders,
-                [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
-                toolchains.RuntimeDirectory)
+            ToolchainMounts mounts = Mounts(resolved, toolchains, maskedFolders, maskedFiles, sockets) with
             {
-                Pinned = ToolchainFolders.PinnedAbove(resolved.WorkingDirectory, maskedFolders.Concat(maskedFiles)),
+                MaskedFiles = [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
+                CoveredSockets = [.. sockets.Select((path, index) => new MaskedFile(path, (int)masks[maskedFiles.Count + index].DangerousGetHandle()))],
             };
             return Started(resolved, mounts, filter, nothing, files, masks, program, arguments);
         }
@@ -166,14 +198,50 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         try
         {
-            (_, _, List<string> folders, List<string> files, _) = Planned(policy);
-            return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent))];
+            (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> folders, List<string> files, _) = Planned(policy);
+
+            // ADR 0067, point 2: each host socket the probe could see is laid over too, and must not be a socket inside.
+            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files);
+            return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent)).Concat(sockets)];
         }
         catch (SandboxStartException)
         {
             // The policy cannot be mounted: starting the self-test fails with the reason.
             return [];
         }
+    }
+
+    /// <summary>
+    /// A command's mounts before its host sockets are covered, with the descriptors left as 0: what they show is all
+    /// <see cref="SocketsSeen"/> reads. Each folder above a mask or a covered socket in the working folder is pinned.
+    /// </summary>
+    private static ToolchainMounts Mounts(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> sockets) =>
+        new(toolchains.Binds, maskedFolders, [.. maskedFiles.Select(path => new MaskedFile(path, 0))], toolchains.RuntimeDirectory)
+        {
+            Pinned = ToolchainFolders.PinnedAbove(resolved.WorkingDirectory, maskedFolders.Concat(maskedFiles).Concat(sockets)),
+        };
+
+    /// <summary>
+    /// ADR 0067, point 2: each host socket a command with these mounts could see, at its path in the sandbox, from the host's
+    /// <c>/proc/net/unix</c> read now. Throws <see cref="SandboxStartException"/> when the list cannot be read or a socket
+    /// cannot be resolved: the command is refused, never run with a host socket in reach.
+    /// </summary>
+    private IReadOnlyList<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles)
+    {
+        string text;
+        try
+        {
+            text = _readHostSockets();
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+        }
+
+        IReadOnlyList<string> paths = HostSockets.PathsIn(text) ?? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+        IReadOnlyList<string> mounts = BwrapArguments.For(
+            resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, []), "/bin/true", []);
+        return HostSockets.Covers(mounts, paths);
     }
 
     /// <summary>The folder, as the host reaches it, has an entry.</summary>
@@ -552,6 +620,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     // programs may use too (an empty folder over a system one), so a command that breaks can be traced to this.
     [LoggerMessage(EventId = 7002, Level = LogLevel.Information, Message = "Denied or masked targets laid over outside the hidden folders: {Count}")]
     private static partial void TargetsLaidOverOutside(ILogger logger, int count);
+
+    // ADR 0067, point 2: the count only, never a path.
+    [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
+    private static partial void SocketsCovered(ILogger logger, int count);
 
     private sealed class BwrapProcess(Process process) : ISandboxProcess
     {

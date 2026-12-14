@@ -104,6 +104,19 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
+    public void Each_host_socket_is_laid_over_last_after_the_policys_files()
+    {
+        // ADR 0067, point 2 (AC-2): after every other bind, so no bind can show a host socket again.
+        SandboxPolicy policy = Worktree with { Files = [new SandboxFile("/home/u/code/proj/.git/config", "[core]\n")] };
+        ToolchainMounts mounts = new([], [], [], null) { CoveredSockets = [new MaskedFile("/var/lib/thing/s.sock", 11), new MaskedFile("/srv/a b.sock", 12)] };
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [7], mounts, "/bin/bash", []);
+
+        string.Join(' ', arguments).ShouldContain(
+            "--ro-bind-data 7 /home/u/code/proj/.git/config --ro-bind-data 11 /var/lib/thing/s.sock --ro-bind-data 12 /srv/a b.sock --chdir ");
+    }
+
+    [Fact]
     public void Each_folder_above_a_mask_in_the_working_folder_is_bound_onto_itself_writable_after_the_working_folder_and_before_the_masks()
     {
         SandboxPolicy policy = new("/home/u/.local", [], ["/home/u", "/data"], new Dictionary<string, string>(StringComparer.Ordinal));
@@ -134,6 +147,7 @@ public sealed class SandboxArgumentsTests
     [Fact]
     public void The_seccomp_rules_are_exactly_these()
     {
+        // ADR 0067, point 1: no rule refuses AF_UNIX (1); every other family is as Flatpak's list has it.
         SeccompRules.Describe(SeccompRules.All).ShouldBe(
             """
             syslog 1
@@ -181,7 +195,6 @@ public sealed class SandboxArgumentsTests
             io_uring_setup 1
             io_uring_enter 1
             io_uring_register 1
-            socket 1 arg0 Equal 0x1
             socket 97 arg0 Equal 0x3
             socket 97 arg0 Equal 0x4
             socket 97 arg0 Equal 0x5

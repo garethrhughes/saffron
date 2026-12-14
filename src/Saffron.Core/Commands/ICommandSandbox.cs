@@ -184,6 +184,12 @@ public static class SandboxReasons
 
     /// <summary>The sandbox failed to start for a reason it did not name.</summary>
     public const string StartFailed = "sandbox_start_failed";
+
+    /// <summary>
+    /// ADR 0067, point 2: a socket on the host could not be covered safely (its name or folder could not be read or resolved),
+    /// so the command is refused rather than run with it in reach. The next command is checked again.
+    /// </summary>
+    public const string HostSocketUnsafe = "host_socket_unsafe";
 }
 
 /// <summary>What the agent and the user are told for each of <see cref="SandboxReasons"/>: Core's plain sentences.</summary>
@@ -207,6 +213,7 @@ public static class SandboxMessages
         SandboxReasons.SelfTestFailed => "Saffron's sandbox failed its check.",
         SandboxReasons.ProtectedPathUnsafe => "a protected folder in this thread's folder is a link, missing or moved.",
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
+        SandboxReasons.HostSocketUnsafe => "a socket on this machine is at a path Saffron can't cover safely.",
         _ => "Saffron's sandbox couldn't start.",
     };
 }
