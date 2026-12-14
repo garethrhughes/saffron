@@ -1613,11 +1613,13 @@ internal sealed partial class ThreadEngine(
         string? denied;
         string? sandboxTail;
         ToolCallDecision decision;
+        bool network;
         lock (entry.Gate)
         {
             entry.DeniedTails.Remove(result.CallId, out denied);
             entry.SandboxTails.Remove(result.CallId, out sandboxTail);
             entry.Decisions.Remove(result.CallId, out decision);
+            network = entry.Networked.Remove(result.CallId);
             if (entry.Refused.Remove(result.CallId) && result.Outcome == ToolOutcome.Denied)
             {
                 outcome = ToolOutcomes.Refused;
@@ -1633,14 +1635,15 @@ internal sealed partial class ThreadEngine(
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
         int length = ran is null ? result.Text.Length : (int)Math.Min(ran.TotalCharacters, int.MaxValue);
         bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? false);
-        ToolResultPayload payload = new(result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision));
+        ToolResultPayload payload = new(
+            result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision), network ? true : null);
         ValueTask written;
         using (entry.Enter())
         {
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network)));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 
@@ -1656,9 +1659,12 @@ internal sealed partial class ThreadEngine(
         foreach (OpenToolCall open in entry.OpenCalls.Values.OrderBy(call => call.Seq))
         {
             ToolCallDecision decision = entry.Decisions.GetValueOrDefault(open.CallId);
-            ToolResultPayload payload = new(open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, Decision: ToolDecisions.Of(decision));
+            bool network = entry.Networked.Contains(open.CallId);
+            ToolResultPayload payload = new(
+                open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, Decision: ToolDecisions.Of(decision),
+                Network: network ? true : null);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision, network)));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
             ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, 0, 0, openFor);
@@ -1666,6 +1672,7 @@ internal sealed partial class ThreadEngine(
 
         entry.OpenCalls.Clear();
         entry.Decisions.Clear();
+        entry.Networked.Clear();
         entry.Refused.Clear();
     }
 

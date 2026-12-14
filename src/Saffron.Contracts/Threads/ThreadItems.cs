@@ -145,7 +145,8 @@ public enum ToolKind { File, Command, Other }
 /// <param name="Target">A relative path, a pattern or a first line; drawn in Geist Mono. At most 200 characters.</param>
 /// <param name="Tail">Only for Failed and Denied: up to two lines that say why.</param>
 /// <param name="Decision">Who decided the call, when the user was asked or a thread rule the user made allowed it (DQ-41).</param>
-public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail, ToolCallDecision Decision = ToolCallDecision.None) : ThreadItem(Seq);
+/// <param name="Network">Feature 0024, AC-6: the run had the network, which the user allowed for it.</param>
+public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail, ToolCallDecision Decision = ToolCallDecision.None, bool Network = false) : ThreadItem(Seq);
 
 /// <summary>A finished command's kept output, as its opened row draws it (feature 0022, AC-3): cleaned, one string per line.</summary>
 /// <param name="Truncated">More was written than the record keeps (4 MiB): the opened output says it was cut.</param>
@@ -167,7 +168,8 @@ public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffse
 /// <see cref="ForThread"/> (feature 0023, AC-11): a workflow's run of the project's named command, which "Allow for this
 /// thread" allows again in this thread while its text is the same.
 /// </remarks>
-public enum ApprovalOfferKind { None, Prefix, Exact, ForThread }
+/// <remarks><see cref="Network"/> (feature 0024, AC-3): a command that asks for the network: Allow with network, Run without network, Deny; nothing is kept.</remarks>
+public enum ApprovalOfferKind { None, Prefix, Exact, ForThread, Network }
 
 /// <summary>What the approval card shows while a call waits for the user (feature 0003, section 6.2). A projection, not an item (D-18).</summary>
 /// <param name="RequestSeq">The request event's seq; passed back with the answer.</param>
@@ -198,7 +200,11 @@ public sealed record ApprovalCard(
 public sealed record RunCommandSource(string? ProjectCommand, AgentOrigin WorkflowFrom);
 
 /// <summary>The user's answer to the approval card.</summary>
-public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny }
+/// <remarks>
+/// <see cref="AllowWithNetwork"/> (feature 0024, AC-3): that one run has the network, on a card that offers it; on any other card
+/// it is <see cref="AllowOnce"/>. On a network card, <see cref="AllowOnce"/> is "Run without network".
+/// </remarks>
+public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny, AllowWithNetwork }
 
 /// <summary>
 /// The answers to a loop whose rounds ran out with <c>on_exhausted: ask</c> (feature 0016, section 4; WsRounds): One more

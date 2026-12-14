@@ -19,7 +19,9 @@ internal sealed class SandboxRig : IDisposable
     /// As every command is (ADR 0067, point 2, as built), <c>/var/tmp</c>, where the rig lives, is hidden. False for a probe
     /// that must see the rig's data folder hidden by its own rule, not by <c>/var/tmp</c>'s.
     /// </param>
-    public SandboxRig(bool? inSandbox = null, bool hideSharedFolders = true)
+    /// <param name="landlockAbi">The Landlock ABI the sandbox is told the kernel offers (feature 0024, round 2); null for the kernel's own.</param>
+    /// <param name="wrapper">How network runs are started, scoped (ADR 0068, point 10); by default the app's own built binary, when there is one.</param>
+    public SandboxRig(bool? inSandbox = null, bool hideSharedFolders = true, int? landlockAbi = null, ScopeWrapper? wrapper = null)
     {
         InSandbox.Refuse(inSandbox ?? InSandbox.Now);
         Assert.SkipUnless(OperatingSystem.IsLinux() && File.Exists(LinuxCommandSandbox.BwrapPath), "bwrap is not installed at " + LinuxCommandSandbox.BwrapPath + ".");
@@ -38,13 +40,29 @@ internal sealed class SandboxRig : IDisposable
         Git(Work, "add", ".");
         Git(Work, "-c", "user.name=probe", "-c", "user.email=probe@invalid", "commit", "-qm", "init");
         Git(Snapshots, "init", "-q", "--bare");
-        Sandbox = hideSharedFolders
-            ? new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance)
-            : new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, HostSocketSources.System with { SharedFolderCandidates = [] });
+        HostSocketSources sources = hideSharedFolders ? HostSocketSources.System : HostSocketSources.System with { SharedFolderCandidates = [] };
+        Sandbox = new LinuxCommandSandbox(
+            NullLogger<LinuxCommandSandbox>.Instance, sources, landlockAbi ?? Landlock.Abi, landlockAbi is null && wrapper is null ? BuiltAppWrapper.Value : wrapper);
         Runner = new CommandRunner(Sandbox, NullLogger.Instance);
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         Policy = CommandPolicy.For(Work, [Path.Combine(Work, ".git")], home, Data, Path.Combine(Work, ".git"), Work);
     }
+
+    /// <summary>
+    /// The app head's own build, as the wrapper the app uses (ADR 0068, point 10): built with the solution; null when it is not
+    /// built, and network runs are then unscoped, as on a kernel without Landlock's scope.
+    /// </summary>
+    public static readonly Lazy<ScopeWrapper?> BuiltAppWrapper = new(() =>
+    {
+        string? folder = AppContext.BaseDirectory;
+        while (folder is not null && !File.Exists(Path.Combine(folder, "Saffron.slnx")))
+        {
+            folder = Path.GetDirectoryName(folder.TrimEnd('/'));
+        }
+
+        string? app = folder is null ? null : Path.Combine(folder, "src", "Saffron.App.Linux", "bin", "Debug", "net11.0", "Saffron");
+        return app is not null && File.Exists(app) ? ScopeWrapper.ForThisProcess(app, app + ".dll", Environment.GetEnvironmentVariable, System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory()) : null;
+    });
 
     public string Root { get; }
 

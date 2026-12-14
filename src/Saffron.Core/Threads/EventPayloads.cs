@@ -150,7 +150,10 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 /// <param name="Tail">Only for failed and denied: the last two non-empty lines, at most 200 characters.</param>
 /// <param name="ExitCode">Null from an adapter that reports no exit codes.</param>
 /// <param name="Decision">One of <see cref="ToolDecisions"/> when the user decided the call, or a rule they made allowed it; else null (DQ-41).</param>
-public sealed record ToolResultPayload(string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null, string? Decision = null);
+/// <param name="Network">Feature 0024, AC-6: true when the run had the network, which the user allowed; else left out.</param>
+public sealed record ToolResultPayload(
+    string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null, string? Decision = null,
+    bool? Network = null);
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>
@@ -185,7 +188,11 @@ public sealed record RequestPayload(
 /// <param name="Scope">For the user's allow: <c>once</c> or <c>always</c>; else null.</param>
 /// <param name="Note">The user's deny note, or null: the user's own words (confidential).</param>
 /// <param name="Kind">Null for a tool call's decision; <c>rounds_exhausted</c> for a loop's.</param>
-public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note, string? Kind = null);
+/// <param name="Network">
+/// Feature 0024, AC-6: for the user's answer to a command that asked for the network, whether they granted it (Allow with
+/// network) or not (Run without network, Deny); left out for any other.
+/// </param>
+public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note, string? Kind = null, bool? Network = null);
 
 /// <summary>What a workflow's own decision answers, and its answers' words (feature 0016, section 4).</summary>
 public static class WorkflowDecisions

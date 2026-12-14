@@ -27,12 +27,38 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private readonly HostSocketSources _sources = HostSocketSources.System;
     private int _dumps;
 
+    private readonly int _landlockAbi = Landlock.Abi;
+
     /// <summary>For tests: where the host's sockets, mounts and files are read from (ADR 0067, point 2), and which shared folders are hidden.</summary>
     internal LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger, HostSocketSources sources)
         : this(logger)
     {
         _sources = sources;
     }
+
+    /// <summary>The app's sandbox: network runs are started through <paramref name="wrapper"/>, scoped (ADR 0068, point 10).</summary>
+    public LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger, ScopeWrapper wrapper)
+        : this(logger)
+    {
+        _wrapper = wrapper;
+    }
+
+    /// <summary>For tests: as above, with the Landlock ABI the kernel is taken to offer (an older kernel's, say), and the wrapper.</summary>
+    internal LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger, HostSocketSources sources, int landlockAbi, ScopeWrapper? wrapper)
+        : this(logger, sources)
+    {
+        _landlockAbi = landlockAbi;
+        _wrapper = wrapper;
+    }
+
+    private readonly ScopeWrapper? _wrapper;
+
+    /// <summary>
+    /// Where the kernel can scope abstract sockets, every network run is scoped or refused (infosec R2-1): without the
+    /// scoped mode, <see cref="SandboxReasons.ScopeUnavailable"/>; with it loaded from a folder a command may write,
+    /// <see cref="SandboxReasons.ScopeWrapperWritable"/>.
+    /// </summary>
+    public bool NetworkRunsScopeAbstractSockets => _landlockAbi >= Landlock.ScopeAbi;
 
     /// <summary>The distribution's bwrap. Never looked up on PATH.</summary>
     public const string BwrapPath = "/usr/bin/bwrap";
@@ -43,7 +69,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private static readonly TimeSpan VersionWait = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails; none of
+    /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails, unless the
+    /// first argument is <see cref="CommandRunner.SelfTestNetworkMark"/>: a network run's self-test (feature 0024, AC-7); none of
     /// the paths Core names (Saffron's database, an entry of the home folder that exists) is there (proposal 0002, section 4;
     /// S10 A1, S1, S3, N1, F2; infosec F-8). After <see cref="CommandRunner.SelfTestUnreachableMark"/>, each is a host socket
     /// Saffron listens on (<see cref="ListenForSelfTest"/>) that a command must fail to connect to. After
@@ -56,9 +83,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// </summary>
     public string SelfTestScript =>
         "echo saffron-sandbox-ok\n"
+        + "network=0; if [ \"${1-}\" = " + CommandRunner.SelfTestNetworkMark + " ]; then network=1; shift; fi\n"
         + "if bwrap --ro-bind / / true 2>/dev/null; then echo FAIL:nested; fi\n"
         + "if command -v unshare >/dev/null && unshare -U true 2>/dev/null; then echo FAIL:unshare; fi\n"
-        + "if timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
+        + "if [ $network = 0 ] && timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
         + "mode=hidden; targets=()\n"
         + "for path in \"$@\"; do\n"
         + "  if [ \"$path\" = " + CommandRunner.SelfTestUnreachableMark + " ]; then mode=unreachable; continue; fi\n"
@@ -100,7 +128,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "      os.chdir(os.path.dirname(t) or \"/\"); x.connect(os.path.basename(t))\n"
         + "    print(\"FAIL:host-socket\")\n"
         + "  except OSError as e:\n"
-        + "    if e.errno not in (errno.ECONNREFUSED, errno.ENOENT): print(\"FAIL:host-socket-probe\")\n"
+        + "    if e.errno not in (errno.ECONNREFUSED, errno.ENOENT) and not (t.startswith(\"@\") and e.errno == errno.EPERM): print(\"FAIL:host-socket-probe\")\n"
         + "  finally:\n"
         + "    os.chdir(h)\n"
         + "assert not os.path.exists(\"/run/user/%d/bus\" % os.getuid())\n'";
@@ -117,7 +145,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "for my $t (@ARGV) { socket(my $x, AF_UNIX, SOCK_STREAM, 0) or die; my $n = $t; my $on;\n"
         + "  if ($n =~ s/^\\@/\\0/) { $on = connect($x, pack_sockaddr_un($n)); }\n"
         + "  else { my ($f, $l) = $n =~ m{^(.*)/([^/]+)$} or die; chdir(length $f ? $f : \"/\") and $on = connect($x, pack_sockaddr_un($l)); }\n"
-        + "  if ($on) { print \"FAIL:host-socket\\n\"; } elsif (!$!{ECONNREFUSED} && !$!{ENOENT}) { print \"FAIL:host-socket-probe\\n\"; }\n"
+        + "  if ($on) { print \"FAIL:host-socket\\n\"; } elsif (!$!{ECONNREFUSED} && !$!{ENOENT} && !($!{EPERM} && substr($n, 0, 1) eq \"\\0\")) { print \"FAIL:host-socket-probe\\n\"; }\n"
         + "  chdir $h or die; }\n"
         + "die if -e \"/run/user/$</bus\";\n'";
 
@@ -155,6 +183,14 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 }
 
                 sockets.Add(Listening(through));
+            }
+
+            // Feature 0024, AC-7: an abstract socket is out of reach through the run's own network namespace, which a network
+            // run shares with the host; there Landlock's scope keeps it out (ADR 0068, point 10), and the self-test proves it.
+            // Where the kernel cannot scope, the self-test proves the path socket alone, and claims nothing of abstract ones.
+            if (policy.Network && !NetworkRunsScopeAbstractSockets)
+            {
+                return new SelfTestListeners([path], new HeldListeners(sockets, folder, linkFolder));
             }
 
             string name = "saffron-self-test-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -255,6 +291,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
+
+        // ADR 0068, point 10 (infosec R2-1): where the kernel can scope a network run, it is never run unscoped.
+        if (policy.Network && NetworkRunsScopeAbstractSockets && _wrapper is null)
+        {
+            throw new SandboxStartException(SandboxReasons.ScopeUnavailable);
+        }
+
+        // Feature 0024, AC-5: a network run's resolver file, laid in the sandbox's own /run with the policy's files.
+        policy = ResolvConf.WithResolver(policy);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
         IReadOnlyList<string> shared = SharedFolders(_sources);
         List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared);
@@ -266,6 +311,14 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         if (toolchains.Refused > 0)
         {
             ToolchainsRefused(logger, toolchains.Refused);
+        }
+
+        // Round 3, reviewer Minor 1: the scoped mode loads its files before it scopes itself, so none may lie where a command
+        // can write: this run's working folder (and every folder bound writable in it), or another folder commands may write.
+        if (resolved.Network && _wrapper is not null
+            && _wrapper.LoadsFromAny([resolved.WorkingDirectory, policy.WorkingDirectory, .. resolved.Toolchains?.WritableFolders ?? []]))
+        {
+            throw new SandboxStartException(SandboxReasons.ScopeWrapperWritable);
         }
 
         if (outsideHidden > 0)
@@ -297,7 +350,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 MaskedFiles = [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
                 CoveredSockets = [.. sockets.Select((path, index) => new MaskedFile(path, (int)masks[maskedFiles.Count + index].DangerousGetHandle()))],
             };
-            return Started(resolved, mounts, filter, nothing, files, masks, program, arguments);
+            // ADR 0068, point 10: a network run's bwrap is started through the app's scoped mode where the kernel can scope
+            // abstract sockets; elsewhere as any run, and the card has said they are reachable.
+            ScopeWrapper? scoped = resolved.Network && NetworkRunsScopeAbstractSockets ? _wrapper : null;
+            return Started(resolved, mounts, filter, nothing, files, masks, program, arguments, scoped);
         }
         finally
         {
@@ -486,9 +542,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     private static BwrapProcess Started(
-        SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program, IReadOnlyList<string> arguments)
+        SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program,
+        IReadOnlyList<string> arguments, ScopeWrapper? scoped)
     {
-        ProcessStartInfo info = new(BwrapPath)
+        ProcessStartInfo info = new(scoped?.Program ?? BwrapPath)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -500,13 +557,28 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             InheritedHandles = [filter, .. files, .. masks],
         };
         List<int> fileFds = [.. files.Select(file => (int)file.DangerousGetHandle())];
+        if (scoped is not null)
+        {
+            // The wrapper's own arguments, then bwrap's path: ScopedExec execs it with what follows, the descriptors kept.
+            foreach (string argument in scoped.LeadingArguments.Append(ScopedExec.Mark).Append(BwrapPath))
+            {
+                info.ArgumentList.Add(argument);
+            }
+        }
+
         foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments))
         {
             info.ArgumentList.Add(argument);
         }
 
-        // bwrap needs nothing of Saffron's environment, and the command gets only the policy's (--clearenv, --setenv).
+        // bwrap needs nothing of Saffron's environment, and the command gets only the policy's (--clearenv, --setenv). The
+        // scoped mode is given only where the runtime is, and execs bwrap with none.
         info.Environment.Clear();
+        foreach ((string name, string value) in scoped?.Environment ?? new Dictionary<string, string>())
+        {
+            info.Environment[name] = value;
+        }
+
         Process process = new() { StartInfo = info };
         try
         {
@@ -521,11 +593,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return new BwrapProcess(process);
     }
 
+    /// <summary>How every line <see cref="ScopedExec"/> writes begins.</summary>
+    internal const string ScopedExecLine = "saffron: scoped exec: ";
+
     public string? ReasonFor(string controlText)
     {
         ArgumentNullException.ThrowIfNull(controlText);
         foreach (string line in controlText.Split('\n'))
         {
+            // Infosec R2-2: the scoped mode's own line (it exits 126): the network run was never started scoped.
+            if (line.StartsWith(ScopedExecLine, StringComparison.Ordinal))
+            {
+                return SandboxReasons.ScopeUnavailable;
+            }
+
             if (!line.StartsWith("bwrap: ", StringComparison.Ordinal))
             {
                 continue;

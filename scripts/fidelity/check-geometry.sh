@@ -43,7 +43,10 @@
 #     against tests/fidelity/WsDoneMinimum.reference.json, a guard written from DQ-71, DQ-81 and DQ-91; WsDoneWarnings and
 #     WsDoneWarningsMinimum on the changes-ws-done-warnings fixture and CommitRowLong and CommitRowLongMinimum on the
 #     commit-row-long fixture, against tests/fidelity/<Frame>.reference.json, guards from the review of slice 5a stream B
-#     (Majors 3 and 4): the warnings over the footer, and a commit row with its longest content;
+#     (Majors 3 and 4): the warnings over the footer, and a commit row with its longest content; NetworkApproval and
+#     NetworkApprovalMinimum on the waiting-network fixture, tests/fidelity/<Frame>.feature0024.json against
+#     tests/fidelity/<Frame>.reference.json, guards from feature 0024's review (m4): the network card (Saffron's lead,
+#     the agent's words, the three choices) and a row with the network label, DQ-231 and DQ-232 provisional;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -102,6 +105,7 @@ fixture_of() {
     WsDone|WsDoneMinimum) echo "changes-ws-done" ;;
     WsDoneWarnings|WsDoneWarningsMinimum) echo "changes-ws-done-warnings" ;;
     CommitRowLong|CommitRowLongMinimum) echo "commit-row-long" ;;
+    NetworkApproval|NetworkApprovalMinimum) echo "waiting-network" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -122,6 +126,7 @@ expectations_of() {
     WorkflowStrip|StagesStrip|StagesOpen|WorkflowStripMinimum|StagesOpenMinimum|FileView|FileViewRefused|FileViewMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
     StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
     WsDone|WsDoneMinimum|WsDoneWarnings|WsDoneWarningsMinimum|CommitRowLong|CommitRowLongMinimum) echo "$REPO/tests/fidelity/$1.slice5a.json" ;;
+    NetworkApproval|NetworkApprovalMinimum) echo "$REPO/tests/fidelity/$1.feature0024.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -132,6 +137,7 @@ reference_of() {
   case "$1" in
     MainMinimum|WorkflowStripMinimum|StagesOpenMinimum|FileViewMinimum|WsDoneMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsDoneWarnings|WsDoneWarningsMinimum|CommitRowLong|CommitRowLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    NetworkApproval|NetworkApprovalMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
@@ -154,6 +160,7 @@ judge_of() {
     WsDoneMinimum) echo " (REGRESSION GUARD written from DQ-71, DQ-81 and DQ-91 for WsDone's panel; not a designer frame)" ;;
     WsDoneWarnings|WsDoneWarningsMinimum) echo " (REGRESSION GUARD: the Commit panel's warnings over the footer, review of stream B; not a designer frame)" ;;
     CommitRowLong|CommitRowLongMinimum) echo " (REGRESSION GUARD: a commit row with its longest content, DQ-217 provisional; not a designer frame)" ;;
+    NetworkApproval|NetworkApprovalMinimum) echo " (REGRESSION GUARD: the network card and a row with the network label, DQ-231 and DQ-232 provisional; not a designer frame)" ;;
     StagesHeadline|StagesHeadlineMinimum) echo " (REGRESSION GUARD: the Done row's headline line, provisional until the designer answers; not a designer frame)" ;;
     StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo " (REGRESSION GUARD written from RunView's body padding; not a designer frame)" ;;
     *) echo "" ;;
@@ -161,7 +168,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum CommitRowLong CommitRowLongMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

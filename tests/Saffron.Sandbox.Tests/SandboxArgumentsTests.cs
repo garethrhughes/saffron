@@ -46,6 +46,65 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
+    public void A_network_runs_arguments_are_the_ordinary_ones_with_the_network_namespace_shared()
+    {
+        // Feature 0024, AC-4: --share-net after --unshare-all, and nothing else changes: every bind, mask and the filter.
+        SandboxPolicy policy = Worktree with { Network = true };
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, "/bin/bash", ["-c", "echo hi"]);
+
+        string.Join('\n', arguments).ShouldBe(string.Join('\n', (string[])
+        [
+            "--unshare-all", "--share-net", "--die-with-parent", "--new-session",
+            "--ro-bind", "/", "/",
+            "--dev", "/dev",
+            "--proc", "/proc",
+            "--tmpfs", "/tmp",
+            "--tmpfs", "/run",
+            "--tmpfs", "/home/u",
+            "--tmpfs", "/home/u/.local/share/saffron",
+            "--bind", "/home/u/.local/share/saffron/worktrees/p/t", "/home/u/.local/share/saffron/worktrees/p/t",
+            "--ro-bind", "/home/u/code/proj/.git", "/home/u/code/proj/.git",
+            "--ro-bind", "/home/u/code/proj/.git/worktrees/t", "/home/u/code/proj/.git/worktrees/t",
+            "--chdir", "/home/u/.local/share/saffron/worktrees/p/t",
+            "--clearenv",
+            "--setenv", "GIT_DIR", "/home/u/code/proj/.git/worktrees/t",
+            "--setenv", "HOME", "/home/u",
+            "--setenv", "PATH", "/usr/bin",
+            "--seccomp", "42",
+            "--", "/bin/bash", "-c", "echo hi",
+        ]));
+    }
+
+    [Fact]
+    public void A_network_runs_arguments_differ_from_an_ordinary_runs_by_the_one_option_alone()
+    {
+        SandboxPolicy policy = Worktree with { Files = [new SandboxFile("/run/systemd/resolve/stub-resolv.conf", "nameserver 127.0.0.53\n")] };
+        ToolchainMounts mounts = new([new ToolchainBind("/home/u/.dotnet", "/home/u/.dotnet")], ["/home/u/.dotnet/x"], [new MaskedFile("/home/u/.dotnet/c", 9)], "/tmp/r")
+        {
+            CoveredSockets = [new MaskedFile("/var/lib/s.sock", 11)],
+            SharedHidden = ["/var/tmp"],
+        };
+
+        List<string> ordinary = [.. BwrapArguments.For(policy, 42, [7], mounts, "/bin/bash", [])];
+        List<string> network = [.. BwrapArguments.For(policy with { Network = true }, 42, [7], mounts, "/bin/bash", [])];
+
+        network.Remove("--share-net").ShouldBeTrue();
+        network.ShouldBe(ordinary);
+    }
+
+    [Fact]
+    public void The_socket_cover_reads_a_network_runs_mounts_as_an_ordinary_runs()
+    {
+        // AC-4: the cover's reader of the arguments fails closed on an option it does not know; --share-net changes no mount.
+        const string Socket = "/home/u/.local/share/saffron/worktrees/p/t/s.sock";
+        IReadOnlyList<string> ordinary = BwrapArguments.For(Worktree, 42, "/bin/bash", []);
+        IReadOnlyList<string> network = BwrapArguments.For(Worktree with { Network = true }, 42, "/bin/bash", []);
+
+        HostSockets.SeenAt(network, Socket).ShouldBe(HostSockets.SeenAt(ordinary, Socket));
+    }
+
+    [Fact]
     public void A_hidden_folder_inside_the_working_folder_is_hidden_after_the_bind_and_the_working_folder_never()
     {
         SandboxPolicy policy = new("/srv/w", [], ["/srv/w/data", "/srv/w", "/home/u"], new Dictionary<string, string>(StringComparer.Ordinal));

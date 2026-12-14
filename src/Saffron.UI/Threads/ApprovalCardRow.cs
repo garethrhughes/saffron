@@ -24,6 +24,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         AllowOnceCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowOnce), () => IsPending);
         AlwaysAllowCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AlwaysAllow), () => IsPending && OffersAlwaysAllow);
         DenyCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.Deny), () => IsPending);
+        AllowWithNetworkCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowWithNetwork), () => IsPending && OffersNetwork);
         IsPending = true;
     }
 
@@ -39,10 +40,21 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     public string CommandName => RunSentences.CommandName(Card.Input);
 
-    /// <summary>The agent's own words, or empty when it gave none (DQ-36: the rule has a line of its own).</summary>
-    public string Body => Card.Reason?.Trim() ?? string.Empty;
+    /// <summary>
+    /// The agent's own words, as Core cleaned them, or empty when it gave none (DQ-36: the rule has a line of its own). On a
+    /// network card they are marked as the agent's ("The agent says: …"), apart from Saffron's <see cref="Lead"/> (feature
+    /// 0024, infosec M-1; PLACEHOLDER, DQ-232).
+    /// </summary>
+    public string Body => string.IsNullOrWhiteSpace(Card.Reason) ? string.Empty
+        : OffersNetwork ? RunSentences.AgentSays + Card.Reason.Trim()
+        : Card.Reason.Trim();
 
     public bool HasBody => Body.Length > 0;
+
+    /// <summary>Saffron's own sentence that leads a network card, in a label of its own (feature 0024, AC-3, infosec M-1); empty on any other.</summary>
+    public string Lead => OffersNetwork ? RunSentences.NetworkAsk : string.Empty;
+
+    public bool HasLead => Lead.Length > 0;
 
     /// <summary>For a workflow's run step: where its command came from, on its own line (infosec L-1; PLACEHOLDER, DQ-187). Empty otherwise.</summary>
     public string SourceSentence => Card.Source is RunCommandSource source ? RunSentences.RunSource(source) : string.Empty;
@@ -56,7 +68,13 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// Always allow is drawn for an exact rule, never for a command no rule can safely cover (section 4.3); and, named "Allow
     /// for this thread", for a project's named command (feature 0023, AC-11).
     /// </summary>
-    public bool OffersAlwaysAllow => Card.Offer != ApprovalOfferKind.None;
+    public bool OffersAlwaysAllow => Card.Offer is ApprovalOfferKind.Exact or ApprovalOfferKind.Prefix or ApprovalOfferKind.ForThread;
+
+    /// <summary>
+    /// Feature 0024, AC-3: a command that asks for the network: "Allow with network", "Run without network" (the Allow once
+    /// answer) and "Deny", and nothing to keep.
+    /// </summary>
+    public bool OffersNetwork => Card.Offer == ApprovalOfferKind.Network;
 
     /// <summary>The answer is offered as "Allow for this thread", for a project's named command (feature 0023, AC-11).</summary>
     public bool OffersForThread => Card.Offer == ApprovalOfferKind.ForThread;
@@ -65,8 +83,8 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public string AlwaysAllowLabel => Card.Offer == ApprovalOfferKind.ForThread ? RunSentences.AllowForThread : RunSentences.AlwaysAllowExact;
 
     /// <summary>The buttons the card draws, in order.</summary>
-    public IReadOnlyList<string> ButtonLabels => OffersAlwaysAllow
-        ? [RunSentences.AllowOnce, AlwaysAllowLabel, RunSentences.Deny]
+    public IReadOnlyList<string> ButtonLabels => OffersNetwork ? [RunSentences.AllowWithNetwork, RunSentences.RunWithoutNetwork, RunSentences.Deny]
+        : OffersAlwaysAllow ? [RunSentences.AllowOnce, AlwaysAllowLabel, RunSentences.Deny]
         : [RunSentences.AllowOnce, RunSentences.Deny];
 
     /// <summary>At the right of the buttons: "1 more waiting" when requests wait behind this one, else "The agent is paused" (DQ-38).</summary>
@@ -74,7 +92,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>True until one answer has been sent for this request.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(AllowOnceCommand), nameof(AlwaysAllowCommand), nameof(DenyCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AllowOnceCommand), nameof(AlwaysAllowCommand), nameof(DenyCommand), nameof(AllowWithNetworkCommand))]
     public partial bool IsPending { get; private set; }
 
     /// <summary>The answer sent, whose button shows a spinner before its label until the card goes (DQ-46); null before.</summary>
@@ -86,6 +104,9 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public IAsyncRelayCommand AlwaysAllowCommand { get; }
 
     public IAsyncRelayCommand DenyCommand { get; }
+
+    /// <summary>Feature 0024, AC-3: "Allow with network", on a network card only. "Run without network" is <see cref="AllowOnceCommand"/>.</summary>
+    public IAsyncRelayCommand AllowWithNetworkCommand { get; }
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer was already sent.</summary>
     public bool TryTakeAnswer(ApprovalAnswer answer)

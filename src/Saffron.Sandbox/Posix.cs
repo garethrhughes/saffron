@@ -14,12 +14,15 @@ internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ul
     private const uint SocketType = 0xC000;
     private const uint DirectoryType = 0x4000;
     private const uint SymlinkType = 0xA000;
+    private const uint RegularType = 0x8000;
 
     public bool IsSocket => (Mode & TypeMask) == SocketType;
 
     public bool IsDirectory => (Mode & TypeMask) == DirectoryType;
 
     public bool IsLink => (Mode & TypeMask) == SymlinkType;
+
+    public bool IsRegular => (Mode & TypeMask) == RegularType;
 
     /// <summary>Anyone may write in it, and only an entry's owner may remove it: a shared folder such as <c>/tmp</c>.</summary>
     public bool IsSharedFolder => IsDirectory && (Mode & 0x200) != 0 && (Mode & 0x2) != 0;
@@ -63,6 +66,8 @@ internal static unsafe partial class Posix
 
     // open(2) flags; O_NOFOLLOW and O_DIRECTORY differ on arm64.
     private const int CloseOnExec = 0x80000;
+    private const int ReadOnly = 0;
+    private const int NonBlocking = 0x800;
     private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x8000 : 0x20000;
     private static readonly int DirectoryOnly = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x4000 : 0x10000;
 
@@ -236,6 +241,65 @@ internal static unsafe partial class Posix
         }
     }
 
+    /// <summary>
+    /// The bytes of the file at <paramref name="path"/> when it is a regular file of at most <paramref name="largest"/> bytes,
+    /// else null (feature 0024, review round 1, m2 and infosec N-1). Opened without following a link at its last step and
+    /// without waiting (a pipe opens at once), and judged on that open handle, so what is read is what was judged.
+    /// </summary>
+    public static byte[]? ReadRegularFile(string path, int largest)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        int descriptor;
+        fixed (byte* bytes = Terminated(System.Text.Encoding.UTF8.GetBytes(path)))
+        {
+            descriptor = openat(AtCurrentDirectory, bytes, ReadOnly | NoFollow | CloseOnExec | NonBlocking, 0);
+        }
+
+        if (descriptor < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            Statx buffer;
+            byte empty = 0;
+            if (statx_bytes(descriptor, &empty, AtEmptyPath, StatxAsked, &buffer) != 0
+                || (buffer.Mask & StatxNeeded) != StatxNeeded || !new EntryStat(0, 0, 0, 0, buffer.ModeAndType).IsRegular || buffer.Size > (ulong)largest)
+            {
+                return null;
+            }
+
+            // Read to the end, never past one byte over the limit: a file that grew since is refused as too large.
+            byte[] content = new byte[largest + 1];
+            int total = 0;
+            fixed (byte* start = content)
+            {
+                while (total < content.Length)
+                {
+                    nint got = read(descriptor, start + total, (nuint)(content.Length - total));
+                    if (got < 0 && Marshal.GetLastPInvokeError() == Interrupted)
+                    {
+                        continue;
+                    }
+
+                    if (got <= 0)
+                    {
+                        break;
+                    }
+
+                    total += (int)got;
+                }
+            }
+
+            return total > largest ? null : content[..total];
+        }
+        finally
+        {
+            _ = close(descriptor);
+        }
+    }
+
     /// <summary>The descriptor for <see cref="OpenFolder"/> to start from: an absolute path.</summary>
     public const int FromRoot = AtCurrentDirectory;
 
@@ -345,6 +409,9 @@ internal static unsafe partial class Posix
     [LibraryImport(LibC, EntryPoint = "close")]
     private static partial int close(int descriptor);
 
+    [LibraryImport(LibC, EntryPoint = "read", SetLastError = true)]
+    private static partial nint read(int descriptor, byte* buffer, nuint length);
+
     /// <summary><c>struct statx</c> from <c>linux/stat.h</c>: 256 bytes, the same on every architecture.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct Statx
@@ -354,6 +421,7 @@ internal static unsafe partial class Posix
         [FieldOffset(20)] public uint Uid;
         [FieldOffset(28)] public ushort ModeAndType;
         [FieldOffset(32)] public ulong Inode;
+        [FieldOffset(40)] public ulong Size;
         [FieldOffset(136)] public uint DeviceMajor;
         [FieldOffset(140)] public uint DeviceMinor;
         [FieldOffset(144)] public ulong MountId;

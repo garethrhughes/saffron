@@ -82,6 +82,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
+        Network = item.Network;
         Position = position;
     }
 
@@ -90,6 +91,18 @@ public sealed partial class ToolCallRow : TranscriptRow
     public ToolKind Kind { get; }
 
     public string Target { get; }
+
+    /// <summary>Feature 0024, AC-6: the run had the network, which the user allowed; the row shows a label beside the command.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NetworkWidth), nameof(AccessibleName))]
+    public partial bool Network { get; private set; }
+
+    /// <summary>
+    /// Feature 0024, AC-6 (DQ-231): the network label's width, from its characters in Geist Mono (every glyph 0.6 em) as the
+    /// status word's is, plus 1 for rounding, after the gap the row's columns keep; 0 without the label. The target gives way.
+    /// </summary>
+    public double NetworkWidth => !Network ? 0
+        : Metrics.ToolBox.ColumnGap + Math.Ceiling(RunSentences.NetworkLabel.Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusMark), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(FollowsOutputEnd))]
@@ -225,7 +238,9 @@ public sealed partial class ToolCallRow : TranscriptRow
     public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4).</summary>
-    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision) + (IsOpen ? ", " + RunSentences.OutputShown : string.Empty);
+    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision)
+        + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
+        + (IsOpen ? ", " + RunSentences.OutputShown : string.Empty);
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
     public bool Update(ToolCallItem item)
@@ -236,6 +251,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
+        Network = item.Network;
         if (Status != ToolCallStatus.Running)
         {
             // AC-2: the live text goes when the call ends.

@@ -15,6 +15,15 @@ public sealed class SandboxReasonTests
     private readonly LinuxCommandSandbox _sandbox = new(NullLogger<LinuxCommandSandbox>.Instance);
 
     [Theory]
+    [InlineData("saffron: scoped exec: Landlock refused the scope (-2147024809)\n")]
+    [InlineData("saffron: scoped exec: bwrap could not be started (2)\n")]
+    public void The_scoped_starts_own_refusal_is_read_as_the_scope_unavailable(string control)
+    {
+        // Infosec R2-2: the wrapper's line (it exits 126 with it) is a sandbox refusal, never an ordinary result.
+        _sandbox.ReasonFor(control).ShouldBe(SandboxReasons.ScopeUnavailable);
+    }
+
+    [Theory]
     [InlineData("bwrap: setting up uid map: Permission denied\n")]
     [InlineData("bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted\n")]
     [InlineData("bwrap: Creating new namespace failed: Operation not permitted\n")]

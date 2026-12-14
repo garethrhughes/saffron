@@ -74,6 +74,18 @@ sandbox. Agents then ask the user to run them by hand, or work around the failur
     means. R-078 says plainly that a network run can act as the user through them. The agent's reason is shown
     cleaned, capped and apart from Saffron's own sentence (infosec M-1).
 
+    **As built** ([feature 0024](../features/0024-network-for-an-approved-run.md), round 2, accepted on record): Landlock
+    restricts the thread that asks and every thread and process it makes after, so a scoped thread inside the app leaked
+    the scope into later, unrelated commands (found by the host test). A network run is therefore started through Saffron's
+    own binary in a small mode (`--saffron-scoped-exec`, `Saffron.Sandbox.ScopedExec`, checked first in the Linux head's
+    `Main`): that process sets no_new_privs, scopes itself to abstract sockets (no file system or network rights handled)
+    and execs `/usr/bin/bwrap`, and nothing else; nothing of the app is restricted, and nothing new runs inside the sandbox.
+    Only a kernel without ABI 6 leaves abstract sockets reachable, and the card says so (round 3; round 2 also counted a
+    missing wrapper, now refused). Landlock refuses with EPERM, which the self-test's probes count as out of reach for
+    an abstract socket only. A later helper (feature 0025) can be a second mode beside this one.
+    Round 3: where ABI 6 is offered a network run is scoped or refused (`scope_unavailable`), never run unscoped, and it is
+    refused (`scope_wrapper_writable`) when the mode's own files lie in a folder a command may write.
+
 ## Consequences
 
 - `npm ci`, `dotnet restore`, `pip install` and `cargo fetch` work in the sandbox with no approval, once 0025 is built.

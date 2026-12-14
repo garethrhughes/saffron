@@ -13,6 +13,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     private readonly Lock _gate = new();
     private readonly List<SandboxPolicy> _started = [];
 
+    /// <summary>What a network run is told of abstract sockets (ADR 0068, point 10): scoped, unless a test says the kernel cannot.</summary>
+    public bool NetworkRunsScopeAbstractSockets { get; set; } = true;
+
     /// <summary>What <see cref="Unavailable"/> answers: null, commands can run.</summary>
     public string? Missing { get; set; }
 
