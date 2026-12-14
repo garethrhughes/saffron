@@ -80,6 +80,8 @@ the queue touch the engine's scheduling and the launch screen, not git.
 - 5d changes the engine's scheduling and the launch screen. It can be built by a second developer alongside the
   others.
 - A user whose only git credential is an SSH key pastes a token for pull requests. Pushing still needs nothing.
+- R-070's fix rides with slice 5 as a small follow-up: the file view opens through `openat2` with `RESOLVE_BENEATH`,
+  with the current opener as the fallback on older kernels (owner, 2026-12-14).
 
 ## Alternatives considered
 
