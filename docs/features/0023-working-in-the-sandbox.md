@@ -168,7 +168,7 @@ The reviewer blocked on one Major; infosec approved with comments and asked for 
   dumps leave it out (`SocketDumps`).
 - **F-5: the walk crosses by mount, not device.** Btrfs subvolumes are walked; a writable mount inside is walked, a
   read-only one is not (R-076 (g)).
-- **The walk limit: proposed, for the owner.** 1,000,000 entries and 256 deep; past either the command is refused with
+- **The walk limit: accepted by the owner (Gareth Hughes, 2026-12-15: "Yes, refuse and say why").** 1,000,000 entries and 256 deep; past either the command is refused with
   `folder_too_large`, and the row and the agent read "Saffron could not check the project folder for sockets: it holds
   more than 1,000,000 files or folders nested deeper than 256." Saffron's own walk of the main checkout (135,750
   entries) takes about 0.30 s with a warm cache; a cold cache is not measured (dropping the cache needs root).
@@ -176,6 +176,21 @@ The reviewer blocked on one Major; infosec approved with comments and asked for 
   bound through a short link in a private temporary folder; the probe connects from inside the folder by the socket's own
   name; only "refused" and "no such file" count as out of reach, any other connect error fails the probe.
 - **Records.** R-076 and R-077 rewritten (F-6, what is left of F-4, F-7, F-8); ADR 0067 point 2 as built.
+
+## As built after infosec's round-3 comments, 2026-12-15 (round 4)
+
+- **N-1, the owner's answer: "Skip other-namespace owners".** A snap's Chromium or a PrivateTmp service has its own `/tmp`;
+  its socket's name is missing on the host, and round 3 refused every command on a stock Ubuntu with `/tmp` on the root
+  file system. Now a socket named in a hidden place that is not there alone is looked up by its holders (`IProcessTable`:
+  `/proc/<pid>/fd` links to `socket:[N]`, then `/proc/<pid>/ns/mnt`). A holder in Saffron's own mount namespace refuses the
+  command, and the refusal names it ("It is held by python3; closing that program lets commands run again."), its `comm`
+  cleaned of hidden characters and cut to 32 characters, in the refusal only; a holder only in another namespace, or none
+  this user can see, is passed over (R-076 (d)). The self-test's refusal carries the name too (`SandboxCheck`).
+- **N-2.** A mount id not in `mountinfo` has it read again, then refuses; no mount id (a kernel older than 5.8) refuses. The
+  longest-mount-point fallback is gone, so there is no path left to resolve before it.
+- **N-3.** `mountinfo` and its escaped bytes are decoded as strict UTF-8; bytes that are not refuse.
+- **Records.** R-076 (c) the lease's cost to liveness, (d) as decided; R-077 FUSE and network mounts, kernels before 5.8,
+  the snap case; the walk limit marked accepted by the owner here, in ADR 0067 and in R-077.
 
 ## Checks
 

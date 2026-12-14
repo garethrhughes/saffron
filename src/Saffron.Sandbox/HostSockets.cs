@@ -59,8 +59,15 @@ internal static class HostSockets
     /// reachable and cannot be placed safely, unless <paramref name="stillListed"/> (a second dump, asked only then) says it
     /// has closed since: a socket closed and unlinked between the dump and the look is not there to reach.
     /// </summary>
+    /// <param name="processes">Who holds a socket (<see cref="IProcessTable"/>); null: no one can be found, and a socket
+    /// named in a hidden place that is not there alone refuses the command.</param>
     public static IReadOnlyList<string> Covers(
-        IReadOnlyList<string> mounts, IReadOnlyList<DiagSocket> sockets, IReadOnlySet<HostDevice> visibleDevices, IHostFiles files, Func<uint, HostDevice, bool>? stillListed = null)
+        IReadOnlyList<string> mounts,
+        IReadOnlyList<DiagSocket> sockets,
+        IReadOnlySet<HostDevice> visibleDevices,
+        IHostFiles files,
+        Func<uint, HostDevice, bool>? stillListed = null,
+        IProcessTable? processes = null)
     {
         ArgumentNullException.ThrowIfNull(mounts);
         ArgumentNullException.ThrowIfNull(sockets);
@@ -88,7 +95,8 @@ internal static class HostSockets
             // be in a shown folder under a name the dump does not give, and the command is refused.
             if (Hidden(raw, name))
             {
-                covers.UnionWith(Unless(() => ThroughHidden(laid, name, inode, device, files), inode, device, stillListed));
+                DiagSocket hidden = socket;
+                covers.UnionWith(Unless(() => ThroughHidden(laid, hidden, files, processes), inode, device, stillListed));
                 continue;
             }
 
@@ -319,14 +327,20 @@ internal static class HostSockets
     /// Where a socket named in a hidden place shows, if anywhere. Its folder is resolved: through a link to a shown folder, it
     /// is placed there as any other (<see cref="Places"/>). Otherwise its name is looked at on the host, byte for byte: the
     /// socket itself there with one link is out of every command's reach, as is a name this user cannot search the way to.
-    /// Anything else refuses the command: the name is gone, another file's, or one of several (the file may have been renamed
-    /// or linked into a shown folder), or it is under <c>/proc</c>, which named the binding process's own descriptors.
+    /// When the name is gone, another file's, or one of several, its holders decide (infosec N-1, the owner's answer,
+    /// 2026-12-15): one in Saffron's own mount namespace refuses the command, named (it may have renamed or linked the file
+    /// into a shown folder); one only in another mount namespace (a snap's or a PrivateTmp service's own <c>/tmp</c>), or none
+    /// this user can see, is passed over (R-076 (d)). A name under <c>/proc</c>, which named the binding process's own
+    /// descriptors, always refuses.
     /// </summary>
-    private static IEnumerable<string> ThroughHidden(List<(string Target, string? Source)> laid, byte[] name, uint inode, HostDevice device, IHostFiles files)
+    private static IEnumerable<string> ThroughHidden(List<(string Target, string? Source)> laid, DiagSocket socket, IHostFiles files, IProcessTable? processes)
     {
+        byte[] name = socket.Name!;
+        uint inode = socket.FileInode!.Value;
+        HostDevice device = socket.FileDevice!.Value;
         if (name.AsSpan().StartsWith("/proc/"u8))
         {
-            throw Unsafe();
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = HolderHere(processes, socket.SocketInode) };
         }
 
         if (Shown(laid, name, files) is string shown)
@@ -348,8 +362,24 @@ internal static class HostSockets
             throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
         }
 
-        return entry is EntryStat here && IsIt(here, inode, device) && here.Links == 1 ? [] : throw Unsafe();
+        if (entry is EntryStat here && IsIt(here, inode, device) && here.Links == 1)
+        {
+            return [];
+        }
+
+        if (processes is null)
+        {
+            throw Unsafe();
+        }
+
+        return HolderHere(processes, socket.SocketInode) is string holder
+            ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = holder }
+            : [];
     }
+
+    /// <summary>The program name of a holder of the socket in Saffron's own mount namespace; null when there is none this user can see.</summary>
+    private static string? HolderHere(IProcessTable? processes, uint socketInode) =>
+        processes?.OwnersOf(socketInode).Where(owner => owner.InOurMountNamespace).Select(owner => owner.Command).FirstOrDefault();
 
     /// <summary>The name, its folder resolved, when that is a shown place; null when it stays hidden or cannot be read or resolved.</summary>
     private static string? Shown(List<(string Target, string? Source)> laid, byte[] name, IHostFiles files)

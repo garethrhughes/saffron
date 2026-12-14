@@ -51,6 +51,7 @@ public sealed class HostSocketTests : IDisposable
         sockets.Count.ShouldBe(4);
         sockets[0].Name.ShouldBe(latin);
         (sockets[0].IsAbstract, sockets[0].FileInode, sockets[0].FileDevice).ShouldBe((false, (uint?)11, (HostDevice?)Root));
+        sockets[0].SocketInode.ShouldBe(SocketInodeOf);
         sockets[1].Name.ShouldBe("bus"u8.ToArray());
         (sockets[1].IsAbstract, sockets[1].FileInode).ShouldBe((true, (uint?)null));
         (sockets[2].Name, sockets[2].FileInode).ShouldBe(((byte[]?)null, (uint?)null));
@@ -400,20 +401,39 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
-    public void A_file_whose_mount_id_is_unknown_takes_the_device_of_the_longest_mount_point_over_its_path()
+    public void A_mount_id_not_in_the_table_reads_the_mount_list_again()
     {
-        MountTable table = MountTable.Parse(BtrfsMounts);
+        // Infosec N-2: a mount made since the list was read.
+        MountTable table = MountTable.Parse(BtrfsMounts, reread: () => BtrfsMounts + "50 22 0:60 / /mnt/new rw - ext4 /dev/sdd1 rw\n");
 
-        table.DeviceOf(mountId: 0, "/home/u/data/x/s.sock").ShouldBe(new HostDevice(0, 45));
-        table.DeviceOf(mountId: 0, "/homeless/s.sock").ShouldBe(new HostDevice(259, 2));
+        table.DeviceOf(mountId: 50, "/mnt/new/s.sock").ShouldBe(new HostDevice(0, 60));
     }
 
     [Fact]
-    public void A_file_under_no_mount_at_all_refuses_the_command()
+    public void A_mount_id_in_neither_reading_of_the_mount_list_refuses_the_command()
     {
-        MountTable table = MountTable.Parse("40 22 0:45 / /home rw - btrfs /dev/sdb1 rw\n");
+        MountTable table = MountTable.Parse(BtrfsMounts, reread: () => BtrfsMounts);
 
-        Should.Throw<SandboxStartException>(() => table.DeviceOf(mountId: 0, "/etc/s.sock")).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        Should.Throw<SandboxStartException>(() => table.DeviceOf(mountId: 99, "/home/u/s.sock")).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public void A_file_whose_kernel_gives_no_mount_id_refuses_the_command()
+    {
+        // A kernel older than 5.8 has no STATX_MNT_ID: the device cannot be told for certain (R-077).
+        MountTable table = MountTable.Parse(BtrfsMounts);
+
+        Should.Throw<SandboxStartException>(() => table.DeviceOf(mountId: 0, "/home/u/data/s.sock")).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public void A_mount_list_whose_bytes_are_not_utf8_refuses_the_command()
+    {
+        // Infosec N-3: no lossy decoding, of the list or of an escaped byte in a mount point.
+        byte[] raw = [.. "22 1 259:2 / /caf"u8, 0xE9, .. " rw - ext4 /dev/x rw\n"u8];
+
+        Should.Throw<SandboxStartException>(() => MountTable.Decode(raw)).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        Should.Throw<SandboxStartException>(() => MountTable.Parse("22 1 259:2 / /caf\\351 rw - ext4 /dev/x rw\n")).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
     }
 
     [Fact]
@@ -557,6 +577,53 @@ public sealed class HostSocketTests : IDisposable
         }
     }
 
+    // --- who holds a socket named in a hidden place that is not there (infosec N-1; the owner: "Skip other-namespace owners")
+
+    private const string Chromium = "/tmp/.org.chromium.Chromium.X/SingletonSocket";
+
+    [Fact]
+    public void A_socket_held_only_by_a_process_in_another_mount_namespace_is_passed_over()
+    {
+        // A snap's Chromium, or a service with PrivateTmp: its /tmp is its own, so the name is missing here.
+        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: false, "chromium");
+
+        Covers(new FakeFiles(), processes, Socket(Chromium, 11, Root)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_socket_held_by_a_process_in_saffrons_own_mount_namespace_refuses_the_command_naming_it()
+    {
+        // The reviewer's rename-from-home: the name is gone because the file was moved, maybe into a shown folder.
+        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: false, "chromium").Holds(SocketInodeOf, inOurs: true, "python3");
+
+        SandboxStartException refused = Should.Throw<SandboxStartException>(() => Covers(new FakeFiles(), processes, Socket("/home/u/staging/s.sock", 11, Root)));
+
+        (refused.Reason, refused.HeldBy).ShouldBe((SandboxReasons.HostSocketUnsafe, "python3"));
+    }
+
+    [Fact]
+    public void A_socket_whose_holder_cannot_be_found_is_passed_over()
+    {
+        // Another user's or root's process: its descriptors cannot be read, and it cannot put a file in this user's home.
+        Covers(new FakeFiles(), new FakeProcesses(), Socket(Chromium, 11, Root)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_socket_hard_linked_out_of_a_hidden_place_by_a_process_here_refuses_the_command()
+    {
+        FakeFiles files = new FakeFiles().Socket("/home/u/staging/s.sock", 11, Root, links: 2);
+        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: true, "python3");
+
+        Should.Throw<SandboxStartException>(() => Covers(files, processes, Socket("/home/u/staging/s.sock", 11, Root))).HeldBy.ShouldBe("python3");
+    }
+
+    [Fact]
+    public void A_socket_bound_through_proc_refuses_the_command_even_when_its_holder_cannot_be_found()
+    {
+        Should.Throw<SandboxStartException>(() => Covers(new FakeFiles(), new FakeProcesses(), Socket("/proc/self/fd/7/s.sock", 11, Root)))
+            .Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
     // --- the dumps (infosec F-4: one dump is not atomic across its datagrams)
 
     [Fact]
@@ -650,12 +717,18 @@ public sealed class HostSocketTests : IDisposable
     private static IReadOnlyList<string> Covers(FakeFiles files, params DiagSocket[] sockets) =>
         HostSockets.Covers(Mounts, sockets, new HashSet<HostDevice> { Root }, files);
 
+    private static IReadOnlyList<string> Covers(FakeFiles files, FakeProcesses processes, params DiagSocket[] sockets) =>
+        HostSockets.Covers(Mounts, sockets, new HashSet<HostDevice> { Root }, files, processes: processes);
+
+    /// <summary>The socket's own inode (<c>udiag_ino</c>), as every test socket has: not its file's.</summary>
+    private const uint SocketInodeOf = 9001;
+
     private static void Refused(FakeFiles files, params DiagSocket[] sockets) =>
         Should.Throw<SandboxStartException>(() => Covers(files, sockets)).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
 
     private static DiagSocket Socket(string name, uint inode, HostDevice device) => Socket(Encoding.UTF8.GetBytes(name), inode, device);
 
-    private static DiagSocket Socket(byte[] name, uint inode, HostDevice device) => new(name, IsAbstract: false, inode, device);
+    private static DiagSocket Socket(byte[] name, uint inode, HostDevice device) => new(name, IsAbstract: false, inode, device, SocketInodeOf);
 
     // Raw netlink messages, as the kernel writes them (little-endian).
 
@@ -691,6 +764,7 @@ public sealed class HostSocketTests : IDisposable
         byte[] message = new byte[16];
         message[0] = family;
         message[1] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(4), SocketInodeOf);
         return [.. message, .. attributes ?? []];
     }
 
@@ -720,6 +794,20 @@ public sealed class HostSocketTests : IDisposable
     private static byte[] Unnamed() => Socket();
 
     private static int Padding(int length) => ((length + 3) & ~3) - length;
+
+    /// <summary>The host's processes as a test lays them out: who holds which socket, in which mount namespace.</summary>
+    private sealed class FakeProcesses : IProcessTable
+    {
+        private readonly List<(uint Socket, SocketOwner Owner)> _held = [];
+
+        public FakeProcesses Holds(uint socket, bool inOurs, string command)
+        {
+            _held.Add((socket, new SocketOwner(inOurs, command)));
+            return this;
+        }
+
+        public IReadOnlyList<SocketOwner> OwnersOf(uint socketInode) => [.. _held.Where(each => each.Socket == socketInode).Select(each => each.Owner)];
+    }
 
     /// <summary>The host's files as a test lays them out; every path it is asked about is noted.</summary>
     private sealed class FakeFiles : IHostFiles

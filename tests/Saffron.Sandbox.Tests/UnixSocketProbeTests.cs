@@ -155,6 +155,28 @@ public sealed class UnixSocketProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refusal_for_a_socket_renamed_out_of_the_home_folder_names_the_program_holding_it()
+    {
+        // Infosec N-1, the owner's answer: a holder in Saffron's own mount namespace is named, so the user can close it.
+        string staging = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".saffron-test-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            const string BindThenMove =
+                "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen(1)\nos.rename(sys.argv[1],sys.argv[2])\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+            await HelperAsync("python3", "-c", BindThenMove, Path.Combine(staging, "bound.sock"), Path.Combine(Shown("moved-by-python"), "moved.sock"));
+
+            CommandResult result = await _rig.ShAsync("echo ran");
+
+            result.SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+            result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        }
+        finally
+        {
+            Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task A_host_socket_bound_in_the_hidden_var_tmp_and_renamed_into_a_shown_folder_refuses_the_command()
     {
         string moved = Path.Combine(Shown("moved-from-var-tmp"), "moved.sock");

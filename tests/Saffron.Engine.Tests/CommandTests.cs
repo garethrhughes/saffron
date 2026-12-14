@@ -204,6 +204,22 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_self_test_refused_for_a_host_socket_tells_the_agent_which_program_holds_it()
+    {
+        // Infosec N-1, the owner's answer: the agent and the row read the program's name, so the user can close it.
+        _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextSelfTestHeldBy = "python3";
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (_, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            (await first.Task.WaitAsync(Token)).Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+    }
+
+    [Fact]
     public async Task A_self_test_refused_for_a_host_socket_is_run_again_for_the_next_command()
     {
         // ADR 0067, point 2: the socket may be gone by the next command; the refusal is not kept for the session.

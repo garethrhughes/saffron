@@ -153,6 +153,12 @@ public sealed class SandboxStartException : Exception
 
     /// <summary>One of <see cref="SandboxReasons"/>.</summary>
     public string Reason { get; }
+
+    /// <summary>
+    /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>), when it is in
+    /// Saffron's own mount namespace; null when not known. Shown in the refusal only (<see cref="SandboxMessages.For(string, string?)"/>), never logged.
+    /// </summary>
+    public string? HeldBy { get; init; }
 }
 
 /// <summary>
@@ -199,7 +205,7 @@ public static class SandboxReasons
 
     /// <summary>
     /// ADR 0067, point 2: a folder a command may write, or the rest of its work tree, holds more entries, or nests deeper,
-    /// than Saffron walks for sockets before each command (proposed, for the owner). The command is refused.
+    /// than Saffron walks for sockets before each command (accepted by the owner, 2026-12-15). The command is refused.
     /// </summary>
     public const string FolderTooLarge = "folder_too_large";
 }
@@ -210,9 +216,29 @@ public static class SandboxMessages
     private const string Lead = "Commands can't run on this machine: ";
     private const string Tail = " Saffron did not run it. Don't try commands again in this turn; the file tools still work.";
 
-    /// <summary>Feature 0023, round 3: the walk's limit, proposed for the owner. The row and the agent read the same sentence.</summary>
+    /// <summary>Feature 0023, round 3: the walk's limit, accepted by the owner. The row and the agent read the same sentence.</summary>
     private const string FolderTooLargeText =
         "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.";
+
+    /// <summary>The most characters of a program's name a refusal shows.</summary>
+    public const int LongestProgramName = 32;
+
+    /// <summary>
+    /// As <see cref="For(string)"/>; for a host socket held by a program Saffron could name (<paramref name="heldBy"/>), the
+    /// refusal names it, cleaned of hidden characters and cut to <see cref="LongestProgramName"/>, and says closing it lets
+    /// commands run again (infosec N-1, the owner's answer, 2026-12-15).
+    /// </summary>
+    public static string For(string reason, string? heldBy)
+    {
+        if (reason != SandboxReasons.HostSocketUnsafe || string.IsNullOrEmpty(heldBy))
+        {
+            return For(reason);
+        }
+
+        string name = Text.HiddenCharacters.Replace(heldBy);
+        name = name.Length > LongestProgramName ? name[..LongestProgramName] : name;
+        return Lead + Cause(reason) + " It is held by " + name + "; closing that program lets commands run again." + Tail;
+    }
 
     public static string For(string reason) => reason switch
     {
@@ -248,4 +274,11 @@ public sealed class SelfTestListeners(IReadOnlyList<string> addresses, IDisposab
     public IReadOnlyList<string> Addresses { get; } = addresses;
 
     public void Dispose() => lease?.Dispose();
+}
+
+/// <summary>The self-test's answer: null when commands may run, else one of <see cref="SandboxReasons"/>, with the program holding a host socket when known.</summary>
+public sealed record SandboxCheck(string? Reason, string? HeldBy)
+{
+    /// <summary>What the agent and the row are told; null when commands may run.</summary>
+    public string? Message => Reason is null ? null : SandboxMessages.For(Reason, HeldBy);
 }

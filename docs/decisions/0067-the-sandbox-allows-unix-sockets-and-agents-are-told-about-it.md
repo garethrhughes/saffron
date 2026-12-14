@@ -42,12 +42,16 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
      writes it refuses the command (`host_socket_unsafe`).
    - Devices are superblock devices, as the dump gives them: a file's device is its mount's, from `/proc/self/mountinfo`
      by the mount id `statx` gives (else the longest mount point over its path), never `statx`'s own device, which on
-     Btrfs is a subvolume's. A shown folder makes its mount's device visible.
+     Btrfs is a subvolume's. A mount id not in the list has it read again, then refuses; no mount id (a kernel older than
+     5.8) refuses. The list is decoded as strict UTF-8. A shown folder makes its mount's device visible.
    - Visibility comes first: a socket on a file system no shown mount or folder is on is passed over unread. One named in a
      hidden place (`/tmp`, `/run`, `/var/tmp`, the home folder but its toolchain binds, the data folder, the deny list) is
      placed as any other if its folder resolves to a shown one; otherwise its name is looked at on the host, and it is passed
-     over only when the socket's own file is there with one link. Gone, another file, or more than one link (it may have been
-     renamed or linked into a shown folder) refuses the command; so does a name under `/proc` on a shown file system.
+     over when the socket's own file is there with one link. When the name is gone, another file's, or one of several, its
+     holders decide (the owner, 2026-12-15, "Skip other-namespace owners"): a holder in Saffron's own mount namespace refuses
+     the command, and the refusal names the program (its `comm`, cleaned, 32 characters, never logged) and says closing it
+     lets commands run again; a socket held only in another mount namespace (a snap, a PrivateTmp service) or with no holder
+     this user can see is passed over (R-076 (d)). A name under `/proc` on a shown file system always refuses.
    - Any other name must be UTF-8 (a throwing decoder), absolute and free of control characters, or the command is
      refused. The name is looked up on the host: a socket there with the same device and inode and one link is covered
      where the sandbox shows it. Otherwise (renamed, replaced, hard-linked) its folder is searched for every entry with that
@@ -59,7 +63,8 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
      whoever holds it. The walk enters a folder on the same mount whatever device `statx` gives it (a Btrfs subvolume) and a
      writable mount inside; not a read-only one. More than 1,000,000 entries or 256 folders deep refuses the command with
      `folder_too_large`: "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or
-     folders nested deeper than 256." (the limit is proposed, for the owner; [feature 0023](../features/0023-working-in-the-sandbox.md)).
+     folders nested deeper than 256." (the limit accepted by the owner, Gareth Hughes, 2026-12-15: "Yes, refuse and say
+     why"; [feature 0023](../features/0023-working-in-the-sandbox.md)).
    - A command shown the rest of its work tree holds the whole tree's folder lease while it runs, so no other thread's
      command in another subfolder of it runs at the same time.
    - `/var/tmp`, and `/var/crash`, `/var/lib/php/sessions` and `/var/metrics` where they are sticky folders anyone may

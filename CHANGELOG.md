@@ -69,7 +69,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Fixed
 
 - **Host sockets stay out of reach.** Commands no longer see `/var/tmp`. A command is refused, and told why, while a socket on the machine that it could reach can't be covered safely; the next command checks again. Each thread keeps the project's command list it started with.
-- **Threads in one repository take turns at commands.** Two threads in different subfolders of one repository no longer run commands at once. A project folder too large to check for sockets refuses commands and says why.
+- **Threads in one repository take turns at commands.** Two threads in different subfolders of one repository no longer run commands at once. A project folder too large to check for sockets refuses commands and says why; a socket refusal names the program holding it.
 
 - **Status words are never cut.** A tool row's "waiting for you", "allowed once · done" and the rest show in full. A step's text output reads as its lines: a run step's output its last 50, other text up to 400. A command that ended outside the folder no longer makes the next start there.
 

@@ -24,10 +24,11 @@ internal sealed partial class ThreadEngine
     {
         ArgumentNullException.ThrowIfNull(request);
         SandboxPolicy? policy = turn.CommandPolicy;
-        string? unavailable = policy is null
-            ? (string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
-            : await commands.CheckAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(cancellationToken).ConfigureAwait(false);
-        string? refusal = unavailable is null ? null : SandboxMessages.For(unavailable);
+        SandboxCheck check = policy is null
+            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
+            : await commands.CheckedAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? unavailable = check.Reason;
+        string? refusal = check.Message;
         if (unavailable is not null)
         {
             notices.SandboxRefused(unavailable);

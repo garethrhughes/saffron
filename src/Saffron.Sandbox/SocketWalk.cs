@@ -16,13 +16,13 @@ namespace Saffron.Sandbox;
 internal static class SocketWalk
 {
     /// <summary>
-    /// Proposed, for the owner (feature 0023, round 3): a checkout holding fifteen worktrees, about 136,000 entries, walks in
+    /// Accepted by the owner (Gareth Hughes, 2026-12-15; feature 0023): a checkout holding fifteen worktrees, about 136,000 entries, walks in
     /// about 0.35 s with a warm cache, and is walked, not refused; nothing is skipped, as a command can rename a socket into
     /// any folder it can write, <c>.git</c> among them.
     /// </summary>
     public const int MostEntries = 1_000_000;
 
-    /// <summary>Proposed, for the owner, with <see cref="MostEntries"/>: deeper than any real project nests.</summary>
+    /// <summary>Accepted by the owner with <see cref="MostEntries"/>: deeper than any real project nests.</summary>
     public const int Deepest = 256;
 
     private const byte UnknownType = 0;

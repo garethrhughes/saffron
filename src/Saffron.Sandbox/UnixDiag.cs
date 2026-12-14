@@ -10,7 +10,8 @@ namespace Saffron.Sandbox;
 /// <param name="IsAbstract">The name is abstract (it began with a NUL byte): it has no place in any file system.</param>
 /// <param name="FileInode">The inode of the socket's file (<c>UNIX_DIAG_VFS</c>, the low 32 bits); null when it has no file: unnamed, abstract, or an accepted connection.</param>
 /// <param name="FileDevice">The file system the socket's file is on; null when it has none.</param>
-internal sealed record DiagSocket(byte[]? Name, bool IsAbstract, uint? FileInode, HostDevice? FileDevice);
+/// <param name="SocketInode">The socket's own inode (<c>udiag_ino</c>): what a holder's descriptor links to, <c>socket:[N]</c>.</param>
+internal sealed record DiagSocket(byte[]? Name, bool IsAbstract, uint? FileInode, HostDevice? FileDevice, uint SocketInode = 0);
 
 /// <summary>
 /// The <c>NETLINK_SOCK_DIAG</c> request for every Unix socket with its name and file (<c>UDIAG_SHOW_NAME | UDIAG_SHOW_VFS</c>),
@@ -168,7 +169,7 @@ internal static class UnixDiag
             at = Aligned(at + length);
         }
 
-        return new DiagSocket(name, isAbstract, inode, device);
+        return new DiagSocket(name, isAbstract, inode, device, BinaryPrimitives.ReadUInt32LittleEndian(body[4..]));
     }
 
     /// <summary>

@@ -73,7 +73,7 @@ public sealed partial class CommandRunner
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private readonly FolderGate _folders;
-    private Task<string?>? _check;
+    private Task<SandboxCheck>? _check;
 
     /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
     public CommandRunner(ICommandSandbox? sandbox, ILogger logger)
@@ -126,12 +126,16 @@ public sealed partial class CommandRunner
     }
 
     /// <summary>As above, with the probe made only by the first caller (it may make a folder and read the home folder).</summary>
-    public Task<string?> CheckAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe)
+    public async Task<string?> CheckAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe) =>
+        (await CheckedAsync(probe).ConfigureAwait(false)).Reason;
+
+    /// <summary>As <see cref="CheckAsync(Func{ValueTuple{SandboxPolicy, IReadOnlyList{string}}})"/>, with the words for the agent and the row.</summary>
+    public Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe)
     {
         ArgumentNullException.ThrowIfNull(probe);
         lock (_gate)
         {
-            if (_check is { IsCompletedSuccessfully: true, Result: SandboxReasons.HostSocketUnsafe })
+            if (_check is { IsCompletedSuccessfully: true, Result.Reason: SandboxReasons.HostSocketUnsafe })
             {
                 _check = null;
             }
@@ -144,13 +148,14 @@ public sealed partial class CommandRunner
         }
     }
 
-    private async Task<string?> SelfTestAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenFile)
+    private async Task<SandboxCheck> SelfTestAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenFile)
     {
         long started = Stopwatch.GetTimestamp();
         string? reason = _sandbox is null ? SandboxReasons.UnsupportedPlatform : _sandbox.Unavailable();
+        string? heldBy = null;
         if (reason is null)
         {
-            reason = await ProbeAsync(_sandbox!, probe, hiddenFile).ConfigureAwait(false);
+            (reason, heldBy) = await ProbeAsync(_sandbox!, probe, hiddenFile).ConfigureAwait(false);
         }
 
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -163,10 +168,10 @@ public sealed partial class CommandRunner
             SelfTestFailedWith(_logger, reason, milliseconds);
         }
 
-        return reason;
+        return new SandboxCheck(reason, heldBy);
     }
 
-    private static async Task<string?> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
+    private static async Task<(string? Reason, string? HeldBy)> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         // Host sockets, made first so the probe's mounts cover them, that it must fail to reach (ADR 0067, point 2).
         SelfTestListeners listeners;
@@ -176,7 +181,7 @@ public sealed partial class CommandRunner
         }
         catch (Exception notListening) when (notListening is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
         {
-            return SandboxReasons.SelfTestFailed;
+            return (SandboxReasons.SelfTestFailed, null);
         }
 
         using SelfTestListeners held = listeners;
@@ -185,20 +190,20 @@ public sealed partial class CommandRunner
         IReadOnlyList<string> masked = sandbox.SelfTestMasked(probe);
         IReadOnlyList<string> unreachable = held.Addresses.Count == 0 ? [] : [SelfTestUnreachableMark, .. held.Addresses];
         IReadOnlyList<string> probes = masked.Count == 0 ? [.. hiddenPaths, .. unreachable] : [.. hiddenPaths, .. unreachable, SelfTestMaskedMark, .. masked];
-        (string output, string control, int? exit, string? failure) = await StartAndReadAsync(
+        (string output, string control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
             sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)
         {
-            return failure;
+            return (failure, heldBy);
         }
 
         if (exit == 0 && output.Contains(SelfTestOk, StringComparison.Ordinal) && !output.Contains(SelfTestFail, StringComparison.Ordinal))
         {
-            return null;
+            return (null, null);
         }
 
         // The program never ran (the sandbox said why on its control stream), or a probe did not hold.
-        return output.Contains(SelfTestOk, StringComparison.Ordinal) ? SandboxReasons.SelfTestFailed : sandbox.ReasonFor(control) ?? SandboxReasons.SelfTestFailed;
+        return (output.Contains(SelfTestOk, StringComparison.Ordinal) ? SandboxReasons.SelfTestFailed : sandbox.ReasonFor(control) ?? SandboxReasons.SelfTestFailed, null);
     }
 
     /// <summary>
@@ -234,7 +239,7 @@ public sealed partial class CommandRunner
         }
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = new();
-        (_, string control, int? exit, string? failure) = await StartAndReadAsync(
+        (_, string control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
             _sandbox, policy, ["-c", Wrapper, "saffron", start, fallback, command], timeout,
             chunk =>
             {
@@ -246,7 +251,7 @@ public sealed partial class CommandRunner
         if (failure is not null)
         {
             CommandFailedToStart(_logger, failure, milliseconds);
-            return Refused(failure);
+            return Refused(failure, heldBy);
         }
 
         string? directory = LastDirectory(control);
@@ -295,8 +300,8 @@ public sealed partial class CommandRunner
             .OrderBy(around => around.Length)
             .FirstOrDefault() ?? policy.WorkingDirectory;
 
-    private static CommandResult Refused(string reason) =>
-        new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason);
+    private static CommandResult Refused(string reason, string? heldBy = null) =>
+        new(SandboxMessages.For(reason, heldBy), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason);
 
     /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>
     public static string? LastDirectory(string control)
@@ -315,8 +320,8 @@ public sealed partial class CommandRunner
     }
 
     /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
-    /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) and a sandbox failure.</returns>
-    private static async Task<(string Output, string Control, int? Exit, string? Failure)> StartAndReadAsync(
+    /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, and the program holding a host socket it refused for.</returns>
+    private static async Task<(string Output, string Control, int? Exit, string? Failure, string? HeldBy)> StartAndReadAsync(
         ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
     {
         ISandboxProcess process;
@@ -326,7 +331,7 @@ public sealed partial class CommandRunner
         }
         catch (SandboxStartException problem)
         {
-            return (string.Empty, string.Empty, null, problem.Reason);
+            return (string.Empty, string.Empty, null, problem.Reason, problem.HeldBy);
         }
 
         await using (process.ConfigureAwait(false))
@@ -358,7 +363,7 @@ public sealed partial class CommandRunner
                 exit = null;
             }
 
-            return (collected.ToString(), controlText.ToString(), exit, null);
+            return (collected.ToString(), controlText.ToString(), exit, null, null);
         }
     }
 

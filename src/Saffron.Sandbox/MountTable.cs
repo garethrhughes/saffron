@@ -7,15 +7,26 @@ namespace Saffron.Sandbox;
 /// <summary>
 /// The host's mounts, from <c>/proc/self/mountinfo</c>: for each, its id, the device of its file system (the superblock's,
 /// <c>s_dev</c>, the one a <c>NETLINK_SOCK_DIAG</c> dump gives), its mount point and whether it is writable. A file's device
-/// is its mount's, found by the mount id <c>statx</c> gives, else by the longest mount point over its path; never the device
-/// <c>statx</c> gives, which on Btrfs is a subvolume's own and on overlayfs may be a layer's (feature 0023, infosec F-1, F-2).
+/// is its mount's, found by the mount id <c>statx</c> gives; never the device <c>statx</c> gives, which on Btrfs is a
+/// subvolume's own and on overlayfs may be a layer's (feature 0023, infosec F-1, F-2). A mount id the list does not hold has
+/// the list read again, then refuses the command; so does no mount id at all (a kernel older than 5.8; infosec N-2). The
+/// list is decoded as strict UTF-8, its escaped bytes too (infosec N-3).
 /// </summary>
 internal sealed class MountTable
 {
-    private readonly Dictionary<ulong, Mount> _byId;
-    private readonly List<Mount> _inOrder;
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private MountTable(List<Mount> inOrder)
+    private readonly Func<string>? _reread;
+    private Dictionary<ulong, Mount> _byId = [];
+    private List<Mount> _inOrder = [];
+
+    private MountTable(List<Mount> inOrder, Func<string>? reread)
+    {
+        _reread = reread;
+        Take(inOrder);
+    }
+
+    private void Take(List<Mount> inOrder)
     {
         _inOrder = inOrder;
         _byId = [];
@@ -25,14 +36,31 @@ internal sealed class MountTable
         }
     }
 
+    /// <summary>The mount list's bytes as text, decoded strictly: bytes that are not UTF-8 refuse the command.</summary>
+    public static string Decode(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        try
+        {
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException failure)
+        {
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+        }
+    }
+
     /// <summary>Each mount's point and device, in the order they were mounted.</summary>
     public IEnumerable<(string Point, HostDevice Device)> Mounts => _inOrder.Select(mount => (mount.Point, mount.Device));
 
     /// <summary>
     /// Reads the mount list. Throws <see cref="SandboxStartException"/> (<see cref="SandboxReasons.HostSocketUnsafe"/>) for a
-    /// line it cannot read: what a command sees cannot then be told.
+    /// line it cannot read: what a command sees cannot then be told. <paramref name="reread"/> gives the list again, for a
+    /// mount made since.
     /// </summary>
-    public static MountTable Parse(string mountInfo)
+    public static MountTable Parse(string mountInfo, Func<string>? reread = null) => new(Read(mountInfo), reread);
+
+    private static List<Mount> Read(string mountInfo)
     {
         ArgumentNullException.ThrowIfNull(mountInfo);
         List<Mount> mounts = [];
@@ -51,33 +79,45 @@ internal sealed class MountTable
             mounts.Add(new Mount(id, device, point, fields[5].Split(',')[0] == "rw"));
         }
 
-        return new MountTable(mounts);
+        return mounts;
     }
 
     /// <summary>
-    /// The device of the file at <paramref name="path"/> reached through mount <paramref name="mountId"/>: that mount's; for
-    /// an id it does not list (0: the kernel did not say), the top mount at the longest mount point over the path. Throws
-    /// <see cref="SandboxStartException"/> when no mount is over it.
+    /// The device of a file reached through mount <paramref name="mountId"/>: that mount's. An id the list does not hold has it
+    /// read again; still missing, or 0 (the kernel did not say), throws <see cref="SandboxStartException"/>.
     /// </summary>
+    /// <param name="path">The file, for nothing but the caller's reading; the mount id alone decides.</param>
     public HostDevice DeviceOf(ulong mountId, string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        if (mountId != 0 && _byId.TryGetValue(mountId, out Mount? mount))
+        if (mountId == 0)
+        {
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+        }
+
+        if (_byId.TryGetValue(mountId, out Mount? mount))
         {
             return mount.Device;
         }
 
-        Mount? over = null;
-        foreach (Mount each in _inOrder)
+        if (_reread is not null)
         {
-            // The later of two mounts at one point is the one on top.
-            if (BwrapArguments.IsInside(path, each.Point) && (over is null || each.Point.Length >= over.Point.Length))
+            try
             {
-                over = each;
+                Take(Read(_reread()));
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+            }
+
+            if (_byId.TryGetValue(mountId, out mount))
+            {
+                return mount.Device;
             }
         }
 
-        return over?.Device ?? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+        throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
     }
 
     /// <summary>Whether mount <paramref name="mountId"/> is writable; null for one it does not list.</summary>
@@ -119,7 +159,14 @@ internal sealed class MountTable
             index += 3;
         }
 
-        return Encoding.UTF8.GetString([.. bytes]);
+        try
+        {
+            return StrictUtf8.GetString([.. bytes]);
+        }
+        catch (DecoderFallbackException)
+        {
+            return null;
+        }
     }
 
     private sealed record Mount(ulong Id, HostDevice Device, string Point, bool Writable);

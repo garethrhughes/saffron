@@ -98,9 +98,10 @@ internal sealed partial class ThreadEngine
 
         SandboxPolicy? policy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
         turn.CommandPolicy = policy;
-        string? unavailable = policy is null
-            ? (string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
-            : await commands.CheckAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(turn.Token).ConfigureAwait(false);
+        SandboxCheck check = policy is null
+            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
+            : await commands.CheckedAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(turn.Token).ConfigureAwait(false);
+        string? unavailable = check.Reason;
         if (unavailable is not null)
         {
             notices.SandboxRefused(unavailable);
@@ -112,7 +113,7 @@ internal sealed partial class ThreadEngine
         PermissionRequest request = new(
             callId, CommandTool, ToolEffect.Runs, TargetOf(command), CommandInput(command), ToolVerdict.Allowed, command, Reason: null, PermissionFlags.None);
         PermissionDecision decision = await DecideAsync(
-            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, unavailable is null ? null : SandboxMessages.For(unavailable), asked,
+            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, check.Message, asked,
             FoldersOf(policy, remembered: null)).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
