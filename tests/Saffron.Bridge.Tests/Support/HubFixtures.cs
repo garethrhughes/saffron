@@ -96,7 +96,7 @@ internal sealed class FakeOwnerReader(IFileIdentityReader real, string realRoot)
 
     public FileIdentity? Read(string path) => Lookup(path).Identity;
 
-    public FileOpening OpenRegularFile(string path) => real.OpenRegularFile(path);
+    public FileOpening OpenRegularFile(string root, string relative) => real.OpenRegularFile(root, relative);
 
     public FileLookup Lookup(string path)
     {

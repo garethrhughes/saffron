@@ -59,8 +59,9 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
     public FileIdentity? Read(string path) => Lookup(path).Identity;
 
     /// <summary>The fake looks and then opens: no test of it races the open (the Linux reader's tests do).</summary>
-    public FileOpening OpenRegularFile(string path)
+    public FileOpening OpenRegularFile(string root, string relative)
     {
+        string path = Path.Combine(root, relative);
         switch (Read(path))
         {
             case null:

@@ -36,12 +36,12 @@ internal static class ThreadFileView
     /// <param name="path">Relative to the first of <paramref name="roots"/>, or absolute.</param>
     /// <param name="roots">The folders the file may be in: the thread's working folder first.</param>
     /// <param name="openRegular">
-    /// Opens a path read-only when it is a regular file and not a link, without waiting on a pipe or a device (M-2), or says
-    /// why not (DQ-199); null where that cannot be done, which refuses every file.
+    /// Opens a path below a real root read-only when it is a regular file and not a link, without leaving the root (R-070) or
+    /// waiting on a pipe or a device (M-2), or says why not (DQ-199); null where that cannot be done, which refuses every file.
     /// </param>
     /// <param name="windows">For tests only.</param>
     public static async Task<FileViewResult> ReadAsync(
-        string path, IReadOnlyList<FileViewRoot> roots, Func<string, FileOpening>? openRegular, CancellationToken cancellationToken, FileViewWindows? windows = null)
+        string path, IReadOnlyList<FileViewRoot> roots, Func<string, string, FileOpening>? openRegular, CancellationToken cancellationToken, FileViewWindows? windows = null)
     {
         // A control character (a line end, an escape) has no place in a path a step names (infosec L-1).
         if (string.IsNullOrWhiteSpace(path) || path.Any(char.IsControl) || roots.Count == 0)
@@ -80,19 +80,32 @@ internal static class ThreadFileView
 
         try
         {
-            // Opened without following a link or waiting, and the open file checked as regular (M-2): a pipe or a device
-            // swapped in since the looks above is refused here, never waited on.
+            // Opened beneath the root without following the last link or waiting, and the open file checked as regular (M-2,
+            // R-070): a folder on the way swapped for a link out of the root opens nothing, and a pipe or a device swapped in
+            // since the looks above is refused here, never waited on.
             windows?.BeforeOpen?.Invoke();
-            FileOpening opening = openRegular(real);
+            FileOpening opening = openRegular(inside, Path.GetRelativePath(inside, real));
             if (opening.Handle is not SafeFileHandle handle)
             {
                 return Refused(ReasonFor(opening.Refusal));
             }
 
-            FileStream stream = new(handle, FileAccess.Read, bufferSize: 1);
+            FileStream stream;
+            try
+            {
+                stream = new(handle, FileAccess.Read, bufferSize: 1);
+            }
+            catch
+            {
+                // Until the stream owns it, the handle is the view's to close (review of R-070's fix).
+                handle.Dispose();
+                throw;
+            }
+
             await using (stream.ConfigureAwait(false))
             {
-                // A folder on the way swapped for a link after the path was resolved: the file opened is elsewhere, or in a git folder.
+                // A folder on the way swapped for a link after the path was resolved: the file opened is elsewhere (where the opener
+                // could not open beneath the root), or in a git folder (a link inside the root is followed, R-070).
                 if (SkillFileWriter.OpenedPath(stream.SafeFileHandle, real) is not string opened || !IsInside(opened, inside) || InGitFolder(opened, inside))
                 {
                     return Refused(FileViewRefusal.OutsideThread);
@@ -191,6 +204,7 @@ internal static class ThreadFileView
         FileOpenRefusal.Missing => FileViewRefusal.Missing,
         FileOpenRefusal.NotAllowed => FileViewRefusal.NotAllowed,
         FileOpenRefusal.Folder => FileViewRefusal.Folder,
+        FileOpenRefusal.Outside => FileViewRefusal.OutsideThread,
         _ => FileViewRefusal.NotAFile,
     };
 
