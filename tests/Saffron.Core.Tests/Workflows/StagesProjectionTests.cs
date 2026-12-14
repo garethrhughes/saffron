@@ -141,6 +141,16 @@ public sealed class StagesProjectionTests
     }
 
     [Fact]
+    public void A_report_path_with_a_hidden_character_from_an_older_event_is_drawn_with_the_replacement_character()
+    {
+        // Infosec over 4c stream D, L-A: the parser refuses such a save_to now; an event written before it is still shown safely.
+        Log log = FinishedBuildWithReview();
+        log.Report("e6", "reports/a\u202Etxt.md");
+
+        StagesProjection.Build(log.Events, Parse(BuildWithReview)).ReportPath.ShouldBe("reports/a\uFFFDtxt.md");
+    }
+
+    [Fact]
     public void A_rows_label_carries_the_meaning_the_returned_block_gives_its_value_never_the_value()
     {
         // The returned block's own classes (DQ-86): changes_requested is Danger, approved is Ok; any other label is Plain.

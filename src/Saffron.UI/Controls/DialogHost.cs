@@ -148,7 +148,9 @@ public sealed class DialogHost : ContentView
         ScreenReader.Announce(request.Title);
 
         // The buttons have native widgets only once the dialog is shown.
-        Dispatcher.Dispatch(FocusButton);
+        // The thread's own dispatcher: the window's, as Show runs on the UI thread. A test's thread has none, and the
+        // dialog is still built and its keys still reach it (re-review of stream D, 1).
+        Microsoft.Maui.Dispatching.Dispatcher.GetForCurrentThread()?.Dispatch(FocusButton);
     }
 
     private void Build(DialogRequest request)

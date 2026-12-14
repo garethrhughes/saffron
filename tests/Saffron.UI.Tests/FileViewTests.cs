@@ -206,6 +206,23 @@ public sealed class FileViewTests : IDisposable
     }
 
     [Fact]
+    public async Task The_dialog_host_moves_the_files_list_for_each_scroll_key()
+    {
+        // Re-review of stream D, 1: the presenter's ScrollRequested reaches the host's list.
+        Files.Set(Id, "docs/plan.md", new FileViewText("# Plan\nline two", IsMarkdown: true));
+        DialogHost host = _harness.Ui.Run(() => new DialogHost { Presenter = _harness.Dialogs });
+        await OpenedAsync("docs/plan.md");
+        VirtualList list = _harness.Ui.Run(() => host.FileList).ShouldNotBeNull();
+        List<ListKey> asked = [];
+        list.KeyAsked += asked.Add;
+
+        _harness.Ui.Run(() => _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyboardStop.PageDown))
+            && _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyboardStop.Home)));
+
+        asked.ShouldBe([ListKey.PageDown, ListKey.Home]);
+    }
+
+    [Fact]
     public async Task A_dialog_with_no_file_leaves_the_scroll_keys_alone()
     {
         Files.Set(Id, "x", new FileViewRefused(FileViewRefusal.TooLarge));

@@ -152,9 +152,13 @@ public sealed class VirtualList : ScrollView
     /// <summary>True once the row at <paramref name="index"/> has a measured height that is still good.</summary>
     public bool HasMeasuredHeight(int index) => index >= 0 && index < _layout.Count && !_layout.IsDirty(index);
 
+    /// <summary>Raised with each key the list is asked to move for, shown or not: for the test that a host passes keys on.</summary>
+    public event Action<ListKey>? KeyAsked;
+
     /// <summary>Moves the view as <paramref name="key"/> asks. Returns false when the list is not shown.</summary>
     public bool HandleKey(ListKey key)
     {
+        KeyAsked?.Invoke(key);
         if (!IsVisible || Height <= 0)
         {
             return false;

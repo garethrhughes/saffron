@@ -102,6 +102,8 @@ internal sealed class NoFileIdentityReader : IFileIdentityReader
     public FileLookup Lookup(string path) => new(null, IsAbsent: false);
 
     public bool IsPrivateGroup(uint groupId) => false;
+
+    public Microsoft.Win32.SafeHandles.SafeFileHandle? OpenRegularFile(string path) => null;
 }
 
 /// <summary>The hub when the head gives none: every run is refused, so nothing is decided and a turn with tools fails closed.</summary>

@@ -9,5 +9,17 @@ namespace Saffron.UI.Infrastructure;
 /// </summary>
 public static class ScreenReader
 {
-    public static Action<string> Announce { get; set; } = static text => SemanticScreenReader.Default.Announce(text);
+    public static Action<string> Announce { get; set; } = AnnounceThroughMaui;
+
+    // Where no head is loaded (a test's process) MAUI has only its reference assembly: there is no screen reader to tell.
+    private static void AnnounceThroughMaui(string text)
+    {
+        try
+        {
+            SemanticScreenReader.Default.Announce(text);
+        }
+        catch (NotImplementedException)
+        {
+        }
+    }
 }

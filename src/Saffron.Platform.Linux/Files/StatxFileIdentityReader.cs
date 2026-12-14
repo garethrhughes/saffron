@@ -26,6 +26,25 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm ? 0x8000 : 0x20000;
 
+    private readonly Func<string, int, int> _open;
+
+    public StatxFileIdentityReader()
+        : this(null)
+    {
+    }
+
+    /// <summary>For tests: <paramref name="openFile"/> stands in for open(2), so a test sees the flags a call asks for.</summary>
+    internal StatxFileIdentityReader(Func<string, int, int>? openFile) => _open = openFile ?? open;
+
+    /// <summary>open(2)'s flags for <see cref="OpenRegularFile"/>: read-only, no link followed, never waiting.</summary>
+    internal static int OpenRegularFlags => ReadOnly | NonBlocking | NoControllingTerminal | CloseOnExec | NoFollow;
+
+    /// <summary>open(2) itself, for a test's stand-in to call once it has checked the flags.</summary>
+    internal static int SystemOpen(string path, int flags) => open(path, flags);
+
+    /// <summary>The flags a test requires before letting an open through: no link followed, never waiting.</summary>
+    internal static int NeverWaitsOrFollows => NonBlocking | NoFollow;
+
     // What the reader needs back: type, mode, owner, group, inode, size, and the modification and status-change times.
     private const uint Needed = 0x1 | 0x2 | 0x8 | 0x10 | 0x40 | 0x80 | 0x100 | 0x200;
     private const uint TypeMask = 0xF000;
@@ -73,16 +92,11 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
             IsAbsent: false);
     }
 
-    /// <summary>
-    /// Feature 0005, infosec F-2. The open follows no link (<c>O_NOFOLLOW</c>) and waits on nothing
-    /// (<c>O_NONBLOCK</c>: a FIFO with no writer opens at once instead of blocking for ever); then the open file itself
-    /// is looked at, so what is read is the regular file that was opened, whatever the path names a moment later.
-    /// </summary>
     /// <summary>Infosec over 4c streams A and D, M-2: opened without following a link or waiting, then the open file checked.</summary>
     public SafeFileHandle? OpenRegularFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        int descriptor = open(path, ReadOnly | NonBlocking | NoControllingTerminal | CloseOnExec | NoFollow);
+        int descriptor = _open(path, OpenRegularFlags);
         if (descriptor < 0)
         {
             return null;
@@ -100,6 +114,11 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
         return handle;
     }
 
+    /// <summary>
+    /// Feature 0005, infosec F-2. The open follows no link (<c>O_NOFOLLOW</c>) and waits on nothing
+    /// (<c>O_NONBLOCK</c>: a FIFO with no writer opens at once instead of blocking for ever); then the open file itself
+    /// is looked at, so what is read is the regular file that was opened, whatever the path names a moment later.
+    /// </summary>
     public byte[]? ReadSmallRegularFile(string path, long most)
     {
         ArgumentNullException.ThrowIfNull(path);

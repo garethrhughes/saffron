@@ -41,36 +41,21 @@ public interface IFileIdentityReader
     bool IsPrivateGroup(uint groupId);
 
     /// <summary>
+    /// The path opened read-only when it is a regular file and not itself a link (feature 0018, section 4; infosec over 4c
+    /// streams A and D, M-2); null for anything else, or when it cannot be opened. The Linux implementation opens with
+    /// <c>O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC</c> and then checks the open file is regular, so a pipe or a device
+    /// swapped in after any look is neither read nor waited on. There is no default that looks and then opens: every reader
+    /// says how it opens (infosec over 4c, so a production reader cannot fall back to the racy order silently).
+    /// </summary>
+    SafeFileHandle? OpenRegularFile(string path);
+
+    /// <summary>
     /// The bytes of a small file that is not Saffron's own (feature 0005, infosec F-2), only when the path is a regular
     /// file, not a link, of at most <paramref name="most"/> bytes. Null for anything else: nothing there, a link, a
     /// folder, a FIFO, a device, a larger file, or a file that cannot be read. The Linux implementation opens without
     /// following a link and without blocking, then checks the open file itself, so nothing swapped in between the look and
     /// the open is read or waited on. This default looks first and then reads, for a platform or a fake without that.
     /// </summary>
-    /// <summary>
-    /// The path opened read-only when it is a regular file and not itself a link (feature 0018, section 4; infosec over 4c
-    /// streams A and D, M-2); null for anything else, or when it cannot be opened. The Linux implementation opens with
-    /// <c>O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC</c> and then checks the open file is regular, so a pipe or a device
-    /// swapped in after any look is neither read nor waited on. This default looks first and then opens, for a platform or a
-    /// fake without that.
-    /// </summary>
-    SafeFileHandle? OpenRegularFile(string path)
-    {
-        if (Read(path) is not { IsRegularFile: true, IsLink: false })
-        {
-            return null;
-        }
-
-        try
-        {
-            return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
     byte[]? ReadSmallRegularFile(string path, long most)
     {
         if (Read(path) is not { IsRegularFile: true, IsLink: false } identity || identity.Size > most)
