@@ -11,6 +11,12 @@ public sealed partial class CommitView : ContentView
         InitializeComponent();
     }
 
+    /// <summary>
+    /// One of the panel's text boxes has the keyboard: the message, the rule or the report's folder. A text box is not a keyboard stop,
+    /// so the thread asks here too when it decides whether focus was inside the panel (reviewer of stream B, accessibility).
+    /// </summary>
+    public bool HasFocusedInput => MessageEditor.IsFocused || RuleEditor.IsFocused || ReportFolderEntry.IsFocused;
+
     /// <summary>The close button of the panel over the thread (DQ-91), at the header's right. Its binding context is its owner's.</summary>
     public View? CloseButton
     {

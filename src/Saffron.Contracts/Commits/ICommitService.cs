@@ -108,6 +108,12 @@ public sealed record CommitState(
     /// <summary>The thread's project, for its review rule (<see cref="IReviewRules"/>); null when there is no commit to offer.</summary>
     public string? ProjectId { get; init; }
 
+    /// <summary>
+    /// Which steps ran on these changes and how (proposal 0003, C; ADR 0058 point 10): a rule's reviewer that never ran first, then each
+    /// step in the order it first ran, its newest run speaking for it. Empty when no step ran.
+    /// </summary>
+    public IReadOnlyList<StepRan> Steps { get; init; } = [];
+
     /// <summary>The project's stored answer to running the user's hooks.</summary>
     public HooksAnswer Hooks { get; init; }
 
@@ -268,3 +274,21 @@ public interface ICommitMessageDrafts
 
 /// <param name="Message">The drafted message; null when the draft could not be made (the box stays empty with a sentence).</param>
 public sealed record CommitDraft(string? Message);
+
+/// <summary>One step of the steps-ran summary: its name (the workflow step's id, or the agent's name) and how it ran.</summary>
+public sealed record StepRan(string Name, StepRanStatus Status);
+
+public enum StepRanStatus
+{
+    /// <summary>A reviewer the rule names that never ran in the thread.</summary>
+    NotRun,
+
+    /// <summary>It completed on the tree a commit takes now.</summary>
+    Ran,
+
+    /// <summary>It completed, on an earlier version: the files changed since.</summary>
+    ChangedSince,
+
+    /// <summary>Its newest run failed or was stopped.</summary>
+    Failed,
+}

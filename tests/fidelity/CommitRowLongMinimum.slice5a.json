@@ -1,0 +1,34 @@
+{
+  "frame": "A commit row with its longest content at the minimum window (no frame)",
+  "note": "Feature 0020, AC-7, reviewer of stream B, Major 3, on the commit-row-long fixture (a commit with a 72-character first line, a long branch, without review, changed by a hook, and the steps that ran): a REGRESSION GUARD written from DQ-217's provisional row, not a designer frame. The first line takes the room left and is cut; the branch is at most 200; the time ends at the column's edge; the marks and the steps-ran summary on the note line under it. Each box's y is judged from the row's top (anchor); the row's own y depends on the transcript above it.",
+  "elements": [
+    {
+      "id": "div:commit row",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:commit first line",
+      "anchor": "div:commit row"
+    },
+    {
+      "id": "span:commit branch",
+      "anchor": "div:commit row"
+    },
+    {
+      "id": "span:commit time",
+      "anchor": "div:commit row"
+    },
+    {
+      "id": "span:commit marks",
+      "anchor": "div:commit row"
+    },
+    {
+      "id": "span:commit steps",
+      "anchor": "div:commit row"
+    }
+  ]
+}

@@ -183,5 +183,8 @@ public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item
 
     public string Time { get; } = time;
 
-    public string AccessibleName => string.Join(", ", new[] { Committed, FirstLine, "on " + Branch, WithoutReview, ChangedByHooks, Time }.Where(part => part.Length > 0));
+    /// <summary>Which steps ran on what was committed (AC-7), under the line; empty for a commit recorded before it was kept.</summary>
+    public string Steps { get; } = Saffron.UI.Commits.CommitSentences.StepsRan(item.Steps);
+
+    public string AccessibleName => string.Join(", ", new[] { Committed, FirstLine, "on " + Branch, WithoutReview, ChangedByHooks, Steps, Time }.Where(part => part.Length > 0));
 }

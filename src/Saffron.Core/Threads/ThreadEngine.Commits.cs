@@ -9,6 +9,7 @@ using Saffron.Core.Changes;
 using Saffron.Core.Commits;
 using Saffron.Core.Git;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
 
@@ -193,7 +194,7 @@ internal sealed partial class ThreadEngine : ICommitService
                 return new CommitRefused(RefusalOf(refused.Code), refused.Reason);
             }
 
-            CommitMade recorded = await RecordCommitAsync(entry, made, state.Tree!, message, waived ? null : prepared.Covering).ConfigureAwait(false);
+            CommitMade recorded = await RecordCommitAsync(entry, made, state, message, waived ? null : prepared.Covering).ConfigureAwait(false);
             CommitWritten(logger, prepared.Paths.Count, waived);
             return new Committed(recorded);
         }
@@ -243,12 +244,14 @@ internal sealed partial class ThreadEngine : ICommitService
             && string.Equals(Path.TrimEndingDirectorySeparator(place.WorkTree), Path.TrimEndingDirectorySeparator(workTree), StringComparison.Ordinal));
 
     /// <summary>Writes <c>review_waived</c> (without review) and <c>commit_made</c> in one flushed command, after git made the commit.</summary>
-    private async Task<CommitMade> RecordCommitAsync(ThreadEntry entry, GitCommitMade made, string tree, string message, IReadOnlyList<ReviewerExecution>? covering)
+    private async Task<CommitMade> RecordCommitAsync(ThreadEntry entry, GitCommitMade made, CommitState state, string message, IReadOnlyList<ReviewerExecution>? covering)
     {
+        string tree = state.Tree!;
         CommitMadePayload payload = new(
             made.Commit, made.Tree ?? tree, made.Branch, message,
             covering is null ? null : [.. covering.Select(review => new CommitReviewPayload(review.Agent, review.Id, review.Step))],
-            WithoutReview: covering is null ? true : null, HooksRan: made.HooksRan, ChangedByHooks: made.ChangedByHooks ? true : null, ReviewedTree: tree);
+            WithoutReview: covering is null ? true : null, HooksRan: made.HooksRan, ChangedByHooks: made.ChangedByHooks ? true : null, ReviewedTree: tree,
+            Steps: state.Steps.Count == 0 ? null : [.. state.Steps.Select(step => new CommitStepPayload(step.Name, step.Status))]);
         ValueTask stored;
         DateTimeOffset at;
         using (entry.Enter())
@@ -386,7 +389,8 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         IReadOnlyList<ReviewRequirement>? rule = ReviewRules is null ? null : await ReviewRules.RuleAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
-        (ReviewCheck check, IReadOnlyList<ReviewerExecution> covering) = ReviewCoverage.Check(rule, new ReviewHistory(history.Executions, rows, history.FailedSnapshotSeqs), tree);
+        ReviewHistory reviewHistory = new(history.Executions, rows, history.FailedSnapshotSeqs);
+        (ReviewCheck check, IReadOnlyList<ReviewerExecution> covering) = ReviewCoverage.Check(rule, reviewHistory, tree);
 
         List<ChangedFile> files = [];
         List<ReadOnlyMemory<byte>> paths = [];
@@ -412,6 +416,7 @@ internal sealed partial class ThreadEngine : ICommitService
         CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit)
         {
             ProjectId = looked.ProjectId,
+            Steps = StepsRan.Summarise(check, reviewHistory, tree),
             HooksWillRun = hooks.WillRun,
             Hooks = answer,
             TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
@@ -550,9 +555,10 @@ internal sealed partial class ThreadEngine : ICommitService
 
     private static CommitMade MadeOf(CommitMadePayload payload, IReadOnlyList<ReviewRef> reviews, DateTimeOffset at)
     {
-        string firstLine = payload.Message.Split('\n', 2)[0];
+        // What the panel draws: the branch and the first line with each hidden character as U+FFFD (infosec, L-3).
+        string firstLine = HiddenCharacters.Replace(payload.Message.Split('\n', 2)[0]);
         string shortCommit = payload.Commit.Length <= ShortCommitLength ? payload.Commit : payload.Commit[..ShortCommitLength];
-        return new CommitMade(payload.Commit, shortCommit, payload.Branch, firstLine, payload.WithoutReview == true, reviews, at)
+        return new CommitMade(payload.Commit, shortCommit, HiddenCharacters.Replace(payload.Branch), firstLine, payload.WithoutReview == true, reviews, at)
         {
             HooksRan = payload.HooksRan == true,
             ChangedByHooks = payload.ChangedByHooks == true,

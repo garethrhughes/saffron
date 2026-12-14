@@ -37,7 +37,12 @@ public sealed class CommitPanelTests : IDisposable
         _panel = new CommitViewModel(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread);
     }
 
-    public void Dispose() => _harness.Dispose();
+    public void Dispose()
+    {
+        _panel.Dispose();
+        _disposables.ForEach(disposable => disposable.Dispose());
+        _harness.Dispose();
+    }
 
     private static CommitState State(bool met, params ReviewerCheck[] reviewers) =>
         new(Thread, CommitUnavailable.None, Tree, TwoFiles, MoreFiles: 0, new ReviewCheck(met, reviewers.Length > 0 ? reviewers : [Passed("reviewer")]), LastCommit: null);
@@ -47,6 +52,7 @@ public sealed class CommitPanelTests : IDisposable
     private async Task ShowAsync(CommitState state)
     {
         _harness.World.Commits.Set(state);
+        _harness.Ui.Post(() => _panel.SetShown(true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting);
     }
@@ -95,6 +101,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         // On the real UI thread a post runs after the poster goes on: the draft must still be asked for (regression, WsDone capture).
         _harness.World.Commits.Set(State(met: true));
+        _harness.Ui.Post(() => _panel.SetShown(true));
         Task refresh;
         using (_harness.Ui.Hold())
         {
@@ -251,6 +258,7 @@ public sealed class CommitPanelTests : IDisposable
     public async Task A_message_the_user_typed_is_never_replaced_by_the_draft()
     {
         _harness.World.Commits.Set(State(met: true));
+        _harness.Ui.Post(() => _panel.SetShown(true));
         _harness.Ui.Post(() => _panel.Message = "Mine");
 
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
@@ -267,5 +275,402 @@ public sealed class CommitPanelTests : IDisposable
 
         _harness.Ui.Run(() => _panel.IsOffered).ShouldBeFalse();
         _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+    }
+
+    // Reviewer, Major 1: the diff leaves the machine only once the panel is shown.
+
+    [Fact]
+    public async Task Reading_the_state_while_the_panel_is_not_shown_asks_for_no_draft()
+    {
+        _harness.World.Commits.Set(State(met: true));
+
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.Ui.Until(() => _panel.HasArrived);
+
+        (_harness.World.CommitDrafts.Asked.Count, _harness.Ui.Run(() => _panel.IsDrafting)).ShouldBe((0, false));
+    }
+
+    [Fact]
+    public async Task Showing_the_panel_asks_for_the_draft_once()
+    {
+        _harness.World.Commits.Set(State(met: true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.Ui.Until(() => _panel.HasArrived);
+
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await _harness.Ui.Until(() => _panel.Message.Length > 0);
+        _harness.Ui.Post(() => _panel.SetShown(false));
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+
+        _harness.World.CommitDrafts.Asked.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Disposing_the_panel_cancels_a_draft_in_flight()
+    {
+        _harness.World.CommitDrafts.Hold = new TaskCompletionSource();
+        _harness.World.Commits.Set(State(met: true));
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+        _harness.Ui.Post(_panel.Dispose);
+
+        _harness.World.CommitDrafts.LastToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    // Reviewer, Major 2: a draft made for a tree that is gone goes with it.
+
+    [Fact]
+    public async Task A_draft_is_cleared_when_the_thread_works_again_and_a_new_one_is_asked_for_after()
+    {
+        await ShowAsync(State(met: true));
+        _harness.World.CommitDrafts.Draft = "Second draft";
+
+        _harness.Ui.Post(_panel.Withdraw);
+        _harness.Ui.Run(() => (_panel.Message, _panel.DraftLine)).ShouldBe((string.Empty, string.Empty));
+        _harness.World.Commits.Set(State(met: true) with { Tree = "tree-2" });
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.Ui.Until(() => _panel.Message == "Second draft");
+
+        (_harness.World.CommitDrafts.Asked.Count, _harness.Ui.Run(() => _panel.DraftLine)).ShouldBe((2, CommitSentences.Drafted));
+    }
+
+    [Fact]
+    public async Task A_draft_for_a_tree_that_changed_is_replaced_by_one_for_the_new_tree()
+    {
+        await ShowAsync(State(met: true));
+        _harness.World.CommitDrafts.Draft = "Second draft";
+        _harness.World.Commits.Set(State(met: true) with { Tree = "tree-2" });
+
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.Ui.Until(() => _panel.Message == "Second draft");
+
+        _harness.World.CommitDrafts.Asked.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_message_typed_before_the_thread_works_again_is_kept()
+    {
+        await ShowAsync(State(met: true));
+        _harness.Ui.Post(() => _panel.Message = "Mine");
+
+        _harness.Ui.Post(_panel.Withdraw);
+
+        _harness.Ui.Run(() => _panel.Message).ShouldBe("Mine");
+    }
+
+    [Fact]
+    public async Task A_draft_that_arrives_after_the_thread_works_again_is_dropped()
+    {
+        _harness.World.CommitDrafts.Hold = new TaskCompletionSource();
+        _harness.World.Commits.Set(State(met: true));
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        _harness.Ui.Post(_panel.Withdraw);
+
+        using (_harness.Ui.Hold())
+        {
+            Task applied = _harness.Ui.QueuedAsync();
+            _harness.World.CommitDrafts.Hold.SetResult();
+            await applied;
+        }
+
+        _harness.Ui.Run(() => (_panel.Message, _panel.DraftLine)).ShouldBe((string.Empty, string.Empty));
+    }
+
+    // Reviewer, Major 5: each of these fails when the guard it names is taken out.
+
+    [Fact]
+    public async Task A_message_typed_while_the_draft_is_on_its_way_is_kept()
+    {
+        _harness.World.CommitDrafts.Hold = new TaskCompletionSource();
+        _harness.World.Commits.Set(State(met: true));
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        _harness.Ui.Post(() => _panel.Message = "Mine");
+
+        using (_harness.Ui.Hold())
+        {
+            Task applied = _harness.Ui.QueuedAsync();
+            _harness.World.CommitDrafts.Hold.SetResult();
+            await applied;
+        }
+
+        _harness.Ui.Run(() => (_panel.Message, _panel.DraftLine, _panel.IsDrafting)).ShouldBe(("Mine", CommitSentences.OwnMessage, false));
+    }
+
+    [Fact]
+    public async Task Commit_without_review_is_not_offered_while_the_rule_is_met()
+    {
+        await ShowAsync(State(met: true));
+
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.CanCommitWithoutReview)).ShouldBe((true, false));
+    }
+
+    [Fact]
+    public async Task Commit_is_off_while_a_commit_is_under_way()
+    {
+        await ShowAsync(State(met: true) with { HooksWillRun = true, Hooks = HooksAnswer.NotAsked });
+
+        Task commit = _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        bool canCommit = _harness.Ui.Run(() => _panel.CanCommit);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
+        await commit;
+
+        canCommit.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_draft_that_throws_says_it_was_not_drafted_and_stops_drafting()
+    {
+        _harness.World.CommitDrafts.Failure = new InvalidOperationException("The fake was told to fail.");
+
+        await ShowAsync(State(met: true));
+
+        _harness.Ui.Run(() => (_panel.IsDrafting, _panel.DraftLine, _panel.Message)).ShouldBe((false, CommitSentences.NotDrafted, string.Empty));
+    }
+
+    [Fact]
+    public async Task A_state_that_cannot_be_read_still_arrives_with_nothing_offered()
+    {
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+
+        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.Ui.Until(() => _panel.HasArrived);
+
+        (_harness.Ui.Run(() => _panel.IsOffered), _harness.World.CommitDrafts.Asked.Count).ShouldBe((false, 0));
+    }
+
+    // The rule section (AC-1, DQ-218).
+
+    [Fact]
+    public async Task Change_puts_the_rule_in_the_box_as_text()
+    {
+        CommitViewModel panel = WithRules();
+        await _harness.World.ReviewRules.SetAsync(Project, [new("reviewer", "verdict == \"pass\""), new("mine", "ok == true", FromProject: true)], CancellationToken.None);
+        await ShowAsync(panel, State(met: true));
+
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => panel.IsEditingRule);
+
+        _harness.Ui.Run(() => panel.RuleDraft).ShouldBe("reviewer: verdict == \"pass\"\nproject mine: ok == true");
+    }
+
+    [Fact]
+    public async Task Save_rule_sets_the_rule_the_box_says()
+    {
+        CommitViewModel panel = WithRules();
+        await ShowAsync(panel, State(met: true));
+        _harness.Ui.Post(() => panel.RuleDraft = "infosec: verdict == \"approved\"\nproject mine: ok == true\n");
+
+        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
+
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers
+            .ShouldBe([new("infosec", "verdict == \"approved\""), new("mine", "ok == true", FromProject: true)]);
+    }
+
+    [Fact]
+    public async Task A_rule_box_with_a_line_that_is_not_a_reviewer_says_how_to_write_one_and_sets_nothing()
+    {
+        CommitViewModel panel = WithRules();
+        await ShowAsync(panel, State(met: true));
+        _harness.Ui.Post(() => panel.RuleDraft = "infosec approved");
+
+        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => panel.RuleProblem).ShouldBe(CommitSentences.RuleHint);
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).IsDefault.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_rule_the_engine_refuses_keeps_the_box_open_with_its_reason()
+    {
+        CommitViewModel panel = WithRules();
+        await ShowAsync(panel, State(met: true));
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => panel.IsEditingRule);
+        _harness.World.ReviewRules.RefuseNextSet = "Mine is not an agent's name.";
+        _harness.Ui.Post(() => panel.RuleDraft = "Mine: ok == true");
+
+        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => panel.RuleProblem.Length > 0);
+
+        _harness.Ui.Run(() => (panel.RuleProblem, panel.IsEditingRule)).ShouldBe(("Mine is not an agent's name.", true));
+    }
+
+    [Fact]
+    public void The_rule_box_is_read_one_reviewer_a_line_with_the_project_mark() =>
+        CommitSentences.ParseRule(" reviewer : verdict == \"pass\" \n\nproject mine: ok == true").ShouldBe(
+            [new ReviewRequirement("reviewer", "verdict == \"pass\""), new ReviewRequirement("mine", "ok == true", FromProject: true)]);
+
+    [Fact]
+    public void A_rule_line_with_no_agent_is_not_read() =>
+        CommitSentences.ParseRule("reviewer: ok\n: ok == true").ShouldBeNull();
+
+    [Fact]
+    public async Task The_suggestion_says_each_reviewer_with_its_condition_and_accepting_adds_them()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
+        await ShowAsync(panel, State(met: true));
+        _harness.Ui.Run(() => panel.SuggestionLine).ShouldBe("The repository suggests adding infosec: verdict == \"approved\".");
+
+        await _harness.Ui.RunAsync(() => panel.AcceptSuggestionCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => !panel.ShowsSuggestion);
+
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers.Select(reviewer => reviewer.Agent).ShouldBe(["reviewer", "infosec"]);
+    }
+
+    [Fact]
+    public async Task Refusing_the_suggestion_hides_it_and_leaves_the_rule()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
+        await ShowAsync(panel, State(met: true));
+
+        await _harness.Ui.RunAsync(() => panel.RefuseSuggestionCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => !panel.ShowsSuggestion);
+
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).IsDefault.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_suggestion_draws_a_hidden_character_as_a_replacement() =>
+        CommitSentences.Suggestion(new RuleSuggestion("s1", [new("infosec", "verdict == \"a\u202Eb\"")], Problem: null))
+            .ShouldBe("The repository suggests adding infosec: verdict == \"a\uFFFDb\".");
+
+    // Saving the workflow's report (AC-13).
+
+    [Fact]
+    public async Task Save_report_saves_the_reports_name_into_the_folder_named_and_says_where()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.Files.SaveAnswer = new ReportSaved("docs/reports/provider-interface.md");
+        _harness.Ui.Post(() => panel.ReportName = "provider-interface.md");
+        await ShowAsync(panel, State(met: true));
+        _harness.Ui.Post(() => panel.ReportFolder = " docs/reports ");
+
+        await _harness.Ui.RunAsync(() => panel.SaveReportCommand.ExecuteAsync(null));
+
+        _harness.World.Files.Saves.ShouldBe([(Thread, "provider-interface.md", "docs/reports")]);
+        _harness.Ui.Run(() => panel.ReportLine).ShouldBe("Saved as docs/reports/provider-interface.md.");
+    }
+
+    [Fact]
+    public async Task A_second_save_while_one_is_under_way_does_nothing()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.Files.HoldSave = new TaskCompletionSource();
+        _harness.Ui.Post(() => panel.ReportName = "provider-interface.md");
+        await ShowAsync(panel, State(met: true));
+
+        Task first = _harness.Ui.RunAsync(() => panel.SaveReportCommand.ExecuteAsync(null));
+        await _harness.World.Files.FirstSave.Task.WaitAsync(TestContext.Current.CancellationToken);
+        Task second = _harness.Ui.RunAsync(() => panel.SaveReportCommand.ExecuteAsync(null));
+        _harness.World.Files.HoldSave.SetResult();
+        await Task.WhenAll(first, second);
+
+        _harness.World.Files.Saves.Count.ShouldBe(1);
+    }
+
+    // What a screen reader is told.
+
+    [Fact]
+    public async Task A_commit_made_is_announced()
+    {
+        List<string> said = [];
+        _panel.Announced += said.Add;
+        await ShowAsync(State(met: true));
+
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.CommittedLine.Length > 0);
+
+        said.ShouldBe(["Committed 0101010 on saffron/fixture."]);
+    }
+
+    [Fact]
+    public async Task A_refused_commit_is_announced()
+    {
+        List<string> said = [];
+        _panel.Announced += said.Add;
+        await ShowAsync(State(met: true));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.TreeChanged);
+
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0);
+
+        said.ShouldBe([CommitSentences.Refusal(new CommitRefused(CommitRefusal.TreeChanged))]);
+    }
+
+    [Fact]
+    public async Task Each_file_row_says_its_change_in_words_to_a_screen_reader()
+    {
+        await ShowAsync(State(met: true));
+
+        _harness.Ui.Run(() => _panel.FileRows.Select(file => file.AccessibleName).ToList())
+            .ShouldBe(["Modified src/core/session.ts", "Added src/providers/registry.ts"]);
+    }
+
+    [Fact]
+    public async Task The_hooks_line_alone_shows_the_status_strip()
+    {
+        await ShowAsync(State(met: true) with { HooksWillRun = true, Hooks = HooksAnswer.Skip });
+
+        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsStatus)).ShouldBe((false, true, true));
+    }
+
+    [Fact]
+    public async Task The_attributes_warning_alone_shows_the_status_strip()
+    {
+        await ShowAsync(State(met: true) with { TouchesHooksOrAttributes = true });
+
+        _harness.Ui.Run(() => _panel.ShowsStatus).ShouldBeTrue();
+    }
+
+    private const string Project = "project-1";
+
+    private CommitViewModel WithRules()
+    {
+        CommitViewModel panel = new(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread)
+        {
+            Rules = _harness.World.ReviewRules,
+            ThreadFiles = _harness.World.Files,
+        };
+        _disposables.Add(panel);
+        return panel;
+    }
+
+    private readonly List<IDisposable> _disposables = [];
+
+    private async Task ShowAsync(CommitViewModel panel, CommitState state)
+    {
+        _harness.World.Commits.Set(state with { ProjectId = Project });
+        _harness.Ui.Post(() => panel.SetShown(true));
+        await _harness.Ui.RunAsync(panel.RefreshAsync);
+        await _harness.Ui.Until(() => panel.HasArrived && !panel.IsDrafting);
+    }
+
+    [Fact]
+    public async Task The_panel_says_which_steps_ran_on_these_changes_a_missing_reviewer_first()
+    {
+        await ShowAsync(State(met: false) with
+        {
+            Steps = [new StepRan("infosec", StepRanStatus.NotRun), new StepRan("build", StepRanStatus.Ran), new StepRan("checks", StepRanStatus.Failed), new StepRan("review", StepRanStatus.ChangedSince)],
+        });
+
+        _harness.Ui.Run(() => _panel.StepsLine).ShouldBe("Steps: infosec didn't run, build ran, checks failed, review ran on an earlier version.");
+    }
+
+    [Fact]
+    public async Task No_step_ran_draws_no_steps_line()
+    {
+        await ShowAsync(State(met: true));
+
+        _harness.Ui.Run(() => _panel.ShowsStepsLine).ShouldBeFalse();
     }
 }

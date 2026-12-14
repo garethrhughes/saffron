@@ -91,6 +91,9 @@ public static class CommitSentences
 
     public const string ChangeRule = "Change";
 
+    /// <summary>What a screen reader says for the rule section's Change.</summary>
+    public const string ChangeRuleName = "Change the review rule";
+
     public const string SaveRule = "Save rule";
 
     public const string CancelRule = "Cancel";
@@ -111,6 +114,31 @@ public static class CommitSentences
     public const string ProjectPrefix = "project ";
 
     /// <summary>WsDone's file mark for a change.</summary>
+    /// <summary>
+    /// Provisional (AC-7; proposal 0003, C): which steps ran on these changes, a rule's reviewer that never ran first. "Steps: infosec
+    /// didn't run, developer ran, reviewer ran." Empty when no step ran.
+    /// </summary>
+    public static string StepsRan(IReadOnlyList<StepRan> steps)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        return steps.Count == 0 ? string.Empty : "Steps: " + string.Join(", ", steps.Select(step => Visible(step.Name) + " " + step.Status switch
+        {
+            StepRanStatus.NotRun => "didn't run",
+            StepRanStatus.Failed => "failed",
+            StepRanStatus.ChangedSince => "ran on an earlier version",
+            _ => "ran",
+        })) + ".";
+    }
+
+    /// <summary>A file row for a screen reader: "Added src/a.ts", from the row's mark.</summary>
+    public static string FileRowName(string mark, string path) => mark switch
+    {
+        "A" => "Added " + path,
+        "D" => "Deleted " + path,
+        "R" => "Renamed " + path,
+        _ => "Modified " + path,
+    };
+
     public static string Mark(ChangeKind kind) => kind switch
     {
         ChangeKind.Added => "A",
@@ -141,7 +169,7 @@ public static class CommitSentences
     public static string Committed(CommitMade made)
     {
         ArgumentNullException.ThrowIfNull(made);
-        return $"Committed {made.ShortCommit} on {made.Branch}." + (made.ChangedByHooks ? " " + ChangedByHooks : string.Empty);
+        return $"Committed {made.ShortCommit} on {Visible(made.Branch)}." + (made.ChangedByHooks ? " " + ChangedByHooks : string.Empty);
     }
 
     /// <summary>Provisional (DQ-217).</summary>
@@ -240,13 +268,32 @@ public static class CommitSentences
         return reviewers;
     }
 
-    /// <summary>Provisional (DQ-218): "The repository suggests adding infosec."</summary>
+    /// <summary>
+    /// Provisional (DQ-218): "The repository suggests adding infosec: verdict == "approved"." Each reviewer with its condition, so
+    /// what accepting binds is read before it is accepted (AC-1). The engine refuses a suggestion with a hidden character; one that
+    /// reached here would still be drawn as U+FFFD.
+    /// </summary>
     public static string Suggestion(RuleSuggestion suggestion)
     {
         ArgumentNullException.ThrowIfNull(suggestion);
         return suggestion.Problem is { } problem
-            ? "The repository's review suggestion can't be read: " + problem
-            : "The repository suggests adding " + string.Join(", ", suggestion.Adds.Select(add => add.Agent)) + ".";
+            ? "The repository's review suggestion can't be read: " + Visible(problem)
+            : "The repository suggests adding " + string.Join("; ", suggestion.Adds.Select(add => Visible(add.Agent) + ": " + Visible(add.Condition))) + ".";
+    }
+
+    /// <summary>Each character that draws as nothing or moves its neighbours as U+FFFD; a pair of surrogates is kept.</summary>
+    internal static string Visible(string text)
+    {
+        System.Text.StringBuilder drawn = new(text.Length);
+        foreach (System.Text.Rune rune in text.EnumerateRunes())
+        {
+            bool hidden = System.Text.Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse
+                or UnicodeCategory.OtherNotAssigned;
+            drawn.Append(hidden ? "\uFFFD" : rune.ToString());
+        }
+
+        return drawn.ToString();
     }
 
     /// <summary>The rule's reviewers in one line, under the section's title.</summary>

@@ -8,6 +8,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
 
@@ -196,7 +197,8 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
             return null;
         }
 
-        string text = Normalised(reply);
+        // A model's reply can carry characters that draw as nothing or reorder a line; each is U+FFFD, the lines kept (infosec, L-1).
+        string text = HiddenCharacters.Replace(Normalised(reply), keepLineBreaksAndTabs: true);
         if (text.StartsWith("```", StringComparison.Ordinal) && text.EndsWith("```", StringComparison.Ordinal) && text.Length > 6)
         {
             int firstLine = text.IndexOf('\n', StringComparison.Ordinal);

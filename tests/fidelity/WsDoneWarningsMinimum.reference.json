@@ -1,0 +1,51 @@
+{
+ "frame": "WsDone with its warnings at the minimum window (no frame)",
+ "title": "As WsDoneWarnings at 960 by 640: the panel lies over the thread; each warning still over the footer.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 540,
+   "y": 144.4,
+   "w": 420,
+   "h": 495.6
+  },
+  {
+   "tag": "span",
+   "label": "commit rule line",
+   "x": 557,
+   "y": 497,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit hooks line",
+   "x": 557,
+   "y": 519,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit attributes line",
+   "x": 557,
+   "y": 541,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 871,
+   "y": 596,
+   "w": 73,
+   "h": 33
+  }
+ ]
+}

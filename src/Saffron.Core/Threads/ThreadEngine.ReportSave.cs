@@ -41,7 +41,8 @@ internal sealed partial class ThreadEngine
             return NotSaved(ReportSaveRefusal.NoProject);
         }
 
-        if (report.Length == 0 || report is "." or ".." || !string.Equals(Path.GetFileName(report), report, StringComparison.Ordinal) || report.Contains('\\', StringComparison.Ordinal))
+        if (report.Length == 0 || report is "." or ".." || !string.Equals(Path.GetFileName(report), report, StringComparison.Ordinal)
+            || report.Contains('\\', StringComparison.Ordinal) || report.Contains('\0', StringComparison.Ordinal))
         {
             return NotSaved(ReportSaveRefusal.NoReport);
         }
@@ -66,6 +67,10 @@ internal sealed partial class ThreadEngine
                 return NotSaved(ReportSaveRefusal.FolderRefused);
             }
 
+            // The folder's gate, as a commit takes it (reviewer, minor): a turn of any thread given this folder waits for the save, and a
+            // commit in it waits too, so the report is never written into a tree being committed.
+            using CommitFolderHold folderHold = await HoldCommitFolderAsync(place.WorkingDirectory, cancellationToken).ConfigureAwait(false);
+
             string? written = await ReportFile.WriteAsync(place.WorkingDirectory, folder, report, content, place.WriteProtected, cancellationToken).ConfigureAwait(false);
             if (written is null)
             {
@@ -87,31 +92,63 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private static bool AllowedReportFolder(string folder)
     {
+        if (folder.Contains('\0', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         string[] parts = folder.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        int at = Array.FindIndex(parts, part => string.Equals(part, Contracts.Hosting.AppIdentity.ProjectFolderName, StringComparison.OrdinalIgnoreCase));
-        return at < 0 || (at == 0 && parts.Length > 1 && string.Equals(parts[1], ReportsFolder, StringComparison.Ordinal));
+        int[] named = [.. parts.Index().Where(part => string.Equals(part.Item, Contracts.Hosting.AppIdentity.ProjectFolderName, StringComparison.OrdinalIgnoreCase)).Select(part => part.Index)];
+
+        // None, or the project's own .saffron/reports alone: a .saffron further down (docs/.saffron, .saffron/reports/.saffron) is a
+        // definitions folder of its own to whatever reads that folder as a project (reviewer, R6).
+        return named.Length == 0
+            || (named is [0] && parts.Length > 1 && string.Equals(parts[1], ReportsFolder, StringComparison.Ordinal));
     }
 
-    /// <summary>The thread's report of that name, as a regular file (never a link) of at most the file view's size; null otherwise.</summary>
+    /// <summary>
+    /// The thread's report of that name, as a regular file of at most the file view's size; null otherwise. Opened beneath the reports
+    /// folder without following a link and without waiting, and the open file checked as regular, so a link, a pipe or a device put
+    /// there in its place is refused, never followed or waited on (infosec, Info).
+    /// </summary>
     private byte[]? ReadStoredReport(string threadId, string name)
     {
-        string path = Path.Combine(paths.ReportDirectory(threadId), name);
+        string folder = paths.ReportDirectory(threadId);
+        if (projects.RegularFileOpener is not { } openRegular || DefinitionStore.IsLink(folder) || !Directory.Exists(folder))
+        {
+            return null;
+        }
+
         try
         {
-            if (DefinitionStore.IsLink(path) || DefinitionStore.IsLink(paths.ReportDirectory(threadId)) || !File.Exists(path))
+            Diagnostics.FileOpening opening = openRegular(folder, name);
+            if (opening.Handle is not Microsoft.Win32.SafeHandles.SafeFileHandle handle)
             {
                 return null;
             }
 
-            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (stream.Length > FileViewText.MaxBytes)
+            FileStream stream;
+            try
             {
-                return null;
+                stream = new(handle, FileAccess.Read, bufferSize: 1);
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
             }
 
-            byte[] content = new byte[stream.Length];
-            stream.ReadExactly(content);
-            return content;
+            using (stream)
+            {
+                if (!stream.CanSeek || stream.Length > FileViewText.MaxBytes)
+                {
+                    return null;
+                }
+
+                byte[] content = new byte[stream.Length];
+                stream.ReadExactly(content);
+                return content;
+            }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {

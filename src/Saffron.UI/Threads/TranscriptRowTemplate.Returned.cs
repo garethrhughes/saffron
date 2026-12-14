@@ -380,16 +380,52 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _branch = new() { VerticalOptions = LayoutOptions.Center };
         private readonly Label _marks = DividerWords("Color.Warn");
         private readonly Label _time = new();
+        private readonly Label _steps = DividerWords("Color.TextSecondary");
+        private readonly Grid _note;
 
         public CommitRowView()
         {
             _branch.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
             _branch.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _branch.LineBreakMode = LineBreakMode.MiddleTruncation;
+            _branch.MaximumWidthRequest = Metrics.CommitRow.BranchMostWidth;
             _firstLine.LineBreakMode = LineBreakMode.TailTruncation;
+            _firstLine.MaxLines = 1;
+            _time.VerticalOptions = LayoutOptions.Center;
+            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Check, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
-            Content = DividerLine(icon, [_committed, _firstLine, _branch, _marks], _time);
+
+            // The first line takes the room the rest leave and is cut at its end; the branch (at most 200) and the time keep their
+            // width, so a long message never pushes them out of the column (reviewer of stream B, Major 3).
+            Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
+            View[] parts = [icon, _committed, _firstLine, _branch, _time];
+            foreach (View part in parts)
+            {
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == _firstLine ? GridLength.Star : GridLength.Auto));
+                line.Add(part, line.ColumnDefinitions.Count - 1, 0);
+            }
+
+            // Under the line, where a Retried divider puts its note: the marks, then the steps-ran summary (AC-7), cut at its end.
+            _steps.LineBreakMode = LineBreakMode.TailTruncation;
+            _steps.MaxLines = 1;
+            Grid note = new() { ColumnSpacing = Metrics.RetriedRow.Gap, Margin = new Thickness(Metrics.RetriedRow.NoteIndent, Metrics.RetriedRow.NoteGap, 0, 0) };
+            note.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            note.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            note.Add(_marks, 0, 0);
+            note.Add(_steps, 1, 0);
+            _note = note;
+            Content = new VerticalStackLayout { Children = { line, note } };
+
+            // For the geometry guard of a commit row with its longest content (commit-row-long).
+            DesignId.SetId(line, "div:commit row");
+            DesignId.SetId(_firstLine, "span:commit first line");
+            DesignId.SetId(_branch, "span:commit branch");
+            DesignId.SetId(_marks, "span:commit marks");
+            DesignId.SetId(_time, "span:commit time");
+            DesignId.SetId(_steps, "span:commit steps");
         }
 
         protected override void OnBindingContextChanged()
@@ -399,10 +435,13 @@ public sealed partial class TranscriptRowTemplate
             _committed.Text = row?.Committed ?? string.Empty;
             _firstLine.Text = row?.FirstLine ?? string.Empty;
             _branch.Text = row?.Branch ?? string.Empty;
-            string marks = row is null ? string.Empty : string.Join(" ", new[] { row.WithoutReview, row.ChangedByHooks }.Where(mark => mark.Length > 0));
+            string marks = row is null ? string.Empty : string.Join(" · ", new[] { row.WithoutReview, row.ChangedByHooks }.Where(mark => mark.Length > 0));
             _marks.Text = marks;
             _marks.IsVisible = marks.Length > 0;
             _time.Text = row?.Time ?? string.Empty;
+            _steps.Text = row?.Steps ?? string.Empty;
+            _steps.IsVisible = _steps.Text.Length > 0;
+            _note.IsVisible = _marks.IsVisible || _steps.IsVisible;
             SemanticProperties.SetDescription(this, row?.AccessibleName);
         }
     }

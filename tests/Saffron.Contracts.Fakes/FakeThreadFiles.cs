@@ -74,6 +74,42 @@ public sealed class FakeThreadFiles : IThreadFiles
     /// <summary>What saving a report answers: <see cref="ReportSaveRefusal.NotBuilt"/> unless a test sets it.</summary>
     public ReportSaveResult SaveAnswer { get; set; } = new ReportNotSaved(ReportSaveRefusal.NotBuilt);
 
-    public Task<ReportSaveResult> SaveReportToProjectAsync(ThreadId thread, string report, string folder, CancellationToken cancellationToken) =>
-        Task.FromResult(SaveAnswer);
+    /// <summary>Completes when a save is first asked for.</summary>
+    public TaskCompletionSource FirstSave { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>While set, each save waits for it before answering.</summary>
+    public TaskCompletionSource? HoldSave { get; set; }
+
+    /// <summary>Each save asked for: the thread, the report's name and the folder.</summary>
+    public IReadOnlyList<(ThreadId Thread, string Report, string Folder)> Saves
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _saves];
+            }
+        }
+    }
+
+    private readonly List<(ThreadId Thread, string Report, string Folder)> _saves = [];
+
+    public async Task<ReportSaveResult> SaveReportToProjectAsync(ThreadId thread, string report, string folder, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource? hold;
+        lock (_gate)
+        {
+            _saves.Add((thread, report, folder));
+            hold = HoldSave;
+        }
+
+        FirstSave.TrySetResult();
+
+        if (hold is not null)
+        {
+            await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return SaveAnswer;
+    }
 }

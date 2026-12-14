@@ -117,9 +117,9 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             services.GetRequiredService<IThreadStages>(),
             services.GetRequiredService<IThreadFiles>())
         {
-            Commits = services.GetService<Saffron.Contracts.Commits.ICommitService>(),
-            CommitDrafts = services.GetService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
-            ReviewRules = services.GetService<Saffron.Contracts.Commits.IReviewRules>(),
+            Commits = services.GetRequiredService<Saffron.Contracts.Commits.ICommitService>(),
+            CommitDrafts = services.GetRequiredService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
+            ReviewRules = services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),
         };
         return new SessionViewModels(
             providers,

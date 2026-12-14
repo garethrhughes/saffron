@@ -95,7 +95,7 @@ public sealed partial class ThreadView : ContentView
 
         _panelWasOpen = open;
         bool focusInside = (ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus) || (EventsPanel.IsVisible && EventsPanel.HasKeyboardFocus)
-            || (CommitPanel.IsVisible && Controls.KeyboardStop.Focused is { } focused && IsInside(focused, CommitPanel));
+            || (CommitPanel.IsVisible && (CommitPanel.HasFocusedInput || (Controls.KeyboardStop.Focused is { } focused && IsInside(focused, CommitPanel))));
         if (focusInside && !open && _thread is not null)
         {
             // Closed from inside it (the chord): focus goes back to the control that opened it (DQ-114).

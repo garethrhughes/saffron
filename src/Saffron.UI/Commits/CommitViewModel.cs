@@ -9,7 +9,11 @@ using Saffron.UI.Infrastructure;
 namespace Saffron.UI.Commits;
 
 /// <summary>A file a commit takes, as WsDone draws it: its mark, A in the ok colour, and its path.</summary>
-public sealed record CommitFileRow(string Mark, string Path, bool IsAdded);
+public sealed record CommitFileRow(string Mark, string Path, bool IsAdded)
+{
+    /// <summary>What a screen reader says for the row: the change in words, then the path (reviewer, accessibility).</summary>
+    public string AccessibleName => CommitSentences.FileRowName(Mark, Path);
+}
 
 /// <summary>One reviewer of the rule and where it stands, in plain words (AC-3).</summary>
 public sealed record ReviewerLine(string Text, bool Passed);
@@ -20,7 +24,7 @@ public sealed record ReviewerLine(string Text, bool Passed);
 /// question, a line for each refusal, the rule and the repository's suggestion, and saving the workflow's report. Every engine
 /// call runs off the UI thread and what it gives back is applied in one post. The message is the user's text: never logged.
 /// </summary>
-public sealed partial class CommitViewModel : ObservableObject
+public sealed partial class CommitViewModel : ObservableObject, IDisposable
 {
     /// <summary>The most file rows drawn; the rest are counted under them, and View the whole diff lists every one (DQ-210).</summary>
     public const int MostFileRowsShown = 8;
@@ -30,8 +34,16 @@ public sealed partial class CommitViewModel : ObservableObject
     private readonly IUiDispatcher _ui;
     private readonly DialogPresenter _dialogs;
     private readonly ThreadId _thread;
+    private readonly CancellationTokenSource _life = new();
     private CommitState? _state;
     private bool _draftAsked;
+    private bool _shown;
+    private bool _disposed;
+    private bool _savingReport;
+
+    // A draft in flight belongs to this round; Withdraw or a new tree starts another, and the old draft is then dropped.
+    private int _draftRound;
+    private string? _draftTree;
     private bool _settingDraft;
     private bool _typed;
 
@@ -56,6 +68,9 @@ public sealed partial class CommitViewModel : ObservableObject
     /// <summary>Raised on the UI thread when what the panel offers changed, so the thread can say Commit or Changes.</summary>
     public event Action? OfferChanged;
 
+    /// <summary>A sentence for a screen reader: what a commit made, or why it was refused. On the UI thread.</summary>
+    public event Action<string>? Announced;
+
     /// <summary>The first state has arrived.</summary>
     [ObservableProperty]
     public partial bool HasArrived { get; private set; }
@@ -65,12 +80,12 @@ public sealed partial class CommitViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStatus))]
     public partial bool HasChanges { get; private set; }
 
-    /// <summary>The thread's project path for a report to be saved, once its workflow wrote one; set by the thread.</summary>
+    /// <summary>The file name of the report the workflow wrote, in the thread's reports folder; set by the thread. Null: none.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasReport), nameof(IsOffered))]
-    public partial string? ReportPath { get; set; }
+    public partial string? ReportName { get; set; }
 
-    public bool HasReport => ReportPath is not null && ThreadFiles is not null && _state?.Unavailable is not (CommitUnavailable.Scratchpad or CommitUnavailable.NotARepository or CommitUnavailable.NotFound);
+    public bool HasReport => ReportName is not null && ThreadFiles is not null && _state?.Unavailable is not (CommitUnavailable.Scratchpad or CommitUnavailable.NotARepository or CommitUnavailable.NotFound);
 
     /// <summary>
     /// The panel has something to show in place of the diff: changes to commit, a commit just made, or a report to save. A Scratchpad
@@ -92,6 +107,13 @@ public sealed partial class CommitViewModel : ObservableObject
     [ObservableProperty]
     public partial IReadOnlyList<ReviewerLine> Reviewers { get; private set; } = [];
 
+    /// <summary>Which steps ran on these changes (AC-7; proposal 0003, C); empty when none ran.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsStepsLine))]
+    public partial string StepsLine { get; private set; } = string.Empty;
+
+    public bool ShowsStepsLine => StepsLine.Length > 0;
+
     [ObservableProperty]
     public partial string RuleLine { get; private set; } = string.Empty;
 
@@ -103,7 +125,7 @@ public sealed partial class CommitViewModel : ObservableObject
     public bool ShowsRuleLine => HasChanges && !RuleMet;
 
     /// <summary>The strip over the footer has something to say.</summary>
-    public bool ShowsStatus => ShowsRuleLine || ShowsRefusal || ShowsCommitted;
+    public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsAttributesWarning || ShowsRefusal || ShowsCommitted;
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
@@ -130,13 +152,13 @@ public sealed partial class CommitViewModel : ObservableObject
     public partial string DraftLine { get; private set; } = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsHooksLine))]
+    [NotifyPropertyChangedFor(nameof(ShowsHooksLine), nameof(ShowsStatus))]
     public partial string HooksLine { get; private set; } = string.Empty;
 
     public bool ShowsHooksLine => HooksLine.Length > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsAttributesWarning))]
+    [NotifyPropertyChangedFor(nameof(ShowsAttributesWarning), nameof(ShowsStatus))]
     public partial string AttributesWarning { get; private set; } = string.Empty;
 
     public bool ShowsAttributesWarning => AttributesWarning.Length > 0;
@@ -204,41 +226,60 @@ public sealed partial class CommitViewModel : ObservableObject
 
     public bool ShowsReportLine => ReportLine.Length > 0;
 
-    /// <summary>Reads the thread's commit state again, off the UI thread, and asks for a draft when the box is empty.</summary>
+    /// <summary>
+    /// Reads the thread's commit state again, off the UI thread. Nothing leaves the machine here: the draft is asked for only while
+    /// the panel is shown (<see cref="SetShown"/>; reviewer, Major 1).
+    /// </summary>
     public async Task RefreshAsync()
     {
-        if (_commits is null)
+        if (_commits is null || _disposed)
         {
             return;
         }
 
-        CommitState state = await Task.Run(() => _commits.ReadStateAsync(_thread, CancellationToken.None)).ConfigureAwait(false);
-        ReviewRuleView? rule = Rules is not null && state.ProjectId is { } project
-            ? await Task.Run(() => Rules.ReadAsync(project, CancellationToken.None)).ConfigureAwait(false)
-            : null;
-        // Whether to draft is decided on the UI thread, where the box is; the post may run after this method goes on.
-        TaskCompletionSource<bool> decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CommitState? state = null;
+        ReviewRuleView? rule = null;
+        try
+        {
+            CancellationToken stopped = _life.Token;
+            state = await Task.Run(() => _commits.ReadStateAsync(_thread, stopped), stopped).ConfigureAwait(false);
+            rule = Rules is not null && state.ProjectId is { } project
+                ? await Task.Run(() => Rules.ReadAsync(project, stopped), stopped).ConfigureAwait(false)
+                : null;
+        }
+#pragma warning disable CA1031 // Whatever the service throws, the panel outlives it: the type is logged by the head, and the panel says what it had.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            Report(failure);
+        }
+
         _ui.Post(() =>
         {
-            Apply(state);
-            ApplyRule(rule);
-            bool askDraft = HasChanges && !_typed && !_draftAsked && _drafts is not null;
-            if (askDraft)
+            if (_disposed)
             {
-                _draftAsked = true;
-                IsDrafting = true;
-                DraftLine = CommitSentences.Drafting;
+                return;
             }
 
-            HasArrived = true;
-            decided.SetResult(askDraft);
-        });
+            if (state is not null)
+            {
+                Apply(state);
+            }
 
-        if (await decided.Task.ConfigureAwait(false))
-        {
-            CommitDraft draft = await Task.Run(() => _drafts!.DraftAsync(_thread, CancellationToken.None)).ConfigureAwait(false);
-            _ui.Post(() => ApplyDraft(draft));
-        }
+            ApplyRule(rule);
+            HasArrived = true;
+            StartDraftIfWanted();
+        });
+    }
+
+    /// <summary>
+    /// The thread shows the panel, or stops showing it (on the UI thread). The diff is sent for a draft only once the panel is shown
+    /// with something to commit and an empty box, so opening a thread never sends it (reviewer, Major 1).
+    /// </summary>
+    public void SetShown(bool shown)
+    {
+        _shown = shown;
+        StartDraftIfWanted();
     }
 
     /// <summary>The thread is working again: nothing is offered until it stops and the state is read again. On the UI thread.</summary>
@@ -246,18 +287,88 @@ public sealed partial class CommitViewModel : ObservableObject
     {
         CommittedLine = string.Empty;
         RefusalLine = string.Empty;
+        DropDraft();
         Apply(CommitState.Without(_thread, CommitUnavailable.ThreadWorking));
+    }
+
+    /// <summary>
+    /// A draft made for a tree that is gone goes with it: an untyped box is emptied and a new draft may be asked for (reviewer,
+    /// Major 2). What the user typed stays.
+    /// </summary>
+    private void DropDraft()
+    {
+        _draftRound++;
+        _draftAsked = false;
+        _draftTree = null;
+        IsDrafting = false;
+        if (_typed)
+        {
+            return;
+        }
+
+        _settingDraft = true;
+        Message = string.Empty;
+        _settingDraft = false;
+        DraftLine = string.Empty;
+    }
+
+    private void StartDraftIfWanted()
+    {
+        if (!_shown || _disposed || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        {
+            return;
+        }
+
+        _draftAsked = true;
+        _draftTree = tree;
+        IsDrafting = true;
+        DraftLine = CommitSentences.Drafting;
+        _ = DraftAsync(_drafts, ++_draftRound);
+    }
+
+    private async Task DraftAsync(ICommitMessageDrafts drafts, int round)
+    {
+        CommitDraft draft = new(Message: null);
+        try
+        {
+            CancellationToken stopped = _life.Token;
+            draft = await Task.Run(() => drafts.DraftAsync(_thread, stopped), stopped).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // A draft that fails is a draft not made: the panel says so, and "Drafting…" never stays.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            Report(failure);
+        }
+        finally
+        {
+            _ui.Post(() => ApplyDraft(round, draft));
+        }
+    }
+
+    private static void Report(Exception failure)
+    {
+        if (failure is not OperationCanceledException and not ObjectDisposedException)
+        {
+            Subscription.Faulted?.Invoke(failure);
+        }
     }
 
     private void Apply(CommitState state)
     {
         bool offered = IsOffered;
+        if (_draftAsked && !string.Equals(state.Tree, _draftTree, StringComparison.Ordinal))
+        {
+            DropDraft();
+        }
+
         _state = state;
         FileRows = [.. state.Files.Take(MostFileRowsShown).Select(file => new CommitFileRow(CommitSentences.Mark(file.Kind), file.Path, file.Kind == ChangeKind.Added))];
         int more = state.Files.Count - FileRows.Count + state.MoreFiles;
         MoreFilesText = more > 0 ? CommitSentences.MoreFiles(more) : string.Empty;
         Reviewers = [.. state.Review.Reviewers.Select(check => new ReviewerLine(CommitSentences.Reviewer(check), check.Status == ReviewerStatus.Passed))];
         RuleMet = state.Review.Met;
+        StepsLine = CommitSentences.StepsRan(state.Steps);
         RuleLine = state.Review.RuleProblem ?? (state.Review.Met ? CommitSentences.RuleMet : CommitSentences.RuleNotMet);
         HooksLine = !state.HooksWillRun ? string.Empty : state.Hooks switch
         {
@@ -293,8 +404,13 @@ public sealed partial class CommitViewModel : ObservableObject
         }
     }
 
-    private void ApplyDraft(CommitDraft draft)
+    private void ApplyDraft(int round, CommitDraft draft)
     {
+        if (round != _draftRound || _disposed)
+        {
+            return;
+        }
+
         IsDrafting = false;
         if (_typed)
         {
@@ -376,15 +492,18 @@ public sealed partial class CommitViewModel : ObservableObject
             case Committed committed:
                 RefusalLine = string.Empty;
                 CommittedLine = CommitSentences.Committed(committed.Commit);
+                Announced?.Invoke(CommittedLine);
                 _settingDraft = true;
                 Message = string.Empty;
                 _settingDraft = false;
                 _typed = false;
                 _draftAsked = false;
+                _draftTree = null;
                 DraftLine = string.Empty;
                 break;
             case CommitRefused refused:
                 RefusalLine = CommitSentences.Refusal(refused);
+                Announced?.Invoke(RefusalLine);
                 break;
             default:
                 break;
@@ -480,18 +599,43 @@ public sealed partial class CommitViewModel : ObservableObject
         await RefreshAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Saves the report into the folder named (AC-13); the file is new, and the panel then shows it as a change to commit.</summary>
+    /// <summary>
+    /// Saves the report into the folder named (AC-13); the file is new, and the panel then shows it as a change to commit. One save
+    /// at a time: a second click while one is under way does nothing (reviewer, minor).
+    /// </summary>
     [RelayCommand]
     private async Task SaveReportAsync()
     {
-        if (ThreadFiles is null || ReportPath is not { } report)
+        if (ThreadFiles is null || ReportName is not { } report || _savingReport)
         {
             return;
         }
 
+        _savingReport = true;
         string folder = ReportFolder.Trim();
-        ReportSaveResult result = await Task.Run(() => ThreadFiles.SaveReportToProjectAsync(_thread, report, folder, CancellationToken.None)).ConfigureAwait(false);
-        _ui.Post(() => ReportLine = CommitSentences.ReportSave(result));
+        try
+        {
+            ReportSaveResult result = await Task.Run(() => ThreadFiles.SaveReportToProjectAsync(_thread, report, folder, CancellationToken.None)).ConfigureAwait(false);
+            _ui.Post(() => ReportLine = CommitSentences.ReportSave(result));
+        }
+        finally
+        {
+            _ui.Post(() => _savingReport = false);
+        }
+
         await RefreshAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Stops a read or a draft in flight: the diff is not sent for a thread no longer shown.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _life.Cancel();
+        _life.Dispose();
     }
 }

@@ -92,7 +92,7 @@ their controls are drawn off, each with its reason.
   line and the steps-ran summary (0058 point 10). The panel shows the committed state. A further change in the thread
   makes the panel offer a new commit, which needs a new review.
 - **AC-8:** "Run another workflow on this thread" keeps the thread and its worktree, and starts a fresh copy of the
-  chosen workflow at step 1 with the history as context.
+  chosen workflow at step 1 with the history as context. **Parked (owner, 2026-12-14): issue #27.**
 - **AC-9:** A Scratchpad thread, or one whose folder is not a git repository, has no Commit panel. The Diff panel stays,
   with one sentence saying why.
 - **AC-10:** The event log gains `commit_made` (the hash, the tree, the review that covered it or "without review",
@@ -141,15 +141,16 @@ version checks.
 | AC-3 to AC-5, AC-12 (panel) | `CommitPanelTests` (UI), with the fake engine: files, each reviewer in plain words, the draft (and never over typed text, and when the UI thread runs the state later), Commit only when the rule is met and the message is not empty, Commit without review behind its dialog, the hooks question once, the hooks and attributes lines, one line per refusal |
 | AC-3, AC-7, AC-9 (thread) | `CommitInThreadTests` (UI): the header says Commit, View the whole diff and back, a thread seen working opens on its commit, one opened Done does not, a Scratchpad or non-git thread keeps the diff, the commit row |
 | AC-4 | `Integrated/CommitDraftTests` (engine, real git): one call, no tools, the small model; the diff fenced as data (a longer fence when it holds one), cut at 32 Ki characters with a note; a failure, a blank reply or nothing to commit gives no draft; a fenced reply unwrapped; no session or folder left; neither diff nor draft logged. `PartsTests` (adapter): the small model is the adapter's |
-| AC-7 | `Integrated/CommitTests`: the commit row live and on reopening; without review in its row; the state names the project |
+| AC-7 | `Integrated/CommitTests`: the commit row live and on reopening; without review in its row; the state names the project; which steps ran, in the state and kept in the row; a hidden character in the first line drawn as U+FFFD. `StepsRanTests` (Core): each step's newest run on these changes, changed since, failed, a rule's reviewer that never ran first, a one-agent thread. `CommitPanelTests`, `CommitInThreadTests` (UI): the steps line in the panel and under the row |
+| Major 1 (review of stream B) | `CommitInThreadTests.A_done_thread_opened_with_the_panel_closed_sends_no_diff_for_a_draft`, `Opening_the_commit_asks_for_the_draft`; `CommitPanelTests`: no draft while not shown, once when shown, cancelled on dispose; a draft cleared when the thread works again or the tree changes, a late draft dropped, a typed message kept |
 | AC-6 | `CommitTests` (Git, against a real temp repository): identity, exact files, a hook refusing, no identity, a locked index, unmerged entries, the second look after staging; `GitArgumentsTests` extended; `Integrated/CommitTests` (engine): `TreeChanged` after staging, `AnotherThreadWorking`, a Send under the gate |
 | AC-2 (roots) | `ReviewCoverageTests`, `Integrated/CommitTests`: a project reviewer and a project workflow are `NotTrusted`; a "from the project" requirement; `ShippedWorkflowReviewTests`: Build with review and Feature cycle reach a met rule end to end |
 | AC-12 | `CommitTests` (Git): what will run, the husky folder, a planted hook, a root hooks path, a link; `Integrated/CommitTests`: not answered, skip, run kept across a restart, a re-staging hook recorded |
-| AC-13 | `ReportStepTests`, `ThreadFileViewTests`, `WorkflowParserTests` (`save_to` refused); `Integrated/ReportSaveTests`: the default `.saffron/reports`, another folder made, a taken name never replaced, refused folders (`..`, absolute, `.git`, `.saffron` and its definitions, a link), a report it never wrote or a linked one, a Scratchpad thread |
-| AC-8 | Not built in stream B: Run another workflow on this thread needs a thread to hold more than one workflow copy (one `thread_workflow` row per thread today) |
+| AC-13 | `ReportStepTests`, `ThreadFileViewTests`, `WorkflowParserTests` (`save_to` refused); `Integrated/ReportSaveTests`: the default `.saffron/reports`, another folder made, a taken name never replaced, refused folders (`..`, absolute, `.git`, `.saffron` and its definitions, a nested `.saffron`, a NUL, a link, a hooks folder the thread may not write), a report it never wrote, a linked one, a pipe, a path inside the reports folder or another thread's report, a Scratchpad thread with and without a report. `CommitInThreadTests.Save_report_names_the_report_by_its_file_alone` (UI to the engine's contract, infosec M-1); `CommitPanelTests`: the folder and name passed, one save at a time |
+| AC-8 | Parked (owner, 2026-12-14): issue #27. Run another workflow on this thread needs a thread to hold more than one workflow copy (one `thread_workflow` row per thread today) |
 | AC-9 | `CommitInThreadTests` (UI); the engine's `CommitUnavailable` states in `Integrated/CommitTests` |
 | AC-10 | Log-capture tests: no message, diff or contents |
-| AC-11 | `check-geometry.sh`: `WsDone` (8 boxes, three themes) and `WsDoneMinimum` (a guard written from DQ-71, DQ-81 and DQ-91) on the `changes-ws-done` fixture, within 1 px; y left out under the strip (DQ-221) |
+| AC-11 | `check-geometry.sh`: `WsDone` (8 boxes, three themes; y judged from the panel's top, DQ-221) and `WsDoneMinimum` (a guard written from DQ-71, DQ-81 and DQ-91) on the `changes-ws-done` fixture; `WsDoneWarnings` and `WsDoneWarningsMinimum` (the warnings over the footer) on `changes-ws-done-warnings`; `CommitRowLong` and `CommitRowLongMinimum` (a commit row with its longest content) on `commit-row-long`; within 1 px. `GeometryComparisonTests`: a box judged from an anchor |
 
 Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-tests-wait-on-definite-signals.md)).
 
@@ -222,4 +223,12 @@ Asked as built in stream B (2026-12-14), each provisional until answered:
   the line it says. No dialog draws a text field yet.
 - DQ-220: one sentence for each refusal, git's own reason after it where git gave one.
 - DQ-221: WsDone's strip is 44.5 high and Main's 46; this build's is 42.4, so the panel starts 2.1 higher.
-- DQ-222: the steps-ran summary in the Done card (proposal 0003 C) and Run another workflow on this thread are not built.
+- DQ-222: Run another workflow on this thread: **parked (owner, 2026-12-14): issue #27.** The steps-ran summary is built
+  (owner, 2026-12-14), see DQ-223.
+- DQ-223: the steps-ran summary (proposal 0003 C), in words, not marks: "Steps: infosec didn't run, developer ran, reviewer ran
+  on an earlier version." In the Commit panel under the rule's reviewers, and under a commit's row with its marks
+  ("without review · A hook changed this commit."); each step named by its workflow step id, or by its agent in a one-agent thread.
+- DQ-224: the commit row's first line takes the room left and is cut at its end; the branch is at most 200 wide and cut in the
+  middle; the marks moved from the line to the note line under it (review of stream B, Major 3).
+- DQ-225: the panel's warnings (the waiting sentence, the hooks line, the attributes line) all sit over the footer, so the body
+  above them scrolls in what is left; at 960 by 640 with all three, the message box is the part that scrolls (Major 4).

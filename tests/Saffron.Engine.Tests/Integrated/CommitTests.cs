@@ -116,6 +116,35 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_state_and_the_commits_row_say_which_steps_ran_on_these_changes()
+    {
+        // AC-7 (proposal 0003, C): the developer left these changes and the reviewer read them; the row keeps what the commit was made with.
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        state.Steps.ShouldBe([new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)]);
+
+        (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        await using ThreadView reopened = Fixture.Observe(thread);
+        await reopened.WaitForStateAsync(ThreadState.Done);
+        reopened.Items.OfType<CommitItem>().Single().Steps.ShouldBe(state.Steps);
+    }
+
+    [Fact]
+    public async Task A_commits_row_draws_a_hidden_character_in_its_first_line_as_a_replacement()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, "Fix the\u202E parser"), Token)).ShouldBeOfType<Committed>();
+
+        committed.Commit.FirstLine.ShouldBe("Fix the\uFFFD parser");
+        await using ThreadView reopened = Fixture.Observe(thread);
+        await reopened.WaitForStateAsync(ThreadState.Done);
+        reopened.Items.OfType<CommitItem>().Single().FirstLine.ShouldBe("Fix the\uFFFD parser");
+    }
+
+    [Fact]
     public async Task The_state_names_the_threads_project_so_the_panel_can_show_its_rule()
     {
         ThreadId thread = await ReviewedAsync(Passed);

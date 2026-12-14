@@ -190,6 +190,56 @@ public sealed class CommitDraftTests : IAsyncDisposable
         logs.ShouldNotContain(DraftCanary);
     }
 
+    [Fact]
+    public async Task A_reply_that_starts_a_tool_gives_a_draft_with_no_message()
+    {
+        ThreadId thread = await ChangedAsync();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta(Drafted))
+            .Emit(new ToolCallStarted("c1", "Bash", ToolEffect.Runs, "ls", "{}", ToolVerdict.NotGranted))
+            .Emit(new MessageCompleted(Drafted)).Emit(new TurnCompleted()));
+
+        (await Drafts.DraftAsync(thread, Token)).Message.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Only_the_first_hundred_files_are_sent_and_the_rest_are_counted()
+    {
+        ThreadId thread = await ChangedAsync(folder =>
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "many"));
+            foreach (int index in Enumerable.Range(0, 104))
+            {
+                File.WriteAllText(Path.Combine(folder, "many", $"f{index:D3}.txt"), $"file-body-{index:D3}\n");
+            }
+        });
+        Fixture.Provider.Enqueue(FakeTurn.Reply(Drafted));
+
+        await Drafts.DraftAsync(thread, Token);
+
+        string sent = Fixture.Provider.Requests[^1].UserMessage;
+        // 106 files changed: src/a.txt, new.txt and the 104; the first 100 are sent, 6 are counted.
+        (sent.Split("diff --git ").Length - 1, sent.Contains("(6 more files changed.)", StringComparison.Ordinal)).ShouldBe((100, true));
+    }
+
+    [Fact]
+    public async Task A_call_given_up_on_gives_a_draft_with_no_message()
+    {
+        // The draft's own patience ends the call with a cancellation the caller did not ask for: a draft not made, never an error.
+        ThreadId thread = await ChangedAsync();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) => throw new OperationCanceledException()));
+
+        (await Drafts.DraftAsync(thread, Token)).Message.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_reply_with_hidden_characters_draws_each_as_a_replacement_and_keeps_its_lines()
+    {
+        ThreadId thread = await ChangedAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Reply("Fix the\u202E parser\n\n\tWhy\u200B it broke."));
+
+        (await Drafts.DraftAsync(thread, Token)).Message.ShouldBe("Fix the\uFFFD parser\n\n\tWhy\uFFFD it broke.");
+    }
+
     /// <summary>A one-agent worktree thread that changed <c>src/a.txt</c>, added <c>new.txt</c> and did <paramref name="more"/>; Done.</summary>
     private async Task<ThreadId> ChangedAsync(Action<string>? more = null)
     {

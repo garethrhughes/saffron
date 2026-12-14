@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Saffron.Contracts.Commits;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Git;
 using Saffron.Core.Storage;
@@ -125,7 +126,13 @@ public static class EventProjection
     {
         ArgumentNullException.ThrowIfNull(payload);
         string shortCommit = payload.Commit.Length <= CommitRowLength ? payload.Commit : payload.Commit[..CommitRowLength];
-        return new CommitItem(seq, shortCommit, payload.Message.Split('\n', 2)[0], payload.Branch, payload.WithoutReview == true, payload.ChangedByHooks == true, at);
+        // The branch and the message are the repository's and the user's: drawn with each hidden character as U+FFFD (infosec, L-3).
+        return new CommitItem(
+            seq, shortCommit, HiddenCharacters.Replace(payload.Message.Split('\n', 2)[0]), HiddenCharacters.Replace(payload.Branch),
+            payload.WithoutReview == true, payload.ChangedByHooks == true, at)
+        {
+            Steps = [.. (payload.Steps ?? []).Select(step => new StepRan(HiddenCharacters.Replace(step.Name), step.Status))],
+        };
     }
 
     /// <summary>

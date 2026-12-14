@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Engine.Testing;
 using Saffron.Testing;
 using Shouldly;
@@ -90,6 +91,10 @@ public sealed class ReportSaveTests : IAsyncDisposable
     [InlineData(".saffron/workflows")]
     [InlineData(".saffron")]
     [InlineData(".SAFFRON/Agents")]
+    [InlineData("docs/.saffron/agents")]
+    [InlineData("docs/.saffron")]
+    [InlineData(".saffron/reports/.saffron/agents")]
+    [InlineData("docs\0/reports")]
     public async Task A_folder_the_policy_refuses_is_refused_and_nothing_is_written(string folder)
     {
         (ThreadId thread, string name) = await ReportedAsync();
@@ -144,6 +149,100 @@ public sealed class ReportSaveTests : IAsyncDisposable
         ThreadId thread = await Fixture.StartThreadAsync();
 
         (await Files.SaveReportToProjectAsync(thread, "report.md", ReportSaving.DefaultFolder, Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoProject));
+    }
+
+    [Fact]
+    public async Task Another_threads_report_cannot_be_named_through_the_reports_folder()
+    {
+        (ThreadId first, string name) = await ReportedAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId second = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:flow", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(second))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        // The first thread's report, named from the second's reports folder: never read across threads.
+        string across = "../" + Path.GetFileName(Fixture.Paths.ReportDirectory(first.Value)) + "/" + name;
+        File.Exists(Path.Combine(Fixture.Paths.ReportDirectory(second.Value), across)).ShouldBeTrue();
+
+        (await Files.SaveReportToProjectAsync(second, across, "docs", Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoReport));
+        Directory.Exists(Path.Combine(_world.WorkingDirectory(second), "docs")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_report_is_named_by_its_file_name_alone()
+    {
+        // A path inside the reports folder is refused by its name, before anything is opened (reviewer, R2); the opener that reads
+        // the report refuses one that leaves the folder as well (the test above).
+        (ThreadId thread, string name) = await ReportedAsync();
+        string folder = Fixture.Paths.ReportDirectory(thread.Value);
+        Directory.CreateDirectory(Path.Combine(folder, "sub"));
+        File.Copy(Path.Combine(folder, name), Path.Combine(folder, "sub", name));
+
+        (await Files.SaveReportToProjectAsync(thread, "sub/" + name, "docs", Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoReport));
+        Directory.Exists(Path.Combine(_world.WorkingDirectory(thread), "docs")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_report_that_is_a_pipe_is_refused_and_never_waited_on()
+    {
+        (ThreadId thread, _) = await ReportedAsync();
+        string pipe = Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), "pipe.md");
+        Mkfifo(pipe);
+
+        (await Files.SaveReportToProjectAsync(thread, "pipe.md", ReportSaving.DefaultFolder, Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoReport));
+    }
+
+    [Fact]
+    public async Task A_folder_the_thread_may_not_write_is_refused()
+    {
+        // A checkout thread's hooks folder inside the tree is protected from the thread (section 5.4), and from a report saved into it.
+        _world.MakeRepository();
+        Directory.CreateDirectory(Path.Combine(_world.Repository, ".githooks"));
+        File.WriteAllText(Path.Combine(_world.Repository, ".githooks", "README"), "hooks\n");
+        _world.Commit("hooks");
+        _world.PlainGit(_world.Repository, "config", "core.hooksPath", ".githooks");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Checkout, "workflow:flow", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        string name = Path.GetFileName(Directory.EnumerateFiles(Fixture.Paths.ReportDirectory(thread.Value)).Single());
+
+        (await Files.SaveReportToProjectAsync(thread, name, ".githooks", Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.FolderRefused));
+        File.Exists(Path.Combine(_world.Repository, ".githooks", name)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_scratchpad_thread_with_a_report_has_no_project_to_save_it_into()
+    {
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = (await _world.Threads.StartAsync(new ScratchpadSource(), "Change it", new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        string name = Path.GetFileName(Directory.EnumerateFiles(Fixture.Paths.ReportDirectory(thread.Value)).Single());
+
+        (await Files.SaveReportToProjectAsync(thread, name, ReportSaving.DefaultFolder, Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoProject));
+        Directory.EnumerateFiles(_world.Root, name, SearchOption.AllDirectories).ShouldBe([Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), name)]);
+    }
+
+    private static void Mkfifo(string path)
+    {
+        using System.Diagnostics.Process made = System.Diagnostics.Process.Start("mkfifo", [path])!;
+        made.WaitForExit();
+        made.ExitCode.ShouldBe(0);
     }
 
     /// <summary>A worktree thread of the reported workflow, Done, and its report's file name.</summary>

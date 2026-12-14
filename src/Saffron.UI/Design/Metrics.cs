@@ -772,6 +772,16 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A commit's row in the transcript (feature 0020, DQ-217; no frame): the Retried divider's look, the first line taking the room
+    /// left and cut at its end, the branch at most 200 wide; the marks and the steps-ran summary on the note line under it (reviewer of
+    /// stream B, Major 3).
+    /// </summary>
+    public static class CommitRow
+    {
+        public const double BranchMostWidth = 200;
+    }
+
+    /// <summary>
     /// What an agent returned (ThreadReturned and AgentsSheet, DQ-86): a 1px box, radius 10, on surface-alt. The header row:
     /// padding 8 10 8 14, its parts 10 apart, a 1px rule under it; the { } JSON toggle 1px, radius 7, padding 2 by 8. Each
     /// field: a 150 column for the name and the value 12 after it, padding 8 by 14, a 1px rule above every field but the

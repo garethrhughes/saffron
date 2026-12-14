@@ -17,9 +17,9 @@ namespace Saffron.UI.Tests;
 /// </summary>
 public sealed class CommitInThreadTests
 {
-    private static ThreadViewModel Shown(Harness harness, ChangesPanelState? panel = null)
+    private static ThreadViewModel Shown(Harness harness, ChangesPanelState? panel = null, ThreadId? id = null)
     {
-        ThreadViewModel thread = new(harness.Services, Fixtures.MainThread, panel);
+        ThreadViewModel thread = new(harness.Services, id ?? Fixtures.MainThread, panel);
         harness.Ui.Post(() => thread.Activate());
         return thread;
     }
@@ -32,6 +32,7 @@ public sealed class CommitInThreadTests
         await harness.Ui.Until(() => thread.Commit.HasArrived && !thread.Commit.IsDrafting);
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        await harness.Ui.Until(() => thread.Commit.Message.Length > 0);
 
         harness.Ui.Run(() => (thread.ChangesButtonText, thread.ShowsCommit, thread.ShowsChangesList, thread.Commit.Message))
             .ShouldBe((CommitSentences.Title, true, false, Fixtures.WsDoneMessage));
@@ -74,23 +75,62 @@ public sealed class CommitInThreadTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
         using ThreadViewModel thread = Shown(harness);
-        await harness.Ui.Until(() => thread.Commit.HasArrived && !thread.Commit.IsDrafting);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
 
         harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
     }
 
     [Fact]
-    public async Task A_scratchpad_thread_keeps_the_diff_and_never_reads_a_commit()
+    public async Task A_done_thread_opened_with_the_panel_closed_sends_no_diff_for_a_draft()
+    {
+        // Reviewer, Major 1: selecting a thread, or the app starting on one, never sends its diff; showing the commit does.
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+
+        (harness.World.CommitDrafts.Asked.Count, harness.Ui.Run(() => thread.Commit.IsOffered)).ShouldBe((0, true));
+    }
+
+    [Fact]
+    public async Task Opening_the_commit_asks_for_the_draft()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
+    [Fact]
+    public async Task Save_report_names_the_report_by_its_file_alone()
+    {
+        // Infosec, M-1: the view carries the report's path in Saffron's store; the engine is given its file name, as it requires.
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        harness.World.Files.SaveAnswer = new ReportSaved(".saffron/reports/provider-interface.md");
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+
+        harness.Ui.Post(() => thread.ApplyStages(StagesView.None with { ReportPath = "/home/u/.local/share/saffron/reports/0123/provider-interface.md" }));
+        await harness.Ui.RunAsync(() => thread.Commit.SaveReportCommand.ExecuteAsync(null));
+
+        harness.World.Files.Saves.Select(save => save.Report).ShouldBe(["provider-interface.md"]);
+    }
+
+    [Fact]
+    public async Task A_scratchpad_thread_keeps_the_diff_and_never_reads_its_commit_state()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ChangesScratchpad)!);
-        using ThreadViewModel thread = Shown(harness);
+        using ThreadViewModel thread = Shown(harness, id: Fixtures.OutlineThread);
         await harness.Ui.Until(() => thread.Title.Length > 0);
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
 
         harness.Ui.Run(() => (thread.ChangesButtonText, thread.ShowsCommit, thread.ShowsChangesList)).ShouldBe((ChangesSentences.ChangesButton, false, true));
-        harness.World.Commits.Requests.ShouldBeEmpty();
-        harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+        await harness.Ui.Run(() => thread.CommitRead);
+        (harness.World.Commits.Reads, harness.World.Commits.Requests.Count, harness.World.CommitDrafts.Asked.Count).ShouldBe((0, 0, 0));
     }
 
     [Fact]
@@ -121,5 +161,24 @@ public sealed class CommitInThreadTests
         CommitRow row = harness.Ui.Run(() => thread.Rows.Rows.OfType<CommitRow>().Single());
         (row.Committed, row.FirstLine, row.Branch, row.WithoutReview, row.ChangedByHooks)
             .ShouldBe(("Committed a1b2c3d", "Put model calls behind a Provider interface", "feat/provider-interface", "without review", "A hook changed this commit."));
+        row.Steps.ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public async Task A_commits_row_says_which_steps_ran_on_what_was_committed()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Title.Length > 0);
+
+        world.Threads.Publish(Fixtures.MainThread, new ItemsAppended([new CommitItem(world.Threads.NextSeq(Fixtures.MainThread), "a1b2c3d", "Put it", "feat/x", WithoutReview: false, ChangedByHooks: false, DateTimeOffset.UnixEpoch)
+        {
+            Steps = [new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)],
+        }]));
+        await harness.Ui.Until(() => thread.Rows.Rows.OfType<CommitRow>().Any());
+
+        CommitRow row = harness.Ui.Run(() => thread.Rows.Rows.OfType<CommitRow>().Single());
+        (row.Steps, row.AccessibleName.Contains(row.Steps, StringComparison.Ordinal)).ShouldBe(("Steps: developer ran, reviewer ran.", true));
     }
 }

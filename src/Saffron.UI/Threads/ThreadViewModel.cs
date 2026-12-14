@@ -107,6 +107,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id) { Rules = services.ReviewRules, ThreadFiles = services.Files };
         Commit.WholeDiffRequested += ShowWholeDiff;
         Commit.OfferChanged += OnCommitOfferChanged;
+        Commit.Announced += OnChangesAnnounced;
         ChangesKeys = services.Keyboard.Describe(ChangesChord);
         _eventsKeyCap = services.Keyboard.Describe(EventsChord);
         _deleteKeyCap = services.Keyboard.Describe(DeleteChord);
@@ -175,6 +176,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     // The thread was seen working and is now Done: when its commit is offered, the panel opens on it (AC-3).
     private bool _openCommitWhenOffered;
+
+    /// <summary>The last read of the thread's commit state the header started; completed when none was started. For tests to await.</summary>
+    internal Task CommitRead { get; private set; } = Task.CompletedTask;
 
     /// <summary>The panel is open on Changes and shows the Commit panel there (WsDone).</summary>
     public bool ShowsCommit => IsChangesOpen && Commit.IsOffered && !_wholeDiff;
@@ -376,7 +380,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         bool changed = !Strip.HasArrived || Strip.IsShown != view.IsWorkflow;
         Stages.Apply(view);
         Strip.Apply(view);
-        Commit.ReportPath = view.ReportPath;
+        // The view carries the report's path in Saffron's store, for the file view; saving names only the file (infosec, M-1).
+        Commit.ReportName = view.ReportPath is { } report ? System.IO.Path.GetFileName(report) : null;
         if (changed)
         {
             MoreMenu = BuildMoreMenu();
@@ -949,6 +954,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EventsViewName));
         OnPropertyChanged(nameof(ShowsCommit));
         OnPropertyChanged(nameof(ShowsChangesList));
+        Commit.SetShown(ShowsCommit);
         if (ShowsChangesList)
         {
             Changes.Open();
@@ -1088,6 +1094,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         Commit.WholeDiffRequested -= ShowWholeDiff;
         Commit.OfferChanged -= OnCommitOfferChanged;
+        Commit.Announced -= OnChangesAnnounced;
+        Commit.Dispose();
         Changes.Announced -= OnChangesAnnounced;
         Changes.ProvidersRequested -= _services.OpenProviders;
         Changes.Dispose();
@@ -1297,7 +1305,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             }
             else
             {
-                _ = Commit.RefreshAsync();
+                CommitRead = Commit.RefreshAsync();
             }
         }
     }

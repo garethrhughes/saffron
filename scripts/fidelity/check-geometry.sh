@@ -40,7 +40,10 @@
 #     tests/fidelity/<Frame>.reference.json, guards written from RunView's rows and body (review of 3206997); a frame
 #     whose name ends in Minimum is drawn at 960 by 640, every other at 1440 by 900; WsDone and WsDoneMinimum,
 #     tests/fidelity/<Frame>.slice5a.json on the changes-ws-done fixture, the Commit panel (feature 0020), WsDoneMinimum
-#     against tests/fidelity/WsDoneMinimum.reference.json, a guard written from DQ-71, DQ-81 and DQ-91;
+#     against tests/fidelity/WsDoneMinimum.reference.json, a guard written from DQ-71, DQ-81 and DQ-91; WsDoneWarnings and
+#     WsDoneWarningsMinimum on the changes-ws-done-warnings fixture and CommitRowLong and CommitRowLongMinimum on the
+#     commit-row-long fixture, against tests/fidelity/<Frame>.reference.json, guards from the review of slice 5a stream B
+#     (Majors 3 and 4): the warnings over the footer, and a commit row with its longest content;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -97,6 +100,8 @@ fixture_of() {
     FileView|FileViewMinimum) echo "file-view" ;;
     FileViewRefused) echo "file-view-refused" ;;
     WsDone|WsDoneMinimum) echo "changes-ws-done" ;;
+    WsDoneWarnings|WsDoneWarningsMinimum) echo "changes-ws-done-warnings" ;;
+    CommitRowLong|CommitRowLongMinimum) echo "commit-row-long" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -116,7 +121,7 @@ expectations_of() {
     GateCard) echo "$REPO/tests/fidelity/ThreadCards.gate.slice4b.json" ;;
     WorkflowStrip|StagesStrip|StagesOpen|WorkflowStripMinimum|StagesOpenMinimum|FileView|FileViewRefused|FileViewMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
     StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
-    WsDone|WsDoneMinimum) echo "$REPO/tests/fidelity/$1.slice5a.json" ;;
+    WsDone|WsDoneMinimum|WsDoneWarnings|WsDoneWarningsMinimum|CommitRowLong|CommitRowLongMinimum) echo "$REPO/tests/fidelity/$1.slice5a.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -126,6 +131,7 @@ expectations_of() {
 reference_of() {
   case "$1" in
     MainMinimum|WorkflowStripMinimum|StagesOpenMinimum|FileViewMinimum|WsDoneMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    WsDoneWarnings|WsDoneWarningsMinimum|CommitRowLong|CommitRowLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
@@ -146,6 +152,8 @@ judge_of() {
     WorkflowStripMinimum|StagesOpenMinimum) echo " (REGRESSION GUARD written from DQ-189's rule and RunView's widths; not a designer frame)" ;;
     FileViewMinimum) echo " (REGRESSION GUARD written from DQ-193's width and 80% cap; not a designer frame)" ;;
     WsDoneMinimum) echo " (REGRESSION GUARD written from DQ-71, DQ-81 and DQ-91 for WsDone's panel; not a designer frame)" ;;
+    WsDoneWarnings|WsDoneWarningsMinimum) echo " (REGRESSION GUARD: the Commit panel's warnings over the footer, review of stream B; not a designer frame)" ;;
+    CommitRowLong|CommitRowLongMinimum) echo " (REGRESSION GUARD: a commit row with its longest content, DQ-217 provisional; not a designer frame)" ;;
     StagesHeadline|StagesHeadlineMinimum) echo " (REGRESSION GUARD: the Done row's headline line, provisional until the designer answers; not a designer frame)" ;;
     StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo " (REGRESSION GUARD written from RunView's body padding; not a designer frame)" ;;
     *) echo "" ;;
@@ -153,7 +161,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum CommitRowLong CommitRowLongMinimum}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
@@ -214,7 +222,7 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
     fi
 
     # At 960 the Commit panel lies over the thread's composer, where two of the sampled points are; WsDone samples them.
-    if [ "$FRAME" = "WsDoneMinimum" ]; then
+    if [ "$FRAME" = "WsDoneMinimum" ] || [ "$FRAME" = "WsDoneWarningsMinimum" ]; then
       echo "$FRAME $THEME colours: not sampled (the panel over the thread lies on the composer's sampled points; WsDone samples them)"
       continue
     fi
