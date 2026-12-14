@@ -1,10 +1,10 @@
 name: Build with review
-description: A developer builds the task, the project's check command runs, and a reviewer reviews it, until both pass.
+description: A developer builds the task, the project's check command runs, and a reviewer reviews it, until both pass. A check command in the project's .saffron/commands.yml is recommended, not needed; without one no tests run and the review alone decides.
 steps:
   - loop:
       until:
         all:
-          - check.exit_code == 0
+          - any: [check.exit_code == 0, check is skipped]
           - reviewer.verdict in ["pass", "pass_with_comments"]
       max_rounds: 3
       on_exhausted: ask
@@ -12,13 +12,23 @@ steps:
         - id: developer
           agent: developer
           context: continue
-          with: { check: check.summary, check_output: check.output, findings: reviewer.findings }
+          with:
+            check: check.summary
+            check_output: check.output
+            check_note: '"check is (none) before the first check runs, and always when the project has no check command: then no tests run, so test what you can yourself and say how."'
+            findings: reviewer.findings
         - id: check
           run: project.commands.check
-        - if: check.exit_code == 0
+          optional: true
+        - if:
+            any: [check.exit_code == 0, check is skipped]
           steps:
             - id: reviewer
               agent: reviewer
               context: fresh
-              with: { request: thread.task, diff: thread.diff }
+              with:
+                request: thread.task
+                diff: thread.diff
+                check: check.summary
+                check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
   - report: { from: all }

@@ -582,6 +582,26 @@ public sealed class CommitTests : IAsyncDisposable
         (await EventsAsync(thread, EventKinds.CommitMade)).ShouldBeEmpty();
     }
 
+
+    [Fact]
+    public async Task A_file_left_untracked_before_the_thread_is_not_offered_after_a_commit()
+    {
+        // Review of slice 5a stream A: the user's own untracked file is never the thread's to commit, before or after.
+        _world.MakeRepository();
+        File.WriteAllText(Path.Combine(_world.Repository, "mine.txt"), "users own untracked\n");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n"))
+            .Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartedAsync(new Placement(WorkspaceKind.Checkout, null));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        after.Files.ShouldBeEmpty();
+    }
+
     private async Task<ThreadId> ReviewedAsync(string verdict, string workflow = "workflow:flow", AgentOrigin origin = AgentOrigin.EveryProject, bool made = false)
     {
         if (!made)

@@ -290,7 +290,7 @@ public sealed record CursorFrame(int I, int? Round = null, string? Branch = null
 public sealed record ConditionPayload(IReadOnlyList<CursorFrame> Path, string Kind, bool Result, int? Round = null);
 
 /// <summary>A <c>skipped</c> (feature 0016, section 3): the step passed over and its path.</summary>
-public sealed record SkippedPayload(string Step, IReadOnlyList<CursorFrame> Path);
+public sealed record SkippedPayload(string Step, IReadOnlyList<CursorFrame> Path, string? Reason = null);
 
 public sealed record UsagePayload(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens, long DurationMs, long ProviderDurationMs);
 

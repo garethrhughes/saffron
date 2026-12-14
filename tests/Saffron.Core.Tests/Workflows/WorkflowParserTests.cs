@@ -254,6 +254,39 @@ public sealed class WorkflowParserTests
         problem.Message.ShouldContain(reason);
     }
 
+    [Theory]
+    [InlineData("    optional: true\n", true)]
+    [InlineData("    optional: false\n", false)]
+    [InlineData("", false)]
+    public void A_run_step_naming_a_project_command_may_be_optional(string line, bool optional)
+    {
+        // ADR 0064, point 1.
+        WorkflowDefinition workflow = Parse($"name: A\nsteps:\n  - agent: developer\n  - id: check\n    run: project.commands.check\n{line}");
+
+        (workflow.Steps[1].ShouldBeOfType<RunBlock>().Optional, workflow.RequiredProjectCommands().Count).ShouldBe((optional, optional ? 0 : 1));
+    }
+
+    [Theory]
+    [InlineData("name: A\nsteps:\n  - id: c\n    run: make test\n    optional: true\n", 5, "optional is only for a run step that names a project command")]
+    [InlineData("name: A\nsteps:\n  - id: c\n    run: make test\n    optional: false\n", 5, "optional is only for a run step that names a project command")]
+    [InlineData("name: A\nsteps:\n  - id: c\n    run: project.commands.check\n    optional: maybe\n", 5, "optional is true or false.")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    optional: true\n", 4, "Unknown key optional.")]
+    public void Optional_anywhere_but_a_project_commands_run_step_is_a_problem_at_its_line(string text, int line, string reason)
+    {
+        // ADR 0064, point 1: only project.commands.<name> can be missing, so only it can be optional.
+        DefinitionFormatException problem = Problem(text);
+
+        (problem.Line, problem.Message.Contains(reason, StringComparison.Ordinal)).ShouldBe((line, true), problem.Message);
+    }
+
+    [Fact]
+    public void A_command_named_by_an_optional_and_a_required_step_is_required()
+    {
+        WorkflowDefinition workflow = Parse("name: A\nsteps:\n  - agent: d\n  - id: a\n    run: project.commands.check\n    optional: true\n  - id: b\n    run: project.commands.check\n  - id: c\n    run: project.commands.lint\n    optional: true\n");
+
+        (string.Join(',', workflow.ProjectCommands()), string.Join(',', workflow.RequiredProjectCommands())).ShouldBe(("check,lint", "check"));
+    }
+
     [Fact]
     public void A_duplicate_key_and_a_yaml_error_are_problems_with_lines()
     {

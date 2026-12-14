@@ -32,6 +32,7 @@
                                     <c:ContentButton Variant="StripPill" VerticalOptions="Center"
                                                      d:DesignId.Id="{Binding Label, StringFormat='button:{0}'}"
                                                      SemanticProperties.Description="{Binding AccessibleName}"
+                                                     c:Tooltip.Text="{Binding Tooltip}"
                                                      Command="{Binding OpenCommand}">
                                         <Border Padding="{x:Static d:Metrics+WorkflowStrip.PillPadding}"
                                                 StrokeThickness="{x:Static d:Metrics+WorkflowStrip.PillBorder}"

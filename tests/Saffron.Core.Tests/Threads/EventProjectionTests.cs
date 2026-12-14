@@ -340,6 +340,21 @@ public sealed class EventProjectionTests
     }
 
     [Fact]
+    public void The_log_row_of_a_skip_for_want_of_a_command_names_why()
+    {
+        // ADR 0064, point 2: the event log says an optional check was skipped for want of its command.
+        EventProjection.ToRow(Event(EventKinds.Skipped, """{"step":"check","path":[{"i":0,"round":1},{"i":1}],"reason":"no_command"}""")).Fields
+            .Single(field => field.Name == "reason").Value.ShouldBe("no_command");
+    }
+
+    [Fact]
+    public void The_log_row_of_a_skip_a_condition_made_has_no_reason()
+    {
+        EventProjection.ToRow(Event(EventKinds.Skipped, """{"step":"check","path":[{"i":0,"round":1},{"i":1}]}""")).Fields
+            .Select(field => field.Name).ShouldBe(["step", "path"]);
+    }
+
+    [Fact]
     public void The_log_row_of_an_error_has_its_kind_and_code()
     {
         EventProjection.ToRow(Event(EventKinds.Error, """{"kind":"timed_out","retryable":true,"code":"idle_timeout"}""")).Fields

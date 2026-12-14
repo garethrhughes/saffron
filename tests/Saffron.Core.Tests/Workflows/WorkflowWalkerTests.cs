@@ -295,7 +295,83 @@ public sealed class WorkflowWalkerTests
             new Walk([new Frame(1)], [new ConditionEvaluated([new Frame(0)], WorkflowWalker.UntilKind, true, 1)], WalkStop.Step), WalkComparer.Instance);
     }
 
+    private const string OptionalCheck = """
+        name: Build
+        steps:
+          - loop:
+              until:
+                all:
+                  - any: [check.exit_code == 0, check is skipped]
+                  - reviewer.verdict == "pass"
+              max_rounds: 3
+              steps:
+                - agent: developer
+                - id: check
+                  run: project.commands.check
+                  optional: true
+                - if:
+                    any: [check.exit_code == 0, check is skipped]
+                  steps:
+                    - agent: reviewer
+        """;
+
+    [Fact]
+    public void An_optional_run_step_whose_command_the_project_lacks_is_skipped_with_why_and_the_walk_goes_on()
+    {
+        // ADR 0064, point 1: skipped exactly like a step an if passed over, so check is skipped holds for what follows.
+        WorkflowWalker walker = new(WorkflowParser.Parse(Yaml, "flow.yml", OptionalCheck), new Dictionary<string, string>(StringComparer.Ordinal) { ["lint"] = "make lint" });
+
+        Walk walk = walker.Advance([new Frame(0, Round: 1), new Frame(0)], _values);
+
+        walk.ShouldBe(new Walk(
+            [new Frame(0, Round: 1), new Frame(2, Branch: Branch.Then), new Frame(0)],
+            [
+                new StepSkipped("check", [new Frame(0, Round: 1), new Frame(1)], SkipReasons.NoCommand),
+                new ConditionEvaluated([new Frame(0, Round: 1), new Frame(2)], WorkflowWalker.IfKind, true, null),
+            ],
+            WalkStop.Step), WalkComparer.Instance);
+    }
+
+    [Fact]
+    public void An_optional_run_step_whose_command_the_project_has_runs()
+    {
+        WorkflowWalker walker = new(WorkflowParser.Parse(Yaml, "flow.yml", OptionalCheck), new Dictionary<string, string>(StringComparer.Ordinal) { ["check"] = "make test" });
+
+        walker.Advance([new Frame(0, Round: 1), new Frame(0)], _values)
+            .ShouldBe(new Walk([new Frame(0, Round: 1), new Frame(1)], [], WalkStop.Step), WalkComparer.Instance);
+    }
+
+    [Fact]
+    public void A_loop_whose_optional_check_is_skipped_ends_on_the_reviewers_pass()
+    {
+        WorkflowWalker walker = new(WorkflowParser.Parse(Yaml, "flow.yml", OptionalCheck), new Dictionary<string, string>(StringComparer.Ordinal));
+        Walk toReviewer = walker.Advance([new Frame(0, Round: 1), new Frame(0)], _values);
+        _values.Set("reviewer", """{"verdict":"pass"}""");
+        SkippedValues skipped = new(_values, "check");
+
+        walker.Advance(toReviewer.Frames, skipped).ShouldBe(
+            new Walk([new Frame(1)], [new ConditionEvaluated([new Frame(0)], WorkflowWalker.UntilKind, true, 1)], WalkStop.Ended), WalkComparer.Instance);
+    }
+
+    [Fact]
+    public void A_run_step_that_is_not_optional_stops_the_walk_whatever_the_commands()
+    {
+        // Review of 697f054, Minor 1: only an optional step is skipped; the copy check fails a missing required one closed.
+        WorkflowWalker walker = new(WorkflowParser.Parse(Yaml, "flow.yml", "name: A\nsteps:\n  - agent: developer\n  - id: check\n    run: project.commands.check\n"),
+            new Dictionary<string, string>(StringComparer.Ordinal));
+
+        walker.Advance([new Frame(0)], _values).ShouldBe(new Walk([new Frame(1)], [], WalkStop.Step), WalkComparer.Instance);
+    }
+
     private static WorkflowWalker Walker(string yaml) => new(WorkflowParser.Parse(Yaml, "flow.yml", yaml));
+
+    /// <summary>The values with one step's latest execution a skip, as the runner holds it once a walk's skip is taken.</summary>
+    private sealed class SkippedValues(IWorkflowValues values, string step) : IWorkflowValues
+    {
+        public JsonElement? Resolve(Reference reference) => reference.Kind == ReferenceKind.Step && reference.Name == step ? null : values.Resolve(reference);
+
+        public bool IsSkipped(string stepId) => stepId == step || values.IsSkipped(stepId);
+    }
 
     /// <summary>Returned JSON by step id, as the runner holds the latest of each.</summary>
     private sealed class Values : IWorkflowValues
@@ -317,7 +393,7 @@ public sealed class WorkflowWalkerTests
         public bool Equals(WalkEvent? x, WalkEvent? y) => (x, y) switch
         {
             (ConditionEvaluated a, ConditionEvaluated b) => a.Path.SequenceEqual(b.Path) && a.Kind == b.Kind && a.Result == b.Result && a.Round == b.Round,
-            (StepSkipped a, StepSkipped b) => a.Step == b.Step && a.Path.SequenceEqual(b.Path),
+            (StepSkipped a, StepSkipped b) => a.Step == b.Step && a.Path.SequenceEqual(b.Path) && a.Reason == b.Reason,
             _ => false,
         };
 

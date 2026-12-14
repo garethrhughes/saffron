@@ -46,7 +46,9 @@ project folder from brief to "ready to commit".
    `AGENTS.md` or `README.md`. Like the other shipped files, a project or home file of the same name takes their place.
 7. **The workflow needs `project.commands.check`.** Without it in the project's `.saffron/commands.yml` the
    workflow is listed with 4b's problem on the run step's line (the reason names `check`) and cannot be chosen; Feature
-   cycle's description says it needs one. No new refusal.
+   cycle's description says it needs one. No new refusal. (Amended by [ADR 0064](0064-a-workflows-check-command-is-optional.md):
+   the check is `optional: true`; in a project without one it is skipped, the reviews decide, and every summary says no
+   tests ran. The description says a check command is recommended, not needed. In the Scratchpad it still cannot be chosen.)
 8. **Slice 4's exit is a live scenario**, S4c-1 in `check-live.sh`: Feature cycle on a scratch git project with a
    `check` command, answered by hand at each gate, to the Done row "ready to commit". Run by the owner with a real token.
 

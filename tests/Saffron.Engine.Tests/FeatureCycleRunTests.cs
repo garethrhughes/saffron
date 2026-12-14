@@ -233,13 +233,44 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
             .ShouldBe([false, true, true, true, true, true]);
     }
 
-    private async Task StartInProjectAsync()
+    [Fact]
+    public async Task Feature_cycle_runs_to_done_with_no_commands_file_its_check_skipped_and_its_reviews_told_no_tests_ran()
+    {
+        // ADR 0064, points 1 and 2: the reviews alone decide, and the reviewer, infosec and the closing review are told no tests ran.
+        await StartInProjectAsync(commands: false);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "reviewer", "infosec", "decisions", "final_review", "report"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'skipped'").ShouldBe(["check"]);
+        _fixture.Provider.Requests[3].AfterPreamble().ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran");
+        _fixture.Provider.Requests[4].AfterPreamble().ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran");
+        _fixture.Provider.Requests[6].AfterPreamble().ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran");
+    }
+
+    [Fact]
+    public async Task With_no_check_command_the_reports_first_line_says_no_tests_ran()
+    {
+        // Infosec of 697f054, L-1: the headline, the report's first line and Done's note, says so.
+        await StartInProjectAsync(commands: false);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
+
+        await RunToDoneAsync();
+
+        (await ReportFirstLineAsync()).ShouldBe("Security review: approved, no tests ran");
+    }
+
+    private async Task StartInProjectAsync(bool commands = true)
     {
         await _fixture.StartAsync();
         _project = Path.Combine(_fixture.Root, "projects", "plain");
         Directory.CreateDirectory(_project);
         _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_project, Token)).ProjectId;
-        WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+        if (commands)
+        {
+            WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+        }
     }
 
     private void Enqueue(params string[] returned)

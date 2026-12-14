@@ -471,6 +471,12 @@ public static class EventProjection
                     SkippedPayload skipped = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.SkippedPayload)!;
                     fields.Add(new EventLogField("step", skipped.Step));
                     fields.Add(new EventLogField("path", PathText(skipped.Path)));
+                    if (skipped.Reason is string reason)
+                    {
+                        // ADR 0064: why, as a code; never a command.
+                        fields.Add(new EventLogField("reason", reason));
+                    }
+
                     break;
                 case EventKinds.Usage:
                     UsagePayload usage = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.UsagePayload)!;

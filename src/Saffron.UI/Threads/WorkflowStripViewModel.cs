@@ -21,6 +21,9 @@ public sealed class StripPillViewModel(StripPill pill, bool hasRuleBefore, Actio
 
     public string AccessibleName { get; } = StageSentences.PillName(pill);
 
+    /// <summary>Why a step was skipped when no condition did it (ADR 0064): told apart from a branch not taken. Empty for none.</summary>
+    public string Tooltip { get; } = pill.Note ?? string.Empty;
+
     /// <summary>Opens Stages at the step's latest execution (AC-5); at the current one for a step that has not run.</summary>
     public IRelayCommand OpenCommand { get; } = new RelayCommand(() => open(pill.LatestKey));
 }

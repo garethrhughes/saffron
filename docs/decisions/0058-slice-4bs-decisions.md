@@ -45,7 +45,9 @@ root, its shipped `developer` and `reviewer`, and the "Build with review" workfl
    copied into the thread when it starts, as its agents are. A workflow that names a command the project lacks, or that
    is started in the Scratchpad, cannot be chosen, with the reason. The project's commands are shown as they will run
    when asked for (point 5), so a repository cannot run one without the user seeing it in Ask mode. (Corrected
-   2026-12-10, see below: there is no Auto mode yet, so every such command asks; R-067.)
+   2026-12-10, see below: there is no Auto mode yet, so every such command asks; R-067.) (Amended by
+   [ADR 0064](0064-a-workflows-check-command-is-optional.md): a command named only by `optional: true` steps does not
+   make a project workflow unusable when the project lacks it; those steps are skipped. The Scratchpad is unchanged.)
 7. **`thread.diff` is the whole-thread diff** from the thread's first snapshot to the tree at the step's start, as unified
    text from `Saffron.Git`, sent under 4a's 64 KiB cut.
 8. **(Amended by [ADR 0063](0063-slice-5-in-four-parts.md) point 10: reports now live in Saffron's own store.)** **`report` writes `<save_to>/<yyyy-MM-dd>-<thread id's last 8>.md`** (amended 2026-12-08, see below) in the working folder, through the folder

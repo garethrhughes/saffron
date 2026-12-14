@@ -93,7 +93,7 @@ public enum WorkflowListingState
 /// <param name="StepAgents">Each step's agent in order, a repeated agent each time, when it is ready; null otherwise (DQ-124).</param>
 public sealed record WorkflowListing(
     string File, DefinitionRootKind Root, string? Title, string? Description, WorkflowListingState State, DefinitionProblem? Problem,
-    IReadOnlyList<string>? StepAgents = null);
+    IReadOnlyList<string>? StepAgents = null, IReadOnlyList<string>? MissingCommands = null);
 
 /// <summary>Whether an agent in the list can be chosen.</summary>
 public enum AgentListingState

@@ -19,6 +19,42 @@ public sealed class WorkflowReportTests
         WorkflowReport.FileName(Day, "0193a1b2c3d47000a7b8c9d0e1f2a3b4").ShouldNotBe(WorkflowReport.FileName(Day, "0193a1b2c3d47000a7b8c9d055667788"));
 
     [Fact]
+    public void A_skip_with_a_line_says_it_at_the_top_and_under_its_outcome()
+    {
+        // ADR 0064, point 2: the report says that no tests ran.
+        ReportExecution[] executions = [new("check", "run", 1, "skipped", null, "No check command; no tests ran.")];
+
+        WorkflowReport.Compose("Build with review", Day, executions).ShouldBe("""
+            No check command; no tests ran.
+
+            # Build with review
+
+            2026-12-08
+
+            ## 1. check (round 1)
+
+            run, skipped
+
+            No check command; no tests ran.
+
+            """.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void The_skips_line_follows_the_headline_once_however_many_rounds_skipped()
+    {
+        // Infosec of 697f054, L-1: the headline stays the first line.
+        ReportExecution[] executions =
+        [
+            new("check", "run", 1, "skipped", null, "No check command; no tests ran."),
+            new("check", "run", 2, "skipped", null, "No check command; no tests ran."),
+        ];
+
+        WorkflowReport.Compose("Feature cycle", Day, executions, "Security review: approved, no tests ran").Split('\n')[..4]
+            .ShouldBe(["Security review: approved, no tests ran", "", "No check command; no tests ran.", ""]);
+    }
+
+    [Fact]
     public void Each_execution_is_listed_in_order_with_its_round_doer_outcome_and_fields_fenced()
     {
         using JsonDocument developer = JsonDocument.Parse("""{"summary":"Made it.","files":["a.cs"]}""");
