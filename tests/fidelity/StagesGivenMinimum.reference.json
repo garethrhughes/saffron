@@ -1,0 +1,27 @@
+{
+  "frame": "REGRESSION GUARD: What it was given at 960 by 640, its words wrapped at any character (no frame; RunView's body, re-review of 20175f1)",
+  "title": "At 960 by 640 the box is 288 wide (336 less 48), so a 60-character word is longer than a row. Wrapped at any character (CharacterWrap, as the file view's lines) each word takes two rows and the rows outgrow the room, so the box stops 20 above the window's foot: y 226.5, 393.5 tall. Wrapped at spaces only (WordWrap) GTK cuts each word at the box's edge, one row each, and the box is 351 tall: this guard fails",
+  "viewport": {
+    "w": 960,
+    "h": 640
+  },
+  "units": "CSS px at 1x, origin top left",
+  "elements": [
+    {
+      "tag": "section",
+      "label": "Stage detail",
+      "x": 624,
+      "y": 144.5,
+      "w": 336,
+      "h": 495.5
+    },
+    {
+      "tag": "pre",
+      "label": "given",
+      "x": 648,
+      "y": 226.5,
+      "w": 288,
+      "h": 393.5
+    }
+  ]
+}

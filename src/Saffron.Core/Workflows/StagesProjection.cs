@@ -123,6 +123,11 @@ public sealed class StagesFold
     /// <summary>As <see cref="AcceptedAtRoundLimit"/>, with <c>on_exhausted: continue</c>: nobody accepted anything (review of 3206997, Major 1).</summary>
     public const string RoundsRanOut = ", rounds ran out";
 
+    /// <summary>A boolean headline value, as its JSON says it.</summary>
+    private const string JsonTrue = "true";
+
+    private const string JsonFalse = "false";
+
     private const string HeadlineSeparator = ": ";
 
     /// <summary>The Done row's key.</summary>
@@ -306,12 +311,24 @@ public sealed class StagesFold
             null => HeadlineNotRun,
             { IsSkip: true } => HeadlineSkipped,
             { Finished: { Outcome: StepOutcomes.Completed, Output: { ValueKind: JsonValueKind.Object } output } }
-                when StepMessage.Field(output, headline.Field.Fields) is { ValueKind: JsonValueKind.String } value
-                => Spaced(value.GetString()!) + RoundLimitSuffix(last, headline.Field, output),
+                when Said(StepMessage.Field(output, headline.Field.Fields)) is { } value
+                => value + RoundLimitSuffix(last, headline.Field, output),
             _ => HeadlineNoValue,
         };
         return HiddenCharacters.Replace(headline.Title + HeadlineSeparator + outcome);
     }
+
+    /// <summary>
+    /// A headline field's value as said: a one_of value with underscores as spaces, a boolean as its JSON (<c>true</c>,
+    /// <c>false</c>; re-review of 20175f1); null for anything else.
+    /// </summary>
+    private static string? Said(JsonElement? value) => value?.ValueKind switch
+    {
+        JsonValueKind.String => Spaced(value.Value.GetString()!),
+        JsonValueKind.True => JsonTrue,
+        JsonValueKind.False => JsonFalse,
+        _ => null,
+    };
 
     /// <summary>
     /// The suffix the headline's value takes (review of 3206997, Major 1): only when the innermost loop holding the step's last

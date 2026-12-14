@@ -176,7 +176,7 @@ public static partial class Fixtures
             WorkflowStrip => WithStrip(time),
             StagesOpen => WithStagesOpen(time),
             StagesHeadline => WithStagesOpen(time, HeadlinedStages),
-            StagesGiven => WithStagesOpen(time),
+            StagesGiven => WithStagesOpen(time, detail: ReviewerRoundOne with { Given = WrappedGiven }),
             StagesGivenLong => WithStagesOpen(time, detail: ReviewerRoundOne with { Given = LongGiven }),
             FileView => WithFileView(time, new FileViewText(FileViewPlan.ReplaceLineEndings("\n"), IsMarkdown: true)),
             FileViewRefused => WithFileView(time, new FileViewRefused(FileViewRefusal.OutsideThread)),

@@ -787,6 +787,25 @@ public sealed class StagesProjectionTests
             """)).ShouldBe("Security review: requires changes, accepted at the round limit");
     }
 
+    [Theory]
+    [InlineData("true", "Touches security: true")]
+    [InlineData("false", "Touches security: false")]
+    public void A_boolean_headline_field_says_its_value_as_the_json_does(string flag, string headline)
+    {
+        // Re-review of 20175f1, Major: a headline may name a boolean field, so its value is said, never "no value".
+        Log log = new();
+        log.Step("d1", "developer", [new(0)], begins: true);
+        log.End("d1", "developer", $$"""{"touches_security":{{flag}}}""", new Dictionary<string, string> { ["touches_security"] = "boolean" });
+
+        StagesProjection.Headline(log.Events, Parse("""
+            name: Flagged
+            steps:
+              - agent: developer
+              - report:
+                  headline: { title: Touches security, field: developer.touches_security }
+            """)).ShouldBe(headline);
+    }
+
     private const string InfosecLoop = """
         name: Infosec loop
         steps:

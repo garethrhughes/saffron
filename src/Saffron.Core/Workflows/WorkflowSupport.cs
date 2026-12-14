@@ -23,7 +23,6 @@ public static class WorkflowSupport
         return $"Uses a {block.Kind} block, which this version of Saffron can't run yet.";
     }
 
-    /// <summary>Whether <paramref name="step"/> is given <c>thread.diff</c> (feature 0016, section 7): its message is composed once the step's snapshot is taken.</summary>
     /// <summary>The field a gate returns that holds one of its answers.</summary>
     private const string GateDecision = "decision";
 
@@ -61,6 +60,7 @@ public static class WorkflowSupport
         return null;
     }
 
+    /// <summary>Whether <paramref name="step"/> is given <c>thread.diff</c> (feature 0016, section 7): its message is composed once the step's snapshot is taken.</summary>
     public static bool GivesDiff(AgentBlock step)
     {
         ArgumentNullException.ThrowIfNull(step);
