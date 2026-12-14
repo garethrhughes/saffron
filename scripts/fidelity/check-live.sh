@@ -306,8 +306,8 @@ launch() {
 }
 
 # PHASES picks launches, for working on one (default the first five; the report says which ran). The agents, workflows
-# and feature phases stand alone. feature (S4c-1) stays out of the default until slice 4c's strip and Stages (stream C)
-# are built, since it checks them on the way: run it with PHASES=feature.
+# and feature phases stand alone. feature (S4c-1) stays out of the default because it costs the most to run (a whole
+# Feature cycle on a real token): run it with PHASES=feature.
 PHASES="${PHASES:-first second third agents workflows}"
 for phase in $PHASES; do
   case "$phase" in

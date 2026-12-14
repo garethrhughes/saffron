@@ -6,7 +6,8 @@
 or the `RunView` and `Main` frames. None of them sends data off the machine, adds a security exception or changes a settled
 decision. Asked for by Gareth Hughes, 2026-12-14: "Start 4c".
 **Feature:** [0018](../features/0018-slice-4c-strip-stages-feature-cycle.md)
-**Privacy:** screening all No (feature 0018).
+**Amended:** 2026-12-14, as built (streams A to D; points 2 to 8 and the Risks; see [As built](#as-built-2026-12-14)).
+**Privacy:** screening all No (feature 0018). · **Risks:** R-069 and R-070 raised (2026-12-14, open: awaiting the owner).
 
 ## Context
 
@@ -58,7 +59,90 @@ Placeholders until the designer answers: DQ-188 to DQ-195 (feature 0018, Open Qu
 - **Negative / trade-offs:** "What it was given" cannot show the diff a step saw. Shipped agents are basic and will drift
   from the owner's own (R-008); his home copies take their place on his machine.
 - **Risks:** the file view reads agent-chosen paths: confined to two roots after resolving links, size-capped, read-only
-  (feature 0018 Risks). No new risk-register entry.
+  (feature 0018 Risks). No new risk-register entry. (Corrected as built: two residuals were raised, R-069 and R-070;
+  see below.)
+
+## As built (2026-12-14)
+
+Streams A to D of [feature 0018](../features/0018-slice-4c-strip-stages-feature-cycle.md), merged to `main` as 575adf4
+(A), b63d517 (B), c29da28 (C) and c724466 (D), with their reviews, infosec's over A and D, and the designer's answers
+DQ-188 to DQ-199 ([delta](../design/DELTA-2026-12-14-design-answers.md)). The points above are kept; where a line below
+differs from them, this section holds. Each is accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)): each
+follows a design answer, makes the engine stricter or settles a detail the record left open, and none sends data off the
+machine, adds a security exception or changes a settled decision. The two residuals it leaves, R-069 and R-070, are the
+owner's.
+
+**The engine (points 1 and 2)**
+
+- **Correction to point 2:** the size of the diff a step was sent does not come from `Given`, which is the size of the
+  whole message. `step_started` is written before the step's snapshot, so the diff is read after it. `step_finished` now
+  carries `Diff`, the diff's size in characters (never the diff), or `DiffNone` when the step was sent "(none)" (nothing
+  changed, or the thread takes no snapshot). These are two optional fields on an existing event, not a new kind. A step
+  sent "(none)" shows "(none)"; DQ-195's line shows only where a diff was sent, or where the log does not say.
+- Stages' sections: an `else` branch is headed "Else · <condition as written>" beside "If · …"; report rows carry no step
+  number (only agent, gate and run steps are counted); a condition written with `all:` or `any:` is shown joined with "and"
+  or "or", nested parts in brackets. A loop that ended with nothing after it inside an outer loop, whose own condition decides
+  what comes next, says "The loop ended." (DQ-192 had only "Next: {step}" and "and so did the workflow").
+  A reference to an earlier step that has not run, was passed over or did not return the field is shown "(none)", as the
+  composer sends it.
+
+**The strip and Stages (points 3 and 4)**
+
+- **Point 4, as DQ-188 has it:** the thread header does not change in Stages. The Conversation | Stages switch sits at
+  the strip's right end, after the round and a 1 px divider, with Open report beside it once a report is written. Stages is
+  reached from a pill, from "Stages" in ⋯ after Events, and with Ctrl+Shift+G (⌘⇧G); Escape goes back. RunView's own
+  header is not built.
+- Stages, its ⋯ entry and Ctrl+Shift+G are on workflow threads only. A thread that stops being a workflow thread while
+  Stages is open goes back to Conversation.
+- The strip's padding is 8 (by 20), from `StagesDetails`, which supersedes `Main`'s strip.
+- A completed agent row whose label the returned block calls Danger (changes requested, failed) draws the danger cross,
+  as `RunView` and `StagesDetails` draw it. Pills and gate rows keep the outcome's tick: no frame draws a pill with the
+  cross.
+- Stages' empty tabs (DQ-197): "Nothing returned yet." while the step runs; otherwise "Nothing returned.", "No tool
+  calls." and "No messages.".
+
+**Opening a returned path (point 5)**
+
+- **Opening.** The engine opens the resolved path with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC` and `fstat`
+  must say a regular file before anything is read; it then re-checks where the open file really is through
+  `/proc/self/fd` (inside the root, outside any `.git` folder). `IFileIdentityReader.OpenRegularFile` has no default: every
+  reader says how it opens, so none can fall back to looking first and opening after. Where it cannot be done, every file
+  is refused.
+- **Roots.** Only the base the user chose (the project folder) is resolved through links; a folder below it on the way to
+  `.saffron/reports/` that is a link makes that root void (corrections log row 75).
+- **Paths.** A path holding a control character is refused. A `save_to` holding a hidden character is a parse problem; a
+  report path from an event written before that rule is shown with its hidden characters drawn visibly. Only lines that are
+  paths become links (`ReturnedField.PathLines`), never a count line such as "And 10 more.".
+- **Text.** A byte-order mark is dropped, line ends become line feeds and every other hidden character is drawn visibly
+  (U+FFFD); a NUL is "not text".
+- **Refusals.** Seven kinds, each with its own sentence (DQ-194, DQ-199): Missing, OutsideThread, TooLarge, NotText,
+  NotAllowed, Folder and NotAFile (a device, socket or pipe: "This isn't a regular file, so Saffron won't open it.").
+- **One open at a time.** A second link opened while a file is being read or shown is ignored.
+- **The view, as DQ-198 has it.** Point 5's "Markdown drawn as the Agents screen draws it, any other text as text" is
+  replaced: every file, Markdown included, is shown in the Agents screen's Markdown view look, Geist Mono 12.5 at 1.7 on
+  `term-bg`. The text is cut into one row per line off the UI thread and drawn in a `VirtualList`, so only a screenful has
+  views. Lines wrap, with GTK's inserted hyphens turned off; a line past 2,000 characters (ADR 0033's diff bound) is cut
+  and ends "…N more characters" on the line itself. Page Up, Page Down, Home, End and the arrows scroll it.
+- **Geometry.** The file view and its refusal are compared with `WorkflowCards` by size only (colours are not sampled under
+  the scrim), plus the `FileViewMinimum` guard written from DQ-193: the box's 720 width, the 80% cap and the text's
+  height (corrections log row 78).
+
+**Feature cycle (points 6 to 8)**
+
+- The run step's id is `check`, so `check.exit_code` and the other steps' references read as the workflow means.
+- Infosec runs when the latest developer says it touches security, when the intake flags a privacy assessment, when the
+  architect's `privacy_pia` is `updated` or `new`, or when infosec itself asked for changes in an earlier round. So once it
+  has asked for changes, a later step's own claim cannot skip it and end the loop unapproved (corrections log row 76).
+- The `feature` phase (S4c-1) is kept out of `check-live.sh`'s default phases: it runs the shipped agents and costs the
+  most of the launches, so it runs only when `PHASES` names it.
+
+**Risks**
+
+- The Consequences' "No new risk-register entry" is corrected. Infosec over streams A and D left two residuals, both
+  open and awaiting the owner, for slice 5: [R-069](../risk-register.md), a hard link inside the thread's folder to a file
+  elsewhere passes confinement (possible fix: refuse `st_nlink > 1`); and [R-070](../risk-register.md), a parent folder
+  swapped for a link between resolving and opening can cause one non-blocking, `O_NOCTTY` open of a device, refused before
+  anything is read (fix later: `openat2` with `RESOLVE_BENEATH`).
 
 ## Related Decisions
 

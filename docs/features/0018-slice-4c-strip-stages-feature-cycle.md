@@ -1,7 +1,7 @@
 # 0018 — Slice 4c: the workflow strip, the Stages view and Feature cycle
 
 **Date:** 2026-12-14
-**Status:** In build. Built through `create-feature` in four streams (§6), each developer in its own worktree. **Stream A is built** (2026-12-14, merged 575adf4: the projection, Given rebuilt, the file read; reviewer PASS WITH COMMENTS after two rounds). Streams B and C are in review fixes; D is next.
+**Status:** Built (2026-12-14). All four streams are merged: A 575adf4, B b63d517, C c29da28, D c724466. Each had a reviewer pass and the file read had two infosec rounds; R-069 and R-070 await the owner. As built in [ADR 0061](../decisions/0061-slice-4cs-decisions.md)'s amendment. Infosec over the whole part is running; the owner's live S4c-1 is slice 4's exit.
 **Source:** Manual: Gareth Hughes, 2026-12-14, "Start 4c". Scope from [ADR 0051](../decisions/0051-slice-4-in-three-parts.md);
 decisions in [ADR 0061](../decisions/0061-slice-4cs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
 **Related proposal:** [0001](../proposals/0001-architecture-plan.md) §11, §14 (role table), §16
@@ -43,7 +43,7 @@ asking you to accept a feature document cannot open it (ADR 0058 point 12). The 
   the same log gives the same rows after a restart.
 - **AC-2** "What it was given" for an execution is the 4a composer's text over the copy's `with:` and the outputs that
   existed when its `step_started` was written, never later ones. A `thread.diff` value shows "The thread's diff (N
-  characters)" from `Given`; nothing is read from the tree. Nothing new is written to the event log.
+  characters)" from `step_finished`'s `Diff` (as built: `Given` is the whole message's size); nothing is read from the tree. No new event kind is written.
 - **AC-3** "What happened next" for an execution names the `condition` event that followed it in the same block, if any:
   the condition as written in the file, its result (`true`/`false`; never a value), and the sentence of what ran next
   (went round again, left the loop, took the branch, passed it over; DQ-192 placeholders).
