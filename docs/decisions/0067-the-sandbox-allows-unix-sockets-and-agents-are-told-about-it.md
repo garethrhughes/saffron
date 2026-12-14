@@ -96,6 +96,10 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
 6. **A project's own named command, once allowed in a thread, runs without asking again in that thread.** The rule is the
    exact command text from `.saffron/commands.yml` as read when the thread started (the thread's copy), for this thread
    only; a changed text asks again.
+   **Amended, owner, 2026-12-15 (feature 0026):** "Yes". An agent's own `run` call of a listed line, exact to the byte,
+   gets the same Allow for this thread offer and rule as a run step, when: the line is also in `.saffron/commands.yml` at
+   the work tree's HEAD (a line an earlier thread's agent added or changed is asked each time); the call starts in the
+   working folder; and it does not ask for the network. The user still approves it once per thread, seeing the full line.
 7. **A failed step is drawn as failed.** A `run` step that exits non-zero, a step that failed or was interrupted, is never
    drawn with the tick in the strip or the stage list.
 8. **A test that needs the host says so at once.** In Saffron's own repository, the shared test fixtures fail immediately
