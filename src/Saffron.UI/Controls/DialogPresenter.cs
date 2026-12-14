@@ -44,11 +44,24 @@ public enum DialogWidth
 }
 
 /// <summary>
-/// A file's text shown read-only in a dialog (feature 0018, section 4; WorkflowCards, DQ-193): drawn under a header row with
-/// the title and Close, scrolling inside a dialog at most 80% of the window high. Markdown in the Agents screen's Markdown
-/// look; any other text in Geist Mono 12.5, its lines wrapped.
+/// One line of a file in the file view, as a row of its list (infosec over 4c, M-3; ADR 0033's precedent): a line longer than
+/// the cap is cut, and <see cref="Marker"/> says how much is not shown.
 /// </summary>
-public sealed record DialogFile(string Text, bool IsMarkdown);
+/// <param name="CutCharacters">How many characters of the line are not shown; 0 for a line shown whole.</param>
+public sealed record FileLine(string Text, int CutCharacters = 0)
+{
+    /// <summary>"… 12,345 more characters on this line", in the secondary ink after the cut; null for a line shown whole.</summary>
+    public string? Marker => CutCharacters > 0
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"… {CutCharacters:N0} more characters on this line")
+        : null;
+}
+
+/// <summary>
+/// A file's text shown read-only in a dialog (feature 0018, section 4; WorkflowCards, DQ-193): drawn under a header row with
+/// the title and Close, as one row per line in a list that scrolls inside a dialog at most 80% of the window high. Markdown
+/// in the Agents screen's Markdown look; any other text in Geist Mono 12.5, its lines wrapped.
+/// </summary>
+public sealed record DialogFile(IReadOnlyList<FileLine> Lines, bool IsMarkdown);
 
 /// <summary>A finding's mark: the ok tick, a cross for what is not brought, the info ring, the warn triangle (the only one in warn).</summary>
 public enum DialogFindingMark
@@ -121,8 +134,20 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     private static readonly KeyChord ShiftTab = new(KeyModifiers.Shift, KeyNames.Tab);
     private static readonly KeyChord Space = new(KeyModifiers.None, KeyNames.Space);
 
+    private static readonly (string Key, ListKey Move)[] ScrollKeys =
+    [
+        (KeyboardStop.PageUp, ListKey.PageUp), (KeyboardStop.PageDown, ListKey.PageDown), (KeyboardStop.Home, ListKey.Home),
+        (KeyboardStop.End, ListKey.End), (KeyboardStop.Up, ListKey.LineUp), (KeyboardStop.Down, ListKey.LineDown),
+    ];
+
     private readonly List<IDisposable> _keys = [];
     private TaskCompletionSource<DialogAnswer>? _answer;
+
+    /// <summary>
+    /// A scroll key was pressed while a file shows (review of 4c stream D, Major 3): the host moves the file's list. The keys
+    /// are the diff's: Page Up, Page Down, Home, End and the arrows.
+    /// </summary>
+    public event Action<ListKey>? ScrollRequested;
 
     /// <summary>The dialog on screen, or null.</summary>
     [ObservableProperty]
@@ -239,6 +264,14 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         {
             // Space turns the checkbox while it has focus; elsewhere it is left to the focused button.
             _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
+        }
+
+        if (request.File is not null)
+        {
+            foreach ((string key, ListKey move) in ScrollKeys)
+            {
+                _keys.Add(keyboard.Register(new KeyChord(KeyModifiers.None, key), () => Take(() => ScrollRequested?.Invoke(move))));
+            }
         }
 
         _keys.Add(keyboard.Register(Tab, () => Take(() => MoveFocus(1))));

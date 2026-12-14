@@ -78,6 +78,28 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     /// (<c>O_NONBLOCK</c>: a FIFO with no writer opens at once instead of blocking for ever); then the open file itself
     /// is looked at, so what is read is the regular file that was opened, whatever the path names a moment later.
     /// </summary>
+    /// <summary>Infosec over 4c streams A and D, M-2: opened without following a link or waiting, then the open file checked.</summary>
+    public SafeFileHandle? OpenRegularFile(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        int descriptor = open(path, ReadOnly | NonBlocking | NoControllingTerminal | CloseOnExec | NoFollow);
+        if (descriptor < 0)
+        {
+            return null;
+        }
+
+        SafeFileHandle handle = new(descriptor, ownsHandle: true);
+        Statx buffer;
+        if (statx(descriptor, string.Empty, AtEmptyPath, StatxBasicStats, &buffer) != 0 || (buffer.Mask & Needed) != Needed
+            || (buffer.Mode & TypeMask) != RegularType)
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return handle;
+    }
+
     public byte[]? ReadSmallRegularFile(string path, long most)
     {
         ArgumentNullException.ThrowIfNull(path);

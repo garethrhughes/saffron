@@ -30,8 +30,8 @@ public sealed class FileViewTests : IDisposable
 
     private async Task<DialogRequest> OpenedAsync(string path)
     {
-        FileViewer viewer = new(_harness.Services, Id);
-        _ = viewer.OpenAsync(path);
+        FileViewer viewer = new(_harness.Services, Id, CancellationToken.None);
+        viewer.Open(path);
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         return _harness.Ui.Run(() => _harness.Dialogs.Current!);
     }
@@ -55,7 +55,7 @@ public sealed class FileViewTests : IDisposable
 
         DialogRequest dialog = await OpenedAsync("notes");
 
-        dialog.File.ShouldBe(new DialogFile("line one\nline two", markdown));
+        (string.Join('|', dialog.File!.Lines.Select(line => line.Text)), dialog.File.IsMarkdown).ShouldBe(("line one|line two", markdown));
     }
 
     [Fact]
@@ -143,18 +143,180 @@ public sealed class FileViewTests : IDisposable
         Metrics.FileView.TextMaxHeight(window).ShouldBe(text, 0.01);
     }
 
+    [Theory]
+    [InlineData(120, 900, 120)]
+    [InlineData(5000, 900, 665)]
+    [InlineData(5000, 640, 457)]
+    public void The_text_is_as_tall_as_its_lines_up_to_the_cap(double lines, double window, double text)
+    {
+        // Review of ce688fc, the blocker: the list is given a height, never left to the stack.
+        Metrics.FileView.TextHeight(lines, window).ShouldBe(text, 0.01);
+    }
+
+    [Fact]
+    public void A_files_lines_are_its_rows_with_no_empty_row_after_a_final_line_end()
+    {
+        FileViewSentences.LinesOf("one\n\nthree\n").ShouldBe([new FileLine("one"), new FileLine(string.Empty), new FileLine("three")]);
+    }
+
+    [Fact]
+    public void A_line_longer_than_the_cap_is_cut_and_says_how_much_is_not_shown()
+    {
+        // M-3 (ADR 0033's precedent): a 2 MiB line is never one label on the UI thread.
+        string line = new('a', FileViewSentences.MaxLineCharacters + 1500);
+
+        FileViewSentences.LinesOf(line).ShouldBe([new FileLine(new string('a', FileViewSentences.MaxLineCharacters), CutCharacters: 1500)]);
+    }
+
+    [Fact]
+    public void A_cut_never_splits_a_surrogate_pair()
+    {
+        string line = new string('a', FileViewSentences.MaxLineCharacters - 1) + "\U0001F600" + "b";
+
+        FileViewSentences.LinesOf(line).Single().Text.ShouldBe(new string('a', FileViewSentences.MaxLineCharacters - 1));
+    }
+
+    [Fact]
+    public void The_largest_file_the_engine_reads_is_rows_none_longer_than_the_cap()
+    {
+        // Review of ce688fc, Major 4: 2 MiB becomes rows a virtual list draws a screenful of, never one label.
+        IReadOnlyList<FileLine> rows = FileViewSentences.LinesOf(Fixtures.FileViewLargeText);
+
+        (rows.Max(row => row.Text.Length), rows[0].CutCharacters, rows.Count).ShouldBe((FileViewSentences.MaxLineCharacters, (1024 * 1024) - 1 - FileViewSentences.MaxLineCharacters, 12947));
+    }
+
+    [Fact]
+    public void The_cut_marker_counts_what_is_left_out()
+    {
+        new FileLine("x", CutCharacters: 12345).Marker.ShouldBe("… 12,345 more characters on this line");
+    }
+
+    [Fact]
+    public async Task The_scroll_keys_scroll_the_file_while_it_shows()
+    {
+        Files.Set(Id, "docs/plan.md", new FileViewText("# Plan", IsMarkdown: true));
+        await OpenedAsync("docs/plan.md");
+        List<ListKey> scrolled = [];
+        _harness.Dialogs.ScrollRequested += scrolled.Add;
+
+        string[] keys = [KeyboardStop.PageDown, KeyboardStop.PageUp, KeyboardStop.Home, KeyboardStop.End, KeyboardStop.Down, KeyboardStop.Up];
+        _harness.Ui.Run(() => keys.All(key => _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, key)))).ShouldBeTrue();
+
+        scrolled.ShouldBe([ListKey.PageDown, ListKey.PageUp, ListKey.Home, ListKey.End, ListKey.LineDown, ListKey.LineUp]);
+    }
+
+    [Fact]
+    public async Task A_dialog_with_no_file_leaves_the_scroll_keys_alone()
+    {
+        Files.Set(Id, "x", new FileViewRefused(FileViewRefusal.TooLarge));
+        await OpenedAsync("x");
+
+        _harness.Ui.Run(() => _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyboardStop.PageDown))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_second_open_while_one_shows_is_ignored()
+    {
+        Files.Set(Id, "a.md", new FileViewText("a", IsMarkdown: true));
+        FileViewer viewer = new(_harness.Services, Id, CancellationToken.None);
+        viewer.Open("a.md");
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+
+        viewer.Open("b.md");
+
+        Files.Reads.Select(read => read.Path).ShouldBe(["a.md"]);
+    }
+
+    [Fact]
+    public async Task The_read_is_cancelled_when_the_thread_view_goes()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        harness.World.Stages.Publish(Fixtures.MainThread, Fixtures.RunViewStages);
+        ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        harness.Ui.Post(() => thread.Activate());
+        await harness.Ui.Until(() => thread.Title.Length > 0 && thread.Strip.HasArrived);
+        harness.Ui.Post(() => thread.Strip.OpenReportCommand.Execute(null));
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
+
+        harness.Ui.Post(thread.Dispose);
+
+        harness.World.Files.LastToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_shows_a_refusal_not_nothing()
+    {
+        Files.Fail(Id, "broken.md");
+
+        DialogRequest dialog = await OpenedAsync("broken.md");
+
+        dialog.Body.Single().Text.ShouldBe("This file isn't text, so Saffron can't show it.");
+    }
+
+    [Fact]
+    public async Task A_path_on_a_sign_off_card_that_arrives_after_the_thread_shows_opens_in_the_file_view()
+    {
+        // Review of ce688fc, Major 1: the live card, not the one in the first snapshot.
+        ThreadHeader header = new(Id, "Build", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Gate, CanPause: true);
+        ComposerState waiting = new(SendBlock.AwaitingApproval, []);
+        ThreadItem[] items = [new UserMessageItem(1, "Plan it.")];
+        GateCard gate = new(9, "brief_ok", [new ReturnedField("plan", ReturnedValueKind.Paths, ["docs/plan.md"], PathLines: 1)], [GateAnswers.Accept]);
+        _harness.World.Threads.AddThread(header, items, waiting);
+        ThreadViewModel thread = new(_harness.Services, Id);
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, 1, HasOlder: false, waiting))])));
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new GateCardChanged(gate)])));
+        await _harness.Ui.Until(() => thread.Rows.Count > 0 && thread.Rows[^1] is GateCardRow);
+        PathLink link = _harness.Ui.Run(() => ((GateCardRow)thread.Rows[^1]).Fields.Single().Links.Single());
+        _harness.Ui.Post(() => link.OpenCommand.Execute(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+
+        _harness.Ui.Run(() => _harness.Dialogs.Current!.Title).ShouldBe("docs/plan.md");
+    }
+
+    [Fact]
+    public async Task Open_report_becomes_possible_when_a_report_arrives_after_the_strip()
+    {
+        // Review of ce688fc, Major 2.
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        harness.World.Stages.Publish(Fixtures.MainThread, Fixtures.StripView);
+        ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        harness.Ui.Post(() => thread.Activate());
+        await harness.Ui.Until(() => thread.Title.Length > 0 && thread.Strip.HasArrived);
+        bool before = harness.Ui.Run(() => thread.Strip.OpenReportCommand.CanExecute(null));
+        bool changed = false;
+        harness.Ui.Run(() =>
+        {
+            thread.Strip.OpenReportCommand.CanExecuteChanged += (_, _) => changed = true;
+            return true;
+        });
+
+        harness.World.Stages.Publish(Fixtures.MainThread, Fixtures.RunViewStages);
+        await harness.Ui.Until(() => thread.Strip.HasReport);
+
+        (before, changed, harness.Ui.Run(() => thread.Strip.OpenReportCommand.CanExecute(null))).ShouldBe((false, true, true));
+    }
+
     [Fact]
     public void A_path_field_is_a_link_per_path()
     {
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"]), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"], PathLines: 2), _ => { });
 
         field.Links.Select(link => link.Path).ShouldBe(["src/a.cs", "b.md"]);
     }
 
     [Fact]
+    public void Only_the_lines_core_marks_as_paths_are_links_not_the_count_line()
+    {
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "And 10 more."], PathLines: 1), _ => { });
+
+        field.Links.Select(link => link.Path).ShouldBe(["src/a.cs"]);
+    }
+
+    [Fact]
     public void A_link_is_named_for_its_path()
     {
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs"]), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs"], PathLines: 1), _ => { });
 
         field.Links.Single().AccessibleName.ShouldBe("src/a.cs");
     }
@@ -163,7 +325,7 @@ public sealed class FileViewTests : IDisposable
     public void Activating_a_link_opens_its_path()
     {
         List<string> opened = [];
-        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"]), opened.Add);
+        ReturnedFieldRow field = new(new ReturnedField("files", ReturnedValueKind.Paths, ["src/a.cs", "b.md"], PathLines: 2), opened.Add);
 
         field.Links[1].OpenCommand.Execute(null);
 
@@ -176,7 +338,7 @@ public sealed class FileViewTests : IDisposable
     [InlineData(ReturnedValueKind.Value)]
     public void A_field_that_is_not_a_path_has_no_links(ReturnedValueKind kind)
     {
-        ReturnedFieldRow field = new(new ReturnedField("summary", kind, ["src/a.cs"]), _ => { });
+        ReturnedFieldRow field = new(new ReturnedField("summary", kind, ["src/a.cs"], PathLines: 1), _ => { });
 
         field.Links.ShouldBeEmpty();
     }
@@ -234,7 +396,7 @@ public sealed class FileViewTests : IDisposable
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         StageDetail detail = Fixtures.ReviewerRoundOne with
         {
-            Result = new ReturnedItem(14, [new ReturnedField("plan", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"])]),
+            Result = new ReturnedItem(14, [new ReturnedField("plan", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"], PathLines: 1)]),
         };
         harness.World.Stages.Publish(Fixtures.MainThread, Fixtures.RunViewStages);
         harness.World.Stages.PublishDetail(Fixtures.MainThread, Fixtures.ReviewerRoundOneKey, detail);

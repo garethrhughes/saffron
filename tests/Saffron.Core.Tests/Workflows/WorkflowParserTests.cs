@@ -208,6 +208,8 @@ public sealed class WorkflowParserTests
     [InlineData("name: A\nsteps:\n  - agent: developer\n    context: fresh\n    fresh_each_round: true\n", 5, "both context and fresh_each_round")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: ../out }\n", 3, "save_to is a folder inside the working folder")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: /tmp/out }\n", 3, "save_to is a folder inside the working folder")]
+    [InlineData("name: A\nsteps:\n  - report: { save_to: \"reports\u202Etxt.md\" }\n", 3, "save_to is a folder inside the working folder")]
+    [InlineData("name: A\nsteps:\n  - report: { save_to: \"rep\u200Borts\" }\n", 3, "save_to is a folder inside the working folder")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: reports/../../out }\n", 3, "save_to is a folder inside the working folder")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: .saffron/agents }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: .saffron/skills/review/ }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]

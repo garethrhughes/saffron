@@ -32,7 +32,8 @@
 #     against reference/WorkflowCards.geometry.json: the path link, the file view's title and Close, and a refusal's box,
 #     sizes only (DQ-193, DQ-194; colours not sampled under the scrim);
 #     WorkflowStripMinimum and StagesOpenMinimum at 960 by 640 against tests/fidelity/<Frame>.reference.json, regression
-#     guards written from DQ-189's rule and RunView's widths, not designer frames;
+#     guards written from DQ-189's rule and RunView's widths, not designer frames; FileViewMinimum likewise on the
+#     file-view fixture: the box's 720 width and 80% cap and the text's capped height, written from DQ-193;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -83,7 +84,7 @@ fixture_of() {
     GateCard) echo "gate-waiting" ;;
     WorkflowStrip|WorkflowStripMinimum) echo "workflow-strip" ;;
     StagesOpen|StagesStrip|StagesOpenMinimum) echo "stages-open" ;;
-    FileView) echo "file-view" ;;
+    FileView|FileViewMinimum) echo "file-view" ;;
     FileViewRefused) echo "file-view-refused" ;;
     *) echo "$1" ;;
   esac
@@ -102,7 +103,7 @@ expectations_of() {
     ThreadMoreMenu) echo "$REPO/tests/fidelity/$1.details.json" ;;
     WsRounds) echo "$REPO/tests/fidelity/$1.slice4b.json" ;;
     GateCard) echo "$REPO/tests/fidelity/ThreadCards.gate.slice4b.json" ;;
-    WorkflowStrip|StagesStrip|StagesOpen|WorkflowStripMinimum|StagesOpenMinimum|FileView|FileViewRefused) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
+    WorkflowStrip|StagesStrip|StagesOpen|WorkflowStripMinimum|StagesOpenMinimum|FileView|FileViewRefused|FileViewMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -111,7 +112,7 @@ expectations_of() {
 # What the boxes are compared with: the designer's reference, but for the minimum window, which no frame draws.
 reference_of() {
   case "$1" in
-    MainMinimum|WorkflowStripMinimum|StagesOpenMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    MainMinimum|WorkflowStripMinimum|StagesOpenMinimum|FileViewMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
     ThreadMoreMenu) echo "$REPO/docs/design/reference/Details.geometry.json" ;;
@@ -129,12 +130,13 @@ judge_of() {
   case "$1" in
     MainMinimum) echo " (REGRESSION GUARD written from the design's own rule, the answer to DQ-71 and DQ-81; not a designer frame)" ;;
     WorkflowStripMinimum|StagesOpenMinimum) echo " (REGRESSION GUARD written from DQ-189's rule and RunView's widths; not a designer frame)" ;;
+    FileViewMinimum) echo " (REGRESSION GUARD written from DQ-193's width and 80% cap; not a designer frame)" ;;
     *) echo "" ;;
   esac
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum FileView FileViewRefused}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum FileView FileViewRefused FileViewMinimum}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
@@ -189,7 +191,7 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
     fi
 
     # The file view's scrim lies over every sampled point; GateCard samples the same thread without it.
-    if [ "$FRAME" = "FileView" ] || [ "$FRAME" = "FileViewRefused" ]; then
+    if [ "$FRAME" = "FileView" ] || [ "$FRAME" = "FileViewRefused" ] || [ "$FRAME" = "FileViewMinimum" ]; then
       echo "$FRAME $THEME colours: not sampled (the dialog's scrim lies over the sampled points; GateCard samples them)"
       continue
     fi

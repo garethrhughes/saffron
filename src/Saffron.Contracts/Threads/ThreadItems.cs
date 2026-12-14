@@ -44,9 +44,13 @@ public sealed record ReturnedPair(string Name, string Value, bool Literal);
 /// <param name="Meaning">For a <see cref="ReturnedValueKind.Status"/> value: what Saffron knows it to mean.</param>
 /// <param name="IsReturned">False for a declared field the reply left out: drawn "Not returned" (DQ-86).</param>
 /// <param name="Objects">For <see cref="ReturnedValueKind.Objects"/>: each line's pairs, so names and literal values are drawn apart.</param>
+/// <param name="PathLines">
+/// How many of <paramref name="Lines"/>, from the first, are paths a step returned, which the file view may open (feature
+/// 0018, AC-7); a count line after them ("And 10 more.") is not one. Zero for any field that is not a path or paths.
+/// </param>
 public sealed record ReturnedField(
     string Name, ReturnedValueKind Kind, IReadOnlyList<string> Lines, ReturnedMeaning Meaning = ReturnedMeaning.Plain, bool IsReturned = true,
-    IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects = null);
+    IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects = null, int PathLines = 0);
 
 /// <summary>What an agent's step returned (feature 0008, AC-2): each declared field in declaration order, under its message. Keyed by the <c>step_finished</c>'s seq.</summary>
 /// <param name="Json">The reply as indented JSON, for the block's { } JSON view (DQ-86); cut at a number of lines.</param>

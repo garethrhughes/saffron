@@ -1,0 +1,10 @@
+{
+ "frame": "REGRESSION GUARD: the file view at the minimum window (no frame; DQ-193's rule)",
+ "title": "The file-view fixture's plan at 960 by 640, written from DQ-193: the box is 720 wide (WorkflowCards draws it 620 in an answer sheet, so no frame holds the 720) and at most 80% of the window high, 512, centred: x 120, y 64. The plan is longer than the room, so the text is held at the cap: 512 less the 52 header, its 1 px rule and the box's two 1 px borders is 457, from y 64 + 1 + 52 + 1 = 118, inside the borders 718 wide. A text box one line high (review of 4c stream D's blocker: a scroll view in a vertical stack given one line on GTK) fails here",
+ "viewport": { "w": 960, "h": 640 },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  { "tag": "div", "label": "dialog", "x": 120, "y": 64, "w": 720, "h": 512 },
+  { "tag": "div", "label": "file text", "x": 121, "y": 118, "w": 718, "h": 457 }
+ ]
+}

@@ -1280,6 +1280,25 @@ def s4b3(attempt):
     ok("S4b-4", "the report is written in the working folder under .saffron/reports/, listing each step (AC-9, AC-13)",
        len(written) == 1 and written[0].startswith(".saffron/reports/") and "check" in text and "sower" in text,
        f"report_written {written}; the file names check {'check' in text} and sower {'sower' in text}")
+    s4c_file_view(written[0] if written else None)
+
+
+def s4c_file_view(report):
+    """Slice 4c stream D (review of ce688fc, minor 10): the strip's Open report opens the report read-only in Saffron's
+    own file view, Escape closes it, and keyboard focus is back on Open report, the control that opened it."""
+    if report is None or not wait_for(lambda: find("Open report") is not None, 10):
+        return record("S4c-D1", "the strip offers Open report for the written report", "fail", f"report {report}")
+    if tab_to("Open report") < 0:
+        return record("S4c-D1", "Open report is a keyboard stop", "fail", f"focused {focused()}")
+    xinput.key("Return")
+    shown = wait_for(lambda: has_label("Read-only") and has_label(report), 10)
+    shot("s4c-file-view")
+    xinput.key("Escape")
+    closed = wait_for(lambda: not has_label("Read-only"), 5)
+    back = wait_for(lambda: focused() == "Open report", 5)
+    ok("S4c-D1", "Open report shows the report read-only in the file view; Escape closes it and focus returns to Open report (AC-7, DQ-193)",
+       shown and closed and back, f"shown {shown}; closed {closed}; focused after {focused()}")
+    return None
 
 
 def shipped_listed():

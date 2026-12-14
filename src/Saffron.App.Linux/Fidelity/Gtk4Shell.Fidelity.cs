@@ -117,7 +117,8 @@ public sealed partial class Gtk4Shell
             }
 
             // WorkflowCards' file view (DQ-193, DQ-194): the sign-off card's plan link opened, as a click would.
-            if (world is not null && (options.FidelityFixture == Fixtures.FileView || options.FidelityFixture == Fixtures.FileViewRefused)
+            if (world is not null && (options.FidelityFixture == Fixtures.FileView || options.FidelityFixture == Fixtures.FileViewRefused
+                || options.FidelityFixture == Fixtures.FileViewLarge)
                 && shell.Workspace is { } fileWorkspace)
             {
                 WhenOpenThread(fileWorkspace, thread => WhenGateCard(thread, card => card.Fields.SelectMany(field => field.Links).First().OpenCommand.Execute(null)));

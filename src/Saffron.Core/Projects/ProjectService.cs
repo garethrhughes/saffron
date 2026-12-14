@@ -23,6 +23,9 @@ internal sealed partial class ProjectService(
     /// Whether a path is a regular file, not followed through a link; null where identities cannot be read, so the caller
     /// falls back to its other checks.
     /// </summary>
+    /// <summary>Opens a regular file without following a link or waiting (the file view, M-2); null where identities cannot be read.</summary>
+    internal Func<string, Microsoft.Win32.SafeHandles.SafeFileHandle?>? RegularFileOpener => files.IsSupported ? files.OpenRegularFile : null;
+
     internal Func<string, bool>? RegularFileCheck => files.IsSupported ? path => files.Read(path) is { IsRegularFile: true } : null;
 
     public async Task LoadAsync(CancellationToken cancellationToken)

@@ -24,7 +24,7 @@ public sealed class QuestionCardTests : IDisposable
         "brief_ok",
         [
             new ReturnedField("architect.plan", ReturnedValueKind.Text, ["Plan in four steps"]),
-            new ReturnedField("architect.files", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"]),
+            new ReturnedField("architect.files", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"], PathLines: 1),
             new ReturnedField("developer.summary", ReturnedValueKind.Text, ["(none)"], IsReturned: false),
         ],
         [GateAnswers.Accept, GateAnswers.Revise]);

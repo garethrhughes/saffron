@@ -7,6 +7,8 @@
   <ItemGroup>
     <!-- Review F: the exclude write-back's test hook (LeftoverTidy.BeforeExcludeWrite). -->
     <InternalsVisibleTo Include="Saffron.Core.Tests" />
+    <!-- The file view's read against real pipes and devices needs the Linux reader (infosec over 4c streams A and D, M-2). -->
+    <InternalsVisibleTo Include="Saffron.Platform.Linux.Tests" />
   </ItemGroup>
 
   <ItemGroup>

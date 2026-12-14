@@ -61,6 +61,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     private readonly ThreadServices _services;
     private readonly FileViewer _files;
+    private readonly CancellationTokenSource _filesStopped = new();
     private Subscription? _subscription;
     private IDisposable? _menuEscape;
     private IDisposable? _changesKey;
@@ -96,7 +97,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _eventsFromMenu = new RelayCommand(EventsFromMenu);
         _stagesKeyCap = services.Keyboard.Describe(StagesChord);
         _stagesFromMenu = new RelayCommand(StagesFromMenu);
-        _files = new FileViewer(services, id);
+        _files = new FileViewer(services, id, _filesStopped.Token);
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
@@ -987,6 +988,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _services.Providers.Changed -= OnProvidersChanged;
+        _filesStopped.Cancel();
+        _filesStopped.Dispose();
         _menuEscape?.Dispose();
         _changesKey?.Dispose();
         _changesKey = null;

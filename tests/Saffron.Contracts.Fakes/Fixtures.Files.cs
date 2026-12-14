@@ -14,10 +14,19 @@ public static partial class Fixtures
     /// <summary>The gate's plan refused as outside the thread's folder (WorkflowCards; DQ-194).</summary>
     public const string FileViewRefused = "file-view-refused";
 
+    /// <summary>
+    /// The same path holding 2 MiB less a byte, the most the engine reads (review of 4c stream D, Major 4; infosec M-3): one
+    /// line of a whole MiB, then lines of 80 characters. For measuring how long the view takes to open; no frame draws it.
+    /// </summary>
+    public const string FileViewLarge = "file-view-large";
+
     /// <summary>The path both open: the sign-off card's <c>architect.files</c>.</summary>
     public const string FileViewPath = "docs/plans/provider-interface.md";
 
-    /// <summary>WorkflowCards' plan, as the Markdown file the architect wrote.</summary>
+    /// <summary>
+    /// WorkflowCards' plan, as the Markdown file the architect wrote, with forty more steps so it is taller than the file
+    /// view's room at either window size: FileViewMinimum holds the text at its cap.
+    /// </summary>
     public const string FileViewPlan = """
         # Provider interface
 
@@ -28,7 +37,64 @@ public static partial class Fixtures
         1. The interface and its contract tests
         2. An Anthropic adapter
         3. A registry
+        4. Contract test 1: the provider streams
+        5. Contract test 2: the provider stops
+        6. Contract test 3: the provider retries
+        7. Contract test 4: the provider times out
+        8. Contract test 5: the provider reports usage
+        9. Contract test 6: the provider streams
+        10. Contract test 7: the provider stops
+        11. Contract test 8: the provider retries
+        12. Contract test 9: the provider times out
+        13. Contract test 10: the provider reports usage
+        14. Contract test 11: the provider streams
+        15. Contract test 12: the provider stops
+        16. Contract test 13: the provider retries
+        17. Contract test 14: the provider times out
+        18. Contract test 15: the provider reports usage
+        19. Contract test 16: the provider streams
+        20. Contract test 17: the provider stops
+        21. Contract test 18: the provider retries
+        22. Contract test 19: the provider times out
+        23. Contract test 20: the provider reports usage
+        24. Contract test 21: the provider streams
+        25. Contract test 22: the provider stops
+        26. Contract test 23: the provider retries
+        27. Contract test 24: the provider times out
+        28. Contract test 25: the provider reports usage
+        29. Contract test 26: the provider streams
+        30. Contract test 27: the provider stops
+        31. Contract test 28: the provider retries
+        32. Contract test 29: the provider times out
+        33. Contract test 30: the provider reports usage
+        34. Contract test 31: the provider streams
+        35. Contract test 32: the provider stops
+        36. Contract test 33: the provider retries
+        37. Contract test 34: the provider times out
+        38. Contract test 35: the provider reports usage
+        39. Contract test 36: the provider streams
+        40. Contract test 37: the provider stops
+        41. Contract test 38: the provider retries
+        42. Contract test 39: the provider times out
+        43. Contract test 40: the provider reports usage
         """;
+
+    /// <summary>The large fixture's text: 2 MiB less a byte.</summary>
+    public static string FileViewLargeText { get; } = LargeText();
+
+    private static string LargeText()
+    {
+        const int Size = (2 * 1024 * 1024) - 1;
+        const int Mebibyte = 1024 * 1024;
+        System.Text.StringBuilder text = new(Size);
+        text.Append('a', Mebibyte - 1).Append('\n');
+        while (text.Length + 81 <= Size)
+        {
+            text.Append('b', 80).Append('\n');
+        }
+
+        return text.Append('c', Size - text.Length).ToString();
+    }
 
     private static FakeWorld WithFileView(TimeProvider? time, FileViewResult result)
     {

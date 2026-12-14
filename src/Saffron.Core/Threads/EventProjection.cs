@@ -181,17 +181,22 @@ public static class EventProjection
     private static ReturnedField FieldOf(string name, string? type, JsonElement value, IReadOnlyDictionary<string, string> types)
     {
         ReturnedValueKind kind = ValueKindOf(type);
+
+        // A path keeps no line break or tab of its own: it is one line, and a link the file view opens (infosec over 4c, L-1).
+        bool paths = kind == ReturnedValueKind.Paths;
+        Func<string, string> shown = paths ? value => HiddenCharacters.Replace(value) : Shown;
         if (value.ValueKind != JsonValueKind.Array)
         {
             string returned = Scalar(value);
             ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? MeaningOf(returned) : ReturnedMeaning.Plain;
-            return new ReturnedField(Name(name), kind, [Shown(returned)], meaning);
+            return new ReturnedField(Name(name), kind, [shown(returned)], meaning, PathLines: paths ? 1 : 0);
         }
 
         // Infosec review of 3b, L-3: a list is drawn up to a point, so a long reply cannot hold up the window.
         int count = value.GetArrayLength();
         List<JsonElement> shownItems = [.. value.EnumerateArray().Take(MaxShownLines)];
-        List<string> lines = [.. shownItems.Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Shown(Scalar(item)))];
+        List<string> lines = [.. shownItems.Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : shown(Scalar(item)))];
+        int pathLines = paths ? lines.Count : 0;
         List<IReadOnlyList<ReturnedPair>>? objects = kind == ReturnedValueKind.Objects
             ? [.. shownItems.Select(item => PairsOf(name, item, types))]
             : null;
@@ -202,7 +207,7 @@ public static class EventProjection
             objects?.Add([new ReturnedPair(string.Empty, more, Literal: false)]);
         }
 
-        return new ReturnedField(Name(name), kind, lines, Objects: objects);
+        return new ReturnedField(Name(name), kind, lines, Objects: objects, PathLines: pathLines);
     }
 
     /// <summary>An object's pairs; a nested field declared a path, number or boolean is literal, drawn in Geist Mono.</summary>

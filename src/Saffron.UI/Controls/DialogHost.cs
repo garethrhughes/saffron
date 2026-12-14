@@ -25,7 +25,7 @@ public sealed class DialogHost : ContentView
     private readonly List<View> _buttons = [];
     private readonly List<FindingRow> _findings = [];
     private CheckRow? _check;
-    private ScrollView? _fileScroll;
+    private VirtualList? _fileList;
     private Action? _restoreFocus;
 
     public DialogHost()
@@ -75,6 +75,12 @@ public sealed class DialogHost : ContentView
     /// <summary>The design id of a dialog's button: "button:dialog Close", apart from the window's own Close.</summary>
     public static string DesignIdOf(string button) => "button:dialog " + button;
 
+    /// <summary>The design id of the file view's text box, the list of its lines.</summary>
+    public const string FileTextId = "div:file text";
+
+    /// <summary>The file view's list of lines, while a file shows; for a test and the fidelity hooks.</summary>
+    public VirtualList? FileList => _fileList;
+
     /// <summary>The dialog's buttons as drawn, for a test and the fidelity hooks: text buttons, or the file view's Close.</summary>
     public IReadOnlyList<View> Buttons => _buttons;
 
@@ -83,11 +89,13 @@ public sealed class DialogHost : ContentView
         if (before is not null)
         {
             before.PropertyChanged -= OnPresenterChanged;
+            before.ScrollRequested -= ScrollFile;
         }
 
         if (after is not null)
         {
             after.PropertyChanged += OnPresenterChanged;
+            after.ScrollRequested += ScrollFile;
         }
 
         Show(after?.Current);
@@ -124,7 +132,7 @@ public sealed class DialogHost : ContentView
                 _buttons.Clear();
                 _findings.Clear();
                 _check = null;
-                _fileScroll = null;
+                _fileList = null;
                 Action? restore = _restoreFocus;
                 _restoreFocus = null;
                 restore?.Invoke();
@@ -149,7 +157,7 @@ public sealed class DialogHost : ContentView
         _buttons.Clear();
         _findings.Clear();
         _check = null;
-        _fileScroll = null;
+        _fileList = null;
         _box.WidthRequest = request.Width switch
         {
             DialogWidth.Wide => Metrics.Dialog.WideWidth,
@@ -220,6 +228,8 @@ public sealed class DialogHost : ContentView
         title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
         if (request.LiteralTitle)
         {
+            // A path: one line, cut at its end when long, in the file view and its refusal alike (review of 4c stream D, 9).
+            title.LineBreakMode = LineBreakMode.TailTruncation;
             DesignId.SetId(title, "h3:" + request.Title);
         }
 
@@ -237,7 +247,6 @@ public sealed class DialogHost : ContentView
         _parts.Spacing = 0;
 
         Label title = TitleFor(request);
-        title.LineBreakMode = LineBreakMode.TailTruncation;
         title.VerticalOptions = LayoutOptions.Center;
         Label mark = new() { Text = request.TitleMark ?? string.Empty, VerticalOptions = LayoutOptions.Center, IsVisible = request.TitleMark is not null };
         mark.SetDynamicResource(StyleProperty, TextStyles.Caption);
@@ -261,25 +270,45 @@ public sealed class DialogHost : ContentView
         BoxView rule = new() { HeightRequest = Metrics.FileView.Rule, InputTransparent = true };
         rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
 
-        SelectableLabel text = new() { Text = file.Text, LineBreakMode = LineBreakMode.CharacterWrap };
-        text.SetDynamicResource(StyleProperty, file.IsMarkdown ? TextStyles.FileViewMarkdown : TextStyles.FileViewText);
-        text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-        _fileScroll = new ScrollView { Content = new ContentView { Padding = Metrics.FileView.TextPadding, Content = text } };
+        // One row per line in a virtual list (M-3), so only the lines in view have views. Its height is set, never left to
+        // the stack: the content's height, at most 80% of the window less the header (the review's blocker: on GTK a
+        // scroll view in a vertical stack was given one line).
+        _fileList = new VirtualList
+        {
+            RowTemplate = new FileLineRowTemplate(file.IsMarkdown),
+            RowEstimate = Metrics.FileView.LineEstimate,
+            TopInset = Metrics.FileView.TextTop,
+            BottomInset = Metrics.FileView.TextBottom,
+            FollowsTail = false,
+            Source = LinesOf(file),
+        };
+        DesignId.SetId(_fileList, FileTextId);
+        _fileList.RowMeasured += _ => FitFileText();
 
         _parts.Add(header);
         _parts.Add(rule);
-        _parts.Add(_fileScroll);
+        _parts.Add(_fileList);
         FitFileText();
+    }
+
+    private static VirtualRows<FileLine> LinesOf(DialogFile file)
+    {
+        VirtualRows<FileLine> rows = new();
+        rows.Reset(file.Lines);
+        return rows;
     }
 
     // DQ-193: the box is at most 80% of the window high; the text scrolls inside it.
     private void FitFileText()
     {
-        if (_fileScroll is not null && Height > 0)
+        if (_fileList is not null && Height > 0)
         {
-            _fileScroll.MaximumHeightRequest = Metrics.FileView.TextMaxHeight(Height);
+            _fileList.HeightRequest = Metrics.FileView.TextHeight(_fileList.Extent, Height);
         }
     }
+
+    // Review of 4c stream D, Major 3: Page Up, Page Down, Home, End and the arrows scroll the file.
+    private void ScrollFile(ListKey move) => _fileList?.HandleKey(move);
 
     /// <summary>The file view's Close (WorkflowCards): 28 by 28, radius 6, a 13 px cross at stroke 2.2 in text-secondary.</summary>
     private ContentButton CloseFor(string name)

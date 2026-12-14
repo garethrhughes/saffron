@@ -36,9 +36,17 @@ public static class ReturnedSentences
 /// <param name="openPath">Opens a path in the file view (AC-7); null where nothing opens one.</param>
 public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPath = null)
 {
-    /// <summary>A <c>path</c> or <c>paths</c> field's values as links, one per line (AC-7); empty for any other field.</summary>
+    /// <summary>
+    /// A <c>path</c> or <c>paths</c> field's paths as links, one per line (AC-7): only the lines Core marks as paths, never a
+    /// count line after them; empty for any other field.
+    /// </summary>
     public IReadOnlyList<PathLink> Links { get; } = openPath is not null && field.Kind == ReturnedValueKind.Paths && field.IsReturned
-        ? [.. field.Lines.Select(line => new PathLink(line, openPath))]
+        ? [.. field.Lines.Take(field.PathLines).Select(line => new PathLink(line, openPath))]
+        : [];
+
+    /// <summary>The lines after the links, drawn as text: "And 10 more."</summary>
+    public IReadOnlyList<string> LinesAfterLinks { get; } = openPath is not null && field.Kind == ReturnedValueKind.Paths && field.IsReturned
+        ? [.. field.Lines.Skip(field.PathLines)]
         : [];
 
     public string Name { get; } = field.Name;

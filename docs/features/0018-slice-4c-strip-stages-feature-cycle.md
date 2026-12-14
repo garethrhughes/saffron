@@ -183,6 +183,10 @@ where they differ the delta wins over this brief:
 ## Divergences
 
 - "Nothing returned.", "No tool calls." and "No messages." are placeholders no frame draws: DQ-197.
+- The file view shows a Markdown file as its raw text in the Agents screen's Markdown-view look (Geist Mono 12.5 at 1.7),
+  one row per line; WorkflowCards draws it rendered (headings, lists). Raised with the designer by the reviewer of stream D.
+- The file view cuts a line longer than 2,000 characters there and draws "… N more characters on this line" under it in
+  the secondary ink (infosec over streams A and D, M-3; ADR 0033's diff bound). No frame draws a long line.
 
 ## Decisions
 

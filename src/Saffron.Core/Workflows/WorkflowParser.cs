@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Definitions;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Workflows;
 
@@ -623,8 +624,10 @@ public static class WorkflowParser
     {
         string text = Text(node, "save_to", 256);
         string[] parts = text.TrimEnd('/').Split('/');
+        // A character that draws as nothing or moves its neighbours (U+202E) would make the report's path, the file view's
+        // title, read as another (infosec over 4c streams A and D, M-1): refused, as GitAddress refuses one.
         if (text.Length == 0 || text[0] == '/' || text.Contains('\\', StringComparison.Ordinal) || text.Contains(':', StringComparison.Ordinal)
-            || parts.Any(part => part is "" or "." or ".."))
+            || parts.Any(part => part is "" or "." or "..") || !string.Equals(HiddenCharacters.Replace(text), text, StringComparison.Ordinal))
         {
             throw new DefinitionFormatException(node.Line, "save_to is a folder inside the working folder, such as .saffron/reports/.");
         }

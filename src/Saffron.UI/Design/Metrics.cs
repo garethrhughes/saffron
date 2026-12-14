@@ -1376,15 +1376,11 @@ public static class Metrics
     }
 
     /// <summary>
-    /// The import dialog (docs/design/AgentsSheet.dc.html, DQ-87): 600 wide, one row per finding with a 1px border-light rule
-    /// above, padding 7 0; a 14px mark at stroke 2.2 in a 16 column, the count in at least 22, 10 apart; a 12px chevron at
-    /// stroke 2.4; the names 2 under and 52 in; the list 4 under the body and the note 4 under the list when there is one.
-    /// </summary>
-    /// <summary>
     /// The file view (WorkflowCards, "Opening a path a step returned"; DQ-193): 720 wide, at most 80% of the window high.
-    /// Its header is the path in Geist Mono 13 at 500, "Read-only" 12 secondary and a 28 by 28 Close (radius 6, a 13 px
-    /// cross at stroke 2.2), 10 apart, padded 12 by 16, over a 1 px border-color rule; the text below is padded 16 22 20 and
-    /// scrolls. A refusal is the 440 dialog with the path as its title (DQ-194).
+    /// Its header is the path in Geist Mono 13 at 500, "Read-only" 12 secondary and a 28 by 28 Close (a 13 px cross at
+    /// stroke 2.2; its radius 6 is the Segment variant's), 10 apart, padded 12 by 16, over a 1 px border-color rule; the
+    /// text below is padded 16 22 20, one row per line, and scrolls. A refusal is the 440 dialog with the path as its title
+    /// (DQ-194).
     /// </summary>
     public static class FileView
     {
@@ -1394,7 +1390,6 @@ public static class Metrics
         public const double HeaderPaddingVertical = 12;
         public const double HeaderPaddingHorizontal = 16;
         public const double CloseSize = 28;
-        public const double CloseRadius = 6;
         public const double CloseIconSize = 13;
         public const double CloseIconStroke = 2.2;
         public const double Rule = 1;
@@ -1406,12 +1401,24 @@ public static class Metrics
         public const double HeaderHeight = CloseSize + (2 * HeaderPaddingVertical);
 
         public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingVertical);
-        public static readonly Thickness TextPadding = new(TextSide, TextTop, TextSide, TextBottom);
+        /// <summary>A line's sides: the text's 22 each side; the 16 above and 20 below are the list's insets.</summary>
+        public static readonly Thickness LinePadding = new(TextSide, 0, TextSide, 0);
+
+        /// <summary>The height assumed for a line not yet measured: Geist Mono 12.5 at line height 1.6.</summary>
+        public const double LineEstimate = 20;
 
         /// <summary>How tall the text may be before it scrolls: 80% of the window, less the header, its rule and the box's borders.</summary>
         public static double TextMaxHeight(double windowHeight) => Math.Max(0, (windowHeight * HeightShare) - HeaderHeight - Rule - (2 * Dialog.Border));
+
+        /// <summary>The text's height: its lines' (with the insets), at most <see cref="TextMaxHeight"/>.</summary>
+        public static double TextHeight(double linesHeight, double windowHeight) => Math.Min(linesHeight, TextMaxHeight(windowHeight));
     }
 
+    /// <summary>
+    /// The import dialog (docs/design/AgentsSheet.dc.html, DQ-87): 600 wide, one row per finding with a 1px border-light rule
+    /// above, padding 7 0; a 14px mark at stroke 2.2 in a 16 column, the count in at least 22, 10 apart; a 12px chevron at
+    /// stroke 2.4; the names 2 under and 52 in; the list 4 under the body and the note 4 under the list when there is one.
+    /// </summary>
     public static class ImportDialog
     {
         public const double Width = 600;
