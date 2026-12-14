@@ -16,18 +16,55 @@ namespace Saffron.Core.Workflows;
 /// </summary>
 public static class GivenValues
 {
-    /// <summary>The first line of a passed-over step's value; {0} is the round it is from.</summary>
-    public const string PassedOverFormat = "(from round {0}; passed over since)";
+    /// <summary>
+    /// The first line of a passed-over step's value; {0} is the round it is from, {1} the loop's name (feature 0026, round 3:
+    /// the id of the loop's first step, or <see cref="UnnamedLoop"/>), so a loop inside a loop says which round it means.
+    /// </summary>
+    public const string PassedOverFormat = "(from round {0} of {1}; passed over since)";
+
+    /// <summary>The loop's name in the mark when its first step has no id.</summary>
+    public const string UnnamedLoop = "the loop";
 
     /// <summary>The first line of a passed-over step's value from a run outside any loop.</summary>
     public const string PassedOverOutsideARound = "(from an earlier run; passed over since)";
 
     private static readonly System.Text.CompositeFormat PassedOverComposite = System.Text.CompositeFormat.Parse(PassedOverFormat);
 
-    /// <summary>The line that marks a passed-over step's value as from <paramref name="round"/>.</summary>
-    public static string PassedOverMark(int? round) => round is int number
-        ? string.Format(CultureInfo.InvariantCulture, PassedOverComposite, number)
+    /// <summary>The line that marks a passed-over step's value as from <paramref name="round"/> of <paramref name="loop"/>.</summary>
+    public static string PassedOverMark(int? round, string loop) => round is int number
+        ? string.Format(CultureInfo.InvariantCulture, PassedOverComposite, number, loop)
         : PassedOverOutsideARound;
+
+    /// <summary>The name of the innermost loop around <paramref name="step"/>: its first step's id, or <see cref="UnnamedLoop"/>.</summary>
+    public static string LoopOf(WorkflowDefinition definition, string step)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return InnermostLoop(definition.Steps, step, around: null) is { Steps: [{ Id: string first }, ..] } ? first : UnnamedLoop;
+    }
+
+    private static LoopBlock? InnermostLoop(IReadOnlyList<WorkflowBlock> blocks, string step, LoopBlock? around)
+    {
+        foreach (WorkflowBlock block in blocks)
+        {
+            if (string.Equals(block.Id, step, StringComparison.Ordinal))
+            {
+                return around;
+            }
+
+            LoopBlock? found = block switch
+            {
+                LoopBlock loop => InnermostLoop(loop.Steps, step, loop),
+                IfBlock branch => InnermostLoop(branch.Steps, step, around) ?? InnermostLoop(branch.Else, step, around),
+                _ => null,
+            };
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The value <paramref name="reference"/> (a step's field) gives an agent step: from <paramref name="output"/>, the step's
@@ -49,7 +86,7 @@ public static class GivenValues
             ? JsonSerializer.SerializeToElement(RunStepOutput.ForAgent(value.GetString() ?? string.Empty), EventJson.Default.String)
             : value;
         return passedOver
-            ? JsonSerializer.SerializeToElement(PassedOverMark(round) + "\n" + StepMessage.Shown(given), EventJson.Default.String)
+            ? JsonSerializer.SerializeToElement(PassedOverMark(round, LoopOf(definition, reference.Name)) + "\n" + StepMessage.Shown(given), EventJson.Default.String)
             : given;
     }
 }

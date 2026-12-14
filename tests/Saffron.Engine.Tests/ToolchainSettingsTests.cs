@@ -337,10 +337,19 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
         ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = _fixture.Observe(thread);
 
-        // Feature 0023, AC-11: allowed for the thread, the check before the change and the step's run are asked about once.
-        await view.WaitForAsync(seen => seen.Approval is not null);
-        (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitForStateAsync(ThreadState.Done);
+        // The check before the change and the step's run are each allowed as they ask: a project whose last commit does not
+        // list the command (feature 0026, round 3) is asked every time.
+        while (true)
+        {
+            await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null || (seen.Header?.State == ThreadState.Done && seen.Approval is null));
+            if (view.Approval is not ApprovalCard card)
+            {
+                return;
+            }
+
+            (await _fixture.Engine.Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq);
+        }
     }
 
     /// <summary>developer, then the run step <c>tests</c>, then reviewer.</summary>

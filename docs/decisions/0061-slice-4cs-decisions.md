@@ -88,7 +88,7 @@ owner's.
   A reference to an earlier step that has not run, was passed over or did not return the field is shown "(none)", as the
   composer sends it. *Amended by [feature 0026](../features/0026-workflow-rounds-that-work-and-ui-checks-in-the-sandbox.md)
   (2026-12-15, on record): Stages shows what the composer sent, by the same rule (`GivenValues`): a step passed over since
-  it ran gives its last fields under "(from round N; passed over since)", and a run step's `output` is cut to its last 200
+  it ran gives its last fields under "(from round N of <loop>; passed over since)", and a run step's `output` is cut to its last 200
   lines.*
 
 **The strip and Stages (points 3 and 4)**

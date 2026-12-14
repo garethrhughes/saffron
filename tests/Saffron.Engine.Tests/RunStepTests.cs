@@ -471,7 +471,7 @@ public sealed class RunStepTests : IAsyncDisposable
     {
         // AC-7: the commands file is copied with the thread.
         await _fixture.StartAsync();
-        string project = await AddProjectAsync();
+        string project = await AddProjectAsync(committedCommands: "# Checks.\ncheck: printf 'copied\\n'\n");
         string commands = Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml");
         WorkflowFiles.Write(commands, "# Checks.\ncheck: printf 'copied\\n'\n");
         WriteFlow("project.commands.check");
@@ -626,10 +626,18 @@ public sealed class RunStepTests : IAsyncDisposable
 
     private string _projectId = string.Empty;
 
-    private async Task<string> AddProjectAsync()
+    /// <param name="committedCommands">When given, the project is a git repository whose last commit holds this commands file (feature 0026, round 3).</param>
+    private async Task<string> AddProjectAsync(string? committedCommands = null)
     {
         string folder = Path.Combine(_fixture.Root, "projects", "plain");
         Directory.CreateDirectory(folder);
+        if (committedCommands is not null)
+        {
+            string common = Path.Combine(folder, ".git");
+            _fixture.Git.AddRepository(folder, new Core.Git.RepositoryFacts(folder, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+            _fixture.Git.CommittedFiles[AppIdentity.ProjectFolderName + "/commands.yml"] = committedCommands;
+        }
+
         _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
         return folder;
     }

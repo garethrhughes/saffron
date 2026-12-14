@@ -82,6 +82,19 @@ public static class PermissionRules
     /// <summary>PLACEHOLDER (DQ-230): the card's rule line for <see cref="ProjectCommand"/>.</summary>
     public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
+    /// <summary>
+    /// PLACEHOLDER (DQ-230; feature 0026, round 3, infosec R2-3): the card's rule line for an agent's run of a listed line, whose
+    /// rule is the project's command's, so it covers the workflow's run of the same line in the thread too.
+    /// </summary>
+    public const string ListedLineSentence =
+        "The project's own command, by its exact line. Allowed for this thread, it runs again here while it reads the same, from an agent or this thread's workflow.";
+
+    /// <summary>
+    /// Feature 0026, round 3 (infosec R2-1): added to the card's rule line when a listed line is not in the last commit's
+    /// commands file, or that commit cannot be read, so it is asked as an ordinary command.
+    /// </summary>
+    public const string NotInLastCommitNote = "This line is not in the last commit's commands.yml.";
+
     /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
     public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule switch
     {

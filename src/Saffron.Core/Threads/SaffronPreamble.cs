@@ -78,6 +78,21 @@ public static class SaffronPreamble
     /// <summary>What stands for a project command longer than <see cref="MostListedCommandCharacters"/>.</summary>
     public const string TooLongToList = "(too long to list; run it by name through a workflow step)";
 
+    /// <summary>
+    /// The longest the list of project commands is (feature 0026, round 3): past it, each command is named only, with
+    /// <see cref="ByNameOnly"/>, so long lines cannot fill the preamble.
+    /// </summary>
+    public const int MostListCharacters = 8000;
+
+    /// <summary>What stands for each command's line when the list is over <see cref="MostListCharacters"/>.</summary>
+    public const string ByNameOnly = "(run it by name through a workflow step)";
+
+    /// <summary>
+    /// After a command listed with a hidden character drawn or a control character made a space (feature 0026, round 3): it
+    /// cannot be run exactly as listed, so it is not promised a thread rule.
+    /// </summary>
+    public const string ShownAltered = "(shown altered; run it by name through a workflow step)";
+
     /// <summary>How many of a failed starting check's last lines are given (AC-9).</summary>
     public const int MostCheckLines = 40;
 
@@ -106,9 +121,12 @@ public static class SaffronPreamble
         text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(Sandbox);
         if (context?.ProjectCommands is { Count: > 0 } commands)
         {
-            text.Append(PartBreak).Append(ProjectCommandsLead).Append(PartBreak).Append(DataNote).Append(PartBreak)
-                .Append(Fenced(string.Join('\n', commands.Take(MostCommands).Select(command => command.Key + ": " + Listed(command.Value)))))
-                .Append(PartBreak).Append(ProjectCommandsRunExactly);
+            (string list, bool anyWhole) = CommandList(commands);
+            text.Append(PartBreak).Append(ProjectCommandsLead).Append(PartBreak).Append(DataNote).Append(PartBreak).Append(Fenced(list));
+            if (anyWhole)
+            {
+                text.Append(PartBreak).Append(ProjectCommandsRunExactly);
+            }
         }
 
         if (context?.CheckFailedBefore is string lines)
@@ -139,11 +157,34 @@ public static class SaffronPreamble
     }
 
     /// <summary>
-    /// A project command as listed (feature 0026, AC-4, round 2): whole on one line, so it can be run exactly as written,
-    /// or <see cref="TooLongToList"/> when it is over <see cref="MostListedCommandCharacters"/>.
+    /// The first <see cref="MostCommands"/> project commands as listed, and whether any is listed whole as it runs (only then
+    /// is the agent told it can be allowed). Over <see cref="MostListCharacters"/>, each is named only (feature 0026, round 3).
     /// </summary>
-    private static string Listed(string command) =>
-        command.Length > MostListedCommandCharacters ? TooLongToList : OneLine(command, MostListedCommandCharacters);
+    private static (string List, bool AnyWhole) CommandList(IEnumerable<KeyValuePair<string, string>> commands)
+    {
+        List<(string Name, string Shown, bool Whole)> lines = [.. commands.Take(MostCommands).Select(command => Listed(command.Key, command.Value))];
+        string list = string.Join('\n', lines.Select(line => line.Shown));
+        return list.Length <= MostListCharacters
+            ? (list, lines.Any(line => line.Whole))
+            : (string.Join('\n', lines.Select(line => line.Name + ": " + ByNameOnly)), false);
+    }
+
+    /// <summary>
+    /// A project command as listed (feature 0026, AC-4, round 2): whole on one line, so it can be run exactly as written;
+    /// <see cref="TooLongToList"/> when it is over <see cref="MostListedCommandCharacters"/>; followed by
+    /// <see cref="ShownAltered"/> when it could only be shown changed (round 3). Whole: listed exactly as it runs.
+    /// </summary>
+    private static (string Name, string Shown, bool Whole) Listed(string name, string command)
+    {
+        if (command.Length > MostListedCommandCharacters)
+        {
+            return (name, name + ": " + TooLongToList, false);
+        }
+
+        string shown = OneLine(command, MostListedCommandCharacters);
+        bool whole = string.Equals(shown, command, StringComparison.Ordinal);
+        return (name, name + ": " + shown + (whole ? string.Empty : " " + ShownAltered), whole);
+    }
 
     /// <summary>
     /// A command on one line (each line break or other control character a space, each other hidden character drawn as

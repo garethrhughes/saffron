@@ -166,6 +166,14 @@ public interface IGitTool
     /// tree, which an agent could write. Reads only; never runs a hook. Never throws for git's answer.
     /// </summary>
     Task<HooksFacts> ReadHooksAsync(CommitPlace place, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The bytes of <paramref name="path"/> (relative to the work tree's top, '/'-separated) in the tree of the place's
+    /// <c>HEAD</c> (feature 0026, round 3, infosec R2-1): what the last commit holds, never the working file. Null when HEAD
+    /// or the file cannot be read, the path is no file there, or it is over <paramref name="mostBytes"/>. Reads only; never
+    /// throws for git's answer. Contents are never logged.
+    /// </summary>
+    Task<byte[]?> ReadCommittedFileAsync(SnapshotPlace place, string path, int mostBytes, CancellationToken cancellationToken);
 }
 
 /// <summary>

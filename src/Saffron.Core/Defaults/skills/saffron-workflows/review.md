@@ -84,7 +84,7 @@ being checked. Trace each round of such a loop by hand, the review's "asks for c
 
 An old approval never counts either. A condition reads a step passed over in its latest round as null, so
 `infosec.verdict == "approved"` holds only in a round where infosec ran. Do not work around that: an agent given an
-old verdict through `with:` sees it under `(from round N; passed over since)`, and no step may turn that line back
+old verdict through `with:` sees it under `(from round N of <loop>; passed over since)`, and no step may turn that line back
 into a pass (by returning "approved" because the old one said so, say). Look for a step that copies a check's old
 verdict into its own field, and for an `until` that reads that field in place of the check's.
 

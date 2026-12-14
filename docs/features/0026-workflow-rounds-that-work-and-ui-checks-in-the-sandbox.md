@@ -1,7 +1,7 @@
 # 0026 — Workflow rounds that work, and UI checks in the sandbox
 
 **Date:** 2026-12-15
-**Status:** Built, 2026-12-15 ([As built](#as-built-2026-12-15)); reviews to come
+**Status:** Built, 2026-12-15 ([As built](#as-built-2026-12-15), [round 3](#as-built-round-3-2026-12-15)); round 2 reviewed (infosec approved with comments; the reviewer's block is the owner's question on ADR 0067 point 6)
 **Source:** Manual. Gareth Hughes, 2026-12-15: "check the ongoing thread in saffron, two reviews failed on a simple change
 evaluate it". Claude found the causes, and the owner answered "Yes do that" and asked "is it possible to do the UI checks
 in the sandbox?". All decisions are accepted on record ([ADR 0042](../decisions/0042-what-comes-to-the-owner.md)). None
@@ -124,6 +124,41 @@ the user's own file, edited by Claude with the owner's yes.
   4 s. Host run of the same frame: 36 of 36 boxes within tolerance, 12 of 12 colours equal.
 - **Found on the way.** With no session bus the Linux app takes itself for a second instance and quits
   (`Gtk4SingleInstance`), with nothing said. Corrections log 106; issue #29.
+
+## As built, round 3, 2026-12-15
+
+Decided on record after round 2's reviews, while the owner answers whether AC-4 may extend ADR 0067 point 6 (that ADR is
+left as it is until then).
+
+- **The last commit must list the line (infosec R2-1).** An agent's run of a listed line is offered Allow for this thread
+  only when the last commit's `.saffron/commands.yml` (at HEAD of the thread's work tree, under the project's folder)
+  lists the same name with the same line. The thread's copy is read from the working folder, which an earlier thread's
+  agent could have written; the last commit is the user's. Core reads it through `IGitTool.ReadCommittedFileAsync`
+  (`git cat-file blob HEAD:<path>`, which runs no filter; at most 64 KiB), never by running git itself. When the line is
+  not there, the file was never committed, HEAD cannot be read or the folder is no repository, the call is asked as an
+  ordinary command and the card's rule line ends "This line is not in the last commit's commands.yml." A workflow's run
+  step meets the same check: without it, it is asked every time with no Allow for this thread, with the same note.
+- **Only from the working folder (infosec R2-2, reviewer Minor 3).** A call counts as a listed line only through the run
+  tool and only when it starts in the working folder; after an agent's `cd` it is an ordinary command.
+- **Strict input (reviewer Minors 1 and 2).** The input must be one JSON object with no key given twice at any depth,
+  and `network`, if given, must be `false`. Tests pin each case: another case, `network` as `true`, `"yes"`, `null`, `1`
+  or an object, unreadable input, an array, a string, `null`, and duplicate keys in either order or nested. Each guard
+  was broken once and its tests went red; the case test now asserts the card is an ordinary command's, because the HEAD
+  check alone also refused it (corrections log 108).
+- **The mark names the loop.** "(from round N of <loop>; passed over since)", the loop named by the id of its first
+  step, or "the loop" when that step has none; a step in a loop inside a loop is of the inner one.
+- **The preamble.** A command that can only be shown altered (a control character made a space, a hidden character
+  drawn) is followed by "(shown altered; run it by name through a workflow step)", and the sentence that a listed line
+  can be allowed for the thread appears only when at least one line is listed whole. Over 8,000 characters, the list
+  names each command only: "name: (run it by name through a workflow step)".
+- **The card (infosec R2-3).** Allow for this thread on an agent's listed line covers the workflow's run of the same
+  line in the thread too, as the rule is the project command's; the card says so. PLACEHOLDER (DQ-230): "The project's
+  own command, by its exact line. Allowed for this thread, it runs again here while it reads the same, from an agent or
+  this thread's workflow."
+- **Tests moved.** Round 2's three listed-line tests used the generic permission path; they now run through the run tool
+  in `ListedLineTests`, since only the run tool counts. Tests that leaned on Allow for this thread in a folder with no
+  commit now answer each card (`ToolchainSettingsTests`) or give the fake repository the committed file (`RunStepTests`,
+  `StartingCheckTests`' AC-11 tests); their own claims are unchanged.
 
 ## Privacy screening
 

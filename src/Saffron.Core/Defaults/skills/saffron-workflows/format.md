@@ -148,7 +148,8 @@ steps:
 Every `agent`, `gate` and `run` step of the branch not taken is passed over: `<id> is skipped` holds until it runs
 again, and a condition reads its fields as null. Only `with:` still gives them, marked with the round they are from:
 a developer in round 4 is sent the findings of a reviewer that ran in round 2 and was passed over in round 3, under
-`(from round 2; passed over since)`. A `report` in that branch is not passed over; it just does not run.
+`(from round 2 of developer; passed over since)`, the loop named by its first step's id (or `the loop` when that step has
+none). A `report` in that branch is not passed over; it just does not run.
 
 ### `gate`
 

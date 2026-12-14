@@ -248,6 +248,13 @@ public static class GitCommands
     private const string PathsSeparatedByNul = "--pathspec-file-nul";
 
     /// <summary>The branch <c>HEAD</c> names, as <c>refs/heads/&lt;name&gt;</c>; exit 1 and nothing printed when it is detached.</summary>
+    /// <summary>
+    /// A file as the last commit holds it (feature 0026, round 3): <c>cat-file blob</c>, which runs no filter, of
+    /// <c>HEAD:&lt;path&gt;</c> after <c>--end-of-options</c>. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> CommittedFile(string gitDirectory, string path) =>
+        [NoPager, GitDir + gitDirectory, "cat-file", "blob", EndOfOptions, "HEAD:" + path];
+
     public static IReadOnlyList<string> CurrentBranch(string gitDirectory, string workTree) =>
         [NoPager, GitDir + gitDirectory, WorkTree + workTree, "symbolic-ref", "-q", "HEAD"];
 

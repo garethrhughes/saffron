@@ -490,7 +490,7 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         // Round 4's developer, after the critic was passed over in round 3, is given round 2's findings; the loop ended in
         // round 4 because the critic's latest execution there is a skip.
         _fixture.Provider.Requests.Count.ShouldBe(5);
-        _fixture.Provider.Requests[4].UserMessage.ShouldContain("### findings\n```\n(from round 2; passed over since)\nfindingscanary in round 2\n```");
+        _fixture.Provider.Requests[4].UserMessage.ShouldContain("### findings\n```\n(from round 2 of developer; passed over since)\nfindingscanary in round 2\n```");
     }
 
     [Fact]
@@ -608,7 +608,7 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Done);
 
-        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\n(from round 2; passed over since)\nfindingscanary in round 2\n```");
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\n(from round 2 of developer; passed over since)\nfindingscanary in round 2\n```");
     }
 
     [Fact]

@@ -37,6 +37,8 @@ public sealed class GitCommandsTests
         { "check out", [.. GitCommands.CheckOut(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "reset", "--hard", "-q"] },
         // Feature 0020: the user's commit. Nothing overrides their identity, hooks or signing; no --no-verify.
         { "current branch", [.. GitCommands.CurrentBranch(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "symbolic-ref", "-q", "HEAD"] },
+        // Feature 0026, round 3: a file as the last commit holds it, never through a filter.
+        { "committed file", [.. GitCommands.CommittedFile(Admin, "sub/.saffron/commands.yml")], ["--no-pager", "--git-dir=" + Admin, "cat-file", "blob", "--end-of-options", "HEAD:sub/.saffron/commands.yml"] },
         {
             "staged names", [.. GitCommands.StagedNames(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--name-only", "-z", "--no-renames"]

@@ -58,4 +58,6 @@ public sealed class UnavailableGitTool : IGitTool
         Task.FromResult<GitCommitOutcome>(new GitCommitRefused(CommitCodes.GitUnavailable, Reason: null));
 
     public Task<HooksFacts> ReadHooksAsync(CommitPlace place, CancellationToken cancellationToken) => Task.FromResult(HooksFacts.Unknown);
+
+    public Task<byte[]?> ReadCommittedFileAsync(SnapshotPlace place, string path, int mostBytes, CancellationToken cancellationToken) => Task.FromResult<byte[]?>(null);
 }

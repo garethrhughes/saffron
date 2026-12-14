@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Core.Workflows;
@@ -338,7 +339,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
     [Fact]
     public async Task A_project_command_allowed_for_the_thread_runs_again_there_without_asking()
     {
-        await StartWithCheckAsync("exit 0");
+        await StartWithCheckAsync("exit 0", committed: true);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartAsync();
@@ -358,7 +359,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
     [Fact]
     public async Task A_project_command_allowed_for_one_thread_is_asked_about_in_another()
     {
-        await StartWithCheckAsync("exit 0");
+        await StartWithCheckAsync("exit 0", committed: true);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId first = await StartAsync();
@@ -373,18 +374,59 @@ public sealed class StartingCheckTests : IAsyncDisposable
         view.Approval!.Offer.ShouldBe(ApprovalOfferKind.ForThread);
     }
 
-    private async System.Threading.Tasks.Task StartWithCheckAsync(string? commands)
+    [Fact]
+    public async Task A_project_command_the_last_commit_does_not_list_is_asked_every_time_with_a_note()
+    {
+        // Feature 0026, round 3 (infosec R2-1): a line an earlier thread's agent wrote, never committed, earns no thread rule.
+        await StartWithCheckAsync("exit 0", committed: false);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
+        view.Approval.RuleSentence.ShouldBe(PermissionRules.WorkflowRunSentence + " " + PermissionRules.NotInLastCommitNote);
+    }
+
+    [Fact]
+    public async Task A_project_command_whose_last_commit_lists_another_line_is_asked_every_time()
+    {
+        await StartWithCheckAsync("exit 0", committed: true, committedLine: "exit 1");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
+    }
+
+    /// <param name="committed">The project is a git repository whose last commit holds the commands file, with <paramref name="committedLine"/> (by default the same line) as <c>check</c>; false: none committed.</param>
+    private async System.Threading.Tasks.Task StartWithCheckAsync(string? commands, bool? committed = null, string? committedLine = null)
     {
         await _fixture.StartAsync();
         _project = Path.Combine(_fixture.Root, "projects", "plain");
         Directory.CreateDirectory(_project);
         if (commands is not null)
         {
-            WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: \"" + commands.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"\n");
+            WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), CheckLine(commands));
+        }
+
+        if (committed is bool held)
+        {
+            string common = Path.Combine(_project, ".git");
+            _fixture.Git.AddRepository(_project, new Core.Git.RepositoryFacts(_project, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+            if (held && commands is not null)
+            {
+                _fixture.Git.CommittedFiles[AppIdentity.ProjectFolderName + "/commands.yml"] = CheckLine(committedLine ?? commands);
+            }
         }
 
         _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_project, Token)).ProjectId;
     }
+
+    private static string CheckLine(string command) => "check: \"" + command.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"\n";
 
     private async Task<ThreadId> StartAsync()
     {
