@@ -92,7 +92,9 @@ being checked. Trace each round of such a loop by hand, the review's "asks for c
 
 ## 6. Commands exist and are safe to ask for
 
-- Every `run: project.commands.<name>` has `<name>` in the project's `.saffron/commands.yml`.
+- Every `run: project.commands.<name>` has `<name>` in the project's `.saffron/commands.yml`, or is `optional: true`.
+- An optional step's id that a condition tests for success (`check.exit_code == 0`) is also accepted skipped
+  (`any: [check.exit_code == 0, check is skipped]`), so a project without the command can still finish.
 - A `run` line written in full does one clear thing the user can judge when asked. Prefer a named command.
 - A `run` step's result is tested with `exit_code`; it does not stop the workflow on its own.
 

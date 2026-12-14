@@ -9,7 +9,8 @@ namespace Saffron.Core.Workflows;
 /// <param name="Round">The round of the innermost loop it ran in; null outside a loop.</param>
 /// <param name="Outcome">completed, failed, interrupted, skipped, or running for one that has not ended.</param>
 /// <param name="Output">What a completed execution returned; null otherwise.</param>
-public sealed record ReportExecution(string Step, string Doer, int? Round, string Outcome, JsonElement? Output);
+/// <param name="Note">A line under its outcome: why a step was skipped when no condition did it (ADR 0064); null for none.</param>
+public sealed record ReportExecution(string Step, string Doer, int? Round, string Outcome, JsonElement? Output, string? Note = null);
 
 /// <summary>
 /// A workflow's <c>report</c> (feature 0016, section 8; ADR 0058, point 8): its file name, and its Markdown, each step execution
@@ -66,6 +67,11 @@ public static class WorkflowReport
             }
 
             report.Append("\n\n").Append(execution.Doer).Append(", ").Append(execution.Outcome).Append("\n\n");
+            if (execution.Note is string note)
+            {
+                report.Append(note).Append("\n\n");
+            }
+
             if (execution.Output is { ValueKind: JsonValueKind.Object } output)
             {
                 foreach (JsonProperty field in output.EnumerateObject())

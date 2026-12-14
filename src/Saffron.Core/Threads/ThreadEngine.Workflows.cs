@@ -21,7 +21,8 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 {
     public WorkflowDefinition Definition { get; } = definition;
 
-    public WorkflowWalker Walker { get; } = new(definition);
+    /// <summary>The walker over the definition and <see cref="Commands"/>, which it skips an optional step against (ADR 0064).</summary>
+    public WorkflowWalker Walker { get; private set; } = new(definition);
 
     /// <summary>The thread's copy of each agent the workflow names, by name.</summary>
     public IReadOnlyDictionary<string, ThreadAgent> Agents { get; } = agents;
@@ -69,7 +70,15 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     public AgentOrigin From { get; init; } = AgentOrigin.Project;
 
     /// <summary>The project's commands as the thread's copy holds them (feature 0016, section 6); empty when it holds none. Never logged.</summary>
-    public IReadOnlyDictionary<string, string> Commands { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, string> Commands
+    {
+        get;
+        init
+        {
+            field = value;
+            Walker = new WorkflowWalker(Definition, value);
+        }
+    } = new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
     /// <c>thread.diff</c> while the running step's message is composed once its snapshot is taken (feature 0016, section 7);
@@ -446,11 +455,12 @@ internal sealed partial class ThreadEngine
                 return null;
             }
 
-            // Feature 0016, section 6: every project command a run step names is in the copy, or the thread fails closed.
+            // Feature 0016, section 6: every project command a step needs is in the copy, or the thread fails closed. A copy with
+            // no commands file holds none: an optional step's is skipped (ADR 0064, point 1).
             IReadOnlyDictionary<string, string> commands = copy.Commands is DefinitionFileCopy file
                 ? CommandsFile.Parse(yaml, Encoding.UTF8.GetString(file.Bytes))
                 : new Dictionary<string, string>(StringComparer.Ordinal);
-            if (definition.ProjectCommands().Any(name => !commands.ContainsKey(name)))
+            if (definition.RequiredProjectCommands().Any(name => !commands.ContainsKey(name)))
             {
                 return null;
             }
@@ -972,7 +982,7 @@ internal sealed partial class ThreadEngine
             {
                 ConditionEvaluated condition => (EventKinds.Condition, JsonSerializer.Serialize(
                     new ConditionPayload(ThreadWorkflow.Stored(condition.Path), condition.Kind, condition.Result, condition.Round), EventJson.Default.ConditionPayload)),
-                StepSkipped skipped => (EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(skipped.Step, ThreadWorkflow.Stored(skipped.Path)), EventJson.Default.SkippedPayload)),
+                StepSkipped skipped => (EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(skipped.Step, ThreadWorkflow.Stored(skipped.Path), skipped.Reason), EventJson.Default.SkippedPayload)),
                 _ => throw new InvalidOperationException("A walk event of a kind this build does not know."),
             };
             ops.Add(new AppendEvent(NewEvent(entry, kind, payload, stepExecutionId)));

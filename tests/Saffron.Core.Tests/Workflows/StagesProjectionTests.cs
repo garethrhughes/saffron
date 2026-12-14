@@ -140,6 +140,68 @@ public sealed class StagesProjectionTests
         (view.Finished, view.CurrentKey, view.Loop, view.ReportPath).ShouldBe((true, (string?)null, (StripLoop?)null, "reports/2026-12-14-abcdef12.md"));
     }
 
+    private const string OptionalCheck = """
+        name: Build with review
+        steps:
+          - loop:
+              until:
+                all:
+                  - any: [check.exit_code == 0, check is skipped]
+                  - reviewer.verdict == "approved"
+              max_rounds: 3
+              steps:
+                - agent: developer
+                - id: check
+                  run: project.commands.check
+                  optional: true
+                - if:
+                    any: [check.exit_code == 0, check is skipped]
+                  steps:
+                    - agent: reviewer
+          - report:
+              save_to: reports
+        """;
+
+    /// <summary>Build with review in a project with no check command: the check skipped, the reviewer's approval, done.</summary>
+    private static Log NoCheckCommand(string? reason = SkipReasons.NoCommand)
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Skip("e1", "check", [new(0, Round: 1), new(1)], reason);
+        log.Condition("e1", [new(0, Round: 1), new(2)], "if", result: true, round: null);
+        log.Handoff("e1", "developer", "reviewer");
+        log.Step("e2", "reviewer", [new(0, Round: 1), new(2, Branch: "then"), new(0)], begins: true, round: 1);
+        log.End("e2", "reviewer", Approved, ReviewerTypes);
+        log.Condition("e2", [new(0)], "until", result: true, round: 1);
+        log.Handoff("e2", "reviewer", "report");
+        log.Step("e3", "report", [new(1)], begins: null, agent: string.Empty);
+        log.End("e3", "report", """{"path":"reports/r.md"}""", new Dictionary<string, string> { ["path"] = "path" });
+        log.State("done");
+        return log;
+    }
+
+    [Fact]
+    public void A_check_skipped_for_want_of_a_command_is_a_skipped_row_whose_line_says_no_tests_ran()
+    {
+        // ADR 0064, point 2: Stages and the strip show the skip, and the row says why.
+        StagesView view = StagesProjection.Build(NoCheckCommand().Events, Parse(OptionalCheck));
+
+        StageRow check = view.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
+        (check.Kind, check.Mark, check.RightLabel, check.Note).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, no command", "No check command; no tests ran."));
+        view.Pills.Single(pill => pill.Step == "check").Mark.ShouldBe(StageMark.Skipped);
+        view.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "reviewer").Mark.ShouldBe(StageMark.Done);
+    }
+
+    [Fact]
+    public void A_skip_an_if_made_keeps_its_label_and_has_no_line()
+    {
+        StageRow check = StagesProjection.Build(NoCheckCommand(reason: null).Events, Parse(OptionalCheck)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
+
+        (check.RightLabel, check.Note).ShouldBe(("skipped, condition false", (string?)null));
+    }
+
     [Fact]
     public void A_report_path_with_a_hidden_character_from_an_older_event_is_drawn_with_the_replacement_character()
     {
@@ -944,8 +1006,8 @@ public sealed class StagesProjectionTests
         public void Condition(string execution, IReadOnlyList<CursorFrame> path, string kind, bool result, int? round) =>
             Add(execution, EventKinds.Condition, JsonSerializer.Serialize(new ConditionPayload(path, kind, result, round), EventJson.Default.ConditionPayload));
 
-        public void Skip(string execution, string step, IReadOnlyList<CursorFrame> path) =>
-            Add(execution, EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(step, path), EventJson.Default.SkippedPayload));
+        public void Skip(string execution, string step, IReadOnlyList<CursorFrame> path, string? reason = null) =>
+            Add(execution, EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(step, path, reason), EventJson.Default.SkippedPayload));
 
         public void Handoff(string execution, string from, string to) =>
             Add(execution, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from, to), EventJson.Default.HandoffPayload));

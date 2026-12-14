@@ -1,5 +1,5 @@
 name: Feature cycle
-description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review every round, the decision log and a report. Needs a check command in the project's .saffron/commands.yml.
+description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review every round, the decision log and a report. A check command in the project's .saffron/commands.yml is recommended, not needed; without one no tests run and the reviews alone decide.
 inputs:
   brief: { from: task }
 steps:
@@ -51,7 +51,7 @@ steps:
         - loop:
             until:
               all:
-                - check.exit_code == 0
+                - any: [check.exit_code == 0, check is skipped]
                 - reviewer.verdict in ["pass", "pass_with_comments"]
             max_rounds: 4
             on_exhausted: ask
@@ -66,11 +66,14 @@ steps:
                   check_exit_code: check.exit_code
                   check: check.summary
                   check_output: check.output
+                  check_note: '"check is (none) before the first check runs, and always when the project has no check command: then no tests run, so test what you can yourself and say how."'
                   review_findings: reviewer.findings
                   infosec_findings: infosec.findings
               - id: check
                 run: project.commands.check
-              - if: check.exit_code == 0
+                optional: true
+              - if:
+                  any: [check.exit_code == 0, check is skipped]
                 steps:
                   - id: reviewer
                     agent: reviewer
@@ -81,6 +84,7 @@ steps:
                       proposal: architect.proposal
                       diff: thread.diff
                       check: check.summary
+                      check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
                       pr_draft: developer.pr_draft
         # What the developer and the intake said about security and privacy is context for infosec, never a reason to skip it.
         - id: infosec
@@ -96,6 +100,7 @@ steps:
             privacy_pia: intake.privacy_pia
             privacy_assessment: architect.privacy_pia
             check: check.summary
+            check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
 
   # The decision log. Committing is yours, once the thread is ready to commit.
   - id: decisions

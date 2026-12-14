@@ -73,6 +73,9 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
 
     public bool IsSkip { get; init; }
 
+    /// <summary>A skip's line when no condition made it (ADR 0064): "No check command; no tests ran."; null otherwise.</summary>
+    public string? SkipLine { get; init; }
+
     /// <summary>The seq of its newest <c>step_started</c> (or of its <c>skipped</c>): the row the thread is at now has the largest.</summary>
     public long LastSeq { get; set; } = startSeq;
 
@@ -96,6 +99,9 @@ public sealed class StagesFold
 {
     /// <summary>A skip's right label (DQ-191 placeholder).</summary>
     public const string SkippedLabel = "skipped, condition false";
+
+    /// <summary>The right label of an optional step skipped for want of its command (ADR 0064); its row's note says the rest.</summary>
+    public const string NoCommandLabel = "skipped, no command";
 
     /// <summary>A report's right label (DQ-191 placeholder).</summary>
     public const string WrittenLabel = "written";
@@ -219,9 +225,11 @@ public sealed class StagesFold
                 execution.Diff ??= finished.Diff is int characters ? new GivenDiff(characters) : finished.DiffNone == true ? new GivenDiff(Characters: null) : null;
                 break;
             case EventKinds.Skipped when Read(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
-                StageExecution skip = new(SkipKeyPrefix + stored.Seq.ToString(CultureInfo.InvariantCulture), skipped.Step, BlockAt(skipped.Path, skipped.Step), skipped.Path, stored.Seq)
+                WorkflowBlock? skippedBlock = BlockAt(skipped.Path, skipped.Step);
+                StageExecution skip = new(SkipKeyPrefix + stored.Seq.ToString(CultureInfo.InvariantCulture), skipped.Step, skippedBlock, skipped.Path, stored.Seq)
                 {
                     IsSkip = true,
+                    SkipLine = SkipReasons.LineFor(skipped.Reason, skippedBlock),
                 };
                 _executions.Add(skip);
                 _lastByStep[skipped.Step] = skip;
@@ -271,7 +279,7 @@ public sealed class StagesFold
         int? number = execution.Block is WorkflowBlock block && _numbers.TryGetValue(block, out int found) ? found : null;
         StageMark mark = MarkOf(execution);
         return new StageRow(execution.Key, kind, execution.Step, NameOf(execution.Block, execution.Step, execution.Agent), number, RoundOf(execution.Frames), mark,
-            RightLabel(execution, kind, mark), LabelMeaning(execution, kind, mark));
+            RightLabel(execution, kind, mark), LabelMeaning(execution, kind, mark), Note: execution.SkipLine);
     }
 
     /// <summary>
@@ -548,7 +556,7 @@ public sealed class StagesFold
     {
         if (kind == StageKind.Skipped)
         {
-            return SkippedLabel;
+            return execution.SkipLine is null ? SkippedLabel : NoCommandLabel;
         }
 
         switch (mark)

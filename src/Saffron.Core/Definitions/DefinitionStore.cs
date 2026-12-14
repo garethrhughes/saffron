@@ -304,8 +304,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
     /// <summary>
     /// The project's commands file when <paramref name="workflow"/> names a project command (feature 0016, section 6; AC-7), from
-    /// the project's root whichever root the workflow is in; null when it names none. A workflow that names one the project
-    /// lacks, or that has no project, cannot run: the first such run step's line and the command are its problem.
+    /// the project's root whichever root the workflow is in; null when it names none, or names only optional ones and there is
+    /// no file (ADR 0064, point 1). A workflow that needs one the project lacks, or that has no project, cannot run: the first
+    /// such run step's line and the command are its problem. A file that is there and cannot be used is a problem whatever
+    /// names it: it is never taken as no command.
     /// </summary>
     private async Task<LoadedCommands?> CommandsForAsync(IReadOnlyList<DefinitionRoot> roots, WorkflowDefinition workflow, CancellationToken cancellationToken)
     {
@@ -315,19 +317,26 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             return null;
         }
 
-        int LineOf(string name) => workflow.AllBlocks().OfType<RunBlock>().First(step => step.ProjectCommand == name).Line;
-        string first = named[0];
+        IReadOnlyList<string> required = workflow.RequiredProjectCommands();
+        // The first step that needs the command, or for one only optional steps name, the first of those.
+        int LineOf(string name) => workflow.AllBlocks().OfType<RunBlock>()
+            .First(step => step.ProjectCommand == name && (!step.Optional || !required.Contains(name, StringComparer.Ordinal))).Line;
         if (roots.FirstOrDefault(root => root.Kind == DefinitionRootKind.Project) is not DefinitionRoot project)
         {
-            throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and a thread with no project has no project commands.");
+            return required.Count == 0
+                ? null
+                : throw new DefinitionFormatException(LineOf(required[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{required[0]}, and a thread with no project has no project commands.");
         }
 
         string path = Path.Combine(project.Path, CommandsFile.FileName);
         if (!File.Exists(path) && !IsLink(path))
         {
-            throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project has no .saffron/{CommandsFile.FileName}.");
+            return required.Count == 0
+                ? null
+                : throw new DefinitionFormatException(LineOf(required[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{required[0]}, and this project has no .saffron/{CommandsFile.FileName}.");
         }
 
+        string first = named[0];
         LoadedCommands commands;
         try
         {
@@ -346,7 +355,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project's .saffron/{CommandsFile.FileName} can't be used: {where}{exception.Message}");
         }
 
-        if (named.FirstOrDefault(name => !commands.Commands.ContainsKey(name)) is string missing)
+        if (required.FirstOrDefault(name => !commands.Commands.ContainsKey(name)) is string missing)
         {
             throw new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
         }

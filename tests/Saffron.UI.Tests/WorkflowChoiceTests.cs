@@ -150,6 +150,21 @@ public sealed class WorkflowChoiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_workflow_with_a_problem_says_the_problem_as_its_one_line_and_is_not_greyed_out_silently()
+    {
+        // ADR 0064, point 3: the problem's one line is the row's second line and its tooltip (WorkflowRows, DQ-145).
+        const string Problem = "Saffron/workflows/release.yml, line 9: Runs project.commands.build, and this project has no .saffron/commands.yml.";
+        AgentChoice broken = new("release", "Cut a release", AgentOrigin.Saffron, Problem) { Kind = AgentChoiceKind.Workflow, Key = "workflow:release", Title = "Release" };
+        _harness.World.Threads.Agents = [Assistant, broken];
+        using NewThreadViewModel form = Create();
+
+        await _harness.Ui.RunAsync(() => OpenAsync(form));
+
+        PopoverItem row = _harness.Ui.Run(() => Row(form, "Release"));
+        (row.IsEnabled, row.HasDetail, row.Detail, row.Tooltip, row.AccessibleName).ShouldBe((false, true, Problem, Problem, "Release, unavailable. " + Problem));
+    }
+
+    [Fact]
     public void A_workflow_that_cannot_run_cannot_be_chosen()
     {
         using NewThreadViewModel form = Create();

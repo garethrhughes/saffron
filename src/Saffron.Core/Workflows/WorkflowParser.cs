@@ -49,7 +49,7 @@ public static class WorkflowParser
         ["loop"] = ["loop", "id"],
         ["if"] = ["if", "id", "steps", "else"],
         ["gate"] = ["gate", "id"],
-        ["run"] = ["run", "id", "with"],
+        ["run"] = ["run", "id", "with", "optional"],
         ["report"] = ["report", "id"],
         ["publish"] = ["publish", "id"],
         ["call"] = ["call", "id", "with"],
@@ -445,6 +445,17 @@ public static class WorkflowParser
                     {
                         // Feature 0016, section 6: a line shaped like a project's command that names none is never run as written.
                         throw new DefinitionFormatException(line, "run names a project command as project.commands.<name>, its name lower-case letters, digits, hyphens and underscores.");
+                    }
+
+                    if (map.Find("optional") is { } optional)
+                    {
+                        // ADR 0064, point 1: only a project's command can be missing, so only a step that names one is optional.
+                        if (run.ProjectCommand is null)
+                        {
+                            throw new DefinitionFormatException(optional.Line, "optional is only for a run step that names a project command, run: project.commands.<name>.");
+                        }
+
+                        run = run with { Optional = Boolean(optional, "optional") };
                     }
 
                     return run;

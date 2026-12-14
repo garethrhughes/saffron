@@ -167,6 +167,63 @@ public sealed class WorkflowStoreTests : IDisposable
         (await _store.LoadWorkflowAsync(Both, "checked", Token)).Workflow.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("format: dotnet format\n")]
+    public async Task An_optional_command_the_project_lacks_leaves_the_workflow_ready(string? file)
+    {
+        // ADR 0064, point 1: no commands file, or none of that name, makes an optional step not available, not a problem.
+        WriteAgent(_home, "developer");
+        WriteChecked(_home, optional: true);
+        Directory.CreateDirectory(_project.Path);
+        if (file is not null)
+        {
+            Write(_project, "commands.yml", file);
+        }
+
+        WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "checked", Token);
+
+        ((await _store.ListWorkflowsAsync(Both, Token)).Single().State, load.Problem, load.Workflow?.Commands is null).ShouldBe((WorkflowListingState.Ready, null, file is null));
+    }
+
+    [Fact]
+    public async Task An_optional_command_leaves_a_workflow_ready_where_there_is_no_project()
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home, optional: true);
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+
+        (listing.State, listing.Problem).ShouldBe((WorkflowListingState.Ready, null));
+    }
+
+    [Fact]
+    public async Task A_commands_file_that_cannot_be_used_is_still_a_problem_for_an_optional_command()
+    {
+        // ADR 0064, point 1: a file the project wrote and got wrong is said, never taken as no command.
+        WriteAgent(_home, "developer");
+        WriteChecked(_home, optional: true);
+        Write(_project, "commands.yml", "check: [make]\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        (listing.State, listing.Problem).ShouldBe((WorkflowListingState.Problem, new DefinitionProblem(
+            ".saffron/workflows/checked.yml", 4, "Runs project.commands.check, and this project's .saffron/commands.yml can't be used: line 1: The command check is not one line of text.")));
+    }
+
+    [Fact]
+    public async Task A_required_command_is_still_a_problem_beside_an_optional_one_and_its_own_line_is_named()
+    {
+        WriteAgent(_home, "developer");
+        Write(_home, "workflows/checked.yml",
+            "name: Checked\nsteps:\n  - agent: developer\n  - id: lint\n    run: project.commands.lint\n    optional: true\n  - id: checks\n    run: project.commands.check\n");
+        Write(_project, "commands.yml", "format: dotnet format\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        listing.Problem.ShouldBe(new DefinitionProblem(".saffron/workflows/checked.yml", 7, "Runs project.commands.check, which this project's .saffron/commands.yml doesn't have."));
+    }
+
     [Fact]
     public async Task A_workflow_naming_a_project_command_cannot_be_chosen_without_a_project()
     {
@@ -249,8 +306,8 @@ public sealed class WorkflowStoreTests : IDisposable
     }
 
     /// <summary>A workflow whose second step, on line 4, runs the project's check command.</summary>
-    private static void WriteChecked(DefinitionRoot root) =>
-        Write(root, "workflows/checked.yml", "name: Checked\nsteps:\n  - agent: developer\n  - id: checks\n    run: project.commands.check\n");
+    private static void WriteChecked(DefinitionRoot root, bool optional = false) =>
+        Write(root, "workflows/checked.yml", "name: Checked\nsteps:\n  - agent: developer\n  - id: checks\n    run: project.commands.check\n" + (optional ? "    optional: true\n" : string.Empty));
 
     private static void WriteAgent(DefinitionRoot root, string name, string extra = "", string description = "Does it") =>
         Write(root, $"agents/{name}.md", $"---\nname: {name}\ndescription: {description}\n{extra}---\nInstructions.\n");

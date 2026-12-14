@@ -352,6 +352,14 @@ public sealed class StagesViewModelTests
     }
 
     [Fact]
+    public void A_skip_with_a_line_says_its_line_as_what_it_returned()
+    {
+        // ADR 0064, point 2: an optional check skipped for want of a command says that no tests ran.
+        StageSentences.ResultNote(new StageRow("skipped:9", StageKind.Skipped, "check", "check", 2, 1, StageMark.Skipped, "skipped, no command", Note: "No check command; no tests ran."))
+            .ShouldBe("No check command; no tests ran.");
+    }
+
+    [Fact]
     public async Task The_detail_follows_the_step_while_it_runs()
     {
         (Harness harness, ThreadViewModel thread) = await OpenAsync();

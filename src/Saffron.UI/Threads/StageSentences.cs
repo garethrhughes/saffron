@@ -169,13 +169,15 @@ public static class StageSentences
     }
 
     /// <summary>
-    /// A row that returned nothing: its label as a sentence ("Skipped, condition false."); else, while its step runs,
-    /// <see cref="NothingReturnedYet"/>, and after, <see cref="NothingReturned"/> (DQ-197).
+    /// A row that returned nothing: a skip's own line when it has one ("No check command; no tests ran.", ADR 0064); its label
+    /// as a sentence ("Skipped, condition false."); else, while its step runs, <see cref="NothingReturnedYet"/>, and after,
+    /// <see cref="NothingReturned"/> (DQ-197).
     /// </summary>
     public static string ResultNote(StageRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.RightLabel is { Length: > 0 } label ? string.Concat(label[..1].ToUpperInvariant(), label.AsSpan(1), ".")
+        return row is { Kind: StageKind.Skipped, Note: { Length: > 0 } line } ? line
+            : row.RightLabel is { Length: > 0 } label ? string.Concat(label[..1].ToUpperInvariant(), label.AsSpan(1), ".")
             : row.Mark == StageMark.Working ? NothingReturnedYet
             : NothingReturned;
     }
