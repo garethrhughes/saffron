@@ -27,6 +27,17 @@
            Text="The .deb has no defaults/agents/infosec.md under $(_DebInstallPrefix): Feature cycle could not run." />
     <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/decision-log.md')"
            Text="The .deb has no defaults/agents/decision-log.md under $(_DebInstallPrefix): Feature cycle could not run." />
+    <!-- Feature 0019, AC-9: the workflow-author agent and its skill, defaults/skills/saffron-workflows/**. -->
+    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/workflow-author.md')"
+           Text="The .deb has no defaults/agents/workflow-author.md under $(_DebInstallPrefix): Saffron's shipped workflow author would be missing." />
+    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/skills/saffron-workflows/SKILL.md')"
+           Text="The .deb has no defaults/skills/saffron-workflows/SKILL.md under $(_DebInstallPrefix): workflow-author could not load." />
+    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/skills/saffron-workflows/format.md')"
+           Text="The .deb has no defaults/skills/saffron-workflows/format.md under $(_DebInstallPrefix): the workflow skill would be incomplete." />
+    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/skills/saffron-workflows/review.md')"
+           Text="The .deb has no defaults/skills/saffron-workflows/review.md under $(_DebInstallPrefix): the workflow skill would be incomplete." />
+    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/skills/saffron-workflows/examples/commands.yml')"
+           Text="The .deb has no defaults/skills/saffron-workflows/examples/ under $(_DebInstallPrefix): the workflow skill would be incomplete." />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)deb/postinst;$(MSBuildThisFileDirectory)deb/postrm"
           DestinationFolder="$(_DebStagingDir)/DEBIAN" />
     <Exec Command="chmod 0755 &quot;$(_DebStagingDir)/DEBIAN/postinst&quot; &quot;$(_DebStagingDir)/DEBIAN/postrm&quot;" />

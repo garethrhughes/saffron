@@ -139,8 +139,9 @@
                         </Grid>
                     </Border>
                 </c:ContentButton>
-                <!-- Saffron's own shipped agents, read-only, after the import (feature 0016, section 9; PLACEHOLDER, DQ-186). -->
-                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}" IsVisible="{Binding HasSaffronAgents}">
+                <!-- Saffron's own shipped agents, then its skills, read-only, after the import (feature 0016, section 9;
+                     feature 0019, AC-8; PLACEHOLDER, DQ-186). -->
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}" IsVisible="{Binding HasSaffron}">
                     <BoxView HeightRequest="{x:Static d:Metrics+Agents.SectionDividerHeight}" Margin="{x:Static d:Metrics+Agents.SectionDividerMargin}"
                              Color="{DynamicResource Color.BorderColor}" />
                     <HorizontalStackLayout Margin="{x:Static d:Metrics+Agents.SectionHeadingMargin}"
@@ -154,6 +155,9 @@
                     </HorizontalStackLayout>
                     <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
                                          BindableLayout.ItemsSource="{Binding SaffronAgents}"
+                                         BindableLayout.ItemTemplate="{StaticResource Row}" />
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}" IsVisible="{Binding HasSaffronSkills}"
+                                         BindableLayout.ItemsSource="{Binding SaffronSkills}"
                                          BindableLayout.ItemTemplate="{StaticResource Row}" />
                 </VerticalStackLayout>
             </VerticalStackLayout>

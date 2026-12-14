@@ -1,0 +1,2 @@
+# .saffron/commands.yml: the commands a workflow's run steps name as project.commands.<name>.
+test: make test

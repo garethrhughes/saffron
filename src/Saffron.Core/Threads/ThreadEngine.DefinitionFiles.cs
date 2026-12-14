@@ -51,15 +51,17 @@ internal sealed partial class ThreadEngine
                     listing.State == AgentListingState.Hidden))];
                 List<DefinitionRow> skills = [];
                 HashSet<string> seen = new(StringComparer.Ordinal);
-                // Saffron's own root ships no skills, and no agent loads one from it (feature 0016, section 9).
-                foreach (DefinitionRoot root in roots.Where(root => root.Kind != DefinitionRootKind.Saffron))
+                // Saffron's own root, read-only, after home (ADR 0062, points 1 and 6): a project's or home skill of the same name hides it.
+                HashSet<string> inProject = [.. roots.Where(root => root.Kind == DefinitionRootKind.Project).SelectMany(root => SafeSkillNames(root.Path))];
+                foreach (DefinitionRoot root in roots)
                 {
                     foreach (string name in SafeSkillNames(root.Path))
                     {
                         bool hidden = !seen.Add(name);
-                        skills.Add(new DefinitionRow(
-                            new DefinitionRef(DefinitionKind.Skill, name, OriginOf(root.Kind)), null,
-                            hidden ? "Hidden by this project's skill of the same name." : null, hidden));
+                        string? reason = !hidden ? null
+                            : root.Kind == DefinitionRootKind.Saffron ? ShippedHidden(inProject.Contains(name), name + " skill")
+                            : "Hidden by this project's skill of the same name.";
+                        skills.Add(new DefinitionRow(new DefinitionRef(DefinitionKind.Skill, name, OriginOf(root.Kind)), null, reason, hidden));
                     }
                 }
 
@@ -328,7 +330,7 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        if (definition.Origin == AgentOrigin.BuiltIn || (definition.Kind == DefinitionKind.Skill && definition.Origin == AgentOrigin.Saffron))
+        if (definition.Origin == AgentOrigin.BuiltIn)
         {
             return null;
         }

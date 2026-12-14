@@ -22,6 +22,8 @@ public sealed class SaffronRootViewTests : IDisposable
 {
     private static readonly DefinitionRef Shipped = new(DefinitionKind.Agent, "reviewer", AgentOrigin.Saffron);
 
+    private static readonly DefinitionRef ShippedSkill = new(DefinitionKind.Skill, "saffron-workflows", AgentOrigin.Saffron);
+
     private readonly Harness _harness = new(Fixtures.Create(Fixtures.Agents)!);
 
     private readonly ShellViewModel _shell = new(new Chrome(), new TestKeyboard());
@@ -107,6 +109,50 @@ public sealed class SaffronRootViewTests : IDisposable
     }
 
     [Fact]
+    public async Task The_Agents_screen_lists_a_shipped_skill_under_Saffron_apart_from_the_places_skills()
+    {
+        // Feature 0019, AC-8.
+        await ShowAsync(withSkill: true);
+
+        _harness.Ui.Run(() => Agents.Skills.Any(row => row.Ref.Origin == AgentOrigin.Saffron)).ShouldBeFalse();
+        _harness.Ui.Run(() => Agents.SaffronSkills.Select(row => row.Name).ToList()).ShouldBe(["saffron-workflows"]);
+        _harness.Ui.Run(() => (Agents.HasSaffron, Agents.SaffronHeading)).ShouldBe((true, "Saffron, 2"));
+    }
+
+    [Fact]
+    public async Task A_shipped_skill_opens_read_only_with_View_and_Export_only()
+    {
+        // Feature 0019, AC-8 (ADR 0062, point 6): never edited, duplicated, given a file or a carrier, its Safety unchanged.
+        await ShowAsync(withSkill: true);
+
+        _harness.Ui.Post(() => Agents.SaffronSkills.Single().SelectCommand.Execute(Agents.SaffronSkills.Single()));
+        await _harness.Ui.Until(() => Agents.Document?.Ref == ShippedSkill);
+
+        _harness.Ui.Run(() => (Agents.IsReadOnly, Agents.CanChangeSkill, Agents.ShowsAddFileItem)).ShouldBe((true, false, false));
+        _harness.Ui.Run(() => (Agents.DuplicateCommand.CanExecute(null), Agents.ToggleScriptsCommand.CanExecute(null), Agents.ExportCommand.CanExecute(null)))
+            .ShouldBe((false, false, true));
+        _harness.Ui.Run(() => Agents.CarrierChips.Select(chip => chip.IsAdd).ToList()).ShouldBe([false]);
+        _harness.Ui.Run(() => Agents.OnDiskText).ShouldBe(AgentsViewModel.ShippedSkillOnDisk);
+        _harness.Ui.Post(() => Agents.Text += "\nMore.\n");
+        _harness.Ui.Run(() => Agents.SaveCommand.CanExecute(null)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_places_own_skill_still_offers_Duplicate_Add_a_file_and_Safety()
+    {
+        DefinitionRef caveman = Fixtures.OpenSkill;
+        Threads.DefinitionFiles[caveman] = new DefinitionDocument(caveman, ".saffron/skills/caveman/SKILL.md", "---\nname: caveman\ndescription: Short.\n---\n\nBe short.\n", "v1", null, "SKILL.md");
+        Threads.SkillFolders[caveman] = new SkillFolder(caveman, ".saffron/skills/caveman/", [new SkillFileRow("SKILL.md", SkillFileKind.Text)], []);
+        await ShowAsync(withSkill: true);
+
+        DefinitionRowViewModel own = _harness.Ui.Run(() => Agents.Skills.Single(row => row.Ref == caveman));
+        _harness.Ui.Post(() => own.SelectCommand.Execute(own));
+        await _harness.Ui.Until(() => Agents.Document?.Ref == own.Ref);
+
+        _harness.Ui.Run(() => (Agents.IsReadOnly, Agents.CanChangeSkill, Agents.ShowsAddFileItem, Agents.DuplicateCommand.CanExecute(null))).ShouldBe((false, true, true, true));
+    }
+
+    [Fact]
     public async Task A_places_own_agent_still_opens_writable()
     {
         await ShowAsync();
@@ -130,11 +176,19 @@ public sealed class SaffronRootViewTests : IDisposable
         await _harness.Ui.Until(() => form.OpenMenu == ChipMenu.Agent);
     }
 
-    /// <summary>The Agents fixture with a shipped reviewer added to its list, shown with the project's developer open.</summary>
-    private async Task ShowAsync()
+    /// <summary>The Agents fixture with a shipped reviewer (and, <paramref name="withSkill"/>, a shipped skill) added, shown with the project's developer open.</summary>
+    private async Task ShowAsync(bool withSkill = false)
     {
         Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(Shipped, null, null)] };
         Threads.DefinitionFiles[Shipped] = new DefinitionDocument(Shipped, "Saffron/agents/reviewer.md", "---\nname: reviewer\ndescription: Reviews.\n---\n\nReview.\n", "v1", null);
+        if (withSkill)
+        {
+            Threads.Definitions = Threads.Definitions with { Skills = [.. Threads.Definitions.Skills, new DefinitionRow(ShippedSkill, null, null)] };
+            Threads.DefinitionFiles[ShippedSkill] = new DefinitionDocument(
+                ShippedSkill, "Saffron/skills/saffron-workflows/SKILL.md", "---\nname: saffron-workflows\ndescription: Workflows.\n---\n\nWrite them.\n", "v1", null, "SKILL.md");
+            Threads.SkillFolders[ShippedSkill] = new SkillFolder(ShippedSkill, "Saffron/skills/saffron-workflows/", [new SkillFileRow("SKILL.md", SkillFileKind.Text)], ["workflow-author"]);
+        }
+
         AppSession session = new(_harness.World.Host, _harness.Ui, _shell, () =>
             new SessionViewModels(_harness.Providers, new WorkspaceViewModel(_harness.World.Workspace, _harness.Services, _harness.Folders), new SettingsViewModel(_harness.Providers)));
         await session.StartAsync(Token);

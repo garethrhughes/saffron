@@ -1,0 +1,19 @@
+# A review loop: the developer builds, the reviewer reviews, until the reviewer passes it or three rounds have run.
+name: Build until reviewed
+description: The developer builds the task and the reviewer reviews it, until the reviewer passes it.
+steps:
+  - loop:
+      until: reviewer.verdict in ["pass", "pass_with_comments"]
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - agent: developer
+          context: continue
+          with:
+            findings: reviewer.findings
+        - agent: reviewer
+          context: fresh
+          with:
+            request: thread.task
+            diff: thread.diff
+  - report: { from: all, save_to: .saffron/reports/ }

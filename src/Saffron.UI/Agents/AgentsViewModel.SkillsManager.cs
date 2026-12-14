@@ -240,7 +240,11 @@ public sealed partial class AgentsViewModel
                 CarrierChips.Add(new CarrierChip(agent, null));
             }
 
-            CarrierChips.Add(new CarrierChip(AddCarrierButton, ToggleCarrierMenuCommand));
+            if (folder.Ref.Origin != AgentOrigin.Saffron)
+            {
+                // A shipped skill is added to an agent in the agent's own file (feature 0019, AC-8).
+                CarrierChips.Add(new CarrierChip(AddCarrierButton, ToggleCarrierMenuCommand));
+            }
         }
 
         CloseCarrierMenu();
@@ -295,7 +299,7 @@ public sealed partial class AgentsViewModel
     public async Task AddCarrierAsync(string agent)
     {
         _services.Ui.Post(CloseCarrierMenu);
-        if (Document is not { } document || _documentPlace is not { } place || !IsSkill)
+        if (Document is not { } document || _documentPlace is not { } place || !CanChangeSkill)
         {
             return;
         }
@@ -308,7 +312,7 @@ public sealed partial class AgentsViewModel
     /// Duplicate, as an async command: a second click while one is on its way does nothing (review 0001, 3e step 2 m-4).
     /// With changes in the open file it asks first, and runs the command again once they are discarded.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanChangeSkill))]
     private Task DuplicateAsync()
     {
         if (IsSaving)
@@ -327,7 +331,7 @@ public sealed partial class AgentsViewModel
 
     private async Task DuplicateCoreAsync()
     {
-        if (Document is not { } document || _documentPlace is not { } place || !IsSkill)
+        if (Document is not { } document || _documentPlace is not { } place || !CanChangeSkill)
         {
             return;
         }
@@ -500,10 +504,10 @@ public sealed partial class AgentsViewModel
     }
 
     /// <summary>Safety's switch: writes <c>scripts:</c> into <c>SKILL.md</c>; with unsaved changes in the editor it waits for them.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanChangeSkill))]
     private async Task ToggleScriptsAsync()
     {
-        if (Document is not { } document || _documentPlace is not { } place || !IsSkill)
+        if (Document is not { } document || _documentPlace is not { } place || !CanChangeSkill)
         {
             return;
         }

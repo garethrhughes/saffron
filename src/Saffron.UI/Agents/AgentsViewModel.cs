@@ -281,11 +281,20 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// </summary>
     public ObservableCollection<DefinitionRowViewModel> SaffronAgents { get; } = [];
 
-    /// <summary>Whether the Saffron section shows: only when Saffron ships an agent.</summary>
+    /// <summary>Saffron's own shipped skills, read-only (feature 0019, AC-8), listed under the Saffron heading after its agents.</summary>
+    public ObservableCollection<DefinitionRowViewModel> SaffronSkills { get; } = [];
+
+    /// <summary>Whether Saffron ships an agent here.</summary>
     public bool HasSaffronAgents => SaffronAgents.Count > 0;
 
-    /// <summary>The count beside the Saffron heading, in Geist Mono.</summary>
-    public string SaffronCount => SaffronAgents.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>Whether Saffron ships a skill here.</summary>
+    public bool HasSaffronSkills => SaffronSkills.Count > 0;
+
+    /// <summary>Whether the Saffron section shows: only when Saffron ships an agent or a skill.</summary>
+    public bool HasSaffron => HasSaffronAgents || HasSaffronSkills;
+
+    /// <summary>The count beside the Saffron heading, in Geist Mono: its agents and skills.</summary>
+    public string SaffronCount => (SaffronAgents.Count + SaffronSkills.Count).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The Saffron heading as a screen reader says it: "Saffron, 2".</summary>
     public string SaffronHeading => Threads.AgentSentences.Saffron + ", " + SaffronCount;
@@ -295,6 +304,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     /// <summary>The line under a shipped agent's editor. PLACEHOLDER, DQ-186.</summary>
     public const string ShippedOnDisk = "Saffron's own file, shipped with the app and read-only here. An agent of the same name in this project or in your home folder takes its place.";
+
+    /// <summary>The line under a shipped skill's editor, as a shipped agent's (feature 0019, AC-8). PLACEHOLDER, DQ-186.</summary>
+    public const string ShippedSkillOnDisk = "Saffron's own skill, shipped with the app and read-only here. Export it to change a copy. A skill of the same name in this project or in your home folder takes its place.";
+
+    /// <summary>A skill of the place's own is open: Duplicate, Add a file, the Add chip and Safety's switch change it; a shipped one is viewed and exported only (feature 0019, AC-8).</summary>
+    public bool CanChangeSkill => IsSkill && !IsReadOnly;
 
     /// <summary>The count beside the Agents heading, in Geist Mono.</summary>
     public string AgentCount => Agents.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -327,7 +342,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public partial bool IsAddingFile { get; private set; }
 
     /// <summary>"Add a file" shows while its path box does not.</summary>
-    public bool ShowsAddFileItem => !IsAddingFile;
+    public bool ShowsAddFileItem => !IsAddingFile && !IsReadOnly;
 
     /// <summary>The path typed for Add a file, inside the skill's folder.</summary>
     [ObservableProperty]
@@ -361,8 +376,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         : $"Saved under ~/{AppIdentity.GlobalFolderName}/, offered in every project.";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(ShowsNothingOpen), nameof(IsAgent), nameof(IsSkill), nameof(EditorLabel), nameof(OnDiskText), nameof(CanTry), nameof(ShowsNoCarrier), nameof(IsReadOnly))]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(ShowsNothingOpen), nameof(IsAgent), nameof(IsSkill), nameof(EditorLabel), nameof(OnDiskText), nameof(CanTry), nameof(ShowsNoCarrier), nameof(IsReadOnly), nameof(CanChangeSkill), nameof(ShowsAddFileItem))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(DuplicateCommand), nameof(ToggleScriptsCommand))]
     public partial DefinitionDocument? Document { get; private set; }
 
     public bool HasDocument => Document is not null;
@@ -401,7 +416,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public string EditorLabel => IsAgent ? "Agent file" : OpenFile;
 
-    public string OnDiskText => Document?.Ref.Origin == AgentOrigin.Saffron ? ShippedOnDisk
+    public string OnDiskText => Document?.Ref.Origin == AgentOrigin.Saffron ? (IsSkill ? ShippedSkillOnDisk : ShippedOnDisk)
         : Document?.Ref.Origin == AgentOrigin.EveryProject
         ? $"A file in your home {AppIdentity.GlobalFolderName} folder, offered in every project."
         : $"A file in the project's {AppIdentity.ProjectFolderName} folder, so it can be checked in. Saffron's own format: it still doesn't read other tools' agent files.";
@@ -689,8 +704,11 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ImportSkillNote));
             Fill(Agents, [.. catalog.Agents.Where(row => row.Ref.Origin != AgentOrigin.Saffron)]);
             Fill(SaffronAgents, [.. catalog.Agents.Where(row => row.Ref.Origin == AgentOrigin.Saffron)]);
-            Fill(Skills, catalog.Skills);
+            Fill(Skills, [.. catalog.Skills.Where(row => row.Ref.Origin != AgentOrigin.Saffron)]);
+            Fill(SaffronSkills, [.. catalog.Skills.Where(row => row.Ref.Origin == AgentOrigin.Saffron)]);
             OnPropertyChanged(nameof(HasSaffronAgents));
+            OnPropertyChanged(nameof(HasSaffronSkills));
+            OnPropertyChanged(nameof(HasSaffron));
             OnPropertyChanged(nameof(SaffronCount));
             OnPropertyChanged(nameof(SaffronHeading));
             OnPropertyChanged(nameof(AgentCount));
@@ -735,7 +753,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         await shown.Task.ConfigureAwait(false);
     }
 
-    private IEnumerable<DefinitionRowViewModel> All() => Agents.Concat(SaffronAgents).Concat(Skills);
+    private IEnumerable<DefinitionRowViewModel> All() => Agents.Concat(SaffronAgents).Concat(Skills).Concat(SaffronSkills);
 
     private Task<T> OnUiThreadAsync<T>(Func<T> read)
     {
@@ -802,6 +820,11 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void AddFile()
     {
+        if (IsReadOnly)
+        {
+            return;
+        }
+
         NewFilePath = string.Empty;
         AddFileStatus = string.Empty;
         IsAddingFile = true;

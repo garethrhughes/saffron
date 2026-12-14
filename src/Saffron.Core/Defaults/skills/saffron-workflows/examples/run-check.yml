@@ -1,0 +1,17 @@
+# A run step: the developer builds, the project's test command runs, and the loop goes on until the tests pass.
+# It needs a test command in the project's .saffron/commands.yml; see commands.yml beside this file.
+name: Build until the tests pass
+description: The developer builds the task and the project's tests run, until they pass. Needs a test command in .saffron/commands.yml.
+steps:
+  - loop:
+      until: test.exit_code == 0
+      max_rounds: 4
+      on_exhausted: ask
+      steps:
+        - agent: developer
+          context: continue
+          with:
+            test_result: test.summary
+            test_output: test.output
+        - id: test
+          run: project.commands.test

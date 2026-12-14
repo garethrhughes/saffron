@@ -1,0 +1,377 @@
+# The workflow format
+
+This is the format as Saffron reads and runs it. Saffron refuses a file with any key, block or value not named here,
+and says which line.
+
+## The file
+
+A workflow is one YAML file. Its top keys are:
+
+- `name`: the title shown to the user, one line, at most 80 characters. Required.
+- `description`: one line, at most 1,024 characters.
+- `inputs`: named values the steps can read as `inputs.<name>`, at most 32. Each has one of two keys: `from`, whose only
+  value is `task`, the thread's first message (`{ from: task }`); or `default`, a fixed line of text
+  (`{ default: tests }`). One with neither is read as none.
+- `steps`: the list of blocks, run from the top. Required, and not empty.
+
+```yaml
+name: Review a change
+description: The reviewer reviews the change the thread's task describes.
+inputs:
+  request: { from: task }
+  focus: { default: tests }
+steps:
+  - agent: reviewer
+    with:
+      request: inputs.request
+      focus: inputs.focus
+```
+
+Names (an input, a `with:` entry, a returned field) are lower-case letters, digits and underscores, starting with a
+letter. A step id is lower-case letters, digits, hyphens and underscores, starting with a letter or digit; `inputs`,
+`thread` and `project` are not allowed as ids. Every id is used once. YAML anchors and aliases are refused.
+
+Limits: the file is at most 256 KiB, with at most 200 blocks, nested at most 8 deep.
+
+## Blocks
+
+Each item of a `steps` list is one block, chosen by the one key it has of these:
+
+| Block | What it does | Runs today |
+|---|---|---|
+| `agent` | One turn of an agent, which returns the fields its file declares | yes |
+| `loop` | Runs its steps in rounds until a condition holds | yes |
+| `if` | Runs its steps when a condition holds, else its `else` steps | yes |
+| `gate` | Waits for the user's answer, showing fields from earlier steps | yes |
+| `run` | Runs one command in the thread's folder, after the user allows it | yes |
+| `report` | Writes a Markdown record of every step into the thread's folder | yes |
+| `publish` | Opens a pull request | no |
+| `call` | Runs another workflow | no |
+
+`publish` and `call` are read and checked, but this version of Saffron cannot run them: a workflow that has one is
+listed and cannot be chosen.
+
+A step whose `id` is given can be read by later steps as `<id>.<field>`. `gate` and `run` steps must have an `id`
+(and so must `publish`). An `agent` step with no `id` takes its agent's name: `developer`, then `developer-2`,
+`developer-3` for later ones. A `report` with no `id` is `report`, then `report-2`.
+
+### `agent`
+
+```yaml
+name: Build it
+steps:
+  - id: build
+    agent: developer
+    context: continue
+    with:
+      brief: thread.task
+      focus: '"tests first"'
+    limits: { turns: 40, budget_usd: 2 }
+```
+
+- `agent`: the agent's name, its file name without `.md`. Required.
+- `id`: optional; see above.
+- `with`: what the step is given, by name. Each value is a reference (see References), a line of text, or a list of
+  either. At most 32 entries. A value is one line.
+- `context`: `fresh` (the default) starts the agent afresh each time the step begins; `continue` keeps its
+  conversation from its last run of the same step, so in a loop it remembers earlier rounds.
+- `fresh_each_round`: the older spelling, `true` for `fresh` and `false` for `continue`. Use `context` instead; a
+  step may not have both.
+- `limits`: `turns` (1 to 1,000) and `budget_usd` (above 0, at most 1,000). Read and checked; not applied yet.
+
+The step is sent its `with:` values first, each under its name and marked as data, then the thread's task last. A
+reference to a step that has not run, was passed over, or did not return that field is sent as `(none)`. The agent
+runs with its own tools and model, and must return the JSON its `returns:` declares.
+
+### `loop`
+
+```yaml
+name: Review until it passes
+steps:
+  - loop:
+      until: reviewer.verdict in ["pass", "pass_with_comments"]
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - agent: developer
+          context: continue
+          with: { findings: reviewer.findings }
+        - agent: reviewer
+          with: { diff: thread.diff }
+```
+
+- `until`: a condition (see Conditions), checked after each round. Required. The steps always run at least once.
+- `max_rounds`: 1 to 100. Without it there is no limit: always give one.
+- `on_exhausted`: what happens when `max_rounds` rounds ran and `until` still does not hold. `ask` (the default) asks
+  the user: one more round, accept it as it is and go on, or stop. `fail` fails the thread; Retry runs one more round.
+  `continue` goes on after the loop.
+- `steps`: the blocks of one round. Required.
+- `id`: optional.
+
+In each round a step's fields are those of its latest run. In round 2, `reviewer.findings` above is round 1's.
+
+### `if`
+
+```yaml
+name: Plan when needed
+steps:
+  - id: plan
+    agent: architect
+    with: { brief: thread.task }
+  - if: plan.needs_proposal == true
+    steps:
+      - id: plan_ok
+        gate:
+          show: [plan.summary, plan.proposal]
+    else:
+      - agent: developer
+        with: { brief: thread.task }
+```
+
+- `if`: a condition. Required.
+- `steps`: what runs when it holds. Required.
+- `else`: what runs when it does not. Optional.
+- `id`: optional.
+
+Every step of the branch not taken is passed over: its earlier fields are cleared and `<id> is skipped` holds until it
+runs again.
+
+### `gate`
+
+```yaml
+name: Sign off the plan
+steps:
+  - id: plan
+    agent: architect
+    with: { brief: thread.task }
+  - id: plan_ok
+    gate:
+      show: [plan.summary, plan.proposal]
+      answers: [accept, revise, stop]
+  - agent: developer
+    with: { proposal: plan.proposal, feedback: plan_ok.feedback }
+```
+
+- `id`: required.
+- `show`: at most 16 `<id>.<field>` references to show the user with the question. Only step fields: not `thread.*`
+  or `inputs.*`.
+- `answers`: at most 8 lower-case words the user chooses from. The default is `accept`, `revise`, `stop`.
+
+The gate returns `decision`, the word chosen, and `feedback`, the user's text or none. `revise` needs the user's text.
+`stop` stops the thread at the gate. A workflow may not reach a gate before any step has run.
+
+### `run`
+
+```yaml
+name: Build and test
+steps:
+  - agent: developer
+  - id: test
+    run: project.commands.test
+  - agent: reviewer
+    with: { test_result: test.summary, test_output: test.output }
+```
+
+- `id`: required.
+- `run`: a command, one line, at most 4,096 characters; or `project.commands.<name>`, a command from the project's
+  `.saffron/commands.yml` (see commands.yml).
+- It takes no `with`: the command is all it runs.
+
+The user is asked before the command runs, each time it runs. It runs in the thread's folder, in Saffron's own sandbox.
+It returns `exit_code` (a number, or none when it ran out of time), `summary` (Saffron's one line, such as
+`Exited 1.`) and `output` (what it printed). A non-zero exit is a result, not a failure: test it with a condition.
+
+### `report`
+
+```yaml
+name: Build with a record
+steps:
+  - agent: developer
+  - report: { from: all, save_to: .saffron/reports/ }
+```
+
+- `from`: `all`, the only value, and the default.
+- `save_to`: the folder for the report, inside the thread's folder; the default is `.saffron/reports/`. It may not be
+  absolute, use `\` or `:`, have a `.` or `..` part, go into a `.git` folder, or be `.saffron/agents`,
+  `.saffron/skills` or `.saffron/workflows`.
+- `id`: optional.
+
+The report lists every step run so far, in order, with its round, its outcome and the fields it returned; for a `run`
+step only `exit_code` and `summary`, never its output. It is written as `<save_to>/<date>-<8 characters>.md`; a name
+already taken gets `-2`, `-3`. It never replaces a file. It returns `path`, the file written.
+
+### `publish`
+
+```yaml
+name: Publish it
+steps:
+  - agent: developer
+  - id: pr
+    publish:
+      pull_request: { body_from: developer.pr_draft }
+```
+
+- `id`: required.
+- `pull_request`: optional, with `body_from`, an `<id>.<field>`.
+
+Parsed, not run yet.
+
+### `call`
+
+```yaml
+name: Call another
+steps:
+  - agent: developer
+  - call: build-with-review
+    with: { brief: thread.task }
+```
+
+- `call`: the other workflow's file name, without `.yml`.
+- `with`: as an agent step's.
+- `id`: optional.
+
+Parsed, not run yet.
+
+## References
+
+A reference is read from what has run so far:
+
+- `<id>.<field>`: a field of that step's latest run. Up to three fields deep (`<id>.a.b.c`) into a returned object.
+- `inputs.<name>`: an input the file declares.
+- `thread.task`: the thread's first message.
+- `thread.diff`: everything the thread changed, from its start to the start of this step, as a unified diff. Given only
+  to an agent step's `with:`. A thread with no project folder has none.
+
+Where each may appear:
+
+- `with:` takes any of them.
+- `show:` takes `<id>.<field>` only.
+- A condition reads `<id>.<field>` or `inputs.<name>`, never `thread.*`.
+
+Every id and input a reference names must be in the file, or Saffron refuses it. Saffron does not check that the step
+returns the field: a field it does not return reads as none. Check that yourself (review.md).
+
+In `with:` a plain value with a dot whose first part could be an id is read as a reference. To give such text as it is,
+quote it twice: `'"v1.2"'`. A value with no dot, or a sentence ending in a full stop, is text.
+
+## Conditions
+
+`if:` and `until:` take a condition: one line, or `all:` or `any:` with a list of conditions.
+
+| Form | Holds when |
+|---|---|
+| `==` | The value equals the literal |
+| `!=` | The value is there and does not equal the literal |
+| `>` | Both are numbers, and the value is greater |
+| `<` | Both are numbers, and the value is less |
+| `>=` | Both are numbers, and the value is greater or equal |
+| `<=` | Both are numbers, and the value is less or equal |
+| `in` | The value equals one of the literals in `[` and `]` |
+| `is skipped` | The step was passed over by an `if` and has not run since |
+| `all:` | Every condition in its list holds |
+| `any:` | At least one condition in its list holds |
+
+A literal is a string in double quotes (`"pass"`), a number (`0`, `-1.5`), `true`, `false` or `null`. A bare word is
+not a string: write `reviewer.verdict == "pass"`, not `== pass`.
+
+A value that is missing, none, or from a step that has not run or was passed over is null. `== null` holds for it;
+every other test, `!=` included, does not. `is skipped` takes a step id with no field: `infosec is skipped`.
+
+```yaml
+name: Conditions
+steps:
+  - agent: developer
+  - id: check
+    run: project.commands.check
+  - if:
+      all:
+        - check.exit_code == 0
+        - any:
+            - developer.touches_security == true
+            - developer.tests in ["failed", "not_run"]
+    steps:
+      - agent: reviewer
+```
+
+Limits: a condition is at most 1,000 characters; `all:` and `any:` hold at most 32 conditions and nest at most 4 deep;
+`in` lists at most 32 values.
+
+## Returns
+
+What an agent returns is declared in its own file, under `returns:`. Each field has a `type:` and may have `shows:`, a
+line saying where the user sees it. Every field is required in the agent's reply, and no others are allowed. An agent
+with no `returns:` returns `summary`, text.
+
+| Type | Value |
+|---|---|
+| `text` | A string |
+| `number` | A number |
+| `boolean` | `true` or `false` |
+| `one_of` | One of the strings in its `values:` list |
+| `path` | A path relative to the thread's folder |
+| `paths` | A list of such paths |
+| `list` | A list of strings |
+| `objects` | A list of objects, each with the `fields:` it declares, one level deep |
+
+```markdown
+---
+name: checker
+description: Checks a change and says whether it passes.
+tools: [Read, Grep, Glob]
+returns:
+  verdict:  { type: one_of, values: [pass, fail], shows: The step's verdict }
+  summary:  { type: text, shows: The step's one-line summary }
+  problems:
+    type: objects
+    fields:
+      where: { type: text }
+      what:  { type: text }
+---
+
+Check the change you are given, and return pass or fail with each problem.
+```
+
+A workflow reads `checker.verdict`, `checker.summary` and `checker.problems`; a gate and a `run` step return the fields
+their sections name.
+
+## Where files live
+
+A workflow's file is in one of three folders:
+
+1. the project's `.saffron/workflows/`;
+2. the home folder's `~/.saffron/workflows/`, offered in every project;
+3. Saffron's own, shipped with the app and read-only.
+
+Two files of the same name: the project's wins, then the home one. The others are listed as hidden.
+
+Its agents are found by name, the first folder that has one winning:
+
+- a project's workflow: the project's `.saffron/agents/`, then `~/.saffron/agents/`, then Saffron's own;
+- a home or Saffron workflow: `~/.saffron/agents/`, then Saffron's own; never the project's.
+
+A workflow whose agent cannot be found or loaded is listed with that problem and cannot be chosen.
+
+## commands.yml
+
+A `run` step that names `project.commands.<name>` runs that command from the project's `.saffron/commands.yml`,
+whichever folder the workflow is in. The file maps names to one-line commands:
+
+```yaml
+# .saffron/commands.yml
+check: make check
+test: make test
+```
+
+A name is lower-case letters, digits, hyphens and underscores. At most 64 commands, each at most 4,096 characters; the
+file at most 64 KiB. A workflow naming a command the file does not have, or run where there is no project, is listed
+with that problem and cannot be chosen.
+
+## The thread's copy
+
+When a thread starts, it copies the workflow, every agent it names, their skills and the project's `commands.yml`.
+The thread runs from that copy: changing the files later changes only threads started after.
+
+## Before the first step
+
+Saffron refuses to start a workflow with no agent step, one whose first step reached is a gate, or one in which no
+step would run for the task.

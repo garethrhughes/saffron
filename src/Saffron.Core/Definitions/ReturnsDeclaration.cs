@@ -40,6 +40,19 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
     private const string PathHint = "A path relative to the working folder, never absolute.";
     private const string PathsHint = "Paths relative to the working folder, never absolute.";
 
+    /// <summary>The <c>type:</c> words a field may have, each to its type (the shipped skill's drift tests read it, feature 0019, AC-6).</summary>
+    public static IReadOnlyDictionary<string, ReturnFieldType> TypeNames { get; } = new Dictionary<string, ReturnFieldType>(StringComparer.Ordinal)
+    {
+        ["text"] = ReturnFieldType.Text,
+        ["number"] = ReturnFieldType.Number,
+        ["boolean"] = ReturnFieldType.Boolean,
+        ["one_of"] = ReturnFieldType.OneOf,
+        ["path"] = ReturnFieldType.Path,
+        ["paths"] = ReturnFieldType.Paths,
+        ["list"] = ReturnFieldType.List,
+        ["objects"] = ReturnFieldType.Objects,
+    };
+
     public static ReturnsDeclaration Default { get; } =
         new([new ReturnField("summary", ReturnFieldType.Text, "The step's one-line summary", [], [])]);
 
@@ -138,19 +151,15 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
             }
         }
 
-        ReturnFieldType type = typeName switch
+        if (typeName is null)
         {
-            null => throw new DefinitionFormatException(line, $"The field {name} has no type."),
-            "text" => ReturnFieldType.Text,
-            "number" => ReturnFieldType.Number,
-            "boolean" => ReturnFieldType.Boolean,
-            "one_of" => ReturnFieldType.OneOf,
-            "path" => ReturnFieldType.Path,
-            "paths" => ReturnFieldType.Paths,
-            "list" => ReturnFieldType.List,
-            "objects" => ReturnFieldType.Objects,
-            _ => throw new DefinitionFormatException(line, $"The field {name} has an unknown type {typeName}."),
-        };
+            throw new DefinitionFormatException(line, $"The field {name} has no type.");
+        }
+
+        if (!TypeNames.TryGetValue(typeName, out ReturnFieldType type))
+        {
+            throw new DefinitionFormatException(line, $"The field {name} has an unknown type {typeName}.");
+        }
 
         if (type == ReturnFieldType.OneOf)
         {
