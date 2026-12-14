@@ -288,8 +288,9 @@ public sealed class WorkflowWalker
         /// <summary>The depths of the loops whose current round began in this walk: one that ends here ran no step.</summary>
         private readonly HashSet<int> _begun = [];
 
-        /// <summary>A step this walk passed over keeps the fields of the round it last ran in (feature 0026, AC-2).</summary>
-        public JsonElement? Resolve(Reference reference) => values.Resolve(reference);
+        /// <summary>A step this walk passed over reads as null, as one passed over in an earlier walk does (feature 0026, round 2).</summary>
+        public JsonElement? Resolve(Reference reference) =>
+            reference.Kind == ReferenceKind.Step && _skipped.Contains(reference.Name) ? null : values.Resolve(reference);
 
         public bool IsSkipped(string stepId) => _skipped.Contains(stepId) || values.IsSkipped(stepId);
 
@@ -334,7 +335,8 @@ public sealed class WorkflowWalker
                         case GateBlock:
                             return Done(WalkStop.Gate);
                         case RunBlock run when walker.IsUnavailable(run):
-                            // ADR 0064, point 1: passed over as an if's branch is, so <id> is skipped holds and its fields read null.
+                            // ADR 0064, point 1: passed over as an if's branch is, so <id> is skipped holds and a condition reads its
+                            // fields as null (a with: is given the last ones, marked; feature 0026).
                             _events.Add(new StepSkipped(run.StepId, [.. frames], SkipReasons.NoCommand));
                             _skipped.Add(run.StepId);
                             Next();

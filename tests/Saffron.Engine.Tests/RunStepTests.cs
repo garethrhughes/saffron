@@ -562,6 +562,45 @@ public sealed class RunStepTests : IAsyncDisposable
         _fixture.Provider.Requests[^1].UserMessage.ShouldNotContain("earlier lines left out");
     }
 
+    [Fact]
+    public async Task Stages_shows_the_fixer_the_run_steps_output_cut_as_it_was_sent()
+    {
+        await RunThenGiveOutputAsync(lines: 250);
+        ThreadId thread = new(_fixture.Column("SELECT id FROM thread").Single());
+
+        await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        StageRow fixer = views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Name == "fixer");
+        StageDetail detail = (await _fixture.Engine.Stages.ReadStageDetailAsync(thread, fixer.Key, Token))!;
+
+        detail.Given!.ShouldContain("### output\n```\n(50 earlier lines left out)\nline 51\n");
+    }
+
+    [Fact]
+    public async Task An_agent_steps_own_output_field_is_given_whole()
+    {
+        // Review M8: only a run step's output is cut; an agent may return a field of the same name.
+        WorkflowFiles.Agent(HomeRoot, "printer", "  output: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Printed
+            steps:
+              - agent: printer
+              - agent: fixer
+                with:
+                  output: printer.output
+            """);
+        await _fixture.StartAsync();
+        string printed = string.Concat(Enumerable.Range(1, 250).Select(line => "line " + line + "\n"));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("{\"output\":\"" + printed.Replace("\n", "\\n", StringComparison.Ordinal) + "\"}"));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        string sent = _fixture.Provider.Requests[^1].UserMessage;
+        (sent.Contains("### output\n```\nline 1\nline 2\n", StringComparison.Ordinal), sent.Contains("earlier lines left out", StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
     /// <summary>The developer, a run that prints <paramref name="lines"/> numbered lines and fails, then the fixer given its output.</summary>
     private async Task RunThenGiveOutputAsync(int lines)
     {

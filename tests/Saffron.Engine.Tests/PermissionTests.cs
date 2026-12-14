@@ -166,33 +166,68 @@ public sealed class PermissionTests : IAsyncDisposable
         other.Decided.IsCompleted.ShouldBeFalse();
     }
 
+    // --- Feature 0026, AC-4 (round 2, decided on record, extending ADR 0067 point 6): an agent's call of a listed line
+
+    /// <summary>A compound line, as the repository's own check is: never offered Always allow as an agent's own command.</summary>
+    private const string Check = "dotnet build Saffron.slnx && dotnet test --solution Saffron.slnx";
+
     [Fact]
-    public async Task An_agents_call_with_a_project_commands_exact_line_allowed_always_runs_again_in_the_thread_without_asking()
+    public async Task An_agents_call_of_a_listed_commands_exact_line_is_offered_allow_for_this_thread_and_then_runs_without_asking()
     {
-        // Feature 0026, AC-4: the preamble tells the agent to run a listed command by its exact line; Always allow's rule then
-        // matches that line for the rest of the thread.
-        const string Build = "dotnet build Saffron.slnx";
+        (ThreadId thread, ThreadView view) = await AskedInAProjectAsync(FakeAsk.Command("c1", Check));
+        await using (view)
+        {
+            view.Approval!.Offer.ShouldBe(ApprovalOfferKind.ForThread);
+            (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            FakeAsk again = FakeAsk.Command("c2", Check);
+            _fixture.Provider.Enqueue(Asking(again));
+            (await _fixture.Engine.Threads.SendAsync(thread, "Check it again", Token)).ShouldBe(SendBlock.None);
+            (await again.Decided.WaitAsync(Token)).ShouldBeOfType<PermissionAllowed>();
+            await view.WaitForTurnAsync(2, ThreadState.Done);
+        }
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe(["user", "thread_rule"]);
+    }
+
+    [Fact]
+    public async Task An_agents_call_one_character_off_a_listed_line_is_not_offered_allow_for_this_thread()
+    {
+        (_, ThreadView view) = await AskedInAProjectAsync(FakeAsk.Command("c1", Check + " "));
+        await using (view)
+        {
+            view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
+        }
+    }
+
+    [Fact]
+    public async Task An_agents_call_of_a_listed_line_that_asks_for_the_network_is_never_covered_by_the_projects_rule()
+    {
+        // Feature 0024 adds `network` to the run tool; a call that has it, set to anything but false, is never a listed line.
+        string input = "{\"command\":\"" + System.Text.Json.JsonEncodedText.Encode(Check) + "\",\"network\":true}";
+        FakeAsk networked = new(new PermissionRequest("c1", "Bash", ToolEffect.Runs, Check, input, ToolVerdict.Allowed, Check, "restore", PermissionFlags.None));
+        (_, ThreadView view) = await AskedInAProjectAsync(networked);
+        await using (view)
+        {
+            view.Approval!.Offer.ShouldNotBe(ApprovalOfferKind.ForThread);
+        }
+    }
+
+    /// <summary>A project whose commands file lists <see cref="Check"/> as <c>check</c>, and a one-agent thread there asked <paramref name="ask"/>.</summary>
+    private async Task<(ThreadId Thread, ThreadView View)> AskedInAProjectAsync(FakeAsk ask)
+    {
         await _fixture.StartAsync();
         string folder = Path.Combine(_fixture.Root, "projects", "plain");
         Directory.CreateDirectory(folder);
-        WorkflowFiles.Write(Path.Combine(folder, AppIdentity.ProjectFolderName, "commands.yml"), "build: " + Build + "\n");
+        WorkflowFiles.Write(Path.Combine(folder, AppIdentity.ProjectFolderName, "commands.yml"), "check: \"" + Check + "\"\n");
         string project = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
-        FakeAsk first = FakeAsk.Command("c1", Build);
-        _fixture.Provider.Enqueue(Asking(first));
-        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ProjectSource(project), "Build it", new Placement(WorkspaceKind.Checkout, null), Token);
+        _fixture.Provider.Enqueue(Asking(ask));
+        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ProjectSource(project), "Check it", new Placement(WorkspaceKind.Checkout, null), Token);
         ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
-        await using ThreadView view = _fixture.Observe(thread);
+        ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Approval is not null);
-        (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitForStateAsync(ThreadState.Done);
-
-        FakeAsk again = FakeAsk.Command("c2", Build);
-        _fixture.Provider.Enqueue(Asking(again));
-        (await _fixture.Engine.Threads.SendAsync(thread, "Build it again", Token)).ShouldBe(SendBlock.None);
-        (await again.Decided.WaitAsync(Token)).ShouldBeOfType<PermissionAllowed>();
-        await view.WaitForTurnAsync(2, ThreadState.Done);
-
-        _fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe(["user", "thread_rule"]);
+        return (thread, view);
     }
 
     [Fact]

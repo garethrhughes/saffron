@@ -446,7 +446,8 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
             .ShouldBe(["0", "1"]);
     }
 
-    // --- Feature 0026, AC-2: a step passed over keeps the fields of the round it ran
+    // --- Feature 0026, AC-2 (round 2, decided on record): `with:` gives a passed-over step's last fields, marked with the
+    // round they are from; a condition reads them as null, as before the feature
 
     /// <summary>The critic runs in a round whose developer made it, and is passed over in the others; the developer is given its findings.</summary>
     private const string CriticRounds = """
@@ -489,7 +490,101 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         // Round 4's developer, after the critic was passed over in round 3, is given round 2's findings; the loop ended in
         // round 4 because the critic's latest execution there is a skip.
         _fixture.Provider.Requests.Count.ShouldBe(5);
-        _fixture.Provider.Requests[4].UserMessage.ShouldContain("### findings\n```\nfindingscanary in round 2\n```");
+        _fixture.Provider.Requests[4].UserMessage.ShouldContain("### findings\n```\n(from round 2; passed over since)\nfindingscanary in round 2\n```");
+    }
+
+    [Fact]
+    public async Task Stages_shows_the_developer_the_passed_over_steps_fields_with_their_round_as_it_was_sent()
+    {
+        WorkflowFiles.Agent(HomeRoot, "critic", "  findings: { type: text }\n");
+        Workflow(CriticRounds);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Findings));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+
+        await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        StageRow last = views.Current.Sections.SelectMany(section => section.Rows).Last(row => row.Name == "developer");
+        StageDetail detail = (await _fixture.Engine.Stages.ReadStageDetailAsync(thread, last.Key, Token))!;
+
+        detail.Given.ShouldBe(SentWithoutPreamble(_fixture.Provider.Requests[4].UserMessage));
+    }
+
+    [Fact]
+    public async Task A_condition_reads_a_step_passed_over_in_the_latest_round_as_null_so_a_stale_pass_never_ends_the_loop()
+    {
+        WorkflowFiles.Agent(HomeRoot, "critic", "  findings: { type: text }\n");
+        Workflow("""
+            name: Stale
+            steps:
+              - loop:
+                  until:
+                    all:
+                      - developer.summary == "Done."
+                      - critic.findings == "ok"
+                  max_rounds: 3
+                  on_exhausted: fail
+                  steps:
+                    - agent: developer
+                    - if: developer.summary == "Made it."
+                      steps:
+                        - agent: critic
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"findings":"ok"}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+
+        (_, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await view.DisposeAsync();
+
+        // Round 1's "ok" is not read once the critic is passed over: each later round's until is false, and the rounds run out.
+        _fixture.Provider.Requests.Count.ShouldBe(4);
+        _fixture.Column("SELECT json_extract(payload_json, '$.result') FROM event WHERE kind = 'condition' AND json_extract(payload_json, '$.kind') = 'until' ORDER BY seq")
+            .ShouldBe(["0", "0", "0"]);
+    }
+
+    [Fact]
+    public async Task A_condition_in_a_later_walk_reads_a_step_passed_over_earlier_in_the_round_as_null()
+    {
+        WorkflowFiles.Agent(HomeRoot, "critic", "  findings: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "summariser", "  summary: { type: text }\n");
+        Workflow("""
+            name: Stale later
+            steps:
+              - loop:
+                  until:
+                    all:
+                      - developer.summary == "Done."
+                      - critic.findings == "ok"
+                  max_rounds: 2
+                  on_exhausted: fail
+                  steps:
+                    - agent: developer
+                    - if: developer.summary == "Made it."
+                      steps:
+                        - agent: critic
+                    - agent: summariser
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"findings":"ok"}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"s"}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"s"}"""));
+
+        // Round 2: the critic is passed over after the developer, and the until is read after the summariser, a later walk.
+        (_, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await view.DisposeAsync();
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.result') FROM event WHERE kind = 'condition' AND json_extract(payload_json, '$.kind') = 'until' ORDER BY seq")
+            .ShouldBe(["0", "0"]);
     }
 
     [Fact]
@@ -513,7 +608,7 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Done);
 
-        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\nfindingscanary in round 2\n```");
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\n(from round 2; passed over since)\nfindingscanary in round 2\n```");
     }
 
     [Fact]
@@ -619,6 +714,9 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
 
     private StoredEvent Event(string kind) =>
         new("t", 9, "s", kind, DateTimeOffset.UnixEpoch, _fixture.Column($"SELECT payload_json FROM event WHERE kind = '{kind}'").Single(), null, null);
+
+    /// <summary>What an agent was sent after Saffron's preamble: what Stages shows as given.</summary>
+    private static string SentWithoutPreamble(string sent) => sent[(sent.IndexOf(SaffronPreamble.Separator, StringComparison.Ordinal) + SaffronPreamble.Separator.Length)..];
 
     private void Workflow(string yaml) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), yaml);
 

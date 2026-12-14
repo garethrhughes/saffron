@@ -262,14 +262,34 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Each_command_is_cut_at_300_characters_and_no_more_than_20_are_listed()
+    public void No_more_than_20_commands_are_listed()
     {
-        List<KeyValuePair<string, string>> commands = [.. Enumerable.Range(1, 25).Select(number => new KeyValuePair<string, string>("c" + number, new string('x', 400)))];
+        List<KeyValuePair<string, string>> commands = [.. Enumerable.Range(1, 25).Select(number => new KeyValuePair<string, string>("c" + number, "make " + number))];
 
         string preamble = SaffronPreamble.For(null, new PreambleContext(commands, null));
 
-        string[] listed = [.. preamble.Split('\n').Where(line => line.StartsWith('c'))];
-        (listed.Length, listed[0]).ShouldBe((SaffronPreamble.MostCommands, "c1: " + new string('x', SaffronPreamble.MostCommandCharacters) + SaffronPreamble.CutMark));
+        preamble.Split('\n').Count(line => line.StartsWith('c')).ShouldBe(SaffronPreamble.MostCommands);
+    }
+
+    [Fact]
+    public void A_command_of_up_to_2000_characters_is_listed_whole_so_it_can_be_run_exactly()
+    {
+        // Feature 0026, AC-4 (round 2): an agent runs a listed line exactly as written, so it is never cut.
+        string line = new('x', SaffronPreamble.MostListedCommandCharacters);
+
+        string preamble = SaffronPreamble.For(null, new PreambleContext([new("check", line)], null));
+
+        preamble.Split('\n').ShouldContain("check: " + line);
+    }
+
+    [Fact]
+    public void A_command_over_2000_characters_is_named_as_too_long_to_list()
+    {
+        string line = new('x', SaffronPreamble.MostListedCommandCharacters + 1);
+
+        string preamble = SaffronPreamble.For(null, new PreambleContext([new("check", line)], null));
+
+        (preamble.Split('\n').Contains("check: " + SaffronPreamble.TooLongToList), preamble.Contains(line[..SaffronPreamble.MostCommandCharacters], StringComparison.Ordinal)).ShouldBe((true, false));
     }
 
     [Fact]

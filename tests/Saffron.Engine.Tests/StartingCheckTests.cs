@@ -184,6 +184,39 @@ public sealed class StartingCheckTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_wait_begun_on_a_thread_already_at_rest_after_work_fails_at_once()
+    {
+        // Review M9: the rest is seen before the wait begins.
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.Deny);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        InvalidOperationException refused = await Should.ThrowAsync<InvalidOperationException>(view.WaitWhileAtWorkAsync(seen => seen.Gate is not null));
+
+        refused.Message.ShouldBe("The thread came to rest as Failed instead.");
+    }
+
+    [Fact]
+    public async Task A_thread_seen_working_again_after_a_rest_is_waited_for_until_its_question()
+    {
+        // Review M9: a rest before the thread was retried refutes nothing once the view has seen it at work again.
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.Deny);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        view.Gate!.Kind.ShouldBe(GateCardKind.CheckFailsBefore);
+    }
+
+    [Fact]
     public async Task Stop_at_the_failing_check_stops_the_thread_and_runs_nothing()
     {
         await StartWithCheckAsync("exit 1");

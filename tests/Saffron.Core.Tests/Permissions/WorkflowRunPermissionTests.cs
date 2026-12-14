@@ -68,6 +68,20 @@ public sealed class WorkflowRunPermissionTests
     }
 
     [Fact]
+    public void An_agents_call_named_as_a_listed_line_is_allowed_by_the_project_commands_rule()
+    {
+        // Feature 0026, AC-4: the engine names the project's command when the agent's line is the listed one, byte for byte.
+        PermissionEngine.Evaluate(Command(Check), Granted, [CommandRule.Exact("r1", CommandRules.ProjectCommandTool("check"), Check)], projectCommand: "check")
+            .By.ShouldBe(PermissionBy.ThreadRule);
+    }
+
+    [Fact]
+    public void An_agents_call_named_as_a_listed_line_with_no_rule_is_offered_allow_for_this_thread()
+    {
+        PermissionEngine.Evaluate(Command(Check), Granted, [], projectCommand: "check").Offer!.Kind.ShouldBe(ApprovalOfferKind.ForThread);
+    }
+
+    [Fact]
     public void A_plain_run_step_with_a_project_commands_rule_of_the_same_text_is_asked_with_no_offer()
     {
         PermissionEvaluation evaluation = PermissionEngine.Evaluate(Command(Check), Granted, [CommandRule.Exact("r1", CommandRules.ProjectCommandTool("check"), Check)], workflowRun: true);

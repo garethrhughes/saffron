@@ -166,8 +166,11 @@ internal sealed partial class ThreadEngine
 
             List<WriteOp> ops = [];
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
+
+            // Feature 0026, AC-4 (round 2): an agent's call of a listed line is the project's command, as a run step's is.
+            RunCommandSource? source = runStep?.Source ?? (ListedCommandOf(entry, request) is string listed ? new RunCommandSource(listed, AgentOrigin.Project) : null);
             evaluation = PermissionEngine.Evaluate(
-                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, runStep?.Source.ProjectCommand);
+                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, source?.ProjectCommand);
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(
@@ -179,7 +182,7 @@ internal sealed partial class ThreadEngine
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind),
-                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, runStep?.Source);
+                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)
@@ -209,7 +212,7 @@ internal sealed partial class ThreadEngine
                 else if (evaluation.By == PermissionBy.ThreadRule)
                 {
                     // DQ-41: a rule the user made with Always allow; feature 0023, AC-11: or with Allow for this thread.
-                    entry.Decisions[request.CallId] = runStep?.Source.ProjectCommand is not null ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed;
+                    entry.Decisions[request.CallId] = source?.ProjectCommand is not null ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed;
                 }
             }
 
@@ -233,6 +236,48 @@ internal sealed partial class ThreadEngine
         notifier.NeedsYou(new ThreadId(entry.Id), pending.NotificationId);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Feature 0026, AC-4 (round 2, extending ADR 0067 point 6): the name of the thread's listed project command whose line an
+    /// agent's call runs byte for byte, cleaned of hidden characters as a run step's card names it. The line is the thread's
+    /// copy of the project's file, not the agent's. Null when none matches, and always for a call that asks for the network
+    /// (feature 0024's <c>network</c>, anything but <c>false</c>) or whose input cannot be read. Under the thread's lock.
+    /// </summary>
+    private static string? ListedCommandOf(ThreadEntry entry, PermissionRequest request)
+    {
+        if (request.Effect != ToolEffect.Runs || request.Command is not string command || AsksForNetwork(request.InputJson))
+        {
+            return null;
+        }
+
+        foreach ((string name, string line) in entry.ProjectCommands)
+        {
+            if (string.Equals(line, command, StringComparison.Ordinal))
+            {
+                return Text.HiddenCharacters.Replace(name);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a call's input asks for the network, or cannot be read (taken as asking: never a listed line).</summary>
+    private static bool AsksForNetwork(string inputJson)
+    {
+        try
+        {
+            using JsonDocument input = JsonDocument.Parse(inputJson);
+            return input.RootElement.ValueKind != JsonValueKind.Object
+                || (input.RootElement.TryGetProperty(NetworkField, out JsonElement network) && network.ValueKind != JsonValueKind.False);
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>The run tool's field that asks for the network (feature 0024, AC-1).</summary>
+    private const string NetworkField = "network";
 
     /// <summary>
     /// What a workflow's <c>run</c> step's card names (feature 0016, section 6): the workflow, cleaned of hidden characters

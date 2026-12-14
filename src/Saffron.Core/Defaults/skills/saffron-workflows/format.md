@@ -80,8 +80,9 @@ steps:
 - `limits`: `turns` (1 to 1,000) and `budget_usd` (above 0, at most 1,000). Read and checked; not applied yet.
 
 The step is sent its `with:` values first, each under its name and marked as data, then the thread's task last. A
-reference to a step that has not run, or did not return that field, is sent as `(none)`; a reference to a step passed over
-gives the fields of the round it last ran in. The agent
+reference to a step that has not run, or did not return that field, is sent as `(none)`. A reference to a step passed
+over in the latest round gives the fields of the round it last ran in, after a first line `(from round N; passed over
+since)`, so the agent knows they are old. Conditions never read those old fields. The agent
 runs with its own tools and model, and must return the JSON its `returns:` declares.
 
 ### `loop`
@@ -145,8 +146,9 @@ steps:
 - `id`: optional.
 
 Every `agent`, `gate` and `run` step of the branch not taken is passed over: `<id> is skipped` holds until it runs
-again, and its fields keep the values of the round it last ran in (none if it never ran). So a developer in round 4
-still reads the findings of a reviewer that ran in round 2 and was passed over in round 3. A `report` in that branch is not passed over; it just does not run.
+again, and a condition reads its fields as null. Only `with:` still gives them, marked with the round they are from:
+a developer in round 4 is sent the findings of a reviewer that ran in round 2 and was passed over in round 3, under
+`(from round 2; passed over since)`. A `report` in that branch is not passed over; it just does not run.
 
 ### `gate`
 
@@ -345,8 +347,8 @@ not a string: write `reviewer.verdict == "pass"`, not `== pass`.
 A condition reads a step whose id starts with a letter: one starting with a digit (`2nd.verdict`) is read as a number,
 and refused. Give a step a condition reads an id that starts with a letter.
 
-A value that is missing, none, or from a step that has not run is null. A step passed over keeps the fields of the
-round it last ran in; test `<id> is skipped` to know it was passed over in the latest round. `== null` holds for it;
+A value that is missing, none, or from a step that has not run or was passed over in its latest execution is null,
+so an old pass can never end a loop. `== null` holds for it;
 every other test, `!=` included, does not. `is skipped` takes a step id with no field: `infosec is skipped`.
 
 ```yaml

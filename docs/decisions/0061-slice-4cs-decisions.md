@@ -86,7 +86,10 @@ owner's.
   or "or", nested parts in brackets. A loop that ended with nothing after it inside an outer loop, whose own condition decides
   what comes next, says "The loop ended." (DQ-192 had only "Next: {step}" and "and so did the workflow").
   A reference to an earlier step that has not run, was passed over or did not return the field is shown "(none)", as the
-  composer sends it.
+  composer sends it. *Amended by [feature 0026](../features/0026-workflow-rounds-that-work-and-ui-checks-in-the-sandbox.md)
+  (2026-12-15, on record): Stages shows what the composer sent, by the same rule (`GivenValues`): a step passed over since
+  it ran gives its last fields under "(from round N; passed over since)", and a run step's `output` is cut to its last 200
+  lines.*
 
 **The strip and Stages (points 3 and 4)**
 

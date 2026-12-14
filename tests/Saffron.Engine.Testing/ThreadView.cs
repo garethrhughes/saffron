@@ -23,6 +23,12 @@ public sealed class ThreadView : IAsyncDisposable
     /// <summary>Whether this view has been shown the thread working, waiting for the user or queued.</summary>
     private bool _seenAtWork;
 
+    /// <summary>
+    /// Whether the thread's latest rest (Done, Failed or Stopped) came after this view saw it at work; cleared when the view
+    /// sees it at work again, so a rest before a Retry refutes nothing after it (review M9).
+    /// </summary>
+    private bool _restedAfterWork;
+
     /// <param name="settle">
     /// Awaited after a waited-for condition is met, before the wait returns. The engine tells its observers of a
     /// change when the write for it is queued, a moment before it is committed; a test that reads the database
@@ -221,9 +227,21 @@ public sealed class ThreadView : IAsyncDisposable
 
     /// <summary>Refutes a wait once this view has seen the thread at work and then at rest as Done, Failed or Stopped.</summary>
     private static Func<ThreadView, string?> CameToRest() => view =>
-        view._seenAtWork && view.Header?.State is ThreadState.Done or ThreadState.Failed or ThreadState.Stopped
-            ? $"The thread came to rest as {view.Header.State} instead."
-            : null;
+        view._restedAfterWork ? $"The thread came to rest as {view.Header!.State} instead." : null;
+
+    /// <summary>Notes the state the view was shown. Under the view's lock.</summary>
+    private void Saw(ThreadState state)
+    {
+        if (state is ThreadState.Working or ThreadState.NeedsYou or ThreadState.Queued)
+        {
+            _seenAtWork = true;
+            _restedAfterWork = false;
+        }
+        else if (state is ThreadState.Done or ThreadState.Failed or ThreadState.Stopped)
+        {
+            _restedAfterWork = _seenAtWork;
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -286,7 +304,7 @@ public sealed class ThreadView : IAsyncDisposable
         {
             case ThreadReset reset:
                 Header = reset.Snapshot.Header;
-                _seenAtWork |= Header.State is ThreadState.Working or ThreadState.NeedsYou or ThreadState.Queued;
+                Saw(Header.State);
                 Composer = reset.Snapshot.Composer;
                 Failure = reset.Snapshot.Failure;
                 Approval = reset.Snapshot.Approval;
@@ -310,7 +328,7 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case HeaderChanged header:
                 Header = header.Header;
-                _seenAtWork |= Header.State is ThreadState.Working or ThreadState.NeedsYou or ThreadState.Queued;
+                Saw(Header.State);
                 break;
             case RoundsCardChanged rounds:
                 Rounds = rounds.Card;

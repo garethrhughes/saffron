@@ -49,8 +49,11 @@ if [ "${SAFFRON_FIDELITY_INNER:-}" != "1" ]; then
   done
   # A stale result must never be read as this run's: the directory has to be free of one.
   if [ -e "$OUT/ready" ]; then fail "$OUT already holds a finished run; give an empty directory"; fi
-  # Xvfb puts its socket here. A sandbox's own /tmp (Saffron's) starts empty, so the folder is made as the host has it.
-  [ -d /tmp/.X11-unix ] || mkdir -m 1777 /tmp/.X11-unix || fail "cannot create /tmp/.X11-unix"
+  # Xvfb puts its socket here. A sandbox's own /tmp (Saffron's, which sets SAFFRON_SANDBOX=1) starts empty, so there the
+  # folder is made as the host has it; on the host it is the system's to make.
+  if [ "${SAFFRON_SANDBOX:-}" = "1" ] && [ ! -d /tmp/.X11-unix ]; then
+    mkdir -m 1777 /tmp/.X11-unix || fail "cannot create /tmp/.X11-unix"
+  fi
   # Xvfb first, then the private bus inside it, and no Wayland display at all: a service the bus activates
   # (a desktop portal, an input method) then sees only Xvfb and goes away with it. With the bus outside,
   # such a service inherits the real desktop's display, attaches to it and is left running after every run.

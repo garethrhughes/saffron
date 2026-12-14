@@ -90,30 +90,40 @@ the user's own file, edited by Claude with the owner's yes.
   unproven: the run step waiting on the command's pipes after it exited, and the thread resting in another state
   (Failed, say) with nothing to say so. The fix makes the second impossible to miss and the first visible:
   `ThreadView.WaitWhileAtWorkAsync` fails at once, with the state, when the view has seen the thread at work and then at
-  rest as Done, Failed or Stopped, including when it is already so as the wait begins; every card wait in
+  rest as Done, Failed or Stopped, including when it is already so as the wait begins (a rest before the view sees the
+  thread at work again, after a Retry, refutes nothing once it has; a test that retries waits for the work first); every card wait in
   `StartingCheckTests` uses it; and a wait on a view that runs out now says what the view showed (state and reason,
   which cards, items and batches). If it happens again, the message names where the thread stood. Corrections log 105.
-- **AC-2.** The engine dropped a passed-over step's fields in four places: when the skip was applied, when a restart
-  rebuilt the workflow, when a reference was resolved (it hid every skipped step), and in the walker, which hid steps
-  passed over in the same walk. So in round 4 the developer was sent `(none)` for `reviewer.findings`, most likely
-  the 3,018 characters lost between rounds 3 and 4. All four now keep the last round's fields; `x is skipped` still reads the
-  latest round. Amends ADR 0058 point 2, noted there. `format.md` says so where it described the old behaviour.
+- **AC-2.** The engine dropped a passed-over step's fields in five places: when the skip was applied, when a restart
+  rebuilt the workflow, when a reference was resolved (it hid every skipped step), in the walker, which hid steps passed
+  over in the same walk, and in Stages (`StageDetails.Given`), which rebuilt what a step was given by its own copy of the
+  rule. So in round 4 the developer was sent `(none)` for `reviewer.findings`, most likely the 3,018 characters lost
+  between rounds 3 and 4. Round 2 (decided on record, after the reviewer's Major 2 and infosec's M-1): conditions are
+  unchanged and still read a step passed over in its latest execution as null, so an old pass can never end a loop;
+  only `with:` is given the last fields, under a first line "(from round N; passed over since)". The round is the one
+  the step's output was taken in, rebuilt from `step_started` after a restart. One rule, `GivenValues.ForAgent`, serves
+  the composer and Stages, so Stages shows exactly what the agent was sent. Amends ADR 0058 point 2 and ADR 0061
+  (Stages shows "(none)"), both noted. `format.md` states the rule; the skill's `review.md` names the bypass of copying
+  an old verdict.
 - **AC-3.** `RunStepOutput.ForAgent` cuts a run step's `output` to its last 200 lines after "(N earlier lines left out)"
-  when an agent step is given it through `with:`; 200 lines or fewer go whole. The run's record, Stages and the report
-  keep it whole. `format.md` says so beside `output`.
-- **AC-4.** The sentence follows the list. It holds only for a plain line: a line with `&&`, `;` or an expansion is
-  never offered Always allow for an agent, and the project command's rule for the thread covers run steps only
-  (feature 0023, AC-11), so an agent running the repository's own `check` line is still asked each time. Nor can the
-  agent copy that line exactly: the preamble cuts a listed command at 300 characters. Changing either is a permission
-  choice and was left alone; feature 0024 is changing the permission engine and the preamble. The exact-line test passed
-  before any change: it pins behaviour that already held.
+  when an agent step is given it through `with:`; 200 lines or fewer go whole, and an agent step's own field named
+  `output` is never cut. The run's record and the report keep it whole; Stages shows the cut, as sent. `format.md` says
+  so beside `output`.
+- **AC-4.** Round 2 (decided on record, extending ADR 0067 point 6 from run steps to an agent's call of the same line):
+  an agent's call whose command is, byte for byte, a line of the thread's copy of `.saffron/commands.yml` gets the run
+  step's offer, Allow for this thread, and its rule; compound lines such as `check` included, because the line is the
+  project file's, not the agent's. A call with `network` set to anything but `false` (feature 0024), or whose input
+  cannot be read, is never such a line. The preamble lists each command whole up to 2,000 characters; a longer one is
+  listed as "(too long to list; run it by name through a workflow step)". A command with a line break or a hidden
+  character is listed with them replaced, so it cannot be run exactly as listed and is asked about each time.
 - **AC-5.** As planned. The real sandbox needed nothing more: no fonts, fontconfig cache or folder beyond `~/.dotnet`
   as a toolchain folder, which a user's settings give. The sandbox was not widened.
 - **AC-6.** As planned.
+- **AC-5, round 2.** `/tmp/.X11-unix` is made only where `SAFFRON_SANDBOX=1`; on the host it is the system's.
 - **AC-7.** `HeadlessCheckProbeTests` fails before AC-5 ("the app did not produce a dump") and passes after it in about
   4 s. Host run of the same frame: 36 of 36 boxes within tolerance, 12 of 12 colours equal.
 - **Found on the way.** With no session bus the Linux app takes itself for a second instance and quits
-  (`Gtk4SingleInstance`), with nothing said. Corrections log 106; it wants its own issue.
+  (`Gtk4SingleInstance`), with nothing said. Corrections log 106; issue #29.
 
 ## Privacy screening
 
