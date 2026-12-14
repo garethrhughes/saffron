@@ -178,6 +178,15 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     }
 
     [Fact]
+    public void The_sandbox_paragraph_says_how_to_ask_for_the_network_and_to_use_it_once()
+    {
+        // Feature 0024, AC-8.
+        SaffronPreamble.For(null).ShouldContain(
+            "Commands have no network. When one needs it (installing packages, for example), pass network: true to run, with your reason in "
+            + "description; the user approves each time. Prefer one restore with the network, then build and test without it.");
+    }
+
+    [Fact]
     public async Task A_one_agent_turn_in_a_project_with_no_commands_file_is_told_of_the_sandbox_and_no_commands()
     {
         await _fixture.StartAsync();

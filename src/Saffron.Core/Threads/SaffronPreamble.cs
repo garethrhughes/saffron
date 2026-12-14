@@ -45,9 +45,14 @@ public static class SaffronPreamble
     public const string AskInFields =
         "A sign-off later in the workflow shows the user what you return. Put any question for them in your returned fields.";
 
-    /// <summary>Every agent (ADR 0067, point 4): what the sandbox allows, and that output is already cut.</summary>
+    /// <summary>
+    /// Every agent (ADR 0067, point 4): what the sandbox allows, and that output is already cut; and (feature 0024, AC-8) how a
+    /// command asks for the network, and to use it once.
+    /// </summary>
     public const string Sandbox =
-        "Commands run in Saffron's sandbox. There is no network. Only the working folder can be written; the rest of the machine "
+        "Commands run in Saffron's sandbox. Commands have no network. When one needs it (installing packages, for example), pass "
+        + "network: true to run, with your reason in description; the user approves each time. Prefer one restore with the network, "
+        + "then build and test without it. Only the working folder can be written; the rest of the machine "
         + "is read-only, and the home folder and the machine's services are hidden. Command output is already cut to fit, so do not "
         + "pipe it through tail or head.";
 

@@ -14,12 +14,15 @@ internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ul
     private const uint SocketType = 0xC000;
     private const uint DirectoryType = 0x4000;
     private const uint SymlinkType = 0xA000;
+    private const uint RegularType = 0x8000;
 
     public bool IsSocket => (Mode & TypeMask) == SocketType;
 
     public bool IsDirectory => (Mode & TypeMask) == DirectoryType;
 
     public bool IsLink => (Mode & TypeMask) == SymlinkType;
+
+    public bool IsRegular => (Mode & TypeMask) == RegularType;
 
     /// <summary>Anyone may write in it, and only an entry's owner may remove it: a shared folder such as <c>/tmp</c>.</summary>
     public bool IsSharedFolder => IsDirectory && (Mode & 0x200) != 0 && (Mode & 0x2) != 0;

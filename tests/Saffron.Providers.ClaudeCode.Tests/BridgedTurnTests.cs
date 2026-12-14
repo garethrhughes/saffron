@@ -253,6 +253,19 @@ public sealed class BridgedTurnTests : IDisposable
         timeout.ShouldBe(90000);
     }
 
+    [Theory]
+    [InlineData("""{"command":"npm ci","network":true}""", PermissionFlags.Network)]
+    [InlineData("""{"command":"npm ci","network":false}""", PermissionFlags.None)]
+    [InlineData("""{"command":"npm ci"}""", PermissionFlags.None)]
+    [InlineData("""{"command":"npm ci","network":"true"}""", PermissionFlags.None)]
+    public void A_run_call_asks_for_the_network_only_with_network_true(string arguments, PermissionFlags flags)
+    {
+        // Feature 0024, AC-1: an optional boolean; a call without it is unchanged.
+        BridgeCall call = new("run", JsonElement.Parse(arguments), JsonElement.Parse("""{"claudecode/toolUseId":"toolu_8"}"""));
+
+        PermissionTool.ParseCommand(call, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.GrantedTools)!.Value.Request.Flags.ShouldBe(flags);
+    }
+
     /// <summary>Y-4: the claimed bridge's connection ended; the turn fails at once.</summary>
     [Fact]
     public async Task A_lost_bridge_fails_the_turn_as_bridge_lost()

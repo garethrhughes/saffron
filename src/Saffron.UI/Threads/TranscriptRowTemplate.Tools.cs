@@ -23,6 +23,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a command row's button, which opens its output (feature 0022, AC-3).</summary>
     public const string CommandRowId = "button:command-row";
 
+    /// <summary>The design id of a command row's network label (feature 0024, AC-6; DQ-231).</summary>
+    public const string ToolNetworkId = "span:tool-network";
+
     private static Label ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
         Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Center };
@@ -57,6 +60,14 @@ public sealed partial class TranscriptRowTemplate
         private readonly Grid _tailBlock;
         private readonly Label _name = ToolText("Color.Ok", LineBreakMode.NoWrap);
         private readonly Label _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
+
+        // Feature 0024, AC-6 (DQ-231, PLACEHOLDER look): beside the command, in the status word's Geist Mono and secondary ink.
+        private readonly Label _network = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
+        private readonly Grid _targetCell = new()
+        {
+            ColumnSpacing = 0,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(0)],
+        };
         private readonly Label _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
         private readonly BoxView _workingDot = StatusShape(Metrics.ToolBox.WorkingDot, Metrics.ToolBox.WorkingDot / 2, 0);
         private readonly BoxView _waitingDiamond = StatusShape(Metrics.ToolBox.WaitingDiamond, Metrics.ToolBox.WaitingDiamondRadius, 45);
@@ -102,7 +113,14 @@ public sealed partial class TranscriptRowTemplate
                 ],
             };
             _lines.Add(_name, 0, 0);
-            _lines.Add(_target, 1, 0);
+            _network.Text = RunSentences.NetworkLabel;
+            _network.Margin = new Thickness(Metrics.ToolBox.ColumnGap, 0, 0, 0);
+            _network.IsVisible = false;
+            DesignId.SetId(_network, ToolNetworkId);
+            AutomationProperties.SetIsInAccessibleTree(_network, false);
+            _targetCell.Add(_target, 0, 0);
+            _targetCell.Add(_network, 1, 0);
+            _lines.Add(_targetCell, 1, 0);
             _lines.Add(new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, Children = { _workingDot, _waitingDiamond, _status } }, 2, 0);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
@@ -235,7 +253,7 @@ public sealed partial class TranscriptRowTemplate
 
             switch (args.PropertyName)
             {
-                case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines):
+                case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines) or nameof(ToolCallRow.Network):
                     ShowStatus(_row);
                     ShowOutput(_row);
                     ShowPosition(_row);
@@ -258,6 +276,8 @@ public sealed partial class TranscriptRowTemplate
             // Feature 0022, AC-7: the column is as wide as the word, set each time the word changes, so the target gives way
             // and the word is never cut, whether the row's status changed in place or a recycled view was given this row.
             _lines.ColumnDefinitions[2].Width = row.StatusWidth;
+            _targetCell.ColumnDefinitions[1].Width = row.NetworkWidth;
+            _network.IsVisible = row.Network;
             _status.Text = row.StatusText;
             _status.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
             _workingDot.IsVisible = row.StatusMark == ToolStatusMark.Working;

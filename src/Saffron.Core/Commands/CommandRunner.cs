@@ -67,6 +67,15 @@ public sealed partial class CommandRunner
     /// </summary>
     public const string SelfTestMaskedMark = "--masked";
 
+    /// <summary>
+    /// Feature 0024, AC-7: the self-test's first argument when it runs with the network, so its script does not claim the
+    /// network is out of reach. A full path never reads so.
+    /// </summary>
+    public const string SelfTestNetworkMark = "--network";
+
+    /// <summary>Feature 0024, AC-3: what a command's result begins with when it asked for the network and the user ran it without.</summary>
+    public const string RanWithoutNetworkNote = "Ran without the network: the user chose to run this command without it.";
+
     /// <summary>In the self-test's arguments, the mark before the host sockets it must fail to connect to (ADR 0067, point 2).</summary>
     public const string SelfTestUnreachableMark = "--unreachable";
     private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
@@ -76,7 +85,9 @@ public sealed partial class CommandRunner
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private readonly FolderGate _folders;
-    private Task<SandboxCheck>? _check;
+
+    /// <summary>The self-test's answer for ordinary runs, and for network runs (feature 0024, AC-7): neither stands in for the other.</summary>
+    private readonly Task<SandboxCheck>?[] _checks = new Task<SandboxCheck>?[2];
 
     /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
     public CommandRunner(ICommandSandbox? sandbox, ILogger logger)
@@ -132,21 +143,26 @@ public sealed partial class CommandRunner
     public async Task<string?> CheckAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe) =>
         (await CheckedAsync(probe).ConfigureAwait(false)).Reason;
 
-    /// <summary>As <see cref="CheckAsync(Func{ValueTuple{SandboxPolicy, IReadOnlyList{string}}})"/>, with the words for the agent and the row.</summary>
-    public Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe)
+    /// <summary>
+    /// As <see cref="CheckAsync(Func{ValueTuple{SandboxPolicy, IReadOnlyList{string}}})"/>, with the words for the agent and the row.
+    /// <paramref name="network"/> (feature 0024, AC-7): the self-test of a network run, its probe's policy with the network; its
+    /// answer is kept apart from the ordinary one's, so a pass of either never stands in for the other.
+    /// </summary>
+    public Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe, bool network = false)
     {
         ArgumentNullException.ThrowIfNull(probe);
+        int key = network ? 1 : 0;
         lock (_gate)
         {
-            if (_check is { IsCompletedSuccessfully: true, Result.Reason: SandboxReasons.HostSocketUnsafe })
+            if (_checks[key] is { IsCompletedSuccessfully: true, Result.Reason: SandboxReasons.HostSocketUnsafe })
             {
-                _check = null;
+                _checks[key] = null;
             }
 
-            return _check ??= Task.Run(() =>
+            return _checks[key] ??= Task.Run(() =>
             {
                 (SandboxPolicy policy, IReadOnlyList<string> hidden) = probe();
-                return SelfTestAsync(policy, hidden);
+                return SelfTestAsync(policy with { Network = network }, hidden);
             });
         }
     }
@@ -193,6 +209,12 @@ public sealed partial class CommandRunner
         IReadOnlyList<string> masked = sandbox.SelfTestMasked(probe);
         IReadOnlyList<string> unreachable = held.Addresses.Count == 0 ? [] : [SelfTestUnreachableMark, .. held.Addresses];
         IReadOnlyList<string> probes = masked.Count == 0 ? [.. hiddenPaths, .. unreachable] : [.. hiddenPaths, .. unreachable, SelfTestMaskedMark, .. masked];
+        if (probe.Network)
+        {
+            // Feature 0024, AC-7: the script then does not claim the network is out of reach.
+            probes = [SelfTestNetworkMark, .. probes];
+        }
+
         (string output, string control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
             sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)
@@ -293,6 +315,12 @@ public sealed partial class CommandRunner
 
         string text = model.ToString();
         CommandRan(_logger, exit ?? -1, timedOut, output.TotalCharacters, milliseconds);
+        if (policy.Network)
+        {
+            // Feature 0024, AC-9: that it had the network; never the command or a host.
+            CommandHadNetwork(_logger);
+        }
+
         return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters };
     }
 
@@ -424,4 +452,7 @@ public sealed partial class CommandRunner
 
     [LoggerMessage(EventId = 1093, Level = LogLevel.Warning, Message = "Command sandbox failed to start: {Reason}, after {Milliseconds} ms")]
     private static partial void CommandFailedToStart(ILogger logger, string reason, long milliseconds);
+
+    [LoggerMessage(EventId = 1108, Level = LogLevel.Information, Message = "Command ran with the network, as the user allowed for this run")]
+    private static partial void CommandHadNetwork(ILogger logger);
 }

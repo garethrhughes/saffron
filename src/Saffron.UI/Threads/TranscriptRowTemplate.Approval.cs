@@ -61,7 +61,8 @@ public sealed partial class TranscriptRowTemplate
 
     /// <summary>
     /// The approval card (ThreadCards and WsApproval): the diamond and title, the command in its box, the agent's reason,
-    /// the rule on its own line with a shield (DQ-36), then Allow once, Always allow this exact command (when offered),
+    /// the rule on its own line with a shield (DQ-36), then Allow once, Always allow this exact command (when offered) or, for
+    /// a command that asks for the network (feature 0024, AC-3), Allow with network, Run without network,
     /// Deny and, at the right, "The agent is paused" or how many more requests wait (DQ-38). It is a group named by its
     /// title. It never takes focus by itself (D-19): Tab reaches its buttons in the order drawn, and nothing answers from
     /// the keyboard but a focused button. Once answered, every button is disabled and the pressed one spins (DQ-46).
@@ -85,6 +86,13 @@ public sealed partial class TranscriptRowTemplate
         private readonly ActivityIndicator _forThreadSpinner = Spinner();
         private readonly ContentButton _forThread;
         private readonly ContentButton _deny;
+
+        // Feature 0024, AC-3 (DQ-232): a network card's choices. "Allow with network" in the raised look, so it does not read as
+        // the default; "Run without network" in the primary look, as Allow once; each answers as its words say.
+        private readonly ActivityIndicator _withNetworkSpinner = Spinner();
+        private readonly ContentButton _withNetwork;
+        private readonly ActivityIndicator _withoutNetworkSpinner = Spinner();
+        private readonly ContentButton _withoutNetwork;
         private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
         private ApprovalCardRow? _row;
 
@@ -142,6 +150,8 @@ public sealed partial class TranscriptRowTemplate
             _alwaysAllow = RaisedButton(RunSentences.AlwaysAllowExact, _alwaysAllowSpinner);
             _forThread = RaisedButton(RunSentences.AllowForThread, _forThreadSpinner);
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
+            _withNetwork = RaisedButton(RunSentences.AllowWithNetwork, _withNetworkSpinner);
+            _withoutNetwork = PrimaryButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
 
             _filler.SetDynamicResource(StyleProperty, TextStyles.Caption);
             _filler.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
@@ -149,7 +159,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 Spacing = Metrics.ApprovalCard.ButtonGap,
                 FillerMinWidth = Metrics.ApprovalCard.PausedMinWidth,
-                Children = { _allowOnce, _alwaysAllow, _forThread, _deny, _filler },
+                Children = { _withNetwork, _allowOnce, _withoutNetwork, _alwaysAllow, _forThread, _deny, _filler },
             };
 
             _card = new Border
@@ -215,6 +225,11 @@ public sealed partial class TranscriptRowTemplate
             _alwaysAllow.IsVisible = row.OffersAlwaysAllow && !row.OffersForThread;
             _forThread.IsVisible = row.OffersForThread;
             _forThread.Command = row.AlwaysAllowCommand;
+            _allowOnce.IsVisible = !row.OffersNetwork;
+            _withNetwork.IsVisible = row.OffersNetwork;
+            _withoutNetwork.IsVisible = row.OffersNetwork;
+            _withNetwork.Command = row.AllowWithNetworkCommand;
+            _withoutNetwork.Command = row.AllowOnceCommand;
             _allowOnce.Command = row.AllowOnceCommand;
             _alwaysAllow.Command = row.AlwaysAllowCommand;
             _deny.Command = row.DenyCommand;
@@ -224,11 +239,15 @@ public sealed partial class TranscriptRowTemplate
 
         private void ShowPending(ApprovalCardRow row)
         {
-            _allowOnce.IsEnabled = row.IsPending;
+            _allowOnce.IsEnabled = row.IsPending && !row.OffersNetwork;
             _alwaysAllow.IsEnabled = row.IsPending && row.OffersAlwaysAllow;
             _forThread.IsEnabled = row.IsPending && row.OffersForThread;
+            _withNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
+            _withoutNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
             _deny.IsEnabled = row.IsPending;
-            Spin(_allowOnceSpinner, row.Pressed == ApprovalAnswer.AllowOnce);
+            Spin(_allowOnceSpinner, row.Pressed == ApprovalAnswer.AllowOnce && !row.OffersNetwork);
+            Spin(_withoutNetworkSpinner, row.Pressed == ApprovalAnswer.AllowOnce && row.OffersNetwork);
+            Spin(_withNetworkSpinner, row.Pressed == ApprovalAnswer.AllowWithNetwork);
             Spin(_alwaysAllowSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && !row.OffersForThread);
             Spin(_forThreadSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && row.OffersForThread);
             Spin(_denySpinner, row.Pressed == ApprovalAnswer.Deny);

@@ -51,7 +51,7 @@ public static class SeccompRules
 
     /// <summary>
     /// The socket families a command may open: unspecified, Unix (ADR 0067, point 1: a command reaches only sockets it can
-    /// see, and every host socket it could see is covered), IPv4, IPv6 (loopback only: there is no network) and netlink, as Flatpak.
+    /// see, and every host socket it could see is covered), IPv4, IPv6 (loopback only, save in a run the user allowed with the network: feature 0024) and netlink, as Flatpak.
     /// </summary>
     public static IReadOnlyList<ulong> AllowedFamilies { get; } = [0, 1, 2, 10, 16];
 

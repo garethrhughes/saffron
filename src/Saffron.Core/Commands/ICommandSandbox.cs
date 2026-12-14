@@ -3,7 +3,7 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// What one command may see and do (proposal 0002, section 4; feature 0006, section 3). Core builds one per call from
 /// the thread's folder; the sandbox turns it into its own arguments and adds nothing to it but its fixed parts (a
-/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network, the syscall filter) and, for the toolchain folders
+/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network unless <see cref="Network"/>, the syscall filter) and, for the toolchain folders
 /// the deny list allows, their read-only binds, PATH entries and tool variables (ADR 0059).
 /// </summary>
 /// <param name="WorkingDirectory">Absolute. The one folder the command may write, and the folder it starts in.</param>
@@ -40,6 +40,12 @@ public sealed record SandboxPolicy(
 
     /// <summary>Saffron's data folder, whose own and other channels' folders no shown folder may be or hold; null when unknown.</summary>
     public string? DataDirectory { get; init; }
+
+    /// <summary>
+    /// Feature 0024 (ADR 0068, point 1): this one run, which the user allowed with the network, shares the host's network.
+    /// Every mount, mask, socket cover and the filter are as for any other run. Never set but by the user's answer.
+    /// </summary>
+    public bool Network { get; init; }
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>

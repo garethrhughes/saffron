@@ -43,7 +43,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private static readonly TimeSpan VersionWait = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails; none of
+    /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails, unless the
+    /// first argument is <see cref="CommandRunner.SelfTestNetworkMark"/>: a network run's self-test (feature 0024, AC-7); none of
     /// the paths Core names (Saffron's database, an entry of the home folder that exists) is there (proposal 0002, section 4;
     /// S10 A1, S1, S3, N1, F2; infosec F-8). After <see cref="CommandRunner.SelfTestUnreachableMark"/>, each is a host socket
     /// Saffron listens on (<see cref="ListenForSelfTest"/>) that a command must fail to connect to. After
@@ -56,9 +57,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// </summary>
     public string SelfTestScript =>
         "echo saffron-sandbox-ok\n"
+        + "network=0; if [ \"${1-}\" = " + CommandRunner.SelfTestNetworkMark + " ]; then network=1; shift; fi\n"
         + "if bwrap --ro-bind / / true 2>/dev/null; then echo FAIL:nested; fi\n"
         + "if command -v unshare >/dev/null && unshare -U true 2>/dev/null; then echo FAIL:unshare; fi\n"
-        + "if timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
+        + "if [ $network = 0 ] && timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
         + "mode=hidden; targets=()\n"
         + "for path in \"$@\"; do\n"
         + "  if [ \"$path\" = " + CommandRunner.SelfTestUnreachableMark + " ]; then mode=unreachable; continue; fi\n"
@@ -155,6 +157,13 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 }
 
                 sockets.Add(Listening(through));
+            }
+
+            // Feature 0024, AC-7: an abstract socket is out of reach only through the run's own network namespace, which a
+            // network run shares with the host; its self-test proves the path socket alone, and claims nothing of abstract ones.
+            if (policy.Network)
+            {
+                return new SelfTestListeners([path], new HeldListeners(sockets, folder, linkFolder));
             }
 
             string name = "saffron-self-test-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -255,6 +264,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
+
+        // Feature 0024, AC-5: a network run's resolver file, laid in the sandbox's own /run with the policy's files.
+        policy = ResolvConf.WithResolver(policy);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
         IReadOnlyList<string> shared = SharedFolders(_sources);
         List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared);

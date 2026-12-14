@@ -1,7 +1,7 @@
 # 0024 — Network for an approved run
 
 **Date:** 2026-12-15
-**Status:** Planned
+**Status:** Built (2026-12-15), not yet reviewed; reviewer and infosec next
 **Source:** Manual. Gareth Hughes, 2026-12-15: "How much effort is it to allow network? npm and nuget are obviously going to
 need network access", then "both" (a network run approved per run, and registries through a proxy). Decisions:
 [ADR 0068](../decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1 to 3, 8 and 9.
@@ -102,3 +102,48 @@ These are host-only:
 
 - **DQ-231** The "network" label on a tool row that had the network.
 - **DQ-232** The network approval card: its sentence, and "Allow with network", "Run without network" and "Deny".
+
+## As built
+
+Decided on record ([0042](../decisions/0042-what-comes-to-the-owner.md)), 2026-12-15:
+
+- **AC-4, `--share-net`.** A network run's arguments are `--unshare-all --share-net`, then the ordinary list unchanged.
+  The explicit list (`--unshare-user --unshare-pid ...` without `--unshare-net`) would have to track every namespace bwrap
+  adds to `--unshare-all`. `--share-net` has existed since bwrap 0.3; Saffron needs 0.5.0. A test checks the arguments
+  byte for byte, and checks they equal the ordinary ones less `--share-net`, with files, toolchains, masks and covered sockets.
+  `HostSockets` reads `--share-net` as an option with no mount (it refuses any option it does not know). The socket cover's
+  view of a network run equals an ordinary run's (`SeenAt`, tested).
+- **AC-5, the resolver file is a copy, not a bind** (corrections log). When `/etc/resolv.conf` is a link that resolves
+  into `/run/`, to a regular file of at most 64 KiB of UTF-8, `ResolvConf` reads it as the run starts. It lays it read-only
+  at its own resolved path with `--ro-bind-data`, as one of the policy's files, in the sandbox's own `/run`. Binding the host
+  file would put a host `/run` mount (a tmpfs device) among the places the socket cover treats as shown; the copy shows
+  nothing else of `/run`. Anything else (a plain file, which the read-only root already shows; a missing, dangling or folder
+  link; a link outside `/run`; too large) lays nothing, and the run goes on. An ordinary run never gets the file.
+- **AC-7, the self-test cache** is two entries, ordinary and network, in `CommandRunner` (`CheckedAsync(probe, network)`).
+  Neither stands in for the other. As before, a `host_socket_unsafe` answer is not kept. A network self-test runs the
+  probe's policy with the network. It passes `--network` as the script's first argument, so the script skips its
+  `/dev/tcp` check. It listens on the path socket in the working folder only: no abstract socket, because a network run
+  reaches abstract sockets (R-078).
+- **AC-3, the card.** The order is Allow with network (the raised look, so it is not read as the default), Run without
+  network (the primary look, the Allow once answer), then Deny. There is no default focus, as on every card (D-19). The
+  engine grants the network only for `AllowWithNetwork` on a card whose offer is `network`. An Always allow sent for a network
+  card keeps no rule and runs without the network.
+- **AC-6, the label.** The label goes in the target column, in a two-column grid beside the command. Its width is
+  `Metrics.ToolBox.ColumnGap` plus the word measured as the status word is (`StatusFontSize` × `MonoAdvanceEm` per
+  character, plus 1): 62. The target gives way and keeps its head truncation. The style is `TextStyles.ToolStatus` (Geist
+  Mono 11.5) in `Color.TextSecondary`; the design id is `span:tool-network`. The row's accessible name adds ", with the
+  network". The look is a placeholder until DQ-231 is answered, as are the card's words (DQ-232).
+- **The record.** The decision event carries `network`: true or false on a network card's answer, absent otherwise. The
+  tool result carries `network: true` when the run had it, and so does an interrupted one. The projection reads that into the
+  row. The agent is told "Ran without the network: the user chose to run this command without it." before the output.
+- **AC-9.** `CommandRunner` logs event 1108 at Information, "Command ran with the network, as the user allowed for this
+  run", with no command and no host.
+- **The bridge.** The `run` tool's schema gains `network` (boolean). `PermissionTool` sets `PermissionFlags.Network` only for
+  a JSON `true`. The description's network line now says how to ask. The agent's reason is the call's `description`, which
+  the card already shows.
+
+Host-only evidence (this machine, Linux 7.0, `/etc/resolv.conf` → `../run/systemd/resolve/stub-resolv.conf`):
+`NetworkProbeTests`, 6 of 6. A network run resolves `example.com` and connects to it on 443. An ordinary run does neither.
+A network run's `/etc/resolv.conf` reads as the host's. A network run cannot connect to a covered host socket in a shown
+folder or in the working folder. The network self-test passes, and listens on a path only.
+

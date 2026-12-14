@@ -82,12 +82,23 @@ public static class PermissionRules
     /// <summary>PLACEHOLDER (DQ-230): the card's rule line for <see cref="ProjectCommand"/>.</summary>
     public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
+    /// <summary>
+    /// Feature 0024, AC-2 (ADR 0068, point 1): a command that asks for the network, asked about every time, after the fixed
+    /// rules and before every rule of the thread's, with no Always allow and no Allow for this thread.
+    /// </summary>
+    public const string Network = "ask:network";
+
+    /// <summary>PLACEHOLDER (DQ-232): the network card's rule line, said once: what the network reaches, and what stays hidden.</summary>
+    public const string NetworkSentence =
+        "With the network it can reach the internet, your local network and services on this computer. The folders the sandbox hides stay hidden.";
+
     /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
     public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule switch
     {
         SkillScripts => SkillScriptsSentence,
         WorkflowRun => WorkflowRunSentence,
         ProjectCommand => ProjectCommandSentence,
+        Network => NetworkSentence,
         _ => SentenceFor(offer),
     };
 
@@ -239,6 +250,13 @@ public static class PermissionEngine
                 return PermissionEvaluation.Deny(PermissionRules.GitPublish, PermissionMessages.GitPublish);
             case GitGuardVerdict.Unsure:
                 return PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitUnsure);
+        }
+
+        // Feature 0024, AC-2 (ADR 0068, point 1): a command that asks for the network comes to the user every time, after every
+        // fixed rule and before any rule the thread keeps, and its card offers nothing to keep.
+        if (request.Flags.HasFlag(PermissionFlags.Network))
+        {
+            return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.Network, null, new CommandOffer(ApprovalOfferKind.Network, null));
         }
 
         // Feature 0012, section 8: a carried skill that asks before its scripts run is asked about every time.

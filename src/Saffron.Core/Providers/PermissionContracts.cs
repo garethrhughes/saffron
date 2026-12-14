@@ -14,6 +14,9 @@ public enum PermissionFlags
 
     /// <summary>The call asked to run in the background (<c>run_in_background</c>); refused by a fixed rule (O-5).</summary>
     Background = 2,
+
+    /// <summary>Feature 0024, AC-1: the call asked for the network (<c>network: true</c>); it always asks the user (AC-2).</summary>
+    Network = 4,
 }
 
 /// <summary>One call the runtime asks about before it runs it (feature 0003, section 4.1).</summary>
@@ -28,7 +31,11 @@ public sealed record PermissionRequest(
 /// <summary>Core's answer to a <see cref="PermissionRequest"/>. A closed set: allowed or denied.</summary>
 public abstract record PermissionDecision;
 
-public sealed record PermissionAllowed : PermissionDecision;
+public sealed record PermissionAllowed : PermissionDecision
+{
+    /// <summary>Feature 0024, AC-3: the user allowed this one run with the network ("Allow with network").</summary>
+    public bool Network { get; init; }
+}
 
 /// <param name="Message">What the agent is told. Plain English from Core; the adapter wraps it.</param>
 public sealed record PermissionDenied(string Message) : PermissionDecision;

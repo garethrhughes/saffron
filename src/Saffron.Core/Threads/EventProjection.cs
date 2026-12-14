@@ -480,7 +480,7 @@ public static class EventProjection
             ToolResultPayload payload = JsonSerializer.Deserialize(result.PayloadJson, EventJson.Default.ToolResultPayload)!;
             // Feature 0022, AC-5: a command's tail kept before its output was cleaned is cleaned as it is drawn.
             string? tail = call.Kind == ToolKind.Command && payload.Tail is string kept ? Commands.OutputText.Clean(kept, complete: true) : payload.Tail;
-            return call with { Status = StatusOf(payload.Outcome), Tail = tail, Decision = ToolDecisions.Parse(payload.Decision) };
+            return call with { Status = StatusOf(payload.Outcome), Tail = tail, Decision = ToolDecisions.Parse(payload.Decision), Network = payload.Network == true };
         }
         catch (JsonException)
         {

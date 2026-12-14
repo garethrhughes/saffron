@@ -279,6 +279,24 @@ public sealed class WorkflowParserTests
         (problem.Line, problem.Message.Contains(reason, StringComparison.Ordinal)).ShouldBe((line, true), problem.Message);
     }
 
+    [Theory]
+    [InlineData("name: A\nsteps:\n  - id: c\n    run: npm ci\n    network: true\n", 5)]
+    [InlineData("name: A\nsteps:\n  - id: c\n    run: project.commands.check\n    network: false\n", 5)]
+    public void A_run_step_cannot_ask_for_the_network(string text, int line)
+    {
+        // Feature 0024, AC-2: only an agent's command can ask, and the user approves each run.
+        DefinitionFormatException problem = Problem(text);
+
+        (problem.Line, problem.Message).ShouldBe((line, WorkflowParser.RunStepNetwork));
+    }
+
+    [Fact]
+    public void The_run_step_network_error_says_why_and_what_can_ask()
+    {
+        WorkflowParser.RunStepNetwork.ShouldBe(
+            "A run step cannot ask for the network. Delete the network line: an agent's command can ask for it, and the user approves each run.");
+    }
+
     [Fact]
     public void A_command_named_by_an_optional_and_a_required_step_is_required()
     {

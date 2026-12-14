@@ -36,7 +36,8 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
 /// <c>sandbox.py</c>). bwrap makes the namespaces and the mounts; Saffron writes no namespace or mount code. Pure: the
 /// caller resolves the policy's folders first, and <c>SandboxArgumentsTests</c> compares the list text for text.
 ///
-/// In order: every namespace bwrap can make (user, pid, net, ipc, uts, cgroup) so there is no network but loopback; the
+/// In order: every namespace bwrap can make (user, pid, net, ipc, uts, cgroup) so there is no network but loopback, save
+/// the network namespace for a run the user allowed with the network (<c>--share-net</c>, feature 0024); the
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
 /// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
 /// each toolchain folder the user listed bound read-only and the 0700 runtime folder made (ADR 0059); the rest of the work
@@ -71,9 +72,13 @@ public static class BwrapArguments
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
         string work = policy.WorkingDirectory;
+
+        // Feature 0024, AC-4 (ADR 0068, points 1 and 2): a run the user allowed with the network keeps every other namespace,
+        // and every mount after this; only the network namespace is the host's.
+        IReadOnlyList<string> namespaces = policy.Network ? ["--unshare-all", "--share-net"] : ["--unshare-all"];
         List<string> list =
         [
-            "--unshare-all",
+            .. namespaces,
             "--die-with-parent",
             "--new-session",
             "--ro-bind", "/", "/",

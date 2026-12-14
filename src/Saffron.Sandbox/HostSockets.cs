@@ -13,7 +13,8 @@ namespace Saffron.Sandbox;
 /// and <c>/dev</c> replace the host's) is passed over unread; one named under a hidden place is passed over only when its file
 /// is still there alone. Any other is found by its name and checked by its inode; one that is not where its name says, or has more names than are found, refuses the command
 /// (<see cref="SandboxReasons.HostSocketUnsafe"/>), as does a name that cannot be read. Abstract sockets are cut off by the
-/// command's own network namespace. Nothing about a path is logged; the caller logs a count.
+/// command's own network namespace; a network run shares the host's, and reaches them (feature 0024, R-078). Nothing about a
+/// path is logged; the caller logs a count.
 /// </summary>
 internal static class HostSockets
 {
@@ -41,6 +42,9 @@ internal static class HostSockets
     private static readonly Dictionary<string, int> Other = new(StringComparer.Ordinal)
     {
         ["--unshare-all"] = 0,
+
+        // Feature 0024, AC-4: a network run shares the host's network namespace, which changes no mount.
+        ["--share-net"] = 0,
         ["--die-with-parent"] = 0,
         ["--new-session"] = 0,
         ["--perms"] = 1,

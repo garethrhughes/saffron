@@ -244,6 +244,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>Who decided an open call, by call id, when the user was asked or a rule they made allowed it (DQ-41).</summary>
     public Dictionary<string, ToolCallDecision> Decisions { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Open calls the user allowed with the network, by call id (feature 0024, AC-6): their row and result say so.</summary>
+    public HashSet<string> Networked { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The turn has opened a message: later messages of the reply carry no model line (DQ-17).</summary>
     public bool ReplyStarted { get; set; }
 

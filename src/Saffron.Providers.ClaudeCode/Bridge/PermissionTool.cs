@@ -174,6 +174,12 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             flags |= PermissionFlags.Background;
         }
 
+        // Feature 0024, AC-1: only a JSON true asks for the network; anything else is a command without it.
+        if (input.TryGetProperty("network", out JsonElement network) && network.ValueKind == JsonValueKind.True)
+        {
+            flags |= PermissionFlags.Network;
+        }
+
         string inputJson = input.GetRawText();
         string tool = SpawnContract.CoreCommandTool;
         PermissionRequest parsed = new(

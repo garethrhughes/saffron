@@ -83,7 +83,7 @@ public static class McpResults
         + "The command runs in a sandbox:\n"
         + "- The working folder is the project folder, and it is the only place you can write, apart from /tmp.\n"
         + "- /tmp is private to each call and is empty at the start of every call.\n"
-        + "- There is no network: downloads, package installs and API calls fail.\n"
+        + "- There is no network unless you pass network: true, with the reason in description; the user approves each such run, and may run it without the network.\n"
         + "- The rest of the home folder is not visible.\n"
         + "- The repository's .git folder can be read but not written: git status, log and diff work; commit, add and checkout do not.\n"
         + "- Empty placeholder files and folders that appear in the working folder as a turn starts (such as an empty .env, package.json or node_modules) "
@@ -111,7 +111,7 @@ public static class McpResults
         },
         ["tool_name", "input"]);
 
-    /// <summary>What <see cref="RunTool"/> takes: Bash's own fields, less the two the sandbox does not have.</summary>
+    /// <summary>What <see cref="RunTool"/> takes: Bash's own fields, less the two the sandbox does not have, and Saffron's <c>network</c> (feature 0024).</summary>
     private static readonly InputSchema RunInput = new(
         ObjectType,
         new Dictionary<string, SchemaProperty>(StringComparer.Ordinal)
@@ -119,6 +119,9 @@ public static class McpResults
             ["command"] = new(StringType, "The command to run"),
             ["description"] = new(StringType, "What the command does, in 5 to 10 words"),
             ["timeout"] = new("number", "Timeout in milliseconds (up to 600000)"),
+
+            // Feature 0024, AC-1: optional; the user approves each such run, and description says why.
+            ["network"] = new("boolean", "Ask the user to run this one command with the network (for example, to install packages)"),
         },
         ["command"]);
 
