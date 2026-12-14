@@ -1,0 +1,14 @@
+{
+ "frame": "WsDone at the minimum window (no frame: the rule of DQ-71, DQ-81 and DQ-91 applied to WsDone's panel)",
+ "title": "The Commit panel at 960 by 640: rail 56, side panel 248, thread region 656; the panel keeps its 420 and, the window being under 1180, lies over the thread at its right edge from under the strip (146.5, as WsDone) to the foot; its header row as WsDone's with the close button of the panel over the thread (DQ-91: 26 by 26) 10 after View the whole diff and 16 from the right edge, so the title is 224.5 wide; the message box keeps WsDone's 387; the footer's button 10 from the foot.",
+ "viewport": { "w": 960, "h": 640 },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  { "tag": "aside", "label": "Commit", "x": 540, "y": 146.5, "w": 420, "h": 493.5 },
+  { "tag": "h2", "label": "Commit", "x": 557, "y": 0, "w": 224.5, "h": 19 },
+  { "tag": "button", "label": "View the whole diff", "x": 791.5, "y": 0, "w": 116.5, "h": 19.5 },
+  { "tag": "button", "label": "Close the panel", "x": 918, "y": 0, "w": 26, "h": 26 },
+  { "tag": "textarea", "label": "#cm-msg", "x": 557, "y": 0, "w": 387, "h": 122 },
+  { "tag": "button", "label": "Commit primary", "x": 0, "y": 597, "w": 0, "h": 33 }
+ ]
+}

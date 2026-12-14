@@ -62,8 +62,8 @@ public static class EventKinds
     /// <summary>The user chose "Commit without review" (feature 0020, AC-5): the tree it was for. Written only with its <c>commit_made</c>.</summary>
     public const string ReviewWaived = "review_waived";
 
-    /// <summary>The kinds the thread view draws a row for.</summary>
-    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
+    /// <summary>The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7).</summary>
+    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade];
 }
 
 /// <summary>A <c>tool_result</c>'s outcome. <see cref="Interrupted"/> is written by Core for a call still open when its turn ended.</summary>

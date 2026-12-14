@@ -50,6 +50,9 @@ public static class ControlClasses
     /// <summary>The Agents and skills destination's Markdown view: its box is drawn by its owner (feature 0010).</summary>
     public const string DefinitionEditor = "definition-editor";
 
+    /// <summary>The Commit panel's message and rule boxes (WsDone): no fill or inset of their own, inside their bordered box.</summary>
+    public const string CommitMessage = "commit-message";
+
     public static readonly BindableProperty ClassProperty =
         BindableProperty.CreateAttached("Class", typeof(string), typeof(ControlClasses), null);
 

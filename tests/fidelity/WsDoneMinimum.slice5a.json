@@ -1,0 +1,12 @@
+{
+  "frame": "WsDone at the minimum window",
+  "note": "Feature 0020, AC-11, on the changes-ws-done fixture at 960 by 640, compared with tests/fidelity/WsDoneMinimum.reference.json: the rule of DQ-71, DQ-81 and DQ-91 written as boxes for WsDone's panel, not a frame. A REGRESSION GUARD, not a designer frame. The aside's y and height are left out as in WsDone (the strip, DQ-221); its x and width are judged. The header row's y is left out (the close button makes it 26 high, as in MainMinimum), and so are the y of the message box under it.",
+  "elements": [
+    { "id": "aside:Commit", "compare": ["x", "w"] },
+    { "id": "h2:Commit", "compare": ["x", "w", "h"] },
+    { "id": "button:View the whole diff", "compare": ["x", "w", "h"] },
+    { "id": "button:Close the panel", "compare": ["x", "w", "h"] },
+    { "id": "textarea:#cm-msg", "compare": ["x", "w", "h"] },
+    { "id": "button:Commit primary", "compare": ["y", "h"] }
+  ]
+}

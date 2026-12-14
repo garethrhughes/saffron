@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Commit panel.** A thread Done with changes shows Commit: its files, where each reviewer stands, a message drafted from the diff by the small model, Commit once the rule is met, or Commit without review after asking. Saves a report into the project. Your hooks are asked about once.
 - **Commit with review (engine).** Commits your files with your git identity once the project's reviewers, from your own or Saffron's agents, passed that exact tree, or "without review". Your hooks run only if you said yes for the project. Reports stay in Saffron, not the project.
 - **Feature cycle always reviews security.** Infosec runs every round, until it approves; the report's first line and a line under Done name its last verdict, and say so when changes were accepted at the round limit. Your sign-off shows whether the change is trivial and has a privacy yes.
 - **Returned paths open in Saffron.** A path a step returns, a sign-off card's path, a Stages field and Open report open read-only in a dialog, only from the thread's folder or reports, up to 2 MiB, or say why not. Nothing goes to the OS.

@@ -198,6 +198,12 @@ public static class TextStyles
     /// <summary>The agent file's Markdown view: Geist Mono 12.5 at 1.7, the frame's instructions box (Agents.dc.html).</summary>
     public const string DefinitionEditor = "Control.DefinitionEditor";
 
+    /// <summary>The Commit panel's message box (WsDone): Geist Mono 12.</summary>
+    public const string CommitEditor = "Control.CommitEditor";
+
+    /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
+    public const double CommitEditorLineHeight = 1.6;
+
     public const double DefinitionEditorSize = 12.5;
     public const double DefinitionEditorLineHeight = 1.7;
 
@@ -307,6 +313,7 @@ public static class TextStyles
         resources[ComposerEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, ComposerInputSize);
         resources[FilterField] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.Geist400, Entry.FontSizeProperty, FilterFieldSize);
         resources[DefinitionEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, DefinitionEditorSize);
+        resources[CommitEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, FieldSize);
     }
 
     /// <summary>The line-height factor a platform's text engine needs for a CSS line height (see <see cref="TextRendering"/>).</summary>

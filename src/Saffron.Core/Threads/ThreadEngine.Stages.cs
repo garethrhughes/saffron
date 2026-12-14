@@ -49,12 +49,6 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
     /// The file view's read (AC-7). Every file look runs on the thread pool, never on the caller's thread, so a slow disk does
     /// not hold the UI.
     /// </summary>
-    /// <summary>Stream B of slice 5a builds it (ADR 0063, point 10): it will write through <see cref="ReportFile.WriteAsync"/>'s folder policy.</summary>
-    public Task<ReportSaveResult> SaveReportToProjectAsync(ThreadId thread, string report, string folder, CancellationToken cancellationToken)
-    {
-        lifecycle.EnsureReady();
-        return Task.FromResult<ReportSaveResult>(new ReportNotSaved(ReportSaveRefusal.NotBuilt));
-    }
 
     public async Task<FileViewResult> ReadForViewAsync(ThreadId thread, string path, CancellationToken cancellationToken)
     {

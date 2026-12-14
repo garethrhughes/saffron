@@ -18,6 +18,9 @@ public static class EventProjection
     /// <summary>How much of a snapshot's commit id the event log shows (feature 0005, section 7.2).</summary>
     private const int ShownCommitLength = 12;
 
+    /// <summary>How much of a commit's id its row in the thread shows, as git's short form (feature 0020, AC-7).</summary>
+    private const int CommitRowLength = 7;
+
     /// <summary>The most items of one returned list the thread draws.</summary>
     public const int MaxShownLines = 50;
 
@@ -85,6 +88,8 @@ public static class EventProjection
                     return ReturnedOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!);
                 case EventKinds.Snapshot:
                     return NotRecordedOf(stored);
+                case EventKinds.CommitMade:
+                    return CommitOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.CommitMadePayload)!, stored.At);
                 default:
                     return null;
             }
@@ -113,6 +118,14 @@ public static class EventProjection
 
         string note = message.Note ?? (message.Text == ThreadEngine.RetryText ? string.Empty : message.Text);
         return new UserMessageItem(stored.Seq, note, IsRetry: true, stored.At);
+    }
+
+    /// <summary>A commit's row (feature 0020, AC-7): its short id, the message's first line and the branch, as the event holds them.</summary>
+    public static CommitItem CommitOf(long seq, CommitMadePayload payload, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        string shortCommit = payload.Commit.Length <= CommitRowLength ? payload.Commit : payload.Commit[..CommitRowLength];
+        return new CommitItem(seq, shortCommit, payload.Message.Split('\n', 2)[0], payload.Branch, payload.WithoutReview == true, payload.ChangedByHooks == true, at);
     }
 
     /// <summary>

@@ -78,6 +78,8 @@ public sealed class DefaultModelProvider(IProvider inner, string modelAlias) : I
 
     public string? RuntimeProjectFiles => inner.RuntimeProjectFiles;
 
+    public string? SmallModelAlias => inner.SmallModelAlias;
+
     public async Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<ModelInfo> models = await inner.ModelsAsync(cancellationToken).ConfigureAwait(false);

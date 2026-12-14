@@ -137,15 +137,18 @@ version checks.
 | AC | Tests |
 |---|---|
 | AC-1, AC-2 | `ReviewRuleTests` (Core): the default rule, a suggested rule accepted and refused, adding only, the same-tree rule, a later change voiding it, a workflow step counting |
-| AC-3 to AC-5, AC-7 | `CommitPanelViewModelTests` (UI), with the fake engine |
-| AC-4 | The draft call through the fake provider: no tools, the small model, a failure gives an empty box |
+| AC-3 to AC-5, AC-12 (panel) | `CommitPanelTests` (UI), with the fake engine: files, each reviewer in plain words, the draft (and never over typed text, and when the UI thread runs the state later), Commit only when the rule is met and the message is not empty, Commit without review behind its dialog, the hooks question once, the hooks and attributes lines, one line per refusal |
+| AC-3, AC-7, AC-9 (thread) | `CommitInThreadTests` (UI): the header says Commit, View the whole diff and back, a thread seen working opens on its commit, one opened Done does not, a Scratchpad or non-git thread keeps the diff, the commit row |
+| AC-4 | `Integrated/CommitDraftTests` (engine, real git): one call, no tools, the small model; the diff fenced as data (a longer fence when it holds one), cut at 32 Ki characters with a note; a failure, a blank reply or nothing to commit gives no draft; a fenced reply unwrapped; no session or folder left; neither diff nor draft logged. `PartsTests` (adapter): the small model is the adapter's |
+| AC-7 | `Integrated/CommitTests`: the commit row live and on reopening; without review in its row; the state names the project |
 | AC-6 | `CommitTests` (Git, against a real temp repository): identity, exact files, a hook refusing, no identity, a locked index, unmerged entries, the second look after staging; `GitArgumentsTests` extended; `Integrated/CommitTests` (engine): `TreeChanged` after staging, `AnotherThreadWorking`, a Send under the gate |
 | AC-2 (roots) | `ReviewCoverageTests`, `Integrated/CommitTests`: a project reviewer and a project workflow are `NotTrusted`; a "from the project" requirement; `ShippedWorkflowReviewTests`: Build with review and Feature cycle reach a met rule end to end |
 | AC-12 | `CommitTests` (Git): what will run, the husky folder, a planted hook, a root hooks path, a link; `Integrated/CommitTests`: not answered, skip, run kept across a restart, a re-staging hook recorded |
-| AC-13 | `ReportStepTests`, `ThreadFileViewTests`, `WorkflowParserTests` (`save_to` refused) |
-| AC-8, AC-9 | Engine tests |
+| AC-13 | `ReportStepTests`, `ThreadFileViewTests`, `WorkflowParserTests` (`save_to` refused); `Integrated/ReportSaveTests`: the default `.saffron/reports`, another folder made, a taken name never replaced, refused folders (`..`, absolute, `.git`, `.saffron` and its definitions, a link), a report it never wrote or a linked one, a Scratchpad thread |
+| AC-8 | Not built in stream B: Run another workflow on this thread needs a thread to hold more than one workflow copy (one `thread_workflow` row per thread today) |
+| AC-9 | `CommitInThreadTests` (UI); the engine's `CommitUnavailable` states in `Integrated/CommitTests` |
 | AC-10 | Log-capture tests: no message, diff or contents |
-| AC-11 | `check-geometry.sh` with `WsDone` fixtures |
+| AC-11 | `check-geometry.sh`: `WsDone` (8 boxes, three themes) and `WsDoneMinimum` (a guard written from DQ-71, DQ-81 and DQ-91) on the `changes-ws-done` fixture, within 1 px; y left out under the strip (DQ-221) |
 
 Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-tests-wait-on-definite-signals.md)).
 
@@ -189,3 +192,33 @@ These go in the designer note. Each is built provisionally until answered.
 - The "Commit without review" dialog's wording.
 - The off switches' reason line in 5a ("Comes in a later update" or similar).
 - The commit row in the transcript after committing.
+
+Asked as built in stream B (2026-12-14), each provisional until answered:
+
+- DQ-210: the header's button reads Commit while the thread offers a commit (as WsDone draws it); its design id stays the Changes
+  button's. The panel shows the Commit panel in the Changes view's place until View the whole diff; Commit in the header goes
+  back. What the panel shows when everything is committed ("Nothing left to commit." and the committed line). At most 8 file
+  rows, then "and N more files". Sentences for why a thread offers no commit.
+- DQ-211: each reviewer of the rule in plain words under the switches ("reviewer passed these changes", "infosec hasn't
+  reviewed these changes", "… passed an earlier version; the files changed since", "… reviewed them, but from this project,
+  not trusted", "… didn't pass these changes"), ok or warn; the waiting sentence "Commit waits for the review rule." in a strip
+  over the footer.
+- DQ-212: the draft's lines: "Drafting a message from the diff…", "Saffron couldn't draft a message. Write one to commit.",
+  "Saffron commits this message as it is." The box is WsDone's 122 fixed; a longer message scrolls inside it.
+- DQ-213: "Commit without review" is a ghost text button left of Commit, shown only while the rule is not met; its dialog:
+  "Commit without review?" with the body that it is recorded, Cancel and a danger "Commit without review".
+- DQ-214: the hooks question as a three-button dialog (Cancel, Skip my hooks, Run my hooks), asked at the first commit whose
+  hooks would run; the warn line "Your git hooks run on this commit, outside Saffron's sandbox." whenever they will, and a
+  line when they are skipped.
+- DQ-215: the warn line when the changes include hooks or a `.gitattributes`.
+- DQ-216: the three switches drawn off at half strength with "Comes in a later update", not focusable; Commit says Commit.
+- DQ-217: the commit row: the Retried divider's look with an ok tick, "Committed a1b2c3d", the first line (72 characters),
+  the branch in mono, "without review" and "A hook changed this commit." in warn; the committed line in the panel.
+- DQ-218: the rule in the panel under the reviewers: "Review rule", the reviewers in one line, Change opening a box of one
+  reviewer a line (`agent: condition`, `project ` before a project's own agent), Save rule and Cancel; the repository's
+  suggestion as a line with Refuse and Accept.
+- DQ-219: saving the workflow's report from the Commit panel: a folder field (`.saffron/reports` first), Save the report, and
+  the line it says. No dialog draws a text field yet.
+- DQ-220: one sentence for each refusal, git's own reason after it where git gave one.
+- DQ-221: WsDone's strip is 44.5 high and Main's 46; this build's is 42.4, so the panel starts 2.1 higher.
+- DQ-222: the steps-ran summary in the Done card (proposal 0003 C) and Run another workflow on this thread are not built.

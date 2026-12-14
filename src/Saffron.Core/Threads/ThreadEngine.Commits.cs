@@ -262,6 +262,9 @@ internal sealed partial class ThreadEngine : ICommitService
             StoredEvent commit = NewEvent(entry, EventKinds.CommitMade, JsonSerializer.Serialize(payload, EventJson.Default.CommitMadePayload), null);
             at = commit.At;
             ops.Add(new AppendEvent(commit));
+
+            // AC-7: the commit's row, to the thread's observers with the rest of what this command writes.
+            Post(entry, new ItemsAppended([EventProjection.CommitOf(commit.Seq, payload, commit.At)]));
             stored = Queue(new WriteCommand(ops, Flush: true, entry.Id));
         }
 
@@ -408,6 +411,7 @@ internal sealed partial class ThreadEngine : ICommitService
         HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
         CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit)
         {
+            ProjectId = looked.ProjectId,
             HooksWillRun = hooks.WillRun,
             Hooks = answer,
             TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),

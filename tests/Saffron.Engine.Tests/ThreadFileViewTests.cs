@@ -165,12 +165,12 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Saving_a_report_into_the_project_says_it_is_not_built_yet_and_writes_nothing()
+    public async Task Saving_a_report_the_thread_never_wrote_is_refused_and_writes_nothing()
     {
-        // ADR 0063, point 10: the contract is stream B's to build.
+        // ADR 0063, point 10 (feature 0020, AC-13): only the thread's own report is saved; ReportSaveTests covers the rest.
         (ThreadId thread, string folder) = await ThreadAsync();
 
-        (await Files.SaveReportToProjectAsync(thread, "r.md", "docs", Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NotBuilt));
+        (await Files.SaveReportToProjectAsync(thread, "r.md", "docs", Token)).ShouldBeOfType<ReportNotSaved>().Reason.ShouldNotBe(ReportSaveRefusal.NotBuilt);
         Directory.Exists(Path.Combine(folder, "docs")).ShouldBeFalse();
     }
 

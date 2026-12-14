@@ -371,4 +371,39 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(this, row?.AccessibleName);
         }
     }
+
+    /// <summary>A commit (feature 0020, AC-7; DQ-217): the tick in ok, "Committed a1b2c3d" and the first line, the branch in mono, the marks in warn; the rule; the time.</summary>
+    private sealed class CommitRowView : ContentView
+    {
+        private readonly Label _committed = DividerWords("Color.TitleInk");
+        private readonly Label _firstLine = DividerWords("Color.TextSecondary");
+        private readonly Label _branch = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _marks = DividerWords("Color.Warn");
+        private readonly Label _time = new();
+
+        public CommitRowView()
+        {
+            _branch.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _branch.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _firstLine.LineBreakMode = LineBreakMode.TailTruncation;
+            Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Check, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Padding = Metrics.Transcript.RowPadding;
+            Content = DividerLine(icon, [_committed, _firstLine, _branch, _marks], _time);
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            CommitRow? row = BindingContext as CommitRow;
+            _committed.Text = row?.Committed ?? string.Empty;
+            _firstLine.Text = row?.FirstLine ?? string.Empty;
+            _branch.Text = row?.Branch ?? string.Empty;
+            string marks = row is null ? string.Empty : string.Join(" ", new[] { row.WithoutReview, row.ChangedByHooks }.Where(mark => mark.Length > 0));
+            _marks.Text = marks;
+            _marks.IsVisible = marks.Length > 0;
+            _time.Text = row?.Time ?? string.Empty;
+            SemanticProperties.SetDescription(this, row?.AccessibleName);
+        }
+    }
 }

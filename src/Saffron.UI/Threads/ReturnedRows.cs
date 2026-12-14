@@ -158,3 +158,30 @@ public sealed class ChangesNotRecordedRow(long seq, string time, IRelayCommand w
 
     public string AccessibleName => Time.Length > 0 ? $"{Text} {Time}" : Text;
 }
+
+/// <summary>
+/// A commit Saffron made in the thread (feature 0020, AC-7): a divider with the tick, "Committed a1b2c3d", the message's first line,
+/// the branch, "without review" when the user chose it, and "A hook changed this commit." when one did; a rule; the time.
+/// Provisional (DQ-217): the nearest frame is the Retried divider.
+/// </summary>
+public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item.Seq)
+{
+    public string Committed { get; } = "Committed " + item.ShortCommit;
+
+    /// <summary>The most characters of the first line drawn in the row; the rest ends in "…".</summary>
+    public const int MostFirstLineCharacters = 72;
+
+    public string FirstLine { get; } = item.FirstLine.Length <= MostFirstLineCharacters ? item.FirstLine : item.FirstLine[..(MostFirstLineCharacters - 1)] + "…";
+
+    public string Branch { get; } = item.Branch;
+
+    /// <summary>"without review", or empty.</summary>
+    public string WithoutReview { get; } = item.WithoutReview ? Saffron.UI.Commits.CommitSentences.WithoutReviewMark : string.Empty;
+
+    /// <summary>"A hook changed this commit.", or empty.</summary>
+    public string ChangedByHooks { get; } = item.ChangedByHooks ? Saffron.UI.Commits.CommitSentences.ChangedByHooks : string.Empty;
+
+    public string Time { get; } = time;
+
+    public string AccessibleName => string.Join(", ", new[] { Committed, FirstLine, "on " + Branch, WithoutReview, ChangedByHooks, Time }.Where(part => part.Length > 0));
+}

@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Commit panel (feature 0020; docs/design/WsDone.dc.html lines 113 to 139): the header with View the whole diff, the files a
+     commit takes, the message drafted from the diff, the three switches (off until slice 5b; DQ-216), and the footer with Commit.
+     Under the switches, what the frame does not draw: where each reviewer of the rule stands, the rule and the repository's
+     suggestion, the hooks' lines and saving the workflow's report (DQ-211 to DQ-219, provisional). A strip over the footer says
+     what Commit waits for, a refusal, or the commit made. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:m="clr-namespace:Saffron.UI.Commits"
+             x:Class="Saffron.UI.Commits.CommitView"
+             x:DataType="m:CommitViewModel"
+             d:DesignId.Id="aside:Commit"
+             AutomationProperties.IsInAccessibleTree="True"
+             SemanticProperties.Description="{x:Static m:CommitSentences.Title}"
+             BackgroundColor="{DynamicResource Color.Surface}">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0">
+        <BoxView Grid.Column="0" WidthRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}" Color="{DynamicResource Color.BorderColor}" />
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="0">
+
+            <!-- Line 114: the title and View the whole diff; the close button of the panel over the thread after them. -->
+            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+CommitPanel.HeaderPadding}" ColumnDefinitions="*,Auto"
+                  ColumnSpacing="{x:Static d:Metrics+CommitPanel.HeaderGap}">
+                <Label Grid.Column="0" d:DesignId.Id="h2:Commit" Text="{x:Static m:CommitSentences.Title}" Style="{StaticResource Text.BodySemibold}"
+                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                       SemanticProperties.HeadingLevel="Level2" />
+                <HorizontalStackLayout Grid.Column="1" x:Name="HeaderEnd" Spacing="{x:Static d:Metrics+CommitPanel.HeaderGap}" VerticalOptions="Center">
+                    <c:ContentButton Variant="Link" d:DesignId.Id="button:View the whole diff" VerticalOptions="Center"
+                                     SemanticProperties.Description="{x:Static m:CommitSentences.ViewWholeDiff}"
+                                     Command="{Binding ViewWholeDiffCommand}">
+                        <Label Text="{x:Static m:CommitSentences.ViewWholeDiff}" Style="{StaticResource Text.Caption}"
+                               Padding="{x:Static d:Metrics+CommitPanel.LinkPadding}"
+                               HeightRequest="{x:Static d:Metrics+CommitPanel.LinkHeight}" VerticalTextAlignment="Center"
+                               TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                    </c:ContentButton>
+                </HorizontalStackLayout>
+            </Grid>
+
+            <!-- Lines 117 to 123: the files, mono 12; A in ok. -->
+            <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}">
+              <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="m:CommitFileRow">
+                        <Grid Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" ColumnSpacing="{x:Static d:Metrics+CommitPanel.FileRowGap}"
+                              ColumnDefinitions="Auto,*" AutomationProperties.IsInAccessibleTree="True"
+                              SemanticProperties.Description="{Binding Path}">
+                            <Label Grid.Column="0" Text="{Binding Mark}" Style="{StaticResource Text.DiffMark}"
+                                   WidthRequest="{x:Static d:Metrics+CommitPanel.FileMarkWidth}" TextColor="{DynamicResource Color.TitleInk}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsAdded}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Label Grid.Column="1" Text="{Binding Path}" Style="{StaticResource Text.Mono12}"
+                                   TextColor="{DynamicResource Color.TitleInk}" LineBreakMode="TailTruncation" />
+                        </Grid>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+              </VerticalStackLayout>
+                <Label Text="{Binding MoreFilesText}" IsVisible="{Binding HasMoreFiles}" Style="{StaticResource Text.Caption}"
+                       Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" TextColor="{DynamicResource Color.TextSecondary}" />
+                <Label Text="{x:Static m:CommitSentences.NothingToCommit}" IsVisible="{Binding ShowsNothingToCommit}"
+                       Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" Style="{StaticResource Text.Caption}"
+                       TextColor="{DynamicResource Color.TextSecondary}" />
+            </VerticalStackLayout>
+
+            <!-- Line 125: the body under a rule. -->
+            <Grid Grid.Row="2" RowDefinitions="Auto,*">
+                <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
+                <ScrollView Grid.Row="1" Orientation="Vertical">
+                    <VerticalStackLayout Padding="{x:Static d:Metrics+CommitPanel.BodyPadding}" Spacing="{x:Static d:Metrics+CommitPanel.BodyGap}">
+
+                        <!-- Lines 126 to 131: the message. -->
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.MessageGap}" IsVisible="{Binding HasChanges}">
+                            <Label Text="{x:Static m:CommitSentences.MessageLabel}" Style="{StaticResource Text.CaptionMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                            <Border d:DesignId.Id="textarea:#cm-msg" StrokeThickness="{x:Static d:Metrics+CommitPanel.MessageBorder}"
+                                    Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceAlt}"
+                                    Padding="{x:Static d:Metrics+CommitPanel.MessagePadding}"
+                                    HeightRequest="{x:Static d:Metrics+CommitPanel.MessageBoxHeight}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.MessageRadius}" />
+                                </Border.StrokeShape>
+                                <Editor Text="{Binding Message, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}"
+                                        TextColor="{DynamicResource Color.TitleInk}" AutoSize="Disabled"
+                                        IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.CommitMessage}"
+                                        SemanticProperties.Description="{x:Static m:CommitSentences.MessageLabel}" />
+                            </Border>
+                            <Label Text="{Binding DraftLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                        </VerticalStackLayout>
+
+                        <!-- Lines 132 to 134: the switches, off until publishing comes (slice 5b; DQ-216). -->
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.BodyGap}" IsVisible="{Binding HasChanges}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}">
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
+                                    <Label Text="{x:Static m:CommitSentences.Push}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{x:Static m:CommitSentences.ComesLater}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                </VerticalStackLayout>
+                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 1" VerticalOptions="Start" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}">
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
+                                    <Label Text="{x:Static m:CommitSentences.OpenPullRequest}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{x:Static m:CommitSentences.ComesLater}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                </VerticalStackLayout>
+                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 2" VerticalOptions="Start" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}">
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
+                                    <Label Text="{x:Static m:CommitSentences.RemoveWorktree}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{x:Static m:CommitSentences.ComesLater}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                </VerticalStackLayout>
+                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 3" VerticalOptions="Start" />
+                            </Grid>
+                        </VerticalStackLayout>
+
+                        <!-- DQ-211: where each reviewer of the rule stands, in plain words; DQ-218: the rule and the suggestion. -->
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}">
+                            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasRule}">
+                                <Label Text="{x:Static m:CommitSentences.Rule}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                <c:ContentButton Grid.Column="1" Variant="Link" Command="{Binding EditRuleCommand}" VerticalOptions="Center"
+                                                 SemanticProperties.Description="Change the review rule">
+                                    <Label Text="{x:Static m:CommitSentences.ChangeRule}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                                </c:ContentButton>
+                            </Grid>
+                            <Label Text="{Binding RuleSummary}" IsVisible="{Binding HasRule}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Reviewers}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="m:ReviewerLine">
+                                        <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}">
+                                            <Label.Triggers>
+                                                <DataTrigger TargetType="Label" Binding="{Binding Passed}" Value="True">
+                                                    <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                                                </DataTrigger>
+                                            </Label.Triggers>
+                                        </Label>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.MessageGap}" IsVisible="{Binding IsEditingRule}">
+                                <Border StrokeThickness="{x:Static d:Metrics+CommitPanel.MessageBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                        BackgroundColor="{DynamicResource Color.SurfaceAlt}" Padding="{x:Static d:Metrics+CommitPanel.MessagePadding}"
+                                        HeightRequest="{x:Static d:Metrics+CommitPanel.RuleEditorHeight}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.MessageRadius}" />
+                                    </Border.StrokeShape>
+                                    <Editor Text="{Binding RuleDraft, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}"
+                                            TextColor="{DynamicResource Color.TitleInk}" AutoSize="Disabled"
+                                            IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                            c:ControlClasses.Class="{x:Static c:ControlClasses.CommitMessage}"
+                                            SemanticProperties.Description="{x:Static m:CommitSentences.Rule}"
+                                            SemanticProperties.Hint="{x:Static m:CommitSentences.RuleHint}" />
+                                </Border>
+                                <Label Text="{x:Static m:CommitSentences.RuleHint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                <HorizontalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}">
+                                    <Button Text="{x:Static m:CommitSentences.CancelRule}" Command="{Binding CancelRuleCommand}" Style="{StaticResource Control.TextButton}"
+                                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
+                                    <Button Text="{x:Static m:CommitSentences.SaveRule}" Command="{Binding SaveRuleCommand}" Style="{StaticResource Control.TextButton}"
+                                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}" />
+                                </HorizontalStackLayout>
+                            </VerticalStackLayout>
+                            <Label Text="{Binding RuleProblem}" IsVisible="{Binding ShowsRuleProblem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
+                            <Label Text="{Binding SuggestionLine}" IsVisible="{Binding ShowsSuggestion}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}" IsVisible="{Binding CanAcceptSuggestion}">
+                                <Button Text="{x:Static m:CommitSentences.Refuse}" Command="{Binding RefuseSuggestionCommand}" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
+                                <Button Text="{x:Static m:CommitSentences.Accept}" Command="{Binding AcceptSuggestionCommand}" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+
+                        <!-- DQ-214, DQ-215: the hooks run outside the sandbox; changes to hooks or attributes. -->
+                        <Label Text="{Binding HooksLine}" IsVisible="{Binding ShowsHooksLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
+                        <Label Text="{Binding AttributesWarning}" IsVisible="{Binding ShowsAttributesWarning}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
+
+                        <!-- DQ-219: saving the workflow's report into the project. -->
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.MessageGap}" IsVisible="{Binding HasReport}">
+                            <Label Text="{x:Static m:CommitSentences.ReportFolderLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}">
+                                <Entry Text="{Binding ReportFolder, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                       c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                       SemanticProperties.Description="{x:Static m:CommitSentences.ReportFolderLabel}"
+                                       ReturnCommand="{Binding SaveReportCommand}" />
+                                <Button Grid.Column="1" Text="{x:Static m:CommitSentences.SaveReport}" Command="{Binding SaveReportCommand}"
+                                        Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}" />
+                            </Grid>
+                            <Label Text="{Binding ReportLine}" IsVisible="{Binding ShowsReportLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </ScrollView>
+            </Grid>
+
+            <!-- DQ-211, DQ-217, DQ-220: what Commit waits for, a refusal, or the commit made; over the footer. -->
+            <VerticalStackLayout Grid.Row="3" Padding="{x:Static d:Metrics+CommitPanel.StatusPadding}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}"
+                                 IsVisible="{Binding ShowsStatus}">
+                <Label Text="{Binding RuleLine}" IsVisible="{Binding ShowsRuleLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
+                <Label Text="{Binding RefusalLine}" IsVisible="{Binding ShowsRefusal}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
+                <Label Text="{Binding CommittedLine}" IsVisible="{Binding ShowsCommitted}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
+            </VerticalStackLayout>
+
+            <!-- Lines 135 to 138: the footer. -->
+            <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
+            <Grid Grid.Row="5" Padding="{x:Static d:Metrics+CommitPanel.FooterPadding}" ColumnDefinitions="*,Auto,Auto"
+                  ColumnSpacing="{x:Static d:Metrics+CommitPanel.FooterGap}">
+                <Label Grid.Column="0" Text="{x:Static m:CommitSentences.GitRunsHere}" Style="{StaticResource Text.CaptionWrap}"
+                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                <Button Grid.Column="1" Text="{x:Static m:CommitSentences.CommitWithoutReview}" Command="{Binding CommitWithoutReviewCommand}"
+                        IsVisible="{Binding CanCommitWithoutReview}" VerticalOptions="Center"
+                        Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
+                <c:ContentButton Grid.Column="2" Variant="Primary" d:DesignId.Id="button:Commit primary" VerticalOptions="Center"
+                                 IsEnabled="{Binding CanCommit}" SemanticProperties.Description="{x:Static m:CommitSentences.Commit}"
+                                 Command="{Binding CommitCommand}">
+                    <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+CommitPanel.PrimaryPadding}"
+                            HeightRequest="{x:Static d:Metrics+CommitPanel.PrimaryHeight}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.ButtonRadius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{x:Static m:CommitSentences.Commit}" Style="{StaticResource Text.BodySemibold}" TextColor="{DynamicResource Color.PrimaryFg}"
+                               VerticalOptions="Center" />
+                    </Border>
+                </c:ContentButton>
+            </Grid>
+        </Grid>
+    </Grid>
+</ContentView>

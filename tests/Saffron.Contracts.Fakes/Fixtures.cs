@@ -113,6 +113,7 @@ public static partial class Fixtures
         ChangesGitMissing, ChangesPanelFrame,
         WorkflowSteps, WorkflowMenu, WorkflowRefused, WorkflowRows, RoundsExhausted, GateWaiting,
         WorkflowStrip, StagesOpen, StagesHeadline, StagesGiven, StagesGivenLong, FileView, FileViewRefused, FileViewLarge,
+        WsDone,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -155,6 +156,7 @@ public static partial class Fixtures
             ProjectMissing => MissingProject(time),
             DeleteWorktreeThread => DeletingWorktree(time),
             ThreadWithChanges or ThreadMoreMenu => WithChanges(time),
+            WsDone => Done(time),
             ChangesScratchpad => ScratchpadChanges(time),
             ChangesNothingYet => NothingRecordedYet(time),
             ChangesNoChanges => NoChanges(time),

@@ -50,10 +50,17 @@ public interface IThreadFiles
     /// <summary>
     /// Copies the thread's report <paramref name="report"/> (a path its <c>report_written</c> gave) into
     /// <paramref name="folder"/>, relative to the project, through the folder policy (ADR 0063, point 10): the user's choice,
-    /// never a workflow's. Saving changes the project's files, so a review of the tree before it no longer covers it.
-    /// Stream B of slice 5a builds it; until then it answers <see cref="ReportSaveRefusal.NotBuilt"/>.
+    /// never a workflow's. Saving changes the project's files, so a review of the tree before it no longer covers it. The file is
+    /// made new, never replacing one (a name taken gets <c>-2</c>); under <c>.saffron/</c> only <c>reports</c> may be named.
     /// </summary>
     Task<ReportSaveResult> SaveReportToProjectAsync(ThreadId thread, string report, string folder, CancellationToken cancellationToken);
+}
+
+/// <summary>Saving a report into the project (feature 0020, AC-13).</summary>
+public static class ReportSaving
+{
+    /// <summary>The folder the save dialog offers first, relative to the project; the user can change it.</summary>
+    public const string DefaultFolder = ".saffron/reports";
 }
 
 /// <summary>What saving a report into the project did.</summary>
@@ -67,7 +74,7 @@ public sealed record ReportNotSaved(ReportSaveRefusal Reason) : ReportSaveResult
 /// <summary>Why a report was not saved into the project.</summary>
 public enum ReportSaveRefusal
 {
-    /// <summary>Not built yet (stream B of slice 5a).</summary>
+    /// <summary>Not offered by this service.</summary>
     NotBuilt,
 
     /// <summary>The thread has no such report.</summary>
@@ -76,6 +83,9 @@ public enum ReportSaveRefusal
     /// <summary>The thread has no project: a Scratchpad thread.</summary>
     NoProject,
 
-    /// <summary>The folder policy refused the folder: outside the project, a link, a git folder or a definitions folder.</summary>
+    /// <summary>
+    /// The folder policy refused the folder: outside the project, a link, a git folder, a folder the thread may not write, or
+    /// <c>.saffron/</c> anywhere but its <c>reports</c>.
+    /// </summary>
     FolderRefused,
 }

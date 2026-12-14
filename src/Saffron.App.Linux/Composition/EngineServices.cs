@@ -140,6 +140,9 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Stages);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Files);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Toolchains);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Commits);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ReviewRules);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
         return services;
     }
 }

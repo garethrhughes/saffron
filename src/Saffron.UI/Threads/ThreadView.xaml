@@ -12,6 +12,7 @@
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
              xmlns:g="clr-namespace:Saffron.UI.Changes"
+             xmlns:m="clr-namespace:Saffron.UI.Commits"
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Threads.ThreadView"
              x:DataType="t:ThreadViewModel">
@@ -221,6 +222,8 @@
         <g:ChangesView Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" x:Name="ChangesPanel"
                        BindingContext="{Binding Changes}" IsVisible="False" />
         <t:EventsView Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />
+        <!-- Feature 0020 (WsDone): the Commit panel in the Changes view's place while the thread offers a commit. -->
+        <m:CommitView Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" x:Name="CommitPanel" BindingContext="{Binding Commit}" IsVisible="False" />
 
         <!-- Stages (DQ-188), in place of the transcript, the composer and the panel while it is open. -->
         <t:StagesPane Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="StagesPane" BindingContext="{Binding Stages}"

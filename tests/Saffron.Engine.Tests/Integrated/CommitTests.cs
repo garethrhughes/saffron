@@ -93,6 +93,50 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_commit_shows_in_the_thread_as_its_row_live_and_when_the_thread_is_opened_again()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed;
+        await using (ThreadView live = Fixture.Observe(thread))
+        {
+            await live.WaitForStateAsync(ThreadState.Done);
+            committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+            await live.WaitForAsync(view => view.Items.OfType<CommitItem>().Any());
+            CommitItem row = live.Items.OfType<CommitItem>().Single();
+            (row.ShortCommit, row.FirstLine, row.Branch, row.WithoutReview, row.ChangedByHooks)
+                .ShouldBe((committed.Commit.ShortCommit, "Change a and add new", committed.Commit.Branch, false, false));
+        }
+
+        await using ThreadView reopened = Fixture.Observe(thread);
+        await reopened.WaitForStateAsync(ThreadState.Done);
+        CommitItem stored = reopened.Items.OfType<CommitItem>().Single();
+        (stored.ShortCommit, stored.FirstLine, stored.WithoutReview).ShouldBe((committed.Commit.ShortCommit, "Change a and add new", false));
+        reopened.Items[^1].ShouldBe(stored);
+    }
+
+    [Fact]
+    public async Task The_state_names_the_threads_project_so_the_panel_can_show_its_rule()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+
+        (await Commits.ReadStateAsync(thread, Token)).ProjectId.ShouldBe(_world.ProjectId);
+    }
+
+    [Fact]
+    public async Task A_commit_without_review_says_so_in_its_row()
+    {
+        ThreadId thread = await ReviewedAsync(Blocked);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        view.Items.OfType<CommitItem>().Single().WithoutReview.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_review_that_blocked_does_not_meet_the_rule_and_the_commit_is_refused()
     {
         ThreadId thread = await ReviewedAsync(Blocked);

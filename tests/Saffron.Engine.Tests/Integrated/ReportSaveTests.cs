@@ -1,0 +1,165 @@
+using System.Runtime.Versioning;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Engine.Testing;
+using Saffron.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests.Integrated;
+
+/// <summary>
+/// Feature 0020, AC-13 (ADR 0063, point 10): a workflow's report lives in Saffron's own store, and saving it into the project is
+/// the user's action, through the folder policy: a new file in a folder of the thread's working folder, never outside it, never in
+/// a git folder or a definitions folder, never through a link, and never replacing a file. Against a real repository.
+/// </summary>
+[SupportedOSPlatform("linux")]
+[HostOnly(HostNeed.RealGit)]
+public sealed class ReportSaveTests : IAsyncDisposable
+{
+    private const string Built = """{"summary":"Made it."}""";
+
+    private readonly RealGitWorld _world = new();
+
+    public ReportSaveTests()
+    {
+        Fixture.HomeDirectory = Path.Combine(_world.Root, "user");
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Reported
+            steps:
+              - agent: developer
+              - report:
+                  from: all
+            """);
+    }
+
+    private EngineFixture Fixture => _world.Fixture;
+
+    private IThreadFiles Files => Fixture.Engine.Files;
+
+    private string HomeRoot => Path.Combine(Fixture.HomeDirectory!, AppIdentity.GlobalFolderName);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public ValueTask DisposeAsync() => _world.DisposeAsync();
+
+    [Fact]
+    public async Task The_report_is_copied_into_the_folder_the_user_chose_in_the_threads_working_folder()
+    {
+        (ThreadId thread, string name) = await ReportedAsync();
+
+        ReportSaved saved = (await Files.SaveReportToProjectAsync(thread, name, ReportSaving.DefaultFolder, Token)).ShouldBeOfType<ReportSaved>();
+
+        saved.Path.ShouldBe(".saffron/reports/" + name);
+        File.ReadAllText(Path.Combine(_world.WorkingDirectory(thread), ".saffron", "reports", name))
+            .ShouldBe(File.ReadAllText(Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), name)));
+    }
+
+    [Fact]
+    public async Task Another_folder_is_made_as_it_is_named()
+    {
+        (ThreadId thread, string name) = await ReportedAsync();
+
+        ReportSaved saved = (await Files.SaveReportToProjectAsync(thread, name, "docs/reports", Token)).ShouldBeOfType<ReportSaved>();
+
+        saved.Path.ShouldBe("docs/reports/" + name);
+        File.Exists(Path.Combine(_world.WorkingDirectory(thread), "docs", "reports", name)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_name_already_taken_is_never_replaced()
+    {
+        (ThreadId thread, string name) = await ReportedAsync();
+        string taken = Path.Combine(_world.WorkingDirectory(thread), "docs", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(taken)!);
+        File.WriteAllText(taken, "mine\n");
+
+        ReportSaved saved = (await Files.SaveReportToProjectAsync(thread, name, "docs", Token)).ShouldBeOfType<ReportSaved>();
+
+        saved.Path.ShouldBe("docs/" + Path.GetFileNameWithoutExtension(name) + "-2.md");
+        File.ReadAllText(taken).ShouldBe("mine\n");
+    }
+
+    [Theory]
+    [InlineData("../outside")]
+    [InlineData("/tmp")]
+    [InlineData(".git/reports")]
+    [InlineData(".saffron/agents")]
+    [InlineData(".saffron/skills/mine")]
+    [InlineData(".saffron/workflows")]
+    [InlineData(".saffron")]
+    [InlineData(".SAFFRON/Agents")]
+    public async Task A_folder_the_policy_refuses_is_refused_and_nothing_is_written(string folder)
+    {
+        (ThreadId thread, string name) = await ReportedAsync();
+
+        (await Files.SaveReportToProjectAsync(thread, name, folder, Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.FolderRefused));
+
+        Directory.EnumerateFiles(_world.Root, name, SearchOption.AllDirectories)
+            .ShouldBe([Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), name)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task A_folder_that_is_a_link_is_refused()
+    {
+        (ThreadId thread, string name) = await ReportedAsync();
+        string elsewhere = Path.Combine(_world.Root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        Directory.CreateSymbolicLink(Path.Combine(_world.WorkingDirectory(thread), "linked"), elsewhere);
+
+        (await Files.SaveReportToProjectAsync(thread, name, "linked", Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.FolderRefused));
+        Directory.EnumerateFileSystemEntries(elsewhere).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("missing.md")]
+    [InlineData("../report.md")]
+    [InlineData("")]
+    [InlineData("..")]
+    public async Task A_report_the_thread_does_not_have_is_refused(string report)
+    {
+        (ThreadId thread, _) = await ReportedAsync();
+
+        (await Files.SaveReportToProjectAsync(thread, report, ReportSaving.DefaultFolder, Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoReport));
+    }
+
+    [Fact]
+    public async Task A_report_that_is_a_link_is_refused()
+    {
+        (ThreadId thread, _) = await ReportedAsync();
+        string secret = Path.Combine(_world.Root, "secret.md");
+        File.WriteAllText(secret, "not a report\n");
+        File.CreateSymbolicLink(Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), "linked.md"), secret);
+
+        (await Files.SaveReportToProjectAsync(thread, "linked.md", ReportSaving.DefaultFolder, Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoReport));
+    }
+
+    [Fact]
+    public async Task A_scratchpad_thread_has_no_project_to_save_into()
+    {
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Reply("Hello back."));
+        ThreadId thread = await Fixture.StartThreadAsync();
+
+        (await Files.SaveReportToProjectAsync(thread, "report.md", ReportSaving.DefaultFolder, Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NoProject));
+    }
+
+    /// <summary>A worktree thread of the reported workflow, Done, and its report's file name.</summary>
+    private async Task<(ThreadId Thread, string Name)> ReportedAsync()
+    {
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:flow", AgentOrigin.EveryProject, Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        string name = Path.GetFileName(Directory.EnumerateFiles(Fixture.Paths.ReportDirectory(thread.Value)).Single());
+        return (thread, name);
+    }
+}

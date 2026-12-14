@@ -249,6 +249,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     /// <summary>Each project's review rule, in the user's own settings (feature 0020, AC-1).</summary>
     public Contracts.Commits.IReviewRules ReviewRules => _reviewRules;
 
+    /// <summary>The commit message drafted from a thread's diff (feature 0020, AC-4).</summary>
+    public Contracts.Commits.ICommitMessageDrafts CommitDrafts => _threads;
+
     public async Task<EngineStart> StartAsync(CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref _started, 1) != 0)

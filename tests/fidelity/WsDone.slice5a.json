@@ -1,0 +1,14 @@
+{
+  "frame": "WsDone.dc.html",
+  "note": "Feature 0020, AC-3 and AC-11, on the changes-ws-done fixture (a worktree thread Done with five files, its reviewer passed, the message drafted, the strip finished): the Commit panel. Every box's y but the footer button's is left out: the panel starts under the workflow strip, which this build draws 42.4 high where WsDone draws it 44.5 (and Main 46), so every box in the panel sits 2.1 higher than the frame's while its place in the panel is the frame's within 0.3 px (DQ-221, the strip's height is the strip's, judged by WorkflowStrip). The aside's bottom is the window's. The title, View the whole diff and the message box are judged on x, w and h. The first switch is judged on x, w and h; the second and third on x, w and h only, as the frame's second sub-line wraps to two lines and this build's (Comes in a later update, DQ-216) does not. The footer's button on y and h only: the frame's says Commit, push and open PR, this build's Commit (publishing is slice 5b). Left out by name: the header's Commit button, whose design id stays the Changes button's (button:Changes) and which the frame draws beside a Terminal button this build has not (slice 7); the transcript's Run another workflow on this thread, not built (feature 0020, AC-8).",
+  "elements": [
+    { "id": "aside:Commit", "compare": ["x", "w"] },
+    { "id": "h2:Commit", "compare": ["x", "w", "h"] },
+    { "id": "button:View the whole diff", "compare": ["x", "w", "h"] },
+    { "id": "textarea:#cm-msg", "compare": ["x", "w", "h"] },
+    { "id": "button:switch 1", "reference": "button:#1", "compare": ["x", "w", "h"] },
+    { "id": "button:switch 2", "reference": "button:#2", "compare": ["x", "w", "h"] },
+    { "id": "button:switch 3", "reference": "button:#3", "compare": ["x", "w", "h"] },
+    { "id": "button:Commit primary", "reference": "button:Commit, push and open PR", "compare": ["y", "h"] }
+  ]
+}

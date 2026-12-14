@@ -105,6 +105,9 @@ public sealed record CommitState(
     /// </summary>
     public bool HooksWillRun { get; init; }
 
+    /// <summary>The thread's project, for its review rule (<see cref="IReviewRules"/>); null when there is no commit to offer.</summary>
+    public string? ProjectId { get; init; }
+
     /// <summary>The project's stored answer to running the user's hooks.</summary>
     public HooksAnswer Hooks { get; init; }
 
@@ -255,7 +258,7 @@ public enum CommitRefusal
 
 /// <summary>
 /// The commit message drafted from the thread's diff (feature 0020, AC-4; ADR 0063, point 6): one call to the thread's provider,
-/// its small model, no tools. Stream B's: the engine does not implement it yet.
+/// its small model, no tools.
 /// </summary>
 public interface ICommitMessageDrafts
 {

@@ -2,9 +2,11 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Changes;
+using Saffron.Contracts.Commits;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Changes;
+using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
@@ -26,7 +28,17 @@ public sealed record ThreadServices(
     IChangesService Changes,
     DialogPresenter Dialogs,
     IThreadStages Stages,
-    IThreadFiles Files);
+    IThreadFiles Files)
+{
+    /// <summary>A thread's commit, for its Commit panel (feature 0020); null: the panel is never offered.</summary>
+    public ICommitService? Commits { get; init; }
+
+    /// <summary>The message drafted from the diff (feature 0020, AC-4).</summary>
+    public ICommitMessageDrafts? CommitDrafts { get; init; }
+
+    /// <summary>The project's review rule, read and changed in the Commit panel's rule section.</summary>
+    public IReviewRules? ReviewRules { get; init; }
+}
 
 /// <summary>
 /// One open thread: its header, its transcript rows, its composer, its event log and its Changes panel. Every change arrives as
@@ -79,6 +91,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private readonly RelayCommand _stagesFromMenu;
     private readonly RelayCommand _deleteFromMenu;
     private FailureCardRow? _card;
+    private bool _headerSeen;
     private ApprovalCardRow? _approval;
     private QuestionCardRow? _question;
 
@@ -91,6 +104,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
+        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id) { Rules = services.ReviewRules, ThreadFiles = services.Files };
+        Commit.WholeDiffRequested += ShowWholeDiff;
+        Commit.OfferChanged += OnCommitOfferChanged;
         ChangesKeys = services.Keyboard.Describe(ChangesChord);
         _eventsKeyCap = services.Keyboard.Describe(EventsChord);
         _deleteKeyCap = services.Keyboard.Describe(DeleteChord);
@@ -148,6 +164,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public ChangesPanelState ChangesPanel { get; }
 
+    /// <summary>
+    /// The Commit panel (feature 0020; WsDone): while it offers something, the panel's Changes view shows it in place of the diff,
+    /// until View the whole diff asks for the diff; the header's button then says Commit.
+    /// </summary>
+    public CommitViewModel Commit { get; }
+
+    // View the whole diff was chosen: the Changes view shows the diff until the header's Commit is pressed again.
+    private bool _wholeDiff;
+
+    // The thread was seen working and is now Done: when its commit is offered, the panel opens on it (AC-3).
+    private bool _openCommitWhenOffered;
+
+    /// <summary>The panel is open on Changes and shows the Commit panel there (WsDone).</summary>
+    public bool ShowsCommit => IsChangesOpen && Commit.IsOffered && !_wholeDiff;
+
+    /// <summary>The panel is open on Changes and shows the diff.</summary>
+    public bool ShowsChangesList => IsChangesOpen && !ShowsCommit;
+
     /// <summary>The right-hand panel is open, on either view (DQ-16).</summary>
     public bool IsPanelOpen => ChangesPanel.IsOpen;
 
@@ -204,7 +238,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool IsMoreMenuOpen { get; private set; }
 
-    public string ChangesButtonText { get; } = ChangesSentences.ChangesButton;
+    /// <summary>"Changes", or "Commit" while the thread offers a commit (WsDone's header; DQ-210).</summary>
+    public string ChangesButtonText => Commit.IsOffered ? CommitSentences.Title : ChangesSentences.ChangesButton;
 
     /// <summary>
     /// The key is in the tooltip, not on the button (DQ-80), as its second part (DQ-92): "Ctrl Shift D", or "⌘D" on
@@ -220,7 +255,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ChangesButtonName))]
     public partial bool ChangesNotRecorded { get; private set; }
 
-    public string ChangesButtonName => ChangesNotRecorded ? ChangesSentences.ChangesButtonNotRecorded : ChangesSentences.ChangesButton;
+    public string ChangesButtonName => Commit.IsOffered ? CommitSentences.Title
+        : ChangesNotRecorded ? ChangesSentences.ChangesButtonNotRecorded : ChangesSentences.ChangesButton;
 
     public IRelayCommand OpenProvidersCommand { get; }
 
@@ -340,6 +376,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         bool changed = !Strip.HasArrived || Strip.IsShown != view.IsWorkflow;
         Stages.Apply(view);
         Strip.Apply(view);
+        Commit.ReportPath = view.ReportPath;
         if (changed)
         {
             MoreMenu = BuildMoreMenu();
@@ -747,7 +784,47 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>The Changes button: opens the panel on Changes, switches an open panel to it, or closes it (O-12, DQ-16).</summary>
     [RelayCommand]
-    private void ToggleChanges() => Toggle(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
+    private void ToggleChanges()
+    {
+        // While the diff is shown in the commit's place, the header's Commit goes back to the Commit panel (DQ-210).
+        if (_wholeDiff && Commit.IsOffered && IsChangesOpen && !IsStagesOpen)
+        {
+            _wholeDiff = false;
+            FollowChangesPanel();
+            return;
+        }
+
+        _wholeDiff = false;
+        Toggle(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
+    }
+
+    /// <summary>View the whole diff, in the Commit panel's header: the Changes view shows the diff.</summary>
+    private void ShowWholeDiff()
+    {
+        _wholeDiff = true;
+        FollowChangesPanel();
+    }
+
+    private void OnCommitOfferChanged()
+    {
+        OnPropertyChanged(nameof(ChangesButtonText));
+        OnPropertyChanged(nameof(ChangesButtonName));
+        if (_openCommitWhenOffered && Commit.HasChanges)
+        {
+            _openCommitWhenOffered = false;
+            _wholeDiff = false;
+            if (_isShown && !(_approval is not null && PanelOverlays))
+            {
+                Open(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
+            }
+        }
+
+        FollowChangesPanel();
+        HeaderTextChanged?.Invoke();
+    }
+
+    /// <summary>The header's button changed its words: the view measures it again.</summary>
+    public event Action? HeaderTextChanged;
 
     /// <summary>The Events chord's toggle: the same for the Events view (DQ-16, DQ-80).</summary>
     [RelayCommand]
@@ -870,7 +947,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsEventsView));
         OnPropertyChanged(nameof(ChangesViewName));
         OnPropertyChanged(nameof(EventsViewName));
-        if (IsChangesOpen)
+        OnPropertyChanged(nameof(ShowsCommit));
+        OnPropertyChanged(nameof(ShowsChangesList));
+        if (ShowsChangesList)
         {
             Changes.Open();
         }
@@ -1007,6 +1086,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             ChangesPanel.PropertyChanged -= OnChangesPanelChanged;
         }
 
+        Commit.WholeDiffRequested -= ShowWholeDiff;
+        Commit.OfferChanged -= OnCommitOfferChanged;
         Changes.Announced -= OnChangesAnnounced;
         Changes.ProvidersRequested -= _services.OpenProviders;
         Changes.Dispose();
@@ -1200,8 +1281,25 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         LocationChipName = PlaceSentences.ChipName(header.Location);
         ShowsBranchIcon = header.Location.Workspace == WorkspaceKind.Worktree;
         ShowsFolderIcon = header.Location.Workspace == WorkspaceKind.Checkout;
+        ThreadState before = State;
+        bool first = !_headerSeen;
+        _headerSeen = true;
         State = header.State;
         CanPause = header.CanPause;
+        if (header.Location.Workspace != WorkspaceKind.Scratchpad && (first || before != header.State))
+        {
+            // AC-3: a thread seen working that reaches Done opens on its commit. A working thread offers none; any other state
+            // reads the commit again. A Scratchpad thread never reads it (AC-9).
+            _openCommitWhenOffered = !first && header.State == ThreadState.Done && before != ThreadState.Done;
+            if (header.State is ThreadState.Working or ThreadState.Queued)
+            {
+                Commit.Withdraw();
+            }
+            else
+            {
+                _ = Commit.RefreshAsync();
+            }
+        }
     }
 
     private IEnumerable<TranscriptRow> RowsFor(ThreadItem item)
@@ -1222,6 +1320,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 break;
             case StepHeaderItem step:
                 yield return NewestStep(new StepHeaderRow(step));
+                break;
+            case CommitItem commit:
+                yield return new CommitRow(commit, RunSentences.ClockTime(commit.At, _services.Time.LocalTimeZone));
                 break;
             case ChangesNotRecordedItem notRecorded:
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);

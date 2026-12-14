@@ -115,7 +115,12 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             services.GetRequiredService<IChangesService>(),
             new DialogPresenter(services.GetRequiredService<IKeyboardService>()),
             services.GetRequiredService<IThreadStages>(),
-            services.GetRequiredService<IThreadFiles>());
+            services.GetRequiredService<IThreadFiles>())
+        {
+            Commits = services.GetService<Saffron.Contracts.Commits.ICommitService>(),
+            CommitDrafts = services.GetService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
+            ReviewRules = services.GetService<Saffron.Contracts.Commits.IReviewRules>(),
+        };
         return new SessionViewModels(
             providers,
             new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>())

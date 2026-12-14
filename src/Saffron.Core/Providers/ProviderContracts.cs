@@ -496,5 +496,9 @@ public interface IProvider
     /// </summary>
     Task TidyAsync(SessionDataRef data, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    // Slice 5 adds CompleteAsync (a call with no tools, for the commit message draft).
+    /// <summary>
+    /// The provider's small model, for a call that only writes a little text, such as the commit message draft (feature 0020, AC-4;
+    /// ADR 0063, point 6). Null: the provider names none, and such a call uses the thread's model. The name is the adapter's.
+    /// </summary>
+    string? SmallModelAlias => null;
 }
