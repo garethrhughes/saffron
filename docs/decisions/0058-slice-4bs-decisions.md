@@ -25,7 +25,9 @@ root, its shipped `developer` and `reviewer`, and the "Build with review" workfl
    `skipped`). A thread written by 4a (`{"path":[i]}`) reads as a path of one frame.
 2. **A reference means the latest execution, and a skip is an execution.** A step passed over by an `if` gets a `skipped`
    event; `<id> is skipped` is true when its latest execution is a skip. A step that never ran or was skipped gives `null`
-   for every field. `== null` is true for it; every other comparison with `null` is false. `>`, `<`, `>=`, `<=` compare
+   for every field. *Amended by [feature 0026](../features/0026-workflow-rounds-that-work-and-ui-checks-in-the-sandbox.md),
+   AC-2 (2026-12-15, on record): a step skipped after it ran keeps the fields of the round it last ran in; only one that
+   never ran gives `null`.* `== null` is true for it; every other comparison with `null` is false. `>`, `<`, `>=`, `<=` compare
    numbers only. Equality is by JSON value (`1 == 1.0`).
 3. **A loop is do-until:** its steps run, then `until` is evaluated. No `max_rounds` means no cap. At the cap with `until`
    still false, `on_exhausted` decides: `ask` sets `needs_you` (`rounds_exhausted`) with WsRounds' card (One more round,

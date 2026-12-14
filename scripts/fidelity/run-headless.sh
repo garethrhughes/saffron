@@ -49,12 +49,17 @@ if [ "${SAFFRON_FIDELITY_INNER:-}" != "1" ]; then
   done
   # A stale result must never be read as this run's: the directory has to be free of one.
   if [ -e "$OUT/ready" ]; then fail "$OUT already holds a finished run; give an empty directory"; fi
+  # Xvfb puts its socket here. A sandbox's own /tmp (Saffron's) starts empty, so the folder is made as the host has it.
+  [ -d /tmp/.X11-unix ] || mkdir -m 1777 /tmp/.X11-unix || fail "cannot create /tmp/.X11-unix"
   # Xvfb first, then the private bus inside it, and no Wayland display at all: a service the bus activates
   # (a desktop portal, an input method) then sees only Xvfb and goes away with it. With the bus outside,
   # such a service inherits the real desktop's display, attaches to it and is left running after every run.
+  # No GLX: the app draws with cairo, and with no GPU device (in a sandbox) Xvfb crashes loading a vendor's GL driver.
+  # The bus has a config of its own (private-bus.conf): the session config with AppArmor mediation off, which a
+  # read-only /sys (in a sandbox) makes fail at start. It is a throwaway bus for this run only.
   SAFFRON_FIDELITY_INNER=1 setsid --wait env -u WAYLAND_DISPLAY \
-    xvfb-run -a -s "-screen 0 ${SCREEN_W:-1440}x${SCREEN_H:-900}x24 -dpi 96 -nolisten tcp" \
-    dbus-run-session -- "$0" "$OUT" "$@" 2> "$OUT/session.log" < /dev/null
+    xvfb-run -a -s "-screen 0 ${SCREEN_W:-1440}x${SCREEN_H:-900}x24 -dpi 96 -nolisten tcp -extension GLX" \
+    dbus-run-session --config-file="$HERE/private-bus.conf" -- "$0" "$OUT" "$@" 2> "$OUT/session.log" < /dev/null
   STATUS=$?
   stop_leftovers
   exit "$STATUS"

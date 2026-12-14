@@ -54,6 +54,9 @@ public static class SaffronPreamble
     /// <summary>Before the project's named commands (AC-6).</summary>
     public const string ProjectCommandsLead = "This project names its commands; prefer them to build and test:";
 
+    /// <summary>After the project's named commands (feature 0026, AC-4): the exact line is what a thread's rule can match.</summary>
+    public const string ProjectCommandsRunExactly = "To run one of these, run its line exactly as written; it can then be allowed for this thread.";
+
     /// <summary>Before a failed starting check's last lines, once the user carried on past it (AC-9).</summary>
     public const string CheckFailedLead = "The project's check already failed before this change, with these last lines:";
 
@@ -95,7 +98,8 @@ public static class SaffronPreamble
         if (context?.ProjectCommands is { Count: > 0 } commands)
         {
             text.Append(PartBreak).Append(ProjectCommandsLead).Append(PartBreak).Append(DataNote).Append(PartBreak)
-                .Append(Fenced(string.Join('\n', commands.Take(MostCommands).Select(command => command.Key + ": " + OneLine(command.Value)))));
+                .Append(Fenced(string.Join('\n', commands.Take(MostCommands).Select(command => command.Key + ": " + OneLine(command.Value)))))
+                .Append(PartBreak).Append(ProjectCommandsRunExactly);
         }
 
         if (context?.CheckFailedBefore is string lines)

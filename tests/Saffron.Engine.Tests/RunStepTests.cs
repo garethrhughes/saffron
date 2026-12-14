@@ -533,6 +533,58 @@ public sealed class RunStepTests : IAsyncDisposable
         EngineFixture.FilesContaining(_fixture.LogDirectory, "commandcanary77").ShouldBeEmpty();
     }
 
+    // --- Feature 0026, AC-3: a run's output as an agent is given it
+
+    [Fact]
+    public async Task A_run_steps_output_given_to_an_agent_is_its_last_200_lines_after_a_line_saying_how_many_were_left_out()
+    {
+        await RunThenGiveOutputAsync(lines: 250);
+
+        string sent = _fixture.Provider.Requests[^1].UserMessage;
+        sent.ShouldContain("### output\n```\n(50 earlier lines left out)\nline 51\n");
+        (sent.Contains("line 250\n\n```", StringComparison.Ordinal), sent.Contains("line 50\n", StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
+    [Fact]
+    public async Task A_run_steps_full_output_stays_in_its_own_record()
+    {
+        await RunThenGiveOutputAsync(lines: 250);
+
+        OutputField("tests", "output").ShouldBe(string.Concat(Enumerable.Range(1, 250).Select(line => "line " + line + "\n")));
+    }
+
+    [Fact]
+    public async Task A_run_steps_output_of_200_lines_is_given_whole()
+    {
+        await RunThenGiveOutputAsync(lines: 200);
+
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### output\n```\nline 1\nline 2\n");
+        _fixture.Provider.Requests[^1].UserMessage.ShouldNotContain("earlier lines left out");
+    }
+
+    /// <summary>The developer, a run that prints <paramref name="lines"/> numbered lines and fails, then the fixer given its output.</summary>
+    private async Task RunThenGiveOutputAsync(int lines)
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), $$"""
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: "seq 1 {{lines}} | sed 's/^/line /'; exit 1"
+              - agent: fixer
+                with:
+                  output: tests.output
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+    }
+
     private string _projectId = string.Empty;
 
     private async Task<string> AddProjectAsync()

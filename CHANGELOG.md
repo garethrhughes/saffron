@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Workflow rounds keep what they learned.** A step passed over in a round keeps its last answers, so the next round still gets the review's findings. An agent given a failed command's output gets its last 200 lines. Agents run a project's command by its exact line.
 - **Builds and tests work in the sandbox.** Commands may use their own Unix sockets, so `dotnet build` and `dotnet test` run. A workflow runs the project's check before any change and asks if it already fails. Allow a project's command for the thread once. Failed steps show a cross, not a tick.
 - **See what a command prints.** A running command's row shows its last two lines as they arrive. Press a command's row, or Enter or Space on it, to open its whole output under it; press again to close. A command that `cd`s or climbs with `..` out of the project folder is refused before it runs.
 

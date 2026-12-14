@@ -446,6 +446,76 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
             .ShouldBe(["0", "1"]);
     }
 
+    // --- Feature 0026, AC-2: a step passed over keeps the fields of the round it ran
+
+    /// <summary>The critic runs in a round whose developer made it, and is passed over in the others; the developer is given its findings.</summary>
+    private const string CriticRounds = """
+        name: Critic rounds
+        steps:
+          - loop:
+              until:
+                all:
+                  - developer.summary == "Done."
+                  - critic is skipped
+              max_rounds: 4
+              steps:
+                - agent: developer
+                  with:
+                    findings: critic.findings
+                - if: developer.summary == "Made it."
+                  steps:
+                    - agent: critic
+        """;
+
+    private const string Findings = """{"findings":"findingscanary in round 2"}""";
+
+    private const string Done = """{"summary":"Done.","files":[]}""";
+
+    [Fact]
+    public async Task A_step_passed_over_in_the_round_between_keeps_the_fields_of_the_round_it_ran()
+    {
+        WorkflowFiles.Agent(HomeRoot, "critic", "  findings: { type: text }\n");
+        Workflow(CriticRounds);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Findings));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+
+        (_, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+
+        // Round 4's developer, after the critic was passed over in round 3, is given round 2's findings; the loop ended in
+        // round 4 because the critic's latest execution there is a skip.
+        _fixture.Provider.Requests.Count.ShouldBe(5);
+        _fixture.Provider.Requests[4].UserMessage.ShouldContain("### findings\n```\nfindingscanary in round 2\n```");
+    }
+
+    [Fact]
+    public async Task A_step_passed_over_keeps_the_fields_of_the_round_it_ran_after_a_restart()
+    {
+        WorkflowFiles.Agent(HomeRoot, "critic", "  findings: { type: text }\n");
+        Workflow(CriticRounds);
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Findings));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        // The skip of round 3 is rebuilt from the store: the retried developer of round 4 is given round 2's findings.
+        await _fixture.StartAfterAKillAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\nfindingscanary in round 2\n```");
+    }
+
     [Fact]
     public async Task Each_steps_header_names_the_run_of_the_loop_it_ran_in_live_and_after_a_restart()
     {

@@ -42,7 +42,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>The cursor the step whose header is the latest began at: a step begun again in a later round is a new execution.</summary>
     public IReadOnlyList<Frame>? BegunAt { get; set; }
 
-    /// <summary>The latest completed execution's returned JSON, by step id (AC-6). Confidential: never logged.</summary>
+    /// <summary>The latest completed execution's returned JSON, by step id (AC-6), kept when a later round passes the step over (feature 0026, AC-2). Confidential: never logged.</summary>
     public Dictionary<string, JsonElement> Outputs { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The steps whose latest execution is a skip (ADR 0058, point 2).</summary>
@@ -156,8 +156,19 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         return new PreambleStep(Walker.Number(step), Walker.StepCount, shown);
     }
 
-    /// <summary>What the running step is sent (section 4.3).</summary>
-    public string Compose() => StepMessage.Compose(Task, Running ?? throw new InvalidOperationException("No step is running."), Resolve);
+    /// <summary>What the running step is sent (section 4.3): a run's <c>output</c> cut to its last lines (feature 0026, AC-3).</summary>
+    public string Compose() => StepMessage.Compose(Task, Running ?? throw new InvalidOperationException("No step is running."), ResolveForAgent);
+
+    /// <summary>A reference's value as an agent step is given it: as <see cref="Resolve"/>, with a run step's output cut (AC-3).</summary>
+    private JsonElement? ResolveForAgent(Reference reference)
+    {
+        JsonElement? value = Resolve(reference);
+        return value is { ValueKind: JsonValueKind.String } text
+            && reference is { Kind: ReferenceKind.Step, Fields: [RunStepOutput.OutputField] }
+            && Definition.AllBlocks().OfType<RunBlock>().Any(run => run.Id == reference.Name)
+            ? JsonSerializer.SerializeToElement(RunStepOutput.ForAgent(text.GetString() ?? string.Empty), EventJson.Default.String)
+            : value;
+    }
 
     /// <summary>Where the walk goes after the running step completed with <paramref name="returned"/>. Changes nothing.</summary>
     public Walk AfterStep(JsonElement returned) =>
@@ -220,16 +231,19 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
             }
         }
 
+        // Feature 0026, AC-2: a step passed over keeps the fields of the round it last ran in; only "is skipped" changes.
         foreach (StepSkipped skip in walk.Events.OfType<StepSkipped>())
         {
-            Outputs.Remove(skip.Step);
             Skipped.Add(skip.Step);
         }
 
         Frames = walk.Frames;
     }
 
-    /// <summary>A reference's value (AC-6): a field of the step's latest completed execution, the task, or an input; null for none or a skip.</summary>
+    /// <summary>
+    /// A reference's value (AC-6): a field of the step's latest completed execution, the task, or an input; null for none. A
+    /// step passed over since keeps the fields of the round it last ran in (feature 0026, AC-2).
+    /// </summary>
     public JsonElement? Resolve(Reference reference)
     {
         ArgumentNullException.ThrowIfNull(reference);
@@ -243,7 +257,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
                 WorkflowInput? input = Definition.Inputs.FirstOrDefault(candidate => candidate.Name == reference.Name);
                 string? text = input is { FromTask: true } ? Task : input?.Default;
                 return text is null ? null : JsonSerializer.SerializeToElement(text, EventJson.Default.String);
-            case ReferenceKind.Step when !Skipped.Contains(reference.Name) && Outputs.TryGetValue(reference.Name, out JsonElement output):
+            case ReferenceKind.Step when Outputs.TryGetValue(reference.Name, out JsonElement output):
                 return StepMessage.Field(output, reference.Fields);
             default:
                 return null;
@@ -587,10 +601,10 @@ internal sealed partial class ThreadEngine
                 }
                 else if (stored2.Kind == EventKinds.Skipped)
                 {
-                    // Feature 0016, section 1: a skip is the step's latest execution, which reads as null.
+                    // Feature 0016, section 1: a skip is the step's latest execution. Feature 0026, AC-2: its fields keep the
+                    // values of the round it last ran in.
                     if (ReadPayload(stored2.PayloadJson, EventJson.Default.SkippedPayload) is { Step: string skipped })
                     {
-                        workflow.Outputs.Remove(skipped);
                         workflow.Skipped.Add(skipped);
                     }
                 }

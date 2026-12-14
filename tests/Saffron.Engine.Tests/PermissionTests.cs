@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
@@ -162,6 +164,35 @@ public sealed class PermissionTests : IAsyncDisposable
         await using ThreadView otherView = _fixture.Observe(second);
         await otherView.WaitForAsync(seen => seen.Approval is not null);
         other.Decided.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task An_agents_call_with_a_project_commands_exact_line_allowed_always_runs_again_in_the_thread_without_asking()
+    {
+        // Feature 0026, AC-4: the preamble tells the agent to run a listed command by its exact line; Always allow's rule then
+        // matches that line for the rest of the thread.
+        const string Build = "dotnet build Saffron.slnx";
+        await _fixture.StartAsync();
+        string folder = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(folder);
+        WorkflowFiles.Write(Path.Combine(folder, AppIdentity.ProjectFolderName, "commands.yml"), "build: " + Build + "\n");
+        string project = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+        FakeAsk first = FakeAsk.Command("c1", Build);
+        _fixture.Provider.Enqueue(Asking(first));
+        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ProjectSource(project), "Build it", new Placement(WorkspaceKind.Checkout, null), Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        FakeAsk again = FakeAsk.Command("c2", Build);
+        _fixture.Provider.Enqueue(Asking(again));
+        (await _fixture.Engine.Threads.SendAsync(thread, "Build it again", Token)).ShouldBe(SendBlock.None);
+        (await again.Decided.WaitAsync(Token)).ShouldBeOfType<PermissionAllowed>();
+        await view.WaitForTurnAsync(2, ThreadState.Done);
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe(["user", "thread_rule"]);
     }
 
     [Fact]

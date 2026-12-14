@@ -1,7 +1,7 @@
 # 0026 — Workflow rounds that work, and UI checks in the sandbox
 
 **Date:** 2026-12-15
-**Status:** Planned
+**Status:** Built, 2026-12-15 ([As built](#as-built-2026-12-15)); reviews to come
 **Source:** Manual. Gareth Hughes, 2026-12-15: "check the ongoing thread in saffron, two reviews failed on a simple change
 evaluate it". Claude found the causes, and the owner answered "Yes do that" and asked "is it possible to do the UI checks
 in the sandbox?". All decisions are accepted on record ([ADR 0042](../decisions/0042-what-comes-to-the-owner.md)). None
@@ -75,6 +75,45 @@ the user's own file, edited by Claude with the owner's yes.
   folder), find it and record it. Never widen the sandbox for it without telling Claude first.
 - **AC-8 Records.** The CHANGELOG has an entry, the feature brief has an "As built" section, and the corrections log is
   updated.
+
+## As built, 2026-12-15
+
+- **AC-1.** The race was not found. The incident ran inside Saffron's own sandbox, under `check`'s `dotnet test` of
+  every assembly, at commit dd3770b with the same test code. The trace shows the wait at line 367 ran its whole 20 s
+  (the first wait to run out), after the check's approval was answered: the view never showed the sign-off card.
+  Reading the order of events ruled out a lost delta: every post is made under the thread's lock and handed to observers
+  in order; the card is posted only once the store holds the question, and a view's snapshot leaves it out until then;
+  a view's pump that threw would have replaced the timeout with its own exception on dispose, and did not. The
+  credential write before the card (`MarkAcceptedAsync`) writes nothing on a first turn. Stress did not reproduce it:
+  the class alone 72 times in 24 parallel copies in the real sandbox, the engine suite 4 times there and 6 times on two
+  CPUs there, 3 times on two CPUs on the host, and 16 times in parallel on one CPU, all green. Two things remain
+  unproven: the run step waiting on the command's pipes after it exited, and the thread resting in another state
+  (Failed, say) with nothing to say so. The fix makes the second impossible to miss and the first visible:
+  `ThreadView.WaitWhileAtWorkAsync` fails at once, with the state, when the view has seen the thread at work and then at
+  rest as Done, Failed or Stopped, including when it is already so as the wait begins; every card wait in
+  `StartingCheckTests` uses it; and a wait on a view that runs out now says what the view showed (state and reason,
+  which cards, items and batches). If it happens again, the message names where the thread stood. Corrections log 105.
+- **AC-2.** The engine dropped a passed-over step's fields in four places: when the skip was applied, when a restart
+  rebuilt the workflow, when a reference was resolved (it hid every skipped step), and in the walker, which hid steps
+  passed over in the same walk. So in round 4 the developer was sent `(none)` for `reviewer.findings`, most likely
+  the 3,018 characters lost between rounds 3 and 4. All four now keep the last round's fields; `x is skipped` still reads the
+  latest round. Amends ADR 0058 point 2, noted there. `format.md` says so where it described the old behaviour.
+- **AC-3.** `RunStepOutput.ForAgent` cuts a run step's `output` to its last 200 lines after "(N earlier lines left out)"
+  when an agent step is given it through `with:`; 200 lines or fewer go whole. The run's record, Stages and the report
+  keep it whole. `format.md` says so beside `output`.
+- **AC-4.** The sentence follows the list. It holds only for a plain line: a line with `&&`, `;` or an expansion is
+  never offered Always allow for an agent, and the project command's rule for the thread covers run steps only
+  (feature 0023, AC-11), so an agent running the repository's own `check` line is still asked each time. Nor can the
+  agent copy that line exactly: the preamble cuts a listed command at 300 characters. Changing either is a permission
+  choice and was left alone; feature 0024 is changing the permission engine and the preamble. The exact-line test passed
+  before any change: it pins behaviour that already held.
+- **AC-5.** As planned. The real sandbox needed nothing more: no fonts, fontconfig cache or folder beyond `~/.dotnet`
+  as a toolchain folder, which a user's settings give. The sandbox was not widened.
+- **AC-6.** As planned.
+- **AC-7.** `HeadlessCheckProbeTests` fails before AC-5 ("the app did not produce a dump") and passes after it in about
+  4 s. Host run of the same frame: 36 of 36 boxes within tolerance, 12 of 12 colours equal.
+- **Found on the way.** With no session bus the Linux app takes itself for a second instance and quits
+  (`Gtk4SingleInstance`), with nothing said. Corrections log 106; it wants its own issue.
 
 ## Privacy screening
 

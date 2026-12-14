@@ -33,6 +33,32 @@ public static class RunStepOutput
         };
     }
 
+    /// <summary>How many of a run's last lines of output an agent step is given through <c>with:</c> (feature 0026, AC-3).</summary>
+    public const int MostLinesForAgent = 200;
+
+    /// <summary>
+    /// A run's <c>output</c> as an agent step is given it (feature 0026, AC-3): its last <see cref="MostLinesForAgent"/> lines,
+    /// after a first line "(N earlier lines left out)" when there were more. The run's own record keeps it whole.
+    /// </summary>
+    public static string ForAgent(string output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        int lines = output.Count(character => character == '\n') + (output.Length > 0 && output[^1] != '\n' ? 1 : 0);
+        int leftOut = lines - MostLinesForAgent;
+        if (leftOut <= 0)
+        {
+            return output;
+        }
+
+        int start = 0;
+        for (int skipped = 0; skipped < leftOut; skipped++)
+        {
+            start = output.IndexOf('\n', start) + 1;
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"({leftOut} earlier lines left out)\n") + output[start..];
+    }
+
     /// <summary>The step's output: the three fields in this order, <c>exit_code</c> null when the command ran past its time.</summary>
     public static JsonElement Of(int? exitCode, string summary, string output)
     {

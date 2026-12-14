@@ -80,7 +80,8 @@ steps:
 - `limits`: `turns` (1 to 1,000) and `budget_usd` (above 0, at most 1,000). Read and checked; not applied yet.
 
 The step is sent its `with:` values first, each under its name and marked as data, then the thread's task last. A
-reference to a step that has not run, was passed over, or did not return that field is sent as `(none)`. The agent
+reference to a step that has not run, or did not return that field, is sent as `(none)`; a reference to a step passed over
+gives the fields of the round it last ran in. The agent
 runs with its own tools and model, and must return the JSON its `returns:` declares.
 
 ### `loop`
@@ -143,8 +144,9 @@ steps:
 - `else`: what runs when it does not. Optional.
 - `id`: optional.
 
-Every `agent`, `gate` and `run` step of the branch not taken is passed over: its earlier fields are cleared and
-`<id> is skipped` holds until it runs again. A `report` in that branch is not passed over; it just does not run.
+Every `agent`, `gate` and `run` step of the branch not taken is passed over: `<id> is skipped` holds until it runs
+again, and its fields keep the values of the round it last ran in (none if it never ran). So a developer in round 4
+still reads the findings of a reviewer that ran in round 2 and was passed over in round 3. A `report` in that branch is not passed over; it just does not run.
 
 ### `gate`
 
@@ -238,6 +240,8 @@ On macOS and Windows commands are paused for now: there a `run` step fails when 
 be retried.
 It returns `exit_code` (a number, or none when it ran out of time), `summary` (Saffron's one line, such as
 `Exited 1.`) and `output` (what it printed). A non-zero exit is a result, not a failure: test it with a condition.
+An agent step given `output` through `with:` is sent its last 200 lines, after a first line "(N earlier lines left out)"
+when there were more; the run's own record, the stage list and the report keep it whole.
 
 ### `report`
 
@@ -341,7 +345,8 @@ not a string: write `reviewer.verdict == "pass"`, not `== pass`.
 A condition reads a step whose id starts with a letter: one starting with a digit (`2nd.verdict`) is read as a number,
 and refused. Give a step a condition reads an id that starts with a letter.
 
-A value that is missing, none, or from a step that has not run or was passed over is null. `== null` holds for it;
+A value that is missing, none, or from a step that has not run is null. A step passed over keeps the fields of the
+round it last ran in; test `<id> is skipped` to know it was passed over in the latest round. `== null` holds for it;
 every other test, `!=` included, does not. `is skipped` takes a step id with no field: `infosec is skipped`.
 
 ```yaml

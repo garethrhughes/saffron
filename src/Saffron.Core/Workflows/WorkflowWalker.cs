@@ -288,8 +288,8 @@ public sealed class WorkflowWalker
         /// <summary>The depths of the loops whose current round began in this walk: one that ends here ran no step.</summary>
         private readonly HashSet<int> _begun = [];
 
-        public JsonElement? Resolve(Reference reference) =>
-            reference.Kind == ReferenceKind.Step && _skipped.Contains(reference.Name) ? null : values.Resolve(reference);
+        /// <summary>A step this walk passed over keeps the fields of the round it last ran in (feature 0026, AC-2).</summary>
+        public JsonElement? Resolve(Reference reference) => values.Resolve(reference);
 
         public bool IsSkipped(string stepId) => _skipped.Contains(stepId) || values.IsSkipped(stepId);
 
