@@ -24,10 +24,12 @@ It stays the better path; it is no longer the only one.
    workflow unusable, as now.
 2. **The shipped workflows mark their check optional** and accept a skipped check where they asked for a passing one
    (`any: [check.exit_code == 0, check is skipped]`). Their agents are told when no tests ran, and so are the strip,
-   the stage list and the report. Their descriptions say a check command is recommended, not needed.
+   the stage list, the report and the run's headline (", no tests ran"). Their descriptions say a check command is recommended, not needed.
 3. **A workflow that cannot be chosen says why in the menu**, with the problem's one line. Nothing is greyed out
    silently.
-4. **Offering a check command found in the repository** (`dotnet test`, `npm test`, `cargo test`, `make check`) is
+4. **The Scratchpad is unchanged.** A workflow naming a project command, optional or not, still cannot be chosen
+   in a thread with no project ([ADR 0058](0058-slice-4bs-decisions.md) point 6): there is no diff to review there.
+5. **Offering a check command found in the repository** (`dotnet test`, `npm test`, `cargo test`, `make check`) is
    not part of this; it was proposed and not taken up.
 
 ## Consequences
