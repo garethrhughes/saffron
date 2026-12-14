@@ -13,7 +13,12 @@ namespace Saffron.Sandbox;
 /// </summary>
 internal static class SocketWalk
 {
-    public const int MostEntries = 100_000;
+    /// <summary>
+    /// Decided on record (2026-12-15): a checkout holding fifteen worktrees, about 136,000 entries, walks in about 0.35 s
+    /// with a warm cache, and is walked, not refused; nothing is skipped, as a command can rename a socket into any folder
+    /// it can write, <c>.git</c> among them.
+    /// </summary>
+    public const int MostEntries = 1_000_000;
     public const int Deepest = 64;
 
     private const byte UnknownType = 0;
@@ -23,7 +28,11 @@ internal static class SocketWalk
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <summary>The host path of each socket file in <paramref name="roots"/> (absolute, resolved folders).</summary>
-    public static IReadOnlyList<string> Find(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest)
+    public static IReadOnlyList<string> Find(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest) =>
+        Walk(roots, mostEntries, deepest).Sockets;
+
+    /// <summary>As <see cref="Find"/>, with how many entries the walk read.</summary>
+    public static (IReadOnlyList<string> Sockets, int Entries) Walk(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest)
     {
         ArgumentNullException.ThrowIfNull(roots);
         List<string> found = [];
@@ -60,7 +69,7 @@ internal static class SocketWalk
             }
         }
 
-        return found;
+        return (found, seen);
     }
 
     private static void Walk(int folder, byte[] path, HostDevice device, int depth, ref int seen, int mostEntries, int deepest, List<string> found)

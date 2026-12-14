@@ -48,7 +48,7 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
      file and each is covered; fewer found than its links, or none, refuses the command, unless a second dump shows the
      socket has closed since.
    - Every folder a command may write and shares with the host (the working folder) is walked on the host side, without
-     following links or crossing mounts, and every socket file in it is covered, whoever holds it. More than 100,000
+     following links or crossing mounts, and every socket file in it is covered, whoever holds it. More than 1,000,000
      entries or 64 folders deep refuses the command.
    - `/var/tmp`, and `/var/crash`, `/var/lib/php/sessions` and `/var/metrics` where they are sticky folders anyone may
      write, are hidden with an empty folder as `/tmp` is, so no shown folder is left for a host process and a command to

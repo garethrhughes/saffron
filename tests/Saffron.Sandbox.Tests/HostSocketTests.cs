@@ -374,6 +374,23 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
+    public void The_walk_reads_a_million_entries_and_64_levels_before_it_refuses()
+    {
+        // Decided on record (2026-12-15): a checkout holding many worktrees (about 136,000 entries) is walked, not refused.
+        (SocketWalk.MostEntries, SocketWalk.Deepest).ShouldBe((1_000_000, 64));
+    }
+
+    [Fact]
+    public void The_walk_says_how_many_entries_it_read()
+    {
+        string work = Directory.CreateDirectory(Path.Combine(_root, "work", "sub")).Parent!.FullName;
+        File.WriteAllText(Path.Combine(work, "a"), "x");
+        File.WriteAllText(Path.Combine(work, "sub", "b"), "x");
+
+        SocketWalk.Walk([work]).Entries.ShouldBe(3);
+    }
+
+    [Fact]
     public void A_working_folder_deeper_than_the_walk_goes_refuses_the_command()
     {
         string work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;

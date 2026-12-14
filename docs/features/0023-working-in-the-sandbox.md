@@ -129,7 +129,9 @@ The reviewer and infosec both blocked the first build. What changed, by their fi
   hidden place, is passed over before its name is read (a hidden name whose folder resolves to a shown one is placed after
   all). Any other is found by its name and its inode checked; a renamed or hard-linked socket is found in its folder or the
   command is refused; a name that is not UTF-8, relative, or holds a control character refuses it. The working folder is
-  walked for every socket file (100,000 entries, 64 deep). `/var/tmp` and the other usual folders anyone may write are
+  walked for every socket file, nothing skipped, up to 1,000,000 entries and 64 deep (decided on record, 2026-12-15: the
+  main checkout with fifteen worktrees, about 136,000 entries, walks in about 0.35 s warm, a worktree in about 20 ms; the
+  count and milliseconds are logged at debug level). `/var/tmp` and the other usual folders anyone may write are
   hidden as `/tmp` is. Concurrent commands are recorded in R-076 (c). P/Invoke in `Posix`, `UnixDiag`, `SocketWalk`,
   `HostFiles`.
 - **B. The self-test.** A `host_socket_unsafe` answer is not kept: the next command checks again. Its own socket is bound

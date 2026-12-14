@@ -405,7 +405,11 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         IReadOnlyList<string> named = HostSockets.Covers(mounts, sockets, devices, _sources.Files, StillListed);
-        IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, SocketWalk.Find(HostSockets.WritableShared(mounts)));
+        long started = Stopwatch.GetTimestamp();
+        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(HostSockets.WritableShared(mounts));
+        long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        SharedFoldersWalked(logger, entries, milliseconds);
+        IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, inShared);
         List<string> covers = [.. named.Concat(walked).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         return covers.Count > HostSockets.MostCovers ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) : covers;
     }
@@ -788,6 +792,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private static partial void TargetsLaidOverOutside(ILogger logger, int count);
 
     // ADR 0067, point 2: the count only, never a path.
+    [LoggerMessage(EventId = 7004, Level = LogLevel.Debug, Message = "Shared folders walked for sockets: {Entries} entries in {Milliseconds} ms")]
+    private static partial void SharedFoldersWalked(ILogger logger, int entries, long milliseconds);
+
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);
 
