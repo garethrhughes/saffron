@@ -241,7 +241,7 @@ public sealed class StagesViewModelTests
 
             harness.Ui.Run(() => (thread.Stages.Tab, detail.GivenNote)).ShouldBe(
                 (StageTab.Given, "Rebuilt from the workflow and the earlier steps' results, not a copy of what was sent."));
-            harness.Ui.Run(() => detail.GivenLines.Select(line => (line.Text, line.IsDiffLine)).ToList()).ShouldBe(
+            harness.Ui.Run(() => detail.GivenRows.Rows.Select(line => (line.Text, line.IsDiffLine)).ToList()).ShouldBe(
             [
                 ("## plan", false),
                 ("docs/plans/provider-interface.md", false),
@@ -249,6 +249,34 @@ public sealed class StagesViewModelTests
                 ("The thread's diff when this step began: 12,408 characters. The diff itself isn't kept.", true),
             ]);
         }
+    }
+
+    [Fact]
+    public void A_given_line_over_the_file_views_bound_is_cut_there_with_the_same_marker()
+    {
+        // Infosec's final review of 4c, M-3: what a step was given is drawn as rows, each at most 2,000 characters.
+        string longLine = new('x', FileViewSentences.MaxLineCharacters + 1234);
+        StageDetailViewModel detail = new(Fixtures.ReviewerRoundOne with { Given = "## plan\n" + longLine, DiffLine = null }, _ => []);
+
+        detail.GivenRows.Rows.Select(line => (line.Text, line.IsDiffLine, line.CutCharacters)).ShouldBe(
+        [
+            ("## plan", false, 0),
+            (new string('x', FileViewSentences.MaxLineCharacters) + "…1,234 more characters", false, 1234),
+        ]);
+    }
+
+    [Fact]
+    public void A_later_value_with_the_same_given_text_leaves_its_rows_as_they_were_drawn()
+    {
+        // Infosec's final review of 4c, M-3: a running step's updates do not redraw Given.
+        StageDetailViewModel detail = new(Fixtures.ReviewerRoundOne, _ => []);
+        int resets = 0;
+        detail.GivenRows.WasReset += () => resets++;
+
+        detail.Update(Fixtures.ReviewerRoundOne with { Given = new string(Fixtures.ReviewerRoundOne.Given!.AsSpan()) });
+        detail.Update(Fixtures.ReviewerRoundOne with { Given = Fixtures.ReviewerRoundOne.Given + "\nmore" });
+
+        resets.ShouldBe(1);
     }
 
     [Fact]

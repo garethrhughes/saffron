@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Workflows;
 
@@ -289,7 +290,15 @@ public static class ConditionParser
                     throw new FormatException("A string has no closing double quote.");
                 }
 
-                tokens.Add(new Token(TokenKind.String, value.ToString()));
+                // Infosec's final review of 4c, L-1: a value that draws as nothing or moves its neighbours would make the
+                // condition Stages shows read as another than the one tested.
+                string literal = value.ToString();
+                if (!string.Equals(HiddenCharacters.Replace(literal), literal, StringComparison.Ordinal))
+                {
+                    throw new FormatException("A string has a character that draws as nothing or moves its neighbours.");
+                }
+
+                tokens.Add(new Token(TokenKind.String, literal));
             }
             else if (c is '[' or ']' or ',')
             {

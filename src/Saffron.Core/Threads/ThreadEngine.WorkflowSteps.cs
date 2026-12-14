@@ -179,14 +179,17 @@ internal sealed partial class ThreadEngine
     private async Task<TurnEnd> WriteReportStepAsync(ThreadEntry entry, ActiveTurn turn, ReportBlock report, TurnFolder folder, string stepExecutionId)
     {
         IReadOnlyList<ReportExecution> executions = await ReportExecutionsAsync(entry, stepExecutionId, turn.Token).ConfigureAwait(false);
-        string name;
+        WorkflowDefinition definition;
         lock (entry.Gate)
         {
-            name = entry.Workflow!.Definition.Name;
+            definition = entry.Workflow!.Definition;
         }
 
+        // Infosec's final review of 4c, M-1: the headline Stages' Done row names, from the same events.
+        string? headline = report.Headline is null ? null
+            : StagesProjection.Headline(await ReadAllEventsAsync(entry.Id, StagesProjection.Kinds, long.MaxValue, turn.Token).ConfigureAwait(false), definition);
         DateOnly today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        byte[] content = Encoding.UTF8.GetBytes(WorkflowReport.Compose(name, today, executions));
+        byte[] content = Encoding.UTF8.GetBytes(WorkflowReport.Compose(definition.Name, today, executions, headline));
         string? written;
         using (await commands.HoldFolderAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false))
         {

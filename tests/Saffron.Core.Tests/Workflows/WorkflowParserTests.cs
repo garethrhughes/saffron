@@ -152,6 +152,31 @@ public sealed class WorkflowParserTests
         workflow.AllBlocks().Select(block => block.Id).ShouldBe(["report", "report-2", "report-3", "report-4"]);
     }
 
+    [Fact]
+    public void A_reports_headline_names_its_title_and_the_step_field_it_reads()
+    {
+        // Infosec's final review of 4c, M-1: the report and the Done row name the security review's outcome.
+        WorkflowDefinition workflow = Parse("""
+            name: A
+            steps:
+              - id: infosec
+                agent: infosec
+              - report:
+                  headline:
+                    title: Security review
+                    field: infosec.verdict
+            """);
+
+        workflow.Steps[1].ShouldBeOfType<ReportBlock>().Headline.ShouldBe(
+            new ReportHeadline("Security review", new Reference(ReferenceKind.Step, "infosec", ["verdict"])));
+    }
+
+    [Fact]
+    public void A_report_without_a_headline_has_none()
+    {
+        Parse("name: A\nsteps:\n  - report: {}\n").Steps[0].ShouldBeOfType<ReportBlock>().Headline.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("fresh_each_round: true", StepContext.Fresh)]
     [InlineData("fresh_each_round: false", StepContext.Continue)]
@@ -214,6 +239,12 @@ public sealed class WorkflowParserTests
     [InlineData("name: A\nsteps:\n  - report: { save_to: .saffron/agents }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: .saffron/skills/review/ }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]
     [InlineData("name: A\nsteps:\n  - report: { save_to: .Saffron/Workflows/ }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]
+    [InlineData("name: A\nsteps:\n  - report: { headline: { title: Security, field: ghost.verdict } }\n", 3, "names the step ghost, which is not in this workflow.")]
+    [InlineData("name: A\nsteps:\n  - id: i\n    agent: infosec\n  - report: { headline: { title: Security, field: i } }\n", 5, "headline's field is one field of a step, such as infosec.verdict.")]
+    [InlineData("name: A\nsteps:\n  - id: i\n    agent: infosec\n  - report: { headline: { title: Security, field: thread.task } }\n", 5, "headline's field is one field of a step, such as infosec.verdict.")]
+    [InlineData("name: A\nsteps:\n  - id: i\n    agent: infosec\n  - report: { headline: { field: i.verdict } }\n", 5, "title is missing.")]
+    [InlineData("name: A\nsteps:\n  - id: i\n    agent: infosec\n  - report: { headline: { title: \"Secu\u202Erity\", field: i.verdict } }\n", 5, "title has a character that draws as nothing")]
+    [InlineData("name: A\nsteps:\n  - id: i\n    agent: infosec\n  - report: { headline: { title: Security, field: i.verdict, colour: red } }\n", 5, "Unknown key colour.")]
     [InlineData("name: A\nsteps:\n  - id: c\n    run: project.commands.Check\n", 3, "run names a project command as project.commands.<name>")]
     [InlineData("name: A\nsteps:\n  - id: c\n    run: make\n    with: { x: thread.task }\n", 5, "A run step takes no with:")]
     [InlineData("name: A\nsteps:\n  - agent: Developer\n", 3, "which is not an agent's name.")]

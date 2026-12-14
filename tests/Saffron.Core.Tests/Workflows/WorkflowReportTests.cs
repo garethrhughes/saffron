@@ -95,4 +95,11 @@ public sealed class WorkflowReportTests
     [Fact]
     public void A_workflow_that_ran_nothing_yet_says_so() =>
         WorkflowReport.Compose("Flow", Day, []).ShouldBe("# Flow\n\n2026-12-08\n\nNo step has run.\n");
+
+    [Fact]
+    public void A_headline_is_the_reports_first_line_above_its_title()
+    {
+        // Infosec's final review of 4c, M-1: the security review's outcome is the first thing the report says.
+        WorkflowReport.Compose("Flow", Day, [], "Security review: approved").ShouldBe("Security review: approved\n\n# Flow\n\n2026-12-08\n\nNo step has run.\n");
+    }
 }

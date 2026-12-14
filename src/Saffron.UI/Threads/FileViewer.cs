@@ -58,18 +58,27 @@ public static class FileViewSentences
         FileLine[] rows = new FileLine[count];
         for (int index = 0; index < count; index++)
         {
-            string line = lines[index];
-            if (line.Length <= MaxLineCharacters)
-            {
-                rows[index] = new FileLine(line);
-                continue;
-            }
-
-            int cut = char.IsHighSurrogate(line[MaxLineCharacters - 1]) ? MaxLineCharacters - 1 : MaxLineCharacters;
-            rows[index] = new FileLine(line[..cut] + CutMarker(line.Length - cut), line.Length - cut);
+            (string drawn, int left) = Cut(lines[index]);
+            rows[index] = new FileLine(drawn, left);
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// <paramref name="line"/> as one row draws it: whole when it is at most <see cref="MaxLineCharacters"/>, else cut there,
+    /// never inside a surrogate pair, and ended with <see cref="CutMarker"/>; with how many characters were cut.
+    /// </summary>
+    public static (string Text, int CutCharacters) Cut(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (line.Length <= MaxLineCharacters)
+        {
+            return (line, 0);
+        }
+
+        int cut = char.IsHighSurrogate(line[MaxLineCharacters - 1]) ? MaxLineCharacters - 1 : MaxLineCharacters;
+        return (line[..cut] + CutMarker(line.Length - cut), line.Length - cut);
     }
 
     /// <summary>DQ-198: what ends a cut line, on the line itself: "…1,046,575 more characters".</summary>

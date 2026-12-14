@@ -157,7 +157,17 @@ public sealed record ReportBlock(string? Id, int Line, string From, string SaveT
     : WorkflowBlock(Id, Line)
 {
     public override string Kind => "report";
+
+    /// <summary>What the report's first line and the Done row name (infosec's final review of 4c, M-1); null for none.</summary>
+    public ReportHeadline? Headline { get; init; }
 }
+
+/// <summary>
+/// A report's <c>headline:</c> (infosec's final review of 4c, M-1): "&lt;title&gt;: &lt;the last value of field&gt;", or
+/// "&lt;title&gt;: skipped" when the step was last passed over.
+/// </summary>
+/// <param name="Field">The step's field it reads, such as <c>infosec.verdict</c>: a step reference with one field.</param>
+public sealed record ReportHeadline(string Title, Reference Field);
 
 public sealed record PublishBlock(string StepId, int Line, string? BodyFrom)
     : WorkflowBlock(StepId, Line)

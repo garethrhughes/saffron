@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Definitions;
 
@@ -205,6 +206,12 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
         foreach (YamlNode child in sequence.Items)
         {
             string value = FrontMatter.Text(child, $"A value of {name}", 64);
+            if (!string.Equals(HiddenCharacters.Replace(value), value, StringComparison.Ordinal))
+            {
+                // Infosec's final review of 4c, L-1: a value is drawn as a row's label and the returned block's status.
+                throw new DefinitionFormatException(FrontMatter.FileLine(child), $"A value of {name} has a character that draws as nothing or moves its neighbours.");
+            }
+
             if (values.Contains(value, StringComparer.Ordinal))
             {
                 throw new DefinitionFormatException(FrontMatter.FileLine(child), $"{name} has the value {value} twice.");

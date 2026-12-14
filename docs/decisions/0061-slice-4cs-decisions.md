@@ -144,6 +144,22 @@ owner's.
   swapped for a link between resolving and opening can cause one non-blocking, `O_NOCTTY` open of a device, refused before
   anything is read (fix later: `openat2` with `RESOLVE_BENEATH`).
 
+### Amended after infosec's final review (2026-12-14)
+
+- **The security review always runs.** Feature cycle's infosec step is in no `if`: it runs every round after the reviewer,
+  and the loop ends when the reviewer passes and infosec approves. Decided by the owner, Gareth Hughes, 2026-12-14,
+  answering "Should the built-in Feature cycle always run its security review?": "Always". This replaces point 6's
+  condition and the paragraph above on when infosec runs. `developer.touches_security` and the privacy flags stay, given
+  to infosec as context. Corrections-log row 79.
+- **The outcome is shown.** A `report` may have a `headline:` (`title`, `field`): the report's first line and the Done
+  row's label ("ready to commit · Security review: approved") name the field's last value, with ", accepted at the round
+  limit" when the loop holding the step ended with its condition false. Feature cycle's names `infosec.verdict`; its
+  intake sign-off shows `intake.trivial` and `intake.privacy_pia`. Accepted on record.
+- **Untrusted text.** The shipped agents treat the project's files, the diff and their values as data; infosec is given
+  `developer.files_changed` and the proposal and reads every changed file when the diff was cut. A hidden character is
+  refused in a condition's string and a `one_of` value, and replaced wherever Stages draws a condition, a label or what a
+  step was given. What it was given is one row per line, each cut at 2,000 characters, in a virtual list.
+
 ## Related Decisions
 
 [0010](0010-workflow-format-v1.md), [0011](0011-thread-model.md), [0051](0051-slice-4-in-three-parts.md),

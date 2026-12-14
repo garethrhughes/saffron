@@ -6,9 +6,10 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Feature cycle always reviews security.** Its infosec step runs every round, and the report's first line and the Done row name its last verdict, saying so when changes were accepted at the round limit. Your sign-off shows whether the change is trivial and has a privacy yes.
 - **Returned paths open in Saffron.** A path a step returns, a sign-off card's path, a Stages field and Open report open read-only in a dialog, only from the thread's folder or reports, up to 2 MiB, or say why not. Nothing goes to the OS.
 - **Saffron ships a workflow author.** The workflow-author agent and its saffron-workflows skill create, change and check a workflow in `.saffron/workflows/`. Shipped skills show under Saffron, to view and export; your own agent can list one, and a skill of the same name of yours takes its place.
-- **Saffron ships Feature cycle.** Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review when needed, decision log and report, and four basic agents. It needs a `check` command in `.saffron/commands.yml`; without one it is listed, not chosen.
+- **Saffron ships Feature cycle.** Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review every round, decision log and report, and four basic agents. It needs a `check` command in `.saffron/commands.yml`; without one it is listed, not chosen.
 - **Unexpected file, not Blocked.** If Claude Code's test run only adds files, Providers names the first, with a count; Use this version anyway allows just those files. A changed file, a link, a file other tools load (.git, .claude, CLAUDE.md, .mcp.json…) or the project's files loading blocks it.
 - **A workflow's command says where it's from.** A run step's card says where its command came from and asks in every round; Always allow isn't offered. A report can't be saved where Saffron reads agents, skills or workflows.
 - **Saffron ships a workflow.** Build with review, with its own developer and reviewer, is listed under Saffron in the agent chip and on Agents and skills, read-only. A file of the same name in the project or your home folder takes its place. Agents are told Saffron owns git.
