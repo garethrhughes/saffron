@@ -40,7 +40,8 @@ steps:
                 show: [architect.summary, architect.proposal, architect.privacy_pia]
                 answers: [accept, revise, stop]
 
-  # Build, check and review; a security review when the change touches security or the privacy screening has a yes.
+  # Build, check and review; a security review when the change touches security, the privacy screening has a yes or the
+  # architect wrote a privacy assessment. Once it asked for changes it runs every round until it approves.
   - loop:
       until:
         any:
@@ -87,6 +88,8 @@ steps:
             any:
               - developer.touches_security == true
               - intake.privacy_pia == true
+              - architect.privacy_pia in ["updated", "new"]
+              - infosec.verdict == "requires_changes"
           steps:
             - id: infosec
               agent: infosec

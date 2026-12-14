@@ -3,7 +3,8 @@
 # the real Claude Code CLI on model haiku, Saffron's own command sandbox and git, driven over AT-SPI in the isolated
 # session run-headless.sh starts (Xvfb, a private bus, no Wayland display). Costs a few cents of Haiku.
 #
-#   [PHASES="first second third agents workflows feature"] scripts/fidelity/check-live.sh <empty out-dir>
+#   [PHASES="first second third agents workflows"] scripts/fidelity/check-live.sh <empty out-dir>
+#   PHASES=feature scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
@@ -17,7 +18,7 @@
 # outside the thread's folder. The root, and the session folders the CLI kept for it under <login>/projects/ (matched by
 # name, -var-tmp-saffron-live-<id>*, never read), are deleted at the end; KEEP=1 keeps the root.
 #
-# Six launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk. The fourth,
+# Five launches by default, and a sixth on request, on the same data folder (drive_live.py says what each phase checks), then checks on the disk. The fourth,
 # agents, is slice 3 (features 0007 to 0010): it runs with a HOME of its own (PRIVATE_HOME, so no ~/.saffron of the
 # user's is read or written) and picks a second throwaway project, which holds an agent written by hand under .saffron/
 # and a copy of this repository's .claude/ (agents, RULES.md, rules/, templates/: read only) to import from. The fifth,
@@ -28,7 +29,7 @@
 # (feature 0018, AC-10; ADR 0061, point 8): with a HOME of its own, on a third throwaway project that has a check command
 # and nothing of Saffron's but .saffron/commands.yml, Saffron's own Feature cycle runs from a task to "ready to commit";
 # the driver approves each gate as a person would and allows the check each time it runs (S4c-1). It runs the shipped
-# agents, not ones written for the check, so it costs the most of the six launches.
+# agents, not ones written for the check, so it costs the most of the six launches. It runs only when PHASES names it.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -304,9 +305,10 @@ launch() {
   return 0
 }
 
-# PHASES picks launches, for working on one (default all six; the report says which ran). The agents, workflows and
-# feature phases stand alone.
-PHASES="${PHASES:-first second third agents workflows feature}"
+# PHASES picks launches, for working on one (default the first five; the report says which ran). The agents, workflows
+# and feature phases stand alone. feature (S4c-1) stays out of the default until slice 4c's strip and Stages (stream C)
+# are built, since it checks them on the way: run it with PHASES=feature.
+PHASES="${PHASES:-first second third agents workflows}"
 for phase in $PHASES; do
   case "$phase" in
     agents|workflows|feature)

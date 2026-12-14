@@ -20,6 +20,10 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
     private const string Intake = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":false,"privacy_pia":false,"questions":[]}""";
     private const string IntakeWithPia = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":false,"privacy_pia":true,"questions":[]}""";
+    private const string TrivialIntake = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":true,"privacy_pia":false,"questions":[]}""";
+    private const string ArchitectedWithPia = """{"summary":"Tokens per theme.","needs_proposal":true,"proposal":["docs/proposals/0001-dark-theme.md"],"has_ui":true,"privacy_pia":"new"}""";
+    private const string BuiltTouchingSecurity = """{"summary":"Made it.","files_changed":["a.txt"],"tests":"passed","touches_security":true,"pr_draft":[]}""";
+    private const string ChangesRequired = """{"verdict":"requires_changes","summary":"Fix the token.","findings":[{"severity":"high","where":"a.txt","finding":"A secret."}],"exceptions":[]}""";
     private const string Architected = """{"summary":"Tokens per theme.","needs_proposal":true,"proposal":["docs/proposals/0001-dark-theme.md"],"has_ui":true,"privacy_pia":"not_needed"}""";
     private const string Built = """{"summary":"Made it.","files_changed":["a.txt"],"tests":"passed","touches_security":false,"pr_draft":[]}""";
     private const string Passed = """{"verdict":"pass","summary":"Reviewed: fine.","findings":[]}""";
@@ -115,6 +119,60 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
     }
 
+    [Fact]
+    public async Task Infosec_runs_again_after_it_asked_for_changes_even_when_the_next_build_says_it_touches_no_security()
+    {
+        // Review of stream B, Major 1: a later step's own claim cannot end the loop before infosec approves.
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, BuiltTouchingSecurity, Passed, ChangesRequired, Built, Passed, Approved, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(
+        [
+            "intake", "brief_ok", "architect", "proposal_ok",
+            "developer", "check", "reviewer", "infosec",
+            "developer", "check", "reviewer", "infosec",
+            "decisions", "report",
+        ]);
+    }
+
+    [Fact]
+    public async Task Infosec_runs_when_the_architect_wrote_a_privacy_assessment()
+    {
+        // Review of stream B, Minor 2.
+        await StartInProjectAsync();
+        Enqueue(Intake, ArchitectedWithPia, Built, Passed, Approved, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldContain("infosec");
+    }
+
+    [Fact]
+    public async Task A_trivial_change_passes_over_the_architect_and_its_sign_off()
+    {
+        // Review of stream B, Minor 4.
+        await StartInProjectAsync();
+        Enqueue(TrivialIntake, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(["intake", "brief_ok", "developer", "check", "reviewer", "decisions", "report"]);
+    }
+
+    [Fact]
+    public async Task On_a_trivial_change_the_developer_reviewer_and_decision_log_are_given_no_proposal()
+    {
+        await StartInProjectAsync();
+        Enqueue(TrivialIntake, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        _fixture.Provider.Requests.Select(request => request.AfterPreamble().Contains("### proposal\n```\n(none)\n```", StringComparison.Ordinal))
+            .ShouldBe([false, true, true, true]);
+    }
+
     private async Task StartInProjectAsync()
     {
         await _fixture.StartAsync();
@@ -132,22 +190,37 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         }
     }
 
-    /// <summary>Starts Feature cycle, accepts each gate and allows the check once, and waits for the thread to be done.</summary>
+    /// <summary>
+    /// Starts Feature cycle and runs it to Done: each gate is accepted and each run of the check allowed once, as each
+    /// card appears (a definite signal: the card's request is newer than the last one answered).
+    /// </summary>
     private async Task RunToDoneAsync()
     {
         StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:feature-cycle", AgentOrigin.Saffron, Token);
         ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = _fixture.Observe(thread);
-        foreach (string gate in new[] { "brief_ok", "proposal_ok" })
+        long answered = 0;
+        while (true)
         {
-            await view.WaitForAsync(seen => seen.Gate?.Step == gate);
-            (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+            await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done
+                || seen.Gate?.RequestSeq > answered
+                || seen.Approval?.RequestSeq > answered);
+            if (view.Gate is { } gate && gate.RequestSeq > answered)
+            {
+                answered = gate.RequestSeq;
+                (await Threads.AnswerGateAsync(thread, gate.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+            }
+            else if (view.Approval is { } approval && approval.RequestSeq > answered)
+            {
+                answered = approval.RequestSeq;
+                approval.Source.ShouldNotBeNull().ProjectCommand.ShouldBe("check");
+                (await Threads.AnswerAsync(thread, approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            }
+            else
+            {
+                return;
+            }
         }
-
-        await view.WaitForAsync(seen => seen.Approval is not null);
-        view.Approval!.Source.ShouldNotBeNull().ProjectCommand.ShouldBe("check");
-        (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitForStateAsync(ThreadState.Done);
     }
 
     private IReadOnlyList<string> StepsStarted() =>
