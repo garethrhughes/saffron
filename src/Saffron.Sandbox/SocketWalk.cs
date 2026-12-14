@@ -5,21 +5,25 @@ namespace Saffron.Sandbox;
 
 /// <summary>
 /// ADR 0067, point 2, as built: before each command, every folder a command may write and shares with the host (the working
-/// folder) is walked on the host side for socket files, and each is covered, whoever holds it and whatever its name. A
-/// listener there belongs to something outside the sandbox (a command's own sockets end with its pid namespace), and
-/// covering a socket no one listens on changes nothing. Links are not followed and no other mount is entered. More than
-/// <see cref="MostEntries"/> entries or <see cref="Deepest"/> levels, a socket whose path is not UTF-8 text, or a folder
-/// this user may search but not read refuses the command (<see cref="SandboxReasons.HostSocketUnsafe"/>).
+/// folder), and the rest of its work tree shown read-only (infosec F-3, F-5), is walked on the host side for socket files,
+/// and each is covered, whoever holds it and whatever its name. A listener there belongs to something outside the sandbox
+/// (a command's own sockets end with its pid namespace), and covering a socket no one listens on changes nothing. Links are
+/// not followed. A folder on the same mount is entered whatever device <c>statx</c> gives it (a Btrfs subvolume), as is a
+/// writable mount inside (<see cref="Enters"/>); a read-only one is not. More than <see cref="MostEntries"/> entries or
+/// <see cref="Deepest"/> levels refuses the command (<see cref="SandboxReasons.FolderTooLarge"/>); so does a socket whose
+/// path is not UTF-8 text, or a folder this user may search but not read (<see cref="SandboxReasons.HostSocketUnsafe"/>).
 /// </summary>
 internal static class SocketWalk
 {
     /// <summary>
-    /// Decided on record (2026-12-15): a checkout holding fifteen worktrees, about 136,000 entries, walks in about 0.35 s
-    /// with a warm cache, and is walked, not refused; nothing is skipped, as a command can rename a socket into any folder
-    /// it can write, <c>.git</c> among them.
+    /// Proposed, for the owner (feature 0023, round 3): a checkout holding fifteen worktrees, about 136,000 entries, walks in
+    /// about 0.35 s with a warm cache, and is walked, not refused; nothing is skipped, as a command can rename a socket into
+    /// any folder it can write, <c>.git</c> among them.
     /// </summary>
     public const int MostEntries = 1_000_000;
-    public const int Deepest = 64;
+
+    /// <summary>Proposed, for the owner, with <see cref="MostEntries"/>: deeper than any real project nests.</summary>
+    public const int Deepest = 256;
 
     private const byte UnknownType = 0;
     private const byte FolderType = 4;
@@ -31,8 +35,16 @@ internal static class SocketWalk
     public static IReadOnlyList<string> Find(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest) =>
         Walk(roots, mostEntries, deepest).Sockets;
 
+    /// <summary>
+    /// Whether a folder on mount <paramref name="to"/>, inside one on mount <paramref name="from"/>, is walked: always on the
+    /// same mount; on another, when <paramref name="mounts"/> lists it writable, or does not list it or the kernel gave no id
+    /// (walked rather than missed). A read-only mount inside is not walked: a command cannot put a socket there.
+    /// </summary>
+    public static bool Enters(ulong from, ulong to, MountTable? mounts) =>
+        from == 0 || to == 0 || from == to || (mounts?.Writable(to) ?? true);
+
     /// <summary>As <see cref="Find"/>, with how many entries the walk read.</summary>
-    public static (IReadOnlyList<string> Sockets, int Entries) Walk(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest)
+    public static (IReadOnlyList<string> Sockets, int Entries) Walk(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest, MountTable? mounts = null)
     {
         ArgumentNullException.ThrowIfNull(roots);
         List<string> found = [];
@@ -56,8 +68,8 @@ internal static class SocketWalk
 
             try
             {
-                HostDevice device = Posix.Fstat(descriptor).Device;
-                Walk(descriptor, Encoding.UTF8.GetBytes(root.TrimEnd('/')), device, 0, ref seen, mostEntries, deepest, found);
+                Limits limits = new(mostEntries, deepest, mounts);
+                Walk(descriptor, Encoding.UTF8.GetBytes(root.TrimEnd('/')), Posix.Fstat(descriptor).MountId, 0, ref seen, limits, found);
             }
             catch (IOException failure)
             {
@@ -72,13 +84,15 @@ internal static class SocketWalk
         return (found, seen);
     }
 
-    private static void Walk(int folder, byte[] path, HostDevice device, int depth, ref int seen, int mostEntries, int deepest, List<string> found)
+    private sealed record Limits(int MostEntries, int Deepest, MountTable? Mounts);
+
+    private static void Walk(int folder, byte[] path, ulong mount, int depth, ref int seen, Limits limits, List<string> found)
     {
         foreach ((byte[] name, byte listed) in Posix.Entries(folder))
         {
-            if (++seen > mostEntries)
+            if (++seen > limits.MostEntries)
             {
-                throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+                throw new SandboxStartException(SandboxReasons.FolderTooLarge);
             }
 
             byte type = listed;
@@ -100,16 +114,16 @@ internal static class SocketWalk
             }
             else if (type == FolderType)
             {
-                Enter(folder, name, below, device, depth + 1, ref seen, mostEntries, deepest, found);
+                Enter(folder, name, below, mount, depth + 1, ref seen, limits, found);
             }
         }
     }
 
-    private static void Enter(int parent, byte[] name, byte[] path, HostDevice device, int depth, ref int seen, int mostEntries, int deepest, List<string> found)
+    private static void Enter(int parent, byte[] name, byte[] path, ulong mount, int depth, ref int seen, Limits limits, List<string> found)
     {
-        if (depth > deepest)
+        if (depth > limits.Deepest)
         {
-            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+            throw new SandboxStartException(SandboxReasons.FolderTooLarge);
         }
 
         int child;
@@ -137,10 +151,10 @@ internal static class SocketWalk
 
         try
         {
-            // Another mount (another file system) inside the shared folder is not entered.
-            if (Posix.Fstat(child).Device == device)
+            ulong inside = Posix.Fstat(child).MountId;
+            if (Enters(mount, inside, limits.Mounts))
             {
-                Walk(child, path, device, depth, ref seen, mostEntries, deepest, found);
+                Walk(child, path, inside, depth, ref seen, limits, found);
             }
         }
         finally

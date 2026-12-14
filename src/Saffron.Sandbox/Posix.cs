@@ -3,10 +3,11 @@ using Saffron.Core.Commands;
 
 namespace Saffron.Sandbox;
 
-/// <summary>What <c>statx(2)</c> says of one entry, not followed: its file system, its inode, its links and its type.</summary>
-/// <param name="DeviceMajor">The major number of the file system's device.</param>
+/// <summary>What <c>statx(2)</c> says of one entry, not followed: its file system, its inode, its links, its type and its mount.</summary>
+/// <param name="DeviceMajor">The major number of the file system's device (the mount's, through <see cref="SystemHostFiles"/>).</param>
 /// <param name="DeviceMinor">The minor number of the file system's device.</param>
-internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ulong Inode, uint Links, uint Mode)
+/// <param name="MountId">The mount it is reached through (<c>stx_mnt_id</c>, as <c>/proc/self/mountinfo</c> numbers it); 0 when the kernel does not say.</param>
+internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ulong Inode, uint Links, uint Mode, ulong MountId = 0)
 {
     private const uint TypeMask = 0xF000;
     private const uint SocketType = 0xC000;
@@ -45,6 +46,8 @@ internal static unsafe partial class Posix
     private const int AtEmptyPath = 0x1000;
     private const uint StatxBasicStats = 0x7ff;
     private const uint StatxNeeded = 0x1 | 0x2 | 0x4 | 0x100; // type, mode, nlink, ino
+    private const uint StatxMountId = 0x1000;
+    private const uint StatxAsked = StatxBasicStats | StatxMountId;
 
     private const int NoSuchEntry = 2;
     private const int NotAFolder = 20;
@@ -74,7 +77,7 @@ internal static unsafe partial class Posix
     public static EntryStat? Lstat(string path)
     {
         Statx buffer;
-        if (statx(AtCurrentDirectory, path, AtSymlinkNoFollow, StatxBasicStats, &buffer) != 0)
+        if (statx(AtCurrentDirectory, path, AtSymlinkNoFollow, StatxAsked, &buffer) != 0)
         {
             return Failed(Marshal.GetLastPInvokeError());
         }
@@ -82,13 +85,16 @@ internal static unsafe partial class Posix
         return Of(buffer);
     }
 
-    /// <summary>The entry <paramref name="name"/> in the folder open at <paramref name="folder"/>, not followed; as <see cref="Lstat"/>.</summary>
+    /// <summary>As <see cref="Lstat(string)"/>, for a path given as raw bytes (a socket's name, which need not be UTF-8).</summary>
+    public static EntryStat? Lstat(byte[] path) => LstatAt(AtCurrentDirectory, path);
+
+    /// <summary>The entry <paramref name="name"/> in the folder open at <paramref name="folder"/>, not followed; as <see cref="Lstat(string)"/>.</summary>
     public static EntryStat? LstatAt(int folder, byte[] name)
     {
         Statx buffer;
         fixed (byte* bytes = Terminated(name))
         {
-            if (statx_bytes(folder, bytes, AtSymlinkNoFollow, StatxBasicStats, &buffer) != 0)
+            if (statx_bytes(folder, bytes, AtSymlinkNoFollow, StatxAsked, &buffer) != 0)
             {
                 return Failed(Marshal.GetLastPInvokeError());
             }
@@ -102,7 +108,7 @@ internal static unsafe partial class Posix
     {
         Statx buffer;
         byte empty = 0;
-        if (statx_bytes(descriptor, &empty, AtEmptyPath, StatxBasicStats, &buffer) != 0)
+        if (statx_bytes(descriptor, &empty, AtEmptyPath, StatxAsked, &buffer) != 0)
         {
             throw new IOException("statx failed.", Marshal.GetLastPInvokeError());
         }
@@ -120,7 +126,7 @@ internal static unsafe partial class Posix
     private static EntryStat Of(Statx buffer) =>
         (buffer.Mask & StatxNeeded) != StatxNeeded
             ? throw new IOException("statx gave too little.")
-            : new EntryStat(buffer.DeviceMajor, buffer.DeviceMinor, buffer.Inode, buffer.Links, buffer.ModeAndType);
+            : new EntryStat(buffer.DeviceMajor, buffer.DeviceMinor, buffer.Inode, buffer.Links, buffer.ModeAndType, (buffer.Mask & StatxMountId) != 0 ? buffer.MountId : 0);
 
     /// <summary>
     /// One <c>NETLINK_SOCK_DIAG</c> dump of every Unix socket in this process's network namespace, each datagram as received,
@@ -319,6 +325,7 @@ internal static unsafe partial class Posix
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(136)] public uint DeviceMajor;
         [FieldOffset(140)] public uint DeviceMinor;
+        [FieldOffset(144)] public ulong MountId;
     }
 
     /// <summary><c>struct dirent</c> as glibc returns it on 64-bit Linux (<c>dirent64</c>): the name starts at byte 19.</summary>

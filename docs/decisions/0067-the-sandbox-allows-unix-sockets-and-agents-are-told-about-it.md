@@ -35,28 +35,42 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
    over each host socket a command could reach, so connecting fails. Abstract sockets stay cut off by the command's own
    network namespace.
 
-   *As built, on record (2026-12-15, after the review of feature 0023; [ADR 0042](0042-what-comes-to-the-owner.md)):*
-   - The host's sockets come from one `NETLINK_SOCK_DIAG` dump (`UNIX_DIAG_NAME`, `UNIX_DIAG_VFS`), not `/proc/net/unix`:
-     each name as raw bytes, and the device and inode of each bound socket's file. A dump that is cut, interrupted or not
-     as the kernel writes it refuses the command (`host_socket_unsafe`).
-   - Visibility comes first, before any name is read: a socket on a file system with no mount point shown in the sandbox
-     (from `/proc/self/mountinfo`) is passed over, and so is one named in a hidden place (`/tmp`, `/run`, the home folder
-     but its toolchain binds, the data folder, the deny list), unless its folder resolves to a shown one.
+   *As built, on record (2026-12-15, after the reviews of feature 0023, round 3; [ADR 0042](0042-what-comes-to-the-owner.md)):*
+   - The host's sockets come from `NETLINK_SOCK_DIAG` dumps (`UNIX_DIAG_NAME`, `UNIX_DIAG_VFS`), not `/proc/net/unix`:
+     each name as raw bytes, and the device and inode of each bound socket's file. One dump is not one moment across its
+     datagrams, so the sockets listed are those of two dumps together. A dump that is cut, interrupted or not as the kernel
+     writes it refuses the command (`host_socket_unsafe`).
+   - Devices are superblock devices, as the dump gives them: a file's device is its mount's, from `/proc/self/mountinfo`
+     by the mount id `statx` gives (else the longest mount point over its path), never `statx`'s own device, which on
+     Btrfs is a subvolume's. A shown folder makes its mount's device visible.
+   - Visibility comes first: a socket on a file system no shown mount or folder is on is passed over unread. One named in a
+     hidden place (`/tmp`, `/run`, `/var/tmp`, the home folder but its toolchain binds, the data folder, the deny list) is
+     placed as any other if its folder resolves to a shown one; otherwise its name is looked at on the host, and it is passed
+     over only when the socket's own file is there with one link. Gone, another file, or more than one link (it may have been
+     renamed or linked into a shown folder) refuses the command; so does a name under `/proc` on a shown file system.
    - Any other name must be UTF-8 (a throwing decoder), absolute and free of control characters, or the command is
      refused. The name is looked up on the host: a socket there with the same device and inode and one link is covered
      where the sandbox shows it. Otherwise (renamed, replaced, hard-linked) its folder is searched for every entry with that
-     file and each is covered; fewer found than its links, or none, refuses the command, unless a second dump shows the
-     socket has closed since.
-   - Every folder a command may write and shares with the host (the working folder) is walked on the host side, without
-     following links or crossing mounts, and every socket file in it is covered, whoever holds it. More than 1,000,000
-     entries or 64 folders deep refuses the command.
+     file and each is covered; fewer found than its links, or none, refuses the command.
+   - A socket that would refuse the command is taken to have closed, and passed over, only when two further dumps both
+     leave it out.
+   - Every folder a command may write and shares with the host (the working folder), and the rest of its work tree when it
+     is shown read-only, is walked on the host side, without following links, and every socket file in it is covered,
+     whoever holds it. The walk enters a folder on the same mount whatever device `statx` gives it (a Btrfs subvolume) and a
+     writable mount inside; not a read-only one. More than 1,000,000 entries or 256 folders deep refuses the command with
+     `folder_too_large`: "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or
+     folders nested deeper than 256." (the limit is proposed, for the owner; [feature 0023](../features/0023-working-in-the-sandbox.md)).
+   - A command shown the rest of its work tree holds the whole tree's folder lease while it runs, so no other thread's
+     command in another subfolder of it runs at the same time.
    - `/var/tmp`, and `/var/crash`, `/var/lib/php/sessions` and `/var/metrics` where they are sticky folders anyone may
      write, are hidden with an empty folder as `/tmp` is, so no shown folder is left for a host process and a command to
      share.
-   - The self-test binds a host socket in a folder it makes in the probe's working folder, and one random abstract
-     socket, and the probe must reach neither; it binds its own socket by a relative name. It probes with python3, else
-     perl; with neither, it fails rather than pass on a claim it did not check. A `host_socket_unsafe` self-test is not
-     kept: the next command runs it again.
+   - The self-test binds a host socket in a folder it makes in the probe's working folder (through a short link in a
+     private temporary folder when the path is too long for a socket's address, never through `/proc`), and one random
+     abstract socket, and the probe must reach neither. The probe connects to a path from inside its folder by its own
+     name, so no length matters; only "refused" and "no such file" count as out of reach, any other error fails it. It binds
+     its own socket by a relative name. It probes with python3, else perl; with neither, it fails rather than pass on a
+     claim it did not check. A `host_socket_unsafe` self-test is not kept: the next command runs it again.
    - What is left is R-076; what refuses that no command could reach is R-077.
 3. **The sandbox sets the dotnet tool variables**: `DOTNET_CLI_USE_MSBUILD_SERVER=0`, `MSBUILDDISABLENODEREUSE=1`,
    `DOTNET_NOLOGO=1`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`, and `SAFFRON_SANDBOX=1`, which says a process is in Saffron's

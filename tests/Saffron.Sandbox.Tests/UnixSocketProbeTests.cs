@@ -134,6 +134,67 @@ public sealed class UnixSocketProbeTests : IDisposable
         (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
     }
 
+    // Review of round 2, the Major: a socket bound under a hidden name whose file is now somewhere a command sees. The
+    // dump still gives the hidden name; Saffron looks there, does not find the file alone, and refuses the command.
+
+    [Fact]
+    public async Task A_host_socket_bound_in_the_hidden_home_folder_and_renamed_into_a_shown_one_refuses_the_command()
+    {
+        string staging = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".saffron-test-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            Listen(Path.Combine(staging, "bound.sock"));
+            File.Move(Path.Combine(staging, "bound.sock"), Path.Combine(Shown("moved-from-home"), "moved.sock"));
+
+            (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        }
+        finally
+        {
+            Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_host_socket_bound_in_the_hidden_var_tmp_and_renamed_into_a_shown_folder_refuses_the_command()
+    {
+        string moved = Path.Combine(Shown("moved-from-var-tmp"), "moved.sock");
+        using SandboxRig hiding = new();
+        string staging = Directory.CreateDirectory(Path.Combine(hiding.Root, "staging")).FullName;
+        Listen(Path.Combine(staging, "bound.sock"));
+        File.Move(Path.Combine(staging, "bound.sock"), moved);
+
+        // The dump names /var/tmp/..., which every command's own /var/tmp hides: the file is looked for there, and is gone.
+        (await hiding.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public async Task A_host_socket_bound_in_the_hidden_home_folder_and_hard_linked_into_a_shown_one_refuses_the_command()
+    {
+        string staging = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".saffron-test-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            Listen(Path.Combine(staging, "bound.sock"));
+            File.CreateHardLink(Path.Combine(Shown("linked-from-home"), "linked.sock"), Path.Combine(staging, "bound.sock"));
+
+            (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        }
+        finally
+        {
+            Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_host_socket_bound_through_proc_into_a_shown_folder_refuses_the_command()
+    {
+        // The name the dump gives is "/proc/self/fd/N/viafd.sock": the binding process's descriptor, meaningless to Saffron.
+        const string ThroughDescriptor =
+            "import socket,sys,os\nfd=os.open(sys.argv[1],os.O_RDONLY|os.O_DIRECTORY)\ns=socket.socket(socket.AF_UNIX)\ns.bind('/proc/self/fd/%d/viafd.sock' % fd)\ns.listen(1)\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+        await HelperAsync("python3", "-c", ThroughDescriptor, Shown("through-proc"));
+
+        (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
     [Fact]
     public async Task A_host_socket_whose_name_is_not_utf8_in_a_shown_folder_refuses_the_command()
     {
@@ -247,6 +308,69 @@ public sealed class UnixSocketProbeTests : IDisposable
         inside.Kept.ShouldNotContain("FAIL");
         inside.Kept.ShouldContain("PROBED");
         outside.ShouldContain("FAIL:host-socket");
+    }
+
+    [Theory]
+    [InlineData("python3")]
+    [InlineData("perl")]
+    public async Task The_self_tests_socket_probe_reaches_a_host_socket_whose_path_is_too_long_to_connect_to_by(string tool)
+    {
+        // Review of round 2: "path too long" must never count as unreachable. The probe goes into the folder and connects by
+        // the socket's own name; run outside any sandbox it reaches the listener.
+        string folder = Directory.CreateDirectory(Path.Combine(_rig.Root, new string('l', 120))).FullName;
+        await HelperAsync("python3", "-c", "import socket,os,sys\nos.chdir(sys.argv[1])\ns=socket.socket(socket.AF_UNIX)\ns.bind('s')\ns.listen(1)\nprint('ready',flush=True)\n__import__('time').sleep(3600)", folder);
+        string target = Path.Combine(folder, "s");
+        string probe = tool == "python3"
+            ? "python3 -c " + LinuxCommandSandbox.PythonSocketProbe + " '" + target + "'"
+            : "perl -e " + LinuxCommandSandbox.PerlSocketProbe + " -- '" + target + "'";
+
+        (string outside, _) = await RunOnHostAsync("/bin/bash", "-c", "cd '" + _rig.Work + "' && " + probe + "; true");
+
+        outside.ShouldContain("FAIL:host-socket\n");
+    }
+
+    [Theory]
+    [InlineData("python3")]
+    [InlineData("perl")]
+    public async Task The_self_tests_socket_probe_fails_on_a_connect_error_other_than_refused_or_missing(string tool)
+    {
+        // A folder the probe may not search: EACCES is neither "nothing listens" nor "nothing there", so the probe proved nothing.
+        string locked = Directory.CreateDirectory(Path.Combine(_rig.Root, "locked")).FullName;
+        string target = Path.Combine(locked, "inner", "s");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.SetUnixFileMode(Path.Combine(locked, "inner"), UnixFileMode.UserRead);
+        try
+        {
+            string probe = tool == "python3"
+                ? "python3 -c " + LinuxCommandSandbox.PythonSocketProbe + " '" + target + "'"
+                : "perl -e " + LinuxCommandSandbox.PerlSocketProbe + " -- '" + target + "'";
+
+            (string outside, _) = await RunOnHostAsync("/bin/bash", "-c", "cd '" + _rig.Work + "' && " + probe + "; true");
+
+            outside.ShouldContain("FAIL:host-socket-probe");
+        }
+        finally
+        {
+            File.SetUnixFileMode(Path.Combine(locked, "inner"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task The_self_test_passes_with_a_probe_folder_whose_path_is_too_long_for_a_socket_address()
+    {
+        // Its listener is bound through a short link in Saffron's own temporary folder, and still covered.
+        string deep = Directory.CreateDirectory(Path.Combine(_rig.Work, new string('d', 110))).FullName;
+        SandboxPolicy policy = _rig.Policy with { WorkingDirectory = deep };
+
+        using SelfTestListeners listeners = _rig.Sandbox.ListenForSelfTest(policy);
+
+        listeners.Addresses[0].Length.ShouldBeGreaterThan(108);
+        foreach (string address in listeners.Addresses)
+        {
+            CommandResult result = await _rig.Runner.RunAsync(policy, "python3 -c " + LinuxCommandSandbox.PythonSocketProbe + " '" + address + "' && echo PROBED", deep, TimeSpan.FromSeconds(60), null, TestContext.Current.CancellationToken);
+            result.Kept.ShouldNotContain("FAIL");
+            result.Kept.ShouldContain("PROBED");
+        }
     }
 
     [Fact]

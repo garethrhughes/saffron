@@ -76,11 +76,14 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>
     /// ADR 0067, points 1 and 2, for the self-test, in python3: a socket pair and a listening socket in the working folder,
     /// each used, then removed; no session bus at its usual path; and no connection to any address given (a path, or
-    /// <c>@</c> and an abstract name), each a host socket. The own socket is bound by a relative name, so the working
-    /// folder's length never matters (the 108-byte limit of a socket's path). In single quotes for bash; it holds none itself.
+    /// <c>@</c> and an abstract name), each a host socket. The own socket is bound by a relative name, and each path is
+    /// connected to from inside its folder by its own name, so no path's length matters (the 108-byte limit of a socket's
+    /// address). Only "refused" and "no such file" count as out of reach; any other error fails the probe, which then proved
+    /// nothing (review of round 2). In single quotes for bash; it holds none itself.
     /// </summary>
     internal const string PythonSocketProbe =
-        "'import os, socket, sys\n"
+        "'import errno, os, socket, sys\n"
+        + "h = os.getcwd()\n"
         + "a, b = socket.socketpair(); a.sendall(b\"x\"); assert b.recv(1) == b\"x\"\n"
         + "p = \".saffron-self-test-%d.sock\" % os.getpid()\n"
         + "s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)\n"
@@ -91,27 +94,39 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "for t in sys.argv[1:]:\n"
         + "  x = socket.socket(socket.AF_UNIX)\n"
         + "  try:\n"
-        + "    x.connect(\"\\0\" + t[1:] if t.startswith(\"@\") else t); print(\"FAIL:host-socket\")\n"
-        + "  except OSError:\n"
-        + "    pass\n"
+        + "    if t.startswith(\"@\"):\n"
+        + "      x.connect(\"\\0\" + t[1:])\n"
+        + "    else:\n"
+        + "      os.chdir(os.path.dirname(t) or \"/\"); x.connect(os.path.basename(t))\n"
+        + "    print(\"FAIL:host-socket\")\n"
+        + "  except OSError as e:\n"
+        + "    if e.errno not in (errno.ECONNREFUSED, errno.ENOENT): print(\"FAIL:host-socket-probe\")\n"
+        + "  finally:\n"
+        + "    os.chdir(h)\n"
         + "assert not os.path.exists(\"/run/user/%d/bus\" % os.getuid())\n'";
 
     /// <summary>The same probes as <see cref="PythonSocketProbe"/>, in perl (its core modules only), where python3 is not installed.</summary>
     internal const string PerlSocketProbe =
-        "'use strict; use Socket;\n"
+        "'use strict; use Socket; use Cwd; use Errno;\n"
+        + "my $h = getcwd();\n"
         + "socketpair(my $a, my $b, AF_UNIX, SOCK_STREAM, 0) or die; syswrite($a, \"x\"); sysread($b, my $r, 1); $r eq \"x\" or die;\n"
         + "my $p = \".saffron-self-test-$$.sock\";\n"
         + "socket(my $s, AF_UNIX, SOCK_STREAM, 0) or die; bind($s, pack_sockaddr_un($p)) or die; listen($s, 1) or die;\n"
         + "socket(my $c, AF_UNIX, SOCK_STREAM, 0) or die; my $d; my $ok = connect($c, pack_sockaddr_un($p)) && accept($d, $s)\n"
         + "  && syswrite($c, \"y\") && sysread($d, $r, 1) && $r eq \"y\"; unlink $p; $ok or die;\n"
-        + "for my $t (@ARGV) { socket(my $x, AF_UNIX, SOCK_STREAM, 0) or die; (my $n = $t) =~ s/^\\@/\\0/;\n"
-        + "  print \"FAIL:host-socket\\n\" if connect($x, pack_sockaddr_un($n)); }\n"
+        + "for my $t (@ARGV) { socket(my $x, AF_UNIX, SOCK_STREAM, 0) or die; my $n = $t; my $on;\n"
+        + "  if ($n =~ s/^\\@/\\0/) { $on = connect($x, pack_sockaddr_un($n)); }\n"
+        + "  else { my ($f, $l) = $n =~ m{^(.*)/([^/]+)$} or die; chdir(length $f ? $f : \"/\") and $on = connect($x, pack_sockaddr_un($l)); }\n"
+        + "  if ($on) { print \"FAIL:host-socket\\n\"; } elsif (!$!{ECONNREFUSED} && !$!{ENOENT}) { print \"FAIL:host-socket-probe\\n\"; }\n"
+        + "  chdir $h or die; }\n"
         + "die if -e \"/run/user/$</bus\";\n'";
 
     /// <summary>
     /// ADR 0067, point 2, for the self-test: a socket Saffron listens on in a folder it makes in the probe's working folder
-    /// (shown to the probe), and one by a random abstract name; the probe must reach neither. The path socket is bound by
-    /// its path, or through the folder's descriptor when that is too long for a socket's address.
+    /// (shown to the probe), and one by a random abstract name; the probe must reach neither. The path socket is bound by its
+    /// path, or, when that is too long for a socket's address, through a short link to the folder in a private folder of
+    /// Saffron's under the host's temporary folder, which no command sees: the dump then names the link, which resolves to
+    /// the shown folder, where the socket is covered as any other. Never through <c>/proc</c>, which a dump's reader refuses.
     /// </summary>
     public SelfTestListeners ListenForSelfTest(SandboxPolicy policy)
     {
@@ -119,6 +134,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         string work = FolderPaths.Resolved(policy.WorkingDirectory) ?? throw new IOException("The probe's working folder cannot be resolved.");
         string folder = Directory.CreateDirectory(Path.Combine(work, ".saffron-self-test-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)))).FullName;
         List<Socket> sockets = [];
+        string? linkFolder = null;
         try
         {
             string path = Path.Combine(folder, "s");
@@ -128,24 +144,26 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
             else
             {
-                int descriptor = Posix.OpenFolder(Posix.FromRoot, Encoding.UTF8.GetBytes(folder));
-                try
+                // Made 0700 by .NET: no other user can swap the link between its making and the bind.
+                linkFolder = Directory.CreateTempSubdirectory("saffron-self-test-").FullName;
+                string link = Path.Combine(linkFolder, "l");
+                File.CreateSymbolicLink(link, folder);
+                string through = Path.Combine(link, "s");
+                if (Encoding.UTF8.GetByteCount(through) >= LongestSocketPath)
                 {
-                    sockets.Add(Listening(FormattableString.Invariant($"/proc/self/fd/{descriptor}/s")));
+                    throw new IOException("The temporary folder's path is too long for a socket's address.");
                 }
-                finally
-                {
-                    Posix.Close(descriptor);
-                }
+
+                sockets.Add(Listening(through));
             }
 
             string name = "saffron-self-test-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
             sockets.Add(Listening("\0" + name));
-            return new SelfTestListeners([path, "@" + name], new HeldListeners(sockets, folder));
+            return new SelfTestListeners([path, "@" + name], new HeldListeners(sockets, folder, linkFolder));
         }
         catch
         {
-            new HeldListeners(sockets, folder).Dispose();
+            new HeldListeners(sockets, folder, linkFolder).Dispose();
             throw;
         }
     }
@@ -170,18 +188,25 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     /// <summary>The self-test's host listeners: closed, and their folder removed, when the probe is done.</summary>
-    private sealed class HeldListeners(List<Socket> sockets, string folder) : IDisposable
+    private sealed class HeldListeners(List<Socket> sockets, string folder, string? linkFolder) : IDisposable
     {
         public void Dispose()
         {
             sockets.ForEach(socket => socket.Dispose());
-            try
+            foreach (string? made in (string?[])[linkFolder, folder])
             {
-                Directory.Delete(folder, recursive: true);
-            }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-            {
-                // Left in the probe's own folder; the next self-test makes a new one.
+                try
+                {
+                    if (made is not null)
+                    {
+                        // Recursive delete removes a link, never what it leads to.
+                        Directory.Delete(made, recursive: true);
+                    }
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+                {
+                    // Left in place; the next self-test makes new ones.
+                }
             }
         }
     }
@@ -346,7 +371,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         {
             try
             {
-                if (sources.Files.Lstat(candidate) is EntryStat folder && folder.IsDirectory
+                if (sources.Files(null).Lstat(candidate) is EntryStat folder && folder.IsDirectory
                     && (string.Equals(candidate, HostSocketSources.AlwaysHidden, StringComparison.Ordinal) || folder.IsSharedFolder))
                 {
                     shared.Add(candidate);
@@ -363,55 +388,49 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     /// <summary>
     /// ADR 0067, point 2: each place a command with these mounts could reach a host socket by, at its path in the sandbox:
-    /// the sockets one <c>NETLINK_SOCK_DIAG</c> dump lists, placed by their files (<see cref="HostSockets.Covers"/>), and every
-    /// socket file in a folder the command may write (<see cref="SocketWalk"/>). Throws <see cref="SandboxStartException"/>
+    /// the sockets two <c>NETLINK_SOCK_DIAG</c> dumps list (<see cref="SocketDumps"/>), placed by their files
+    /// (<see cref="HostSockets.Covers"/>), and every socket file in a folder the command may write or the rest of its work
+    /// tree (<see cref="SocketWalk"/>, <see cref="WalkRoots"/>). Throws <see cref="SandboxStartException"/>
     /// when any of it cannot be read or placed: the command is refused, never run with a host socket in reach.
     /// </summary>
     private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared)
     {
         IReadOnlyList<string> mounts = BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
-        uint sequence = (uint)Interlocked.Increment(ref _dumps);
-        IReadOnlyList<DiagSocket> sockets;
-        string mountInfo;
+        SocketDumps dumps = new(_sources.Dump, () => (uint)Interlocked.Increment(ref _dumps));
+        IReadOnlyList<DiagSocket> sockets = dumps.Listed();
+        MountTable table;
         try
         {
-            sockets = UnixDiag.Parse(_sources.Dump(UnixDiag.Request(sequence)), sequence);
-            mountInfo = _sources.MountInfo();
+            table = MountTable.Parse(_sources.MountInfo());
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
         }
 
-        IReadOnlySet<HostDevice> devices = HostSockets.VisibleDevices(mounts, mountInfo, _sources.Files);
-        HashSet<(uint, HostDevice)>? again = null;
-        bool StillListed(uint inode, HostDevice device)
-        {
-            // A second dump that cannot be read leaves the socket listed: the command is refused.
-            uint second = (uint)Interlocked.Increment(ref _dumps);
-            try
-            {
-                again ??= [.. UnixDiag.Parse(_sources.Dump(UnixDiag.Request(second)), second)
-                    .Where(socket => socket.FileInode is not null && socket.FileDevice is not null)
-                    .Select(socket => (socket.FileInode!.Value, socket.FileDevice!.Value))];
-            }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-            {
-                return true;
-            }
-
-            return again.Contains((inode, device));
-        }
-
-        IReadOnlyList<string> named = HostSockets.Covers(mounts, sockets, devices, _sources.Files, StillListed);
+        IHostFiles files = _sources.Files(table);
+        IReadOnlySet<HostDevice> devices = HostSockets.VisibleDevices(mounts, table, files);
+        IReadOnlyList<string> named = HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed);
         long started = Stopwatch.GetTimestamp();
-        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(HostSockets.WritableShared(mounts));
+        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, resolved.ReadOnlyAround), mounts: table);
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         SharedFoldersWalked(logger, entries, milliseconds);
         IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, inShared);
         List<string> covers = [.. named.Concat(walked).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         return covers.Count > HostSockets.MostCovers ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) : covers;
+    }
+
+    /// <summary>
+    /// The folders walked for sockets: each a command may write and shares with the host, and the rest of the work tree it is
+    /// shown read-only around the working folder (infosec F-3, F-5); the outermost of each nest only.
+    /// </summary>
+    internal static IReadOnlyList<string> WalkRoots(IReadOnlyList<string> mounts, IReadOnlyList<string> readOnlyAround)
+    {
+        List<string> roots = [.. HostSockets.WritableShared(mounts), .. readOnlyAround];
+        return [.. roots.Distinct(StringComparer.Ordinal)
+            .Where(root => !roots.Any(other => !string.Equals(other, root, StringComparison.Ordinal) && BwrapArguments.IsInside(root, other)))
+            .Order(StringComparer.Ordinal)];
     }
 
     /// <summary>The folder, as the host reaches it, has an entry.</summary>

@@ -9,6 +9,9 @@ internal interface IHostFiles
     /// <summary>The entry at <paramref name="path"/>, not followed; null when there is none. Throws <see cref="UnauthorizedAccessException"/> when a folder on the way cannot be searched.</summary>
     EntryStat? Lstat(string path);
 
+    /// <summary>As <see cref="Lstat(string)"/>, at a path given as raw bytes, as a socket's name is.</summary>
+    EntryStat? Lstat(byte[] path);
+
     /// <summary>The folder as the kernel reaches it, links followed (<see cref="FolderPaths.Resolved"/>); null when it cannot be resolved.</summary>
     string? Resolved(string folder);
 
@@ -19,12 +22,30 @@ internal interface IHostFiles
     IReadOnlyList<(byte[] Name, EntryStat Stat)> EntriesOf(string folder);
 }
 
-/// <summary>The host's own files, through <see cref="Posix"/>.</summary>
-internal sealed class SystemHostFiles : IHostFiles
+/// <summary>
+/// The host's own files, through <see cref="Posix"/>. With a <see cref="MountTable"/>, each entry's device is its mount's
+/// (<see cref="MountTable.DeviceOf"/>), the one a socket dump gives, not the one <c>statx</c> gives (infosec F-1, F-2).
+/// </summary>
+internal sealed class SystemHostFiles(MountTable? mounts) : IHostFiles
 {
-    public static SystemHostFiles Instance { get; } = new();
+    public EntryStat? Lstat(string path) => Mapped(Posix.Lstat(path), path);
 
-    public EntryStat? Lstat(string path) => Posix.Lstat(path);
+    public EntryStat? Lstat(byte[] path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Mapped(Posix.Lstat(path), Encoding.UTF8.GetString(path));
+    }
+
+    private EntryStat? Mapped(EntryStat? entry, string path)
+    {
+        if (mounts is null || entry is not EntryStat found)
+        {
+            return entry;
+        }
+
+        HostDevice device = mounts.DeviceOf(found.MountId, path);
+        return found with { DeviceMajor = device.Major, DeviceMinor = device.Minor };
+    }
 
     public string? Resolved(string folder) => FolderPaths.Resolved(folder);
 
@@ -59,7 +80,7 @@ internal sealed class SystemHostFiles : IHostFiles
             foreach ((byte[] name, _) in Posix.Entries(descriptor))
             {
                 // An entry gone since the folder was read is not there to reach.
-                if (Posix.LstatAt(descriptor, name) is EntryStat stat)
+                if (Mapped(Posix.LstatAt(descriptor, name), folder.TrimEnd('/') + "/" + Encoding.UTF8.GetString(name)) is EntryStat stat)
                 {
                     entries.Add((name, stat));
                 }

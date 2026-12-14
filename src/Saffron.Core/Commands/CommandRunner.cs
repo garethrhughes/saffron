@@ -218,7 +218,9 @@ public sealed partial class CommandRunner
         // One command at a time in a folder (infosec F-3): no other command can change a protected path between the
         // sandbox's check of it and bwrap's mount, because only a command in an overlapping folder can write there.
         // The wait has no limit of its own (a held turn's Stop or Pause cancels it); the command's timeout starts after it.
-        using IDisposable lease = await _folders.EnterAsync(policy.WorkingDirectory, cancellationToken).ConfigureAwait(false);
+        // Feature 0023, infosec F-3: a command that sees the rest of its work tree holds the whole tree, so no other thread's
+        // command in another subfolder of it runs at the same time (each would see, and could reach, the other's folder).
+        using IDisposable lease = await _folders.EnterAsync(LeasedFolder(policy), cancellationToken).ConfigureAwait(false);
         // The sandbox mounts the folder at its resolved path: a name through a link (a data folder on another disk, under the
         // hidden home folder) is not there inside it.
         string fallback = Diagnostics.FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
@@ -285,6 +287,13 @@ public sealed partial class CommandRunner
         CommandRan(_logger, exit ?? -1, timedOut, output.TotalCharacters, milliseconds);
         return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters };
     }
+
+    /// <summary>The folder a command holds while it runs: the outermost folder it is shown around its working folder, else that.</summary>
+    private static string LeasedFolder(SandboxPolicy policy) =>
+        policy.ReadOnlyAround
+            .Where(around => Diagnostics.FolderPaths.IsInside(policy.WorkingDirectory, around))
+            .OrderBy(around => around.Length)
+            .FirstOrDefault() ?? policy.WorkingDirectory;
 
     private static CommandResult Refused(string reason) =>
         new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason);

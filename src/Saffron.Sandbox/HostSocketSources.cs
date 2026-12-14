@@ -2,11 +2,11 @@ namespace Saffron.Sandbox;
 
 /// <summary>
 /// Where the host-socket cover reads the host (ADR 0067, point 2, as built): the <c>NETLINK_SOCK_DIAG</c> dump, given the
-/// request; <c>/proc/self/mountinfo</c>; the host's files; and the folders anyone may write that are hidden as <c>/tmp</c> is.
-/// A test gives its own.
+/// request; <c>/proc/self/mountinfo</c>; the host's files, each entry's device its mount's in the table given (none: as
+/// <c>statx</c> gives it); and the folders anyone may write that are hidden as <c>/tmp</c> is. A test gives its own.
 /// </summary>
 internal sealed record HostSocketSources(
-    Func<byte[], IReadOnlyList<byte[]>> Dump, Func<string> MountInfo, IHostFiles Files, IReadOnlyList<string> SharedFolderCandidates)
+    Func<byte[], IReadOnlyList<byte[]>> Dump, Func<string> MountInfo, Func<MountTable?, IHostFiles> Files, IReadOnlyList<string> SharedFolderCandidates)
 {
     /// <summary>Hidden wherever it is a folder, sticky or not.</summary>
     public const string AlwaysHidden = "/var/tmp";
@@ -18,5 +18,5 @@ internal sealed record HostSocketSources(
     public static IReadOnlyList<string> UsualSharedFolders { get; } = [AlwaysHidden, "/var/crash", "/var/lib/php/sessions", "/var/metrics"];
 
     public static HostSocketSources System { get; } =
-        new(Posix.DumpUnixSockets, static () => File.ReadAllText(HostSockets.MountInfo), SystemHostFiles.Instance, UsualSharedFolders);
+        new(Posix.DumpUnixSockets, static () => File.ReadAllText(HostSockets.MountInfo), static mounts => new SystemHostFiles(mounts), UsualSharedFolders);
 }

@@ -136,14 +136,58 @@ public sealed class HostSocketTests : IDisposable
     [Theory]
     [InlineData("/home/u/.ssh/agent.sock")]
     [InlineData("/var/tmp/s.sock")]
-    [InlineData("/proc/self/fd/7/s.sock")]
     [InlineData("/home/u/.ssh/agent\n.sock")]
-    public void A_socket_named_in_a_hidden_place_on_a_shown_file_system_whose_folder_stays_hidden_is_passed_over(string name)
+    public void A_socket_named_in_a_hidden_place_on_a_shown_file_system_and_still_there_alone_is_passed_over(string name)
     {
-        FakeFiles files = new FakeFiles().Resolves("/proc/self/fd/7", "/var/lib");
+        // Its file is where its name says, in a folder no command sees, and has no other name.
+        FakeFiles files = new FakeFiles().Socket(name, 11, Root);
 
-        Covers(files, Socket(name, 1, Root)).ShouldBeEmpty();
-        files.Looked.ShouldNotContain("/proc/self/fd/7");
+        Covers(files, Socket(name, 11, Root)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("from home", "/home/u/staging/s.sock")]
+    [InlineData("from /var/tmp", "/var/tmp/staging/s.sock")]
+    public void A_socket_bound_in_a_hidden_place_and_renamed_out_of_it_refuses_the_command(string what, string name)
+    {
+        // Review of round 2: the file now sits in a shown folder at a name the dump does not give.
+        FakeFiles files = new FakeFiles().Folder(Path.GetDirectoryName(name)!).Socket("/var/lib/thing/moved.sock", 11, Root);
+
+        Should.Throw<SandboxStartException>(() => Covers(files, Socket(name, 11, Root)), what).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public void A_socket_bound_in_a_hidden_place_and_hard_linked_out_of_it_refuses_the_command()
+    {
+        FakeFiles files = new FakeFiles().Socket("/home/u/staging/s.sock", 11, Root, links: 2).Socket("/var/lib/thing/linked.sock", 11, Root, links: 2);
+
+        Refused(files, Socket("/home/u/staging/s.sock", 11, Root));
+    }
+
+    [Fact]
+    public void A_name_in_a_hidden_place_now_holding_another_file_refuses_the_command()
+    {
+        FakeFiles files = new FakeFiles().Socket("/home/u/staging/s.sock", 12, Root);
+
+        Refused(files, Socket("/home/u/staging/s.sock", 11, Root));
+    }
+
+    [Fact]
+    public void A_socket_bound_through_proc_on_a_shown_file_system_refuses_the_command_without_a_look()
+    {
+        // "/proc/self/fd/7" named the binding process's descriptor: it means nothing in Saffron's.
+        FakeFiles files = new FakeFiles().Resolves("/proc/self/fd/7", "/var/lib/thing").Socket("/var/lib/thing/s.sock", 11, Root);
+
+        Refused(files, Socket("/proc/self/fd/7/s.sock", 11, Root));
+        files.Looked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_socket_bound_in_a_hidden_place_and_moved_that_has_closed_since_is_passed_over()
+    {
+        FakeFiles files = new FakeFiles().Folder("/home/u/staging");
+
+        HostSockets.Covers(Mounts, [Socket("/home/u/staging/s.sock", 11, Root)], new HashSet<HostDevice> { Root }, files, stillListed: (_, _) => false).ShouldBeEmpty();
     }
 
     [Fact]
@@ -156,23 +200,33 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
-    public void A_socket_named_in_a_hidden_place_whose_folder_cannot_be_resolved_is_passed_over()
+    public void A_socket_named_in_a_hidden_place_whose_folder_is_gone_refuses_the_command()
     {
         FakeFiles files = new FakeFiles().Resolves("/home/u/.gone", null);
 
-        Covers(files, Socket("/home/u/.gone/s.sock", 11, Root)).ShouldBeEmpty();
+        Refused(files, Socket("/home/u/.gone/s.sock", 11, Root));
     }
 
     [Fact]
-    public void A_name_that_is_not_utf8_in_a_hidden_place_is_passed_over_and_in_a_shown_one_refuses_the_command()
+    public void A_socket_named_in_a_hidden_place_this_user_cannot_search_is_out_of_every_commands_reach()
+    {
+        FakeFiles files = new FakeFiles().Denied("/home/u/locked/s.sock");
+
+        Covers(files, Socket("/home/u/locked/s.sock", 11, Root)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_name_that_is_not_utf8_in_a_hidden_place_is_looked_at_by_its_bytes_and_in_a_shown_one_refuses_the_command()
     {
         byte[] hidden = [.. "/home/u/caf"u8, 0xE9, .. ".sock"u8];
         byte[] shown = [.. "/var/lib/caf"u8, 0xE9, .. ".sock"u8];
 
         // A lossy decoder would read the shown name as "caf\uFFFD.sock" and could cover a file of that name instead.
         FakeFiles lossy = new FakeFiles().Socket("/var/lib/caf\uFFFD.sock", 1, Root);
+        FakeFiles there = new FakeFiles().Socket(Encoding.Latin1.GetString(hidden), 1, Root);
 
-        Covers(new FakeFiles(), Socket(hidden, 1, Root)).ShouldBeEmpty();
+        Covers(there, Socket(hidden, 1, Root)).ShouldBeEmpty();
+        Refused(new FakeFiles().Folder("/home/u"), Socket(hidden, 1, Root));
         Refused(lossy, Socket(shown, 1, Root));
     }
 
@@ -314,7 +368,7 @@ public sealed class HostSocketTests : IDisposable
             + "28 22 0:28 / /mnt/my\\040disk rw - ext4 /dev/sdc1 rw\n";
         FakeFiles files = new FakeFiles().Entry("/home/u/.dotnet", 1, new HostDevice(0, 27), socket: false, folder: true);
 
-        IReadOnlySet<HostDevice> visible = HostSockets.VisibleDevices(Mounts, mountInfo, files);
+        IReadOnlySet<HostDevice> visible = HostSockets.VisibleDevices(Mounts, MountTable.Parse(mountInfo), files);
 
         visible.ShouldBe([Root, new HostDevice(0, 27), new HostDevice(0, 28)], ignoreOrder: true);
     }
@@ -325,7 +379,41 @@ public sealed class HostSocketTests : IDisposable
     [InlineData("22 1 259:2 / /a\\04 rw - ext4 /dev/x rw\n")]
     public void A_mount_list_that_cannot_be_read_refuses_the_command(string mountInfo)
     {
-        Should.Throw<SandboxStartException>(() => HostSockets.VisibleDevices(Mounts, mountInfo, new FakeFiles())).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        Should.Throw<SandboxStartException>(() => MountTable.Parse(mountInfo)).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    // --- a file's device is its mount's, as the dump and mountinfo give it (infosec F-1, F-2: Btrfs, overlayfs)
+
+    private const string BtrfsMounts =
+        "22 1 259:2 / / rw - ext4 /dev/nvme0n1p2 rw\n"
+        + "40 22 0:45 /@home /home rw - btrfs /dev/sdb1 rw\n"
+        + "41 40 0:45 /@data /home/u/data rw - btrfs /dev/sdb1 rw\n";
+
+    [Fact]
+    public void A_files_device_is_its_mounts_by_the_mount_id_not_the_one_statx_gives()
+    {
+        // On Btrfs statx gives a subvolume's own anonymous device (0:52 here); the dump gives the file system's, 0:45.
+        MountTable table = MountTable.Parse(BtrfsMounts);
+
+        table.DeviceOf(mountId: 41, "/home/u/data/s.sock").ShouldBe(new HostDevice(0, 45));
+        table.DeviceOf(mountId: 22, "/etc/s.sock").ShouldBe(new HostDevice(259, 2));
+    }
+
+    [Fact]
+    public void A_file_whose_mount_id_is_unknown_takes_the_device_of_the_longest_mount_point_over_its_path()
+    {
+        MountTable table = MountTable.Parse(BtrfsMounts);
+
+        table.DeviceOf(mountId: 0, "/home/u/data/x/s.sock").ShouldBe(new HostDevice(0, 45));
+        table.DeviceOf(mountId: 0, "/homeless/s.sock").ShouldBe(new HostDevice(259, 2));
+    }
+
+    [Fact]
+    public void A_file_under_no_mount_at_all_refuses_the_command()
+    {
+        MountTable table = MountTable.Parse("40 22 0:45 / /home rw - btrfs /dev/sdb1 rw\n");
+
+        Should.Throw<SandboxStartException>(() => table.DeviceOf(mountId: 0, "/etc/s.sock")).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
     }
 
     [Fact]
@@ -337,6 +425,42 @@ public sealed class HostSocketTests : IDisposable
     }
 
     // --- the walk of the working folder
+
+    [Fact]
+    public void The_rest_of_the_work_tree_shown_read_only_is_walked_with_the_working_folder()
+    {
+        // Infosec F-3 and F-5: a project in a subfolder sees the rest of its work tree; a socket renamed there is reachable too.
+        IReadOnlyList<string> mounts = ["--ro-bind", "/", "/", "--ro-bind", "/srv/tree", "/srv/tree", "--bind", "/srv/tree/a", "/srv/tree/a", "--chdir", "/srv/tree/a"];
+
+        LinuxCommandSandbox.WalkRoots(mounts, ["/srv/tree"]).ShouldBe(["/srv/tree"]);
+    }
+
+    private const string NestedMounts =
+        "22 1 259:2 / / rw - ext4 /dev/nvme0n1p2 rw\n"
+        + "40 22 0:45 /@work /srv/work rw,relatime - btrfs /dev/sdb1 rw\n"
+        + "41 40 0:46 / /srv/work/cache rw,nosuid - tmpfs tmpfs rw\n"
+        + "42 40 0:47 / /srv/work/vendor ro,relatime - squashfs /dev/loop3 ro\n";
+
+    [Fact]
+    public void The_walk_enters_a_folder_on_the_same_mount_whatever_device_statx_gives_it()
+    {
+        // A Btrfs subvolume inside the working folder has a device of its own but no mount of its own: it is walked.
+        SocketWalk.Enters(40, 40, MountTable.Parse(NestedMounts)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_walk_enters_a_writable_mount_inside_the_working_folder_and_not_a_read_only_one()
+    {
+        MountTable table = MountTable.Parse(NestedMounts);
+
+        (SocketWalk.Enters(40, 41, table), SocketWalk.Enters(40, 42, table)).ShouldBe((true, false));
+    }
+
+    [Fact]
+    public void The_walk_enters_a_folder_whose_mount_it_cannot_tell()
+    {
+        SocketWalk.Enters(40, 0, MountTable.Parse(NestedMounts)).ShouldBeTrue();
+    }
 
     [Fact]
     public void Every_socket_file_in_the_working_folder_is_found_whatever_its_name()
@@ -370,14 +494,14 @@ public sealed class HostSocketTests : IDisposable
         }
 
         SocketWalk.Find([work], mostEntries: 5).ShouldBeEmpty();
-        Should.Throw<SandboxStartException>(() => SocketWalk.Find([work], mostEntries: 4)).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        Should.Throw<SandboxStartException>(() => SocketWalk.Find([work], mostEntries: 4)).Reason.ShouldBe(SandboxReasons.FolderTooLarge);
     }
 
     [Fact]
-    public void The_walk_reads_a_million_entries_and_64_levels_before_it_refuses()
+    public void The_walk_reads_a_million_entries_and_256_levels_before_it_refuses()
     {
         // Decided on record (2026-12-15): a checkout holding many worktrees (about 136,000 entries) is walked, not refused.
-        (SocketWalk.MostEntries, SocketWalk.Deepest).ShouldBe((1_000_000, 64));
+        (SocketWalk.MostEntries, SocketWalk.Deepest).ShouldBe((1_000_000, 256));
     }
 
     [Fact]
@@ -397,7 +521,7 @@ public sealed class HostSocketTests : IDisposable
         Directory.CreateDirectory(Path.Combine(work, "a", "b", "c"));
 
         SocketWalk.Find([work], deepest: 3).ShouldBeEmpty();
-        Should.Throw<SandboxStartException>(() => SocketWalk.Find([work], deepest: 2)).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        Should.Throw<SandboxStartException>(() => SocketWalk.Find([work], deepest: 2)).Reason.ShouldBe(SandboxReasons.FolderTooLarge);
     }
 
     [Fact]
@@ -433,6 +557,44 @@ public sealed class HostSocketTests : IDisposable
         }
     }
 
+    // --- the dumps (infosec F-4: one dump is not atomic across its datagrams)
+
+    [Fact]
+    public void The_sockets_listed_are_those_of_two_dumps_together()
+    {
+        SocketDumps dumps = Dumps([PathSocket("/srv/a.sock"u8.ToArray(), 1, Root)], [PathSocket("/srv/b.sock"u8.ToArray(), 2, Root)]);
+
+        dumps.Listed().Select(socket => socket.FileInode).ShouldBe([1u, 2u], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void A_socket_listed_in_either_of_two_further_dumps_is_still_listed()
+    {
+        SocketDumps dumps = Dumps([], [], [], [PathSocket("/srv/a.sock"u8.ToArray(), 1, Root)]);
+        _ = dumps.Listed();
+
+        dumps.StillListed(1, Root).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_socket_missing_from_both_further_dumps_has_closed()
+    {
+        SocketDumps dumps = Dumps([], [], [PathSocket("/srv/b.sock"u8.ToArray(), 2, Root)], []);
+        _ = dumps.Listed();
+
+        dumps.StillListed(1, Root).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_further_dump_that_cannot_be_made_leaves_the_socket_listed()
+    {
+        int made = 0;
+        SocketDumps dumps = new(request => ++made > 2 ? throw new IOException("gone") : [Dump(RequestSequence(request), [])], () => (uint)made + 1);
+        _ = dumps.Listed();
+
+        dumps.StillListed(1, Root).ShouldBeTrue();
+    }
+
     // --- the folders anyone may write
 
     [Fact]
@@ -442,7 +604,7 @@ public sealed class HostSocketTests : IDisposable
             .Entry("/var/tmp", 1, Root, socket: false, folder: true, mode: 0x4000 | 0x1ED)
             .Entry("/var/crash", 2, Root, socket: false, folder: true, mode: 0x4000 | 0x3FF)
             .Entry("/var/metrics", 3, Root, socket: false, folder: true, mode: 0x4000 | 0x1FF);
-        HostSocketSources sources = HostSocketSources.System with { Files = files };
+        HostSocketSources sources = HostSocketSources.System with { Files = _ => files };
 
         LinuxCommandSandbox.SharedFolders(sources).ShouldBe(["/var/tmp", "/var/crash"]);
     }
@@ -466,6 +628,16 @@ public sealed class HostSocketTests : IDisposable
     }
 
     // --- helpers
+
+    /// <summary>Dumps that answer each request in turn with the sockets given for it, under the request's own sequence number.</summary>
+    private static SocketDumps Dumps(params byte[][][] each)
+    {
+        int made = 0;
+        uint next = 100;
+        return new(request => [Dump(RequestSequence(request), each[made++])], () => next++);
+    }
+
+    private static uint RequestSequence(byte[] request) => BinaryPrimitives.ReadUInt32LittleEndian(request.AsSpan(8));
 
     private void Listen(string path)
     {
@@ -591,6 +763,9 @@ public sealed class HostSocketTests : IDisposable
             Looked.Add(path);
             return _denied.Contains(path) ? throw new UnauthorizedAccessException() : _entries.TryGetValue(path, out EntryStat entry) ? entry : null;
         }
+
+        /// <summary>A raw name, one character for each byte: the ASCII names the tests use read as themselves.</summary>
+        public EntryStat? Lstat(byte[] path) => Lstat(Encoding.Latin1.GetString(path));
 
         public string? Resolved(string folder)
         {

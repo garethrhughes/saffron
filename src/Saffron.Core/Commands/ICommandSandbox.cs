@@ -196,6 +196,12 @@ public static class SandboxReasons
     /// so the command is refused rather than run with it in reach. The next command is checked again.
     /// </summary>
     public const string HostSocketUnsafe = "host_socket_unsafe";
+
+    /// <summary>
+    /// ADR 0067, point 2: a folder a command may write, or the rest of its work tree, holds more entries, or nests deeper,
+    /// than Saffron walks for sockets before each command (proposed, for the owner). The command is refused.
+    /// </summary>
+    public const string FolderTooLarge = "folder_too_large";
 }
 
 /// <summary>What the agent and the user are told for each of <see cref="SandboxReasons"/>: Core's plain sentences.</summary>
@@ -204,9 +210,17 @@ public static class SandboxMessages
     private const string Lead = "Commands can't run on this machine: ";
     private const string Tail = " Saffron did not run it. Don't try commands again in this turn; the file tools still work.";
 
-    public static string For(string reason) => reason == SandboxReasons.ProtectedPathUnsafe
-        ? "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work."
-        : Lead + Cause(reason) + Tail;
+    /// <summary>Feature 0023, round 3: the walk's limit, proposed for the owner. The row and the agent read the same sentence.</summary>
+    private const string FolderTooLargeText =
+        "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.";
+
+    public static string For(string reason) => reason switch
+    {
+        SandboxReasons.ProtectedPathUnsafe =>
+            "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work.",
+        SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        _ => Lead + Cause(reason) + Tail,
+    };
 
     /// <summary>What is missing, in a few words: the row's tail shows this.</summary>
     public static string Cause(string reason) => reason switch
@@ -220,6 +234,7 @@ public static class SandboxMessages
         SandboxReasons.ProtectedPathUnsafe => "a protected folder in this thread's folder is a link, missing or moved.",
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
         SandboxReasons.HostSocketUnsafe => "a socket on this machine is at a path Saffron can't cover safely.",
+        SandboxReasons.FolderTooLarge => FolderTooLargeText,
         _ => "Saffron's sandbox couldn't start.",
     };
 }

@@ -129,9 +129,8 @@ The reviewer and infosec both blocked the first build. What changed, by their fi
   hidden place, is passed over before its name is read (a hidden name whose folder resolves to a shown one is placed after
   all). Any other is found by its name and its inode checked; a renamed or hard-linked socket is found in its folder or the
   command is refused; a name that is not UTF-8, relative, or holds a control character refuses it. The working folder is
-  walked for every socket file, nothing skipped, up to 1,000,000 entries and 64 deep (decided on record, 2026-12-15: the
-  main checkout with fifteen worktrees, about 136,000 entries, walks in about 0.35 s warm, a worktree in about 20 ms; the
-  count and milliseconds are logged at debug level). `/var/tmp` and the other usual folders anyone may write are
+  walked for every socket file, nothing skipped, up to 1,000,000 entries (the depth limit and refusal are as changed in
+  round 3, below; the count and milliseconds are logged at debug level). `/var/tmp` and the other usual folders anyone may write are
   hidden as `/tmp` is. Concurrent commands are recorded in R-076 (c). P/Invoke in `Posix`, `UnixDiag`, `SocketWalk`,
   `HostFiles`.
 - **B. The self-test.** A `host_socket_unsafe` answer is not kept: the next command checks again. Its own socket is bound
@@ -149,6 +148,34 @@ The reviewer and infosec both blocked the first build. What changed, by their fi
   cut at 300 characters. Every thread takes the project's commands when it starts, a `thread_definition` row of kind
   `commands` (a workflow copy's own when it has one), and its preamble reads only that.
 - A workflow whose first block is `run: project.commands.check` gets no check before it.
+
+## As built after the second review, 2026-12-15 (round 3)
+
+The reviewer blocked on one Major; infosec approved with comments and asked for F-1 and F-3 before merge.
+
+- **The Major: a hidden name was trusted.** A socket bound in the home folder or `/var/tmp` and then renamed or
+  hard-linked into a shown folder, or bound through `/proc/self/fd/N`, was passed over. Now a socket named in a hidden
+  place, on a file system a command sees, is passed over only when its own file is still at that name with one link; gone,
+  another file or more than one link refuses the command unless two further dumps show it closed; a `/proc` name refuses.
+  The four reproductions are host-only tests in `UnixSocketProbeTests`; the reviewer's ten cases all end refused or with
+  the command refused.
+- **F-1, F-2: devices.** A file's device is its mount's superblock device (`MountTable`, from `mountinfo` by `statx`'s
+  mount id, else the longest mount point), as the dump gives it. Tested with mount lists fed through a seam: Btrfs needs a
+  loop mount, which needs root here, so no `[HostOnly]` Btrfs test was added.
+- **F-3: the work-tree lease.** A command shown the rest of its work tree holds the whole tree's lease
+  (`WorkTreeLeaseTests`), and the rest of the work tree is walked too.
+- **F-4: two dumps.** The sockets listed are two dumps together; a socket is taken to have closed only when two further
+  dumps leave it out (`SocketDumps`).
+- **F-5: the walk crosses by mount, not device.** Btrfs subvolumes are walked; a writable mount inside is walked, a
+  read-only one is not (R-076 (g)).
+- **The walk limit: proposed, for the owner.** 1,000,000 entries and 256 deep; past either the command is refused with
+  `folder_too_large`, and the row and the agent read "Saffron could not check the project folder for sockets: it holds
+  more than 1,000,000 files or folders nested deeper than 256." Saffron's own walk of the main checkout (135,750
+  entries) takes about 0.30 s with a warm cache; a cold cache is not measured (dropping the cache needs root).
+- **The self-test's long path.** Where the probe folder's path is too long for a socket's address, the host listener is
+  bound through a short link in a private temporary folder; the probe connects from inside the folder by the socket's own
+  name; only "refused" and "no such file" count as out of reach, any other connect error fails the probe.
+- **Records.** R-076 and R-077 rewritten (F-6, what is left of F-4, F-7, F-8); ADR 0067 point 2 as built.
 
 ## Checks
 

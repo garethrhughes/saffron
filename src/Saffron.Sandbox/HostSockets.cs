@@ -10,8 +10,8 @@ namespace Saffron.Sandbox;
 /// still reach is covered with an empty, read-only file after every other mount, so connecting to it fails. The host's sockets
 /// come from one <c>NETLINK_SOCK_DIAG</c> dump (<see cref="UnixDiag"/>): each name raw, and the device and inode of each
 /// socket's file. A socket counts only by its file: one on a device no mount shows (the sandbox's own <c>/tmp</c>, <c>/run</c>
-/// and <c>/dev</c> replace the host's) or named under a hidden place is passed over unread. Any other is found by its name and
-/// checked by its inode; one that is not where its name says, or has more names than are found, refuses the command
+/// and <c>/dev</c> replace the host's) is passed over unread; one named under a hidden place is passed over only when its file
+/// is still there alone. Any other is found by its name and checked by its inode; one that is not where its name says, or has more names than are found, refuses the command
 /// (<see cref="SandboxReasons.HostSocketUnsafe"/>), as does a name that cannot be read. Abstract sockets are cut off by the
 /// command's own network namespace. Nothing about a path is logged; the caller logs a count.
 /// </summary>
@@ -83,15 +83,12 @@ internal static class HostSockets
                 continue;
             }
 
-            // A name in a hidden place never refuses a command. Its folder is still resolved where it can be: a host process
-            // may have bound through a link there that leads to a shown folder.
+            // Review of round 2: a name in a hidden place says where the socket was bound, not where its file is now. Its
+            // file is looked for there; anywhere else (renamed or hard-linked out, or the name now another file's) it could
+            // be in a shown folder under a name the dump does not give, and the command is refused.
             if (Hidden(raw, name))
             {
-                if (ThroughHidden(laid, name, files) is string shown)
-                {
-                    covers.UnionWith(Unless(() => Places(laid, shown, inode, device, files), inode, device, stillListed));
-                }
-
+                covers.UnionWith(Unless(() => ThroughHidden(laid, name, inode, device, files), inode, device, stillListed));
                 continue;
             }
 
@@ -103,25 +100,18 @@ internal static class HostSockets
 
     /// <summary>
     /// The file systems a command with <paramref name="mounts"/> sees any part of: each device with a mount point shown in the
-    /// sandbox (from <c>/proc/self/mountinfo</c>, <paramref name="mountInfo"/>), and each device a shown folder is on.
-    /// Throws when the mount list cannot be read.
+    /// sandbox (from <paramref name="table"/>), and the device of the mount each shown folder is on. Each is a superblock's
+    /// device, as the dump gives a socket's (infosec F-1, F-2), never a Btrfs subvolume's own.
     /// </summary>
-    public static IReadOnlySet<HostDevice> VisibleDevices(IReadOnlyList<string> mounts, string mountInfo, IHostFiles files)
+    public static IReadOnlySet<HostDevice> VisibleDevices(IReadOnlyList<string> mounts, MountTable table, IHostFiles files)
     {
         ArgumentNullException.ThrowIfNull(mounts);
-        ArgumentNullException.ThrowIfNull(mountInfo);
+        ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(files);
         List<(string Target, string? Source)> laid = Laid(mounts);
         HashSet<HostDevice> visible = [];
-        foreach (string line in mountInfo.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach ((string point, HostDevice device) in table.Mounts)
         {
-            // "36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw": the device, then the root, then the mount point.
-            string[] fields = line.Split(' ');
-            if (fields.Length < 5 || Device(fields[2]) is not HostDevice device || Unescaped(fields[4]) is not string point)
-            {
-                throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
-            }
-
             if (SeenAt(laid, point).Count > 0)
             {
                 visible.Add(device);
@@ -326,10 +316,43 @@ internal static class HostSockets
     }
 
     /// <summary>
-    /// The name in a hidden place, at the path its folder resolves to, when that is a shown place; null when it stays hidden
-    /// or cannot be read or resolved. A name through <c>/proc</c> names another process's descriptors and is not resolved here.
+    /// Where a socket named in a hidden place shows, if anywhere. Its folder is resolved: through a link to a shown folder, it
+    /// is placed there as any other (<see cref="Places"/>). Otherwise its name is looked at on the host, byte for byte: the
+    /// socket itself there with one link is out of every command's reach, as is a name this user cannot search the way to.
+    /// Anything else refuses the command: the name is gone, another file's, or one of several (the file may have been renamed
+    /// or linked into a shown folder), or it is under <c>/proc</c>, which named the binding process's own descriptors.
     /// </summary>
-    private static string? ThroughHidden(List<(string Target, string? Source)> laid, byte[] name, IHostFiles files)
+    private static IEnumerable<string> ThroughHidden(List<(string Target, string? Source)> laid, byte[] name, uint inode, HostDevice device, IHostFiles files)
+    {
+        if (name.AsSpan().StartsWith("/proc/"u8))
+        {
+            throw Unsafe();
+        }
+
+        if (Shown(laid, name, files) is string shown)
+        {
+            return Places(laid, shown, inode, device, files);
+        }
+
+        EntryStat? entry;
+        try
+        {
+            entry = files.Lstat(name);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return [];
+        }
+        catch (IOException failure)
+        {
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+        }
+
+        return entry is EntryStat here && IsIt(here, inode, device) && here.Links == 1 ? [] : throw Unsafe();
+    }
+
+    /// <summary>The name, its folder resolved, when that is a shown place; null when it stays hidden or cannot be read or resolved.</summary>
+    private static string? Shown(List<(string Target, string? Source)> laid, byte[] name, IHostFiles files)
     {
         string text;
         try
@@ -341,7 +364,7 @@ internal static class HostSockets
             return null;
         }
 
-        if (text.StartsWith("/proc/", StringComparison.Ordinal) || Path.GetDirectoryName(text) is not string parent)
+        if (Path.GetDirectoryName(text) is not string parent)
         {
             return null;
         }
@@ -405,41 +428,6 @@ internal static class HostSockets
         }
 
         return text.Length == 0 || text.Any(char.IsControl) ? throw Unsafe() : text;
-    }
-
-    /// <summary>A <c>major:minor</c> field.</summary>
-    private static HostDevice? Device(string field)
-    {
-        string[] parts = field.Split(':');
-        return parts.Length == 2 && uint.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out uint major)
-            && uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint minor)
-            ? new HostDevice(major, minor)
-            : null;
-    }
-
-    /// <summary>A mountinfo path, its octal escapes (<c>\040</c> for a space) undone; null when one is not three octal digits or the path is not absolute.</summary>
-    private static string? Unescaped(string field)
-    {
-        StringBuilder text = new();
-        for (int index = 0; index < field.Length; index++)
-        {
-            if (field[index] != '\\')
-            {
-                text.Append(field[index]);
-                continue;
-            }
-
-            if (index + 3 >= field.Length || !field[(index + 1)..(index + 4)].All(digit => digit is >= '0' and <= '7'))
-            {
-                return null;
-            }
-
-            text.Append((char)Convert.ToInt32(field[(index + 1)..(index + 4)], 8));
-            index += 3;
-        }
-
-        string unescaped = text.ToString();
-        return unescaped.StartsWith('/') ? unescaped : null;
     }
 
     private static SandboxStartException Unsafe() => new(SandboxReasons.HostSocketUnsafe);
