@@ -273,7 +273,16 @@ internal sealed partial class ThreadEngine
                         break;
                     case EventKinds.StepFinished when stored.StepExecutionId is string id && byExecution.TryGetValue(id, out int at)
                         && ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
-                        found[at] = found[at] with { Outcome = finished.Outcome, Output = finished.Outcome == StepOutcomes.Completed ? finished.Output : null };
+                        found[at] = found[at] with
+                        {
+                            Outcome = finished.Outcome,
+                            Output = finished.Outcome == StepOutcomes.Completed ? finished.Output : null,
+
+                            // Feature 0023, AC-9: the check before the change, when it failed, is said at the top as a skip is.
+                            Note = found[at].Step == StartingCheck.StepId && finished is { Outcome: StepOutcomes.Completed, Output: JsonElement ran } && StartingCheck.Failed(ran)
+                                ? StartingCheck.FailedNote
+                                : found[at].Note,
+                        };
                         break;
                     case EventKinds.Skipped when ReadPayload(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
                         // ADR 0064: a skip no condition made says why, as Stages does.

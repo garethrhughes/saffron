@@ -113,8 +113,10 @@ internal sealed partial class ThreadEngine
                 entry.Reason = ThreadStateReason.None;
                 PrepareStep(entry, begins: true, ops);
                 ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                sent = workflow.Compose();
-                (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: sent.Length, walked: walk);
+
+                // Feature 0023, AC-9: after Carry on the next step may be a run or report step, which is sent nothing.
+                sent = workflow.Running is null ? string.Empty : workflow.Compose();
+                (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length, walked: walk);
                 ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
                 shown.Add(workflow.Header!);
             }
@@ -268,6 +270,14 @@ internal sealed partial class ThreadEngine
     /// <remarks>Its hint names the agent Request changes goes to, and the loop's round and cap (ThreadCards).</remarks>
     private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq)
     {
+        if (gate.Own)
+        {
+            // Feature 0023, AC-9: the check's last lines, Carry on and Stop.
+            string output = workflow.Outputs.TryGetValue(StartingCheck.StepId, out JsonElement ran) ? StartingCheck.OutputOf(ran) : string.Empty;
+            JsonElement lines = JsonSerializer.SerializeToElement(SaffronPreamble.LastLines(output), EventJson.Default.String);
+            return new GateCard(requestSeq, gate.StepId, [EventProjection.ShownField(RunStepOutput.OutputField, "text", lines)], gate.Answers) { Kind = GateCardKind.CheckFailsBefore };
+        }
+
         LoopBlock? loop = workflow.Walker.LoopAround(workflow.Frames);
         return new(
             requestSeq,

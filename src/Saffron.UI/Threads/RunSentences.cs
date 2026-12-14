@@ -113,6 +113,12 @@ public static class RunSentences
 
     /// <summary>The sign-off card's buttons (ThreadCards, DQ-10).</summary>
     public const string Approve = "Approve";
+
+    /// <summary>Feature 0023, AC-9 (DQ-229, the owner's words; the look is the sign-off card's): the check failed on the starting code.</summary>
+    public const string CheckFailsBefore = "The check fails before any change.";
+
+    /// <summary>Feature 0023, AC-9: the check's question's way on, in the place of Approve.</summary>
+    public const string CarryOn = "Carry on";
     public const string RequestChanges = "Request changes";
 
     /// <summary>What a screen reader is told once when a rounds or sign-off card appears (as the approval card's, section 6.3).</summary>
@@ -295,6 +301,9 @@ public static class RunSentences
         ToolCallDecision.DeniedByYou when status == ToolCallStatus.Denied => "denied by you",
         ToolCallDecision.AllowedOnce => "allowed once · " + ToolStatus(status),
         ToolCallDecision.AlwaysAllowed => "always allowed · " + ToolStatus(status),
+
+        // Feature 0023, AC-11, by DQ-41's words: a project command allowed for the thread.
+        ToolCallDecision.AllowedForThread => "allowed · " + ToolStatus(status),
         _ => ToolStatus(status),
     };
 
@@ -328,6 +337,9 @@ public static class RunSentences
     public const string Deny = "Deny";
     /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>
     public const string AlwaysAllowExact = "Always allow this exact command";
+
+    /// <summary>Feature 0023, AC-11 (DQ-230; the button looks as Always allow does): a project's named command, for this thread.</summary>
+    public const string AllowForThread = "Allow for this thread";
 
     /// <summary>The filler at the end of the card's buttons (the frame's "The developer is paused").</summary>
     public const string AgentPaused = "The agent is paused";

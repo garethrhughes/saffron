@@ -1,0 +1,382 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Core.Threads;
+using Saffron.Core.Workflows;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0023, AC-8 to AC-11 (ADR 0067, points 5 and 6): a workflow that runs the project's check runs it once on the
+/// starting tree and asks before going on when it fails; a project's named command allowed for the thread runs again there
+/// without asking while its text is the same. Against a real SQLite file, the fake provider and the stand-in sandbox, which
+/// runs each command as a plain child process.
+/// </summary>
+public sealed class StartingCheckTests : IAsyncDisposable
+{
+    private const string Task = "Make the tests pass";
+    private const string Built = """{"summary":"Made it."}""";
+
+    private readonly EngineFixture _fixture = new();
+    private string _projectId = string.Empty;
+    private string _project = string.Empty;
+
+    public StartingCheckTests()
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: project.commands.check
+              - agent: reviewer
+            """);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string HomeRoot => Path.Combine(_fixture.HomeDirectory!, AppIdentity.GlobalFolderName);
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    // --- AC-8: the check runs first
+
+    [Fact]
+    public async Task A_passing_check_runs_once_before_the_first_step_and_the_workflow_goes_on()
+    {
+        await StartWithCheckAsync("exit 0");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        Steps().ShouldBe([StartingCheck.StepId, "developer", "tests", "reviewer"]);
+        OutputField(StartingCheck.StepId, "exit_code").ShouldBe("0");
+    }
+
+    [Fact]
+    public async Task The_check_before_the_change_is_not_a_pill_and_is_named_in_the_stage_list()
+    {
+        await StartWithCheckAsync("exit 0");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        StagesView view = await StagesAsync(thread);
+
+        view.Pills.Select(pill => pill.Step).ShouldBe(["developer", "tests", "reviewer"]);
+        StageRow first = view.Sections[0].Rows[0];
+        (first.Name, first.Number, first.Mark).ShouldBe((StartingCheck.RowName, (int?)null, StageMark.Done));
+        view.Sections[0].Rows[1].Number.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task The_developer_is_still_told_it_is_step_1_of_3()
+    {
+        await StartWithCheckAsync("exit 0");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        _fixture.Provider.Requests[0].UserMessage.ShouldContain("You are step 1 of 3 of a workflow");
+    }
+
+    [Fact]
+    public async Task A_workflow_whose_optional_check_the_project_lacks_runs_no_check_first()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: project.commands.check
+                optional: true
+            """);
+        await StartWithCheckAsync(commands: null);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Steps().ShouldBe(["developer"]);
+    }
+
+    [Fact]
+    public async Task A_workflow_file_cannot_take_the_checks_id()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - id: baseline
+                agent: developer
+            """);
+        await StartWithCheckAsync("exit 0");
+
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token);
+
+        started.ShouldBeOfType<AgentRefused>().Reason.ShouldContain("reserved for Saffron's check before the change");
+    }
+
+    // --- AC-9: a failing check asks first
+
+    [Fact]
+    public async Task A_failing_check_asks_with_its_last_lines_before_any_step_runs()
+    {
+        await StartWithCheckAsync("printf 'one\\ntwo\\n'; exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+
+        view.Gate!.Kind.ShouldBe(GateCardKind.CheckFailsBefore);
+        view.Gate.Answers.ShouldBe([StartingCheck.CarryOn]);
+        view.Gate.Shown.Single().Lines.ShouldBe(["one", "two"]);
+        (view.Header!.State, view.Header.Reason).ShouldBe((ThreadState.NeedsYou, ThreadStateReason.Gate));
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Stop_at_the_failing_check_stops_the_thread_and_runs_nothing()
+    {
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        _fixture.Provider.Requests.ShouldBeEmpty();
+        Steps().ShouldBe([StartingCheck.StepId, StartingCheck.GateId]);
+    }
+
+    [Fact]
+    public async Task Carry_on_starts_the_workflow_and_every_later_step_is_told_the_check_already_failed()
+    {
+        await StartWithCheckAsync("printf 'broken before\\n'; exit 1");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await CarryOnAsync(thread);
+
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        _fixture.Provider.Requests.Count.ShouldBe(2);
+        foreach (string sent in _fixture.Provider.Requests.Select(request => request.UserMessage))
+        {
+            sent.ShouldContain(SaffronPreamble.CheckFailedLead + "\n\n```\nbroken before\n```");
+        }
+    }
+
+    [Fact]
+    public async Task Carried_on_the_stage_list_and_the_report_say_the_check_failed_before_the_change()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: project.commands.check
+              - report:
+                  from: all
+            """);
+        await StartWithCheckAsync("exit 1");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await CarryOnAsync(thread);
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        StagesView view = await StagesAsync(thread);
+        string report = File.ReadAllText(ReportPath());
+
+        StageRow check = view.Sections.SelectMany(section => section.Rows).First();
+        (check.Name, check.Mark, check.Note).ShouldBe((StartingCheck.RowName, StageMark.Failed, StartingCheck.FailedNote));
+        report.ShouldStartWith(StartingCheck.FailedNote + "\n\n");
+    }
+
+    [Fact]
+    public async Task A_message_while_the_check_is_asked_about_is_refused_as_at_any_gate()
+    {
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Revise, "Fix it"), Token)).ShouldBe(SendBlock.ThreadBusy);
+    }
+
+    // --- AC-10: a restart
+
+    [Fact]
+    public async Task A_thread_waiting_at_the_failing_check_after_a_restart_asks_again_and_never_reruns_it()
+    {
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+            await view.WaitForAsync(seen => seen.Gate is not null);
+        }
+
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        await CarryOnAsync(thread, answerCheck: false);
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        Steps().ShouldBe([StartingCheck.StepId, StartingCheck.GateId, "developer", "tests", "reviewer"]);
+    }
+
+    [Fact]
+    public async Task A_thread_restarted_after_its_check_passed_goes_on_without_running_it_again()
+    {
+        await StartWithCheckAsync("exit 0");
+        TurnGate developing = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(developing).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+            await developing.Reached.WaitAsync(Patience.Limit, Token);
+        }
+
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        Steps().Count(step => step == StartingCheck.StepId).ShouldBe(1);
+    }
+
+    // --- AC-11: a project's command allowed for the thread
+
+    [Fact]
+    public async Task A_project_command_allowed_for_the_thread_runs_again_there_without_asking()
+    {
+        await StartWithCheckAsync("exit 0");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.ForThread);
+        (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["1"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe(["user", "thread_rule"]);
+        view.Items.OfType<ToolCallItem>().Select(row => row.Decision).ShouldBe([ToolCallDecision.AllowedForThread, ToolCallDecision.AllowedForThread]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.decision') FROM event WHERE kind = 'tool_result' ORDER BY seq").ShouldBe(["allowed_for_thread", "allowed_for_thread"]);
+    }
+
+    [Fact]
+    public async Task A_project_command_allowed_for_one_thread_is_asked_about_in_another()
+    {
+        await StartWithCheckAsync("exit 0");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId first = await StartAsync();
+        await AnswerEveryApprovalAsync(first, ApprovalAnswer.AlwaysAllow, ThreadState.Done);
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId second = await StartAsync();
+        await using ThreadView view = _fixture.Observe(second);
+
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.ForThread);
+    }
+
+    private async System.Threading.Tasks.Task StartWithCheckAsync(string? commands)
+    {
+        await _fixture.StartAsync();
+        _project = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(_project);
+        if (commands is not null)
+        {
+            WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: \"" + commands.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"\n");
+        }
+
+        _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_project, Token)).ProjectId;
+    }
+
+    private async Task<ThreadId> StartAsync()
+    {
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token);
+        return result.ShouldBeOfType<ThreadStarted>().Id;
+    }
+
+    private async System.Threading.Tasks.Task AnswerApprovalAsync(ThreadView view, ThreadId thread, ApprovalAnswer answer)
+    {
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForAsync(seen => seen.Approval is null);
+    }
+
+    /// <summary>The check is allowed, then Carry on is pressed at its question.</summary>
+    private async System.Threading.Tasks.Task CarryOnAsync(ThreadId thread, bool answerCheck = true)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        if (answerCheck)
+        {
+            await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        }
+
+        await view.WaitForAsync(seen => seen.Gate is not null);
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Gate is null);
+    }
+
+    /// <summary>Answers each approval as it is asked, until the thread rests at <paramref name="state"/>.</summary>
+    private async System.Threading.Tasks.Task AnswerEveryApprovalAsync(ThreadId thread, ApprovalAnswer answer, ThreadState state)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        while (true)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null || (seen.Header?.State == state && seen.Approval is null));
+            if (view.Approval is not ApprovalCard card)
+            {
+                return;
+            }
+
+            (await Threads.AnswerAsync(thread, card.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq);
+        }
+    }
+
+    private async Task<StagesView> StagesAsync(ThreadId thread)
+    {
+        await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        return views.Current;
+    }
+
+    private string ReportPath() =>
+        Path.Combine(
+            _fixture.Paths.ReportDirectory(_fixture.Column("SELECT thread_id FROM event WHERE kind = 'report_written'").Single()),
+            _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single());
+
+    private IReadOnlyList<string> Steps() =>
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq");
+
+    private string OutputField(string step, string field) =>
+        _fixture.Column($"SELECT json_extract(payload_json, '$.output.{field}') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = '{step}' ORDER BY seq DESC LIMIT 1").Single();
+}

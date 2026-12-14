@@ -14,8 +14,10 @@ internal sealed class SandboxRig : IDisposable
 {
     private readonly List<string> _tags = [];
 
-    public SandboxRig()
+    /// <param name="inSandbox">Whether the tests run inside Saffron's sandbox (feature 0023, AC-13): the rig is then refused.</param>
+    public SandboxRig(bool? inSandbox = null)
     {
+        InSandbox.Refuse(inSandbox ?? InSandbox.Now);
         Assert.SkipUnless(OperatingSystem.IsLinux() && File.Exists(LinuxCommandSandbox.BwrapPath), "bwrap is not installed at " + LinuxCommandSandbox.BwrapPath + ".");
         // Not under /tmp, which every sandbox replaces with its own: the data folder must be hidden by its own rule for
         // F2 and R052 to test it (review M3). Not under the home folder either.

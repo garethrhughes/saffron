@@ -11,6 +11,9 @@ namespace Saffron.Core.Commands;
 /// </summary>
 public static class CommandPolicy
 {
+    /// <summary>ADR 0067, point 3: set to <c>1</c> in every command's environment. It says the process is in Saffron's sandbox, and promises nothing else.</summary>
+    public const string SandboxVariable = "SAFFRON_SANDBOX";
+
     /// <summary>The folder in the data folder a turn with no repository of its own has its git pinned to; never made (contract 8).</summary>
     public const string NoRepositoryFolder = "no-git-repository";
 
@@ -88,6 +91,14 @@ public static class CommandPolicy
             ["LANG"] = "C.UTF-8",
             ["TERM"] = "dumb",
             ["TMPDIR"] = "/tmp",
+
+            // ADR 0067, point 3: no build server or reused node outlives the command (the sandbox kills what it leaves), no
+            // banner or telemetry, and a name that says the process is in Saffron's sandbox and promises nothing else.
+            ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0",
+            ["MSBUILDDISABLENODEREUSE"] = "1",
+            ["DOTNET_NOLOGO"] = "1",
+            ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
+            [SandboxVariable] = "1",
 
             // Review round 3 of slice 2c (contract 7): the agent's git uses the thread's repository wherever a command runs,
             // and discovery never climbs above the work tree's folder.

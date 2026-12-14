@@ -90,7 +90,7 @@ public sealed class WorkflowWalker
         ArgumentNullException.ThrowIfNull(definition);
         Definition = definition;
         _commands = commands ?? new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (WorkflowBlock block in definition.AllBlocks().Where(IsStep))
+        foreach (WorkflowBlock block in definition.AllBlocks().Where(block => IsStep(block) && !block.Own))
         {
             _numbers[block] = _numbers.Count + 1;
         }
@@ -109,6 +109,9 @@ public sealed class WorkflowWalker
 
     /// <summary>The step's number in file order, depth first, an if's steps before its else (1-based).</summary>
     public int Number(WorkflowBlock step) => _numbers[step];
+
+    /// <summary>As <see cref="Number"/>; null for Saffron's own step, which has none (feature 0023, AC-8).</summary>
+    public int? NumberOrNull(WorkflowBlock step) => _numbers.TryGetValue(step, out int number) ? number : null;
 
     /// <summary>The round of the innermost loop the cursor is inside, or null outside every loop.</summary>
     public static int? RoundOf(IReadOnlyList<Frame> at)
@@ -209,7 +212,7 @@ public sealed class WorkflowWalker
                 }
 
                 WorkflowBlock step = list[frame.Index];
-                return IsStep(step) ? new WorkflowPlace(step is GateBlock ? PlaceKind.Gate : PlaceKind.Step, step.Id, Number(step), RoundOf(at)) : null;
+                return IsStep(step) ? new WorkflowPlace(step is GateBlock ? PlaceKind.Gate : PlaceKind.Step, step.Id, NumberOrNull(step), RoundOf(at)) : null;
             }
 
             parent = list[frame.Index];
@@ -409,6 +412,9 @@ public sealed class WorkflowWalker
                     case IfBlock inner:
                         Skip(inner.Steps, [.. path, new Frame(index, Branch: Workflows.Branch.Then)]);
                         Skip(inner.Else, [.. path, new Frame(index, Branch: Workflows.Branch.Else)]);
+                        break;
+                    // Feature 0023: Saffron's own question, not asked when the check passed, is no step of the user's to list.
+                    case { Own: true }:
                         break;
                     case { Id: string step } when blocks[index] is AgentBlock or GateBlock or RunBlock:
                         _events.Add(new StepSkipped(step, [.. path, new Frame(index)]));

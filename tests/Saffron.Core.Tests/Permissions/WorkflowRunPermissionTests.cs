@@ -27,6 +27,54 @@ public sealed class WorkflowRunPermissionTests
         (evaluation.Outcome, evaluation.Rule, evaluation.Offer!.Kind).ShouldBe((PermissionOutcome.Ask, PermissionRules.WorkflowRun, ApprovalOfferKind.None));
     }
 
+    // --- feature 0023, AC-11: a project's named command allowed for the thread
+
+    [Fact]
+    public void A_run_of_a_project_command_offers_allow_for_this_thread()
+    {
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(Command(Check), Granted, [], workflowRun: true, projectCommand: "check");
+
+        (evaluation.Outcome, evaluation.Rule, evaluation.Offer!.Kind).ShouldBe((PermissionOutcome.Ask, PermissionRules.ProjectCommand, ApprovalOfferKind.ForThread));
+    }
+
+    [Fact]
+    public void A_run_of_a_project_command_with_the_same_name_and_text_as_the_threads_rule_runs_without_asking()
+    {
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(
+            Command(Check), Granted, [CommandRule.Exact("r1", CommandRules.ProjectCommandTool("check"), Check)], workflowRun: true, projectCommand: "check");
+
+        (evaluation.Outcome, evaluation.By, evaluation.Rule).ShouldBe((PermissionOutcome.Allow, PermissionBy.ThreadRule, "r1"));
+    }
+
+    [Fact]
+    public void A_run_of_a_project_command_whose_text_changed_is_asked_again()
+    {
+        PermissionEngine.Evaluate(Command(Check + " --all"), Granted, [CommandRule.Exact("r1", CommandRules.ProjectCommandTool("check"), Check)], workflowRun: true, projectCommand: "check")
+            .Outcome.ShouldBe(PermissionOutcome.Ask);
+    }
+
+    [Fact]
+    public void A_run_of_another_project_command_with_the_same_text_is_asked()
+    {
+        PermissionEngine.Evaluate(Command(Check), Granted, [CommandRule.Exact("r1", CommandRules.ProjectCommandTool("check"), Check)], workflowRun: true, projectCommand: "test")
+            .Outcome.ShouldBe(PermissionOutcome.Ask);
+    }
+
+    [Fact]
+    public void An_agents_command_with_the_same_text_as_a_project_commands_rule_is_asked()
+    {
+        PermissionEngine.Evaluate(Command(Check), Granted, [CommandRule.Exact("r1", CommandRules.ProjectCommandTool("check"), Check)])
+            .Outcome.ShouldBe(PermissionOutcome.Ask);
+    }
+
+    [Fact]
+    public void A_plain_run_step_with_a_project_commands_rule_of_the_same_text_is_asked_with_no_offer()
+    {
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(Command(Check), Granted, [CommandRule.Exact("r1", CommandRules.ProjectCommandTool("check"), Check)], workflowRun: true);
+
+        (evaluation.Outcome, evaluation.Offer!.Kind).ShouldBe((PermissionOutcome.Ask, ApprovalOfferKind.None));
+    }
+
     [Fact]
     public void A_run_step_the_git_guard_refuses_is_still_denied()
     {

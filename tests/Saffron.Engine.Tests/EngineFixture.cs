@@ -71,6 +71,12 @@ public sealed class EngineFixture : IAsyncDisposable
     public IFileIdentityReader? RealFiles { get; init; }
 
     /// <summary>
+    /// Whether the tests run inside Saffron's sandbox (feature 0023, AC-13): an engine on the real git or file identities
+    /// is then refused with <see cref="Saffron.Testing.InSandbox.Message"/>. A test of the refusal sets it.
+    /// </summary>
+    public bool InSandbox { get; init; } = Saffron.Testing.InSandbox.Now;
+
+    /// <summary>
     /// The bounds for snapshots and the diff (feature 0005); a test that needs a short budget sets it before the engine is
     /// made. A deletion's wait for the thread's gate is 3 s here, not the app's 30: in a sound engine the gate is free in
     /// milliseconds, and a break that keeps it held must not cost every deleting test half a minute (review R3).
@@ -116,6 +122,7 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Builds an engine on the fixture's folder without starting it.</summary>
     public SaffronEngine Create()
     {
+        Saffron.Testing.InSandbox.Refuse(InSandbox && (RealGit is not null || RealFiles is not null));
         ILoggerFactory loggers = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions { MinimumLevel = LogLevel.Debug }, Paths));
         Store = new SqliteThreadStore(new SqliteStoreOptions { DatabaseFile = Paths.DatabaseFile, Scripts = TestScripts.All }, Time, loggers.CreateLogger<SqliteThreadStore>())
         {

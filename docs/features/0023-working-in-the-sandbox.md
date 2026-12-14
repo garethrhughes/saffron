@@ -1,7 +1,7 @@
 # 0023 — Working in the sandbox
 
 **Date:** 2026-12-14
-**Status:** Planned. Builds after feature 0022 is merged (both touch the command runner).
+**Status:** Built (pending review), 2026-12-14. Built after feature 0022 was merged (both touch the command runner).
 **Source:** Manual: Gareth Hughes, 2026-12-14, after a Feature cycle run that never reached its reviewer: "Lets look at the
 sandbox fighting, this is likely going to be an ongoing issue", then "Yes, allow sockets. And yes for the recommendations,
 but don't include that text in the agents visible to the user, include it automatically in any agent", "Yes, it should"

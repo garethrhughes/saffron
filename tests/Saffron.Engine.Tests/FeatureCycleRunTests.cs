@@ -57,7 +57,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
+        StepsStarted().ShouldBe(["baseline", "intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
+        StepsStarted().ShouldBe(["baseline", "intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
         StepsStarted().ShouldBe(
         [
-            "intake", "brief_ok", "architect", "proposal_ok",
+            "baseline", "intake", "brief_ok", "architect", "proposal_ok",
             "developer", "check", "reviewer", "infosec",
             "developer", "check", "reviewer", "infosec",
             "decisions", "final_review", "report",
@@ -206,7 +206,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
+        StepsStarted().ShouldBe(["baseline", "intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
+        StepsStarted().ShouldBe(["baseline", "intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
@@ -337,6 +337,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         return (await File.ReadAllLinesAsync(report, Token))[0];
     }
 
+    /// <summary>Each step begun, in order; with a check command, Saffron's check before the change first (feature 0023, AC-8).</summary>
     private IReadOnlyList<string> StepsStarted() =>
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq");
 }

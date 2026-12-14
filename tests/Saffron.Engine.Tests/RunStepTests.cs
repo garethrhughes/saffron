@@ -448,7 +448,9 @@ public sealed class RunStepTests : IAsyncDisposable
 
         view.Approval!.Input.ShouldBe("printf 'copied\\n'");
         view.Approval.Source.ShouldBe(new RunCommandSource(ProjectCommand: "check", AgentOrigin.EveryProject));
-        (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+
+        // Feature 0023: the check before the change asks first; allowed for the thread, the step's run of it does not.
+        (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
 
         // As above: the summary's time is not fixed on a loaded machine.

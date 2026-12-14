@@ -154,7 +154,7 @@ public static class WorkflowParser
                     n++;
                     id = n == 1 ? agent : string.Create(CultureInfo.InvariantCulture, $"{agent}-{n}");
                 }
-                while (Ids.Contains(id) || References.IsReservedId(id));
+                while (Ids.Contains(id) || References.IsReservedId(id) || StartingCheck.IsOwnId(id));
 
                 used[agent] = n;
                 Ids.Add(id);
@@ -323,6 +323,12 @@ public static class WorkflowParser
         if (References.IsReservedId(id))
         {
             throw new DefinitionFormatException(node.Line, $"The id {id} is reserved: references starting {id}. mean something else.");
+        }
+
+        if (StartingCheck.IsOwnId(id))
+        {
+            // Feature 0023, AC-8: Saffron's own check before the change takes this id.
+            throw new DefinitionFormatException(node.Line, $"The id {id} is reserved for Saffron's check before the change.");
         }
 
         if (!state.Ids.Add(id))
