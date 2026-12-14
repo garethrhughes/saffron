@@ -1,7 +1,7 @@
 # 0020 — Slice 5a: the review rule and the Commit panel
 
 **Date:** 2026-12-14
-**Status:** Planned. To be built through `create-feature` once 4c's final infosec review is in.
+**Status:** In build (2026-12-14, owner: "Start 5a"). Stream A first; B once A's contracts are fixed.
 **Source:** Manual: Gareth Hughes, 2026-12-14, "Lets look at slice 5", then "Yes" to writing the ADR and 5a's brief. The
 decisions are in [ADR 0063](../decisions/0063-slice-5-in-four-parts.md) points 1, 2 and 6, with the review rule from
 [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md).
