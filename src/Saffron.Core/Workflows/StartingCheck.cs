@@ -37,12 +37,15 @@ public static class StartingCheck
     /// <summary>
     /// Whether <paramref name="definition"/> starts with the check: it has a run of <c>project.commands.check</c> and the
     /// thread's copy of the project's commands has one, so an optional check the project lacks is skipped and not run (ADR 0064).
+    /// A workflow whose first block is that run already checks the starting tree: it gets no check before it.
     /// </summary>
     public static bool Applies(WorkflowDefinition definition, IReadOnlyDictionary<string, string> commands)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(commands);
-        return commands.ContainsKey(Command) && definition.AllBlocks().OfType<RunBlock>().Any(step => step.ProjectCommand == Command);
+        return commands.ContainsKey(Command)
+            && definition.Steps is not [RunBlock { ProjectCommand: Command }, ..]
+            && definition.AllBlocks().OfType<RunBlock>().Any(step => step.ProjectCommand == Command);
     }
 
     /// <summary><paramref name="definition"/> with the check and its question before its first block.</summary>

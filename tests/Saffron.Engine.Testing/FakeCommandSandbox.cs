@@ -43,6 +43,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>When set, the next program the engine starts, the self-test aside, does not start: the sandbox throws with this reason; then it is cleared.</summary>
     public string? FailNextStart { get; set; }
 
+    /// <summary>When set, the next self-test does not start: the sandbox throws with this reason; then it is cleared.</summary>
+    public string? FailNextSelfTest { get; set; }
+
     public string SelfTestScript => "echo " + (SelfTestOutput ?? "saffron-sandbox-ok");
 
     public string? Unavailable() => Missing;
@@ -55,6 +58,12 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         {
             FailNextStart = null;
             throw new SandboxStartException(reason);
+        }
+
+        if (selfTest && FailNextSelfTest is string selfTestReason)
+        {
+            FailNextSelfTest = null;
+            throw new SandboxStartException(selfTestReason);
         }
 
         lock (_gate)

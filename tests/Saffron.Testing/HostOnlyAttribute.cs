@@ -16,12 +16,6 @@ public enum HostNeed
 
     /// <summary>The real git, which Saffron refuses where its files are not root's, as they are not in the sandbox's user namespace.</summary>
     RealGit,
-
-    /// <summary>
-    /// A workflow's check run for real by a child shell, the whole engine waiting on it (feature 0023, AC-13): inside Saffron's
-    /// own sandbox it ran past the test's 20 s (ADR 0067, context).
-    /// </summary>
-    RealCommand,
 }
 
 /// <summary>

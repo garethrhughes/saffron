@@ -15,8 +15,9 @@ points 5, 6 and 11 (a run step is asked for; project commands; the preamble), [A
 The owner's first Feature cycle on Saffron itself ran four rounds without reaching the reviewer (thread of 2026-12-14,
 10:23 to 10:48, read from its events):
 
-- the check failed every round on one test, which needs the host (it runs a workflow's check for real) and was not marked
-  `[HostOnly]`; it timed out after 20 s inside the sandbox;
+- the check failed every round on one test, which timed out after 20 s inside the sandbox. It was taken then to need the
+  host; the review of feature 0023 found it waited for "no approval card" between two approvals, a state the view could
+  skip, and it passes inside the sandbox once it waits for the card to change (corrections log, row 94);
 - the developer spent about ten minutes rediscovering that MSBuild's build server and `dotnet test` fail in the sandbox,
   because the sandbox refuses `socket(AF_UNIX)`, which they use between their own processes;
 - the owner answered 24 approvals, none of which could be always allowed, and approved the same check command every round;
@@ -30,11 +31,33 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
 
 1. **Commands may create Unix sockets.** The seccomp rule refusing `socket(AF_UNIX)` is removed. A command can then reach
    only sockets it can see.
-2. **Every host socket a command could still see is covered.** Before each command, Saffron reads the host's
-   `/proc/net/unix` and, for each listening socket path visible inside the sandbox (not under a hidden folder), binds an
-   empty read-only file over it, so connecting fails. Abstract sockets stay cut off by the command's own network namespace.
-   The sandbox self-test proves both: a socket the test opens on the host in a shown folder, and one abstract socket, cannot
-   be reached from a command.
+2. **Every host socket a command could still see is covered.** Before each command, Saffron lays an empty read-only file
+   over each host socket a command could reach, so connecting fails. Abstract sockets stay cut off by the command's own
+   network namespace.
+
+   *As built, on record (2026-12-15, after the review of feature 0023; [ADR 0042](0042-what-comes-to-the-owner.md)):*
+   - The host's sockets come from one `NETLINK_SOCK_DIAG` dump (`UNIX_DIAG_NAME`, `UNIX_DIAG_VFS`), not `/proc/net/unix`:
+     each name as raw bytes, and the device and inode of each bound socket's file. A dump that is cut, interrupted or not
+     as the kernel writes it refuses the command (`host_socket_unsafe`).
+   - Visibility comes first, before any name is read: a socket on a file system with no mount point shown in the sandbox
+     (from `/proc/self/mountinfo`) is passed over, and so is one named in a hidden place (`/tmp`, `/run`, the home folder
+     but its toolchain binds, the data folder, the deny list), unless its folder resolves to a shown one.
+   - Any other name must be UTF-8 (a throwing decoder), absolute and free of control characters, or the command is
+     refused. The name is looked up on the host: a socket there with the same device and inode and one link is covered
+     where the sandbox shows it. Otherwise (renamed, replaced, hard-linked) its folder is searched for every entry with that
+     file and each is covered; fewer found than its links, or none, refuses the command, unless a second dump shows the
+     socket has closed since.
+   - Every folder a command may write and shares with the host (the working folder) is walked on the host side, without
+     following links or crossing mounts, and every socket file in it is covered, whoever holds it. More than 100,000
+     entries or 64 folders deep refuses the command.
+   - `/var/tmp`, and `/var/crash`, `/var/lib/php/sessions` and `/var/metrics` where they are sticky folders anyone may
+     write, are hidden with an empty folder as `/tmp` is, so no shown folder is left for a host process and a command to
+     share.
+   - The self-test binds a host socket in a folder it makes in the probe's working folder, and one random abstract
+     socket, and the probe must reach neither; it binds its own socket by a relative name. It probes with python3, else
+     perl; with neither, it fails rather than pass on a claim it did not check. A `host_socket_unsafe` self-test is not
+     kept: the next command runs it again.
+   - What is left is R-076; what refuses that no command could reach is R-077.
 3. **The sandbox sets the dotnet tool variables**: `DOTNET_CLI_USE_MSBUILD_SERVER=0`, `MSBUILDDISABLENODEREUSE=1`,
    `DOTNET_NOLOGO=1`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`, and `SAFFRON_SANDBOX=1`, which says a process is in Saffron's
    sandbox and promises nothing else.
@@ -53,15 +76,17 @@ sandbox's mounts; abstract sockets are per network namespace, and every command 
 7. **A failed step is drawn as failed.** A `run` step that exits non-zero, a step that failed or was interrupted, is never
    drawn with the tick in the strip or the stage list.
 8. **A test that needs the host says so at once.** In Saffron's own repository, the shared test fixtures fail immediately
-   with "This test needs [HostOnly]" when `SAFFRON_SANDBOX` is set, and the failing test is marked.
+   with "This test needs [HostOnly]" when `SAFFRON_SANDBOX` is set, and the failing test is marked. *On record, 2026-12-15:*
+   the fixtures that start the real sandbox or git refuse; the stand-in sandbox, which starts ordinary child processes,
+   does not, because those run inside the sandbox (the engine tests pass there, `Build_with_review...` among them).
 
 ## Consequences
 
 - `dotnet test`, MSBuild's server and other toolchains that talk to their own processes over a socket work in the
   sandbox; `.saffron/commands.yml`'s `check` line can be simplified later.
-- R-076: a host process that makes a listening socket in a shown folder after a command starts is not covered for that
-  command. R-077: point 2 depends on `/proc/net/unix` naming every path socket, which holds for the host's network namespace;
-  a socket in another namespace (a container's) is not listed, and is covered only by the mounts.
+- R-076: what the cover leaves (a socket made after the dump and the walk, for that command; another namespace's sockets
+  in shown folders outside the working folder; the self-test's limits). R-077: what the cover refuses that no command could
+  reach, until it is gone.
 - Point 5 costs one extra check run per workflow thread; a project with no check command is unchanged (ADR 0064).
 - Point 6 amends feature 0003's exact-text Always allow (R-030) for project commands, which the user's own repository
   names; the agent cannot add one mid-thread, because the thread's copy is fixed when it starts.

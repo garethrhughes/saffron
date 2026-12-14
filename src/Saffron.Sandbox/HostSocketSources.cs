@@ -1,0 +1,22 @@
+namespace Saffron.Sandbox;
+
+/// <summary>
+/// Where the host-socket cover reads the host (ADR 0067, point 2, as built): the <c>NETLINK_SOCK_DIAG</c> dump, given the
+/// request; <c>/proc/self/mountinfo</c>; the host's files; and the folders anyone may write that are hidden as <c>/tmp</c> is.
+/// A test gives its own.
+/// </summary>
+internal sealed record HostSocketSources(
+    Func<byte[], IReadOnlyList<byte[]>> Dump, Func<string> MountInfo, IHostFiles Files, IReadOnlyList<string> SharedFolderCandidates)
+{
+    /// <summary>Hidden wherever it is a folder, sticky or not.</summary>
+    public const string AlwaysHidden = "/var/tmp";
+
+    /// <summary>
+    /// The usual places a distribution leaves a folder anyone may write under a shown one: a bounded list, checked each
+    /// command. <c>/tmp</c>, <c>/run</c> (and <c>/run/lock</c>) and <c>/dev/shm</c> are the sandbox's own already.
+    /// </summary>
+    public static IReadOnlyList<string> UsualSharedFolders { get; } = [AlwaysHidden, "/var/crash", "/var/lib/php/sessions", "/var/metrics"];
+
+    public static HostSocketSources System { get; } =
+        new(Posix.DumpUnixSockets, static () => File.ReadAllText(HostSockets.MountInfo), SystemHostFiles.Instance, UsualSharedFolders);
+}

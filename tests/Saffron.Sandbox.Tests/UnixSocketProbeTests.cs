@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using Saffron.Core.Commands;
 using Saffron.Testing;
@@ -7,20 +8,32 @@ using Xunit;
 namespace Saffron.Sandbox.Tests;
 
 /// <summary>
-/// ADR 0067, points 1 and 2 (feature 0023, AC-3), against the real bwrap: a command may make Unix sockets, and reaches none of
-/// the host's. The test listens on the host, in a folder a command is shown and by an abstract name; a command cannot connect to
-/// either, nor to the session bus. The self-test passes with a host socket laid over. Skipped where there is no bwrap.
+/// ADR 0067, points 1 and 2, as built (feature 0023, AC-3; the re-review's reproductions), against the real bwrap: a command
+/// may make Unix sockets, and reaches none of the host's. The test listens on the host in a folder a command is shown, by an
+/// abstract name, in the working folder from another network namespace, renamed, hard-linked and by a name that is not
+/// UTF-8; a command connects to none, nor to the session bus. <c>/var/tmp</c> is hidden. The self-test passes with host
+/// sockets laid over, and its socket probes can fail. Skipped where there is no bwrap.
 /// </summary>
 [HostOnly(HostNeed.BwrapAndNetwork)]
 [Collection(nameof(HostSocketMaking))]
 public sealed class UnixSocketProbeTests : IDisposable
 {
-    private readonly SandboxRig _rig = new();
+    // /var/tmp, where the rig lives, is shown here, so a folder under the rig's root is a shown folder outside the working
+    // folder. The default rig hides it, as every command does (The_shared_temporary_folder_is_hidden).
+    private readonly SandboxRig _rig = new(hideSharedFolders: false);
     private readonly List<Socket> _listening = [];
+    private readonly List<Process> _helpers = [];
 
     public void Dispose()
     {
         _listening.ForEach(socket => socket.Dispose());
+        foreach (Process helper in _helpers)
+        {
+            helper.Kill(entireProcessTree: true);
+            helper.WaitForExit();
+            helper.Dispose();
+        }
+
         _rig.Dispose();
     }
 
@@ -33,24 +46,50 @@ public sealed class UnixSocketProbeTests : IDisposable
         socket.Listen();
     }
 
+    /// <summary>
+    /// A host process that listens (<see cref="ListenAtFirstArgument"/>) and prints <c>ready</c> once it does; returned
+    /// when it has; killed when the test ends. For a name .NET cannot bind (not UTF-8) or a listener in another namespace.
+    /// </summary>
+    private async Task HelperAsync(string program, params string[] arguments)
+    {
+        ProcessStartInfo start = new(program) { RedirectStandardOutput = true };
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        Process helper = Process.Start(start)!;
+        _helpers.Add(helper);
+        (await helper.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken)).ShouldBe("ready");
+    }
+
+    private const string ListenAtFirstArgument =
+        "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(os.fsencode(sys.argv[1]) if not sys.argv[1].startswith('raw:') else bytes.fromhex(sys.argv[1][4:]))\ns.listen(1)\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+
     /// <summary>A command that tries to connect to <paramref name="address"/> (a NUL first for an abstract name) and says how it went.</summary>
     private Task<CommandResult> ConnectAsync(string address) => _rig.ShAsync(
         "python3 -c \"import socket,sys\ns=socket.socket(socket.AF_UNIX)\ntry:\n  s.connect(sys.argv[1].replace('@','\\0',1) if sys.argv[1].startswith('@') else sys.argv[1]); print('CONNECTED')\n"
         + "except OSError as e: print('refused', e.errno)\" '" + address + "'");
 
+    private static void Refused(CommandResult result)
+    {
+        result.SandboxFailure.ShouldBeNull();
+        result.Kept.ShouldNotContain("CONNECTED");
+        result.Kept.ShouldContain("refused");
+    }
+
+    private string Shown(string name) => Directory.CreateDirectory(Path.Combine(_rig.Root, name)).FullName;
+
     [Fact]
     public async Task A_host_socket_in_a_shown_folder_outside_the_working_folder_cannot_be_connected_to()
     {
-        string shown = Path.Combine(_rig.Root, "shown");
-        Directory.CreateDirectory(shown);
-        string path = Path.Combine(shown, "host.sock");
+        string path = Path.Combine(Shown("shown"), "host.sock");
         Listen(path);
 
         CommandResult result = await ConnectAsync(path);
         CommandResult kind = await _rig.ShAsync($"if [ -S '{path}' ]; then echo SOCKET; elif [ -f '{path}' ] && [ ! -s '{path}' ]; then echo empty-file; fi");
 
-        result.Kept.ShouldNotContain("CONNECTED");
-        result.Kept.ShouldContain("refused");
+        Refused(result);
         kind.Kept.Trim().ShouldBe("empty-file");
     }
 
@@ -60,9 +99,59 @@ public sealed class UnixSocketProbeTests : IDisposable
         string path = Path.Combine(_rig.Work, "server.sock");
         Listen(path);
 
-        CommandResult result = await ConnectAsync(path);
+        Refused(await ConnectAsync(path));
+    }
 
-        result.Kept.ShouldNotContain("CONNECTED");
+    [Fact]
+    public async Task A_host_socket_renamed_after_it_was_bound_cannot_be_connected_to_at_its_new_name()
+    {
+        // The kernel's list still gives the name it was bound at.
+        string folder = Shown("renamed");
+        Listen(Path.Combine(folder, "bound.sock"));
+        File.Move(Path.Combine(folder, "bound.sock"), Path.Combine(folder, "moved.sock"));
+
+        Refused(await ConnectAsync(Path.Combine(folder, "moved.sock")));
+    }
+
+    [Fact]
+    public async Task A_hard_linked_host_socket_cannot_be_connected_to_at_either_name()
+    {
+        string folder = Shown("linked");
+        Listen(Path.Combine(folder, "bound.sock"));
+        File.CreateHardLink(Path.Combine(folder, "other.sock"), Path.Combine(folder, "bound.sock"));
+
+        Refused(await ConnectAsync(Path.Combine(folder, "other.sock")));
+        Refused(await ConnectAsync(Path.Combine(folder, "bound.sock")));
+    }
+
+    [Fact]
+    public async Task A_host_socket_hard_linked_into_another_shown_folder_refuses_the_command()
+    {
+        string folder = Shown("linked-away");
+        Listen(Path.Combine(folder, "bound.sock"));
+        File.CreateHardLink(Path.Combine(Shown("elsewhere"), "other.sock"), Path.Combine(folder, "bound.sock"));
+
+        (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public async Task A_host_socket_whose_name_is_not_utf8_in_a_shown_folder_refuses_the_command()
+    {
+        // "café.sock" in Latin-1: a lossy reading would cover "caf�.sock" and leave the socket in reach.
+        string folder = Shown("latin");
+        await HelperAsync("python3", "-c", ListenAtFirstArgument, "raw:" + Convert.ToHexString([.. System.Text.Encoding.UTF8.GetBytes(folder + "/caf"), 0xE9, .. ".sock"u8]));
+
+        (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public async Task A_socket_in_the_working_folder_from_another_network_namespace_cannot_be_connected_to()
+    {
+        // As a container's would be: the host's list does not have it; the walk of the working folder finds it.
+        string path = Path.Combine(_rig.Work, "container.sock");
+        await HelperAsync("bwrap", "--unshare-net", "--die-with-parent", "--bind", "/", "/", "python3", "-c", ListenAtFirstArgument, path);
+
+        Refused(await ConnectAsync(path));
     }
 
     [Fact]
@@ -71,10 +160,7 @@ public sealed class UnixSocketProbeTests : IDisposable
         string name = "saffron-probe-" + Guid.NewGuid().ToString("N");
         Listen("\0" + name);
 
-        CommandResult result = await ConnectAsync("@" + name);
-
-        result.Kept.ShouldNotContain("CONNECTED");
-        result.Kept.ShouldContain("refused");
+        Refused(await ConnectAsync("@" + name));
     }
 
     [Fact]
@@ -91,26 +177,107 @@ public sealed class UnixSocketProbeTests : IDisposable
         };
         Assert.SkipWhen(target is null, "This session has no bus.");
 
-        CommandResult result = await ConnectAsync(target!);
-
-        result.Kept.ShouldNotContain("CONNECTED");
+        Refused(await ConnectAsync(target!));
     }
 
     [Fact]
-    public async Task The_self_test_passes_with_a_host_socket_laid_over()
+    public async Task The_shared_temporary_folder_is_hidden()
     {
-        string shown = Path.Combine(_rig.Root, "shown-self-test");
-        Directory.CreateDirectory(shown);
-        string path = Path.Combine(shown, "host.sock");
+        // The rig's working folder is in /var/tmp too, and shows through it; nothing else of /var/tmp does.
+        using SandboxRig hiding = new();
+        string path = Path.Combine(hiding.Root, "in-var-tmp.sock");
+        Listen(path);
+        string other = Directory.CreateDirectory(Path.Combine("/var/tmp", "saffron-other-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            CommandResult result = await hiding.ShAsync("for p in '" + path + "' '" + other + "'; do test -e \"$p\" && echo SEEN; done; echo checked");
+
+            result.SandboxFailure.ShouldBeNull();
+            result.Kept.Trim().ShouldBe("checked");
+        }
+        finally
+        {
+            Directory.Delete(other);
+        }
+    }
+
+    [Fact]
+    public async Task The_self_test_passes_with_host_sockets_laid_over()
+    {
+        string path = Path.Combine(Shown("shown-self-test"), "host.sock");
         Listen(path);
 
         _rig.Sandbox.SelfTestMasked(_rig.Policy).ShouldContain(path);
         (await _rig.Runner.CheckAsync(_rig.Policy, [_rig.Database])).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task The_self_tests_host_listeners_are_out_of_a_commands_reach_and_removed_after()
+    {
+        string listenedAt;
+        using (SelfTestListeners listeners = _rig.Sandbox.ListenForSelfTest(_rig.Policy))
+        {
+            listeners.Addresses.Count.ShouldBe(2);
+            listenedAt = listeners.Addresses[0];
+            listenedAt.ShouldStartWith(_rig.Work + "/.saffron-self-test-");
+            listeners.Addresses[1].ShouldStartWith("@saffron-self-test-");
+            foreach (string address in listeners.Addresses)
+            {
+                Refused(await ConnectAsync(address));
+            }
+        }
+
+        Directory.Exists(Path.GetDirectoryName(listenedAt)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("python3")]
+    [InlineData("perl")]
+    public async Task The_self_tests_socket_probe_passes_in_a_command_and_finds_a_host_socket_it_can_reach(string tool)
+    {
+        string name = "saffron-probe-" + Guid.NewGuid().ToString("N");
+        Listen("\0" + name);
+        string probe = tool == "python3"
+            ? "python3 -c " + LinuxCommandSandbox.PythonSocketProbe + " @" + name
+            : "perl -e " + LinuxCommandSandbox.PerlSocketProbe + " -- @" + name;
+
+        CommandResult inside = await _rig.ShAsync(probe + " && echo PROBED");
+        (string outside, _) = await RunOnHostAsync("/bin/bash", "-c", probe + "; true");
+
+        inside.Kept.ShouldNotContain("FAIL");
+        inside.Kept.ShouldContain("PROBED");
+        outside.ShouldContain("FAIL:host-socket");
+    }
+
+    [Fact]
+    public async Task The_self_test_fails_where_its_socket_probes_cannot_run()
+    {
+        // No python3 or perl to probe with: the self-test says so rather than passing on a claim it did not check.
+        string empty = Directory.CreateDirectory(Path.Combine(_rig.Root, "no-tools")).FullName;
+        (string output, _) = await RunOnHostAsync("/bin/bash", "-c", "PATH='" + empty + "'; " + _rig.Sandbox.SelfTestScript);
+
+        output.ShouldContain("FAIL:socket-probe-not-run");
+    }
+
+    private static async Task<(string Output, int Exit)> RunOnHostAsync(string program, params string[] arguments)
+    {
+        ProcessStartInfo start = new(program) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(start)!;
+        Task<string> error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        string output = await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        _ = await error;
+        return (output, process.ExitCode);
+    }
+
     private static string Id()
     {
-        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("id", "-u") { RedirectStandardOutput = true })!;
+        using Process process = Process.Start(new ProcessStartInfo("id", "-u") { RedirectStandardOutput = true })!;
         string id = process.StandardOutput.ReadToEnd().Trim();
         process.WaitForExit();
         return id;

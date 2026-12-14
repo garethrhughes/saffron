@@ -68,6 +68,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Host sockets stay out of reach.** Commands no longer see `/var/tmp`. A command is refused, and told why, while a socket on the machine that it could reach can't be covered safely; the next command checks again. Each thread keeps the project's command list it started with.
+
 - **Status words are never cut.** A tool row's "waiting for you", "allowed once · done" and the rest show in full. A step's text output reads as its lines: a run step's output its last 50, other text up to 400. A command that ended outside the folder no longer makes the next start there.
 
 - **Claude Code 2.1.340's check no longer fails on Git LFS folders.** The empty `lfs` folders and markers it makes in a project's .git at start are tidied after each turn and the check, as earlier versions' are; anything with content there still blocks.

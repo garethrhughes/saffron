@@ -19,7 +19,8 @@ namespace Saffron.Sandbox.Tests;
 public sealed class SandboxProbeTests : IDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
-    private readonly SandboxRig _rig = new();
+    // The data folder must be hidden by its own rule here, not because /var/tmp, where the rig lives, is hidden as well.
+    private readonly SandboxRig _rig = new(hideSharedFolders: false);
 
     public void Dispose() => _rig.Dispose();
 

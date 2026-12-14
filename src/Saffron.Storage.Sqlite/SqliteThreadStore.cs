@@ -20,8 +20,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
 {
     /// <summary>A <c>thread_definition</c> row holding a workflow thread's copy of the project's commands (feature 0016, section 6).</summary>
     private const string CommandsKind = "commands";
-
     private const string CommandsFileName = "commands.yml";
+
 
     private const int SqliteError = 1;
     private const string ImportSourceFolder = "folder";
@@ -357,6 +357,20 @@ public sealed partial class SqliteThreadStore : IThreadStore
             return (ThreadCopyRecord?)new ThreadCopyRecord(
                 threadId, found.Name, found.Root, found.File,
                 [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], found.Missing, skillFileMissing);
+        },
+        cancellationToken);
+
+    public Task<DefinitionFileCopy?> ReadThreadCommandsAsync(string threadId, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT d.hash, c.bytes FROM thread_definition d LEFT JOIN definition_content c ON c.hash = d.hash WHERE d.thread_id = $thread AND d.kind = $kind";
+            command.Parameters.AddWithValue("$thread", threadId);
+            command.Parameters.AddWithValue("$kind", CommandsKind);
+            using SqliteDataReader reader = command.ExecuteReader();
+            return reader.Read()
+                ? new DefinitionFileCopy(CommandsFileName, reader.GetString(0), reader.IsDBNull(1) ? Array.Empty<byte>() : (byte[])reader.GetValue(1))
+                : (DefinitionFileCopy?)null;
         },
         cancellationToken);
 
@@ -887,6 +901,12 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'agent', $b, $c, $d, 0)",
                     copy.ThreadId, copy.AgentName, copy.AgentRoot, copy.AgentFile.Hash);
                 InsertSkills(transaction, copy.ThreadId, copy.Skills);
+                break;
+            case InsertThreadCommands { ThreadId: var commandsThread, File: var commandsFile }:
+                InsertContent(transaction, commandsFile);
+                Execute(
+                    transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'commands', 'commands', 'project', $b, 0)",
+                    commandsThread, commandsFile.Hash);
                 break;
             case InsertWorkflowCopy { Copy: var workflow }:
                 InsertContent(transaction, workflow.File);

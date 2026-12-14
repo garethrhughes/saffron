@@ -15,7 +15,11 @@ internal sealed class SandboxRig : IDisposable
     private readonly List<string> _tags = [];
 
     /// <param name="inSandbox">Whether the tests run inside Saffron's sandbox (feature 0023, AC-13): the rig is then refused.</param>
-    public SandboxRig(bool? inSandbox = null)
+    /// <param name="hideSharedFolders">
+    /// As every command is (ADR 0067, point 2, as built), <c>/var/tmp</c>, where the rig lives, is hidden. False for a probe
+    /// that must see the rig's data folder hidden by its own rule, not by <c>/var/tmp</c>'s.
+    /// </param>
+    public SandboxRig(bool? inSandbox = null, bool hideSharedFolders = true)
     {
         InSandbox.Refuse(inSandbox ?? InSandbox.Now);
         Assert.SkipUnless(OperatingSystem.IsLinux() && File.Exists(LinuxCommandSandbox.BwrapPath), "bwrap is not installed at " + LinuxCommandSandbox.BwrapPath + ".");
@@ -34,7 +38,9 @@ internal sealed class SandboxRig : IDisposable
         Git(Work, "add", ".");
         Git(Work, "-c", "user.name=probe", "-c", "user.email=probe@invalid", "commit", "-qm", "init");
         Git(Snapshots, "init", "-q", "--bare");
-        Sandbox = new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance);
+        Sandbox = hideSharedFolders
+            ? new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance)
+            : new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, HostSocketSources.System with { SharedFolderCandidates = [] });
         Runner = new CommandRunner(Sandbox, NullLogger.Instance);
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         Policy = CommandPolicy.For(Work, [Path.Combine(Work, ".git")], home, Data, Path.Combine(Work, ".git"), Work);

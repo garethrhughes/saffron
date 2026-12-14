@@ -768,7 +768,6 @@ public sealed class SaffronRootTests : IAsyncDisposable
     }
 
     [Fact]
-    [HostOnly(HostNeed.RealCommand)]
     public async Task Build_with_review_loops_until_the_check_and_the_reviewer_pass_then_writes_its_report()
     {
         // AC-10: developer, check, reviewer, in a loop; round 1's check fails, so its reviewer is passed over.
@@ -792,9 +791,11 @@ public sealed class SaffronRootTests : IAsyncDisposable
             // Each run of the check is asked for, as an agent's command is (ADR 0058, point 5): the one before the change too.
             for (int asked = 0; asked < 3; asked++)
             {
+                // The next request may come in the same batch as this answer: wait for this one to go, never for no card.
                 await view.WaitForAsync(seen => seen.Approval is not null);
-                (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-                await view.WaitForAsync(seen => seen.Approval is null);
+                long answered = view.Approval!.RequestSeq;
+                (await Threads.AnswerAsync(thread, answered, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+                await view.WaitForAsync(seen => seen.Approval?.RequestSeq != answered);
                 if (asked == 0)
                 {
                     await view.WaitForAsync(seen => seen.Gate is not null);

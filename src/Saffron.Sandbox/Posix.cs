@@ -1,0 +1,331 @@
+using System.Runtime.InteropServices;
+using Saffron.Core.Commands;
+
+namespace Saffron.Sandbox;
+
+/// <summary>What <c>statx(2)</c> says of one entry, not followed: its file system, its inode, its links and its type.</summary>
+/// <param name="DeviceMajor">The major number of the file system's device.</param>
+/// <param name="DeviceMinor">The minor number of the file system's device.</param>
+internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ulong Inode, uint Links, uint Mode)
+{
+    private const uint TypeMask = 0xF000;
+    private const uint SocketType = 0xC000;
+    private const uint DirectoryType = 0x4000;
+    private const uint SymlinkType = 0xA000;
+
+    public bool IsSocket => (Mode & TypeMask) == SocketType;
+
+    public bool IsDirectory => (Mode & TypeMask) == DirectoryType;
+
+    public bool IsLink => (Mode & TypeMask) == SymlinkType;
+
+    /// <summary>Anyone may write in it, and only an entry's owner may remove it: a shared folder such as <c>/tmp</c>.</summary>
+    public bool IsSharedFolder => IsDirectory && (Mode & 0x200) != 0 && (Mode & 0x2) != 0;
+
+    public HostDevice Device => new(DeviceMajor, DeviceMinor);
+}
+
+/// <summary>A file system's device by its major and minor numbers, as <c>mountinfo</c> and <c>statx</c> give them.</summary>
+internal readonly record struct HostDevice(uint Major, uint Minor)
+{
+    /// <summary>The kernel's own encoding (<c>MAJOR(dev) &lt;&lt; 20 | MINOR(dev)</c>), as <c>unix_diag_vfs</c> gives it.</summary>
+    public static HostDevice FromKernel(uint encoded) => new(encoded >> 20, encoded & 0xFFFFF);
+}
+
+/// <summary>
+/// The few system calls the host-socket cover needs (ADR 0067, point 2, as built): <c>statx(2)</c>, a <c>NETLINK_SOCK_DIAG</c>
+/// socket, and a folder read through descriptors that never follows a link. Source-generated P/Invoke into libc, AOT-safe.
+/// <c>struct statx</c> and <c>struct dirent64</c> have one layout on the 64-bit architectures Saffron runs on.
+/// </summary>
+internal static unsafe partial class Posix
+{
+    private const string LibC = "libc";
+    private const int AtCurrentDirectory = -100;
+    private const int AtSymlinkNoFollow = 0x100;
+    private const int AtEmptyPath = 0x1000;
+    private const uint StatxBasicStats = 0x7ff;
+    private const uint StatxNeeded = 0x1 | 0x2 | 0x4 | 0x100; // type, mode, nlink, ino
+
+    private const int NoSuchEntry = 2;
+    private const int NotAFolder = 20;
+    private const int AccessDenied = 13;
+    private const int Interrupted = 4;
+
+    private const int NetlinkFamily = 16;
+    private const int RawSocket = 3;
+    private const int CloseOnExecSocket = 0x80000;
+    private const int SockDiagProtocol = 4;
+    private const int MessageTruncated = 0x20;
+
+    // open(2) flags; O_NOFOLLOW and O_DIRECTORY differ on arm64.
+    private const int CloseOnExec = 0x80000;
+    private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x8000 : 0x20000;
+    private static readonly int DirectoryOnly = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x4000 : 0x10000;
+
+    /// <summary>The most bytes one dump may take before it is taken to be wrong (a full list is far smaller).</summary>
+    private const int MostDumpBytes = 64 * 1024 * 1024;
+
+    private const int ReceiveBuffer = 256 * 1024;
+
+    /// <summary>
+    /// The entry at <paramref name="path"/>, not followed; null when there is none (or a step on the way is not a folder).
+    /// Throws <see cref="UnauthorizedAccessException"/> when a folder on the way cannot be searched, <see cref="IOException"/> otherwise.
+    /// </summary>
+    public static EntryStat? Lstat(string path)
+    {
+        Statx buffer;
+        if (statx(AtCurrentDirectory, path, AtSymlinkNoFollow, StatxBasicStats, &buffer) != 0)
+        {
+            return Failed(Marshal.GetLastPInvokeError());
+        }
+
+        return Of(buffer);
+    }
+
+    /// <summary>The entry <paramref name="name"/> in the folder open at <paramref name="folder"/>, not followed; as <see cref="Lstat"/>.</summary>
+    public static EntryStat? LstatAt(int folder, byte[] name)
+    {
+        Statx buffer;
+        fixed (byte* bytes = Terminated(name))
+        {
+            if (statx_bytes(folder, bytes, AtSymlinkNoFollow, StatxBasicStats, &buffer) != 0)
+            {
+                return Failed(Marshal.GetLastPInvokeError());
+            }
+        }
+
+        return Of(buffer);
+    }
+
+    /// <summary>The folder open at <paramref name="descriptor"/>.</summary>
+    public static EntryStat Fstat(int descriptor)
+    {
+        Statx buffer;
+        byte empty = 0;
+        if (statx_bytes(descriptor, &empty, AtEmptyPath, StatxBasicStats, &buffer) != 0)
+        {
+            throw new IOException("statx failed.", Marshal.GetLastPInvokeError());
+        }
+
+        return Of(buffer);
+    }
+
+    private static EntryStat? Failed(int error) => error switch
+    {
+        NoSuchEntry or NotAFolder => null,
+        AccessDenied => throw new UnauthorizedAccessException(),
+        _ => throw new IOException("statx failed.", error),
+    };
+
+    private static EntryStat Of(Statx buffer) =>
+        (buffer.Mask & StatxNeeded) != StatxNeeded
+            ? throw new IOException("statx gave too little.")
+            : new EntryStat(buffer.DeviceMajor, buffer.DeviceMinor, buffer.Inode, buffer.Links, buffer.ModeAndType);
+
+    /// <summary>
+    /// One <c>NETLINK_SOCK_DIAG</c> dump of every Unix socket in this process's network namespace, each datagram as received,
+    /// up to the message that ends it. Throws <see cref="SandboxStartException"/> (<see cref="SandboxReasons.HostSocketUnsafe"/>)
+    /// when the socket cannot be made, a datagram was cut, or the dump does not end.
+    /// </summary>
+    public static IReadOnlyList<byte[]> DumpUnixSockets(byte[] request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        int socket = socket_netlink(NetlinkFamily, RawSocket | CloseOnExecSocket, SockDiagProtocol);
+        if (socket < 0)
+        {
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+        }
+
+        try
+        {
+            fixed (byte* bytes = request)
+            {
+                if (send(socket, bytes, (nuint)request.Length, 0) != request.Length)
+                {
+                    throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+                }
+            }
+
+            List<byte[]> received = [];
+            long total = 0;
+            byte[] buffer = new byte[ReceiveBuffer];
+            while (true)
+            {
+                nint length;
+                fixed (byte* bytes = buffer)
+                {
+                    do
+                    {
+                        length = recv(socket, bytes, (nuint)buffer.Length, MessageTruncated);
+                    }
+                    while (length < 0 && Marshal.GetLastPInvokeError() == Interrupted);
+                }
+
+                // MSG_TRUNC: the datagram's whole length, so a datagram larger than the buffer is seen as cut.
+                if (length <= 0 || length > buffer.Length)
+                {
+                    throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+                }
+
+                total += length;
+                if (total > MostDumpBytes)
+                {
+                    throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+                }
+
+                byte[] datagram = buffer.AsSpan(0, (int)length).ToArray();
+                received.Add(datagram);
+                if (UnixDiag.Ends(datagram))
+                {
+                    return received;
+                }
+            }
+        }
+        finally
+        {
+            _ = close(socket);
+        }
+    }
+
+    /// <summary>
+    /// Opens the folder <paramref name="name"/> inside the folder open at <paramref name="parent"/> (or <paramref name="name"/>
+    /// itself, absolute, when <paramref name="parent"/> is <c>AT_FDCWD</c>), never through a link; -1 when it is not a folder
+    /// now or cannot be opened. Throws <see cref="UnauthorizedAccessException"/> when it may not be read.
+    /// </summary>
+    public static int OpenFolder(int parent, byte[] name)
+    {
+        fixed (byte* bytes = Terminated(name))
+        {
+            int descriptor = openat(parent, bytes, DirectoryOnly | NoFollow | CloseOnExec, 0);
+            if (descriptor >= 0)
+            {
+                return descriptor;
+            }
+
+            return Marshal.GetLastPInvokeError() == AccessDenied ? throw new UnauthorizedAccessException() : -1;
+        }
+    }
+
+    /// <summary>The descriptor for <see cref="OpenFolder"/> to start from: an absolute path.</summary>
+    public const int FromRoot = AtCurrentDirectory;
+
+    /// <summary>Each entry's name and type (<c>d_type</c>) in the folder open at <paramref name="descriptor"/>, "." and ".." left out. Leaves it open.</summary>
+    public static List<(byte[] Name, byte Type)> Entries(int descriptor)
+    {
+        int copy = dup(descriptor);
+        if (copy < 0)
+        {
+            throw new IOException("dup failed.", Marshal.GetLastPInvokeError());
+        }
+
+        nint folder = fdopendir(copy);
+        if (folder == 0)
+        {
+            _ = close(copy);
+            throw new IOException("fdopendir failed.", Marshal.GetLastPInvokeError());
+        }
+
+        try
+        {
+            List<(byte[], byte)> entries = [];
+            while (true)
+            {
+                Marshal.SetLastPInvokeError(0);
+                Dirent* entry = readdir(folder);
+                if (entry is null)
+                {
+                    int error = Marshal.GetLastPInvokeError();
+                    return error == 0 ? entries : throw new IOException("readdir failed.", error);
+                }
+
+                ReadOnlySpan<byte> name = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(&entry->Name);
+                if (name.SequenceEqual("."u8) || name.SequenceEqual(".."u8))
+                {
+                    continue;
+                }
+
+                entries.Add((name.ToArray(), entry->Type));
+            }
+        }
+        finally
+        {
+            _ = closedir(folder);
+        }
+    }
+
+    public static void Close(int descriptor) => _ = close(descriptor);
+
+    /// <summary>This user may search the folder <paramref name="name"/> in the folder open at <paramref name="parent"/> (go through it to a name inside), not followed.</summary>
+    public static bool CanSearch(int parent, byte[] name)
+    {
+        const int Search = 1;
+        const int EffectiveIds = 0x200;
+        fixed (byte* bytes = Terminated(name))
+        {
+            return faccessat(parent, bytes, Search, EffectiveIds | AtSymlinkNoFollow) == 0;
+        }
+    }
+
+    private static byte[] Terminated(byte[] name)
+    {
+        byte[] terminated = new byte[name.Length + 1];
+        name.CopyTo(terminated, 0);
+        return terminated;
+    }
+
+    [LibraryImport(LibC, EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int statx(int directory, string path, int flags, uint mask, Statx* buffer);
+
+    [LibraryImport(LibC, EntryPoint = "statx", SetLastError = true)]
+    private static partial int statx_bytes(int directory, byte* path, int flags, uint mask, Statx* buffer);
+
+    [LibraryImport(LibC, EntryPoint = "socket", SetLastError = true)]
+    private static partial int socket_netlink(int domain, int type, int protocol);
+
+    [LibraryImport(LibC, EntryPoint = "send", SetLastError = true)]
+    private static partial nint send(int socket, byte* buffer, nuint length, int flags);
+
+    [LibraryImport(LibC, EntryPoint = "recv", SetLastError = true)]
+    private static partial nint recv(int socket, byte* buffer, nuint length, int flags);
+
+    [LibraryImport(LibC, EntryPoint = "openat", SetLastError = true)]
+    private static partial int openat(int directory, byte* path, int flags, uint mode);
+
+    [LibraryImport(LibC, EntryPoint = "faccessat", SetLastError = true)]
+    private static partial int faccessat(int directory, byte* path, int mode, int flags);
+
+    [LibraryImport(LibC, EntryPoint = "dup", SetLastError = true)]
+    private static partial int dup(int descriptor);
+
+    [LibraryImport(LibC, EntryPoint = "fdopendir", SetLastError = true)]
+    private static partial nint fdopendir(int descriptor);
+
+    [LibraryImport(LibC, EntryPoint = "readdir", SetLastError = true)]
+    private static partial Dirent* readdir(nint folder);
+
+    [LibraryImport(LibC, EntryPoint = "closedir")]
+    private static partial int closedir(nint folder);
+
+    [LibraryImport(LibC, EntryPoint = "close")]
+    private static partial int close(int descriptor);
+
+    /// <summary><c>struct statx</c> from <c>linux/stat.h</c>: 256 bytes, the same on every architecture.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    private struct Statx
+    {
+        [FieldOffset(0)] public uint Mask;
+        [FieldOffset(16)] public uint Links;
+        [FieldOffset(28)] public ushort ModeAndType;
+        [FieldOffset(32)] public ulong Inode;
+        [FieldOffset(136)] public uint DeviceMajor;
+        [FieldOffset(140)] public uint DeviceMinor;
+    }
+
+    /// <summary><c>struct dirent</c> as glibc returns it on 64-bit Linux (<c>dirent64</c>): the name starts at byte 19.</summary>
+    [StructLayout(LayoutKind.Explicit)]
+    private struct Dirent
+    {
+        [FieldOffset(18)] public byte Type;
+        [FieldOffset(19)] public byte Name;
+    }
+}

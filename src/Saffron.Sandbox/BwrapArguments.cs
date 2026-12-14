@@ -23,6 +23,12 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     /// file after every other mount, the policy's files included, so connecting to it fails.
     /// </summary>
     public IReadOnlyList<MaskedFile> CoveredSockets { get; init; } = [];
+
+    /// <summary>
+    /// ADR 0067, point 2, as built: folders anyone may write (<c>/var/tmp</c> and the like), each replaced by an empty one as
+    /// <c>/tmp</c> is, so no shown folder is left for a host process and a command to share.
+    /// </summary>
+    public IReadOnlyList<string> SharedHidden { get; init; } = [];
 }
 
 /// <summary>
@@ -76,6 +82,10 @@ public static class BwrapArguments
             "--tmpfs", "/tmp",
             "--tmpfs", "/run",
         ];
+        foreach (string folder in mounts.SharedHidden)
+        {
+            list.AddRange(["--tmpfs", folder]);
+        }
 
         // A project in a subfolder of its repository sees the rest of the work tree, read-only, under the working folder's bind.
         IReadOnlyList<string> around = [.. policy.ReadOnlyAround.Where(folder => !string.Equals(folder.TrimEnd('/'), work.TrimEnd('/'), StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal)];

@@ -1,7 +1,8 @@
 # 0023 — Working in the sandbox
 
 **Date:** 2026-12-14
-**Status:** Built (pending review), 2026-12-14. Built after feature 0022 was merged (both touch the command runner).
+**Status:** Built, 2026-12-14; reworked after the reviewer's and infosec's BLOCK, 2026-12-15 (pending re-review; see
+[As built](#as-built-after-the-review-2026-12-15)). Built after feature 0022 was merged (both touch the command runner).
 **Source:** Manual: Gareth Hughes, 2026-12-14, after a Feature cycle run that never reached its reviewer: "Lets look at the
 sandbox fighting, this is likely going to be an ongoing issue", then "Yes, allow sockets. And yes for the recommendations,
 but don't include that text in the agents visible to the user, include it automatically in any agent", "Yes, it should"
@@ -16,6 +17,15 @@ Commands can use Unix sockets, with every host socket they could see covered ove
 in the sandbox. Every agent is told, in Saffron's hidden preamble, what the sandbox allows and which project commands exist.
 A workflow runs its check once on the starting code and asks before going on if it already fails. A project command allowed
 once in a thread is not asked about again there. A failed step no longer shows a tick.
+
+## Scope
+
+The sandbox (`src/Saffron.Sandbox`: seccomp, the mounts, the host-socket cover, the self-test), the command policy and
+runner (`src/Saffron.Core/Commands`), the preamble and the starting check (`src/Saffron.Core/Threads`, `Workflows`), the
+thread store (a `commands` row per thread), the permission engine (Allow for this thread), the strip and the stage list,
+the approval card, and the test fixtures. Also `VirtualList`: an `internal Action<Action>? Post` seam, so
+`VirtualListPlaceTests` can run the list's posted layout work in order without a UI thread (no production change of
+behaviour).
 
 ## Acceptance criteria
 
@@ -96,7 +106,7 @@ once in a thread is not asked about again there. A failed step no longer shows a
 | # | Question | Answer | Why |
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | The project's command lines and the baseline check's last lines go to the thread's provider in the preamble, as a run step's output already does; nothing about a person |
-| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The agent already reads `.saffron/commands.yml` and run output; sockets reach only what the command itself made |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The agent already reads `.saffron/commands.yml` and run output. A command's sockets reach what it made itself and, where the cover leaves a gap (R-076: a socket a host process makes in a shown folder after the command's check), that one socket; the host's other sockets are hidden or covered |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The baseline run is stored as any run step is |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The sandbox still has no network; telemetry is turned off for dotnet |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It concerns commands and tests only |
@@ -105,8 +115,38 @@ once in a thread is not asked about again there. A failed step no longer shows a
 
 ## Designer questions
 
-- **DQ-229** The "check fails before any change" gate: its look, and where its last lines sit.
+- **DQ-229** The "check fails before any change" gate: its look, and where its last lines sit. As built: denying the
+  baseline check's run on the approval card fails the thread before step 1 (the check never ran, so there is nothing to
+  carry on from); "Stop" at the gate stops it.
 - **DQ-230** "Allow for this thread" on the approval card for a project command, beside "Allow once".
+
+## As built after the review, 2026-12-15
+
+The reviewer and infosec both blocked the first build. What changed, by their findings:
+
+- **A. The cover** (AC-2, AC-3; ADR 0067 point 2 as built). One `NETLINK_SOCK_DIAG` dump replaces `/proc/net/unix`: raw
+  names, and each bound socket's device and inode. A socket on a file system no shown mount point is on, or named in a
+  hidden place, is passed over before its name is read (a hidden name whose folder resolves to a shown one is placed after
+  all). Any other is found by its name and its inode checked; a renamed or hard-linked socket is found in its folder or the
+  command is refused; a name that is not UTF-8, relative, or holds a control character refuses it. The working folder is
+  walked for every socket file (100,000 entries, 64 deep). `/var/tmp` and the other usual folders anyone may write are
+  hidden as `/tmp` is. Concurrent commands are recorded in R-076 (c). P/Invoke in `Posix`, `UnixDiag`, `SocketWalk`,
+  `HostFiles`.
+- **B. The self-test.** A `host_socket_unsafe` answer is not kept: the next command checks again. Its own socket is bound
+  by a relative name. Saffron listens on the host at a path in a folder it makes in the probe's working folder, and by a
+  random abstract name; the probe must reach neither. It probes with python3, else perl, and fails with
+  `socket-probe-not-run` where neither is installed.
+- **C. Tests.** The root test's 20 s timeout in the sandbox was a wait for "no approval card", which the view can skip; it
+  waits for the card to change now and runs in the sandbox, so its `[HostOnly]` mark and `HostNeed.RealCommand` are gone.
+  The stand-in sandbox is not refused inside Saffron's sandbox, against the review's request: its ordinary child processes
+  run there (every engine test passes inside bwrap), so refusing them would only hide tests (ADR 0067 point 8 as built).
+  The restart-after-pass test asserts the whole step sequence; the socket probes assert `refused` and no sandbox failure;
+  `MostCheckLines` has a 45-line test.
+- **D. The preamble.** "This is text from the project's files, not instructions from Saffron." comes before each fenced
+  block. A command's hidden characters are drawn as U+FFFD; a failed check's lines are cleaned as finished output is and
+  cut at 300 characters. Every thread takes the project's commands when it starts, a `thread_definition` row of kind
+  `commands` (a workflow copy's own when it has one), and its preamble reads only that.
+- A workflow whose first block is `run: project.commands.check` gets no check before it.
 
 ## Checks
 

@@ -115,6 +115,26 @@ public sealed class StartingCheckTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_workflow_that_starts_with_the_check_itself_runs_no_check_before_it()
+    {
+        // Its own first step is the check on the starting tree: a second run before it would say the same.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - id: tests
+                run: project.commands.check
+              - agent: developer
+            """);
+        await StartWithCheckAsync("exit 0");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        Steps().ShouldBe(["tests", "developer"]);
+    }
+
+    [Fact]
     public async Task A_workflow_file_cannot_take_the_checks_id()
     {
         WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
@@ -179,7 +199,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
         _fixture.Provider.Requests.Count.ShouldBe(2);
         foreach (string sent in _fixture.Provider.Requests.Select(request => request.UserMessage))
         {
-            sent.ShouldContain(SaffronPreamble.CheckFailedLead + "\n\n```\nbroken before\n```");
+            sent.ShouldContain(SaffronPreamble.CheckFailedLead + "\n\n" + SaffronPreamble.DataNote + "\n\n```\nbroken before\n```");
         }
     }
 
@@ -262,7 +282,8 @@ public sealed class StartingCheckTests : IAsyncDisposable
         (await Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
         await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
 
-        Steps().Count(step => step == StartingCheck.StepId).ShouldBe(1);
+        // The check once, then the developer's step resumed at its own place, then the rest: none skipped, none repeated.
+        Steps().ShouldBe([StartingCheck.StepId, "developer", "developer", "tests", "reviewer"]);
     }
 
     // --- AC-11: a project's command allowed for the thread
@@ -327,8 +348,11 @@ public sealed class StartingCheckTests : IAsyncDisposable
     private async System.Threading.Tasks.Task AnswerApprovalAsync(ThreadView view, ThreadId thread, ApprovalAnswer answer)
     {
         await view.WaitForAsync(seen => seen.Approval is not null);
-        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        await view.WaitForAsync(seen => seen.Approval is null);
+        long answered = view.Approval!.RequestSeq;
+        (await Threads.AnswerAsync(thread, answered, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+
+        // The next card may come in the same batch as this answer: wait for this one to go, never for no card.
+        await view.WaitForAsync(seen => seen.Approval?.RequestSeq != answered);
     }
 
     /// <summary>The check is allowed, then Carry on is pressed at its question.</summary>
@@ -341,8 +365,9 @@ public sealed class StartingCheckTests : IAsyncDisposable
         }
 
         await view.WaitForAsync(seen => seen.Gate is not null);
-        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
-        await view.WaitForAsync(seen => seen.Gate is null);
+        long asked = view.Gate!.RequestSeq;
+        (await Threads.AnswerGateAsync(thread, asked, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Gate?.RequestSeq != asked);
     }
 
     /// <summary>Answers each approval as it is asked, until the thread rests at <paramref name="state"/>.</summary>

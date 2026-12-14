@@ -116,6 +116,11 @@ internal sealed partial class ThreadEngine(
                 ApplyCopy(entry, copy);
             }
 
+            // Feature 0023 (infosec L-3): the commands it took when it started, never the project's file as it is now.
+            entry.ProjectCommands = entry.Workflow is { Commands.Count: > 0 } loadedWorkflow
+                ? loadedWorkflow.Commands
+                : await StoredCommandsAsync(record.Id, cancellationToken).ConfigureAwait(false);
+
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
             // Infosec L-1 of streams A and B: its card is rebuilt only from the request an answer names, as a gate's is.
@@ -629,9 +634,13 @@ internal sealed partial class ThreadEngine(
             throw new InvalidOperationException("The workflow's copy could not be read as it was made.");
         }
 
+        // Feature 0023 (infosec L-3): the thread takes the project's commands now, for its preamble, and keeps them.
+        LoadedCommands? commandsAtStart = await CommandsAtStartAsync(projectId, workflowCopy, CancellationToken.None).ConfigureAwait(false);
         ThreadEntry entry = new(id, TitleOf(text), now)
         {
             Workflow = workflow,
+            ProjectCommands = workflow is { Commands.Count: > 0 } ? workflow.Commands
+                : commandsAtStart?.Commands ?? new Dictionary<string, string>(StringComparer.Ordinal),
             State = ThreadState.Working,
             ModelAlias = made.Agent?.Agent.Model ?? settings.DefaultModelAlias,
             ProviderId = provider.Id.Value,
@@ -655,6 +664,11 @@ internal sealed partial class ThreadEngine(
             entry.Agent = new ThreadAgent(
                 loaded.Agent.Name, loaded.Hash, loaded.Agent.Tools, loaded.Agent.Instructions, copy, [.. loaded.Skills.Select(skill => skill.Skill)], loaded.Agent.Returns,
                 loaded.Agent.Model);
+        }
+
+        if (commandsAtStart is not null)
+        {
+            ops.Add(new InsertThreadCommands(id, new DefinitionFileCopy(CommandsFile.FileName, commandsAtStart.Hash, commandsAtStart.Bytes)));
         }
 
         if (workflowCopy is not null)
@@ -1196,7 +1210,7 @@ internal sealed partial class ThreadEngine(
                         place = entry.Workflow?.PreambleStep();
                     }
 
-                    PreambleContext context = await PreambleContextAsync(entry, turn.Token).ConfigureAwait(false);
+                    PreambleContext context = PreambleContextOf(entry);
                     request = request with { UserMessage = SaffronPreamble.Before(place, request.UserMessage, context) };
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                     turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);

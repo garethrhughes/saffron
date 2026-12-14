@@ -92,6 +92,12 @@ public interface ICommandSandbox
     IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy);
 
     /// <summary>
+    /// ADR 0067, point 2: sockets the sandbox listens on, on the host, for the self-test under <paramref name="policy"/>
+    /// to fail to reach (a path, or <c>@</c> and an abstract name); held until the result is disposed. None by default.
+    /// </summary>
+    SelfTestListeners ListenForSelfTest(SandboxPolicy policy) => SelfTestListeners.None;
+
+    /// <summary>
     /// The folders the rest of a work tree may not be, hold or sit inside (the sandbox's deny list in <paramref name="homeDirectory"/>
     /// and the account's home folder, Saffron's own folder there, and <paramref name="runtimeFolders"/>): Core leaves such a
     /// tree out of the policy and treats the command as having no repository. The sandbox checks the same again.
@@ -216,4 +222,15 @@ public static class SandboxMessages
         SandboxReasons.HostSocketUnsafe => "a socket on this machine is at a path Saffron can't cover safely.",
         _ => "Saffron's sandbox couldn't start.",
     };
+}
+
+/// <summary>Host sockets the self-test must fail to connect to (<see cref="ICommandSandbox.ListenForSelfTest"/>), listening until disposed.</summary>
+public sealed class SelfTestListeners(IReadOnlyList<string> addresses, IDisposable? lease) : IDisposable
+{
+    public static SelfTestListeners None => new([], null);
+
+    /// <summary>Each address: a full path, or <c>@</c> and an abstract name.</summary>
+    public IReadOnlyList<string> Addresses { get; } = addresses;
+
+    public void Dispose() => lease?.Dispose();
 }

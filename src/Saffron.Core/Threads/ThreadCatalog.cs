@@ -306,6 +306,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>An attempt failed since the last written snapshot: the next written one is marked as covering a gap (section 5).</summary>
     public bool SnapshotGap { get; set; }
 
+    /// <summary>
+    /// Feature 0023 (infosec L-3): the project's named commands as the thread took them when it started, for Saffron's preamble;
+    /// empty for none. Never read from the project again.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ProjectCommands { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>The thread was made by this run of the app and its first turn has not taken its snapshot yet: that one is the baseline.</summary>
     public bool AwaitsBaseline { get; set; }
 

@@ -63,6 +63,9 @@ public sealed partial class CommandRunner
     /// path never reads so, so it cannot be taken for one.
     /// </summary>
     public const string SelfTestMaskedMark = "--masked";
+
+    /// <summary>In the self-test's arguments, the mark before the host sockets it must fail to connect to (ADR 0067, point 2).</summary>
+    public const string SelfTestUnreachableMark = "--unreachable";
     private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
@@ -111,7 +114,8 @@ public sealed partial class CommandRunner
 
     /// <summary>
     /// The self-test, once per app session (the first caller runs it; every later one gets its answer): null when commands
-    /// may run, else one of <see cref="SandboxReasons"/>. <paramref name="probe"/> is a policy whose working folder exists
+    /// may run, else one of <see cref="SandboxReasons"/>. A refusal for a host socket (<see cref="SandboxReasons.HostSocketUnsafe"/>)
+    /// is not kept: the socket may be gone, so the next caller runs the self-test again. <paramref name="probe"/> is a policy whose working folder exists
     /// and may be written; <paramref name="hiddenPaths"/> paths that exist and that it must not be able to see.
     /// </summary>
     public Task<string?> CheckAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
@@ -127,6 +131,11 @@ public sealed partial class CommandRunner
         ArgumentNullException.ThrowIfNull(probe);
         lock (_gate)
         {
+            if (_check is { IsCompletedSuccessfully: true, Result: SandboxReasons.HostSocketUnsafe })
+            {
+                _check = null;
+            }
+
             return _check ??= Task.Run(() =>
             {
                 (SandboxPolicy policy, IReadOnlyList<string> hidden) = probe();
@@ -159,9 +168,23 @@ public sealed partial class CommandRunner
 
     private static async Task<string?> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
+        // Host sockets, made first so the probe's mounts cover them, that it must fail to reach (ADR 0067, point 2).
+        SelfTestListeners listeners;
+        try
+        {
+            listeners = sandbox.ListenForSelfTest(probe);
+        }
+        catch (Exception notListening) when (notListening is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
+        {
+            return SandboxReasons.SelfTestFailed;
+        }
+
+        using SelfTestListeners held = listeners;
+
         // The masks the probe's policy lays that hold something on the host, after their mark: each must show nothing (C-4).
         IReadOnlyList<string> masked = sandbox.SelfTestMasked(probe);
-        IReadOnlyList<string> probes = masked.Count == 0 ? hiddenPaths : [.. hiddenPaths, SelfTestMaskedMark, .. masked];
+        IReadOnlyList<string> unreachable = held.Addresses.Count == 0 ? [] : [SelfTestUnreachableMark, .. held.Addresses];
+        IReadOnlyList<string> probes = masked.Count == 0 ? [.. hiddenPaths, .. unreachable] : [.. hiddenPaths, .. unreachable, SelfTestMaskedMark, .. masked];
         (string output, string control, int? exit, string? failure) = await StartAndReadAsync(
             sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)

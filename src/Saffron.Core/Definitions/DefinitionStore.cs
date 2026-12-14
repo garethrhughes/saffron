@@ -356,16 +356,16 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     }
 
     /// <summary>
-    /// The project's named commands in <paramref name="projectRoot"/> (its <c>.saffron</c> folder), for Saffron's preamble
-    /// (feature 0023, AC-6); null when there is no file, or one that cannot be read or used: the list is advice, and a
-    /// workflow that runs one reports its own problem.
+    /// The project's commands file in <paramref name="projectRoot"/> (its <c>.saffron</c> folder), for a thread to keep for
+    /// Saffron's preamble (feature 0023, AC-6; infosec L-3): null when there is no file, or one that cannot be read or used:
+    /// the list is advice, and a workflow that runs one reports its own problem.
     /// </summary>
-    public async Task<IReadOnlyDictionary<string, string>?> ProjectCommandsAsync(string projectRoot, CancellationToken cancellationToken)
+    public async Task<LoadedCommands?> ProjectCommandsFileAsync(string projectRoot, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectRoot);
         try
         {
-            return (await ReadCommandsAsync(new DefinitionRoot(DefinitionRootKind.Project, projectRoot), cancellationToken).ConfigureAwait(false))?.Commands;
+            return await ReadCommandsAsync(new DefinitionRoot(DefinitionRootKind.Project, projectRoot), cancellationToken).ConfigureAwait(false);
         }
         catch (DefinitionFormatException)
         {

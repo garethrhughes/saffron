@@ -13,6 +13,7 @@ namespace Saffron.Sandbox.Tests;
 /// folder here is one made for the test under the rig's root, never the user's. Skipped where there is no bwrap.
 /// </summary>
 [HostOnly(HostNeed.BwrapAndNetwork)]
+[Collection(nameof(HostSocketMaking))]
 public sealed class SelfTestMaskProbeTests : IDisposable
 {
     private readonly SandboxRig _rig = new();
