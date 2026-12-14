@@ -4,7 +4,8 @@
 **Status:** Accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)). Each point follows the approved format
 ([ADR 0010](0010-workflow-format-v1.md), proposal 0001 §11), the thread model ([ADR 0011](0011-thread-model.md)), ADR 0052
 or the designer's DQ-10 answer. None of them sends data off the machine, adds a security exception or changes a settled
-decision. Asked for by Gareth Hughes, 2026-12-08: "okay start 4b with create-feature".
+decision. Asked for by Gareth Hughes, 2026-12-08: "okay start 4b with create-feature". Point 9 is amended by
+[ADR 0062](0062-saffron-ships-a-workflow-skill-and-agent.md) (skills in Saffron's own root).
 **Feature:** [0016](../features/0016-slice-4b-the-other-blocks.md) · **Amends:** [0051](0051-slice-4-in-three-parts.md) (the
 steps-ran summary moves to slice 5) · **Amended:** 2026-12-08 (point 8), 2026-12-10 (streams C and D as built; points 5,
 6, 7, 9 and 11; see below)
@@ -129,7 +130,8 @@ R-063's residual is extended.
 - The root is read-only and listed after home; the **first root wins** on a name (project, then home, then Saffron), so
   a same-named home or project file replaces a shipped one. A shipped file has **no Duplicate**.
 - Home and shipped workflows take their agents from home, then Saffron, **never the project**. Shipped agents take
-  skills from home only.
+  skills from home only (amended by [ADR 0062](0062-saffron-ships-a-workflow-skill-and-agent.md): Saffron's root now ships skills; a
+  project agent searches project, home, Saffron; a home or Saffron agent home, then Saffron).
 - The root is **not offered** when it resolves inside a project, or under home outside the data folder, so dev builds
   run from this repository show no shipped files.
 - The shipped `reviewer` has **no Bash** (runs no commands; infosec L-4).
