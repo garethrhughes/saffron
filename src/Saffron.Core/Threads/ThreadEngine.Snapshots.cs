@@ -179,6 +179,7 @@ internal sealed partial class ThreadEngine
         }
 
         await new Hosting.SignalledAwait(tail.WaitAsync(turn.Token), Signals.OwedSnapshotAwaited);
+        await WaitForCommitInFolderAsync(place.WorkTree, turn.Token).ConfigureAwait(false);
         Task<SnapshotResult> taking = SnapshotAsync(entry, place, SnapshotMoment.BeforeTurn, stepExecutionId, turn.Token);
         await new Hosting.SignalledAwait(taking, Signals.BeforeTurnSnapshotAwaited);
         return await taking.ConfigureAwait(false);
@@ -306,6 +307,7 @@ internal sealed partial class ThreadEngine
             string kind;
             SnapshotRecord[] rows;
             bool gapPending;
+            WorkspaceRecord? workspace;
             using (entry.Enter())
             {
                 if (entry.Deleted)
@@ -313,6 +315,7 @@ internal sealed partial class ThreadEngine
                     return SnapshotResult.Skipped;
                 }
 
+                workspace = entry.Workspace;
                 rows = [.. entry.Snapshots];
                 gapPending = entry.SnapshotGap;
                 kind = (moment, rows.Length, entry.AwaitsBaseline) switch
@@ -335,6 +338,10 @@ internal sealed partial class ThreadEngine
                     await prepare(cancellationToken).ConfigureAwait(false);
                 }
 
+                // ADR 0063, point 9: a hooks folder inside the work tree, as the thread starts, before any turn could write it.
+                string? hooks = kind == SnapshotKinds.Baseline && workspace is { GitDirectory: not null, CommonDirectory: not null }
+                    ? (await git.ReadHooksAsync(CommitPlaceOf(workspace, place), cancellationToken).ConfigureAwait(false)).Fingerprint
+                    : null;
                 TimeSpan budget = kind == SnapshotKinds.Baseline ? changes.BaselineBudget
                     : moment == SnapshotMoment.BeforeTurn ? changes.BeforeTurnBudget
                     : changes.AfterTurnBudget;
@@ -342,7 +349,7 @@ internal sealed partial class ThreadEngine
                 SnapshotAttempt attempt = await recorder.TakeAsync(place, kind, rows, gapPending, budget, cancellationToken).ConfigureAwait(false);
                 result = attempt switch
                 {
-                    SnapshotTaken taken => await RecordSnapshotAsync(entry, taken, stepExecutionId, started).ConfigureAwait(false),
+                    SnapshotTaken taken => await RecordSnapshotAsync(entry, taken, stepExecutionId, started, hooks).ConfigureAwait(false),
                     SnapshotFailed failed => await RecordSnapshotFailureAsync(entry, failed.Kind, failed.Code, stepExecutionId).ConfigureAwait(false),
                     _ => SnapshotResult.NotNeeded,
                 };
@@ -377,7 +384,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Section 6.3: the row and its <c>snapshot</c> event in one flushed command. Git's ref is already written.</summary>
-    private async Task<SnapshotResult> RecordSnapshotAsync(ThreadEntry entry, SnapshotTaken taken, string? stepExecutionId, long started)
+    private async Task<SnapshotResult> RecordSnapshotAsync(ThreadEntry entry, SnapshotTaken taken, string? stepExecutionId, long started, string? hooks = null)
     {
         SnapshotSkips skips = taken.Capture.Skips;
         SnapshotRecord row;
@@ -391,7 +398,7 @@ internal sealed partial class ThreadEngine
 
             SnapshotPayload payload = new(
                 taken.Kind, SnapshotOutcomes.Written, taken.N, taken.Commit, taken.Changed, Code: null, taken.Gap ? true : null,
-                Count(skips.TooLarge), Count(skips.Nested), Count(skips.Other));
+                Count(skips.TooLarge), Count(skips.Nested), Count(skips.Other), hooks);
             StoredEvent stored = NewEvent(entry, EventKinds.Snapshot, JsonSerializer.Serialize(payload, EventJson.Default.SnapshotPayload), stepExecutionId);
             row = new SnapshotRecord(entry.Id, taken.N, taken.Kind, taken.Commit, taken.Capture.Tree, taken.Capture.Head, stepExecutionId, stored.Seq, taken.Gap, skips, taken.At);
             entry.Snapshots.Add(row);

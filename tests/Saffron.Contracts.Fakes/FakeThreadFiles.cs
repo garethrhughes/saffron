@@ -70,4 +70,10 @@ public sealed class FakeThreadFiles : IThreadFiles
             return Task.FromResult(_files.TryGetValue((thread, path), out FileViewResult? result) ? result : new FileViewRefused(FileViewRefusal.Missing));
         }
     }
+
+    /// <summary>What saving a report answers: <see cref="ReportSaveRefusal.NotBuilt"/> unless a test sets it.</summary>
+    public ReportSaveResult SaveAnswer { get; set; } = new ReportNotSaved(ReportSaveRefusal.NotBuilt);
+
+    public Task<ReportSaveResult> SaveReportToProjectAsync(ThreadId thread, string report, string folder, CancellationToken cancellationToken) =>
+        Task.FromResult(SaveAnswer);
 }

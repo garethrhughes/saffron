@@ -31,7 +31,7 @@ public sealed class StagesProjectionTests
             steps:
               - agent: infosec
           - report:
-              save_to: reports
+              from: all
         """;
 
     /// <summary>Feature cycle's shape (ADR 0061, point 6): intake and its gate in a loop, a run, a review loop, an if, a report.</summary>
@@ -60,7 +60,7 @@ public sealed class StagesProjectionTests
             steps:
               - agent: infosec
           - report:
-              save_to: reports
+              from: all
         """;
 
     private const string Nested = """
@@ -159,7 +159,7 @@ public sealed class StagesProjectionTests
                   steps:
                     - agent: reviewer
           - report:
-              save_to: reports
+              from: all
         """;
 
     /// <summary>Build with review in a project with no check command: the check skipped, the reviewer's approval, done.</summary>
@@ -210,7 +210,7 @@ public sealed class StagesProjectionTests
     public void The_headline_says_no_tests_ran_when_the_check_was_skipped_for_want_of_a_command(string? reason, string headline)
     {
         // Infosec of 697f054, L-1 (ADR 0064, Consequences): every summary of the run says that no tests ran.
-        string withHeadline = OptionalCheck.Replace("save_to: reports", "save_to: reports\n      headline: { title: Review, field: reviewer.verdict }", StringComparison.Ordinal);
+        string withHeadline = OptionalCheck.Replace("from: all", "from: all\n      headline: { title: Review, field: reviewer.verdict }", StringComparison.Ordinal);
 
         StagesProjection.Build(NoCheckCommand(reason).Events, Parse(withHeadline)).Sections.SelectMany(section => section.Rows).Single(row => row.Kind == StageKind.Done)
             .Note.ShouldBe(headline);

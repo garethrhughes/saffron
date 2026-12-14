@@ -98,6 +98,15 @@ internal sealed partial class ThreadEngine
             }
         }
 
+        // 4e: report folders of threads that no longer exist (ADR 0063, point 10).
+        foreach (string folder in Folders(paths.ReportRoot))
+        {
+            if (!live.Contains(Path.GetFileName(folder)))
+            {
+                Count(TryDelete(folder), ref orphans, ref failures);
+            }
+        }
+
         foreach (string providerFolder in Folders(paths.ProviderRoot))
         {
             string providerId = Path.GetFileName(providerFolder);
@@ -418,8 +427,21 @@ internal sealed partial class ThreadEngine
             runGone = false;
         }
 
+        // 4e. Its reports, kept in Saffron's store (ADR 0063, point 10). One saved to the project by hand is the user's.
+        bool reportsGone;
+        try
+        {
+            PrivateFiles.DeleteDirectory(paths.ReportDirectory(threadId));
+            reportsGone = true;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            FilesNotRemoved(logger, threadId, "report folder", failure.GetType().Name);
+            reportsGone = false;
+        }
+
         return await RemoveProviderFilesAsync(threadId, providerId, session, record.WorkingDirectory, record.WorkingDirectoryShared).ConfigureAwait(false) && scratchGone && blobsGone
-            && snapshotsGone && runGone && worktreeSettled;
+            && snapshotsGone && runGone && reportsGone && worktreeSettled;
     }
 
     private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session, string? workingDirectory = null, bool shared = false)

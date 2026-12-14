@@ -31,4 +31,4 @@ steps:
                 diff: thread.diff
                 check: check.summary
                 check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
-  - report: { from: all, save_to: .saffron/reports/ }
+  - report: { from: all }

@@ -245,13 +245,12 @@ It returns `exit_code` (a number, or none when it ran out of time), `summary` (S
 name: Build with a record
 steps:
   - agent: developer
-  - report: { from: all, save_to: .saffron/reports/ }
+  - report: { from: all }
 ```
 
 - `from`: `all`, the only value, and the default.
-- `save_to`: the folder for the report, inside the thread's folder; the default is `.saffron/reports/`. It may not be
-  absolute, use `\` or `:`, have a `.` or `..` part, or go into a `.git` folder. It may not be `.saffron/agents`,
-  `.saffron/skills` or `.saffron/workflows`, nor any folder under them, whatever the letters' case.
+- There is no `save_to`: a workflow that has one does not load. The report is kept in Saffron's own store, never in the
+  project, so writing it does not change the files a review covered. The thread shows it (Open report).
 - `headline`: optional; a `title` and a `field`, a `one_of` or boolean field of an agent step, such as
   `infosec.verdict`, or a gate's `decision`. The report's first line, and a line under the Done row in Stages, then
   say `<title>: <the field's last value>`, its underscores as spaces. When the loop holding that step ran out of rounds
@@ -261,8 +260,9 @@ steps:
 - `id`: optional.
 
 The report lists every step run so far, in order, with its round, its outcome and the fields it returned; for a `run`
-step only `exit_code` and `summary`, never its output. It is written as `<save_to>/<date>-<8 characters>.md`; a name
-already taken gets `-2`, `-3`. It never replaces a file. It returns `path`, the file written.
+step only `exit_code` and `summary`, never its output. It is written as `<date>-<8 characters>.md` in the thread's
+folder of Saffron's store; a name already taken gets `-2`, `-3`. It never replaces a file. It returns `path`, the file
+written.
 
 ### `publish`
 

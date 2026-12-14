@@ -73,8 +73,9 @@ public static class WorkflowParser
     private const string AllJoin = "all";
     private const string AnyJoin = "any";
 
-    /// <summary>The folders under a project's <c>.saffron/</c> that Saffron reads definitions from, where no report may be saved (infosec N-1).</summary>
-    private static readonly string[] DefinitionFolders = [DefinitionStore.AgentsFolder, DefinitionStore.SkillsFolder, DefinitionStore.WorkflowsFolder];
+    /// <summary>What a workflow that still names <c>save_to</c> is told (ADR 0063, point 10).</summary>
+    public const string SaveToGone =
+        "save_to is no longer part of a workflow: Saffron keeps a workflow's report in its own store and shows it in the thread. Delete the save_to line.";
 
     /// <summary>Parses <paramref name="text"/>, the file <c>&lt;file&gt;.yml</c>.</summary>
     public static WorkflowDefinition Parse(IYamlReader reader, string fileName, string text)
@@ -470,8 +471,14 @@ public static class WorkflowParser
                         throw new DefinitionFormatException(report.Find("from")!.Line, "from is all.");
                     }
 
-                    string saveTo = report.Find("save_to") is { } s ? RelativeFolder(s) : ".saffron/reports/";
-                    return new ReportBlock(block.Id ?? block.GivenId!, line, from, saveTo) { Headline = report.Find("headline") is { } h ? Headline(h, state) : null };
+                    if (report.Find("save_to") is { } saveTo)
+                    {
+                        // ADR 0063, point 10 (amending 0058, point 8): a report in the working folder, written after the review, would
+                        // change the tree the review covered. Refused, not ignored: the file says where the report goes, and it would be wrong.
+                        throw new DefinitionFormatException(saveTo.Line, SaveToGone);
+                    }
+
+                    return new ReportBlock(block.Id ?? block.GivenId!, line, from) { Headline = report.Find("headline") is { } h ? Headline(h, state) : null };
                 }
 
             case "publish":
@@ -677,29 +684,6 @@ public static class WorkflowParser
             : throw new DefinitionFormatException(fieldNode.Line, "headline's field is one field of a step, such as infosec.verdict.");
         state.Uses.Add((field, fieldNode.Line));
         return new ReportHeadline(title, field);
-    }
-
-    private static string RelativeFolder(YamlNode node)
-    {
-        string text = Text(node, "save_to", 256);
-        string[] parts = text.TrimEnd('/').Split('/');
-        // A character that draws as nothing or moves its neighbours (U+202E) would make the report's path, the file view's
-        // title, read as another (infosec over 4c streams A and D, M-1): refused, as GitAddress refuses one.
-        if (text.Length == 0 || text[0] == '/' || text.Contains('\\', StringComparison.Ordinal) || text.Contains(':', StringComparison.Ordinal)
-            || parts.Any(part => part is "" or "." or "..") || !string.Equals(HiddenCharacters.Replace(text), text, StringComparison.Ordinal))
-        {
-            throw new DefinitionFormatException(node.Line, "save_to is a folder inside the working folder, such as .saffron/reports/.");
-        }
-
-        // Infosec N-1 (feature 0016's final review): a report never lands where Saffron reads definitions from. Compared
-        // ignoring case, as macOS's and Windows's folders are.
-        if (parts.Length >= 2 && string.Equals(parts[0], AppIdentity.ProjectFolderName, StringComparison.OrdinalIgnoreCase)
-            && DefinitionFolders.Contains(parts[1], StringComparer.OrdinalIgnoreCase))
-        {
-            throw new DefinitionFormatException(node.Line, "save_to is not a folder Saffron reads agents, skills or workflows from.");
-        }
-
-        return text;
     }
 
     private static int Integer(YamlNode node, string what, int min, int max)

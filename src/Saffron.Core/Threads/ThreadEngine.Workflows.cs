@@ -664,7 +664,9 @@ internal sealed partial class ThreadEngine
             ownStep ? string.Empty : AgentNameOf(entry), ownStep ? string.Empty : entry.ModelAlias, runId.Value,
             ownStep ? null : entry.Agent?.Hash ?? entry.UnreadableCopy?.AgentFile.Hash, attempt, step?.Id,
             workflow is null ? null : [.. workflow.Frames.Select(frame => frame.Index)], agentStep is not null && given is not null ? true : null, agentStep is null ? null : given,
-            place?.Round, place?.Number, workflow is null ? null : ThreadWorkflow.Stored(workflow.Frames));
+            place?.Round, place?.Number, workflow is null ? null : ThreadWorkflow.Stored(workflow.Frames),
+            AgentRoot: ownStep ? null : entry.Agent?.Copy.AgentRoot ?? entry.UnreadableCopy?.AgentRoot,
+            WorkflowRoot: ownStep || entry.Workflow is null ? null : RootNameOf(entry.Workflow.From));
         return JsonSerializer.Serialize(payload, EventJson.Default.StepStartedPayload);
     }
 

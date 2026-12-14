@@ -55,6 +55,25 @@ public sealed class GitEnvironmentAndScanTests
     }
 
     [Fact]
+    public void The_users_own_commit_keeps_every_override_but_the_hooks_path_and_neutralises_no_filter()
+    {
+        // Feature 0020, AC-6: the user's hooks, signing and filters apply; nothing else of section 3.2 changes.
+        Dictionary<string, string> environment = GitEnvironment.Build(Captured, readOnly: false, [], userHooks: true);
+
+        Pairs(environment).ShouldBe(
+        [
+            ("core.fsmonitor", "false"), ("submodule.recurse", "false"), ("diff.ignoreSubmodules", "all"), ("gc.auto", "0"),
+            ("maintenance.auto", "false"), ("protocol.allow", "never"), ("credential.helper", string.Empty),
+        ]);
+        environment.Keys.ShouldNotContain("GIT_CONFIG_GLOBAL");
+        environment.Keys.ShouldNotContain("GIT_CONFIG_NOSYSTEM");
+    }
+
+    [Fact]
+    public void Only_the_users_own_commit_may_run_their_hooks() =>
+        Should.Throw<ArgumentException>(() => GitEnvironment.Build(Captured, readOnly: false, [], new StoreCall(), userHooks: true));
+
+    [Fact]
     public void A_store_call_adds_its_pairs_after_the_fixed_ones_and_no_system_attributes()
     {
         Dictionary<string, string> capture = GitEnvironment.Build(Captured, readOnly: false, ["lfs"], new StoreCall(IndexFile: "/data/snapshots/t1/index"));
@@ -163,9 +182,13 @@ public sealed class GitEnvironmentAndScanTests
     [InlineData("/top/x/hooks", "x/hooks")]
     [InlineData("/elsewhere/hooks", null)]
     [InlineData("../hooks", null)]
-    [InlineData(".", null)]
     [InlineData("~/hooks", null)]
-    public void A_hooks_path_is_inside_the_tree_only_when_it_names_a_folder_under_the_top_level(string hooksPath, string? expected)
+    [InlineData(".", ".")]
+    [InlineData("./", ".")]
+    [InlineData("/top", ".")]
+    [InlineData("/top/", ".")]
+    [InlineData("x/..", ".")]
+    public void A_hooks_path_is_inside_the_tree_only_when_it_names_a_folder_under_the_top_level_and_the_root_is_the_whole_tree(string hooksPath, string? expected)
     {
         GitConfigScan.HooksInsideTree(hooksPath, "/top").ShouldBe(expected);
     }

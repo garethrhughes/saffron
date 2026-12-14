@@ -1,5 +1,5 @@
 name: Feature cycle
-description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review every round, the decision log and a report. A check command in the project's .saffron/commands.yml is recommended, not needed; without one no tests run and the reviews alone decide.
+description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review every round, the decision log, a closing review and a report. A check command in the project's .saffron/commands.yml is recommended, not needed; without one no tests run and the reviews alone decide.
 inputs:
   brief: { from: task }
 steps:
@@ -112,10 +112,23 @@ steps:
       infosec: infosec.summary
       infosec_exceptions: infosec.exceptions
 
-  # Its first line, and Stages' Done row, name infosec's last verdict.
+  # A closing review, in a fresh session, of the tree as it will be committed: the decision log writes files after the
+  # review rounds, and a commit needs a review of exactly what it commits (ADR 0063). No path is exempt.
+  - id: final_review
+    agent: reviewer
+    context: fresh
+    with:
+      request: inputs.brief
+      feature_doc: intake.feature_doc
+      proposal: architect.proposal
+      diff: thread.diff
+      check: check.summary
+      check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
+      decisions: decisions.summary
+
+  # Its first line, and Stages' Done row, name infosec's last verdict. The report is kept in Saffron's own store.
   - report:
       from: all
-      save_to: .saffron/reports/
       headline:
         title: Security review
         field: infosec.verdict

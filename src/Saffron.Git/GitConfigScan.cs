@@ -1,4 +1,5 @@
 using System.Text;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Git;
 
@@ -117,24 +118,57 @@ public static class GitConfigScan
     }
 
     /// <summary>
-    /// The hooks folder relative to the work tree when <paramref name="hooksPath"/> names a folder inside it, else null
-    /// (section 5.4). A relative value is taken from the top level, as git runs hooks there.
+    /// The hooks folder relative to the work tree, '/'-separated, when <paramref name="hooksPath"/> names a folder inside it; <c>.</c>
+    /// when it names the work tree's own root (every file of it is then a hook); else null (section 5.4). A relative value is taken
+    /// from the top level, as git runs hooks there, and <c>~/</c> from the user's home. Inside as written, or inside once every
+    /// link on the way is followed (review of slice 5a stream A): a path through a link into the tree is inside too.
     /// </summary>
     public static string? HooksInsideTree(string? hooksPath, string topLevel)
     {
-        if (string.IsNullOrEmpty(hooksPath) || hooksPath.StartsWith('~'))
+        if (EffectiveHooksFolder(hooksPath, topLevel) is not string full)
         {
             return null;
         }
 
-        string full = Path.GetFullPath(hooksPath, topLevel);
         string top = Path.TrimEndingDirectorySeparator(topLevel);
+        if (RelativeInside(full, top) is string written)
+        {
+            return written;
+        }
+
+        return FolderPaths.Resolved(full) is string real && FolderPaths.Resolved(top) is string realTop ? RelativeInside(real, realTop) : null;
+    }
+
+    /// <summary>The full path of the folder <paramref name="hooksPath"/> names; null when it is unset.</summary>
+    public static string? EffectiveHooksFolder(string? hooksPath, string topLevel)
+    {
+        if (string.IsNullOrEmpty(hooksPath))
+        {
+            return null;
+        }
+
+        string expanded = hooksPath == "~" || hooksPath.StartsWith("~/", StringComparison.Ordinal)
+            ? Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), hooksPath[1..].TrimStart('/'))
+            : hooksPath;
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(expanded, topLevel));
+    }
+
+    private static string? RelativeInside(string full, string top)
+    {
+        if (string.Equals(full, top, StringComparison.Ordinal))
+        {
+            return WholeTree;
+        }
+
         if (!full.StartsWith(top + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
             return null;
         }
 
         string relative = Path.TrimEndingDirectorySeparator(full[(top.Length + 1)..]);
-        return relative.Length == 0 ? null : relative.Replace(Path.DirectorySeparatorChar, '/');
+        return relative.Length == 0 ? WholeTree : relative.Replace(Path.DirectorySeparatorChar, '/');
     }
+
+    /// <summary>What <see cref="HooksInsideTree"/> says of a hooks path that is the work tree's root.</summary>
+    public const string WholeTree = ".";
 }

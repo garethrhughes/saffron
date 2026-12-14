@@ -454,6 +454,19 @@ public static class EventProjection
                 case EventKinds.ReportWritten:
                     // Feature 0016, section 8: the path is the thread's own; the event log shows that a report was written, nothing of where.
                     break;
+                case EventKinds.CommitMade:
+                    // Feature 0020: the commit's short id, how it was covered and the message's length; never the message, the branch or a path.
+                    CommitMadePayload made = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.CommitMadePayload)!;
+                    fields.Add(new EventLogField("commit", made.Commit.Length <= ShownCommitLength ? made.Commit : made.Commit[..ShownCommitLength]));
+                    fields.Add(Number("reviews", made.Reviews?.Count ?? 0));
+                    fields.Add(Flag("without_review", made.WithoutReview == true));
+                    fields.Add(Number("message_chars", made.Message.Length));
+                    fields.Add(Flag("hooks_ran", made.HooksRan == true));
+                    fields.Add(Flag("changed_by_hooks", made.ChangedByHooks == true));
+                    break;
+                case EventKinds.ReviewWaived:
+                    // Feature 0020, AC-5: that the user chose it; the tree is the thread's own and not shown.
+                    break;
                 case EventKinds.Skipped:
                     SkippedPayload skipped = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.SkippedPayload)!;
                     fields.Add(new EventLogField("step", skipped.Step));

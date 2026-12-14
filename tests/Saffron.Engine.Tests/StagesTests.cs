@@ -32,7 +32,7 @@ public sealed class StagesTests : IAsyncDisposable
                 - agent: reviewer
                   with: { work: developer.summary, before: reviewer.verdict, diff: thread.diff }
           - report:
-              save_to: reports
+              from: all
         """;
 
     private readonly EngineFixture _fixture;
@@ -70,7 +70,7 @@ public sealed class StagesTests : IAsyncDisposable
             "Finish|report||Done|written", "Finish|Done||Done|ready to commit",
         ]);
         view.Finished.ShouldBeTrue();
-        view.ReportPath.ShouldStartWith("reports/");
+        view.ReportPath.ShouldStartWith(_fixture.Paths.ReportDirectory(thread.Value));
 
         await _fixture.RestartAsync();
         Rows(await FirstAsync(thread)).ShouldBe(rows);

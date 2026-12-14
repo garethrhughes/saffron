@@ -158,8 +158,8 @@ public sealed record RunBlock(string StepId, int Line, string Command, IReadOnly
             : null;
 }
 
-/// <summary><see cref="SaveTo"/> is relative to the working folder, '/'-separated.</summary>
-public sealed record ReportBlock(string? Id, int Line, string From, string SaveTo)
+/// <summary>A report of every step so far, written to Saffron's own store (ADR 0063, point 10), never the working folder.</summary>
+public sealed record ReportBlock(string? Id, int Line, string From)
     : WorkflowBlock(Id, Line)
 {
     public override string Kind => "report";

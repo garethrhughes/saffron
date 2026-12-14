@@ -130,7 +130,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
 
         attempts.ShouldBe(
         [
-            new SnapshotPayload(SnapshotKinds.Baseline, SnapshotOutcomes.Written, 0, rows[0].CommitId),
+            new SnapshotPayload(SnapshotKinds.Baseline, SnapshotOutcomes.Written, 0, rows[0].CommitId, Hooks: HooksFacts.Outside),
             new SnapshotPayload(SnapshotKinds.AfterTurn, SnapshotOutcomes.Written, 1, rows[1].CommitId, Changed: true),
             new SnapshotPayload(SnapshotKinds.AfterTurn, SnapshotOutcomes.Written, 2, rows[2].CommitId, Changed: false),
         ]);
@@ -752,7 +752,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
         List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 2);
 
-        attempts[0].ShouldBe(new SnapshotPayload(SnapshotKinds.Baseline, SnapshotOutcomes.Written, 0, attempts[0].Commit, SkippedLarge: 2, SkippedNested: 1));
+        attempts[0].ShouldBe(new SnapshotPayload(SnapshotKinds.Baseline, SnapshotOutcomes.Written, 0, attempts[0].Commit, SkippedLarge: 2, SkippedNested: 1, Hooks: HooksFacts.Outside));
         (await Fixture.Store.ReadSnapshotsAsync(thread.Value, Token))[1].Skips.ShouldBe(new SnapshotSkips(2, 1, 0));
     }
 

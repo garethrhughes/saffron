@@ -83,7 +83,6 @@ public sealed class WorkflowParserTests
             agent: decision-log
           - report:
               from: all
-              save_to: .saffron/reports/
           - id: publish
             publish:
               pull_request: { body_from: report }
@@ -118,7 +117,7 @@ public sealed class WorkflowParserTests
         any.Conditions[0].ShouldBe(new SkippedCondition("infosec"));
         InCondition among = any.Conditions[1].ShouldBeOfType<InCondition>();
         among.Values.Select(value => value.Text).ShouldBe(["approved", "approved_with_exception"]);
-        workflow.Steps[^2].ShouldBeOfType<ReportBlock>().SaveTo.ShouldBe(".saffron/reports/");
+        workflow.Steps[^2].ShouldBeOfType<ReportBlock>().From.ShouldBe("all");
         workflow.Steps[^1].ShouldBeOfType<PublishBlock>().BodyFrom.ShouldBe("report");
     }
 
@@ -147,7 +146,7 @@ public sealed class WorkflowParserTests
     public void A_report_without_an_id_is_given_one_as_an_agent_step_is()
     {
         // Feature 0016, section 8, as built: a report is a step execution like any, so its output is kept under an id.
-        WorkflowDefinition workflow = Parse("name: A\nsteps:\n  - agent: report\n  - report: {}\n  - id: report-3\n    report: { save_to: out }\n  - report: {}\n");
+        WorkflowDefinition workflow = Parse("name: A\nsteps:\n  - agent: report\n  - report: {}\n  - id: report-3\n    report: { from: all }\n  - report: {}\n");
 
         workflow.AllBlocks().Select(block => block.Id).ShouldBe(["report", "report-2", "report-3", "report-4"]);
     }
@@ -231,14 +230,7 @@ public sealed class WorkflowParserTests
     [InlineData("name: A\nsteps:\n  - loop: { until: developer.x == 1, on_exhausted: retry, steps: [ { agent: developer } ] }\n", 3, "on_exhausted is ask, fail or continue.")]
     [InlineData("name: A\nsteps:\n  - agent: developer\n    context: warm\n", 4, "context is fresh or continue.")]
     [InlineData("name: A\nsteps:\n  - agent: developer\n    context: fresh\n    fresh_each_round: true\n", 5, "both context and fresh_each_round")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: ../out }\n", 3, "save_to is a folder inside the working folder")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: /tmp/out }\n", 3, "save_to is a folder inside the working folder")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: \"reports\u202Etxt.md\" }\n", 3, "save_to is a folder inside the working folder")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: \"rep\u200Borts\" }\n", 3, "save_to is a folder inside the working folder")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: reports/../../out }\n", 3, "save_to is a folder inside the working folder")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: .saffron/agents }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: .saffron/skills/review/ }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]
-    [InlineData("name: A\nsteps:\n  - report: { save_to: .Saffron/Workflows/ }\n", 3, "save_to is not a folder Saffron reads agents, skills or workflows from")]
+    [InlineData("name: A\nsteps:\n  - report: { save_to: .saffron/reports/ }\n", 3, "save_to is no longer part of a workflow: Saffron keeps a workflow's report in its own store and shows it in the thread. Delete the save_to line.")]
     [InlineData("name: A\nsteps:\n  - report: { headline: { title: Security, field: ghost.verdict } }\n", 3, "names the step ghost, which is not in this workflow.")]
     [InlineData("name: A\nsteps:\n  - id: i\n    agent: infosec\n  - report: { headline: { title: Security, field: i } }\n", 5, "headline's field is one field of a step, such as infosec.verdict.")]
     [InlineData("name: A\nsteps:\n  - id: i\n    agent: infosec\n  - report: { headline: { title: Security, field: thread.task } }\n", 5, "headline's field is one field of a step, such as infosec.verdict.")]

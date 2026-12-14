@@ -53,11 +53,11 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         // AC-9: intake, accept, architect, accept, developer, check (exit 0), reviewer pass, infosec, decision-log, report.
         // The owner, 2026-12-14: the security review always runs ("Always").
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // The owner, 2026-12-14 ("Always"): no step's claim passes the security review over, and its requires_changes keeps the loop going.
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, ChangesRequired, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, ChangesRequired, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
@@ -78,7 +78,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Infosec's final review of 4c, M-1: accepting at the round limit is named, never hidden behind "ready to commit".
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, ChangesRequired, Built, Passed, ChangesRequired, Built, Passed, ChangesRequired, Logged);
+        Enqueue(Intake, Architected, Built, Passed, ChangesRequired, Built, Passed, ChangesRequired, Built, Passed, ChangesRequired, Logged, Passed);
 
         await RunToDoneAsync(acceptAtRoundLimit: true);
 
@@ -86,16 +86,19 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Feature_cycle_writes_its_report_into_the_projects_reports_folder()
+    public async Task Feature_cycle_writes_its_report_into_saffrons_store_and_nothing_into_the_project()
     {
+        // ADR 0063, point 10.
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
-        string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
-        report.ShouldStartWith(".saffron/reports/");
-        File.Exists(Path.Combine(_project, report)).ShouldBeTrue(report);
+        string report = Path.Combine(_fixture.Paths.ReportDirectory(_fixture.Column("SELECT thread_id FROM event WHERE kind = 'report_written'").Single()), _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single());
+        string thread = _fixture.Column("SELECT id FROM thread").Single();
+        Path.GetDirectoryName(report).ShouldBe(_fixture.Paths.ReportDirectory(thread));
+        File.Exists(report).ShouldBeTrue(report);
+        Directory.Exists(Path.Combine(_project, AppIdentity.ProjectFolderName, "reports")).ShouldBeFalse();
     }
 
     [Fact]
@@ -103,7 +106,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Review of 3206997, Major 1: the user's Accept at the review loop's limit is not overruled by the outer loop.
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Blocked, Built, Blocked, Built, Blocked, Built, Blocked, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Blocked, Built, Blocked, Built, Blocked, Built, Blocked, Approved, Logged, Passed);
 
         await RunToDoneAsync(acceptAtRoundLimit: true);
 
@@ -116,7 +119,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Infosec's final review of 4c, M-1.
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
@@ -128,7 +131,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Infosec's final review of 4c, M-2.
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
@@ -142,7 +145,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     public async Task The_developer_is_given_the_accepted_feature_document_and_proposal()
     {
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
@@ -156,7 +159,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     public async Task The_decision_log_is_given_the_reviewers_summary()
     {
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
@@ -167,11 +170,11 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     public async Task Infosec_runs_when_the_intake_says_the_privacy_screening_has_a_yes()
     {
         await StartInProjectAsync();
-        Enqueue(IntakeWithPia, Architected, Built, Passed, Approved, Logged);
+        Enqueue(IntakeWithPia, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
@@ -179,7 +182,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Review of stream B, Major 1: a later step's own claim cannot end the loop before infosec approves.
         await StartInProjectAsync();
-        Enqueue(Intake, Architected, BuiltTouchingSecurity, Passed, ChangesRequired, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, BuiltTouchingSecurity, Passed, ChangesRequired, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
@@ -188,7 +191,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
             "intake", "brief_ok", "architect", "proposal_ok",
             "developer", "check", "reviewer", "infosec",
             "developer", "check", "reviewer", "infosec",
-            "decisions", "report",
+            "decisions", "final_review", "report",
         ]);
     }
 
@@ -199,11 +202,11 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Review of stream B, Minor 2.
         await StartInProjectAsync();
-        Enqueue(Intake, Architected.Replace("\"privacy_pia\":\"not_needed\"", $"\"privacy_pia\":\"{assessment}\"", StringComparison.Ordinal), Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected.Replace("\"privacy_pia\":\"not_needed\"", $"\"privacy_pia\":\"{assessment}\"", StringComparison.Ordinal), Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
@@ -211,38 +214,39 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Review of stream B, Minor 4.
         await StartInProjectAsync();
-        Enqueue(TrivialIntake, Built, Passed, Approved, Logged);
+        Enqueue(TrivialIntake, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
+        StepsStarted().ShouldBe(["intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review", "report"]);
     }
 
     [Fact]
     public async Task On_a_trivial_change_the_developer_reviewer_and_decision_log_are_given_no_proposal()
     {
         await StartInProjectAsync();
-        Enqueue(TrivialIntake, Built, Passed, Approved, Logged);
+        Enqueue(TrivialIntake, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
         _fixture.Provider.Requests.Select(request => request.AfterPreamble().Contains("### proposal\n```\n(none)\n```", StringComparison.Ordinal))
-            .ShouldBe([false, true, true, true, true]);
+            .ShouldBe([false, true, true, true, true, true]);
     }
 
     [Fact]
     public async Task Feature_cycle_runs_to_done_with_no_commands_file_its_check_skipped_and_its_reviews_told_no_tests_ran()
     {
-        // ADR 0064, points 1 and 2: the review alone decides, and the reviewer and infosec are told no tests ran.
+        // ADR 0064, points 1 and 2: the reviews alone decide, and the reviewer, infosec and the closing review are told no tests ran.
         await StartInProjectAsync(commands: false);
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "reviewer", "infosec", "decisions", "report"]);
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "reviewer", "infosec", "decisions", "final_review", "report"]);
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'skipped'").ShouldBe(["check"]);
         _fixture.Provider.Requests[3].AfterPreamble().ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran");
         _fixture.Provider.Requests[4].AfterPreamble().ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran");
+        _fixture.Provider.Requests[6].AfterPreamble().ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran");
     }
 
     [Fact]
@@ -250,7 +254,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         // Infosec of 697f054, L-1: the headline, the report's first line and Done's note, says so.
         await StartInProjectAsync(commands: false);
-        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged, Passed);
 
         await RunToDoneAsync();
 
@@ -329,8 +333,8 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
 
     private async Task<string> ReportFirstLineAsync()
     {
-        string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
-        return (await File.ReadAllLinesAsync(Path.Combine(_project, report), Token))[0];
+        string report = Path.Combine(_fixture.Paths.ReportDirectory(_fixture.Column("SELECT thread_id FROM event WHERE kind = 'report_written'").Single()), _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single());
+        return (await File.ReadAllLinesAsync(report, Token))[0];
     }
 
     private IReadOnlyList<string> StepsStarted() =>

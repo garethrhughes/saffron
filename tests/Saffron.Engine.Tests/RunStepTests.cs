@@ -253,7 +253,7 @@ public sealed class RunStepTests : IAsyncDisposable
               - id: tests
                 run: exit 0
               - report:
-                  save_to: reports
+                  from: all
             """);
         await _fixture.StartAsync();
 
