@@ -43,7 +43,7 @@ Each item of a `steps` list is one block, chosen by the one key it has of these:
 | `loop` | Runs its steps in rounds until a condition holds | yes |
 | `if` | Runs its steps when a condition holds, else its `else` steps | yes |
 | `gate` | Waits for the user's answer, showing fields from earlier steps | yes |
-| `run` | Runs one command in the thread's folder, after the user allows it | yes |
+| `run` | Runs one command in the thread's folder, after the user allows it; it takes no `with` | yes |
 | `report` | Writes a Markdown record of every step into the thread's folder | yes |
 | `publish` | Opens a pull request | no |
 | `call` | Runs another workflow | no |
@@ -120,9 +120,19 @@ steps:
     with: { brief: thread.task }
   - if: plan.needs_proposal == true
     steps:
-      - id: plan_ok
-        gate:
-          show: [plan.summary, plan.proposal]
+      - loop:
+          until: proposal_ok.decision == "accept"
+          max_rounds: 5
+          on_exhausted: ask
+          steps:
+            - id: proposal
+              agent: architect
+              context: continue
+              with: { brief: thread.task, feedback: proposal_ok.feedback }
+            - id: proposal_ok
+              gate:
+                show: [proposal.summary, proposal.proposal]
+                answers: [accept, revise, stop]
     else:
       - agent: developer
         with: { brief: thread.task }
@@ -133,23 +143,29 @@ steps:
 - `else`: what runs when it does not. Optional.
 - `id`: optional.
 
-Every step of the branch not taken is passed over: its earlier fields are cleared and `<id> is skipped` holds until it
-runs again.
+Every `agent`, `gate` and `run` step of the branch not taken is passed over: its earlier fields are cleared and
+`<id> is skipped` holds until it runs again. A `report` in that branch is not passed over; it just does not run.
 
 ### `gate`
 
 ```yaml
 name: Sign off the plan
 steps:
-  - id: plan
-    agent: architect
-    with: { brief: thread.task }
-  - id: plan_ok
-    gate:
-      show: [plan.summary, plan.proposal]
-      answers: [accept, revise, stop]
+  - loop:
+      until: plan_ok.decision == "accept"
+      max_rounds: 5
+      on_exhausted: ask
+      steps:
+        - id: plan
+          agent: architect
+          context: continue
+          with: { brief: thread.task, feedback: plan_ok.feedback }
+        - id: plan_ok
+          gate:
+            show: [plan.summary, plan.proposal]
+            answers: [accept, revise, stop]
   - agent: developer
-    with: { proposal: plan.proposal, feedback: plan_ok.feedback }
+    with: { proposal: plan.proposal }
 ```
 
 - `id`: required.
@@ -157,8 +173,19 @@ steps:
   or `inputs.*`.
 - `answers`: at most 8 lower-case words the user chooses from. The default is `accept`, `revise`, `stop`.
 
-The gate returns `decision`, the word chosen, and `feedback`, the user's text or none. `revise` needs the user's text.
-`stop` stops the thread at the gate. A workflow may not reach a gate before any step has run.
+The gate returns `decision`, the word chosen, and `feedback`, the user's text or none.
+
+What an answer does:
+
+- `stop` stops the thread at the gate. It is always accepted, whether or not `answers` lists it.
+- Every other answer goes on to the next step. The gate itself does nothing with the word: the workflow acts on an
+  answer only where a later `if` or `until` reads `<id>.decision`.
+- So a gate that offers `revise` belongs at the end of a loop whose `until` is `<id>.decision == "accept"`, as above:
+  `revise` runs the loop again, and the step before the gate reads the user's words as `<id>.feedback`. Without that,
+  `revise` goes on exactly as `accept` does.
+- `revise` needs the user's text; the other answers do not.
+
+A workflow may not reach a gate before any step has run.
 
 ### `run`
 
@@ -178,6 +205,7 @@ steps:
 - It takes no `with`: the command is all it runs.
 
 The user is asked before the command runs, each time it runs. It runs in the thread's folder, in Saffron's own sandbox.
+On macOS and Windows commands are paused for now: there a `run` step is refused.
 It returns `exit_code` (a number, or none when it ran out of time), `summary` (Saffron's one line, such as
 `Exited 1.`) and `output` (what it printed). A non-zero exit is a result, not a failure: test it with a condition.
 
@@ -192,8 +220,8 @@ steps:
 
 - `from`: `all`, the only value, and the default.
 - `save_to`: the folder for the report, inside the thread's folder; the default is `.saffron/reports/`. It may not be
-  absolute, use `\` or `:`, have a `.` or `..` part, go into a `.git` folder, or be `.saffron/agents`,
-  `.saffron/skills` or `.saffron/workflows`.
+  absolute, use `\` or `:`, have a `.` or `..` part, or go into a `.git` folder. It may not be `.saffron/agents`,
+  `.saffron/skills` or `.saffron/workflows`, nor any folder under them, whatever the letters' case.
 - `id`: optional.
 
 The report lists every step run so far, in order, with its round, its outcome and the fields it returned; for a `run`
@@ -274,6 +302,9 @@ quote it twice: `'"v1.2"'`. A value with no dot, or a sentence ending in a full 
 A literal is a string in double quotes (`"pass"`), a number (`0`, `-1.5`), `true`, `false` or `null`. A bare word is
 not a string: write `reviewer.verdict == "pass"`, not `== pass`.
 
+A condition reads a step whose id starts with a letter: one starting with a digit (`2nd.verdict`) is read as a number,
+and refused. Give a step a condition reads an id that starts with a letter.
+
 A value that is missing, none, or from a step that has not run or was passed over is null. `== null` holds for it;
 every other test, `!=` included, does not. `is skipped` takes a step id with no field: `infosec is skipped`.
 
@@ -304,7 +335,7 @@ with no `returns:` returns `summary`, text.
 
 | Type | Value |
 |---|---|
-| `text` | A string |
+| `text` | A string, not empty |
 | `number` | A number |
 | `boolean` | `true` or `false` |
 | `one_of` | One of the strings in its `values:` list |
@@ -344,6 +375,9 @@ A workflow's file is in one of three folders:
 
 Two files of the same name: the project's wins, then the home one. The others are listed as hidden.
 
+Saffron never loads a file from a project's `.saffron/drafts/`. A workflow kept there is a draft, to be moved into a
+`workflows/` folder.
+
 Its agents are found by name, the first folder that has one winning:
 
 - a project's workflow: the project's `.saffron/agents/`, then `~/.saffron/agents/`, then Saffron's own;
@@ -373,5 +407,9 @@ The thread runs from that copy: changing the files later changes only threads st
 
 ## Before the first step
 
-Saffron refuses to start a workflow with no agent step, one whose first step reached is a gate, or one in which no
-step would run for the task.
+Saffron refuses to start a workflow:
+
+- with no agent step;
+- whose first step reached is a gate;
+- in which no step would run for the task;
+- two of whose agents carry different skills of the same name, as a thread's copy holds one skill per name.

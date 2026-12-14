@@ -16,7 +16,8 @@ Go through these in order. For each, check the file; do not assume. `format.md` 
 For every `<id>.<field>` in `with:`, `show:`, `if:` and `until:`, open the step's agent file and find the field under
 its `returns:`. A gate returns only `decision` and `feedback`; a `run` step only `exit_code`, `summary` and `output`; a
 `report` only `path`. Saffron does not check this: a field no step returns reads as none, and a condition on it never
-holds, so a loop on it never ends and an `if` on it never runs.
+holds, so a loop on it never ends and an `if` on it never runs. The one exception is `== null`, which does hold for a
+field that is none: a condition written that way passes, whatever the agent returns.
 
 Check the values too: a `one_of` field compared with a value not in its `values:` never matches.
 
@@ -54,7 +55,8 @@ steps:
               with: { diff: thread.diff }
 ```
 
-Once the review has asked for changes, it must run every round until it approves. Add its own verdict to the `if`:
+Once the check has asked for changes, whether it runs again must not rest only on the checked step's word. Add the
+check's own verdict to the `if`:
 
 ```yaml
 name: Safe review
@@ -104,7 +106,8 @@ No token, password, key or other credential is written into `with:`, an input's 
 - Every step id is used once; an agent used twice has ids that say what each run is for.
 - The `name:` says what the workflow does; no other workflow the user has has the same `name:`, and the file name is
   not used by another workflow in the same folder.
-- A project or home workflow with the file name of one of Saffron's own replaces it there. Make sure that is meant.
+- A project or home workflow with the file name of one of Saffron's own, or a project workflow with the file name of a
+  home one, replaces it there. That is a finding unless the task named it.
 
 ## 9. The agents exist where the workflow looks
 
@@ -112,3 +115,9 @@ No token, password, key or other credential is written into `with:`, an input's 
   Saffron's own. A home workflow never uses the project's.
 - Every agent named is there, and its file loads: a missing or broken agent makes the workflow unusable.
 - Each agent has the tools its step needs, and no more: a reviewer that only reads needs no Write or Bash.
+
+## 10. Commands stay in the thread's folder
+
+A `run` command, written in full or named from `commands.yml`, that reaches the network or writes outside the thread's
+folder is a finding the user must see, even when the task asked for it: name the step and what the command reaches.
+The user is asked before each run, but sees only the command line, not what it does.

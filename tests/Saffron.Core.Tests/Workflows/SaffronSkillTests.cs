@@ -85,7 +85,10 @@ public sealed partial class SaffronSkillTests
                             string name = AgentName().Match(block).Groups[1].Value;
                             AgentParser.Parse(Yaml, name + ".md", block);
                             break;
+                        case "markdown":
+                            break;
                         default:
+                            problems.Add($"{where}: a fence labelled \"{language}\"; label each yaml or markdown, so the check reads it.");
                             break;
                     }
                 }
@@ -108,6 +111,76 @@ public sealed partial class SaffronSkillTests
 
         (language, line).ShouldBe(("yaml", 4));
         Should.Throw<DefinitionFormatException>(() => Parse("example.yml", block));
+    }
+
+    [Fact]
+    public void The_check_refuses_a_fence_that_is_neither_yaml_nor_markdown()
+    {
+        // Review of d7f9495, Minor 2: an unlabelled or yml fence would otherwise go unchecked.
+        Fences("```\nname: A\n```\n\n```yml\nname: B\n```\n").Select(fence => fence.Language).ShouldBe(["", "yml"]);
+        Fences(File.ReadAllText(Path.Combine(Folder, "format.md"))).Select(fence => fence.Language).Distinct().ShouldBe(["yaml", "markdown"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Every_condition_kind_the_parser_builds_is_a_form_format_md_names()
+    {
+        // Review of d7f9495, Minor 1: a new Condition record with no form or join fails here, whatever Forms says.
+        Dictionary<Type, IReadOnlyList<string>> forms = new()
+        {
+            [typeof(CompareCondition)] = [.. ConditionParser.Operators.Keys],
+            [typeof(InCondition)] = [ConditionParser.InWord],
+            [typeof(SkippedCondition)] = [ConditionParser.IsWord + " " + ConditionParser.SkippedWord],
+            [typeof(AllCondition)] = ["all:"],
+            [typeof(AnyCondition)] = ["any:"],
+        };
+        Type[] kinds = [.. typeof(Condition).Assembly.GetTypes().Where(type => type.IsSubclassOf(typeof(Condition)) && !type.IsAbstract)];
+
+        kinds.ShouldBe(forms.Keys, ignoreOrder: true);
+        forms.Values.SelectMany(form => form).ShouldBe(ConditionForms(), ignoreOrder: true);
+        Enum.GetValues<CompareOp>().ShouldBe(ConditionParser.Operators.Values, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Every_key_format_md_lists_for_a_block_is_one_the_parser_accepts()
+    {
+        // Review of d7f9495, Minor 1: doc to parser, so a key the parser drops is dropped from the skill too.
+        List<string> unknown = [];
+        foreach (string kind in WorkflowParser.BlockKinds)
+        {
+            HashSet<string> accepted = [.. WorkflowParser.StepKeys[kind], .. WorkflowParser.InnerKeys.GetValueOrDefault(kind) ?? [],
+                .. kind == "agent" ? WorkflowParser.InnerKeys["limits"] : [], .. kind == "publish" ? WorkflowParser.InnerKeys["pull_request"] : []];
+            unknown.AddRange(ListedKeys(Section(FormatText, "### `" + kind + "`")).Where(key => !accepted.Contains(key)).Select(key => kind + "." + key));
+        }
+
+        unknown.AddRange(ListedKeys(Section(FormatText, "## The file")).Where(key => !WorkflowParser.FileKeys.Contains(key)));
+
+        unknown.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_key_check_names_a_key_listed_that_the_parser_does_not_accept()
+    {
+        string text = FormatText.Replace("- `max_rounds`:", "- `max_turns`:", StringComparison.Ordinal);
+
+        ListedKeys(Section(text, "### `loop`")).Except(WorkflowParser.StepKeys["loop"].Concat(WorkflowParser.InnerKeys["loop"])).ShouldBe(["max_turns"]);
+    }
+
+    [Fact]
+    public void SKILL_md_gives_the_three_tasks_and_review_md_its_numbered_checks()
+    {
+        // Review of d7f9495, Minor 7 (AC-3 and AC-5).
+        string skill = File.ReadAllText(Path.Combine(Folder, "SKILL.md"));
+        string review = File.ReadAllText(Path.Combine(Folder, "review.md"));
+        List<int> numbers = [.. ReviewItem().Matches(review).Select(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))];
+
+        foreach (string task in new[] { "## Create a workflow", "## Update a workflow", "## Review a workflow" })
+        {
+            skill.ShouldContain("\n" + task + "\n", Case.Sensitive, task);
+            Section(skill, task).ShouldContain("1. ", Case.Sensitive, task);
+        }
+
+        numbers.ShouldBe(Enumerable.Range(1, numbers.Count));
+        numbers.Count.ShouldBeGreaterThanOrEqualTo(10);
     }
 
     [Fact]
@@ -249,6 +322,15 @@ public sealed partial class SaffronSkillTests
 
         return fences;
     }
+
+    /// <summary>The keys a section lists, each a bullet that starts with it in backticks and a colon.</summary>
+    private static List<string> ListedKeys(string section) => [.. ListedKey().Matches(section).Select(match => match.Groups[1].Value)];
+
+    [GeneratedRegex(@"^- `([a-z_]+)`:", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex ListedKey();
+
+    [GeneratedRegex(@"^## (\d+)\. ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex ReviewItem();
 
     [GeneratedRegex(@"^\| `([^`]+)` \|", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex TableRow();

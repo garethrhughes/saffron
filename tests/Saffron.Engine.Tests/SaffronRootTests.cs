@@ -183,18 +183,19 @@ public sealed class SaffronRootTests : IAsyncDisposable
     [Fact]
     public async Task A_home_or_project_skill_of_the_same_name_hides_the_shipped_one_and_says_whose()
     {
-        // Feature 0019, AC-8: as for a shipped agent (infosec of stream D, L-2), the reason names the root that hides it.
+        // As for a shipped agent (infosec of stream D, L-2), the reason names the root. Review of d7f9495, Minor 3: a
+        // project's skill replaces the shipped one for the project's agents only, and the row says so.
         Skill(SaffronRoot, "SHIPPED-KIT");
-        Skill(HomeRoot, "HOME-KIT");
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
-
-        DefinitionRow byHome = (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Skills.Single(row => row.Ref == Kit);
         Skill(Path.Combine(project, AppIdentity.ProjectFolderName), "PROJECT-KIT");
-        DefinitionRow byProject = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
 
-        (byHome.Hidden, byHome.Problem).ShouldBe((true, "Hidden by your home folder's kit skill."));
-        (byProject.Hidden, byProject.Problem).ShouldBe((true, "Hidden by this project's kit skill."));
+        DefinitionRow byProjectOnly = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
+        Skill(HomeRoot, "HOME-KIT");
+        DefinitionRow byHome = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
+
+        (byHome.Hidden, byHome.Problem).ShouldBe((true, "Your home folder's kit skill is used in its place."));
+        (byProjectOnly.Hidden, byProjectOnly.Problem).ShouldBe((true, "This project's agents use its own kit skill; your home and Saffron's agents don't."));
     }
 
     [Fact]
@@ -202,7 +203,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
     {
         // Feature 0019, AC-8 (ADR 0062, point 6): never edited, deleted, duplicated, given a file or added to an agent here.
         Skill(SaffronRoot, "SHIPPED-KIT");
-        WorkflowFiles.Agent(HomeRoot, "mine", "  summary: { type: text }\n");
+
+        // Review of d7f9495, Major 1: mine reads skills, so it would be offered the skill were the guard not there.
+        WorkflowFiles.Agent(HomeRoot, "mine", "  summary: { type: text }\n", tools: "[Read]");
         string main = Path.Combine(SaffronRoot, "skills", "kit", "SKILL.md");
         string before = File.ReadAllText(main);
         await _fixture.StartAsync();
@@ -443,7 +446,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
             .. agents.Select(name => (name, (string?)$"Hidden by this project's {name}.md.")),
             ("workflow:feature-cycle", "Hidden by this project's feature-cycle.yml."),
         ]);
-        (skill.Ref.Name, skill.Problem).ShouldBe(("saffron-workflows", "Hidden by this project's saffron-workflows skill."));
+        (skill.Ref.Name, skill.Problem).ShouldBe(("saffron-workflows", "This project's agents use its own saffron-workflows skill; your home and Saffron's agents don't."));
     }
 
     [Fact]
@@ -470,7 +473,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
             .. agents.Select(name => (name, (string?)$"Hidden by your home folder's {name}.md.")),
             ("workflow:feature-cycle", "Hidden by your home folder's feature-cycle.yml."),
         ]);
-        (skill.Hidden, skill.Problem).ShouldBe((true, "Hidden by your home folder's saffron-workflows skill."));
+        (skill.Hidden, skill.Problem).ShouldBe((true, "Your home folder's saffron-workflows skill is used in its place."));
     }
 
     [Fact]
