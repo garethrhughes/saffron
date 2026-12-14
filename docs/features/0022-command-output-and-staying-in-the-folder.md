@@ -91,6 +91,18 @@ codes, searching the output, file tools (already held beneath the root), the CLI
   should not). DQ-226 (the opened output's look), DQ-227 (live lines' look), DQ-228 (the refused row's sentence) added
   here and to the designer note.
 
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | Command output is already kept in the tool result's blob and shown as a tail; this shows more of it on screen. The live text is held in memory only while the call runs and is never logged or stored |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | Only the user, on their own screen; the agent already receives the output |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | No new store; the live copy is dropped when the call ends |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Nothing leaves the machine |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It shows a command's output; it infers nothing |
+
+**Result:** No PIA: command output is already kept and shown on this machine only, and this part adds no new store, recipient or log.
+
 ## Designer questions
 
 - **DQ-226** The opened output under a command row: its background, border, height cap (320 built), and the cut line.
