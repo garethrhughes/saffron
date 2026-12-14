@@ -210,10 +210,10 @@ internal sealed partial class ThreadEngine : ICommitService
     private SemaphoreSlim CommitFolderGate(string workTree) =>
         _commitFolders.GetOrAdd(Path.TrimEndingDirectorySeparator(workTree), _ => new SemaphoreSlim(1, 1));
 
-    private async Task<CommitFolderHold> HoldCommitFolderAsync(string workTree, CancellationToken cancellationToken)
+    private async Task<CommitFolderHold> HoldCommitFolderAsync(string workTree, CancellationToken cancellationToken, Action? awaited = null)
     {
         SemaphoreSlim gate = CommitFolderGate(workTree);
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await new Hosting.SignalledAwait(gate.WaitAsync(cancellationToken), awaited);
         return new CommitFolderHold(gate);
     }
 
@@ -296,7 +296,11 @@ internal sealed partial class ThreadEngine : ICommitService
     /// <param name="LastCommittedTree">When a hook changed the last commit, the tree git really made; else null.</param>
     private sealed record CommitHistory(
         IReadOnlyList<ReviewerExecution> Executions, IReadOnlyList<long> FailedSnapshotSeqs, CommitMade? LastCommit, string? LastTree,
-        string? HooksBaseline = null, string? LastCommittedTree = null);
+        string? HooksBaseline = null, string? LastCommittedTree = null)
+    {
+        /// <summary>The sequence number of the thread's last <c>commit_made</c>, or 0 when it has made none.</summary>
+        public long LastCommitSeq { get; init; }
+    }
 
     private static bool Working(ThreadEntry entry)
     {
@@ -416,7 +420,7 @@ internal sealed partial class ThreadEngine : ICommitService
         CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit)
         {
             ProjectId = looked.ProjectId,
-            Steps = StepsRan.Summarise(check, reviewHistory, tree),
+            Steps = StepsRan.Summarise(check, reviewHistory, tree, history.LastCommitSeq),
             HooksWillRun = hooks.WillRun,
             Hooks = answer,
             TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
@@ -550,7 +554,7 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         string? committedTree = commit is { ChangedByHooks: true, ReviewedTree: not null } ? commit.Tree : null;
-        return new CommitHistory(executions, failed, made, commit?.ReviewedTree ?? commit?.Tree, hooksBaseline, committedTree);
+        return new CommitHistory(executions, failed, made, commit?.ReviewedTree ?? commit?.Tree, hooksBaseline, committedTree) { LastCommitSeq = lastCommit?.Seq ?? 0 };
     }
 
     private static CommitMade MadeOf(CommitMadePayload payload, IReadOnlyList<ReviewRef> reviews, DateTimeOffset at)

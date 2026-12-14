@@ -313,7 +313,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.World.Commits.Set(State(met: true));
         _harness.Ui.Post(() => _panel.SetShown(true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
-        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         _harness.Ui.Post(_panel.Dispose);
 
@@ -368,7 +368,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.World.Commits.Set(State(met: true));
         _harness.Ui.Post(() => _panel.SetShown(true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
-        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         _harness.Ui.Post(_panel.Withdraw);
 
         using (_harness.Ui.Hold())
@@ -390,7 +390,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.World.Commits.Set(State(met: true));
         _harness.Ui.Post(() => _panel.SetShown(true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
-        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         _harness.Ui.Post(() => _panel.Message = "Mine");
 
         using (_harness.Ui.Hold())
@@ -570,7 +570,7 @@ public sealed class CommitPanelTests : IDisposable
         await ShowAsync(panel, State(met: true));
 
         Task first = _harness.Ui.RunAsync(() => panel.SaveReportCommand.ExecuteAsync(null));
-        await _harness.World.Files.FirstSave.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await _harness.World.Files.FirstSave.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         Task second = _harness.Ui.RunAsync(() => panel.SaveReportCommand.ExecuteAsync(null));
         _harness.World.Files.HoldSave.SetResult();
         await Task.WhenAll(first, second);

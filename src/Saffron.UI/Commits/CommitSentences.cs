@@ -113,7 +113,6 @@ public static class CommitSentences
     /// <summary>The prefix that marks a project's own agent in the rule's box (DQ-218).</summary>
     public const string ProjectPrefix = "project ";
 
-    /// <summary>WsDone's file mark for a change.</summary>
     /// <summary>
     /// Provisional (AC-7; proposal 0003, C): which steps ran on these changes, a rule's reviewer that never ran first. "Steps: infosec
     /// didn't run, developer ran, reviewer ran." Empty when no step ran.
@@ -139,6 +138,7 @@ public static class CommitSentences
         _ => "Modified " + path,
     };
 
+    /// <summary>WsDone's file mark for a change.</summary>
     public static string Mark(ChangeKind kind) => kind switch
     {
         ChangeKind.Added => "A",

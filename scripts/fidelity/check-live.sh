@@ -160,7 +160,8 @@ RELAY
 #          note through with:, then Approve ends it.
 #   S4b-3  Check decides: the run step runs the project's check command (test -f ready.txt, so it exits 1), and its exit
 #          code decides the if, whose agent step is skipped; no model turn.
-#   S4b-4  the same thread's report is written under .saffron/reports/ in its working folder.
+#   S4b-4  the same thread's report is kept in Saffron's own store, <appData>/reports/<thread>/, and nothing is written
+#          into the project's .saffron/reports/ (feature 0020, AC-13; ADR 0063, point 10).
 cat > "$AGENTS/.saffron/commands.yml" << 'COMMANDS'
 check: test -f ready.txt
 COMMANDS
@@ -261,7 +262,7 @@ steps:
     steps:
       - id: sower
         agent: sower
-  - report: { from: all, save_to: .saffron/reports/ }
+  - report: { from: all }
 CHECK
 # Slice 4's exit (S4c-1): a scratch project whose check command is its own tests.sh, which fails until greet.sh exists
 # and prints Hello, <name>. Nothing else of Saffron's is in it, so Feature cycle and its agents come from Saffron's root.

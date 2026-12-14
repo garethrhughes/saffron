@@ -67,9 +67,11 @@ internal sealed partial class ThreadEngine
                 return NotSaved(ReportSaveRefusal.FolderRefused);
             }
 
-            // The folder's gate, as a commit takes it (reviewer, minor): a turn of any thread given this folder waits for the save, and a
-            // commit in it waits too, so the report is never written into a tree being committed.
-            using CommitFolderHold folderHold = await HoldCommitFolderAsync(place.WorkingDirectory, cancellationToken).ConfigureAwait(false);
+            // The folder's gate, as a commit takes it (reviewer, minor), keyed as a commit and a turn key it, by the work tree (infosec
+            // re-check, N-2): a turn of any thread given this folder waits for the save, and a commit in it waits too, so the report is
+            // never written into a tree being committed.
+            string workTree = PlaceOf(entry)?.WorkTree ?? place.WorkingDirectory;
+            using CommitFolderHold folderHold = await HoldCommitFolderAsync(workTree, cancellationToken, Signals.ReportSaveFolderAwaited).ConfigureAwait(false);
 
             string? written = await ReportFile.WriteAsync(place.WorkingDirectory, folder, report, content, place.WriteProtected, cancellationToken).ConfigureAwait(false);
             if (written is null)

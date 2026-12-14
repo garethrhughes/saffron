@@ -238,11 +238,65 @@ public sealed class ReportSaveTests : IAsyncDisposable
         Directory.EnumerateFiles(_world.Root, name, SearchOption.AllDirectories).ShouldBe([Path.Combine(Fixture.Paths.ReportDirectory(thread.Value), name)]);
     }
 
+    [Fact]
+    public async Task A_save_waits_while_a_commit_holds_the_work_tree()
+    {
+        // Infosec re-check, N-2 (reviewer, R7): the save takes the same gate as a commit, keyed by the work tree. The project is a
+        // folder below the repository's root, so the working folder and the work tree differ.
+        _world.MakeRepository();
+        File.WriteAllText(Path.Combine(_world.Home, ".gitconfig"), "[user]\n\tname = Ada Example\n\temail = ada@example.invalid\n");
+        await _world.StartAsync(Path.Combine(_world.Repository, "src"));
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n"))
+            .Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        ThreadId committing = await CheckoutDoneAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId saving = await CheckoutDoneAsync();
+        string name = Path.GetFileName(Directory.EnumerateFiles(Fixture.Paths.ReportDirectory(saving.Value)).Single());
+        Saffron.Contracts.Commits.CommitState state = await Fixture.Engine.Commits.ReadStateAsync(committing, Token);
+        TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.ReportSaveFolderAwaited = () => waiting.TrySetResult();
+        Task<ReportSaveResult> save = Task.FromResult<ReportSaveResult>(new ReportNotSaved(ReportSaveRefusal.NoReport));
+        Task first = Task.CompletedTask;
+        Saffron.Core.Threads.ThreadEngine.BeforeSecondLook.Value = async () =>
+        {
+            save = Files.SaveReportToProjectAsync(saving, name, ReportSaving.DefaultFolder, Token);
+            first = await Task.WhenAny(waiting.Task, save);
+        };
+
+        Saffron.Contracts.Commits.CommitResult result;
+        try
+        {
+            result = await Fixture.Engine.Commits.CommitWithoutReviewAsync(new Saffron.Contracts.Commits.CommitRequest(committing, state.Tree!, "Add new"), Token);
+        }
+        finally
+        {
+            Saffron.Core.Threads.ThreadEngine.BeforeSecondLook.Value = null;
+            Fixture.Signals.ReportSaveFolderAwaited = null;
+        }
+
+        first.ShouldBeSameAs(waiting.Task);
+        result.ShouldBeOfType<Saffron.Contracts.Commits.Committed>();
+        (await save.WaitAsync(Token)).ShouldBeOfType<ReportSaved>();
+    }
+
     private static void Mkfifo(string path)
     {
         using System.Diagnostics.Process made = System.Diagnostics.Process.Start("mkfifo", [path])!;
         made.WaitForExit();
         made.ExitCode.ShouldBe(0);
+    }
+
+    /// <summary>A My checkout thread of the reported workflow, Done; its turn is the one queued last.</summary>
+    private async Task<ThreadId> CheckoutDoneAsync()
+    {
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Checkout, "workflow:flow", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        return thread;
     }
 
     /// <summary>A worktree thread of the reported workflow, Done, and its report's file name.</summary>

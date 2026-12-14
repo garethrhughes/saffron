@@ -92,6 +92,21 @@ public sealed class CommitInThreadTests
     }
 
     [Fact]
+    public async Task Disposing_the_thread_view_cancels_the_draft_it_asked_for()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        harness.World.CommitDrafts.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        harness.Ui.Post(thread.Dispose);
+
+        harness.World.CommitDrafts.LastToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Opening_the_commit_asks_for_the_draft()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
@@ -99,7 +114,7 @@ public sealed class CommitInThreadTests
         await harness.Ui.Until(() => thread.Commit.HasArrived);
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
-        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
     }

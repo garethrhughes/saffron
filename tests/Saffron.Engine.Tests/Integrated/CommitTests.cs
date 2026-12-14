@@ -362,6 +362,20 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task After_a_commit_the_steps_of_the_commit_before_are_not_listed_again()
+    {
+        // Decided on record (feature 0020, DQ-223): the summary covers what ran since the thread's last commit.
+        ThreadId thread = await ReviewedAsync(Passed);
+        CommitState first = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        File.WriteAllText(Path.Combine(_world.WorkingDirectory(thread), "later.txt"), "the user's own\n");
+
+        CommitState next = await Commits.ReadStateAsync(thread, Token);
+
+        (next.HasChanges, next.Steps.Count).ShouldBe((true, 0));
+    }
+
+    [Fact]
     public async Task A_hook_that_would_run_is_named_and_the_commit_waits_for_the_projects_answer()
     {
         // ADR 0063, point 9: asked once per project; answered no, Saffron commits with every hook skipped and says so.

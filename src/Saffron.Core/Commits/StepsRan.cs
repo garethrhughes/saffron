@@ -6,16 +6,19 @@ namespace Saffron.Core.Commits;
 /// <summary>
 /// The steps-ran summary (feature 0020, AC-7; proposal 0003, C; ADR 0058 point 10): which steps ran on the changes a commit takes, and
 /// how. A reviewer the rule names that never ran comes first; then each step, by its workflow step id or, in a one-agent thread, its
-/// agent's name, in the order it first ran, its newest run speaking for it. Pure. Names only: never a step's output.
+/// agent's name, in the order it first ran, its newest run speaking for it. Only what started after the thread's last commit
+/// (<c>since</c>, that commit's event) is listed: a second commit's changes are not the first's (decided on record, DQ-223). Pure.
+/// Names only: never a step's output.
 /// </summary>
 internal static class StepsRan
 {
-    public static IReadOnlyList<StepRan> Summarise(ReviewCheck check, ReviewHistory history, string tree)
+    public static IReadOnlyList<StepRan> Summarise(ReviewCheck check, ReviewHistory history, string tree, long since = 0)
     {
         ArgumentNullException.ThrowIfNull(check);
         ArgumentNullException.ThrowIfNull(history);
         List<StepRan> steps = [];
-        HashSet<string> ranAgents = [.. history.Executions.Select(execution => execution.Agent)];
+        ReviewerExecution[] sinceCommit = [.. history.Executions.Where(execution => execution.StartedSeq > since)];
+        HashSet<string> ranAgents = [.. sinceCommit.Select(execution => execution.Agent)];
         foreach (ReviewerCheck reviewer in check.Reviewers)
         {
             if (reviewer.Status == ReviewerStatus.NotReviewed && !ranAgents.Contains(reviewer.Agent))
@@ -24,7 +27,7 @@ internal static class StepsRan
             }
         }
 
-        IEnumerable<IGrouping<string, ReviewerExecution>> byStep = history.Executions
+        IEnumerable<IGrouping<string, ReviewerExecution>> byStep = sinceCommit
             .Where(execution => execution.Outcome != StepOutcomes.OutputInvalid)
             .OrderBy(execution => execution.StartedSeq)
             .GroupBy(execution => execution.Step ?? execution.Agent, StringComparer.Ordinal);

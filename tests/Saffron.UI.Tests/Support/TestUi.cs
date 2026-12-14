@@ -12,7 +12,8 @@ namespace Saffron.UI.Tests.Support;
 /// </summary>
 public sealed class TestDispatcher : IUiDispatcher
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    /// <summary>How long a test waits for a definite signal before it fails rather than hangs.</summary>
+    internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     private readonly Lock _gate = new();
     private readonly List<(Func<bool> Condition, TaskCompletionSource Done)> _waiters = [];

@@ -74,4 +74,43 @@ public sealed class StepsRanTests
 
         StepsRan.Summarise(Rule(), history, Now).ShouldBe([new StepRan("developer", StepRanStatus.Ran)]);
     }
+
+    [Fact]
+    public void A_step_with_a_snapshot_that_failed_after_it_did_not_run_on_these_changes()
+    {
+        ReviewHistory history = new([Ran("reviewer", "review", 2, 3)], [Row(0, 1, "tree-base"), Row(1, 4, Now), Row(2, 6, Now)], [5]);
+
+        StepsRan.Summarise(Rule(), history, Now).ShouldBe([new StepRan("review", StepRanStatus.ChangedSince)]);
+    }
+
+    [Fact]
+    public void A_run_whose_output_was_invalid_is_left_out()
+    {
+        ReviewHistory history = new(
+            [Ran("developer", "build", 2, 3), Ran("reviewer", "review", 5, 6, StepOutcomes.OutputInvalid)],
+            [Row(0, 1, "tree-base"), Row(1, 4, Now), Row(2, 7, Now)],
+            []);
+
+        StepsRan.Summarise(Rule(), history, Now).ShouldBe([new StepRan("build", StepRanStatus.Ran)]);
+    }
+
+    [Fact]
+    public void A_step_with_no_snapshot_after_it_has_not_been_seen_to_run_on_these_changes()
+    {
+        ReviewHistory history = new([Ran("reviewer", "review", 2, 3)], [Row(0, 1, Now)], []);
+
+        StepsRan.Summarise(Rule(), history, Now).ShouldBe([new StepRan("review", StepRanStatus.ChangedSince)]);
+    }
+
+    [Fact]
+    public void Only_the_steps_after_the_last_commit_are_listed()
+    {
+        // Decided on record (feature 0020, DQ-223): a second commit lists what ran on its own changes, not the first commit's steps.
+        ReviewHistory history = new(
+            [Ran("developer", "build", 2, 3), Ran("developer", "fix", 8, 9)],
+            [Row(0, 1, "tree-base"), Row(1, 4, "tree-first"), Row(2, 10, Now)],
+            []);
+
+        StepsRan.Summarise(Rule(), history, Now, since: 6).ShouldBe([new StepRan("fix", StepRanStatus.Ran)]);
+    }
 }
