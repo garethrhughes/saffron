@@ -1,8 +1,11 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Definitions;
 using Saffron.Core.Providers;
+using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
+using Saffron.Yaml;
 using Shouldly;
 using Xunit;
 
@@ -273,11 +276,201 @@ public sealed class SaffronRootTests : IAsyncDisposable
 
         choices.Where(choice => choice.Origin == AgentOrigin.Saffron).Select(choice => (choice.Key, choice.Title, choice.Unavailable)).ShouldBe(
         [
-            ("developer", "developer", (string?)null),
+            ("architect", "architect", (string?)null),
+            ("decision-log", "decision-log", null),
+            ("developer", "developer", null),
+            ("feature-intake", "feature-intake", null),
+            ("infosec", "infosec", null),
             ("reviewer", "reviewer", null),
             ("workflow:build-with-review", "Build with review", null),
+            ("workflow:feature-cycle", "Feature cycle", null),
         ]);
     }
+
+    [Fact]
+    public async Task The_Agents_screen_lists_every_shipped_agent_with_no_problem()
+    {
+        // Feature 0018, AC-8.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+
+        DefinitionCatalog catalog = await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token);
+
+        catalog.Agents.Where(row => row.Ref.Origin == AgentOrigin.Saffron).Select(row => (row.Ref.Name, row.Problem)).ShouldBe(
+        [
+            ("architect", (string?)null),
+            ("decision-log", null),
+            ("developer", null),
+            ("feature-intake", null),
+            ("infosec", null),
+            ("reviewer", null),
+        ]);
+    }
+
+    [Fact]
+    public async Task Feature_cycle_in_a_project_with_no_commands_file_is_listed_with_a_problem_naming_check()
+    {
+        // Feature 0018, AC-8; ADR 0061, point 7.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        await AddProjectAsync();
+
+        AgentChoice cycle = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "workflow:feature-cycle");
+
+        (cycle.CanChoose, cycle.Unavailable).ShouldBe((false, $"Saffron/workflows/feature-cycle.yml, line {CheckLine()}: Runs project.commands.check, and this project has no .saffron/commands.yml."));
+    }
+
+    [Fact]
+    public async Task Feature_cycle_in_a_project_whose_commands_file_has_no_check_is_listed_with_a_problem_naming_check()
+    {
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "test: exit 0\n");
+
+        AgentChoice cycle = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "workflow:feature-cycle");
+
+        (cycle.CanChoose, cycle.Unavailable).ShouldBe((false, $"Saffron/workflows/feature-cycle.yml, line {CheckLine()}: Runs project.commands.check, which this project's .saffron/commands.yml doesn't have."));
+    }
+
+    [Fact]
+    public async Task Project_files_of_the_same_names_hide_every_shipped_agent_and_Feature_cycle()
+    {
+        // Feature 0018, AC-8: a project or home file of the same name takes each one's place, as for 4b's.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        string own = Path.Combine(project, AppIdentity.ProjectFolderName);
+        string[] agents = ["architect", "decision-log", "developer", "feature-intake", "infosec", "reviewer"];
+        foreach (string name in agents)
+        {
+            WorkflowFiles.Agent(own, name, "  summary: { type: text }\n");
+        }
+
+        WorkflowFiles.Workflow(own, "feature-cycle", "Mine", "developer");
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
+
+        choices.Where(choice => choice.Origin == AgentOrigin.Saffron && choice.Key != "workflow:build-with-review").Select(choice => (choice.Key, choice.Unavailable)).ShouldBe(
+        [
+            .. agents.Select(name => (name, (string?)$"Hidden by this project's {name}.md.")),
+            ("workflow:feature-cycle", "Hidden by this project's feature-cycle.yml."),
+        ]);
+    }
+
+    [Fact]
+    public async Task Home_files_of_the_same_names_hide_every_new_shipped_agent_and_Feature_cycle()
+    {
+        // Review of stream B, suggestion 6: the home folder takes their place as a project does.
+        _fixture.SaffronRoot = Shipped;
+        string[] agents = ["architect", "decision-log", "feature-intake", "infosec"];
+        foreach (string name in agents)
+        {
+            WorkflowFiles.Agent(HomeRoot, name, "  summary: { type: text }\n");
+        }
+
+        WorkflowFiles.Workflow(HomeRoot, "feature-cycle", "Mine", "architect");
+        await _fixture.StartAsync();
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        choices.Where(choice => choice.Origin == AgentOrigin.Saffron && (agents.Contains(choice.Key) || choice.Key == "workflow:feature-cycle"))
+            .Select(choice => (choice.Key, choice.Unavailable)).ShouldBe(
+        [
+            .. agents.Select(name => (name, (string?)$"Hidden by your home folder's {name}.md.")),
+            ("workflow:feature-cycle", "Hidden by your home folder's feature-cycle.yml."),
+        ]);
+    }
+
+    [Fact]
+    public void Every_step_field_a_shipped_workflow_reads_is_one_that_step_returns()
+    {
+        // Review of stream B, Minor 3: with:, show: and conditions, against each agent's returns:, a gate's and a run's fields.
+        foreach (string file in Directory.GetFiles(Path.Combine(Shipped, "workflows"), "*.yml"))
+        {
+            Unreturned(Path.GetFileName(file), File.ReadAllText(file)).ShouldBeEmpty(file);
+        }
+    }
+
+    [Fact]
+    public void The_field_check_names_a_field_no_step_returns()
+    {
+        string text = File.ReadAllText(Path.Combine(Shipped, "workflows", "feature-cycle.yml"))
+            .Replace("show: [architect.summary,", "show: [architect.nope,", StringComparison.Ordinal);
+
+        Unreturned("feature-cycle.yml", text).ShouldBe(["architect.nope"]);
+    }
+
+    /// <summary>Each <c>&lt;id&gt;.&lt;field&gt;</c> the workflow reads whose step does not return that field, as written.</summary>
+    private static List<string> Unreturned(string fileName, string text)
+    {
+        YamlDotNetReader yaml = new();
+        WorkflowDefinition workflow = WorkflowParser.Parse(yaml, fileName, text);
+        Dictionary<string, HashSet<string>> returned = new(StringComparer.Ordinal);
+        foreach (WorkflowBlock block in workflow.AllBlocks())
+        {
+            switch (block)
+            {
+                case AgentBlock agent:
+                    string path = Path.Combine(Shipped, "agents", agent.Agent + ".md");
+                    AgentDefinition definition = AgentParser.Parse(yaml, Path.GetFileName(path), File.ReadAllText(path));
+                    returned[agent.StepId] = [.. definition.Returns.Fields.Select(field => field.Name)];
+                    break;
+                case GateBlock gate:
+                    returned[gate.StepId] = ["decision", "feedback"];
+                    break;
+                case RunBlock run:
+                    returned[run.StepId] = ["exit_code", "summary", "output"];
+                    break;
+            }
+        }
+
+        List<string> missing = [];
+        foreach (Reference reference in workflow.AllBlocks().SelectMany(ReferencesOf).Where(reference => reference.Kind == ReferenceKind.Step))
+        {
+            bool known = returned.TryGetValue(reference.Name, out HashSet<string>? fields)
+                && (reference.Fields.Count == 0 || fields.Contains(reference.Fields[0]));
+            if (!known)
+            {
+                missing.Add(reference.ToString());
+            }
+        }
+
+        return missing;
+    }
+
+    private static IEnumerable<Reference> ReferencesOf(WorkflowBlock block) => block switch
+    {
+        AgentBlock agent => agent.With.SelectMany(entry => ReferencesOf(entry.Value)),
+        RunBlock run => run.With.SelectMany(entry => ReferencesOf(entry.Value)),
+        GateBlock gate => gate.Show,
+        LoopBlock loop => ReferencesOf(loop.Until),
+        IfBlock branch => ReferencesOf(branch.When),
+        _ => [],
+    };
+
+    private static IEnumerable<Reference> ReferencesOf(WithValue value) => value switch
+    {
+        WithReference reference => [reference.Reference],
+        WithList list => list.Items.SelectMany(ReferencesOf),
+        _ => [],
+    };
+
+    private static IEnumerable<Reference> ReferencesOf(Saffron.Core.Workflows.Condition condition) => condition switch
+    {
+        CompareCondition compare => [compare.Reference],
+        InCondition within => [within.Reference],
+        SkippedCondition skipped => [new Reference(ReferenceKind.Step, skipped.StepId, [])],
+        AllCondition all => all.Conditions.SelectMany(ReferencesOf),
+        AnyCondition any => any.Conditions.SelectMany(ReferencesOf),
+        _ => [],
+    };
+
+    /// <summary>The line of Feature cycle's check step (its item's first line), as the problem names it.</summary>
+    private static int CheckLine() =>
+        Array.FindIndex(File.ReadAllLines(Path.Combine(Shipped, "workflows", "feature-cycle.yml")), line => line.Trim() == "- id: check") + 1;
 
     [Fact]
     public void The_shipped_files_name_no_vendor_and_carry_no_skills()

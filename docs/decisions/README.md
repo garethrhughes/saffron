@@ -63,5 +63,6 @@
 | [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) | The sandbox mounts named toolchain folders from the home folder, read-only (amends 0038, 0040; R-065; built and amended 2026-12-08: masks, writable folders refused, deny list grown; amended 2026-12-10: Cargo and Gradle settings masked, PATH entries into writable folders left out, masks mounted last) | Accepted (owner, security exception); amendments accepted on record | 2026-12-08 |
 | [0060](0060-a-stray-file-in-the-canary-is-not-blocked.md) | A stray file in the preflight canary is named and can be allowed, not Blocked (amends 0020, DQ-56; R-068) | Accepted by the owner, 2026-12-10 (built 2026-12-10) | 2026-12-10 |
 | [0061](0061-slice-4cs-decisions.md) | Slice 4c's decisions: the Stages view as a projection, Given rebuilt, the strip, Stages reached from a pill and ⋯, a returned path opens read-only in Saffron, Feature cycle shipped | Accepted on record (ADR 0042) | 2026-12-14 |
+| [0062](0062-saffron-ships-a-workflow-skill-and-agent.md) | Saffron ships a workflow skill and a workflow-author agent; its own root carries skills, found after project and home (amends 0058 point 9) | Accepted (owner asked; rest on record) | 2026-12-14 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
