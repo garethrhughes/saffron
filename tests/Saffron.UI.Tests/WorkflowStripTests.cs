@@ -195,15 +195,6 @@ public sealed class WorkflowStripTests
     }
 
     [Fact]
-    public async Task Open_report_cannot_open_the_file_until_the_file_view_is_built()
-    {
-        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
-        using ThreadViewModel thread = await ShownAsync(harness, Fixtures.RunViewStages);
-
-        harness.Ui.Run(() => thread.Strip.OpenReportCommand.CanExecute(null)).ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task The_loop_sentence_moves_into_the_rounds_tooltip_when_it_does_not_fit()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);

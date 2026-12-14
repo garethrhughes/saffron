@@ -31,13 +31,33 @@ public enum DialogButtonKind
 
 public sealed record DialogButton(string Text, DialogButtonKind Kind);
 
-/// <summary>The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import (DQ-87).</summary>
+/// <summary>
+/// The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import
+/// (DQ-87), 720 for the file view (DQ-193).
+/// </summary>
 public enum DialogWidth
 {
     Standard,
     Wide,
     Import,
+    File,
 }
+
+/// <summary>
+/// One line of a file in the file view, as a row of its list (infosec over 4c, M-3; ADR 0033's precedent). A line longer
+/// than the cap is cut and ends with "…" and the count of characters left, on the line itself (DQ-198).
+/// </summary>
+/// <param name="Text">The line as drawn, its cut marker included.</param>
+/// <param name="CutCharacters">How many characters of the line are not shown; 0 for a line shown whole.</param>
+public sealed record FileLine(string Text, int CutCharacters = 0);
+
+/// <summary>
+/// A file's text shown read-only in a dialog (feature 0018, section 4; WorkflowCards, DQ-193, DQ-198): drawn under a header
+/// row with the title and Close, as one row per line in a list that scrolls inside a dialog at most 80% of the window high.
+/// Every file, Markdown or not, is its raw text in the Agents screen's Markdown view look (Geist Mono 12.5 at 1.7 on
+/// term-bg), its lines wrapped.
+/// </summary>
+public sealed record DialogFile(IReadOnlyList<FileLine> Lines);
 
 /// <summary>A finding's mark: the ok tick, a cross for what is not brought, the info ring, the warn triangle (the only one in warn).</summary>
 public enum DialogFindingMark
@@ -73,6 +93,9 @@ public readonly record struct DialogAnswer(int Button, bool Checked);
 /// <param name="CancelButton">The answer Escape gives.</param>
 /// <param name="Findings">Rows under the body that open to list names, each a keyboard stop before the buttons (DQ-87).</param>
 /// <param name="Check">A checkbox under the findings, read with the answer (<see cref="DialogPresenter.AskAsync"/>).</param>
+/// <param name="LiteralTitle">The title is a literal, a path: Geist Mono 13 at 500 in place of the 15 px title (DQ-193, DQ-194).</param>
+/// <param name="File">A file's text, read-only: drawn in place of the body, with the first button as a cross in the header.</param>
+/// <param name="TitleMark">Words after the title in the secondary ink, as the file view's "Read-only" (DQ-193).</param>
 public sealed record DialogRequest(
     string Title,
     IReadOnlyList<DialogRun> Body,
@@ -82,7 +105,10 @@ public sealed record DialogRequest(
     int CancelButton,
     DialogWidth Width = DialogWidth.Standard,
     IReadOnlyList<DialogFinding>? Findings = null,
-    DialogCheck? Check = null)
+    DialogCheck? Check = null,
+    bool LiteralTitle = false,
+    DialogFile? File = null,
+    string? TitleMark = null)
 {
     public IReadOnlyList<DialogFinding> FindingRows => Findings ?? [];
 }
@@ -104,8 +130,20 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     private static readonly KeyChord ShiftTab = new(KeyModifiers.Shift, KeyNames.Tab);
     private static readonly KeyChord Space = new(KeyModifiers.None, KeyNames.Space);
 
+    private static readonly (string Key, ListKey Move)[] ScrollKeys =
+    [
+        (KeyboardStop.PageUp, ListKey.PageUp), (KeyboardStop.PageDown, ListKey.PageDown), (KeyboardStop.Home, ListKey.Home),
+        (KeyboardStop.End, ListKey.End), (KeyboardStop.Up, ListKey.LineUp), (KeyboardStop.Down, ListKey.LineDown),
+    ];
+
     private readonly List<IDisposable> _keys = [];
     private TaskCompletionSource<DialogAnswer>? _answer;
+
+    /// <summary>
+    /// A scroll key was pressed while a file shows (review of 4c stream D, Major 3): the host moves the file's list. The keys
+    /// are the diff's: Page Up, Page Down, Home, End and the arrows.
+    /// </summary>
+    public event Action<ListKey>? ScrollRequested;
 
     /// <summary>The dialog on screen, or null.</summary>
     [ObservableProperty]
@@ -222,6 +260,14 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         {
             // Space turns the checkbox while it has focus; elsewhere it is left to the focused button.
             _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
+        }
+
+        if (request.File is not null)
+        {
+            foreach ((string key, ListKey move) in ScrollKeys)
+            {
+                _keys.Add(keyboard.Register(new KeyChord(KeyModifiers.None, key), () => Take(() => ScrollRequested?.Invoke(move))));
+            }
         }
 
         _keys.Add(keyboard.Register(Tab, () => Take(() => MoveFocus(1))));

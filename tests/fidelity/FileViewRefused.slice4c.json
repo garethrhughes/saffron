@@ -1,0 +1,8 @@
+{
+  "frame": "WorkflowCards.dc.html, a refused path (DQ-194), on the file-view-refused fixture: the 440 dialog with the path as its title, the sentence and Close. The frame's mock sits in an answer sheet, so sizes only; its title is another path, so the title's height only",
+  "elements": [
+    { "id": "div:dialog", "reference": "div:../secrets/.envThis file is outside the thread's", "compare": ["w", "h"] },
+    { "id": "h3:docs/plans/provider-interface.md", "reference": "h3:../secrets/.env", "compare": ["h"] },
+    { "id": "button:dialog Close", "reference": "button:Close#2", "compare": ["w", "h"] }
+  ]
+}

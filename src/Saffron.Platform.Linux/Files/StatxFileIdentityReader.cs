@@ -26,6 +26,25 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm ? 0x8000 : 0x20000;
 
+    private readonly Func<string, int, int> _open;
+
+    public StatxFileIdentityReader()
+        : this(null)
+    {
+    }
+
+    /// <summary>For tests: <paramref name="openFile"/> stands in for open(2), so a test sees the flags a call asks for.</summary>
+    internal StatxFileIdentityReader(Func<string, int, int>? openFile) => _open = openFile ?? open;
+
+    /// <summary>open(2)'s flags for <see cref="OpenRegularFile"/>: read-only, no link followed, never waiting.</summary>
+    internal static int OpenRegularFlags => ReadOnly | NonBlocking | NoControllingTerminal | CloseOnExec | NoFollow;
+
+    /// <summary>open(2) itself, for a test's stand-in to call once it has checked the flags.</summary>
+    internal static int SystemOpen(string path, int flags) => open(path, flags);
+
+    /// <summary>The flags a test requires before letting an open through: no link followed, never waiting.</summary>
+    internal static int NeverWaitsOrFollows => NonBlocking | NoFollow;
+
     // What the reader needs back: type, mode, owner, group, inode, size, and the modification and status-change times.
     private const uint Needed = 0x1 | 0x2 | 0x8 | 0x10 | 0x40 | 0x80 | 0x100 | 0x200;
     private const uint TypeMask = 0xF000;
@@ -35,6 +54,10 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private const uint PermissionMask = 0xFFF;
     private const int OutOfRange = 34;
     private const int NoSuchFile = 2;
+    private const int NotPermitted = 1;
+    private const int PermissionDenied = 13;
+    private const int NotAFolderError = 20;
+    private const int IsAFolderError = 21;
     private const int FirstBufferSize = 1024;
     private const int LargestBufferSize = 1 << 20;
 
@@ -72,6 +95,49 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
                 Device(buffer.DeviceMajor, buffer.DeviceMinor), buffer.Inode, (long)buffer.Size, modified, changed),
             IsAbsent: false);
     }
+
+    /// <summary>
+    /// Infosec over 4c streams A and D, M-2: opened without following a link or waiting, then the open file checked; DQ-199:
+    /// a refusal says why, from open(2)'s error or the open file's type.
+    /// </summary>
+    public FileOpening OpenRegularFile(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        int descriptor = _open(path, OpenRegularFlags);
+        if (descriptor < 0)
+        {
+            return FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError()));
+        }
+
+        SafeFileHandle handle = new(descriptor, ownsHandle: true);
+        Statx buffer;
+        if (statx(descriptor, string.Empty, AtEmptyPath, StatxBasicStats, &buffer) != 0 || (buffer.Mask & Needed) != Needed)
+        {
+            handle.Dispose();
+            return FileOpening.Refused(FileOpenRefusal.NotRegular);
+        }
+
+        uint type = buffer.Mode & TypeMask;
+        if (type != RegularType)
+        {
+            handle.Dispose();
+            return FileOpening.Refused(type == DirectoryType ? FileOpenRefusal.Folder : FileOpenRefusal.NotRegular);
+        }
+
+        return new FileOpening(handle);
+    }
+
+    /// <summary>
+    /// open(2)'s error as a refusal: ENOENT and ENOTDIR nothing there, EACCES and EPERM not allowed, EISDIR a folder; ELOOP
+    /// (the path is a link, refused by O_NOFOLLOW), ENXIO (a socket or a pipe with no writer) and anything else not regular.
+    /// </summary>
+    internal static FileOpenRefusal RefusalFor(int error) => error switch
+    {
+        NoSuchFile or NotAFolderError => FileOpenRefusal.Missing,
+        PermissionDenied or NotPermitted => FileOpenRefusal.NotAllowed,
+        IsAFolderError => FileOpenRefusal.Folder,
+        _ => FileOpenRefusal.NotRegular,
+    };
 
     /// <summary>
     /// Feature 0005, infosec F-2. The open follows no link (<c>O_NOFOLLOW</c>) and waits on nothing

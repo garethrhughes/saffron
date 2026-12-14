@@ -47,6 +47,9 @@ public sealed class FakeWorld
     /// <summary>Each thread's strip and Stages view (feature 0018). Not joined to the others: a fixture or a test sets them.</summary>
     public FakeThreadStages Stages { get; } = new();
 
+    /// <summary>What the file view reads (feature 0018, section 4). Not joined to the others: a fixture or a test sets it.</summary>
+    public FakeThreadFiles Files { get; } = new();
+
     /// <summary>The folders commands can read (ADR 0059): one allowed and one refused, for the Providers page's placeholder card.</summary>
     public FakeToolchainSettings Toolchains { get; } = new();
 

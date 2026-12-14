@@ -32,7 +32,70 @@ public sealed class ThreadFileViewTests : IDisposable
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     private Task<FileViewResult> ReadAsync(string path, FileViewWindows? windows = null, params FileViewRoot[] roots) =>
-        ThreadFileView.ReadAsync(path, roots.Length == 0 ? [new FileViewRoot(_working)] : roots, _ => true, Token, windows);
+        ThreadFileView.ReadAsync(path, roots.Length == 0 ? [new FileViewRoot(_working)] : roots, OpenPlainFile, Token, windows);
+
+    // As a platform without statx opens: the tests here change folders, never swap in a pipe (Saffron.Platform.Linux.Tests does).
+    private static FileOpening OpenPlainFile(string path)
+    {
+        try
+        {
+            return new FileOpening(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return FileOpening.Refused(FileOpenRefusal.NotAllowed);
+        }
+        catch (IOException)
+        {
+            return FileOpening.Refused(FileOpenRefusal.NotRegular);
+        }
+    }
+
+    [Fact]
+    public async Task A_folder_is_refused_as_a_folder()
+    {
+        // DQ-199: a folder has its own sentence.
+        (await ReadAsync("docs")).ShouldBe(new FileViewRefused(FileViewRefusal.Folder));
+    }
+
+    [Theory]
+    [InlineData(FileOpenRefusal.NotAllowed, FileViewRefusal.NotAllowed)]
+    [InlineData(FileOpenRefusal.Folder, FileViewRefusal.Folder)]
+    [InlineData(FileOpenRefusal.NotRegular, FileViewRefusal.NotAFile)]
+    [InlineData(FileOpenRefusal.Missing, FileViewRefusal.Missing)]
+    public async Task What_the_open_refused_is_the_reason_given(FileOpenRefusal opened, FileViewRefusal reason)
+    {
+        // DQ-199: permission denied, a folder and a pipe or device each say their own sentence.
+        File.WriteAllText(Path.Combine(_working, "docs", "plan.md"), "plan");
+
+        (await ThreadFileView.ReadAsync("docs/plan.md", [new FileViewRoot(_working)], _ => FileOpening.Refused(opened), Token))
+            .ShouldBe(new FileViewRefused(reason));
+    }
+
+    [Fact]
+    public async Task Hidden_characters_in_a_file_are_drawn_as_the_replacement_character()
+    {
+        File.WriteAllText(Path.Combine(_working, "docs", "trick.txt"), "abc\u202Edef\u200B\U000E0041\n\tx\n");
+
+        (await ReadAsync("docs/trick.txt")).ShouldBe(new FileViewText("abc\uFFFDdef\uFFFD\uFFFD\n\tx\n", IsMarkdown: false));
+    }
+
+    [Fact]
+    public async Task Windows_line_endings_are_read_as_line_feeds_not_as_hidden_characters()
+    {
+        File.WriteAllText(Path.Combine(_working, "docs", "crlf.txt"), "one\r\ntwo\rthree\n");
+
+        (await ReadAsync("docs/crlf.txt")).ShouldBe(new FileViewText("one\ntwo\nthree\n", IsMarkdown: false));
+    }
+
+    [Theory]
+    [InlineData("docs/brief.md\n")]
+    [InlineData("docs/\u001Bbrief.md")]
+    [InlineData("docs/\u0085brief.md")]
+    public async Task A_path_with_a_control_character_is_refused_before_anything_is_looked_at(string path)
+    {
+        (await ReadAsync(path)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
 
     [Fact]
     public async Task A_folder_swapped_for_a_link_between_the_checks_and_the_open_is_refused()

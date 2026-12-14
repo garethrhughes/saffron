@@ -1,7 +1,9 @@
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
 
@@ -33,12 +35,16 @@ internal static class ThreadFileView
 
     /// <param name="path">Relative to the first of <paramref name="roots"/>, or absolute.</param>
     /// <param name="roots">The folders the file may be in: the thread's working folder first.</param>
-    /// <param name="isRegularFile">Whether a path (no link) is a regular file; null where that cannot be told, which refuses every file.</param>
+    /// <param name="openRegular">
+    /// Opens a path read-only when it is a regular file and not a link, without waiting on a pipe or a device (M-2), or says
+    /// why not (DQ-199); null where that cannot be done, which refuses every file.
+    /// </param>
     /// <param name="windows">For tests only.</param>
     public static async Task<FileViewResult> ReadAsync(
-        string path, IReadOnlyList<FileViewRoot> roots, Func<string, bool>? isRegularFile, CancellationToken cancellationToken, FileViewWindows? windows = null)
+        string path, IReadOnlyList<FileViewRoot> roots, Func<string, FileOpening>? openRegular, CancellationToken cancellationToken, FileViewWindows? windows = null)
     {
-        if (string.IsNullOrWhiteSpace(path) || path.Contains('\0', StringComparison.Ordinal) || roots.Count == 0)
+        // A control character (a line end, an escape) has no place in a path a step names (infosec L-1).
+        if (string.IsNullOrWhiteSpace(path) || path.Any(char.IsControl) || roots.Count == 0)
         {
             return Refused(FileViewRefusal.OutsideThread);
         }
@@ -59,7 +65,7 @@ internal static class ThreadFileView
 
         if (Directory.Exists(real))
         {
-            return Refused(FileViewRefusal.NotAFile);
+            return Refused(FileViewRefusal.Folder);
         }
 
         if (!File.Exists(real))
@@ -67,16 +73,23 @@ internal static class ThreadFileView
             return Refused(FileViewRefusal.Missing);
         }
 
-        // A pipe would hold the open for good: looked at first, and the open file is looked at again below.
-        if (isRegularFile is null || !isRegularFile(real))
+        if (openRegular is null)
         {
             return Refused(FileViewRefusal.NotAFile);
         }
 
         try
         {
+            // Opened without following a link or waiting, and the open file checked as regular (M-2): a pipe or a device
+            // swapped in since the looks above is refused here, never waited on.
             windows?.BeforeOpen?.Invoke();
-            FileStream stream = new(real, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1, FileOptions.Asynchronous);
+            FileOpening opening = openRegular(real);
+            if (opening.Handle is not SafeFileHandle handle)
+            {
+                return Refused(ReasonFor(opening.Refusal));
+            }
+
+            FileStream stream = new(handle, FileAccess.Read, bufferSize: 1);
             await using (stream.ConfigureAwait(false))
             {
                 // A folder on the way swapped for a link after the path was resolved: the file opened is elsewhere, or in a git folder.
@@ -120,8 +133,11 @@ internal static class ThreadFileView
                     return Refused(FileViewRefusal.NotText);
                 }
 
+                // Line ends made line feeds first, so a carriage return is not drawn as a hidden character; then every
+                // character that draws as nothing or moves its neighbours is drawn as U+FFFD (M-1).
+                string shown = HiddenCharacters.Replace((text.Length > 0 && text[0] == ByteOrderMark ? text[1..] : text).ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true);
                 return new FileViewText(
-                    text.Length > 0 && text[0] == ByteOrderMark ? text[1..] : text,
+                    shown,
                     MarkdownExtensions.Any(extension => real.EndsWith(extension, StringComparison.OrdinalIgnoreCase)));
             }
         }
@@ -131,7 +147,7 @@ internal static class ThreadFileView
         }
         catch (UnauthorizedAccessException)
         {
-            return Refused(FileViewRefusal.NotAFile);
+            return Refused(FileViewRefusal.NotAllowed);
         }
         catch (Exception gone) when (gone is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -168,6 +184,15 @@ internal static class ThreadFileView
         // swapped for a link between the look and here moves the root elsewhere: refused.
         return string.Equals(FolderPaths.Resolved(folder), folder, StringComparison.Ordinal) ? folder : null;
     }
+
+    /// <summary>DQ-199: permission denied, a folder and a pipe or device each have their own sentence.</summary>
+    private static FileViewRefusal ReasonFor(FileOpenRefusal refusal) => refusal switch
+    {
+        FileOpenRefusal.Missing => FileViewRefusal.Missing,
+        FileOpenRefusal.NotAllowed => FileViewRefusal.NotAllowed,
+        FileOpenRefusal.Folder => FileViewRefusal.Folder,
+        _ => FileViewRefusal.NotAFile,
+    };
 
     private static bool IsInside(string real, string root) =>
         real.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal);

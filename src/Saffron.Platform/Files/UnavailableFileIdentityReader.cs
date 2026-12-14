@@ -18,4 +18,7 @@ public sealed class UnavailableFileIdentityReader : IFileIdentityReader
     public FileLookup Lookup(string path) => new(null, IsAbsent: false);
 
     public bool IsPrivateGroup(uint groupId) => false;
+
+    /// <summary>Nothing is opened where nothing can be checked: the file view refuses every file.</summary>
+    public FileOpening OpenRegularFile(string path) => FileOpening.Refused(FileOpenRefusal.NotRegular);
 }

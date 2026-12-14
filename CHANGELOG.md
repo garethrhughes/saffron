@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Returned paths open in Saffron.** A path a step returns, a sign-off card's path, a Stages field and Open report open read-only in a dialog, only from the thread's folder or reports, up to 2 MiB, or say why not. Nothing goes to the OS.
 - **Saffron ships a workflow author.** The workflow-author agent and its saffron-workflows skill create, change and check a workflow in `.saffron/workflows/`. Shipped skills show under Saffron, to view and export; your own agent can list one, and a skill of the same name of yours takes its place.
 - **Saffron ships Feature cycle.** Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review when needed, decision log and report, and four basic agents. It needs a `check` command in `.saffron/commands.yml`; without one it is listed, not chosen.
 - **Unexpected file, not Blocked.** If Claude Code's test run only adds files, Providers names the first, with a count; Use this version anyway allows just those files. A changed file, a link, a file other tools load (.git, .claude, CLAUDE.md, .mcp.json…) or the project's files loading blocks it.

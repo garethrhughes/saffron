@@ -182,6 +182,11 @@ public sealed partial class TranscriptRowTemplate
                     return StatusView(field);
                 case ReturnedValueKind.Objects when field.Objects is { } objects:
                     return Stack(0, objects.Select(ObjectLine));
+                case ReturnedValueKind.Paths when field.Links.Count > 0:
+                    // AC-7: each path is a link that opens it read-only in Saffron.
+                    return Stack(Metrics.ReturnedBlock.LineGap, [
+                        .. field.Links.Select(link => (View)PathLinkButton.Create(link.Path, link.OpenCommand)),
+                        .. field.LinesAfterLinks.Select(line => (View)Line(TextStyles.ReturnedValue, line))]);
                 case ReturnedValueKind.Paths:
                     return Stack(Metrics.ReturnedBlock.LineGap, field.Lines.Select(line => Line(TextStyles.ReturnedMono, line)));
                 case ReturnedValueKind.Value:

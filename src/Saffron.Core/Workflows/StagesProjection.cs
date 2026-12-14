@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 using Saffron.Core.Threads;
 
 namespace Saffron.Core.Workflows;
@@ -194,7 +195,8 @@ public sealed class StagesFold
                 _handoff = (stored.Seq, handoff.From, handoff.To);
                 break;
             case EventKinds.ReportWritten when Read(stored.PayloadJson, EventJson.Default.ReportWrittenPayload) is { } report:
-                _reportPath = report.Path;
+                // The parser refuses such a save_to; an event written before it did is drawn safely (infosec over 4c, L-A).
+                _reportPath = HiddenCharacters.Replace(report.Path);
                 break;
             case EventKinds.StateChanged when Read(stored.PayloadJson, EventJson.Default.StateChangedPayload) is { } state:
                 _state = state.To;

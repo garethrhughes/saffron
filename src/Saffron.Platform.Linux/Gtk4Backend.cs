@@ -38,6 +38,7 @@ public static class Gtk4Backend
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Border, SizedBorderHandler>()); // gap 1, and the S6 stroke offset
         BorderStrokeIsWholePixels.Register(); // gap 2
         LabelIgnoresLineBreakMode.Register(); // gap 4
+        LabelHyphenatesAtCharacterWraps.Register();
         SpanMarkupUsesAliasAndPoints.Register(fontsByAlias); // gap 7
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
         EntryCompletedNeverFires.Register(); // gaps 19, 24

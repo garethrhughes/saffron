@@ -15,6 +15,7 @@ namespace Saffron.UI.Threads;
 /// <param name="Changes">What a thread changed, for its Changes panel (feature 0005).</param>
 /// <param name="Dialogs">The window's one modal dialog (frame Dialogs): deleting a thread asks there.</param>
 /// <param name="Stages">A workflow thread's strip and Stages view (feature 0018).</param>
+/// <param name="Files">Opens a path a step returned, read-only, in the file view (feature 0018, section 4).</param>
 public sealed record ThreadServices(
     IThreadService Threads,
     IUiDispatcher Ui,
@@ -24,7 +25,8 @@ public sealed record ThreadServices(
     Action OpenProviders,
     IChangesService Changes,
     DialogPresenter Dialogs,
-    IThreadStages Stages);
+    IThreadStages Stages,
+    IThreadFiles Files);
 
 /// <summary>
 /// One open thread: its header, its transcript rows, its composer, its event log and its Changes panel. Every change arrives as
@@ -58,6 +60,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private static readonly KeyChord EscapeChord = new(KeyModifiers.None, KeyNames.Escape);
 
     private readonly ThreadServices _services;
+    private readonly FileViewer _files;
+    private readonly CancellationTokenSource _filesStopped = new();
     private Subscription? _subscription;
     private IDisposable? _menuEscape;
     private IDisposable? _changesKey;
@@ -93,8 +97,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _eventsFromMenu = new RelayCommand(EventsFromMenu);
         _stagesKeyCap = services.Keyboard.Describe(StagesChord);
         _stagesFromMenu = new RelayCommand(StagesFromMenu);
-        Strip = new WorkflowStripViewModel(OpenStages, ShowConversation);
-        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages);
+        _files = new FileViewer(services, id, _filesStopped.Token);
+        Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
+        Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         MoreMenu = BuildMoreMenu();
         Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync) };
@@ -420,7 +425,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
-                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync)
+                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync, _files.Open)
                         : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync) : null);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
@@ -484,7 +489,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 case GateCardChanged changed:
                     if (changed.Card is not null || _question is GateCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync));
+                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync, _files.Open));
                     }
 
                     break;
@@ -983,6 +988,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _services.Providers.Changed -= OnProvidersChanged;
+        _filesStopped.Cancel();
+        _filesStopped.Dispose();
         _menuEscape?.Dispose();
         _changesKey?.Dispose();
         _changesKey = null;
@@ -1208,7 +1215,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new UserMessageRow(user.Seq, user.Text);
                 break;
             case ReturnedItem returned:
-                yield return new ReturnedRow(returned, MeasureAgain);
+                yield return new ReturnedRow(returned, MeasureAgain, _files.Open);
                 break;
             case AskedAgainItem asked:
                 yield return new AskedAgainRow(asked.Seq, RunSentences.ClockTime(asked.At, _services.Time.LocalTimeZone));

@@ -194,7 +194,7 @@
                         </Grid.ColumnDefinitions>
                         <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Stages.ResultLeftGap}" VerticalOptions="Start">
                             <VerticalStackLayout x:Name="Fields" Spacing="0" />
-                            <Label x:Name="ResultNote" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <Label x:Name="ResultNote" Style="{StaticResource Text.SentenceWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                             <!-- "What happened next" (RunView's card; DQ-192 draws the lines): the condition in Geist Mono, its
                                  result, then the sentence. -->
                             <Border x:Name="NextCard" d:DesignId.Id="div:What happened next" StrokeThickness="{x:Static d:Metrics+Stages.CardBorder}"
@@ -259,7 +259,7 @@
             <c:VirtualList Grid.Row="1" x:Name="MessageList" IsVisible="False" SemanticProperties.Description="{Binding ConversationText}"
                            RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
                            TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
-            <Label Grid.Row="1" x:Name="EmptyTab" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}"
+            <Label Grid.Row="1" x:Name="EmptyTab" Style="{StaticResource Text.SentenceWrap}" TextColor="{DynamicResource Color.TextSecondary}"
                    Margin="{x:Static d:Metrics+Stages.BodyPadding}" IsVisible="False" />
         </Grid>
     </Grid>

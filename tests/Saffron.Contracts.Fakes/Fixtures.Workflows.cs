@@ -129,7 +129,7 @@ public static partial class Fixtures
             "design review",
             [
                 new ReturnedField("architect.plan", ReturnedValueKind.Text, ["Plan in four steps: a Provider interface, an Anthropic adapter, a registry and one contract suite."]),
-                new ReturnedField("architect.files", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"]),
+                new ReturnedField("architect.files", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"], PathLines: 1),
             ],
             ["accept", "revise"],
             Agent: "architect",

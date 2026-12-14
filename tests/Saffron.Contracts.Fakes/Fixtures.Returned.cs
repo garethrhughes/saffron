@@ -43,7 +43,7 @@ public static partial class Fixtures
                         [new("severity", "high", Literal: false), new("file", "src/core/session.ts", Literal: true), new("note", "imports Anthropic model ids; ask the provider", Literal: false)],
                         [new("severity", "medium", Literal: false), new("file", "test/providers/", Literal: true), new("note", "no contract test cancels a stream part-way", Literal: false)],
                     ]),
-                new ReturnedField("files", ReturnedValueKind.Paths, ["src/core/session.ts", "src/providers/provider.ts"]),
+                new ReturnedField("files", ReturnedValueKind.Paths, ["src/core/session.ts", "src/providers/provider.ts"], PathLines: 2),
                 new ReturnedField("blocking", ReturnedValueKind.Value, ["true"]),
                 new ReturnedField("confidence", ReturnedValueKind.Value, ["0.8"]),
                 new ReturnedField("follow_ups", ReturnedValueKind.List, []),

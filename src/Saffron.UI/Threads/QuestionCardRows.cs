@@ -145,11 +145,12 @@ public sealed class RoundsCardRow : QuestionCardRow
 /// </summary>
 public sealed class GateCardRow : QuestionCardRow
 {
-    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer)
+    /// <param name="openPath">Opens a shown path in the file view (AC-7).</param>
+    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, Action<string>? openPath = null)
         : base(answer)
     {
         Card = card;
-        Fields = [.. card.Shown.Select(field => new ReturnedFieldRow(field))];
+        Fields = [.. card.Shown.Select(field => new ReturnedFieldRow(field, openPath))];
         List<(string, string, QuestionButtonLook)> buttons = [];
         if (card.Answers.Contains(GateAnswers.Accept, StringComparer.Ordinal))
         {

@@ -116,6 +116,14 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(stagesWorkspace, thread => WhenStagesArrive(thread, () => thread.OpenStages(Fixtures.ReviewerRoundOneKey)));
             }
 
+            // WorkflowCards' file view (DQ-193, DQ-194): the sign-off card's plan link opened, as a click would.
+            if (world is not null && (options.FidelityFixture == Fixtures.FileView || options.FidelityFixture == Fixtures.FileViewRefused
+                || options.FidelityFixture == Fixtures.FileViewLarge)
+                && shell.Workspace is { } fileWorkspace)
+            {
+                WhenOpenThread(fileWorkspace, thread => WhenGateCard(thread, card => card.Fields.SelectMany(field => field.Links).First().OpenCommand.Execute(null)));
+            }
+
             // WorkflowRows' refused start: the workflow chosen from that list, and a draft started, which the fixture refuses.
             if (world is not null && options.FidelityFixture == Fixtures.WorkflowRefused && shell.Workspace is { } refusedWorkspace)
             {
@@ -191,6 +199,28 @@ public sealed partial class Gtk4Shell
         }
 
         workspace.PropertyChanged += OnChanged;
+    }
+
+    // The sign-off card once the thread's rows hold it.
+    private static void WhenGateCard(ThreadViewModel thread, Action<GateCardRow> action)
+    {
+        bool done = false;
+        void Look()
+        {
+            if (!done && thread.Rows.Rows.OfType<GateCardRow>().FirstOrDefault() is { } card)
+            {
+                done = true;
+                thread.Rows.WasReset -= Look;
+                thread.Rows.Inserted -= OnInserted;
+                action(card);
+            }
+        }
+
+        void OnInserted(int index, int count) => Look();
+
+        thread.Rows.WasReset += Look;
+        thread.Rows.Inserted += OnInserted;
+        Look();
     }
 
     // The thread's strip and Stages once the engine's first value is shown.

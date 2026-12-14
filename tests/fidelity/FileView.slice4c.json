@@ -1,0 +1,8 @@
+{
+  "frame": "WorkflowCards.dc.html, 'Opening a path a step returned' (DQ-193), on the file-view fixture: the sign-off card's plan link opened. WorkflowCards draws the dialog 620 wide in an answer sheet, where DQ-193 builds it 720 wide over the window, so no x or y and not the box's width; the path's link is measured on the card under the scrim, its width only (the frame's inline a is 17 high, its font's box, where the app's link is a line of 12.5 at 1.45)",
+  "elements": [
+    { "id": "a:docs/plans/provider-interface.md", "compare": ["w"] },
+    { "id": "h3:docs/plans/provider-interface.md", "compare": ["h"] },
+    { "id": "button:dialog Close", "reference": "button:Close#1", "compare": ["w", "h"] }
+  ]
+}

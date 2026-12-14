@@ -25,4 +25,8 @@
          postinst installs it from there, and the notice for every other build names it in the commands it shows. -->
     <Content Include="..\..\packaging\linux\apparmor\saffron-bwrap" Link="apparmor\saffron-bwrap" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The file view's open is tested through its open(2) seam (infosec over 4c, M-2). -->
+    <InternalsVisibleTo Include="Saffron.Platform.Linux.Tests" />
+  </ItemGroup>
 </Project>

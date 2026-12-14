@@ -282,6 +282,17 @@ public sealed class StagesViewModelTests
         }
     }
 
+    [Theory]
+    [InlineData(StageMark.Working, null, "Nothing returned yet.")]
+    [InlineData(StageMark.Done, null, "Nothing returned.")]
+    [InlineData(StageMark.Failed, null, "Nothing returned.")]
+    [InlineData(StageMark.Skipped, "skipped, condition false", "Skipped, condition false.")]
+    public void A_row_that_returned_nothing_says_so_and_yet_while_it_runs(StageMark mark, string? label, string note)
+    {
+        // DQ-197: "Nothing returned yet." while the step is still running.
+        StageSentences.ResultNote(new StageRow("e1", StageKind.Agent, "developer", "developer", 1, null, mark, label)).ShouldBe(note);
+    }
+
     [Fact]
     public async Task The_detail_follows_the_step_while_it_runs()
     {

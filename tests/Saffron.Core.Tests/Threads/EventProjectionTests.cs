@@ -26,6 +26,39 @@ public sealed class EventProjectionTests
         EventProjection.ToItem(Event(EventKinds.StepFinished, """{"outcome":"completed"}""")).ShouldBeNull();
     }
 
+    [Fact]
+    public void Only_the_paths_of_a_long_list_are_marked_as_paths_not_its_count_line()
+    {
+        // Infosec over 4c streams A and D, L-2: "And 10 more." is drawn, never opened as a path.
+        string items = string.Join(',', Enumerable.Range(0, 60).Select(index => $"\"f{index}.cs\""));
+        string payload = $$$"""{"outcome":"completed","output":{"files":[{{{items}}}]},"types":{"files":"paths"}}""";
+
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        returned.Fields[0].PathLines.ShouldBe(EventProjection.MaxShownLines);
+    }
+
+    [Fact]
+    public void A_single_path_is_one_path_line_and_other_kinds_have_none()
+    {
+        string payload = """{"outcome":"completed","output":{"plan":"docs/plan.md","summary":"docs/x.md"},"types":{"plan":"path"}}""";
+
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        returned.Fields.Select(field => field.PathLines).ShouldBe([1, 0]);
+    }
+
+    [Fact]
+    public void A_line_break_or_a_hidden_character_in_a_path_is_drawn_as_the_replacement_character()
+    {
+        // L-1: a path keeps no line break or tab of its own.
+        string payload = """{"outcome":"completed","output":{"files":["docs/a\nb.md","docs/\u202Ec.md","d\te.md"]},"types":{"files":"paths"}}""";
+
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        returned.Fields[0].Lines.ShouldBe(["docs/a\uFFFDb.md", "docs/\uFFFDc.md", "d\uFFFDe.md"]);
+    }
+
     [Theory]
     [InlineData("approved", ReturnedMeaning.Ok)]
     [InlineData("done", ReturnedMeaning.Ok)]

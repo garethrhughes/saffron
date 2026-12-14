@@ -33,8 +33,22 @@ public static class ReturnedSentences
 }
 
 /// <summary>One declared field and its value as lines, as Core shaped them.</summary>
-public sealed class ReturnedFieldRow(ReturnedField field)
+/// <param name="openPath">Opens a path in the file view (AC-7); null where nothing opens one.</param>
+public sealed class ReturnedFieldRow(ReturnedField field, Action<string>? openPath = null)
 {
+    /// <summary>
+    /// A <c>path</c> or <c>paths</c> field's paths as links, one per line (AC-7): only the lines Core marks as paths, never a
+    /// count line after them; empty for any other field.
+    /// </summary>
+    public IReadOnlyList<PathLink> Links { get; } = openPath is not null && field.Kind == ReturnedValueKind.Paths && field.IsReturned
+        ? [.. field.Lines.Take(field.PathLines).Select(line => new PathLink(line, openPath))]
+        : [];
+
+    /// <summary>The lines after the links, drawn as text: "And 10 more."</summary>
+    public IReadOnlyList<string> LinesAfterLinks { get; } = openPath is not null && field.Kind == ReturnedValueKind.Paths && field.IsReturned
+        ? [.. field.Lines.Skip(field.PathLines)]
+        : [];
+
     public string Name { get; } = field.Name;
 
     public ReturnedValueKind Kind { get; } = field.Kind;
@@ -76,10 +90,11 @@ public sealed class ReturnedFieldRow(ReturnedField field)
 public sealed partial class ReturnedRow : TranscriptRow
 {
     /// <param name="toggled">Told when the toggle changed the block, so the thread measures it again.</param>
-    public ReturnedRow(ReturnedItem item, Action<ReturnedRow>? toggled = null)
+    /// <param name="openPath">Opens a path field's value in the file view (AC-7).</param>
+    public ReturnedRow(ReturnedItem item, Action<ReturnedRow>? toggled = null, Action<string>? openPath = null)
         : base(item.Seq)
     {
-        Fields = [.. item.Fields.Select(field => new ReturnedFieldRow(field))];
+        Fields = [.. item.Fields.Select(field => new ReturnedFieldRow(field, openPath))];
         Json = item.Json;
         CountText = ReturnedSentences.FieldCount(Fields.Count);
         ToggleJsonCommand = new RelayCommand(() =>

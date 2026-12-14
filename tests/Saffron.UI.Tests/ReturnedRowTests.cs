@@ -23,7 +23,7 @@ public sealed class ReturnedRowTests : IDisposable
         [
             new ReturnedField("summary", ReturnedValueKind.Text, ["Both findings fixed."]),
             new ReturnedField("tests", ReturnedValueKind.Status, ["passed"]),
-            new ReturnedField("files_changed", ReturnedValueKind.Paths, ["src/a.cs", "b.md"]),
+            new ReturnedField("files_changed", ReturnedValueKind.Paths, ["src/a.cs", "b.md"], PathLines: 2),
             new ReturnedField("score", ReturnedValueKind.Value, ["3.5"]),
         ]);
 

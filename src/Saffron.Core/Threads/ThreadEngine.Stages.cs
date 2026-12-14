@@ -67,8 +67,8 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
         }
 
         // Off the caller's thread before any file is touched: the UI awaits this (review of stream A, Minor 6).
-        Func<string, bool>? isRegularFile = projects.RegularFileCheck;
-        FileViewResult result = await Task.Run(() => ThreadFileView.ReadAsync(path, roots, isRegularFile, cancellationToken), cancellationToken).ConfigureAwait(false);
+        Func<string, Diagnostics.FileOpening>? openRegular = projects.RegularFileOpener;
+        FileViewResult result = await Task.Run(() => ThreadFileView.ReadAsync(path, roots, openRegular, cancellationToken), cancellationToken).ConfigureAwait(false);
         if (result is FileViewRefused refused)
         {
             FileViewRefusedLog(logger, refused.Reason);
