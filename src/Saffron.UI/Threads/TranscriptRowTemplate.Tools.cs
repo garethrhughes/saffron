@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Graphics;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
@@ -19,6 +20,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a tool row's tail rule (States, DQ-31/39).</summary>
     public const string ToolTailRuleId = "box:tool-tail-rule";
 
+    /// <summary>The design id of a command row's button, which opens its output (feature 0022, AC-3).</summary>
+    public const string CommandRowId = "button:command-row";
+
     private static Label ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
         Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Center };
@@ -32,14 +36,24 @@ public sealed partial class TranscriptRowTemplate
     /// filled shape per row: the first row rounds its top corners, the last its bottom, and a strip of the fill
     /// covers the border where a row meets the next, so the rows read as one box. Its height is the row's,
     /// fixed, never measured from the text. Under the line, the tail (States, DQ-31/39): Geist Mono 11.5 behind a
-    /// 2px border-color rule, indented to the target.
+    /// 2px border-color rule, indented to the target. A command's line and tail are a button that opens its output under
+    /// them (feature 0022, AC-3): a bordered box indented to the target, its lines a virtual list of their own.
     /// </summary>
     private sealed class ToolRowView : ContentView
     {
         private readonly Border _box = new() { StrokeThickness = Metrics.ToolBox.Border };
         private readonly BoxView _joinAbove = Join(LayoutOptions.Start);
         private readonly BoxView _joinBelow = Join(LayoutOptions.End);
+        private readonly Grid _body;
         private readonly Grid _lines;
+        private readonly ContentButton? _button;
+        private readonly Border _outputBox;
+        private readonly VirtualList _output = new()
+        {
+            RowTemplate = OutputLineRowTemplate.Instance,
+            FixedRowHeight = Metrics.ToolBox.TailLineHeight,
+            ScrollsSideways = true,
+        };
         private readonly Grid _tailBlock;
         private readonly Label _name = ToolText("Color.Ok", LineBreakMode.NoWrap);
         private readonly Label _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
@@ -50,7 +64,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
         private ToolCallRow? _row;
 
-        public ToolRowView()
+        public ToolRowView(bool opens)
         {
             // A named element of its own (AC-24): on GTK the platform layer makes it a group so the name is read.
             AutomationProperties.SetIsInAccessibleTree(this, true);
@@ -93,7 +107,48 @@ public sealed partial class TranscriptRowTemplate
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
             _target.SizeChanged += (_, _) => ShowTarget();
-            Content = new Grid { Children = { _box, _joinAbove, _joinBelow, _lines } };
+
+            // AC-4: the opened output is one text region in the accessible tree, named for its command.
+            AutomationProperties.SetIsInAccessibleTree(_output, true);
+            _outputBox = new Border
+            {
+                StrokeThickness = Metrics.ToolBox.OutputBorder,
+                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ToolBox.OutputRadius },
+                Padding = Metrics.ToolBox.OutputPadding,
+                Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap, 0, 0),
+                IsVisible = false,
+                Content = _output,
+            };
+            _outputBox.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+            _body = new Grid
+            {
+                RowSpacing = 0,
+                RowDefinitions = [new RowDefinition(Metrics.ToolBox.LineHeight), new RowDefinition(0)],
+            };
+            if (opens)
+            {
+                _button = new ContentButton { Variant = ButtonVariant.CommandRow, Content = _lines };
+                DesignId.SetId(_button, CommandRowId);
+                _body.Add(_button, 0, 0);
+            }
+            else
+            {
+                _body.Add(_lines, 0, 0);
+            }
+
+            _body.Add(_outputBox, 0, 1);
+            Content = new Grid { Children = { _box, _joinAbove, _joinBelow, _body } };
+        }
+
+        /// <summary>
+        /// Measured afresh at the width it is given, then arranged (feature 0022, AC-7). The transcript measures a row once and
+        /// arranges it again without measuring it when its status changes in place; the grid would then lay the status out at
+        /// the width the old word had, and cut the new one ("waiting for yo"), as the step header's outcome was (2026-12-07).
+        /// </summary>
+        protected override Size ArrangeOverride(Rect bounds)
+        {
+            ((IView)this).Measure(bounds.Width, bounds.Height);
+            return base.ArrangeOverride(bounds);
         }
 
         protected override void OnBindingContextChanged()
@@ -111,6 +166,11 @@ public sealed partial class TranscriptRowTemplate
             }
 
             _row.PropertyChanged += OnRowChanged;
+            if (_button is not null)
+            {
+                _button.Command = _row.ToggleCommand;
+            }
+
             _name.Text = _row.Tool;
             _name.SetDynamicResource(Label.TextColorProperty, _row.NameColourRole);
 
@@ -119,6 +179,7 @@ public sealed partial class TranscriptRowTemplate
             ToolTipProperties.SetText(_target, _row.Target);
             ShowTarget();
             ShowStatus(_row);
+            ShowOutput(_row);
             ShowPosition(_row);
         }
 
@@ -172,19 +233,31 @@ public sealed partial class TranscriptRowTemplate
                 return;
             }
 
-            if (args.PropertyName is nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision))
+            switch (args.PropertyName)
             {
-                ShowStatus(_row);
-                ShowPosition(_row);
-            }
-            else if (args.PropertyName == nameof(ToolCallRow.Position))
-            {
-                ShowPosition(_row);
+                case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines):
+                    ShowStatus(_row);
+                    ShowOutput(_row);
+                    ShowPosition(_row);
+                    break;
+                case nameof(ToolCallRow.IsOpen) or nameof(ToolCallRow.OutputHeight) or nameof(ToolCallRow.OutputContentWidth):
+                    ShowStatus(_row);
+                    ShowOutput(_row);
+                    ShowPosition(_row);
+                    break;
+                case nameof(ToolCallRow.Position):
+                    ShowPosition(_row);
+                    break;
+                default:
+                    break;
             }
         }
 
         private void ShowStatus(ToolCallRow row)
         {
+            // Feature 0022, AC-7: the column is as wide as the word, set each time the word changes, so the target gives way
+            // and the word is never cut, whether the row's status changed in place or a recycled view was given this row.
+            _lines.ColumnDefinitions[2].Width = row.StatusWidth;
             _status.Text = row.StatusText;
             _status.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
             _workingDot.IsVisible = row.StatusMark == ToolStatusMark.Working;
@@ -203,7 +276,36 @@ public sealed partial class TranscriptRowTemplate
 
             _tailBlock.IsVisible = tail.Count > 0;
             _lines.RowDefinitions[1].Height = row.TailHeight;
+            _body.RowDefinitions[0].Height = Metrics.ToolBox.LineHeight + row.TailHeight;
             SemanticProperties.SetDescription(this, row.AccessibleName);
+            if (_button is not null)
+            {
+                SemanticProperties.SetDescription(_button, row.AccessibleName);
+                _button.IsEnabled = row.CanOpen;
+            }
+        }
+
+        /// <summary>The opened output (feature 0022, AC-3): shown while the row is open, its end kept in view while it runs.</summary>
+        private void ShowOutput(ToolCallRow row)
+        {
+            bool open = row.IsOpen;
+            _outputBox.IsVisible = open;
+            _output.IsVisible = open;
+            _body.RowDefinitions[1].Height = row.OutputHeight;
+            if (!open)
+            {
+                _output.Source = null;
+                return;
+            }
+
+            _output.FollowsTail = row.FollowsOutputEnd;
+            _output.ContentWidth = row.OutputContentWidth;
+            if (!ReferenceEquals(_output.Source, row.OutputRows))
+            {
+                _output.Source = row.OutputRows;
+            }
+
+            SemanticProperties.SetDescription(_output, RunSentences.OutputOf(row.Target));
         }
         // The whole height is the row's: the box's edge at the top of the first row, the lines, then the box's
         // edge and the transcript's gap under the last row, or the 3 between rows on any other.
@@ -216,7 +318,7 @@ public sealed partial class TranscriptRowTemplate
             _box.StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(topRadius, topRadius, bottomRadius, bottomRadius) };
             _joinAbove.IsVisible = !top;
             _joinBelow.IsVisible = !bottom;
-            _lines.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, 0);
+            _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, 0);
             Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, bottom ? Metrics.Transcript.RowGap : 0);
             HeightRequest = row.Height;
         }

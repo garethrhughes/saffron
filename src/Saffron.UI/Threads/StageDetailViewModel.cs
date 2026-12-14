@@ -133,7 +133,8 @@ public sealed partial class StageDetailViewModel : ObservableObject
         Name = detail.Row.Name;
         Fields = detail.Result is { } result ? [.. result.Fields.Select(field => new ReturnedFieldRow(field, _openPath))] : [];
         ResultNote = Fields.Count > 0 ? null : StageSentences.ResultNote(detail.Row);
-        Json = detail.Result?.Json ?? string.Empty;
+        // Feature 0022, AC-8: beside the fields there is no toggle back to them, so a string with line ends is drawn as its lines.
+        Json = detail.Result is { } returned ? (returned.JsonLines.Length > 0 ? returned.JsonLines : returned.Json) : string.Empty;
         Next = detail.Next;
         OnPropertyChanged(nameof(NextCondition));
         OnPropertyChanged(nameof(NextResult));
@@ -255,7 +256,33 @@ public sealed partial class StageDetailViewModel : ObservableObject
                 rows.AddRange(added);
             }
 
+            // Feature 0022, AC-3: a command row that opens, or whose live lines grow, is taller; the list measures it again.
+            foreach (ToolCallRow call in added.OfType<ToolCallRow>())
+            {
+                call.PropertyChanged += (_, args) =>
+                {
+                    int index = args.PropertyName is nameof(ToolCallRow.OutputHeight) or nameof(ToolCallRow.TailHeight) ? IndexOf(call) : -1;
+                    if (index >= 0)
+                    {
+                        rows.Invalidate(index);
+                    }
+                };
+            }
+
             return kept;
+        }
+
+        private int IndexOf(TranscriptRow row)
+        {
+            for (int index = 0; index < rows.Count; index++)
+            {
+                if (ReferenceEquals(rows[index], row))
+                {
+                    return index;
+                }
+            }
+
+            return -1;
         }
 
         // Each value is a new projection: a message's blocks are new lists with the same contents, so they compare by value.

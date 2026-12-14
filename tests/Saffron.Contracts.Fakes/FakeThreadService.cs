@@ -794,6 +794,35 @@ public sealed class FakeThreadService : IThreadService
             : record.Deltas.ReadAsync(() => new ThreadDeltaBatch([new ThreadReset(record.Snapshot(newestItems))]), cancellationToken);
     }
 
+    /// <summary>What <see cref="ReadToolOutputAsync"/> answers, by call seq (feature 0022, AC-3); a seq not here answers null.</summary>
+    public Dictionary<long, ToolOutput> ToolOutputs { get; } = [];
+
+    /// <summary>When set, <see cref="ReadToolOutputAsync"/> waits for it before it answers, so a test can see the row while it reads.</summary>
+    public TaskCompletionSource? HoldToolOutput { get; set; }
+
+    /// <summary>The call seqs whose output was read, in order.</summary>
+    public List<long> ToolOutputReads { get; } = [];
+
+    public async Task<ToolOutput?> ReadToolOutputAsync(ThreadId thread, long callSeq, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource? hold;
+        lock (_gate)
+        {
+            ToolOutputReads.Add(callSeq);
+            hold = HoldToolOutput;
+        }
+
+        if (hold is not null)
+        {
+            await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        lock (_gate)
+        {
+            return ToolOutputs.GetValueOrDefault(callSeq);
+        }
+    }
+
     public Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
     {
         lock (_gate)

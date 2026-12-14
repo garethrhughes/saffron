@@ -47,6 +47,12 @@ it reads as an attempt to leave the project.
 7. **The status word always fits.** It is never cut: the row's target gives way to it.
 8. **A step's text output is shown as text.** A string value whose content has line ends is drawn as its lines, never as
    a JSON string with `\n` escapes, wherever a returned value or a run step's output is shown in the transcript.
+9. **How much of a long text is drawn** (the coordinator, on the review of c90393f, M2, on record). A run step's `output`
+   value is a command's: it is cleaned as a command row's output is, and drawn as its last 50 lines, with "And N earlier
+   lines." above them in the note style, never as a line of the value. Any other text field (an agent's prose) is drawn
+   whole up to 400 lines, then cut from the end with "And N more lines.", as lists are. The Stages Result tab's box beside
+   the fields is titled "Returned": it draws a string with line ends as its lines between its quotes, a quote in them
+   escaped, so the text cannot pass for another field (infosec L-4).
 
 ## Consequences
 

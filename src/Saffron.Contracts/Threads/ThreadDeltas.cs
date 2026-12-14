@@ -25,6 +25,18 @@ public sealed record BlockClosed(long Seq, int BlockIndex, TextBlock Block) : Th
 
 public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;
 
+/// <summary>
+/// A running command's output so far (feature 0022, AC-1): cleaned, at most its last 64 Ki characters, sent at most every
+/// 100 ms while the call runs. Held in memory only: never an event, and a thread opened later never sees it. Its text is the
+/// user's (confidential).
+/// </summary>
+/// <param name="Tail">Its last two non-empty lines, at most 200 characters, worked out once by the engine for the row's tail.</param>
+/// <param name="Appended">
+/// How many characters the command has written in all; the difference from the last one seen bounds how many lines can have
+/// left the top of the window (re-check of 476eff0, n3). Null when not known.
+/// </param>
+public sealed record ToolOutputChanged(long Seq, string Text, string? Tail = null, long? Appended = null) : ThreadDelta;
+
 /// <summary>The failure card appeared, changed, or went (null) because the thread left Failed.</summary>
 public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;
 

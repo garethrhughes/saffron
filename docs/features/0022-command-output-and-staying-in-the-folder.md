@@ -1,7 +1,7 @@
 # 0022 — Command output you can see, and commands stay in the folder
 
 **Date:** 2026-12-14
-**Status:** Planned.
+**Status:** Built (pending review), 2026-12-14.
 **Source:** Manual: Gareth Hughes, 2026-12-14, feedback on the 5a build (screenshot of a Feature cycle thread): "it's quite
 hard to see what's going on when an agent is doing something, displaying the output from the commands somewhere from
 std out would be good, also those texts 'waiting' are often out of position", then "yes please" and "can we disallow
@@ -61,6 +61,14 @@ codes, searching the output, file tools (already held beneath the root), the CLI
   step's output given to the developer's second round, drawn as one JSON string ending `\n"` and `}`), a string with line
   ends is drawn as its lines. The developer finds where this block is drawn and states it in the hand-back. The raw JSON
   toggle, where one exists, still shows JSON.
+  - As built: the block is the `checks` run step's returned value (the returned block in the thread, and the Stages
+    Result tab's box beside the fields). Rule ([ADR 0066](../decisions/0066-command-output-you-can-see-and-commands-stay-in-the-folder.md),
+    point 9): a run step's `output` is cleaned and drawn as its last 50 lines under "And N earlier lines." in the note
+    style; any other text field is drawn whole up to 400 lines, then "And N more lines.". The Stages box is titled
+    "Returned" and keeps a multi-line string's lines between its quotes, a quote in them escaped.
+    Only a quote is escaped in those lines, so a run step's `\u{1B}…` marker is drawn once, not as `\\u{1B}…`. Finished
+    output (an opened row, the stored tail, a run step's `output`) that ends inside a terminal sequence ends with the marker;
+    live output drops it, as the rest may still arrive.
 
 ### Staying in the folder
 
@@ -82,6 +90,16 @@ codes, searching the output, file tools (already held beneath the root), the CLI
 - **AC-12** The working folder is the one the command policy is built from (`CommandPolicy.For`'s `workingDirectory`),
   compared after resolving links (`FolderPaths.Resolved`); the check is a pure function with table tests covering at least
   the cases above, quoting, `cd` inside a `$(...)`, and a folder name with spaces.
+  - As built, after the review of c90393f: redirections and their targets are not arguments (`cd >/dev/null /`, `2>`,
+    `&>`); a backslash before a line end joins the lines; a heredoc's body is not command text; inside double quotes a
+    backslash is kept unless it comes before `$`, a backtick, `"`, `\` or a line end. Also refused: a `cd` target with
+    `{`, any `CDPATH` assignment, `eval`, `builtin`/`command`/`exec` before `cd` or `pushd`, and `sh`/`bash`/`dash -c`
+    whose script leaves by the same check or cannot be read. The command runs from the folder the check read.
+  - After the re-check of 476eff0: text the check cannot read to its end is refused (a quote, `(`, `$(` or `((` left
+    open, a heredoc whose word never comes); `<<` inside `$((…))` or `((…))` is a shift, not a heredoc; a heredoc's word is
+    read with its quoting (`<<"E O"` ends at the line `E O`).
+  - A workflow's `run` step from `.saffron/commands.yml` that does `cd ..` out of the folder is now refused, as an agent's
+    command is.
 
 ### Records
 
@@ -106,6 +124,10 @@ codes, searching the output, file tools (already held beneath the root), the CLI
 ## Designer questions
 
 - **DQ-226** The opened output under a command row: its background, border, height cap (320 built), and the cut line.
+  Built: selection is per line (each line is its own selectable label; the region's text is in its child lines, which a
+  screen reader reads one by one). Every command row is now a tab stop (Enter or Space opens it), except a refused or
+  denied one, which has nothing to open. The Stages Result tab's box beside the fields is retitled "Returned" (it was
+  "RETURNED JSON"): it no longer shows JSON, but the reply with a string's lines between its quotes.
 - **DQ-227** A running command's live lines: the same tail style as a finished one (built), or dimmer while running.
 - **DQ-228** A command refused for leaving the folder: the status word ("refused", built) and whether the row says why.
 

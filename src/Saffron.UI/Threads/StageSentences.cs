@@ -42,8 +42,11 @@ public static class StageSentences
 
     public const string ConversationTab = "Conversation";
 
-    /// <summary>The raw JSON block's title, drawn in capitals, and its check (RunView).</summary>
-    public const string ReturnedJson = "Returned JSON";
+    /// <summary>
+    /// The Result tab's box beside the fields (review of c90393f, m6): "Returned", as it is the reply laid out with a string's
+    /// lines between its quotes, not JSON to copy (feature 0022, AC-8; DQ-226).
+    /// </summary>
+    public const string ReturnedJson = "Returned";
 
     public const string MatchesInterface = "matches the agent's interface";
 

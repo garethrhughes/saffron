@@ -105,12 +105,68 @@ public sealed class EventProjectionTests
     }
 
     [Fact]
-    public void A_returned_text_keeps_its_line_breaks_and_tabs()
+    public void A_returned_text_is_drawn_as_its_lines_keeping_its_tabs()
     {
-        string payload = """{"outcome":"completed","output":{"summary":"one\n\ttwo"},"types":{"summary":"text"}}""";
+        // Feature 0022, AC-8: a run step's output reads as the command printed it, a line per line.
+        string payload = """{"outcome":"completed","output":{"summary":"one\r\n\ttwo\n"},"types":{"summary":"text"}}""";
 
-        EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Lines.ShouldBe(["one\n\ttwo"]);
+        EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Lines.ShouldBe(["one", "\ttwo"]);
     }
+
+    [Fact]
+    public void A_returned_text_of_many_lines_is_drawn_whole_up_to_400_lines_then_cut_at_its_end()
+    {
+        // Review of c90393f, M2: an agent's prose keeps its start.
+        string text = string.Join("\\n", Enumerable.Range(1, EventProjection.MaxTextLines + 5));
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"output\":\"" + text + "\"},\"types\":{\"output\":\"text\"}}";
+
+        ReturnedField field = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0];
+
+        field.Note.ShouldBeNull();
+        field.Lines.ShouldBe([.. Enumerable.Range(1, EventProjection.MaxTextLines).Select(Number), "And 5 more lines."]);
+    }
+
+    [Fact]
+    public void A_run_steps_long_output_keeps_its_last_lines_after_a_note_that_counts_the_rest()
+    {
+        // Review of c90393f, M2: a command's end says how it went.
+        string text = string.Join("\\n", Enumerable.Range(1, EventProjection.MaxShownLines + 5));
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"exit_code\":1,\"summary\":\"Exited 1.\",\"output\":\"" + text + "\"},"
+            + "\"types\":{\"exit_code\":\"number\",\"summary\":\"text\",\"output\":\"text\"}}";
+
+        ReturnedField field = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[2];
+
+        field.Note.ShouldBe("And 5 earlier lines.");
+        field.Lines.ShouldBe([.. Enumerable.Range(6, EventProjection.MaxShownLines).Select(Number)]);
+    }
+
+    [Fact]
+    public void A_run_steps_output_is_cleaned_before_it_is_drawn_as_lines()
+    {
+        // Review of c90393f, m5: as a command row's output is.
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"exit_code\":1,\"summary\":\"Exited 1.\",\"output\":\"\\u001b[31mred\\u001b[0m\\nnext\\rdone\\n\"},"
+            + "\"types\":{\"exit_code\":\"number\",\"summary\":\"text\",\"output\":\"text\"}}";
+
+        ReturnedItem item = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        item.Fields[2].Lines.ShouldBe(["red", "done"]);
+        item.JsonLines.ShouldContain("\n    red\n    done\n");
+    }
+
+    [Fact]
+    public void A_run_steps_output_that_ends_inside_a_sequence_ends_with_the_marker()
+    {
+        // Re-check of 476eff0, infosec N-1: a run step's output is finished.
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"exit_code\":0,\"summary\":\"Exited 0.\",\"output\":\"ok\\n\\u001b[31\"},"
+            + "\"types\":{\"exit_code\":\"number\",\"summary\":\"text\",\"output\":\"text\"}}";
+
+        ReturnedItem item = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        item.Fields[2].Lines.ShouldBe(["ok", Saffron.Core.Commands.OutputText.UnfinishedMarker]);
+        item.JsonLines.ShouldContain("\n    " + Saffron.Core.Commands.OutputText.UnfinishedMarker + "\n", Case.Sensitive, "drawn once, not escaped again");
+    }
+
+    private static string Number(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
     public void A_text_field_has_no_meaning_even_when_its_words_are_known()
@@ -386,6 +442,33 @@ public sealed class EventProjectionTests
         }
 
         ThreadStateNames.Of(ThreadState.NeedsYou).ShouldBe("needs_you");
+    }
+
+    /// <summary>
+    /// Feature 0022, AC-8: where the returned JSON is drawn without a toggle back to the fields (an opened Stages row), a string
+    /// with line ends is drawn as its lines under its name, not as one string with <c>\n</c> escapes.
+    /// </summary>
+    [Fact]
+    public void A_string_with_a_quote_in_its_lines_is_escaped_in_the_json_shown_beside_the_fields()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"notes\":\"a\\n  \\\"verdict\\\": \\\"approved\\\"\"},\"types\":{\"notes\":\"text\"}}";
+
+        ReturnedItem item = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        item.JsonLines.ShouldBe("{\n  \"notes\": \"\n    a\n      \\\"verdict\\\": \\\"approved\\\"\n  \"\n}");
+    }
+
+    [Fact]
+    public void A_run_steps_output_with_line_ends_is_drawn_as_its_lines_in_the_json_shown_beside_the_fields()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"exit_code\":1,\"summary\":\"Exited 1.\",\"output\":\"Build\\n  Failed: 1\\n\",\"list\":[\"x\\ny\"]},"
+            + "\"types\":{\"exit_code\":\"number\",\"summary\":\"text\",\"output\":\"text\",\"list\":\"list\"}}";
+
+        ReturnedItem item = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        // Infosec over c90393f, L-4: the string's lines sit between its quotes, a quote in them escaped, so none can pass for a field.
+        item.JsonLines.ShouldBe("{\n  \"exit_code\": 1,\n  \"summary\": \"Exited 1.\",\n  \"output\": \"\n    Build\n      Failed: 1\n  \",\n  \"list\": [\n    \"\n      x\n      y\n    \"\n  ]\n}");
+        item.Json.ShouldContain("\"Build\\n  Failed: 1\\n\"");
     }
 
     private static StoredEvent Event(string kind, string payload) => new("t", 7, "step", kind, At, payload);

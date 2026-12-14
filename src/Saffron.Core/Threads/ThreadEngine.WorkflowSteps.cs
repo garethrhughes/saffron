@@ -112,7 +112,8 @@ internal sealed partial class ThreadEngine
         PermissionRequest request = new(
             callId, CommandTool, ToolEffect.Runs, TargetOf(command), CommandInput(command), ToolVerdict.Allowed, command, Reason: null, PermissionFlags.None);
         PermissionDecision decision = await DecideAsync(
-            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, unavailable is null ? null : SandboxMessages.For(unavailable), asked).ConfigureAwait(false);
+            entry, turn, [CommandTool], stepExecutionId, request, turn.Token, unavailable is null ? null : SandboxMessages.For(unavailable), asked,
+            FoldersOf(policy, remembered: null)).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
             // A stop while it was asked for stops the step; the call is closed interrupted with the turn's end.
@@ -126,8 +127,18 @@ internal sealed partial class ThreadEngine
 
         OutputTail tail = new(OutputTail.RunStepCharacters);
         long started = time.GetTimestamp();
-        CommandResult result = await commands.RunAsync(policy!, command, policy!.WorkingDirectory, RunStepTimeout, chunk => tail.Append(chunk), turn.Token)
-            .ConfigureAwait(false);
+        CommandResult result;
+        using (LiveOutput live = LiveOutputFor(entry, callId))
+        {
+            result = await commands.RunAsync(
+                policy!, command, policy!.WorkingDirectory, RunStepTimeout,
+                chunk =>
+                {
+                    tail.Append(chunk);
+                    live.Append(chunk);
+                },
+                turn.Token).ConfigureAwait(false);
+        }
         TimeSpan took = time.GetElapsedTime(started);
         if (result.SandboxFailure is string reason)
         {

@@ -1,0 +1,215 @@
+using Saffron.Core.Permissions;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Permissions;
+
+/// <summary>
+/// Feature 0022, AC-9 and AC-12: a command that leaves the thread's working folder by its text is refused before it is
+/// asked about or run. A pure, lexical check: <c>cd</c> and <c>pushd</c> targets resolved from the folder the command
+/// starts in, the targets that cannot be known from the text, and any word whose <c>..</c> climbs above the folder.
+/// </summary>
+public sealed class FolderCheckTests
+{
+    private const string Working = "/w/proj";
+    private const string Spaced = "/w/my proj";
+
+    [Theory]
+    [InlineData("cd ../../../../")]
+    [InlineData("cd ..")]
+    [InlineData("cd ../other")]
+    [InlineData("cd /etc")]
+    [InlineData("cd /w")]
+    [InlineData("cd /w/project-other")]
+    [InlineData("pushd ..")]
+    [InlineData("ls && cd ..")]
+    [InlineData("ls; cd ..")]
+    [InlineData("false || cd ..")]
+    [InlineData("echo hi | cd ..")]
+    [InlineData("(cd ..)")]
+    [InlineData("ls\ncd ..")]
+    [InlineData("x=$(cd ..; pwd)")]
+    [InlineData("echo \"$(cd .. && pwd)\"")]
+    [InlineData("echo `cd ..`")]
+    [InlineData("cd src && cd ../..")]
+    [InlineData("if cd ..; then ls; fi")]
+    [InlineData("FOO=1 cd ..")]
+    [InlineData("cd -P ..")]
+    [InlineData("cd -- ..")]
+    public void A_cd_or_pushd_out_of_the_working_folder_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("cd")]
+    [InlineData("cd ~")]
+    [InlineData("cd ~/src")]
+    [InlineData("cd ~gareth")]
+    [InlineData("cd -")]
+    [InlineData("popd")]
+    [InlineData("pushd")]
+    [InlineData("pushd +1")]
+    [InlineData("cd $HOME")]
+    [InlineData("cd \"$OLDPWD\"")]
+    [InlineData("cd `dirname x`")]
+    [InlineData("cd $(git rev-parse --show-toplevel)")]
+    [InlineData("cd sr*")]
+    [InlineData("cd sr?")]
+    [InlineData("cd [s]rc")]
+    [InlineData("ls && cd")]
+    public void A_cd_whose_target_is_home_the_last_folder_or_unknown_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("cat ../secret")]
+    [InlineData("cat '../secret'")]
+    [InlineData("cat \"../secret\"")]
+    [InlineData("ls src/../..")]
+    [InlineData("cp a ../../b")]
+    [InlineData("../bin/tool")]
+    [InlineData("dotnet build --output=../out")]
+    [InlineData("cat ../proj/file")]
+    public void A_word_whose_dot_dot_climbs_above_the_working_folder_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("cd src")]
+    [InlineData("cd ./src/lib")]
+    [InlineData("cd src && cd ..")]
+    [InlineData("cd /w/proj/src")]
+    [InlineData("cd /w/proj")]
+    [InlineData("cd \"src\"")]
+    [InlineData("cd 'src dir'")]
+    [InlineData("pushd src")]
+    [InlineData("ls src/..")]
+    [InlineData("cat src/../README.md")]
+    [InlineData("ls /usr/include")]
+    [InlineData("/bin/ls -la")]
+    [InlineData("cat /etc/hostname")]
+    [InlineData("echo '..'x")]
+    [InlineData("echo a..b")]
+    [InlineData("git log --oneline main..HEAD")]
+    [InlineData("echo 'cd ..'")]
+    [InlineData("# cd ..")]
+    [InlineData("dotnet test")]
+    [InlineData("")]
+    public void A_command_that_stays_in_the_working_folder_is_allowed(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
+
+    [Theory]
+    [InlineData("cd ..", false)]
+    [InlineData("cd ../x", false)]
+    [InlineData("cat ../README.md", false)]
+    [InlineData("cd ../..", true)]
+    [InlineData("ls ../../..", true)]
+    public void Dot_dot_is_resolved_from_the_folder_the_command_starts_in(string command, bool refused) =>
+        FolderCheck.Leaves(command, Working, Working + "/src").ShouldBe(refused);
+
+    [Fact]
+    public void A_cd_in_a_subshell_does_not_move_the_folder_the_rest_of_the_command_starts_from()
+    {
+        // After the subshell the shell is back in the start folder, so the second cd leaves it.
+        FolderCheck.Leaves("(cd src); cd ..", Working, Working).ShouldBeTrue();
+        FolderCheck.Leaves("(cd src && cd ..); ls", Working, Working).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("cd \"/w/my proj/src\"", false)]
+    [InlineData("cd '/w/my proj'", false)]
+    [InlineData("cd /w/my\\ proj/src", false)]
+    [InlineData("cd /w/my", true)]
+    [InlineData("cd \"/w/my proj-2\"", true)]
+    [InlineData("cd ..", true)]
+    public void A_folder_name_with_spaces_is_compared_whole(string command, bool refused) =>
+        FolderCheck.Leaves(command, Spaced, Spaced).ShouldBe(refused);
+
+    [Fact]
+    public void A_start_folder_outside_the_working_folder_is_taken_as_the_working_folder()
+    {
+        // AC-11: the command starts in the working folder whenever the remembered one is outside it.
+        FolderCheck.Leaves("cd src", Working, "/tmp").ShouldBeFalse();
+        FolderCheck.Leaves("cd ..", Working, "/tmp").ShouldBeTrue();
+    }
+
+    /// <summary>The review of c90393f, m1: forms that got round the check.</summary>
+    [Theory]
+    [InlineData("cd >/dev/null /")]
+    [InlineData("cd 2>/dev/null /etc")]
+    [InlineData("cd ..>/dev/null")]
+    [InlineData("cd &>/dev/null /etc")]
+    [InlineData("cd >>log /etc")]
+    [InlineData("cd 2>&1 /etc")]
+    [InlineData("cd </dev/null /etc")]
+    [InlineData("cd {..,}")]
+    [InlineData("cd {/etc,}")]
+    [InlineData("c\\\nd /etc")]
+    [InlineData("cd \\\n/etc")]
+    [InlineData("builtin cd /")]
+    [InlineData("command cd /")]
+    [InlineData("exec cd /")]
+    [InlineData("command -p cd /")]
+    [InlineData("builtin pushd /etc")]
+    [InlineData("CDPATH=/ cd etc")]
+    [InlineData("export CDPATH=/; cd etc")]
+    [InlineData("eval \"cd ..\"")]
+    [InlineData("eval ls")]
+    [InlineData("command eval ls")]
+    [InlineData("sh -c 'cd /; ls'")]
+    [InlineData("bash -c 'cd ..'")]
+    [InlineData("/bin/dash -c \"cd /etc\"")]
+    [InlineData("bash -lc 'cd /'")]
+    [InlineData("sh -c \"$X\"")]
+    public void A_cd_hidden_behind_a_redirection_a_brace_a_continued_line_or_another_shell_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    /// <summary>The review of c90393f, m2: commands that stay in the folder and were refused.</summary>
+    [Theory]
+    [InlineData("grep -r \"\\.\\./\" .")]
+    [InlineData("cat > docs/notes.md <<'EOF'\nSee [the ADR](../decisions/0001.md).\nEOF\nls")]
+    [InlineData("cat <<EOF > docs/notes.md\n[up](../../x.md) and cd /\nEOF")]
+    [InlineData("cat <<-EOF\n\tcd ..\n\tEOF\nls")]
+    [InlineData("sh -c 'ls src'")]
+    [InlineData("bash -c 'cd src && ls'")]
+    [InlineData("ls >/dev/null 2>&1")]
+    [InlineData("cd src 2>/dev/null")]
+    [InlineData("command -v dotnet")]
+    [InlineData("echo \"a\\nb\"")]
+    public void A_command_that_stays_in_the_folder_is_not_refused_for_a_quoted_escape_a_heredoc_or_a_redirection(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
+
+    [Fact]
+    public void A_heredoc_ends_at_its_word_and_what_follows_is_checked()
+    {
+        FolderCheck.Leaves("cat <<EOF\n../x\nEOF\ncd ..", Working, Working).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The re-check of 476eff0 (reviewer n1, infosec N-2): text the check cannot finish reading is refused, and arithmetic
+    /// <c>&lt;&lt;</c> is not a heredoc, so nothing after it is skipped as a body.
+    /// </summary>
+    [Theory]
+    [InlineData("echo $((1<<2))\ncd ..")]
+    [InlineData("echo $(( 2 << 1 ))\ncd ..")]
+    [InlineData("(( x = 1 << 3 ))\ncd ..")]
+    [InlineData("echo \"$((1<<2))\"\ncd ..")]
+    [InlineData("cat <<\"E O\"\nx\nE O\ncd ..")]
+    [InlineData("cat <<\"E O\"\nx\nE O\ncd /\nE")]
+    [InlineData("cat <<EOF\ncd ..\nls")]
+    [InlineData("cat <<EOF")]
+    [InlineData("echo 'open")]
+    [InlineData("echo \"open")]
+    [InlineData("(ls")]
+    [InlineData("echo $(ls")]
+    [InlineData("(( x = 1")]
+    [InlineData("echo $(( 1 + $(cd ..) ))")]
+    public void Text_the_check_cannot_finish_reading_or_arithmetic_taken_for_a_heredoc_is_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("echo $((1<<2))\nls")]
+    [InlineData("(( x = 1 << 3 )) && ls")]
+    [InlineData("((ls); ls)")]
+    [InlineData("cat <<\"E O\"\ncd ..\nE O\nls")]
+    [InlineData("cat <<E\\O\ncd ..\nEO\nls")]
+    public void Arithmetic_and_a_quoted_heredoc_word_that_stay_in_the_folder_are_not_refused(string command) =>
+        FolderCheck.Leaves(command, Working, Working).ShouldBeFalse();
+}

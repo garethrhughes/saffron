@@ -15,6 +15,15 @@ public readonly record struct RowAnchor(int Index, double Offset)
 {
     /// <summary>The same row after <paramref name="count"/> rows were inserted at <paramref name="insertedAt"/>.</summary>
     public RowAnchor After(int insertedAt, int count) => insertedAt <= Index ? this with { Index = Index + count } : this;
+
+    /// <summary>
+    /// The same row after <paramref name="count"/> rows were removed at <paramref name="removedAt"/>; when the row itself
+    /// went, the top of where it was (re-check of 476eff0, n2).
+    /// </summary>
+    public RowAnchor AfterRemoving(int removedAt, int count) =>
+        Index < removedAt ? this
+        : Index >= removedAt + count ? this with { Index = Index - count }
+        : new RowAnchor(removedAt, 0);
 }
 
 /// <summary>The keys the list answers when it has focus.</summary>

@@ -1,8 +1,10 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
@@ -163,5 +165,116 @@ public sealed class ToolRowViewTests
         StatusMark mark = Tree(view).OfType<StatusMark>().Single();
         DesignId.GetId(mark).ShouldBe("svg:card-stopped");
         SemanticProperties.GetDescription(mark).ShouldBe("Failed");
+    }
+
+    private static ToolCallRow CommandRow(long seq, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None) =>
+        new(new ToolCallItem(seq, "run", ToolKind.Command, "dotnet test tests/Saffron.UI.Tests --no-build", status, null, decision), GroupPosition.Only);
+
+    private static Grid LineOf(View view) => Tree(view).OfType<Grid>().Single(grid => grid.ColumnDefinitions.Count == 3);
+
+    [Fact]
+    public void A_command_row_is_a_button_that_opens_its_output()
+    {
+        ToolCallRow row = CommandRow(1, ToolCallStatus.Running);
+
+        ContentButton button = Tree(Bound(row)).OfType<ContentButton>().Single();
+
+        (button.Command, DesignId.GetId(button)).ShouldBe((row.ToggleCommand, TranscriptRowTemplate.CommandRowId));
+    }
+
+    [Fact]
+    public void A_file_call_row_is_not_a_button()
+    {
+        View view = Bound(new ToolCallRow(new ToolCallItem(1, "Read", ToolKind.File, "a.txt", ToolCallStatus.Succeeded, null), GroupPosition.Only));
+
+        Tree(view).OfType<ContentButton>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void An_opened_rows_output_is_one_named_region_drawing_the_rows_lines()
+    {
+        ToolCallRow row = CommandRow(1, ToolCallStatus.Running);
+        View view = Bound(row);
+
+        row.ToggleCommand.Execute(null);
+
+        VirtualList output = Tree(view).OfType<VirtualList>().Single();
+        (output.IsVisible, ReferenceEquals(output.Source, row.OutputRows), SemanticProperties.GetDescription(output)).ShouldBe((true, true, "Output of dotnet test tests/Saffron.UI.Tests --no-build"));
+    }
+
+    [Fact]
+    public void An_opened_row_stays_open_when_its_view_is_given_another_row_and_given_it_back()
+    {
+        ToolCallRow open = CommandRow(1, ToolCallStatus.Running);
+        open.ToggleCommand.Execute(null);
+        View view = Bound(open);
+
+        view.BindingContext = CommandRow(2, ToolCallStatus.Running);
+        view.BindingContext = open;
+
+        (Tree(view).OfType<VirtualList>().Single().IsVisible, view.HeightRequest, SemanticProperties.GetDescription(view))
+            .ShouldBe((true, open.Height, "run dotnet test tests/Saffron.UI.Tests --no-build, running, output shown"));
+    }
+
+    [Fact]
+    public void A_closed_rows_output_is_hidden()
+    {
+        View view = Bound(CommandRow(1, ToolCallStatus.Succeeded));
+
+        Tree(view).OfType<VirtualList>().Single().IsVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_status_column_follows_the_word_as_the_status_changes_in_place()
+    {
+        ToolCallRow row = CommandRow(1, ToolCallStatus.Running);
+        View view = Bound(row);
+
+        row.Update(new ToolCallItem(1, "run", ToolKind.Command, row.Target, ToolCallStatus.WaitingForYou, null));
+
+        LineOf(view).ColumnDefinitions[2].Width.ShouldBe(new GridLength(row.StatusWidth));
+    }
+
+    [Fact]
+    public void A_recycled_view_given_a_row_with_a_longer_word_widens_its_status_column()
+    {
+        View view = Bound(CommandRow(1, ToolCallStatus.Succeeded));
+        ToolCallRow longer = CommandRow(2, ToolCallStatus.Succeeded, ToolCallDecision.AllowedOnce);
+
+        view.BindingContext = longer;
+
+        LineOf(view).ColumnDefinitions[2].Width.ShouldBe(new GridLength(longer.StatusWidth));
+    }
+
+    [Theory]
+    [InlineData(1136)]
+    [InlineData(420)]
+    public void The_status_word_is_never_cut_and_ends_inside_the_box_the_target_gives_way(double rowWidth)
+    {
+        // Feature 0022, AC-7: "waiting for yo" on GTK. The list arranges a row again without measuring it when its status
+        // changes in place, so the row lays its parts out afresh at the width it is given.
+        ToolCallRow row = CommandRow(1, ToolCallStatus.Running);
+        View view = Bound(row);
+        LaidOut.Attach(view);
+        ((IView)view).Measure(rowWidth, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, rowWidth, row.Height));
+
+        row.Update(new ToolCallItem(1, "run", ToolKind.Command, row.Target, ToolCallStatus.WaitingForYou, null));
+        ((IView)view).Arrange(new Rect(0, 0, rowWidth, row.Height));
+
+        HorizontalStackLayout status = Tree(view).OfType<HorizontalStackLayout>().Single(stack => stack.Children.OfType<Label>().Any());
+        double right = rowWidth - Metrics.Transcript.PaddingHorizontal - Metrics.ToolBox.SideInset;
+        (status.Frame.Width, LaidOut.RightIn(status, view)).ShouldBe((row.StatusWidth, right));
+    }
+
+    [Fact]
+    public void A_refused_command_rows_button_is_off_and_not_dimmed()
+    {
+        // Review of c90393f: a command that never ran has nothing to open, and is not a tab stop; it looks as any row.
+        ToolCallRow row = CommandRow(1, ToolCallStatus.Refused);
+
+        ContentButton button = Tree(Bound(row)).OfType<ContentButton>().Single();
+
+        (button.IsEnabled, ButtonStates.ShapeOf(ButtonVariant.CommandRow).DisabledOpacity).ShouldBe((false, 1));
     }
 }

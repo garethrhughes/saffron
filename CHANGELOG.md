@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **See what a command prints.** A running command's row shows its last two lines as they arrive. Press a command's row, or Enter or Space on it, to open its whole output under it; press again to close. A command that `cd`s or climbs with `..` out of the project folder is refused before it runs.
+
 - **Commit panel.** A thread Done with changes shows Commit: its files, which steps ran, where each reviewer stands, a message drafted from the diff once you open the panel, Commit once the rule is met, or Commit without review after asking. Saves a report into the project.
 - **Commit with review (engine).** Commits your files with your git identity once the project's reviewers, from your own or Saffron's agents, passed that exact tree, or "without review". Your hooks run only if you said yes for the project. Reports stay in Saffron, not the project.
 - **No check command needed.** Build with review and Feature cycle run in any project: with no `check` in `.saffron/commands.yml` the check is skipped, the review decides, and the menu, Stages, the strip, the report and the agents say no tests ran. A project command's step can be `optional: true`.
@@ -64,6 +66,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 - **Start a thread and watch the reply arrive.** Type a message in a new Scratchpad thread, pause it, send a follow-up, and find it again in the side panel. Settings has a Providers page where you paste your token. Linux only for now.
 
 ### Fixed
+
+- **Status words are never cut.** A tool row's "waiting for you", "allowed once · done" and the rest show in full. A step's text output reads as its lines: a run step's output its last 50, other text up to 400. A command that ended outside the folder no longer makes the next start there.
 
 - **Claude Code 2.1.340's check no longer fails on Git LFS folders.** The empty `lfs` folders and markers it makes in a project's .git at start are tidied after each turn and the check, as earlier versions' are; anything with content there still blocks.
 - **A paused step shows Handed off at once.** A workflow step paused or blocked just as it finished now reads Handed off in the open thread straight away, not only after the thread is opened again. An input or with: name ending in a line break is refused.

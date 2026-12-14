@@ -69,6 +69,9 @@ public enum ButtonVariant
 
     /// <summary>A row of a <see cref="Popover"/> list. One that can't be chosen dims its own words (WorkflowRows, DQ-124).</summary>
     PopoverRow,
+
+    /// <summary>A command's tool row, its line and tail: pressed, it opens the command's output under it (feature 0022, AC-3).</summary>
+    CommandRow,
 }
 
 /// <summary>

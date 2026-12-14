@@ -253,6 +253,32 @@ internal sealed partial class ThreadEngine(
         return ObserveCoreAsync(catalog.Find(thread), newestItems, cancellationToken);
     }
 
+    public async Task<ToolOutput?> ReadToolOutputAsync(ThreadId thread, long callSeq, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return null;
+        }
+
+        // Feature 0022, AC-3 and AC-6: only a command call opens; its kept output is its result's, inline or in its blob.
+        IReadOnlyList<StoredEvent> calls = await store.ReadEventsAsync(entry.Id, callSeq + 1, 1, [EventKinds.ToolCall], cancellationToken).ConfigureAwait(false);
+        if (calls.Count == 0 || calls[0].Seq != callSeq
+            || ReadPayload(calls[0].PayloadJson, EventJson.Default.ToolCallPayload) is not ToolCallPayload call || EventProjection.KindOf(call.Effect) != ToolKind.Command)
+        {
+            return null;
+        }
+
+        IReadOnlyList<StoredEvent> results = await store.ReadByRefAsync(entry.Id, callSeq, callSeq, EventKinds.ToolResult, cancellationToken).ConfigureAwait(false);
+        if (results.Count == 0 || ReadPayload(results[^1].PayloadJson, EventJson.Default.ToolResultPayload) is not ToolResultPayload result)
+        {
+            return null;
+        }
+
+        string? text = result.Output ?? (results[^1].BlobRef is string hash ? await blobs.ReadAsync(entry.Id, hash, cancellationToken).ConfigureAwait(false) : null);
+        return text is null ? null : new ToolOutput(Commands.OutputText.Lines(Commands.OutputText.Clean(text, complete: true)), result.OutputTruncated);
+    }
+
     public async Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
@@ -436,6 +462,19 @@ internal sealed partial class ThreadEngine(
 
         string tail = string.Join('\n', lines);
         return tail.Length <= TailLength ? tail : tail[..TailLength];
+    }
+
+    /// <summary>The cleaned end of a finished command's output, enough for its tail: past 64 Ki characters, from the first whole line in them.</summary>
+    private static string CleanedEnd(string text)
+    {
+        if (text.Length <= Commands.LiveOutput.Characters)
+        {
+            return Commands.OutputText.Clean(text, complete: true);
+        }
+
+        string end = text[^Commands.LiveOutput.Characters..];
+        int lineEnd = end.IndexOf('\n', StringComparison.Ordinal);
+        return Commands.OutputText.Clean(lineEnd < 0 ? end : end[(lineEnd + 1)..], complete: true);
     }
 
     /// <summary>Queues a change for the thread's observers. Everything queued inside one <see cref="ThreadEntry.Enter"/> reaches them together.</summary>
@@ -1569,8 +1608,10 @@ internal sealed partial class ThreadEngine(
         }
 
         // Feature 0003, section 6.4: a command shows its last lines for every outcome; a call the hub denied shows why.
+        // Feature 0022, AC-5: a command's tail is drawn from its cleaned output, the lines its live output showed.
         string? tail = result.Outcome == ToolOutcome.Denied && denied is not null ? denied
-            : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied || open.Kind == ToolKind.Command ? TailOf(result.Text) : null;
+            : open.Kind == ToolKind.Command ? Commands.OutputText.TailOf(CleanedEnd(result.Text))
+            : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? TailOf(result.Text) : null;
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
         int length = ran is null ? result.Text.Length : (int)Math.Min(ran.TotalCharacters, int.MaxValue);
         bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? false);

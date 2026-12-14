@@ -355,6 +355,27 @@ public static class RunSentences
     public static string ToolRowName(string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None) =>
         $"{tool} {target}, {ToolStatus(status, decision)}";
 
+    /// <summary>Feature 0022, AC-4: what an open command row's name ends with.</summary>
+    public const string OutputShown = "output shown";
+
+    /// <summary>The opened output's name, one text region in the accessible tree (feature 0022, AC-4).</summary>
+    public static string OutputOf(string target) => $"Output of {target}";
+
+    /// <summary>The opened output of a command that has printed nothing yet (feature 0022, AC-3).</summary>
+    public const string NoOutputYet = "No output yet.";
+
+    /// <summary>The opened output while its kept copy is read.</summary>
+    public const string ReadingOutput = "Reading the output.";
+
+    /// <summary>The opened output of a finished command that printed nothing.</summary>
+    public const string NoOutput = "No output.";
+
+    /// <summary>The opened output of a call whose output is not kept, or could not be read.</summary>
+    public const string NoOutputKept = "No output kept.";
+
+    /// <summary>The line that ends an opened output the record cut (feature 0022, AC-3).</summary>
+    public const string OutputCut = "Output cut at 4 MiB.";
+
     /// <summary>
     /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched
     /// before <see cref="RuntimeState.Unusable"/>: a program refused when it was resolved has nothing pinned, so the

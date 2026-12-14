@@ -214,7 +214,7 @@
                                 </VerticalStackLayout>
                             </Border>
                         </VerticalStackLayout>
-                        <!-- RETURNED JSON, and that it matched the agent's interface. -->
+                        <!-- RETURNED (the reply, a string's lines between its quotes), and that it matched the agent's interface. -->
                         <Border Grid.Column="1" x:Name="JsonBox" StrokeThickness="{x:Static d:Metrics+Stages.CardBorder}" VerticalOptions="Start"
                                 Stroke="{DynamicResource Color.BorderColor}">
                             <Border.StrokeShape>

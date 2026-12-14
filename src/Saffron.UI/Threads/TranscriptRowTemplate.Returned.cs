@@ -192,7 +192,7 @@ public sealed partial class TranscriptRowTemplate
                 case ReturnedValueKind.Value:
                     return Stack(0, field.Lines.Select(line => Line(TextStyles.ReturnedMono, line)));
                 default:
-                    return Stack(0, field.Lines.Select(line => Line(TextStyles.ReturnedValue, line)));
+                    return Stack(0, [.. NoteOf(field), .. field.Lines.Select(line => Line(TextStyles.ReturnedValue, line))]);
             }
         }
 
@@ -205,6 +205,19 @@ public sealed partial class TranscriptRowTemplate
             }
 
             return stack;
+        }
+
+        /// <summary>A field's note, in the secondary ink above its lines (review of c90393f, M2); none when it has none.</summary>
+        private static IEnumerable<View> NoteOf(ReturnedFieldRow field)
+        {
+            if (field.Note is not { } note)
+            {
+                yield break;
+            }
+
+            SelectableLabel label = Line(TextStyles.ReturnedValue, note);
+            label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            yield return label;
         }
 
         private static SelectableLabel Line(string style, string text)

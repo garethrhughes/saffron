@@ -19,18 +19,23 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 
     public static TranscriptRowTemplate Instance { get; } = new();
 
+    /// <summary>The pool key of a command's tool row (feature 0022): its view is a button, a file call's is not; off while it cannot open.</summary>
+    private static readonly object CommandToolKey = new();
+
     public object KeyOf(object row) => row switch
     {
         AgentBlockRow block => block.Kind,
+        ToolCallRow { Kind: ToolKind.Command } => CommandToolKey,
         _ => row.GetType(),
     };
 
     public View Create(object key) => key switch
     {
         TextBlockKind kind => new BlockRowView(kind),
+        _ when ReferenceEquals(key, CommandToolKey) => new ToolRowView(opens: true),
         Type type when type == typeof(UserMessageRow) => new UserRowView(),
         Type type when type == typeof(RunErrorRow) => new ErrorRowView(),
-        Type type when type == typeof(ToolCallRow) => new ToolRowView(),
+        Type type when type == typeof(ToolCallRow) => new ToolRowView(opens: false),
         Type type when type == typeof(RetriedRow) => new RetriedRowView(),
         Type type when type == typeof(FailureCardRow) => new FailureCardView(),
         Type type when type == typeof(ApprovalCardRow) => new ApprovalCardView(),
