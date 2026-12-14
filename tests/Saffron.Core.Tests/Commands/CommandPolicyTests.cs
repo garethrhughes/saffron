@@ -176,6 +176,18 @@ public sealed class CommandPolicyTests : IDisposable
     }
 
     [Fact]
+    public void Every_command_is_told_it_is_in_the_sandbox_and_dotnets_servers_and_telemetry_are_off()
+    {
+        // ADR 0067, point 3 (AC-5): no build server or node reuse outlives a command, and SAFFRON_SANDBOX=1 says where it runs.
+        SandboxPolicy policy = CommandPolicy.For(Work, [], "/home/u", "/var/saffron", null, null);
+
+        string?[] values = [.. ((string[])["DOTNET_CLI_USE_MSBUILD_SERVER", "MSBUILDDISABLENODEREUSE", "DOTNET_NOLOGO", "DOTNET_CLI_TELEMETRY_OPTOUT", "SAFFRON_SANDBOX"])
+            .Select(name => policy.Environment.GetValueOrDefault(name))];
+
+        values.ShouldBe(["0", "1", "1", "1", "1"]);
+    }
+
+    [Fact]
     public void The_policy_always_names_the_runtimes_own_folders_and_the_data_folder()
     {
         SandboxPolicy policy = CommandPolicy.For(Work, [], "/home/u", "/var/saffron", null, null, [], runtimeFolders: ["/home/u/.runtime"]);

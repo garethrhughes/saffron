@@ -219,6 +219,43 @@ public sealed class RunStepTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_run_step_refused_for_a_host_socket_names_the_program_on_its_row_only()
+    {
+        // The round-5 decision on record: the name is shown to the user; the recorded output, which a report may carry, is plain.
+        WriteFlow("printf 'never\\n'");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextStartHeldBy = "python3";
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
+    }
+
+    [Fact]
+    public async Task A_run_step_whose_self_test_is_refused_for_a_host_socket_records_plain_output_and_names_the_program_on_its_row()
+    {
+        // Review m-1: the self-test's refusal is the run step's recorded output (what the next step and a report read); the
+        // program's name is the user's, on the row only.
+        WriteFlow("printf 'never\\n'");
+        _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextSelfTestHeldBy = "python3";
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
+        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+    }
+
+    [Fact]
     public async Task A_command_past_its_time_is_an_outcome_with_no_exit_code()
     {
         // Review of stream C, Minor 6: a timeout completes the step; the walk reads exit_code as null.
@@ -448,7 +485,9 @@ public sealed class RunStepTests : IAsyncDisposable
 
         view.Approval!.Input.ShouldBe("printf 'copied\\n'");
         view.Approval.Source.ShouldBe(new RunCommandSource(ProjectCommand: "check", AgentOrigin.EveryProject));
-        (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+
+        // Feature 0023: the check before the change asks first; allowed for the thread, the step's run of it does not.
+        (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
 
         // As above: the summary's time is not fixed on a loaded machine.

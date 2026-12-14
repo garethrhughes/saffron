@@ -130,6 +130,13 @@ public sealed record SkillCopyRecord(string Name, string Root, string ManifestHa
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>. A content hash already stored is not written again.</summary>
 public sealed record InsertThreadCopy(ThreadCopyRecord Copy) : WriteOp;
 
+/// <summary>
+/// Feature 0023 (infosec L-3): the project's <c>.saffron/commands.yml</c> as the thread found it when it started, for Saffron's
+/// preamble, a <c>thread_definition</c> row of kind <c>commands</c>. Written in the same command as the thread's
+/// <see cref="InsertThread"/>, for a thread whose workflow copy holds none.
+/// </summary>
+public sealed record InsertThreadCommands(string ThreadId, DefinitionFileCopy File) : WriteOp;
+
 /// <summary>An agent a workflow thread copied (feature 0013, section 3); its <c>File.Path</c> is the file name.</summary>
 public sealed record AgentCopyRecord(string Name, string Root, DefinitionFileCopy File);
 
@@ -297,6 +304,12 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>The thread's copy of its agent and skills, or null for a thread with no agent or with a workflow (feature 0007, section 3).</summary>
     Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The project's commands file as the thread took it when it started (<see cref="InsertThreadCommands"/>, or a workflow
+    /// copy's); null when it took none. A file whose content is gone has empty bytes.
+    /// </summary>
+    Task<DefinitionFileCopy?> ReadThreadCommandsAsync(string threadId, CancellationToken cancellationToken);
 
     /// <summary>A workflow thread's copy, cursor and step sessions, or null for a thread without a workflow (feature 0013, section 4.5).</summary>
     Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken);

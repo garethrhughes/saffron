@@ -17,6 +17,18 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     /// mount point a command can neither rename nor remove, and a later command's mask is still laid at the same path.
     /// </summary>
     public IReadOnlyList<string> Pinned { get; init; } = [];
+
+    /// <summary>
+    /// ADR 0067, point 2: each host socket a command could see, at its path in the sandbox, laid over with an empty, read-only
+    /// file after every other mount, the policy's files included, so connecting to it fails.
+    /// </summary>
+    public IReadOnlyList<MaskedFile> CoveredSockets { get; init; } = [];
+
+    /// <summary>
+    /// ADR 0067, point 2, as built: folders anyone may write (<c>/var/tmp</c> and the like), each replaced by an empty one as
+    /// <c>/tmp</c> is, so no shown folder is left for a host process and a command to share.
+    /// </summary>
+    public IReadOnlyList<string> SharedHidden { get; init; } = [];
 }
 
 /// <summary>
@@ -70,6 +82,10 @@ public static class BwrapArguments
             "--tmpfs", "/tmp",
             "--tmpfs", "/run",
         ];
+        foreach (string folder in mounts.SharedHidden)
+        {
+            list.AddRange(["--tmpfs", folder]);
+        }
 
         // A project in a subfolder of its repository sees the rest of the work tree, read-only, under the working folder's bind.
         IReadOnlyList<string> around = [.. policy.ReadOnlyAround.Where(folder => !string.Equals(folder.TrimEnd('/'), work.TrimEnd('/'), StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal)];
@@ -142,6 +158,12 @@ public static class BwrapArguments
         for (int index = 0; index < policy.Files.Count; index++)
         {
             list.AddRange(["--ro-bind-data", fileFds[index].ToString(CultureInfo.InvariantCulture), policy.Files[index].Path]);
+        }
+
+        // ADR 0067, point 2: last of all, each host socket a command could still see, laid over so it cannot be connected to.
+        foreach (MaskedFile socket in mounts.CoveredSockets)
+        {
+            list.AddRange(["--ro-bind-data", socket.Fd.ToString(CultureInfo.InvariantCulture), socket.Path]);
         }
 
         list.AddRange(["--chdir", work, "--clearenv"]);

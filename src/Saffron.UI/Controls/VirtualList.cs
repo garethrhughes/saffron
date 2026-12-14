@@ -67,6 +67,12 @@ public sealed class VirtualList : ScrollView
         _canvas.SizeChanged += (_, _) => ApplyScroll();
     }
 
+    /// <summary>
+    /// Where the list posts its scroll to run after the layout pass: the view's dispatcher, or, for a test, the test's
+    /// stand-in for the UI thread (feature 0023's brief: the place kept when rows above are removed).
+    /// </summary>
+    internal Action<Action>? Post { get; set; }
+
     /// <summary>The list that answers Page Up, Page Down, Home and End: the last one shown that asked to.</summary>
     public static VirtualList? KeyTarget { get; private set; }
 
@@ -484,11 +490,19 @@ public sealed class VirtualList : ScrollView
         }
 
         _scrollPosted = true;
-        Dispatcher.Dispatch(() =>
+        Action apply = () =>
         {
             _scrollPosted = false;
             ApplyScroll();
-        });
+        };
+        if (Post is { } post)
+        {
+            post(apply);
+        }
+        else
+        {
+            Dispatcher.Dispatch(apply);
+        }
     }
 
     private void ApplyScroll()

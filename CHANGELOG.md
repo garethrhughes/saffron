@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Builds and tests work in the sandbox.** Commands may use their own Unix sockets, so `dotnet build` and `dotnet test` run. A workflow runs the project's check before any change and asks if it already fails. Allow a project's command for the thread once. Failed steps show a cross, not a tick.
 - **See what a command prints.** A running command's row shows its last two lines as they arrive. Press a command's row, or Enter or Space on it, to open its whole output under it; press again to close. A command that `cd`s or climbs with `..` out of the project folder is refused before it runs.
 
 - **Commit panel.** A thread Done with changes shows Commit: its files, which steps ran, where each reviewer stands, a message drafted from the diff once you open the panel, Commit once the rule is met, or Commit without review after asking. Saves a report into the project.
@@ -66,6 +67,9 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 - **Start a thread and watch the reply arrive.** Type a message in a new Scratchpad thread, pause it, send a follow-up, and find it again in the side panel. Settings has a Providers page where you paste your token. Linux only for now.
 
 ### Fixed
+
+- **Host sockets stay out of reach.** Commands no longer see `/var/tmp`. A command is refused, and told why, while a socket on the machine that it could reach can't be covered safely; the next command checks again. Each thread keeps the project's command list it started with.
+- **Threads in one repository take turns at commands.** Two threads in different subfolders of one repository no longer run commands at once. A project folder too large to check for sockets refuses commands and says why; a socket refusal names the program holding it.
 
 - **Status words are never cut.** A tool row's "waiting for you", "allowed once · done" and the rest show in full. A step's text output reads as its lines: a run step's output its last 50, other text up to 400. A command that ended outside the folder no longer makes the next start there.
 

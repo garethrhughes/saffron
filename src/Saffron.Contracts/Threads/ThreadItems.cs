@@ -134,7 +134,8 @@ public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, D
 public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted, WaitingForYou, Refused }
 
 /// <summary>Who decided a call that was asked about, for the row's status word (delta 2026-12-01, DQ-41). None: no one was asked, or it is not known.</summary>
-public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou }
+/// <remarks><see cref="AllowedForThread"/>: a project's named command the user allowed for the thread (feature 0023, AC-11).</remarks>
+public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, AllowedForThread }
 
 /// <summary>Decides the name's colour: the frames draw reads and writes in ok, commands in warn. The UI never matches a tool name (D-15).</summary>
 public enum ToolKind { File, Command, Other }
@@ -162,7 +163,11 @@ public sealed record ToolOutput(IReadOnlyList<string> Lines, bool Truncated);
 public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffset? RetryAfter, int ToolCallsFinished, DefinitionRef? Agent = null, bool AskedAgain = true);
 
 /// <summary>What Always allow would store for the waiting call (feature 0003, section 4.3); None: the button is not drawn.</summary>
-public enum ApprovalOfferKind { None, Prefix, Exact }
+/// <remarks>
+/// <see cref="ForThread"/> (feature 0023, AC-11): a workflow's run of the project's named command, which "Allow for this
+/// thread" allows again in this thread while its text is the same.
+/// </remarks>
+public enum ApprovalOfferKind { None, Prefix, Exact, ForThread }
 
 /// <summary>What the approval card shows while a call waits for the user (feature 0003, section 6.2). A projection, not an item (D-18).</summary>
 /// <param name="RequestSeq">The request event's seq; passed back with the answer.</param>
@@ -239,7 +244,24 @@ public sealed record GateAnswer(string Decision, string? Feedback = null);
 /// <param name="Round">The round of the loop the gate is in; null outside a loop.</param>
 /// <param name="MaxRounds">That loop's <c>max_rounds</c>; null when it has none, or outside a loop.</param>
 public sealed record GateCard(
-    long RequestSeq, string Step, IReadOnlyList<ReturnedField> Shown, IReadOnlyList<string> Answers, string? Agent = null, int? Round = null, int? MaxRounds = null);
+    long RequestSeq, string Step, IReadOnlyList<ReturnedField> Shown, IReadOnlyList<string> Answers, string? Agent = null, int? Round = null, int? MaxRounds = null)
+{
+    /// <summary>A workflow's sign-off, or Saffron's own question when the check fails before any change (feature 0023, AC-9).</summary>
+    public GateCardKind Kind { get; init; }
+}
+
+/// <summary>Which question a gate's card asks.</summary>
+public enum GateCardKind
+{
+    /// <summary>A workflow's own gate: "Your sign-off: &lt;id&gt;".</summary>
+    SignOff,
+
+    /// <summary>
+    /// Saffron's own (feature 0023, AC-9): "The check fails before any change.", its last lines, Carry on (the
+    /// <see cref="GateAnswers.Accept"/> word) and Stop.
+    /// </summary>
+    CheckFailsBefore,
+}
 
 /// <summary>NotPending: the request was already answered, stopped or expired; nothing changed.</summary>
 public enum AnswerResult { Accepted, NotPending }

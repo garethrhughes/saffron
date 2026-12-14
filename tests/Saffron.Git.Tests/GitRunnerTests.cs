@@ -149,6 +149,7 @@ public sealed class GitRunnerTests
     }
 
     [Fact]
+    [HostOnly(HostNeed.RealGit)]
     public async Task Gits_own_failures_are_below_the_first_signal_exit_code()
     {
         using GitSandbox sandbox = new();

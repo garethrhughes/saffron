@@ -163,6 +163,16 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
+    public void The_check_failing_before_any_change_asks_carry_on_or_stop()
+    {
+        // Feature 0023, AC-9.
+        GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Kind = GateCardKind.CheckFailsBefore, Answers = ["accept"] })));
+
+        card.Title.ShouldBe("The check fails before any change.");
+        card.Buttons.Select(button => button.Label).ShouldBe(["Carry on", "Stop"]);
+    }
+
+    [Fact]
     public void Outside_a_loop_or_without_request_changes_there_is_no_hint()
     {
         GateCardRow outside = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Agent = "architect" })));

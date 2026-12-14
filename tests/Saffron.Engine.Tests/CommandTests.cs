@@ -204,6 +204,66 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_self_test_refused_for_a_host_socket_names_the_program_to_the_user_and_never_to_the_agent()
+    {
+        // Infosec N-1 and the round-5 decision on record: the program's name is shown to the user, never sent to the provider.
+        _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextSelfTestHeldBy = "python3";
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (_, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            CommandReply reply = await first.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+            reply.Text.ShouldNotContain("python3");
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        }
+    }
+
+    [Fact]
+    public async Task A_command_refused_for_a_host_socket_names_the_program_to_the_user_and_never_to_the_agent()
+    {
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
+        _fixture.CommandSandbox.FailNextStartHeldBy = "python3";
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            CommandReply reply = await first.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+            reply.Text.ShouldNotContain("python3");
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        }
+    }
+
+    [Fact]
+    public async Task A_self_test_refused_for_a_host_socket_is_run_again_for_the_next_command()
+    {
+        // ADR 0067, point 2: the socket may be gone by the next command; the refusal is not kept for the session.
+        _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CommandReply> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first), (Command("c2", "echo two"), second));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task), ("c2", second.Task)));
+        await using (view)
+        {
+            (await first.Task.WaitAsync(Token)).Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+            await AllowAsync(thread, view);
+            (await second.Task.WaitAsync(Token)).ShouldBe(new CommandReply("two", IsError: false, Allowed: true));
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.CommandSandbox.SelfTests.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_folder_a_command_cds_into_carries_over_in_the_turn_and_a_variable_does_not_and_the_next_turn_starts_afresh()
     {
         TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);

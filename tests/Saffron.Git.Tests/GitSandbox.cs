@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Platform.Linux.Files;
+using Saffron.Testing;
 using Xunit;
 
 namespace Saffron.Git.Tests;
@@ -17,8 +18,10 @@ public sealed class GitSandbox : IDisposable
     public const string Identity = "user.name=Saffron Test";
     public const string Email = "user.email=test@example.invalid";
 
-    public GitSandbox()
+    /// <param name="inSandbox">Whether the tests run inside Saffron's sandbox (feature 0023, AC-13): the real git is then refused.</param>
+    public GitSandbox(bool? inSandbox = null)
     {
+        InSandbox.Refuse(inSandbox ?? InSandbox.Now);
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Saffron's git is built and run on Linux in slice 2c.");
         Root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-git-").FullName)!;
         Home = Combine("home");

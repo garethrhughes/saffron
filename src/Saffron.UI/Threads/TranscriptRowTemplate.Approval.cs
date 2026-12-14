@@ -80,6 +80,10 @@ public sealed partial class TranscriptRowTemplate
         private readonly ActivityIndicator _denySpinner = Spinner();
         private readonly ContentButton _allowOnce;
         private readonly ContentButton _alwaysAllow;
+
+        // Feature 0023, AC-11 (DQ-230): the same answer, named for a project's command, in the same look.
+        private readonly ActivityIndicator _forThreadSpinner = Spinner();
+        private readonly ContentButton _forThread;
         private readonly ContentButton _deny;
         private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
         private ApprovalCardRow? _row;
@@ -136,6 +140,7 @@ public sealed partial class TranscriptRowTemplate
 
             _allowOnce = PrimaryButton(RunSentences.AllowOnce, _allowOnceSpinner);
             _alwaysAllow = RaisedButton(RunSentences.AlwaysAllowExact, _alwaysAllowSpinner);
+            _forThread = RaisedButton(RunSentences.AllowForThread, _forThreadSpinner);
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
 
             _filler.SetDynamicResource(StyleProperty, TextStyles.Caption);
@@ -144,7 +149,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 Spacing = Metrics.ApprovalCard.ButtonGap,
                 FillerMinWidth = Metrics.ApprovalCard.PausedMinWidth,
-                Children = { _allowOnce, _alwaysAllow, _deny, _filler },
+                Children = { _allowOnce, _alwaysAllow, _forThread, _deny, _filler },
             };
 
             _card = new Border
@@ -207,7 +212,9 @@ public sealed partial class TranscriptRowTemplate
             _body.Text = row.Body;
             _body.IsVisible = row.HasBody;
             _rule.Text = row.RuleSentence;
-            _alwaysAllow.IsVisible = row.OffersAlwaysAllow;
+            _alwaysAllow.IsVisible = row.OffersAlwaysAllow && !row.OffersForThread;
+            _forThread.IsVisible = row.OffersForThread;
+            _forThread.Command = row.AlwaysAllowCommand;
             _allowOnce.Command = row.AllowOnceCommand;
             _alwaysAllow.Command = row.AlwaysAllowCommand;
             _deny.Command = row.DenyCommand;
@@ -219,9 +226,11 @@ public sealed partial class TranscriptRowTemplate
         {
             _allowOnce.IsEnabled = row.IsPending;
             _alwaysAllow.IsEnabled = row.IsPending && row.OffersAlwaysAllow;
+            _forThread.IsEnabled = row.IsPending && row.OffersForThread;
             _deny.IsEnabled = row.IsPending;
             Spin(_allowOnceSpinner, row.Pressed == ApprovalAnswer.AllowOnce);
-            Spin(_alwaysAllowSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow);
+            Spin(_alwaysAllowSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && !row.OffersForThread);
+            Spin(_forThreadSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && row.OffersForThread);
             Spin(_denySpinner, row.Pressed == ApprovalAnswer.Deny);
         }
 

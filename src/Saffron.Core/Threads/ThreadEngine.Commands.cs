@@ -24,13 +24,15 @@ internal sealed partial class ThreadEngine
     {
         ArgumentNullException.ThrowIfNull(request);
         SandboxPolicy? policy = turn.CommandPolicy;
-        string? unavailable = policy is null
-            ? (string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
-            : await commands.CheckAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(cancellationToken).ConfigureAwait(false);
-        string? refusal = unavailable is null ? null : SandboxMessages.For(unavailable);
+        SandboxCheck check = policy is null
+            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
+            : await commands.CheckedAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? unavailable = check.Reason;
+        string? refusal = check.Message;
         if (unavailable is not null)
         {
             notices.SandboxRefused(unavailable);
+            KeepSandboxTail(entry, request.CallId, check.HeldBy is null ? null : check.ForUser);
         }
 
         // Review of c90393f, m3: the folder the check reads is the folder the command starts in, read once.
@@ -66,7 +68,8 @@ internal sealed partial class ThreadEngine
         if (result.SandboxFailure is string reason)
         {
             notices.SandboxRefused(reason);
-            // Logged once, by the runner (1093).
+            KeepSandboxTail(entry, request.CallId, result.HeldBy is null ? null : SandboxMessages.For(reason, result.HeldBy));
+            // Logged once, by the runner (1093). The agent is told the plain reason: a program's name never goes to the provider.
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }
 
@@ -91,6 +94,20 @@ internal sealed partial class ThreadEngine
     /// The folders a command's text is checked against (feature 0022, AC-9 and AC-12): the working folder the policy is built
     /// from, and the folder the command starts in, both resolved; none when no policy could be made (nothing runs then).
     /// </summary>
+    /// <summary>A refused command's row says <paramref name="forUser"/> in place of what the agent was told; nothing when it is null.</summary>
+    private static void KeepSandboxTail(ThreadEntry entry, string callId, string? forUser)
+    {
+        if (forUser is null)
+        {
+            return;
+        }
+
+        lock (entry.Gate)
+        {
+            entry.SandboxTails[callId] = forUser;
+        }
+    }
+
     /// <param name="remembered">The folder the command starts in, as the caller read it once; null for the working folder.</param>
     private static CommandFolders? FoldersOf(SandboxPolicy? policy, string? remembered)
     {

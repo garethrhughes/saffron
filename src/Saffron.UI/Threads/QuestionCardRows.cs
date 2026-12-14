@@ -154,7 +154,8 @@ public sealed class GateCardRow : QuestionCardRow
         List<(string, string, QuestionButtonLook)> buttons = [];
         if (card.Answers.Contains(GateAnswers.Accept, StringComparer.Ordinal))
         {
-            buttons.Add((GateAnswers.Accept, RunSentences.Approve, QuestionButtonLook.PrimaryBordered));
+            // Feature 0023, AC-9 (DQ-229): Saffron's own question says Carry on where a sign-off says Approve.
+            buttons.Add((GateAnswers.Accept, card.Kind == GateCardKind.CheckFailsBefore ? RunSentences.CarryOn : RunSentences.Approve, QuestionButtonLook.PrimaryBordered));
         }
 
         if (card.Answers.Contains(GateAnswers.Revise, StringComparer.Ordinal))
@@ -172,7 +173,7 @@ public sealed class GateCardRow : QuestionCardRow
 
     public GateCard Card { get; }
 
-    public override string Title => RunSentences.GateTitle(Card.Step);
+    public override string Title => Card.Kind == GateCardKind.CheckFailsBefore ? RunSentences.CheckFailsBefore : RunSentences.GateTitle(Card.Step);
 
     public override IReadOnlyList<ReturnedFieldRow> Fields { get; }
 

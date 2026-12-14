@@ -355,6 +355,24 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         return commands;
     }
 
+    /// <summary>
+    /// The project's commands file in <paramref name="projectRoot"/> (its <c>.saffron</c> folder), for a thread to keep for
+    /// Saffron's preamble (feature 0023, AC-6; infosec L-3): null when there is no file, or one that cannot be read or used:
+    /// the list is advice, and a workflow that runs one reports its own problem.
+    /// </summary>
+    public async Task<LoadedCommands?> ProjectCommandsFileAsync(string projectRoot, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectRoot);
+        try
+        {
+            return await ReadCommandsAsync(new DefinitionRoot(DefinitionRootKind.Project, projectRoot), cancellationToken).ConfigureAwait(false);
+        }
+        catch (DefinitionFormatException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The optional commands a ready workflow names that the project lacks, each once, in file order (ADR 0064); null for none.</summary>
     private static List<string>? MissingCommands(LoadedWorkflow workflow)
     {

@@ -101,6 +101,12 @@ public abstract record WorkflowBlock(string? Id, int Line)
 {
     /// <summary>The block's kind as written in the file.</summary>
     public abstract string Kind { get; }
+
+    /// <summary>
+    /// Saffron's own block, never in a file: the check before the change and its question (feature 0023, AC-8). Not counted in
+    /// "Step N", not drawn in the strip, and named by Saffron in the stage list.
+    /// </summary>
+    public bool Own { get; init; }
 }
 
 public sealed record AgentBlock(string StepId, int Line, string Agent, IReadOnlyList<WithEntry> With, StepContext Context, StepLimits? Limits)

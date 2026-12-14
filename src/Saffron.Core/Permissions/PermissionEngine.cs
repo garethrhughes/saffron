@@ -76,11 +76,18 @@ public static class PermissionRules
     /// <summary>PLACEHOLDER (DQ-187): the card's rule line for <see cref="WorkflowRun"/>.</summary>
     public const string WorkflowRunSentence = "A workflow's command asks every time it runs.";
 
+    /// <summary>Feature 0023, AC-11: a workflow's run of the project's named command, which can be allowed for the thread.</summary>
+    public const string ProjectCommand = "ask:project_command";
+
+    /// <summary>PLACEHOLDER (DQ-230): the card's rule line for <see cref="ProjectCommand"/>.</summary>
+    public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
+
     /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
     public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule switch
     {
         SkillScripts => SkillScriptsSentence,
         WorkflowRun => WorkflowRunSentence,
+        ProjectCommand => ProjectCommandSentence,
         _ => SentenceFor(offer),
     };
 
@@ -165,9 +172,10 @@ public static class PermissionEngine
     /// <param name="askFolders">The folders of the thread's copies of the skills that ask before their scripts run (feature 0012, section 8).</param>
     /// <param name="workflowRun">The command is a workflow's <c>run</c> step's, not an agent's (feature 0016, section 6).</param>
     /// <param name="folders">The folders the command's text is checked against (feature 0022, AC-9); none: it is not checked.</param>
+    /// <param name="projectCommand">For a workflow's run of the project's named command, its name (feature 0023, AC-11); null otherwise.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
-        bool workflowRun = false, CommandFolders? folders = null)
+        bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -239,10 +247,26 @@ public static class PermissionEngine
             return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.SkillScripts, null, new CommandOffer(ApprovalOfferKind.None, null));
         }
 
-        // Infosec L-3 (feature 0016's final review): a workflow's run step is asked about every round; no rule covers it.
+        // Infosec L-3 (feature 0016's final review): a workflow's run step is asked about every round, and no agent's rule
+        // covers it. Feature 0023, AC-11 (ADR 0067, point 6): a run of the project's named command the user allowed for this
+        // thread runs again while its text is the same; the text is the thread's copy's, which no agent can change.
         if (workflowRun)
         {
-            return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.WorkflowRun, null, new CommandOffer(ApprovalOfferKind.None, null));
+            if (projectCommand is null)
+            {
+                return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.WorkflowRun, null, new CommandOffer(ApprovalOfferKind.None, null));
+            }
+
+            string tool = CommandRules.ProjectCommandTool(projectCommand);
+            foreach (CommandRule rule in threadRules)
+            {
+                if (CommandRules.Matches(rule, tool, command))
+                {
+                    return PermissionEvaluation.Allow(PermissionBy.ThreadRule, rule.Id);
+                }
+            }
+
+            return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.ProjectCommand, null, new CommandOffer(ApprovalOfferKind.ForThread, null));
         }
 
         foreach (CommandRule rule in threadRules)

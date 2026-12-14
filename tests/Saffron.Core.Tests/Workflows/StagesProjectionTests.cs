@@ -395,6 +395,69 @@ public sealed class StagesProjectionTests
         failed.Sections.Single().Rows.Single().RightLabel.ShouldBeNull();
     }
 
+    private const string DeveloperThenCheck = """
+        name: Checked
+        steps:
+          - agent: developer
+          - id: check
+            run: project.commands.check
+        """;
+
+    // --- feature 0023, AC-12: a step that did not succeed never shows the tick
+
+    [Theory]
+    [InlineData("check", """{"exit_code":1,"summary":"Exited 1.","output":"FAIL"}""", "completed", "exit 1")]
+    [InlineData("check", """{"exit_code":null,"summary":"Timed out.","output":""}""", "completed", "timed out")]
+    [InlineData("check", null, "failed", null)]
+    [InlineData("developer", null, "failed", null)]
+    public void A_step_that_ended_failed_has_the_failed_mark_in_the_stage_list_and_the_strip(string step, string? output, string outcome, string? label)
+    {
+        // A run that failed to start, or that the user refused, ends "failed", as an agent's failed step does.
+        Log log = new();
+        log.State("working");
+        log.Step("e1", step, [new(step == "check" ? 1 : 0)], begins: null, agent: step == "check" ? string.Empty : null);
+        log.End("e1", step, output, output is null ? null : new Dictionary<string, string> { ["exit_code"] = "number" }, outcome);
+
+        StagesView view = StagesProjection.Build(log.Events, Parse(DeveloperThenCheck));
+
+        StageRow row = view.Sections.SelectMany(section => section.Rows).Single();
+        (row.Mark, row.RightLabel).ShouldBe((StageMark.Failed, label));
+        view.Pills.Single(pill => pill.Step == step).Mark.ShouldBe(StageMark.Failed);
+    }
+
+    [Fact]
+    public void A_step_that_was_interrupted_has_the_stopped_mark_never_the_tick()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "check", [new(1)], begins: null, agent: string.Empty);
+        log.End("e1", "check", output: null, types: null, outcome: "interrupted");
+        log.State("stopped");
+
+        StagesView view = StagesProjection.Build(log.Events, Parse(DeveloperThenCheck));
+
+        (view.Sections.Single().Rows.Single().Mark, view.Pills.Single(pill => pill.Step == "check").Mark).ShouldBe((StageMark.Stopped, StageMark.Stopped));
+    }
+
+    [Fact]
+    public void A_run_that_exited_0_keeps_the_tick()
+    {
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "check", [new(1)], begins: null, agent: string.Empty);
+        log.End("e1", "check", """{"exit_code":0,"summary":"Exited 0.","output":""}""", new Dictionary<string, string> { ["exit_code"] = "number" });
+
+        StagesProjection.Build(log.Events, Parse(DeveloperThenCheck)).Sections.Single().Rows.Single().Mark.ShouldBe(StageMark.Done);
+    }
+
+    [Fact]
+    public void A_skipped_run_keeps_its_skipped_look_and_no_failed_mark()
+    {
+        StagesView view = StagesProjection.Build(NoCheckCommand().Events, Parse(OptionalCheck));
+
+        view.Pills.Single(pill => pill.Step == "check").Mark.ShouldBe(StageMark.Skipped);
+    }
+
     [Fact]
     public void A_run_steps_label_is_its_exit_code_and_a_gates_its_decision_with_underscores_as_spaces()
     {

@@ -249,8 +249,11 @@ choice taken.
 - **P-2, macOS. Taken: paused.** No commands for now; Seatbelt is the starting point when resumed.
 - **P-3, Flatpak. Taken: (b) the target is dropped**
   ([0039](../decisions/0039-drop-the-flatpak-target.md), amends [0009](../decisions/0009-packaging-and-updates.md)).
-- **P-4, Unix sockets. Taken: (a) refused, pending confirmation.** As the CLI's sandbox does. (b) Allowed, with `/run`
-  hidden.
+- **P-4, Unix sockets. Confirmed: (b) allowed** by the owner, 2026-12-14, a security exception
+  ([ADR 0067](../decisions/0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md), point 1; R-076, R-077):
+  `/run`, `/tmp` and the home folder stay hidden, and each host socket a command could still see is covered. Built in
+  [feature 0023](../features/0023-working-in-the-sandbox.md). Earlier: (a) refused, as the CLI's sandbox does, taken pending
+  confirmation.
 - **P-5, existing Always-allow rules** stored for Bash. **Taken: (a) read as `run` rules, same exact
   text, pending confirmation.**
 - **P-6, network. Taken: stays off, pending confirmation.** A registry-only proxy so `npm install` works is a later proposal.

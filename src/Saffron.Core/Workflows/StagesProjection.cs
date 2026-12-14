@@ -206,8 +206,11 @@ public sealed class StagesFold
     /// <summary>Whether the workflow reached its end.</summary>
     internal bool Ended => _state == ThreadStateNames.Of(ThreadState.Done);
 
-    /// <summary>A step the strip draws a pill for and "STEP n" counts: an agent, gate or run step (ADR 0061, point 3).</summary>
-    public static bool IsPill(WorkflowBlock block) => block is AgentBlock or GateBlock or RunBlock;
+    /// <summary>
+    /// A step the strip draws a pill for and "STEP n" counts: an agent, gate or run step (ADR 0061, point 3); never Saffron's
+    /// own check before the change (feature 0023, AC-8).
+    /// </summary>
+    public static bool IsPill(WorkflowBlock block) => block is AgentBlock or GateBlock or RunBlock && !block.Own;
 
     /// <summary>Takes one event. A kind outside <see cref="StagesProjection.Kinds"/>, or a payload that cannot be read, changes nothing.</summary>
     public void Apply(StoredEvent stored)
@@ -279,8 +282,14 @@ public sealed class StagesFold
         int? number = execution.Block is WorkflowBlock block && _numbers.TryGetValue(block, out int found) ? found : null;
         StageMark mark = MarkOf(execution);
         return new StageRow(execution.Key, kind, execution.Step, NameOf(execution.Block, execution.Step, execution.Agent), number, RoundOf(execution.Frames), mark,
-            RightLabel(execution, kind, mark), LabelMeaning(execution, kind, mark), Note: execution.SkipLine);
+            RightLabel(execution, kind, mark), LabelMeaning(execution, kind, mark), Note: execution.SkipLine ?? OwnNote(execution));
     }
+
+    /// <summary>Feature 0023, AC-9: the check before the change, when it failed, says so under its name.</summary>
+    private static string? OwnNote(StageExecution execution) =>
+        execution.Block is RunBlock { Own: true } && execution.Finished is { Outcome: StepOutcomes.Completed, Output: JsonElement output } && StartingCheck.Failed(output)
+            ? StartingCheck.FailedNote
+            : null;
 
     /// <summary>
     /// The class the returned block gives the value an agent's label shows (DQ-86): the first <c>one_of</c> value, as the
@@ -533,6 +542,9 @@ public sealed class StagesFold
 
         switch (execution.Finished?.Outcome)
         {
+            // Feature 0023, AC-12: a run step that exited non-zero, or ran past its time, failed; never the tick.
+            case StepOutcomes.Completed when execution.Block is RunBlock && execution.Finished.Output is JsonElement output && StartingCheck.Failed(output):
+                return StageMark.Failed;
             case StepOutcomes.Completed:
                 return StageMark.Done;
             case StepOutcomes.Failed:
@@ -580,7 +592,9 @@ public sealed class StagesFold
                 break;
         }
 
-        if (mark != StageMark.Done || execution.Finished?.Output is not { ValueKind: JsonValueKind.Object } output)
+        // Feature 0023, AC-12: a run that completed with a failing exit keeps its "exit N" or "timed out" beside the cross.
+        bool failedRun = mark == StageMark.Failed && kind == StageKind.Run && execution.Finished?.Outcome == StepOutcomes.Completed;
+        if ((mark != StageMark.Done && !failedRun) || execution.Finished?.Output is not { ValueKind: JsonValueKind.Object } output)
         {
             return null;
         }
@@ -627,6 +641,10 @@ public sealed class StagesFold
     internal static string NameOf(WorkflowBlock? block, string step, string? agent = null) => block switch
     {
         AgentBlock agentStep => agentStep.Agent,
+
+        // Feature 0023, AC-8 and AC-9: Saffron's own steps, by what they do.
+        RunBlock { Own: true } => StartingCheck.RowName,
+        GateBlock { Own: true } => StartingCheck.GateTitle,
         null => HiddenCharacters.Replace(agent ?? step),
         _ => step,
     };
@@ -710,6 +728,9 @@ public sealed class StagesFold
         {
             switch (blocks[depth])
             {
+                case { Own: true }:
+                    // Feature 0023: Saffron's own if around its question has no condition a user wrote.
+                    break;
                 case LoopBlock when containers[depth].Round is int round:
                     levels.Add("Loop" + Separator + "round " + round.ToString(CultureInfo.InvariantCulture));
                     (kind, condition) = (StageSectionKind.LoopRound, null);

@@ -52,11 +52,17 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>Which rule caught the call, on its own 12px line with the shield (DQ-36).</summary>
     public string RuleSentence => Card.RuleSentence;
 
-    /// <summary>Always allow is drawn for an exact rule, never for a command no rule can safely cover (section 4.3).</summary>
+    /// <summary>
+    /// Always allow is drawn for an exact rule, never for a command no rule can safely cover (section 4.3); and, named "Allow
+    /// for this thread", for a project's named command (feature 0023, AC-11).
+    /// </summary>
     public bool OffersAlwaysAllow => Card.Offer != ApprovalOfferKind.None;
 
-    /// <summary>The Always allow button's name, as drawn: always the exact command (DQ-37/47).</summary>
-    public string AlwaysAllowLabel { get; } = RunSentences.AlwaysAllowExact;
+    /// <summary>The answer is offered as "Allow for this thread", for a project's named command (feature 0023, AC-11).</summary>
+    public bool OffersForThread => Card.Offer == ApprovalOfferKind.ForThread;
+
+    /// <summary>The Always allow button's name, as drawn: the exact command (DQ-37/47), or for this thread (DQ-230).</summary>
+    public string AlwaysAllowLabel => Card.Offer == ApprovalOfferKind.ForThread ? RunSentences.AllowForThread : RunSentences.AlwaysAllowExact;
 
     /// <summary>The buttons the card draws, in order.</summary>
     public IReadOnlyList<string> ButtonLabels => OffersAlwaysAllow

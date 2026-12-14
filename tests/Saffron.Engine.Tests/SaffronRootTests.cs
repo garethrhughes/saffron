@@ -5,6 +5,7 @@ using Saffron.Core.Definitions;
 using Saffron.Core.Providers;
 using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
+using Saffron.Testing;
 using Saffron.Yaml;
 using Shouldly;
 using Xunit;
@@ -770,6 +771,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
     public async Task Build_with_review_loops_until_the_check_and_the_reviewer_pass_then_writes_its_report()
     {
         // AC-10: developer, check, reviewer, in a loop; round 1's check fails, so its reviewer is passed over.
+        // Feature 0023: the check fails on the starting tree too, so Saffron asks first, and Carry on goes on.
         _fixture.SaffronRoot = Shipped;
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
@@ -786,19 +788,26 @@ public sealed class SaffronRootTests : IAsyncDisposable
         ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
         await using (ThreadView view = _fixture.Observe(thread))
         {
-            // Each run of the check is asked for, as an agent's command is (ADR 0058, point 5).
-            for (int asked = 0; asked < 2; asked++)
+            // Each run of the check is asked for, as an agent's command is (ADR 0058, point 5): the one before the change too.
+            for (int asked = 0; asked < 3; asked++)
             {
+                // The next request may come in the same batch as this answer: wait for this one to go, never for no card.
                 await view.WaitForAsync(seen => seen.Approval is not null);
-                (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-                await view.WaitForAsync(seen => seen.Approval is null);
+                long answered = view.Approval!.RequestSeq;
+                (await Threads.AnswerAsync(thread, answered, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+                await view.WaitForAsync(seen => seen.Approval?.RequestSeq != answered);
+                if (asked == 0)
+                {
+                    await view.WaitForAsync(seen => seen.Gate is not null);
+                    (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+                }
             }
 
             await view.WaitForStateAsync(ThreadState.Done);
         }
 
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') FROM event WHERE kind = 'step_started' ORDER BY seq")
-            .ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "reviewer:2", "report:"]);
+            .ShouldBe(["baseline:", "baseline-gate:", "developer:1", "check:1", "developer:2", "check:2", "reviewer:2", "report:"]);
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'skipped'").ShouldBe(["reviewer"]);
         string report = Path.Combine(_fixture.Paths.ReportDirectory(_fixture.Column("SELECT thread_id FROM event WHERE kind = 'report_written'").Single()), _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single());
         File.Exists(report).ShouldBeTrue(report);

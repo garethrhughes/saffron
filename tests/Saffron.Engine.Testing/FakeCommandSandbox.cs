@@ -43,6 +43,15 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>When set, the next program the engine starts, the self-test aside, does not start: the sandbox throws with this reason; then it is cleared.</summary>
     public string? FailNextStart { get; set; }
 
+    /// <summary>With <see cref="FailNextStart"/>: the program the refusal says holds the host socket.</summary>
+    public string? FailNextStartHeldBy { get; set; }
+
+    /// <summary>When set, the next self-test does not start: the sandbox throws with this reason; then it is cleared.</summary>
+    public string? FailNextSelfTest { get; set; }
+
+    /// <summary>With <see cref="FailNextSelfTest"/>: the program the refusal says holds the host socket.</summary>
+    public string? FailNextSelfTestHeldBy { get; set; }
+
     public string SelfTestScript => "echo " + (SelfTestOutput ?? "saffron-sandbox-ok");
 
     public string? Unavailable() => Missing;
@@ -54,7 +63,17 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         if (!selfTest && FailNextStart is string reason)
         {
             FailNextStart = null;
-            throw new SandboxStartException(reason);
+            string? heldBy = FailNextStartHeldBy;
+            FailNextStartHeldBy = null;
+            throw new SandboxStartException(reason) { HeldBy = heldBy };
+        }
+
+        if (selfTest && FailNextSelfTest is string selfTestReason)
+        {
+            FailNextSelfTest = null;
+            string? heldBy = FailNextSelfTestHeldBy;
+            FailNextSelfTestHeldBy = null;
+            throw new SandboxStartException(selfTestReason) { HeldBy = heldBy };
         }
 
         lock (_gate)

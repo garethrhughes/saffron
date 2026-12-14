@@ -146,6 +146,7 @@ public sealed class ToolRowTests : IDisposable
     [Theory]
     [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AllowedOnce, "allowed once · done", "Color.Ok")]
     [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, "always allowed · done", "Color.Ok")]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AllowedForThread, "allowed · done", "Color.Ok")]
     [InlineData(ToolCallStatus.Failed, ToolCallDecision.AllowedOnce, "allowed once · failed", "Color.Danger")]
     [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, "always allowed · interrupted", "Color.TextSecondary")]
     [InlineData(ToolCallStatus.Running, ToolCallDecision.AllowedOnce, "allowed once · running", "Color.Warn")]

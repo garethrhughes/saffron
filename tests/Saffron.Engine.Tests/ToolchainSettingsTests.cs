@@ -336,8 +336,10 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
         StartThreadResult result = await _fixture.Engine.Threads.StartAsync(source, Task, placement, "workflow:flow", Token);
         ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = _fixture.Observe(thread);
+
+        // Feature 0023, AC-11: allowed for the thread, the check before the change and the step's run are asked about once.
         await view.WaitForAsync(seen => seen.Approval is not null);
-        (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
     }
 

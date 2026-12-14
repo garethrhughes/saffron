@@ -19,7 +19,8 @@ namespace Saffron.Sandbox.Tests;
 public sealed class SandboxProbeTests : IDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
-    private readonly SandboxRig _rig = new();
+    // The data folder must be hidden by its own rule here, not because /var/tmp, where the rig lives, is hidden as well.
+    private readonly SandboxRig _rig = new(hideSharedFolders: false);
 
     public void Dispose() => _rig.Dispose();
 
@@ -87,12 +88,15 @@ public sealed class SandboxProbeTests : IDisposable
     }
 
     [Fact]
-    public async Task S5_a_unix_socket_is_refused()
+    public async Task S5_a_command_makes_and_uses_its_own_unix_sockets()
     {
-        CommandResult result = await _rig.ShAsync("python3 -c 'import socket; socket.socket(socket.AF_UNIX)'");
+        // ADR 0067, point 1 (AC-3): a socket pair, and a listening socket in the working folder, each talked over.
+        CommandResult result = await _rig.ShAsync(
+            "python3 -c \"import socket\na,b=socket.socketpair();a.send(b'x');assert b.recv(1)==b'x'\n"
+            + "s=socket.socket(socket.AF_UNIX);s.bind('own.sock');s.listen()\nc=socket.socket(socket.AF_UNIX);c.connect('own.sock');d,_=s.accept();c.send(b'y');assert d.recv(1)==b'y'\nprint('ok')\"");
 
-        result.ExitCode.ShouldNotBe(0);
-        result.Kept.ShouldContain("PermissionError");
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.Trim().ShouldBe("ok");
     }
 
     [Fact]

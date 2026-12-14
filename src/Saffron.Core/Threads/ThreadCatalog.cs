@@ -235,6 +235,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The tail a denied call's row shows, by call id, set when the hub denied it (section 6.4).</summary>
     public Dictionary<string, string> DeniedTails { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// A refused command's row tail when it says more than the agent was told: the program holding a host socket (feature
+    /// 0023, round 5). Shown to the user, kept in the row's event, never sent to the provider.
+    /// </summary>
+    public Dictionary<string, string> SandboxTails { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Who decided an open call, by call id, when the user was asked or a rule they made allowed it (DQ-41).</summary>
     public Dictionary<string, ToolCallDecision> Decisions { get; } = new(StringComparer.Ordinal);
 
@@ -305,6 +311,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>An attempt failed since the last written snapshot: the next written one is marked as covering a gap (section 5).</summary>
     public bool SnapshotGap { get; set; }
+
+    /// <summary>
+    /// Feature 0023 (infosec L-3): the project's named commands as the thread took them when it started, for Saffron's preamble;
+    /// empty for none. Never read from the project again.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ProjectCommands { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>The thread was made by this run of the app and its first turn has not taken its snapshot yet: that one is the baseline.</summary>
     public bool AwaitsBaseline { get; set; }

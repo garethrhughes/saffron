@@ -85,10 +85,14 @@ public static class ToolDecisions
     public const string AlwaysAllowed = "always_allowed";
     public const string DeniedByYou = "denied_by_you";
 
+    /// <summary>Feature 0023, AC-11: a project's named command allowed for the thread.</summary>
+    public const string AllowedForThread = "allowed_for_thread";
+
     public static string? Of(ToolCallDecision decision) => decision switch
     {
         ToolCallDecision.AllowedOnce => AllowedOnce,
         ToolCallDecision.AlwaysAllowed => AlwaysAllowed,
+        ToolCallDecision.AllowedForThread => AllowedForThread,
         ToolCallDecision.DeniedByYou => DeniedByYou,
         _ => null,
     };
@@ -98,6 +102,7 @@ public static class ToolDecisions
     {
         AllowedOnce => ToolCallDecision.AllowedOnce,
         AlwaysAllowed => ToolCallDecision.AlwaysAllowed,
+        AllowedForThread => ToolCallDecision.AllowedForThread,
         DeniedByYou => ToolCallDecision.DeniedByYou,
         _ => ToolCallDecision.None,
     };
@@ -279,10 +284,13 @@ public sealed record HandoffPayload(string From, string To);
 /// A workflow thread's cursor (feature 0016, section 2; ADR 0058, point 1): <see cref="Frames"/> where the workflow is, a
 /// frame per nested block; <see cref="LastRan"/> the step that ran last, written while no step is at the cursor (after the
 /// end, and at a loop whose rounds ran out), for a message then. 4a wrote <see cref="Path"/> (one index) and
-/// <see cref="Last"/>: such a cursor is read as one frame, and is never written again.
+/// <see cref="Last"/>: such a cursor is read as one frame, and is never written again. <see cref="Baseline"/> is true when
+/// the frames count Saffron's check before the change and its question before the workflow's blocks (feature 0023, AC-8); a
+/// cursor written before it is read without them, as it was written.
 /// </summary>
 public sealed record WorkflowCursor(
-    IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null);
+    IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null,
+    bool? Baseline = null);
 
 /// <summary>One frame of a cursor or a path as stored: <c>i</c>, and <c>round</c> or <c>branch</c> (<c>then</c>, <c>else</c>) when the cursor is inside the block.</summary>
 public sealed record CursorFrame(int I, int? Round = null, string? Branch = null);

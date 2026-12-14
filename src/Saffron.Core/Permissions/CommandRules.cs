@@ -33,6 +33,15 @@ public sealed record CommandOffer(ApprovalOfferKind Kind, IReadOnlyList<string>?
 /// </summary>
 public static class CommandRules
 {
+    /// <summary>
+    /// What a rule for a project's named command (feature 0023, AC-11) names in place of a tool: this and the command's name.
+    /// No agent's tool is named so, so no agent's command matches it.
+    /// </summary>
+    public const string ProjectCommandPrefix = "project.commands.";
+
+    /// <summary>The rule's tool for the project command <paramref name="name"/>.</summary>
+    public static string ProjectCommandTool(string name) => ProjectCommandPrefix + name;
+
     /// <summary>Outside quotes, any of these makes a command not plain: operators, redirects, globs, expansions, comments.</summary>
     private const string Operators = ";&|<>()$`\\{}[]*?~!#";
 

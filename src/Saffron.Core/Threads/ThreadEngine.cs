@@ -116,6 +116,11 @@ internal sealed partial class ThreadEngine(
                 ApplyCopy(entry, copy);
             }
 
+            // Feature 0023 (infosec L-3): the commands it took when it started, never the project's file as it is now.
+            entry.ProjectCommands = entry.Workflow is { Commands.Count: > 0 } loadedWorkflow
+                ? loadedWorkflow.Commands
+                : await StoredCommandsAsync(record.Id, cancellationToken).ConfigureAwait(false);
+
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
             // Infosec L-1 of streams A and B: its card is rebuilt only from the request an answer names, as a gate's is.
@@ -629,9 +634,13 @@ internal sealed partial class ThreadEngine(
             throw new InvalidOperationException("The workflow's copy could not be read as it was made.");
         }
 
+        // Feature 0023 (infosec L-3): the thread takes the project's commands now, for its preamble, and keeps them.
+        LoadedCommands? commandsAtStart = await CommandsAtStartAsync(projectId, workflowCopy, CancellationToken.None).ConfigureAwait(false);
         ThreadEntry entry = new(id, TitleOf(text), now)
         {
             Workflow = workflow,
+            ProjectCommands = workflow is { Commands.Count: > 0 } ? workflow.Commands
+                : commandsAtStart?.Commands ?? new Dictionary<string, string>(StringComparer.Ordinal),
             State = ThreadState.Working,
             ModelAlias = made.Agent?.Agent.Model ?? settings.DefaultModelAlias,
             ProviderId = provider.Id.Value,
@@ -655,6 +664,11 @@ internal sealed partial class ThreadEngine(
             entry.Agent = new ThreadAgent(
                 loaded.Agent.Name, loaded.Hash, loaded.Agent.Tools, loaded.Agent.Instructions, copy, [.. loaded.Skills.Select(skill => skill.Skill)], loaded.Agent.Returns,
                 loaded.Agent.Model);
+        }
+
+        if (commandsAtStart is not null)
+        {
+            ops.Add(new InsertThreadCommands(id, new DefinitionFileCopy(CommandsFile.FileName, commandsAtStart.Hash, commandsAtStart.Bytes)));
         }
 
         if (workflowCopy is not null)
@@ -1196,7 +1210,8 @@ internal sealed partial class ThreadEngine(
                         place = entry.Workflow?.PreambleStep();
                     }
 
-                    request = request with { UserMessage = SaffronPreamble.Before(place, request.UserMessage) };
+                    PreambleContext context = PreambleContextOf(entry);
+                    request = request with { UserMessage = SaffronPreamble.Before(place, request.UserMessage, context) };
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                     turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
                     TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
@@ -1596,10 +1611,12 @@ internal sealed partial class ThreadEngine(
         BlobWrite? blob = WriteBlob(entry, result.Text);
         string outcome = Outcome(result.Outcome);
         string? denied;
+        string? sandboxTail;
         ToolCallDecision decision;
         lock (entry.Gate)
         {
             entry.DeniedTails.Remove(result.CallId, out denied);
+            entry.SandboxTails.Remove(result.CallId, out sandboxTail);
             entry.Decisions.Remove(result.CallId, out decision);
             if (entry.Refused.Remove(result.CallId) && result.Outcome == ToolOutcome.Denied)
             {
@@ -1609,7 +1626,8 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0003, section 6.4: a command shows its last lines for every outcome; a call the hub denied shows why.
         // Feature 0022, AC-5: a command's tail is drawn from its cleaned output, the lines its live output showed.
-        string? tail = result.Outcome == ToolOutcome.Denied && denied is not null ? denied
+        string? tail = sandboxTail is not null ? sandboxTail
+            : result.Outcome == ToolOutcome.Denied && denied is not null ? denied
             : open.Kind == ToolKind.Command ? Commands.OutputText.TailOf(CleanedEnd(result.Text))
             : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? TailOf(result.Text) : null;
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
@@ -1750,6 +1768,7 @@ internal sealed partial class ThreadEngine(
             bool asksAgain = walk is null && between is null && end is Completed && entry.Workflow is { Current: null, Gate: not null };
 
             entry.DeniedTails.Clear();
+            entry.SandboxTails.Clear();
             if (entry.Live is not null)
             {
                 ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: end is not Completed));

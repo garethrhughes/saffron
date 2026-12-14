@@ -5,7 +5,10 @@ namespace Saffron.Testing;
 /// <summary>What a <see cref="HostOnlyAttribute"/> test needs that Saffron's command sandbox does not give it.</summary>
 public enum HostNeed
 {
-    /// <summary>A Unix socket (the bridge and hub, the peer reader), which the sandbox refuses.</summary>
+    /// <summary>
+    /// A Unix socket (the bridge and hub, the peer reader), which the sandbox refused until ADR 0067; such a test is kept on the
+    /// host until it is shown to run inside.
+    /// </summary>
     UnixSocket,
 
     /// <summary>bwrap's namespaces and the network (the sandbox probes), which the sandbox withholds.</summary>
@@ -13,6 +16,9 @@ public enum HostNeed
 
     /// <summary>The real git, which Saffron refuses where its files are not root's, as they are not in the sandbox's user namespace.</summary>
     RealGit,
+
+    /// <summary>The host's own file owners and groups (a folder's uid, a supplementary group), which the sandbox's user namespace maps away.</summary>
+    HostUsersAndGroups,
 }
 
 /// <summary>

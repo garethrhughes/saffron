@@ -92,6 +92,12 @@ public interface ICommandSandbox
     IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy);
 
     /// <summary>
+    /// ADR 0067, point 2: sockets the sandbox listens on, on the host, for the self-test under <paramref name="policy"/>
+    /// to fail to reach (a path, or <c>@</c> and an abstract name); held until the result is disposed. None by default.
+    /// </summary>
+    SelfTestListeners ListenForSelfTest(SandboxPolicy policy) => SelfTestListeners.None;
+
+    /// <summary>
     /// The folders the rest of a work tree may not be, hold or sit inside (the sandbox's deny list in <paramref name="homeDirectory"/>
     /// and the account's home folder, Saffron's own folder there, and <paramref name="runtimeFolders"/>): Core leaves such a
     /// tree out of the policy and treats the command as having no repository. The sandbox checks the same again.
@@ -147,6 +153,13 @@ public sealed class SandboxStartException : Exception
 
     /// <summary>One of <see cref="SandboxReasons"/>.</summary>
     public string Reason { get; }
+
+    /// <summary>
+    /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>), when it is in
+    /// Saffron's own mount namespace; null when not known. Shown to the user only (<see cref="SandboxMessages.For(string, string?)"/>):
+    /// never logged, never in what the agent is told.
+    /// </summary>
+    public string? HeldBy { get; init; }
 }
 
 /// <summary>
@@ -184,6 +197,18 @@ public static class SandboxReasons
 
     /// <summary>The sandbox failed to start for a reason it did not name.</summary>
     public const string StartFailed = "sandbox_start_failed";
+
+    /// <summary>
+    /// ADR 0067, point 2: a socket on the host could not be covered safely (its name or folder could not be read or resolved),
+    /// so the command is refused rather than run with it in reach. The next command is checked again.
+    /// </summary>
+    public const string HostSocketUnsafe = "host_socket_unsafe";
+
+    /// <summary>
+    /// ADR 0067, point 2: a folder a command may write, or the rest of its work tree, holds more entries, or nests deeper,
+    /// than Saffron walks for sockets before each command (accepted by the owner, 2026-12-15). The command is refused.
+    /// </summary>
+    public const string FolderTooLarge = "folder_too_large";
 }
 
 /// <summary>What the agent and the user are told for each of <see cref="SandboxReasons"/>: Core's plain sentences.</summary>
@@ -192,9 +217,37 @@ public static class SandboxMessages
     private const string Lead = "Commands can't run on this machine: ";
     private const string Tail = " Saffron did not run it. Don't try commands again in this turn; the file tools still work.";
 
-    public static string For(string reason) => reason == SandboxReasons.ProtectedPathUnsafe
-        ? "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work."
-        : Lead + Cause(reason) + Tail;
+    /// <summary>Feature 0023, round 3: the walk's limit, accepted by the owner. The row and the agent read the same sentence.</summary>
+    private const string FolderTooLargeText =
+        "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.";
+
+    /// <summary>The most characters of a program's name a refusal shows.</summary>
+    public const int LongestProgramName = 32;
+
+    /// <summary>
+    /// As <see cref="For(string)"/>; for a host socket held by a program Saffron could name (<paramref name="heldBy"/>), the
+    /// refusal names it, cleaned of hidden characters and cut to <see cref="LongestProgramName"/>, and says closing it lets
+    /// commands run again (infosec N-1, the owner's answer, 2026-12-15).
+    /// </summary>
+    public static string For(string reason, string? heldBy)
+    {
+        if (reason != SandboxReasons.HostSocketUnsafe || string.IsNullOrEmpty(heldBy))
+        {
+            return For(reason);
+        }
+
+        string name = Text.HiddenCharacters.Replace(heldBy);
+        name = name.Length > LongestProgramName ? name[..LongestProgramName] : name;
+        return Lead + Cause(reason) + " It is held by " + name + "; closing that program lets commands run again." + Tail;
+    }
+
+    public static string For(string reason) => reason switch
+    {
+        SandboxReasons.ProtectedPathUnsafe =>
+            "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work.",
+        SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        _ => Lead + Cause(reason) + Tail,
+    };
 
     /// <summary>What is missing, in a few words: the row's tail shows this.</summary>
     public static string Cause(string reason) => reason switch
@@ -207,6 +260,29 @@ public static class SandboxMessages
         SandboxReasons.SelfTestFailed => "Saffron's sandbox failed its check.",
         SandboxReasons.ProtectedPathUnsafe => "a protected folder in this thread's folder is a link, missing or moved.",
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
+        SandboxReasons.HostSocketUnsafe => "a socket on this machine is at a path Saffron can't cover safely.",
+        SandboxReasons.FolderTooLarge => FolderTooLargeText,
         _ => "Saffron's sandbox couldn't start.",
     };
+}
+
+/// <summary>Host sockets the self-test must fail to connect to (<see cref="ICommandSandbox.ListenForSelfTest"/>), listening until disposed.</summary>
+public sealed class SelfTestListeners(IReadOnlyList<string> addresses, IDisposable? lease) : IDisposable
+{
+    public static SelfTestListeners None => new([], null);
+
+    /// <summary>Each address: a full path, or <c>@</c> and an abstract name.</summary>
+    public IReadOnlyList<string> Addresses { get; } = addresses;
+
+    public void Dispose() => lease?.Dispose();
+}
+
+/// <summary>The self-test's answer: null when commands may run, else one of <see cref="SandboxReasons"/>, with the program holding a host socket when known.</summary>
+public sealed record SandboxCheck(string? Reason, string? HeldBy)
+{
+    /// <summary>What the agent is told; null when commands may run. Never names a program: it goes to the provider.</summary>
+    public string? Message => Reason is null ? null : SandboxMessages.For(Reason);
+
+    /// <summary>What the user's row says: the program named when one is known (decided on record, feature 0023 round 5); null when commands may run.</summary>
+    public string? ForUser => Reason is null ? null : SandboxMessages.For(Reason, HeldBy);
 }

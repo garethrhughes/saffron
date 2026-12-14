@@ -136,6 +136,16 @@ public sealed class ApprovalCardTests : IDisposable
     }
 
     [Fact]
+    public void A_project_command_offers_allow_for_this_thread_beside_allow_once()
+    {
+        // Feature 0023, AC-11 (DQ-230).
+        ApprovalCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(offer: ApprovalOfferKind.ForThread))));
+
+        _harness.Ui.Run(() => (card.OffersAlwaysAllow, card.OffersForThread)).ShouldBe((true, true));
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Allow once", "Allow for this thread", "Deny"]);
+    }
+
+    [Fact]
     public void With_no_offer_always_allow_is_not_drawn()
     {
         ApprovalCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(offer: ApprovalOfferKind.None))));

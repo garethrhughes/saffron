@@ -123,9 +123,20 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// </summary>
     public bool RunningBegun => Running is null || (BegunAt is not null && BegunAt.SequenceEqual(Frames));
 
+    /// <summary>Whether <see cref="Definition"/> starts with Saffron's check before the change and its question (feature 0023, AC-8).</summary>
+    public bool HasBaseline { get; init; }
+
     /// <summary>The cursor as stored (feature 0016, section 2): its frames, and while no step is at them the step that ran last.</summary>
     public string CursorJson() => JsonSerializer.Serialize(
-        new WorkflowCursor(Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null), EventJson.Default.WorkflowCursor);
+        new WorkflowCursor(Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null, Baseline: HasBaseline ? true : null),
+        EventJson.Default.WorkflowCursor);
+
+    /// <summary>
+    /// The failed check's output before the change (feature 0023, AC-9): once the user carried on past it, every later step
+    /// is told. Null when the workflow has no check before the change, it has not run, or it passed. Confidential: never logged.
+    /// </summary>
+    public string? CheckFailedBefore() =>
+        HasBaseline && Outputs.TryGetValue(StartingCheck.StepId, out JsonElement output) && StartingCheck.Failed(output) ? StartingCheck.OutputOf(output) : null;
 
     /// <summary>
     /// Where the turn's step is, for Saffron's preamble (feature 0016, AC-14): the running step, null when none runs,
@@ -466,18 +477,37 @@ internal sealed partial class ThreadEngine
             }
 
             ThreadWorkflow workflow = new(definition, agents, task) { Commands = commands, From = OriginOfCopy(copy.Root) };
+            WorkflowCursor? stored = starting ? null : ReadPayload(copy.CursorJson, EventJson.Default.WorkflowCursor);
             if (starting)
             {
                 workflow.Start = workflow.Walker.Start(workflow);
                 workflow.Apply(workflow.Start, returned: null);
                 if (workflow.Start.Stop != WalkStop.Step)
                 {
+                    // Refused as the workflow is written (a gate first, nothing runs), before any check is put in front of it.
                     return workflow;
                 }
+
+                if (StartingCheck.Applies(definition, commands))
+                {
+                    // Feature 0023, AC-8: the check runs on the starting tree first.
+                    workflow = new(StartingCheck.Before(definition), agents, task) { Commands = commands, From = workflow.From, HasBaseline = true };
+                    workflow.Start = workflow.Walker.Start(workflow);
+                    workflow.Apply(workflow.Start, returned: null);
+                }
             }
-            else if (!PlaceCursor(workflow, ReadPayload(copy.CursorJson, EventJson.Default.WorkflowCursor)))
+            else
             {
-                return null;
+                if (stored?.Baseline == true)
+                {
+                    // AC-10: a thread started with the check reads its cursor against the same blocks, and never runs it again.
+                    workflow = new(StartingCheck.Before(definition), agents, task) { Commands = commands, From = workflow.From, HasBaseline = true };
+                }
+
+                if (!PlaceCursor(workflow, stored))
+                {
+                    return null;
+                }
             }
 
             foreach ((string step, string handle) in sessions ?? new Dictionary<string, string>())
@@ -517,7 +547,9 @@ internal sealed partial class ThreadEngine
         workflow.LastRan = last;
         return place.Kind == PlaceKind.Step
             ? workflow.Current is not null
-            : last is not null && workflow.Walker.StepAt(last) is AgentBlock;
+
+            // Feature 0023, AC-10: at the check's own question no agent step has run yet.
+            : (last is not null && workflow.Walker.StepAt(last) is AgentBlock) || workflow.Gate is { Own: true };
     }
 
     /// <summary>
@@ -886,6 +918,7 @@ internal sealed partial class ThreadEngine
             entry.CommandDirectory = null;
             entry.CommandResults.Clear();
             entry.DeniedTails.Clear();
+            entry.SandboxTails.Clear();
             // Feature 0016: a run or report step is sent nothing; Saffron runs it as the turn goes on.
             text = workflow.Running is null ? string.Empty : workflow.Compose();
             StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: workflow.Running is null ? null : text.Length), nextStep);

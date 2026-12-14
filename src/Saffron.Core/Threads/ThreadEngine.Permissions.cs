@@ -61,6 +61,12 @@ internal sealed partial class ThreadEngine
                 // Section 4.3 (second review round): Always allow stores the exact command, never a prefix.
                 added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), pending.Card.Tool, exact);
             }
+            else if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.ForThread
+                && pending.Card.Source?.ProjectCommand is string name && pending.Command is string text)
+            {
+                // Feature 0023, AC-11: the project's command by name and exact text, for this thread only.
+                added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), CommandRules.ProjectCommandTool(name), text);
+            }
 
             scope = !allowed ? string.Empty : added is not null ? ScopeAlways : ScopeOnce;
             List<WriteOp> ops = [];
@@ -81,7 +87,9 @@ internal sealed partial class ThreadEngine
                 entry.DeniedTails[pending.CallId] = kept is null ? "Denied by you" : "Denied: " + kept.Split('\n', 2)[0].TrimEnd('\r');
             }
 
-            ToolCallDecision decidedBy = !allowed ? ToolCallDecision.DeniedByYou : added is not null ? ToolCallDecision.AlwaysAllowed : ToolCallDecision.AllowedOnce;
+            ToolCallDecision decidedBy = !allowed ? ToolCallDecision.DeniedByYou
+                : added is not null ? (pending.Offer.Kind == ApprovalOfferKind.ForThread ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed)
+                : ToolCallDecision.AllowedOnce;
             entry.Decisions[pending.CallId] = decidedBy;
             PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId], decidedBy);
             row = BackToWorkingIfNoneWait(entry, ops);
@@ -158,7 +166,8 @@ internal sealed partial class ThreadEngine
 
             List<WriteOp> ops = [];
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
-            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders);
+            evaluation = PermissionEngine.Evaluate(
+                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, runStep?.Source.ProjectCommand);
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(
@@ -199,8 +208,8 @@ internal sealed partial class ThreadEngine
                 }
                 else if (evaluation.By == PermissionBy.ThreadRule)
                 {
-                    // DQ-41: a rule the user made with Always allow.
-                    entry.Decisions[request.CallId] = ToolCallDecision.AlwaysAllowed;
+                    // DQ-41: a rule the user made with Always allow; feature 0023, AC-11: or with Allow for this thread.
+                    entry.Decisions[request.CallId] = runStep?.Source.ProjectCommand is not null ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed;
                 }
             }
 
