@@ -19,6 +19,9 @@ public enum FileOpenRefusal
 
     /// <summary>A pipe, a socket, a device, a link, or anything else that is not a regular file.</summary>
     NotRegular,
+
+    /// <summary>The path leads out of the root it was opened beneath (R-070: <c>RESOLVE_BENEATH</c>'s EXDEV), or the root is gone.</summary>
+    Outside,
 }
 
 /// <summary>A regular file opened read-only, or why not.</summary>

@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Win32.SafeHandles;
 using Saffron.Core.Diagnostics;
 
@@ -26,15 +28,61 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm ? 0x8000 : 0x20000;
 
+    // O_DIRECTORY differs by architecture too (asm-generic 0200000; arm and arm64 040000).
+    private static readonly int DirectoryOnly = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm ? 0x4000 : 0x10000;
+
+    // openat2(2) (Linux 5.6). glibc before 2.42 has no wrapper (Ubuntu 24.04 has 2.39), so it is called through syscall(2);
+    // its number is 437 on every architecture (the unified table from 5.1 on).
+    private const long OpenAt2SystemCall = 437;
+    private const ulong ResolveNoMagicLinks = 0x02;
+    private const ulong ResolveNoSymlinks = 0x04;
+    private const int NoSuchSystemCall = 38;
+    private const int CrossesDevice = 18;
+    private const int TooManyLinks = 40;
+
     private readonly Func<string, int, int> _open;
+    private readonly OpenBeneath _openBeneath;
+    private readonly ILogger _logger;
+
+    // 1 once openat2 has been refused for a root (ENOSYS or EPERM): from then on every file opens through open(2).
+    private int _beneathUnavailable;
 
     public StatxFileIdentityReader()
-        : this(null)
+        : this(null, null, null)
     {
     }
 
-    /// <summary>For tests: <paramref name="openFile"/> stands in for open(2), so a test sees the flags a call asks for.</summary>
-    internal StatxFileIdentityReader(Func<string, int, int>? openFile) => _open = openFile ?? open;
+    public StatxFileIdentityReader(ILogger<StatxFileIdentityReader> logger)
+        : this(null, null, logger)
+    {
+    }
+
+    /// <summary>
+    /// For tests: <paramref name="openFile"/> stands in for open(2) and <paramref name="openBeneath"/> for openat2(2), so a
+    /// test sees the flags a call asks for, what it opened, and can make openat2 fail as an old kernel or a seccomp filter does.
+    /// </summary>
+    internal StatxFileIdentityReader(Func<string, int, int>? openFile, OpenBeneath? openBeneath = null, ILogger? logger = null)
+    {
+        _open = openFile ?? open;
+        _openBeneath = openBeneath ?? SystemOpenBeneath;
+        _logger = logger ?? NullLogger.Instance;
+    }
+
+    /// <summary>O_PATH: the flag of the root's own open, which names a folder and reads nothing.</summary>
+    internal const int PathOnly = 0x200000;
+
+    /// <summary>RESOLVE_BENEATH: openat2 refuses (EXDEV) a path that leads out of the folder it starts from.</summary>
+    internal const ulong ResolveBeneath = 0x08;
+
+    /// <summary>openat2(2) with a zero mode: <paramref name="resolve"/> is <c>open_how.resolve</c>.</summary>
+    internal delegate int OpenBeneath(int directory, string path, int flags, ulong resolve);
+
+    /// <summary>openat2(2) itself, for a test's stand-in to call once it has checked the flags.</summary>
+    internal static int SystemOpenBeneath(int directory, string path, int flags, ulong resolve)
+    {
+        OpenHow how = new() { Flags = (ulong)(uint)flags, Mode = 0, Resolve = resolve };
+        return (int)syscall((nint)OpenAt2SystemCall, directory, path, &how, (nuint)sizeof(OpenHow));
+    }
 
     /// <summary>open(2)'s flags for <see cref="OpenRegularFile"/>: read-only, no link followed, never waiting.</summary>
     internal static int OpenRegularFlags => ReadOnly | NonBlocking | NoControllingTerminal | CloseOnExec | NoFollow;
@@ -98,17 +146,57 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     /// <summary>
     /// Infosec over 4c streams A and D, M-2: opened without following a link or waiting, then the open file checked; DQ-199:
-    /// a refusal says why, from open(2)'s error or the open file's type.
+    /// a refusal says why, from the open's error or the open file's type. R-070: the root is opened first (<c>O_PATH</c>, no
+    /// link anywhere on its path, since it is a real path already), then the file beneath it with openat2 and
+    /// <c>RESOLVE_BENEATH</c>, so a folder on the way swapped for a link out of the root opens nothing (EXDEV). A link inside
+    /// the root is still followed, as the view has always followed one and confined where it leads; the file view's re-check
+    /// of the open file's real place keeps <c>.git</c> out. Only where the root's openat2 is missing (ENOSYS) or refused by a
+    /// seccomp filter (EPERM) is the whole path opened with open(2), from then on, with one warning; once a root has opened,
+    /// the file's error is the answer and open(2) is never asked (review of R-070's fix).
     /// </summary>
-    public FileOpening OpenRegularFile(string path)
+    public FileOpening OpenRegularFile(string root, string relative)
     {
-        ArgumentNullException.ThrowIfNull(path);
-        int descriptor = _open(path, OpenRegularFlags);
-        if (descriptor < 0)
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(relative);
+        if (Volatile.Read(ref _beneathUnavailable) == 0)
         {
-            return FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError()));
+            int rootDescriptor = _openBeneath(AtCurrentDirectory, root, PathOnly | DirectoryOnly | CloseOnExec, ResolveNoSymlinks | ResolveNoMagicLinks);
+            if (rootDescriptor >= 0)
+            {
+                return OpenBeneathRoot(rootDescriptor, relative);
+            }
+
+            int error = Marshal.GetLastPInvokeError();
+            if (error is not (NoSuchSystemCall or NotPermitted))
+            {
+                // The root is a real path: a link on it now was swapped in, and leads out of it.
+                return FileOpening.Refused(error == TooManyLinks ? FileOpenRefusal.Outside : RefusalFor(error));
+            }
+
+            if (Interlocked.Exchange(ref _beneathUnavailable, 1) == 0)
+            {
+                OpeningWithoutBeneath(_logger, error);
+            }
         }
 
+        int descriptor = _open(Path.Combine(root, relative), OpenRegularFlags);
+        return descriptor < 0 ? FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError())) : CheckedRegular(descriptor);
+    }
+
+    /// <summary>The file beneath the open root through openat2; the root's descriptor is closed either way.</summary>
+    private FileOpening OpenBeneathRoot(int rootDescriptor, string relative)
+    {
+        using SafeFileHandle rootHandle = new(rootDescriptor, ownsHandle: true);
+        int descriptor = _openBeneath(rootDescriptor, relative, OpenRegularFlags, ResolveBeneath | ResolveNoMagicLinks);
+        return descriptor < 0 ? FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError())) : CheckedRegular(descriptor);
+    }
+
+    [LoggerMessage(EventId = 2304, Level = LogLevel.Warning, Message = "openat2 is unavailable (error {Error}): the file view opens files without staying beneath their folder, as before R-070's fix")]
+    private static partial void OpeningWithoutBeneath(ILogger logger, int error);
+
+    /// <summary>The open file kept only when it is a regular file; otherwise closed, and why.</summary>
+    private static FileOpening CheckedRegular(int descriptor)
+    {
         SafeFileHandle handle = new(descriptor, ownsHandle: true);
         Statx buffer;
         if (statx(descriptor, string.Empty, AtEmptyPath, StatxBasicStats, &buffer) != 0 || (buffer.Mask & Needed) != Needed)
@@ -128,14 +216,16 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     }
 
     /// <summary>
-    /// open(2)'s error as a refusal: ENOENT and ENOTDIR nothing there, EACCES and EPERM not allowed, EISDIR a folder; ELOOP
-    /// (the path is a link, refused by O_NOFOLLOW), ENXIO (a socket or a pipe with no writer) and anything else not regular.
+    /// The open's error as a refusal: ENOENT and ENOTDIR nothing there, EACCES and EPERM not allowed, EISDIR a folder, EXDEV
+    /// out of the root (RESOLVE_BENEATH); ELOOP (the path is a link, refused by O_NOFOLLOW), ENXIO (a socket or a pipe with no
+    /// writer) and anything else not regular.
     /// </summary>
     internal static FileOpenRefusal RefusalFor(int error) => error switch
     {
         NoSuchFile or NotAFolderError => FileOpenRefusal.Missing,
         PermissionDenied or NotPermitted => FileOpenRefusal.NotAllowed,
         IsAFolderError => FileOpenRefusal.Folder,
+        CrossesDevice => FileOpenRefusal.Outside,
         _ => FileOpenRefusal.NotRegular,
     };
 
@@ -259,6 +349,12 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     [LibraryImport(LibC, EntryPoint = "open", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int open(string path, int flags);
 
+    // syscall(2) is variadic; every argument here is an integer or a pointer, which the x86-64 and AArch64 Linux calling
+    // conventions pass in the same registers either way, and glibc's syscall reads them straight from those registers. Its
+    // number and result are C longs: nint, the pointer's width, on every Linux target.
+    [LibraryImport(LibC, EntryPoint = "syscall", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial nint syscall(nint number, int directory, string path, OpenHow* how, nuint size);
+
     [LibraryImport(LibC, EntryPoint = "geteuid")]
     private static partial uint geteuid();
 
@@ -286,6 +382,15 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
         [FieldOffset(140)] public uint DeviceMinor;
 
         public readonly uint Mode => ModeAndType;
+    }
+
+    /// <summary><c>struct open_how</c> from <c>linux/openat2.h</c>: three u64 fields, 24 bytes, the same on every architecture.</summary>
+    [StructLayout(LayoutKind.Sequential, Size = 24)]
+    private struct OpenHow
+    {
+        public ulong Flags;
+        public ulong Mode;
+        public ulong Resolve;
     }
 
     /// <summary><c>struct passwd</c>: pointers and two ids, laid out by the platform's own alignment.</summary>

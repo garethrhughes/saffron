@@ -105,7 +105,14 @@ owner's.
 
 - **Opening.** The engine opens the resolved path with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC` and `fstat`
   must say a regular file before anything is read; it then re-checks where the open file really is through
-  `/proc/self/fd` (inside the root, outside any `.git` folder). `IFileIdentityReader.OpenRegularFile` has no default: every
+  `/proc/self/fd` (inside the root, outside any `.git` folder). Since R-070's fix (slice 5, 0753cab) the open is beneath
+  the root: the root is opened `O_PATH|O_DIRECTORY` with `RESOLVE_NO_SYMLINKS` (it is a real path already), then the file
+  with `openat2` and `RESOLVE_BENEATH|RESOLVE_NO_MAGICLINKS`, so a folder swapped for a link out of the root opens
+  nothing and is refused as outside the thread. `RESOLVE_NO_SYMLINKS` is not used for the file: a link inside the root is
+  followed and confined, as before, and the `/proc/self/fd` re-check is what keeps `.git` out. `open(2)` on the whole
+  path is the fallback only when the root's `openat2` is missing (ENOSYS) or refused by a seccomp filter (EPERM); the
+  reader remembers that and logs one warning. Once a root has opened, the file's own error is the answer: a file-level
+  EPERM is NotAllowed and never falls back. Only where `openat2` is unavailable (kernels before 5.6, or a seccomp policy on Saffron's own process refusing it) does the original one-open window remain; the file's type and real place are still checked before anything is read. Ubuntu 24.04 ships 6.8. `IFileIdentityReader.OpenRegularFile` has no default: every
   reader says how it opens, so none can fall back to looking first and opening after. Where it cannot be done, every file
   is refused.
 - **Roots.** Only the base the user chose (the project folder) is resolved through links; a folder below it on the way to
@@ -144,7 +151,7 @@ owner's.
   accepted by the owner (Gareth Hughes, 2026-12-14, "Yes"; R-070 to be fixed in slice 5): [R-069](../risk-register.md), a hard link inside the thread's folder to a file
   elsewhere passes confinement (possible fix: refuse `st_nlink > 1`); and [R-070](../risk-register.md), a parent folder
   swapped for a link between resolving and opening can cause one non-blocking, `O_NOCTTY` open of a device, refused before
-  anything is read (fix later: `openat2` with `RESOLVE_BENEATH`).
+  anything is read (fix later: `openat2` with `RESOLVE_BENEATH`; fixed in slice 5, 0753cab).
 
 ### Amended after infosec's final review (2026-12-14)
 

@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Threads;
@@ -35,8 +36,9 @@ public sealed class ThreadFileViewTests : IDisposable
         ThreadFileView.ReadAsync(path, roots.Length == 0 ? [new FileViewRoot(_working)] : roots, OpenPlainFile, Token, windows);
 
     // As a platform without statx opens: the tests here change folders, never swap in a pipe (Saffron.Platform.Linux.Tests does).
-    private static FileOpening OpenPlainFile(string path)
+    private static FileOpening OpenPlainFile(string root, string relative)
     {
+        string path = Path.Combine(root, relative);
         try
         {
             return new FileOpening(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
@@ -52,6 +54,17 @@ public sealed class ThreadFileViewTests : IDisposable
     }
 
     [Fact]
+    public async Task A_handle_the_stream_cannot_take_is_closed()
+    {
+        // Review of R-070's fix: until the stream owns it, the handle is the view's to close.
+        SafeFileHandle unusable = new(-1, ownsHandle: true);
+
+        await Should.ThrowAsync<ArgumentException>(() => ThreadFileView.ReadAsync("docs/brief.md", [new FileViewRoot(_working)], (_, _) => new FileOpening(unusable), Token));
+
+        unusable.IsClosed.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_folder_is_refused_as_a_folder()
     {
         // DQ-199: a folder has its own sentence.
@@ -63,12 +76,13 @@ public sealed class ThreadFileViewTests : IDisposable
     [InlineData(FileOpenRefusal.Folder, FileViewRefusal.Folder)]
     [InlineData(FileOpenRefusal.NotRegular, FileViewRefusal.NotAFile)]
     [InlineData(FileOpenRefusal.Missing, FileViewRefusal.Missing)]
+    [InlineData(FileOpenRefusal.Outside, FileViewRefusal.OutsideThread)]
     public async Task What_the_open_refused_is_the_reason_given(FileOpenRefusal opened, FileViewRefusal reason)
     {
         // DQ-199: permission denied, a folder and a pipe or device each say their own sentence.
         File.WriteAllText(Path.Combine(_working, "docs", "plan.md"), "plan");
 
-        (await ThreadFileView.ReadAsync("docs/plan.md", [new FileViewRoot(_working)], _ => FileOpening.Refused(opened), Token))
+        (await ThreadFileView.ReadAsync("docs/plan.md", [new FileViewRoot(_working)], (_, _) => FileOpening.Refused(opened), Token))
             .ShouldBe(new FileViewRefused(reason));
     }
 
