@@ -108,6 +108,18 @@ public sealed class ListedLineTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_agents_run_of_a_listed_line_with_the_network_gets_the_network_card_never_the_projects_rule()
+    {
+        // Feature 0024 (merged): the bridge marks a network run; its own card comes first and is never remembered.
+        PermissionRequest networked = new("c1", "Bash", ToolEffect.Runs, Check, Input(",\"network\":true"), ToolVerdict.Allowed, Check, "restore", PermissionFlags.Network);
+        (_, ThreadView view) = await AskedAsync([networked]);
+        await using (view)
+        {
+            view.Approval!.Offer.ShouldBe(ApprovalOfferKind.Network);
+        }
+    }
+
+    [Fact]
     public async Task An_agents_run_of_a_listed_line_with_network_false_is_offered_allow_for_this_thread()
     {
         (_, ThreadView view) = await AskedAsync([Run("c1", Check, Input(",\"network\":false"))]);

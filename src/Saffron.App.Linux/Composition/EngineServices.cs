@@ -123,8 +123,13 @@ public static class EngineServices
                 // folder too (ADR 0059 review, infosec F-7): never bound into a command, never a project.
                 RuntimeFolders = SpawnContract.LoginDirectories(home, Saffron.Sandbox.LinuxCommandSandbox.AccountHome),
 
-                // Every agent command runs in Saffron's own sandbox: bwrap and libseccomp (feature 0006; ADR 0038).
-                CommandSandbox = new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>()),
+                // Every agent command runs in Saffron's own sandbox: bwrap and libseccomp (feature 0006; ADR 0038). A network
+                // run is started through this binary's scoped mode, which keeps it from abstract sockets (ADR 0068, point 10).
+                CommandSandbox = Saffron.Sandbox.ScopeWrapper.ForThisProcess(
+                        Environment.ProcessPath, Path.Combine(AppContext.BaseDirectory, typeof(EngineServices).Assembly.GetName().Name + ".dll"), Environment.GetEnvironmentVariable,
+                        System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory()) is { } wrapper
+                    ? new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>(), wrapper)
+                    : new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>()),
 
                 // R-056 (ADR 0046): AppArmor's user-namespace restriction, and the profile beside the app, for the one-time notice.
                 AppArmorRestrictsUserNamespaces = Saffron.Platform.Linux.Sandbox.AppArmorUserNamespaces.Restricted,

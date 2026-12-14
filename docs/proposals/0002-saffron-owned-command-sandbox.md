@@ -256,7 +256,7 @@ choice taken.
   confirmation.
 - **P-5, existing Always-allow rules** stored for Bash. **Taken: (a) read as `run` rules, same exact
   text, pending confirmation.**
-- **P-6, network. Taken: stays off, pending confirmation.** A registry-only proxy so `npm install` works is a later proposal.
+- **P-6, network. Amended by [ADR 0068](../decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md)**, the owner, 2026-12-15, a security exception (R-078): a command may ask for the network for one run, which the user approves each time; that run shares the host's network and keeps every other part of the sandbox. Built in [feature 0024](../features/0024-network-for-an-approved-run.md). Registries through Saffron's proxy follow in [feature 0025](../features/0025-registries-through-saffrons-proxy.md). Earlier: stays off, pending confirmation; a registry-only proxy so `npm install` works is a later proposal.
 - **P-7, when. Taken: slice 2e,** before slice 3.
 - **P-8, upstream. Taken: report it, pending confirmation.** Report the `apply-seccomp` failure to
   Anthropic (the CLI's sandbox runtime) with S10's evidence. **Declined by the owner, 2026-12-03:** "Don't send". The report is not sent.

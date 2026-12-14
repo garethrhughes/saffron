@@ -36,6 +36,13 @@ public sealed class Program : GtkMauiApplication
         // Z2d-2). Git can die with SIGBUS under a snapshot, and a dump of it would hold file paths and content.
         CoreFileLimitSet = CoreFileLimit.SetToZero();
 
+        // ADR 0068, point 10: Saffron started by its own sandbox to scope a network run and exec bwrap. Before anything but
+        // the core-file limit: the mode touches no GTK, no settings and no lock, and the process becomes bwrap.
+        if (Saffron.Sandbox.ScopedExec.IsAsked(args))
+        {
+            return Saffron.Sandbox.ScopedExec.Run(args);
+        }
+
         if (LaunchOptions.Parse(args, out string? error) is not { } options)
         {
             // The one place a console write is right: the process is refusing to start and there is no window.

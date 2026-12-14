@@ -83,6 +83,25 @@ public static class PermissionRules
     public const string ProjectCommandSentence = "The project's own command. Allowed for this thread, it runs again here while it reads the same.";
 
     /// <summary>
+    /// Feature 0024, AC-2 (ADR 0068, point 1): a command that asks for the network, asked about every time, after the fixed
+    /// rules and before every rule of the thread's, with no Always allow and no Allow for this thread.
+    /// </summary>
+    public const string Network = "ask:network";
+
+    /// <summary>
+    /// PLACEHOLDER (DQ-232): the network card's rule line, said once: what the network reaches, that this may let the command
+    /// act as the user (R-078; ADR 0068, point 10), and what stays hidden.
+    /// </summary>
+    public const string NetworkSentence =
+        "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
+
+    /// <summary>
+    /// PLACEHOLDER (DQ-232): added to <see cref="NetworkSentence"/> where the kernel cannot keep a network run from abstract
+    /// sockets (Landlock ABI below 6, before Linux 6.12; ADR 0068, point 10).
+    /// </summary>
+    public const string NetworkUnscopedSentence = "On this computer it can also reach abstract sockets, such as the display's.";
+
+    /// <summary>
     /// PLACEHOLDER (DQ-230; feature 0026, round 3, infosec R2-3): the card's rule line for an agent's run of a listed line, whose
     /// rule is the project's command's, so it covers the workflow's run of the same line in the thread too.
     /// </summary>
@@ -101,6 +120,7 @@ public static class PermissionRules
         SkillScripts => SkillScriptsSentence,
         WorkflowRun => WorkflowRunSentence,
         ProjectCommand => ProjectCommandSentence,
+        Network => NetworkSentence,
         _ => SentenceFor(offer),
     };
 
@@ -252,6 +272,13 @@ public static class PermissionEngine
                 return PermissionEvaluation.Deny(PermissionRules.GitPublish, PermissionMessages.GitPublish);
             case GitGuardVerdict.Unsure:
                 return PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitUnsure);
+        }
+
+        // Feature 0024, AC-2 (ADR 0068, point 1): a command that asks for the network comes to the user every time, after every
+        // fixed rule and before any rule the thread keeps, and its card offers nothing to keep.
+        if (request.Flags.HasFlag(PermissionFlags.Network))
+        {
+            return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.Network, null, new CommandOffer(ApprovalOfferKind.Network, null));
         }
 
         // Feature 0012, section 8: a carried skill that asks before its scripts run is asked about every time.

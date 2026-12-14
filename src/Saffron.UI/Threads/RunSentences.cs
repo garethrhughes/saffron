@@ -341,6 +341,24 @@ public static class RunSentences
     /// <summary>Feature 0023, AC-11 (DQ-230; the button looks as Always allow does): a project's named command, for this thread.</summary>
     public const string AllowForThread = "Allow for this thread";
 
+    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's first choice: this one run, with the network.</summary>
+    public const string AllowWithNetwork = "Allow with network";
+
+    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's second choice: run it as any allowed command.</summary>
+    public const string RunWithoutNetwork = "Run without network";
+
+    /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): what the network card's body leads with, before the agent's reason.</summary>
+    public const string NetworkAsk = "This command asks for the network.";
+
+    /// <summary>Feature 0024, infosec M-1 (PLACEHOLDER, DQ-232): what marks the agent's words on a network card as its own.</summary>
+    public const string AgentSays = "The agent says: ";
+
+    /// <summary>Feature 0024, AC-6 (PLACEHOLDER, DQ-231): the label beside a command whose run had the network.</summary>
+    public const string NetworkLabel = "network";
+
+    /// <summary>Feature 0024, AC-6: what a row that had the network adds to its name.</summary>
+    public const string WithTheNetwork = "with the network";
+
     /// <summary>The filler at the end of the card's buttons (the frame's "The developer is paused").</summary>
     public const string AgentPaused = "The agent is paused";
 

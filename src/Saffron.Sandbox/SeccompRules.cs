@@ -51,7 +51,7 @@ public static class SeccompRules
 
     /// <summary>
     /// The socket families a command may open: unspecified, Unix (ADR 0067, point 1: a command reaches only sockets it can
-    /// see, and every host socket it could see is covered), IPv4, IPv6 (loopback only: there is no network) and netlink, as Flatpak.
+    /// see, and every host socket it could see is covered), IPv4, IPv6 (loopback only, save in a run the user allowed with the network: feature 0024) and netlink, as Flatpak.
     /// </summary>
     public static IReadOnlyList<ulong> AllowedFamilies { get; } = [0, 1, 2, 10, 16];
 
@@ -123,7 +123,9 @@ public static class SeccompRules
 
             // P-4, confirmed as option (b) by the owner (ADR 0067, point 1): Unix sockets are allowed. The host's sockets are
             // out of reach by the mounts: /run, /tmp and the home folder hidden, every other one a command could see laid
-            // over (HostSockets), and abstract ones in the host's network namespace, which no command shares.
+            // over (HostSockets), and abstract ones in the host's network namespace, which an ordinary command does not share.
+            // A network run shares it (feature 0024, R-078): there Landlock's scope keeps abstract sockets out where the kernel
+            // offers it (ADR 0068, point 10, ScopedExec); on an older kernel they are reachable, and the card says so.
         ];
 
         // Flatpak's family allow list: every other family below the highest allowed one, then every one above it.

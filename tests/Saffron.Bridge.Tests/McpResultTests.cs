@@ -49,9 +49,17 @@ public sealed class McpResultTests
         JsonObject tool = JsonNode.Parse(json)!["tools"]!.AsArray()[1]!.AsObject();
 
         tool["name"]!.GetValue<string>().ShouldBe(McpResults.RunTool);
-        tool["inputSchema"]!["properties"]!.AsObject().Select(pair => pair.Key + ":" + pair.Value!["type"]).ShouldBe(["command:string", "description:string", "timeout:number"]);
+        tool["inputSchema"]!["properties"]!.AsObject().Select(pair => pair.Key + ":" + pair.Value!["type"]).ShouldBe(["command:string", "description:string", "timeout:number", "network:boolean"]);
         tool["inputSchema"]!["required"]!.ToJsonString().ShouldBe("""["command"]""");
         tool["description"]!.GetValue<string>().ShouldContain("There is no network");
+    }
+
+    [Fact]
+    public void The_run_tool_says_a_command_may_ask_for_the_network_with_a_reason_the_user_approves_each_time()
+    {
+        // Feature 0024, AC-1: the optional network flag, and the description field as its reason.
+        McpResults.RunDescription.ShouldContain(
+            "- There is no network unless you pass network: true, with the reason in description; the user approves each such run, and may run it without the network.\n");
     }
 
     [Fact]

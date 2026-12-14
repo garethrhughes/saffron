@@ -48,6 +48,27 @@ internal sealed partial class ThreadEngine
             return new CommandReply(denied.Message, IsError: true, Allowed: false);
         }
 
+        // Feature 0024, AC-3 and AC-7: a run the user allowed with the network has a self-test of its own first; one the user
+        // ran without it is told so.
+        bool network = decision is PermissionAllowed { Network: true };
+        bool ranWithout = !network && request.Flags.HasFlag(PermissionFlags.Network);
+        if (network)
+        {
+            SandboxCheck networkCheck = await commands.CheckedAsync(() => (SelfTestPolicy(), SelfTestHidden()), network: true).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (networkCheck.Reason is string failed)
+            {
+                // It never ran, so its row and record do not say it had the network.
+                lock (entry.Gate)
+                {
+                    entry.Networked.Remove(request.CallId);
+                }
+
+                notices.SandboxRefused(failed);
+                KeepSandboxTail(entry, request.CallId, networkCheck.HeldBy is null ? null : networkCheck.ForUser);
+                return new CommandReply(networkCheck.Message!, IsError: true, Allowed: true);
+            }
+        }
+
         string start;
         IReadOnlyList<string> stubs;
         lock (entry.Gate)
@@ -57,7 +78,7 @@ internal sealed partial class ThreadEngine
         }
 
         // Issue #2: the runtime's stubs still empty now are kept out of this command's git.
-        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs);
+        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network };
 
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
         CommandResult result;
@@ -73,12 +94,13 @@ internal sealed partial class ThreadEngine
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }
 
+        string told = ranWithout ? CommandRunner.RanWithoutNetworkNote + "\n" + result.ForModel : result.ForModel;
         lock (entry.Gate)
         {
             if (!ReferenceEquals(entry.Turn, turn))
             {
                 // The turn ended while the command ran: nothing of it carries into the next (review m4).
-                return new CommandReply(result.ForModel, result.IsError, Allowed: true);
+                return new CommandReply(told, result.IsError, Allowed: true);
             }
 
             // Feature 0022, AC-11: the folder it ended in is kept as it is; the runner starts the next command in the working
@@ -87,7 +109,7 @@ internal sealed partial class ThreadEngine
             entry.CommandResults[request.CallId] = result;
         }
 
-        return new CommandReply(result.ForModel, result.IsError, Allowed: true);
+        return new CommandReply(told, result.IsError, Allowed: true);
     }
 
     /// <summary>

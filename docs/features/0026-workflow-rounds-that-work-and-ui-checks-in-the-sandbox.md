@@ -93,7 +93,7 @@ the user's own file, edited by Claude with the owner's yes.
   rest as Done, Failed or Stopped, including when it is already so as the wait begins (a rest before the view sees the
   thread at work again, after a Retry, refutes nothing once it has; a test that retries waits for the work first); every card wait in
   `StartingCheckTests` uses it; and a wait on a view that runs out now says what the view showed (state and reason,
-  which cards, items and batches). If it happens again, the message names where the thread stood. Corrections log 105.
+  which cards, items and batches). If it happens again, the message names where the thread stood. Corrections log 107.
 - **AC-2.** The engine dropped a passed-over step's fields in five places: when the skip was applied, when a restart
   rebuilt the workflow, when a reference was resolved (it hid every skipped step), in the walker, which hid steps passed
   over in the same walk, and in Stages (`StageDetails.Given`), which rebuilt what a step was given by its own copy of the
@@ -123,7 +123,7 @@ the user's own file, edited by Claude with the owner's yes.
 - **AC-7.** `HeadlessCheckProbeTests` fails before AC-5 ("the app did not produce a dump") and passes after it in about
   4 s. Host run of the same frame: 36 of 36 boxes within tolerance, 12 of 12 colours equal.
 - **Found on the way.** With no session bus the Linux app takes itself for a second instance and quits
-  (`Gtk4SingleInstance`), with nothing said. Corrections log 106; issue #29.
+  (`Gtk4SingleInstance`), with nothing said. Corrections log 108; issue #29.
 
 ## As built, round 3, 2026-12-15
 
@@ -144,7 +144,7 @@ left as it is until then).
   and `network`, if given, must be `false`. Tests pin each case: another case, `network` as `true`, `"yes"`, `null`, `1`
   or an object, unreadable input, an array, a string, `null`, and duplicate keys in either order or nested. Each guard
   was broken once and its tests went red; the case test now asserts the card is an ordinary command's, because the HEAD
-  check alone also refused it (corrections log 108).
+  check alone also refused it (corrections log 110).
 - **The mark names the loop.** "(from round N of <loop>; passed over since)", the loop named by the id of its first
   step, or "the loop" when that step has none; a step in a loop inside a loop is of the inner one.
 - **The preamble.** A command that can only be shown altered (a control character made a space, a hidden character

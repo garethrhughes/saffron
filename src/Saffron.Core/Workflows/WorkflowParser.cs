@@ -77,6 +77,10 @@ public static class WorkflowParser
     public const string SaveToGone =
         "save_to is no longer part of a workflow: Saffron keeps a workflow's report in its own store and shows it in the thread. Delete the save_to line.";
 
+    /// <summary>Feature 0024, AC-2: what a workflow whose run step names <c>network</c> is told.</summary>
+    public const string RunStepNetwork =
+        "A run step cannot ask for the network. Delete the network line: an agent's command can ask for it, and the user approves each run.";
+
     /// <summary>Parses <paramref name="text"/>, the file <c>&lt;file&gt;.yml</c>.</summary>
     public static WorkflowDefinition Parse(IYamlReader reader, string fileName, string text)
     {
@@ -273,6 +277,12 @@ public static class WorkflowParser
             string? id = map.Find("id") is { } idNode ? Id(idNode, state) : null;
             List<RawBlock> steps = [];
             List<RawBlock> otherwise = [];
+            if (kind == "run" && map.Find("network") is { } network)
+            {
+                // Feature 0024, AC-2: only an agent's command can ask for the network, and the user approves each run.
+                throw new DefinitionFormatException(network.Line, RunStepNetwork);
+            }
+
             Known(map, [.. StepKeys[kind]]);
             switch (kind)
             {

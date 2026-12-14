@@ -3,7 +3,7 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// What one command may see and do (proposal 0002, section 4; feature 0006, section 3). Core builds one per call from
 /// the thread's folder; the sandbox turns it into its own arguments and adds nothing to it but its fixed parts (a
-/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network, the syscall filter) and, for the toolchain folders
+/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network unless <see cref="Network"/>, the syscall filter) and, for the toolchain folders
 /// the deny list allows, their read-only binds, PATH entries and tool variables (ADR 0059).
 /// </summary>
 /// <param name="WorkingDirectory">Absolute. The one folder the command may write, and the folder it starts in.</param>
@@ -40,6 +40,12 @@ public sealed record SandboxPolicy(
 
     /// <summary>Saffron's data folder, whose own and other channels' folders no shown folder may be or hold; null when unknown.</summary>
     public string? DataDirectory { get; init; }
+
+    /// <summary>
+    /// Feature 0024 (ADR 0068, point 1): this one run, which the user allowed with the network, shares the host's network.
+    /// Every mount, mask, socket cover and the filter are as for any other run. Never set but by the user's answer.
+    /// </summary>
+    public bool Network { get; init; }
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
@@ -70,6 +76,13 @@ public interface ICommandSandbox
     /// Standard input is <c>/dev/null</c>. Throws <see cref="SandboxStartException"/> when the sandbox could not be started.
     /// </summary>
     ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments);
+
+    /// <summary>
+    /// ADR 0068, point 10 (feature 0024, round 2): a run with <see cref="SandboxPolicy.Network"/> cannot connect to abstract
+    /// sockets made outside it, or is refused (<see cref="SandboxReasons.ScopeUnavailable"/>, <see cref="SandboxReasons.ScopeWrapperWritable"/>);
+    /// it never runs unscoped. False only where the kernel cannot scope them: the run goes on, and the card says they are reachable.
+    /// </summary>
+    bool NetworkRunsScopeAbstractSockets { get; }
 
     /// <summary>
     /// The reason in <see cref="SandboxReasons"/> that a sandbox which failed before its program ran reported on its
@@ -209,6 +222,18 @@ public static class SandboxReasons
     /// than Saffron walks for sockets before each command (accepted by the owner, 2026-12-15). The command is refused.
     /// </summary>
     public const string FolderTooLarge = "folder_too_large";
+
+    /// <summary>
+    /// ADR 0068, point 10 (infosec R2-1): the kernel can keep a network run from abstract sockets, but Saffron could not start
+    /// it scoped (no scoped mode, or the mode refused). The network run is refused, never run unscoped; ordinary runs go on.
+    /// </summary>
+    public const string ScopeUnavailable = "scope_unavailable";
+
+    /// <summary>
+    /// Feature 0024, round 3 (reviewer Minor 1): the files the scoped mode loads lie in a folder a command may write (a dev
+    /// build inside its own project), so a network run is refused rather than started through them.
+    /// </summary>
+    public const string ScopeWrapperWritable = "scope_wrapper_writable";
 }
 
 /// <summary>What the agent and the user are told for each of <see cref="SandboxReasons"/>: Core's plain sentences.</summary>
@@ -246,6 +271,10 @@ public static class SandboxMessages
         SandboxReasons.ProtectedPathUnsafe =>
             "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work.",
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        SandboxReasons.ScopeUnavailable =>
+            "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
+        SandboxReasons.ScopeWrapperWritable =>
+            "Saffron didn't run this command with the network: Saffron's own files are in a folder commands can write, so it can't start a network run safely. Run it without the network; other commands and the file tools still work.",
         _ => Lead + Cause(reason) + Tail,
     };
 
@@ -262,6 +291,8 @@ public static class SandboxMessages
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
         SandboxReasons.HostSocketUnsafe => "a socket on this machine is at a path Saffron can't cover safely.",
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        SandboxReasons.ScopeUnavailable => "Saffron couldn't keep a network run from this computer's desktop sockets.",
+        SandboxReasons.ScopeWrapperWritable => "Saffron's own files are in a folder commands can write.",
         _ => "Saffron's sandbox couldn't start.",
     };
 }

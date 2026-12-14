@@ -73,10 +73,15 @@ internal sealed partial class ThreadEngine
             }
 
             scope = !allowed ? string.Empty : added is not null ? ScopeAlways : ScopeOnce;
+
+            // Feature 0024, AC-3: only "Allow with network" on a card that offers it gives that one run the network; any other
+            // allow on it runs without (nothing is kept: no rule is made for a network card above). The decision says which.
+            bool asksNetwork = pending.Offer.Kind == ApprovalOfferKind.Network;
+            bool network = asksNetwork && answer == ApprovalAnswer.AllowWithNetwork;
             List<WriteOp> ops = [];
             StoredEvent decided = NewEvent(
                 entry, EventKinds.Decision,
-                Decision(pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id, allowed ? scope : null, kept),
+                Decision(pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id, allowed ? scope : null, kept, asksNetwork ? network : null),
                 stepExecutionId: null, refSeq: pending.CallSeq);
             ops.Add(new AppendEvent(decided));
             if (added is not null)
@@ -85,7 +90,12 @@ internal sealed partial class ThreadEngine
                 ops.Add(new AddPermissionRule(new PermissionRuleRecord(entry.Id, added, time.GetUtcNow(), decided.Seq)));
             }
 
-            decision = allowed ? new PermissionAllowed() : new PermissionDenied(PermissionMessages.UserDenied(kept));
+            decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(PermissionMessages.UserDenied(kept));
+            if (network)
+            {
+                entry.Networked.Add(pending.CallId);
+            }
+
             if (!allowed)
             {
                 entry.DeniedTails[pending.CallId] = kept is null ? "Denied by you" : "Denied: " + kept.Split('\n', 2)[0].TrimEnd('\r');
@@ -95,7 +105,7 @@ internal sealed partial class ThreadEngine
                 : added is not null ? (pending.Offer.Kind == ApprovalOfferKind.ForThread ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed)
                 : ToolCallDecision.AllowedOnce;
             entry.Decisions[pending.CallId] = decidedBy;
-            PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId], decidedBy);
+            PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId], decidedBy, network);
             row = BackToWorkingIfNoneWait(entry, ops);
             PostCard(entry);
             written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
@@ -190,7 +200,7 @@ internal sealed partial class ThreadEngine
                     stepExecutionId, refSeq: call.Seq);
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
-                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason,
+                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
                     CardSentence(evaluation, listedLine: runStep is null && committed, notCommitted: named is not null && !committed),
                     evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
@@ -255,7 +265,7 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private static string? ListedCommandOf(ThreadEntry entry, PermissionRequest request, CommandFolders? folders)
     {
-        if (request.Effect != ToolEffect.Runs || request.Command is not string command || folders is null
+        if (request.Effect != ToolEffect.Runs || request.Command is not string command || folders is null || request.Flags.HasFlag(PermissionFlags.Network)
             || !string.Equals(folders.Start, folders.Working, StringComparison.Ordinal) || !IsPlainRunInput(request.InputJson))
         {
             return null;
@@ -356,11 +366,11 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The card's rule line: an agent's listed line's own (infosec R2-3), and the note when the last commit does not list it.</summary>
-    private static string CardSentence(PermissionEvaluation evaluation, bool listedLine, bool notCommitted)
+    private string CardSentence(PermissionEvaluation evaluation, bool listedLine, bool notCommitted)
     {
         string sentence = listedLine && evaluation.Rule == PermissionRules.ProjectCommand
             ? PermissionRules.ListedLineSentence
-            : PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
+            : RuleSentence(evaluation);
         return notCommitted ? sentence + " " + PermissionRules.NotInLastCommitNote : sentence;
     }
 
@@ -498,16 +508,26 @@ internal sealed partial class ThreadEngine
     private static void PostCard(ThreadEntry entry) => Post(entry, new ApprovalChanged(CardOf(entry)));
 
     /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
-    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None)
+    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false)
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, status, tail, decision)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, status, tail, decision, network)));
         }
     }
 
-    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note) =>
-        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note), EventJson.Default.DecisionPayload);
+    /// <summary>The card's rule line; for a network ask, with what the kernel cannot keep out (ADR 0068, point 10).</summary>
+    private string RuleSentence(PermissionEvaluation evaluation)
+    {
+        string sentence = PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
+        return evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets
+            ? sentence + " " + PermissionRules.NetworkUnscopedSentence
+            : sentence;
+    }
+
+    /// <param name="network">For the user's answer to a network card (feature 0024, AC-6): whether they granted it; null otherwise.</param>
+    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note, bool? network = null) =>
+        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network), EventJson.Default.DecisionPayload);
 
     /// <summary>The turn's run on the hub (section 2.4); a hub that refuses throws, and the adapter fails the turn closed.</summary>
     private BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => hub.Open(run, handler);

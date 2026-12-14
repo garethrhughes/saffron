@@ -53,6 +53,9 @@ public static partial class Fixtures
 
     /// <summary>A workflow's run step waiting for the user: the card names the workflow and where the command came from (infosec L-1, DQ-187).</summary>
     public const string WaitingRunStep = "waiting-run-step";
+
+    /// <summary>Feature 0024 (review round 1, m4): a command that had the network, then one that asks for it, waiting on its card.</summary>
+    public const string WaitingNetwork = "waiting-network";
     public const string NewThreadProject = "new-thread-project";
     public const string NewThreadNotARepo = "new-thread-not-a-repo";
     public const string ThreadInWorktree = "thread-in-worktree";
@@ -106,7 +109,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
@@ -152,6 +155,7 @@ public static partial class Fixtures
             WaitingApprovalNoOffer => Waiting(time, [new WaitingCommand("python3 scripts/stall.py", ApprovalOfferKind.None)]),
             TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact), new WaitingCommand("echo b", ApprovalOfferKind.Exact)]),
             WaitingRunStep => Waiting(time, [new WaitingCommand("dotnet test", ApprovalOfferKind.None, "Build with review", new RunCommandSource("check", AgentOrigin.Project))]),
+            WaitingNetwork => Waiting(time, [new WaitingCommand("npm ci", ApprovalOfferKind.Network)], networked: "dotnet restore"),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),
             ThreadInWorktree => InWorktree(time),
@@ -540,6 +544,10 @@ public static partial class Fixtures
 
     private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? Workflow = null, RunCommandSource? Source = null);
 
+    /// <summary>Core's rule line for a command that asks for the network (feature 0024; PLACEHOLDER, DQ-232).</summary>
+    private const string NetworkReaches =
+        "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
+
     /// <summary>Core's rule line for a workflow's run step (infosec L-3; PLACEHOLDER, DQ-187).</summary>
     private const string WorkflowCommandAsks = "A workflow's command asks every time it runs.";
 
@@ -552,7 +560,8 @@ public static partial class Fixtures
     // docs/design/WsApproval.dc.html lines 90 to 108 (feature 0003, section 6.2): one Read row, then each waiting
     // command's row and the card for the oldest. A Scratchpad thread, so the frame's workflow strip, step header,
     // Changes panel and chips are not drawn; the title names no step (DQ-35).
-    private static FakeWorld Waiting(TimeProvider? time, IReadOnlyList<WaitingCommand> commands)
+    /// <param name="networked">A command that ran, allowed with the network, before the waiting ones (feature 0024): its row has the label.</param>
+    private static FakeWorld Waiting(TimeProvider? time, IReadOnlyList<WaitingCommand> commands, string? networked = null)
     {
         FakeWorld world = Connected(time, FixtureScreen.Workspace);
         const string title = "Fake a provider that stalls";
@@ -562,8 +571,13 @@ public static partial class Fixtures
             new AgentMessageItem(2, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("To test cancelling part-way I need a provider that stalls on demand. The usual tool for that isn't installed.")])], IsStreaming: false, WasInterrupted: false),
             ToolCall(3, "Read", ToolKind.File, "package.json"),
         ];
-        List<ApprovalCard> cards = [];
         long seq = 4;
+        if (networked is not null)
+        {
+            items.Add(new ToolCallItem(seq++, "Bash", ToolKind.Command, networked, ToolCallStatus.Succeeded, Tail: null, ToolCallDecision.AllowedOnce, Network: true));
+        }
+
+        List<ApprovalCard> cards = [];
         foreach (WaitingCommand command in commands)
         {
             long callSeq = seq++;
@@ -571,7 +585,9 @@ public static partial class Fixtures
             cards.Add(new ApprovalCard(
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
                 command.Workflow is not null ? null : "It adds a dev dependency so the contract tests can fake a provider that stalls.",
-                command.Workflow is not null ? WorkflowCommandAsks : command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0,
+                command.Workflow is not null ? WorkflowCommandAsks
+                    : command.Offer == ApprovalOfferKind.Network ? NetworkReaches
+                    : command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0,
                 command.Workflow, command.Source));
         }
 
