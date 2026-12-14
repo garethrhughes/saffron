@@ -53,6 +53,9 @@ it reads as an attempt to leave the project.
    whole up to 400 lines, then cut from the end with "And N more lines.", as lists are. The Stages Result tab's box beside
    the fields is titled "Returned": it draws a string with line ends as its lines between its quotes, a quote in them
    escaped, so the text cannot pass for another field (infosec L-4).
+10. **A command the check cannot read to its end is refused** (on record, review of 476eff0): an open quote, `(`, `$(`
+    or `((`, a heredoc whose end line never comes, or a substitution inside arithmetic. The agent gets point 5's sentence;
+    a separate reason was not added, so the agent-facing text is unchanged.
 
 ## Consequences
 
