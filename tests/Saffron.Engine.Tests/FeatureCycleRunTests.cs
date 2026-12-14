@@ -21,7 +21,6 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     private const string Intake = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":false,"privacy_pia":false,"questions":[]}""";
     private const string IntakeWithPia = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":false,"privacy_pia":true,"questions":[]}""";
     private const string TrivialIntake = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":true,"privacy_pia":false,"questions":[]}""";
-    private const string ArchitectedWithPia = """{"summary":"Tokens per theme.","needs_proposal":true,"proposal":["docs/proposals/0001-dark-theme.md"],"has_ui":true,"privacy_pia":"new"}""";
     private const string BuiltTouchingSecurity = """{"summary":"Made it.","files_changed":["a.txt"],"tests":"passed","touches_security":true,"pr_draft":[]}""";
     private const string ChangesRequired = """{"verdict":"requires_changes","summary":"Fix the token.","findings":[{"severity":"high","where":"a.txt","finding":"A secret."}],"exceptions":[]}""";
     private const string Architected = """{"summary":"Tokens per theme.","needs_proposal":true,"proposal":["docs/proposals/0001-dark-theme.md"],"has_ui":true,"privacy_pia":"not_needed"}""";
@@ -137,16 +136,18 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         ]);
     }
 
-    [Fact]
-    public async Task Infosec_runs_when_the_architect_wrote_a_privacy_assessment()
+    [Theory]
+    [InlineData("new")]
+    [InlineData("updated")]
+    public async Task Infosec_runs_when_the_architect_wrote_or_updated_a_privacy_assessment(string assessment)
     {
         // Review of stream B, Minor 2.
         await StartInProjectAsync();
-        Enqueue(Intake, ArchitectedWithPia, Built, Passed, Approved, Logged);
+        Enqueue(Intake, Architected.Replace("\"privacy_pia\":\"not_needed\"", $"\"privacy_pia\":\"{assessment}\"", StringComparison.Ordinal), Built, Passed, Approved, Logged);
 
         await RunToDoneAsync();
 
-        StepsStarted().ShouldContain("infosec");
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
     }
 
     [Fact]
@@ -202,9 +203,11 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         long answered = 0;
         while (true)
         {
-            await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done
-                || seen.Gate?.RequestSeq > answered
-                || seen.Approval?.RequestSeq > answered);
+            await view.WaitForAsync(
+                seen => seen.Header?.State == ThreadState.Done
+                    || seen.Gate?.RequestSeq > answered
+                    || seen.Approval?.RequestSeq > answered,
+                refuted: EndedOtherwise);
             if (view.Gate is { } gate && gate.RequestSeq > answered)
             {
                 answered = gate.RequestSeq;
@@ -222,6 +225,15 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>
+    /// A new Feature cycle thread is never Failed or Stopped until it has run, so resting in either means it cannot reach
+    /// Done: the wait fails at once with why. A gate or an approval is NeedsYou, which refutes nothing.
+    /// </summary>
+    private static string? EndedOtherwise(ThreadView view) =>
+        view.Header?.State is ThreadState.Failed or ThreadState.Stopped
+            ? $"Waiting for Done: the thread came to rest as {view.Header.State} instead."
+            : null;
 
     private IReadOnlyList<string> StepsStarted() =>
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq");
