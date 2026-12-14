@@ -85,12 +85,13 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_folder_is_not_a_file()
+    public async Task A_folder_is_refused_as_a_folder()
     {
+        // DQ-199: a folder has its own sentence.
         (ThreadId thread, string folder) = await ThreadAsync();
         Directory.CreateDirectory(Path.Combine(folder, "docs"));
 
-        (await Files.ReadForViewAsync(thread, "docs", Token)).ShouldBe(new FileViewRefused(FileViewRefusal.NotAFile));
+        (await Files.ReadForViewAsync(thread, "docs", Token)).ShouldBe(new FileViewRefused(FileViewRefusal.Folder));
     }
 
     [Fact]

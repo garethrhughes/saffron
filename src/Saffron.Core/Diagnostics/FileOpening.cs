@@ -1,0 +1,28 @@
+using Microsoft.Win32.SafeHandles;
+
+namespace Saffron.Core.Diagnostics;
+
+/// <summary>Why <see cref="IFileIdentityReader.OpenRegularFile"/> opened nothing (DQ-199: each has its own sentence).</summary>
+public enum FileOpenRefusal
+{
+    /// <summary>It opened: <see cref="FileOpening.Handle"/> is set.</summary>
+    None,
+
+    /// <summary>Nothing is there, or a folder on the way is not.</summary>
+    Missing,
+
+    /// <summary>The user may not read it (EACCES, EPERM).</summary>
+    NotAllowed,
+
+    /// <summary>A folder.</summary>
+    Folder,
+
+    /// <summary>A pipe, a socket, a device, a link, or anything else that is not a regular file.</summary>
+    NotRegular,
+}
+
+/// <summary>A regular file opened read-only, or why not.</summary>
+public readonly record struct FileOpening(SafeFileHandle? Handle, FileOpenRefusal Refusal = FileOpenRefusal.None)
+{
+    public static FileOpening Refused(FileOpenRefusal refusal) => new(null, refusal);
+}

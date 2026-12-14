@@ -5,49 +5,41 @@ using Saffron.UI.Design;
 namespace Saffron.UI.Controls;
 
 /// <summary>
-/// One line of the file view (infosec over 4c, M-3): the line's text, wrapped, and for a line cut at
-/// <c>FileViewSentences.MaxLineCharacters</c> the marker under it in the secondary ink. Only the rows in and near the
-/// viewport have views, so a 2 MiB file never becomes one label.
+/// One line of the file view (infosec over 4c, M-3; DQ-198): the line's text in the Agents screen's Markdown view look,
+/// wrapped, its cut marker on the line itself. Only the rows in and near the viewport have views, so a 2 MiB file never
+/// becomes one label.
 /// </summary>
-public sealed class FileLineRowTemplate(bool isMarkdown) : IVirtualRowTemplate
+public sealed class FileLineRowTemplate : IVirtualRowTemplate
 {
-    private static readonly object Whole = new();
-    private static readonly object Cut = new();
+    private static readonly object Line = new();
 
-    public object KeyOf(object row) => ((FileLine)row).CutCharacters > 0 ? Cut : Whole;
+    public static FileLineRowTemplate Instance { get; } = new();
 
-    public View Create(object key) => new RowView(isMarkdown ? TextStyles.FileViewMarkdown : TextStyles.FileViewText, ReferenceEquals(key, Cut));
+    public object KeyOf(object row) => Line;
+
+    public View Create(object key) => new RowView();
 
     private sealed class RowView : ContentView
     {
         private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
-        private readonly Label? _marker;
 
-        public RowView(string style, bool isCut)
+        public RowView()
         {
             Padding = Metrics.FileView.LinePadding;
-            _text.SetDynamicResource(StyleProperty, style);
+            _text.SetDynamicResource(StyleProperty, TextStyles.FileViewText);
             _text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-            if (!isCut)
-            {
-                Content = _text;
-                return;
-            }
 
-            _marker = new Label();
-            _marker.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _marker.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            Content = new VerticalStackLayout { Spacing = 0, Children = { _text, _marker } };
+            // GTK's label would draw a hyphen at a break inside a word that is not in the file (re-review of stream D, 6).
+            _text.StyleClass = [ControlClasses.NoHyphens];
+            Content = _text;
         }
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            FileLine? line = BindingContext as FileLine;
 
             // An empty line keeps its height: a label with no text measures to nothing on GTK.
-            _text.Text = line is null || line.Text.Length == 0 ? " " : line.Text;
-            _marker?.Text = line?.Marker ?? string.Empty;
+            _text.Text = BindingContext is FileLine { Text.Length: > 0 } line ? line.Text : " ";
         }
     }
 }

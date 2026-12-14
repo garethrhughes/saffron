@@ -42,12 +42,12 @@ public interface IFileIdentityReader
 
     /// <summary>
     /// The path opened read-only when it is a regular file and not itself a link (feature 0018, section 4; infosec over 4c
-    /// streams A and D, M-2); null for anything else, or when it cannot be opened. The Linux implementation opens with
+    /// streams A and D, M-2); for anything else, or when it cannot be opened, why not (DQ-199). The Linux implementation opens with
     /// <c>O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC</c> and then checks the open file is regular, so a pipe or a device
     /// swapped in after any look is neither read nor waited on. There is no default that looks and then opens: every reader
     /// says how it opens (infosec over 4c, so a production reader cannot fall back to the racy order silently).
     /// </summary>
-    SafeFileHandle? OpenRegularFile(string path);
+    FileOpening OpenRegularFile(string path);
 
     /// <summary>
     /// The bytes of a small file that is not Saffron's own (feature 0005, infosec F-2), only when the path is a regular

@@ -277,7 +277,7 @@ public sealed class DialogHost : ContentView
         // scroll view in a vertical stack was given one line).
         _fileList = new VirtualList
         {
-            RowTemplate = new FileLineRowTemplate(file.IsMarkdown),
+            RowTemplate = FileLineRowTemplate.Instance,
             RowEstimate = Metrics.FileView.LineEstimate,
             TopInset = Metrics.FileView.TextTop,
             BottomInset = Metrics.FileView.TextBottom,
@@ -285,6 +285,7 @@ public sealed class DialogHost : ContentView
             Source = LinesOf(file),
         };
         DesignId.SetId(_fileList, FileTextId);
+        _fileList.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
         _fileList.RowMeasured += _ => FitFileText();
 
         _parts.Add(header);

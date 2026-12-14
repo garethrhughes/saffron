@@ -44,24 +44,20 @@ public enum DialogWidth
 }
 
 /// <summary>
-/// One line of a file in the file view, as a row of its list (infosec over 4c, M-3; ADR 0033's precedent): a line longer than
-/// the cap is cut, and <see cref="Marker"/> says how much is not shown.
+/// One line of a file in the file view, as a row of its list (infosec over 4c, M-3; ADR 0033's precedent). A line longer
+/// than the cap is cut and ends with "…" and the count of characters left, on the line itself (DQ-198).
 /// </summary>
+/// <param name="Text">The line as drawn, its cut marker included.</param>
 /// <param name="CutCharacters">How many characters of the line are not shown; 0 for a line shown whole.</param>
-public sealed record FileLine(string Text, int CutCharacters = 0)
-{
-    /// <summary>"… 12,345 more characters on this line", in the secondary ink after the cut; null for a line shown whole.</summary>
-    public string? Marker => CutCharacters > 0
-        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"… {CutCharacters:N0} more characters on this line")
-        : null;
-}
+public sealed record FileLine(string Text, int CutCharacters = 0);
 
 /// <summary>
-/// A file's text shown read-only in a dialog (feature 0018, section 4; WorkflowCards, DQ-193): drawn under a header row with
-/// the title and Close, as one row per line in a list that scrolls inside a dialog at most 80% of the window high. Markdown
-/// in the Agents screen's Markdown look; any other text in Geist Mono 12.5, its lines wrapped.
+/// A file's text shown read-only in a dialog (feature 0018, section 4; WorkflowCards, DQ-193, DQ-198): drawn under a header
+/// row with the title and Close, as one row per line in a list that scrolls inside a dialog at most 80% of the window high.
+/// Every file, Markdown or not, is its raw text in the Agents screen's Markdown view look (Geist Mono 12.5 at 1.7 on
+/// term-bg), its lines wrapped.
 /// </summary>
-public sealed record DialogFile(IReadOnlyList<FileLine> Lines, bool IsMarkdown);
+public sealed record DialogFile(IReadOnlyList<FileLine> Lines);
 
 /// <summary>A finding's mark: the ok tick, a cross for what is not brought, the info ring, the warn triangle (the only one in warn).</summary>
 public enum DialogFindingMark

@@ -15,8 +15,14 @@ public enum FileViewRefusal
     /// <summary>Not valid UTF-8 text.</summary>
     NotText,
 
-    /// <summary>A folder, a pipe, a device or anything else that is not a regular file.</summary>
+    /// <summary>A pipe, a socket, a device or anything else that is not a regular file (DQ-199).</summary>
     NotAFile,
+
+    /// <summary>The user may not read it (DQ-199).</summary>
+    NotAllowed,
+
+    /// <summary>A folder (DQ-199).</summary>
+    Folder,
 }
 
 /// <summary>What the file view was given.</summary>

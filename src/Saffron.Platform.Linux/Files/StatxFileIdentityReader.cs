@@ -54,6 +54,10 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private const uint PermissionMask = 0xFFF;
     private const int OutOfRange = 34;
     private const int NoSuchFile = 2;
+    private const int NotPermitted = 1;
+    private const int PermissionDenied = 13;
+    private const int NotAFolderError = 20;
+    private const int IsAFolderError = 21;
     private const int FirstBufferSize = 1024;
     private const int LargestBufferSize = 1 << 20;
 
@@ -92,27 +96,48 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
             IsAbsent: false);
     }
 
-    /// <summary>Infosec over 4c streams A and D, M-2: opened without following a link or waiting, then the open file checked.</summary>
-    public SafeFileHandle? OpenRegularFile(string path)
+    /// <summary>
+    /// Infosec over 4c streams A and D, M-2: opened without following a link or waiting, then the open file checked; DQ-199:
+    /// a refusal says why, from open(2)'s error or the open file's type.
+    /// </summary>
+    public FileOpening OpenRegularFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         int descriptor = _open(path, OpenRegularFlags);
         if (descriptor < 0)
         {
-            return null;
+            return FileOpening.Refused(RefusalFor(Marshal.GetLastPInvokeError()));
         }
 
         SafeFileHandle handle = new(descriptor, ownsHandle: true);
         Statx buffer;
-        if (statx(descriptor, string.Empty, AtEmptyPath, StatxBasicStats, &buffer) != 0 || (buffer.Mask & Needed) != Needed
-            || (buffer.Mode & TypeMask) != RegularType)
+        if (statx(descriptor, string.Empty, AtEmptyPath, StatxBasicStats, &buffer) != 0 || (buffer.Mask & Needed) != Needed)
         {
             handle.Dispose();
-            return null;
+            return FileOpening.Refused(FileOpenRefusal.NotRegular);
         }
 
-        return handle;
+        uint type = buffer.Mode & TypeMask;
+        if (type != RegularType)
+        {
+            handle.Dispose();
+            return FileOpening.Refused(type == DirectoryType ? FileOpenRefusal.Folder : FileOpenRefusal.NotRegular);
+        }
+
+        return new FileOpening(handle);
     }
+
+    /// <summary>
+    /// open(2)'s error as a refusal: ENOENT and ENOTDIR nothing there, EACCES and EPERM not allowed, EISDIR a folder; ELOOP
+    /// (the path is a link, refused by O_NOFOLLOW), ENXIO (a socket or a pipe with no writer) and anything else not regular.
+    /// </summary>
+    internal static FileOpenRefusal RefusalFor(int error) => error switch
+    {
+        NoSuchFile or NotAFolderError => FileOpenRefusal.Missing,
+        PermissionDenied or NotPermitted => FileOpenRefusal.NotAllowed,
+        IsAFolderError => FileOpenRefusal.Folder,
+        _ => FileOpenRefusal.NotRegular,
+    };
 
     /// <summary>
     /// Feature 0005, infosec F-2. The open follows no link (<c>O_NOFOLLOW</c>) and waits on nothing

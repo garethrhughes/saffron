@@ -35,15 +35,16 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
     [Fact]
     public void A_regular_file_opens_read_only()
     {
-        using SafeFileHandle handle = _reader.OpenRegularFile(Path.Combine(_root, "plan.md")).ShouldNotBeNull();
+        using SafeFileHandle handle = _reader.OpenRegularFile(Path.Combine(_root, "plan.md")).Handle.ShouldNotBeNull();
         byte[] read = new byte[16];
 
         RandomAccess.Read(handle, read, 0).ShouldBe(7);
     }
 
     [Fact]
-    public void A_pipe_a_link_a_device_a_folder_and_nothing_do_not_open()
+    public void A_pipe_a_link_a_device_a_folder_and_nothing_do_not_open_and_each_says_why()
     {
+        // DQ-199: a folder, a pipe or device, and nothing there are told apart.
         string fifo = Path.Combine(_root, "pipe");
         MakeFifo(fifo);
         string link = Path.Combine(_root, "link.md");
@@ -52,7 +53,22 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
         File.CreateSymbolicLink(device, "/dev/zero");
 
         new[] { fifo, link, device, "/dev/zero", _root, Path.Combine(_root, "absent") }
-            .Select(_reader.OpenRegularFile).ShouldAllBe(handle => handle == null);
+            .Select(path => _reader.OpenRegularFile(path)).Select(opening => (opening.Handle is null, opening.Refusal)).ShouldBe(
+            [
+                (true, FileOpenRefusal.NotRegular), (true, FileOpenRefusal.NotRegular), (true, FileOpenRefusal.NotRegular),
+                (true, FileOpenRefusal.NotRegular), (true, FileOpenRefusal.Folder), (true, FileOpenRefusal.Missing),
+            ]);
+    }
+
+    [Fact]
+    public void A_file_the_user_cannot_read_is_not_allowed()
+    {
+        Assert.SkipWhen(Environment.UserName == "root", "root reads every file");
+        string secret = Path.Combine(_root, "secret.md");
+        File.WriteAllText(secret, "x");
+        File.SetUnixFileMode(secret, UnixFileMode.None);
+
+        _reader.OpenRegularFile(secret).Refusal.ShouldBe(FileOpenRefusal.NotAllowed);
     }
 
     [Fact]

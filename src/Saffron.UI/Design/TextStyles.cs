@@ -184,10 +184,7 @@ public static class TextStyles
     /// <summary>The file view's title, a path (WorkflowCards; DQ-193, DQ-194): Geist Mono 13 at 500.</summary>
     public const string FileViewTitle = "Text.FileViewTitle";
 
-    /// <summary>A Markdown file in the file view: the Agents screen's Markdown view, Geist Mono 12.5 at 1.7, wrapped (DQ-193).</summary>
-    public const string FileViewMarkdown = "Text.FileViewMarkdown";
-
-    /// <summary>Any other text in the file view: Geist Mono 12.5, its lines wrapped (DQ-193), at the code block's 1.6.</summary>
+    /// <summary>Every file in the file view, Markdown or not: the Agents screen's Markdown view, Geist Mono 12.5 at 1.7, wrapped (DQ-198).</summary>
     public const string FileViewText = "Text.FileViewText";
 
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
@@ -284,8 +281,7 @@ public static class TextStyles
         new(StageGiven, Fonts.GeistMono400, 12, 1.6, SingleLine: false),
         new(PathLink, Fonts.GeistMono400, 12.5, LooseLineHeight),
         new(FileViewTitle, Fonts.GeistMono500, 13, InheritedLineHeight),
-        new(FileViewMarkdown, Fonts.GeistMono400, DefinitionEditorSize, DefinitionEditorLineHeight, SingleLine: false),
-        new(FileViewText, Fonts.GeistMono400, 12.5, 1.6, SingleLine: false),
+        new(FileViewText, Fonts.GeistMono400, DefinitionEditorSize, DefinitionEditorLineHeight, SingleLine: false),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>

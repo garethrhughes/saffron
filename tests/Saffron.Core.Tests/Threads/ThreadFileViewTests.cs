@@ -35,16 +35,41 @@ public sealed class ThreadFileViewTests : IDisposable
         ThreadFileView.ReadAsync(path, roots.Length == 0 ? [new FileViewRoot(_working)] : roots, OpenPlainFile, Token, windows);
 
     // As a platform without statx opens: the tests here change folders, never swap in a pipe (Saffron.Platform.Linux.Tests does).
-    private static Microsoft.Win32.SafeHandles.SafeFileHandle? OpenPlainFile(string path)
+    private static FileOpening OpenPlainFile(string path)
     {
         try
         {
-            return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return new FileOpening(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
         }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
         {
-            return null;
+            return FileOpening.Refused(FileOpenRefusal.NotAllowed);
         }
+        catch (IOException)
+        {
+            return FileOpening.Refused(FileOpenRefusal.NotRegular);
+        }
+    }
+
+    [Fact]
+    public async Task A_folder_is_refused_as_a_folder()
+    {
+        // DQ-199: a folder has its own sentence.
+        (await ReadAsync("docs")).ShouldBe(new FileViewRefused(FileViewRefusal.Folder));
+    }
+
+    [Theory]
+    [InlineData(FileOpenRefusal.NotAllowed, FileViewRefusal.NotAllowed)]
+    [InlineData(FileOpenRefusal.Folder, FileViewRefusal.Folder)]
+    [InlineData(FileOpenRefusal.NotRegular, FileViewRefusal.NotAFile)]
+    [InlineData(FileOpenRefusal.Missing, FileViewRefusal.Missing)]
+    public async Task What_the_open_refused_is_the_reason_given(FileOpenRefusal opened, FileViewRefusal reason)
+    {
+        // DQ-199: permission denied, a folder and a pipe or device each say their own sentence.
+        File.WriteAllText(Path.Combine(_working, "docs", "plan.md"), "plan");
+
+        (await ThreadFileView.ReadAsync("docs/plan.md", [new FileViewRoot(_working)], _ => FileOpening.Refused(opened), Token))
+            .ShouldBe(new FileViewRefused(reason));
     }
 
     [Fact]

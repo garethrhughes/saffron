@@ -10,6 +10,12 @@ namespace Saffron.UI.Controls;
 public static class ControlClasses
 {
     public const string TextRaised = "text-raised";
+
+    /// <summary>
+    /// A wrapped label whose breaks inside a word add no hyphen: literal text, where a hyphen would read as part of it (the
+    /// file view, DQ-198). On Linux, Saffron.Platform.Linux's LabelHyphenatesAtCharacterWraps.
+    /// </summary>
+    public const string NoHyphens = "no-hyphens";
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 

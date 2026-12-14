@@ -49,13 +49,14 @@ public sealed class FileViewTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task The_dialog_holds_the_files_text_read_only_and_says_whether_it_is_markdown(bool markdown)
+    public async Task The_dialog_holds_the_files_text_read_only_the_same_way_markdown_or_not(bool markdown)
     {
+        // DQ-198: every file, Markdown or not, is its raw text in one look.
         Files.Set(Id, "notes", new FileViewText("line one\nline two", markdown));
 
         DialogRequest dialog = await OpenedAsync("notes");
 
-        (string.Join('|', dialog.File!.Lines.Select(line => line.Text)), dialog.File.IsMarkdown).ShouldBe(("line one|line two", markdown));
+        dialog.File!.Lines.Select(line => line.Text).ShouldBe(["line one", "line two"]);
     }
 
     [Fact]
@@ -91,7 +92,9 @@ public sealed class FileViewTests : IDisposable
     [InlineData(FileViewRefusal.Missing, "There's no file at this path any more.")]
     [InlineData(FileViewRefusal.TooLarge, "This file is larger than 2 MiB, too large to open here.")]
     [InlineData(FileViewRefusal.NotText, "This file isn't text, so Saffron can't show it.")]
-    [InlineData(FileViewRefusal.NotAFile, "This file isn't text, so Saffron can't show it.")]
+    [InlineData(FileViewRefusal.NotAFile, "This isn't a regular file, so Saffron won't open it.")]
+    [InlineData(FileViewRefusal.NotAllowed, "Saffron isn't allowed to read this file.")]
+    [InlineData(FileViewRefusal.Folder, "This is a folder, not a file.")]
     public async Task A_refused_path_says_why_in_one_sentence_under_the_path(FileViewRefusal reason, string sentence)
     {
         Files.Set(Id, "../secrets/.env", new FileViewRefused(reason));
@@ -165,7 +168,7 @@ public sealed class FileViewTests : IDisposable
         // M-3 (ADR 0033's precedent): a 2 MiB line is never one label on the UI thread.
         string line = new('a', FileViewSentences.MaxLineCharacters + 1500);
 
-        FileViewSentences.LinesOf(line).ShouldBe([new FileLine(new string('a', FileViewSentences.MaxLineCharacters), CutCharacters: 1500)]);
+        FileViewSentences.LinesOf(line).ShouldBe([new FileLine(new string('a', FileViewSentences.MaxLineCharacters) + "…1,500 more characters", CutCharacters: 1500)]);
     }
 
     [Fact]
@@ -173,7 +176,7 @@ public sealed class FileViewTests : IDisposable
     {
         string line = new string('a', FileViewSentences.MaxLineCharacters - 1) + "\U0001F600" + "b";
 
-        FileViewSentences.LinesOf(line).Single().Text.ShouldBe(new string('a', FileViewSentences.MaxLineCharacters - 1));
+        FileViewSentences.LinesOf(line).Single().Text.ShouldBe(new string('a', FileViewSentences.MaxLineCharacters - 1) + "…3 more characters");
     }
 
     [Fact]
@@ -182,13 +185,15 @@ public sealed class FileViewTests : IDisposable
         // Review of ce688fc, Major 4: 2 MiB becomes rows a virtual list draws a screenful of, never one label.
         IReadOnlyList<FileLine> rows = FileViewSentences.LinesOf(Fixtures.FileViewLargeText);
 
-        (rows.Max(row => row.Text.Length), rows[0].CutCharacters, rows.Count).ShouldBe((FileViewSentences.MaxLineCharacters, (1024 * 1024) - 1 - FileViewSentences.MaxLineCharacters, 12947));
+        (rows.Skip(1).Max(row => row.Text.Length), rows[0].Text, rows.Count).ShouldBe(
+            (80, new string('a', FileViewSentences.MaxLineCharacters) + "…1,046,575 more characters", 12947));
     }
 
     [Fact]
-    public void The_cut_marker_counts_what_is_left_out()
+    public void A_cut_line_ends_itself_with_an_ellipsis_and_the_count_left_in_thousands()
     {
-        new FileLine("x", CutCharacters: 12345).Marker.ShouldBe("… 12,345 more characters on this line");
+        // DQ-198: the cut ends the line, not a row of its own.
+        FileViewSentences.LinesOf(new string('a', FileViewSentences.MaxLineCharacters + 12345)).Single().Text.ShouldEndWith("a…12,345 more characters");
     }
 
     [Fact]

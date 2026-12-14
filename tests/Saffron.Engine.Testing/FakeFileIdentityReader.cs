@@ -59,20 +59,29 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
     public FileIdentity? Read(string path) => Lookup(path).Identity;
 
     /// <summary>The fake looks and then opens: no test of it races the open (the Linux reader's tests do).</summary>
-    public Microsoft.Win32.SafeHandles.SafeFileHandle? OpenRegularFile(string path)
+    public FileOpening OpenRegularFile(string path)
     {
-        if (Read(path) is not { IsRegularFile: true, IsLink: false })
+        switch (Read(path))
         {
-            return null;
+            case null:
+                return FileOpening.Refused(FileOpenRefusal.Missing);
+            case { IsDirectory: true }:
+                return FileOpening.Refused(FileOpenRefusal.Folder);
+            case not { IsRegularFile: true, IsLink: false }:
+                return FileOpening.Refused(FileOpenRefusal.NotRegular);
         }
 
         try
         {
-            return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return new FileOpening(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
         }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
         {
-            return null;
+            return FileOpening.Refused(FileOpenRefusal.NotAllowed);
+        }
+        catch (IOException)
+        {
+            return FileOpening.Refused(FileOpenRefusal.NotRegular);
         }
     }
 

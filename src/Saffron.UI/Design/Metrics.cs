@@ -1379,7 +1379,7 @@ public static class Metrics
     /// The file view (WorkflowCards, "Opening a path a step returned"; DQ-193): 720 wide, at most 80% of the window high.
     /// Its header is the path in Geist Mono 13 at 500, "Read-only" 12 secondary and a 28 by 28 Close (a 13 px cross at
     /// stroke 2.2; its radius 6 is the Segment variant's), 10 apart, padded 12 by 16, over a 1 px border-color rule; the
-    /// text below is padded 16 22 20, one row per line, and scrolls. A refusal is the 440 dialog with the path as its title
+    /// text below is padded 12 16 16 on term-bg, one row per line, and scrolls (DQ-198). A refusal is the 440 dialog with the path as its title
     /// (DQ-194).
     /// </summary>
     public static class FileView
@@ -1393,19 +1393,19 @@ public static class Metrics
         public const double CloseIconSize = 13;
         public const double CloseIconStroke = 2.2;
         public const double Rule = 1;
-        public const double TextTop = 16;
-        public const double TextSide = 22;
-        public const double TextBottom = 20;
+        public const double TextTop = 12;
+        public const double TextSide = 16;
+        public const double TextBottom = 16;
 
         /// <summary>The header row's height: the Close button and its padding.</summary>
         public const double HeaderHeight = CloseSize + (2 * HeaderPaddingVertical);
 
         public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingVertical);
-        /// <summary>A line's sides: the text's 22 each side; the 16 above and 20 below are the list's insets.</summary>
+        /// <summary>A line's sides: the text's 16 each side; the 12 above and 16 below are the list's insets (DQ-198).</summary>
         public static readonly Thickness LinePadding = new(TextSide, 0, TextSide, 0);
 
-        /// <summary>The height assumed for a line not yet measured: Geist Mono 12.5 at line height 1.6.</summary>
-        public const double LineEstimate = 20;
+        /// <summary>The height assumed for a line not yet measured: Geist Mono 12.5 at line height 1.7.</summary>
+        public const double LineEstimate = 21.25;
 
         /// <summary>How tall the text may be before it scrolls: 80% of the window, less the header, its rule and the box's borders.</summary>
         public static double TextMaxHeight(double windowHeight) => Math.Max(0, (windowHeight * HeightShare) - HeaderHeight - Rule - (2 * Dialog.Border));

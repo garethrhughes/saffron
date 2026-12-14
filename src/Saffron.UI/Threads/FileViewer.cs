@@ -19,27 +19,36 @@ public static class FileViewSentences
 
     public const string NotText = "This file isn't text, so Saffron can't show it.";
 
+    /// <summary>DQ-199: permission denied.</summary>
+    public const string NotAllowed = "Saffron isn't allowed to read this file.";
+
+    /// <summary>DQ-199.</summary>
+    public const string Folder = "This is a folder, not a file.";
+
+    /// <summary>DQ-199: a device, a socket or a pipe.</summary>
+    public const string NotRegular = "This isn't a regular file, so Saffron won't open it.";
+
     /// <summary>
     /// The most characters of one line drawn (infosec over 4c, M-3): the diff's bound (ADR 0033), so a 2 MiB line written by
     /// an agent never becomes one label on the UI thread. The rest is counted by the row's marker.
     /// </summary>
     public const int MaxLineCharacters = 2000;
 
-    /// <summary>
-    /// DQ-194's sentence for a refusal. A folder, a pipe or a device is not text to the reader, so it takes the not-text
-    /// sentence: DQ-194 has four and the engine five reasons.
-    /// </summary>
+    /// <summary>DQ-194's and DQ-199's sentence for a refusal: one each.</summary>
     public static string Refusal(FileViewRefusal reason) => reason switch
     {
         FileViewRefusal.OutsideThread => OutsideThread,
         FileViewRefusal.Missing => Missing,
         FileViewRefusal.TooLarge => TooLarge,
+        FileViewRefusal.NotAllowed => NotAllowed,
+        FileViewRefusal.Folder => Folder,
+        FileViewRefusal.NotAFile => NotRegular,
         _ => NotText,
     };
 
     /// <summary>
     /// The file's rows: one per line, with no empty row after a final line end; a line over <see cref="MaxLineCharacters"/>
-    /// cut there, never inside a surrogate pair. Run off the UI thread.
+    /// cut there, never inside a surrogate pair, and ended with <see cref="CutMarker"/> (DQ-198). Run off the UI thread.
     /// </summary>
     public static IReadOnlyList<FileLine> LinesOf(string text)
     {
@@ -57,18 +66,22 @@ public static class FileViewSentences
             }
 
             int cut = char.IsHighSurrogate(line[MaxLineCharacters - 1]) ? MaxLineCharacters - 1 : MaxLineCharacters;
-            rows[index] = new FileLine(line[..cut], line.Length - cut);
+            rows[index] = new FileLine(line[..cut] + CutMarker(line.Length - cut), line.Length - cut);
         }
 
         return rows;
     }
+
+    /// <summary>DQ-198: what ends a cut line, on the line itself: "…1,046,575 more characters".</summary>
+    public static string CutMarker(int left) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"…{left:N0} more characters");
 
     /// <summary>The dialog for <paramref name="path"/>: its text read-only, or DQ-194's sentence under the path.</summary>
     public static DialogRequest DialogFor(string path, FileViewResult result) => result switch
     {
         FileViewText text => new DialogRequest(
             path, [], [], [new DialogButton(Close, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0,
-            DialogWidth.File, LiteralTitle: true, File: new DialogFile(LinesOf(text.Text), text.IsMarkdown), TitleMark: ReadOnly),
+            DialogWidth.File, LiteralTitle: true, File: new DialogFile(LinesOf(text.Text)), TitleMark: ReadOnly),
         FileViewRefused refused => Refused(path, refused.Reason),
         _ => Refused(path, FileViewRefusal.NotText),
     };

@@ -20,5 +20,5 @@ public sealed class UnavailableFileIdentityReader : IFileIdentityReader
     public bool IsPrivateGroup(uint groupId) => false;
 
     /// <summary>Nothing is opened where nothing can be checked: the file view refuses every file.</summary>
-    public Microsoft.Win32.SafeHandles.SafeFileHandle? OpenRegularFile(string path) => null;
+    public FileOpening OpenRegularFile(string path) => FileOpening.Refused(FileOpenRefusal.NotRegular);
 }

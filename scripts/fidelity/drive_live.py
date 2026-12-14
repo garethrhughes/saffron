@@ -1297,11 +1297,19 @@ def s4c_file_view(report):
     xinput.key("Return")
     shown = wait_for(lambda: has_label("Read-only") and has_label(report), 10)
     shot("s4c-file-view")
+    # Page Down moves the file, not the thread behind the dialog (re-review of stream D, 10): the report's first line,
+    # its title, is no longer shown, or the report fits and nothing moved.
+    first = next((found for _, role, found, _ in entries() if role == "label" and found.startswith("# ")), None)
+    xinput.key("Next")
+    paged = has_label("Read-only") and wait_for(lambda: first is None or not has_label(first), 3)
+    shot("s4c-file-view-paged")
     xinput.key("Escape")
     closed = wait_for(lambda: not has_label("Read-only"), 5)
     back = wait_for(lambda: focused() == "Open report", 5)
     ok("S4c-D1", "Open report shows the report read-only in the file view; Escape closes it and focus returns to Open report (AC-7, DQ-193)",
        shown and closed and back, f"shown {shown}; closed {closed}; focused after {focused()}")
+    record("S4c-D2", "Page Down scrolls the open file (re-review of stream D, 10)", "pass" if paged else "fail",
+           f"first line {first!r} gone after Page Down {paged}")
     return None
 
 
@@ -1334,21 +1342,30 @@ FEATURE_TASK = ("S4C1 Add greet.sh to this project: a POSIX sh script that print
                 "sh greet.sh World prints Hello, World). tests.sh already checks it; keep the change that small.")
 
 
+def in_group(group, name):
+    """Whether a showing control called name is inside the showing group called group: "Conversation" alone is also the
+    Stages detail's tab, so the switch's buttons are looked for inside the "Thread view" group (stream C's names)."""
+    for node, role, found, _ in entries():
+        if found == group and role in GROUPS:
+            return any((child.get_name() or "") == name for child in walk(node))
+    return False
+
+
 def strip_and_stages(tid):
-    """S4c-1's look on the way (feature 0018, AC-4, AC-5): the strip under the header names the workflow and its steps,
-    and Ctrl+Shift+G opens Stages, with a row for the intake, and Escape goes back to the conversation. The names read
-    are the frame's words (WORKFLOW, a pill per step, Conversation | Stages); stream C's semantic names settle them."""
-    strip = wait_for(lambda: has_label("WORKFLOW") or shows("WORKFLOW"), 10)
+    """S4c-1's look on the way (feature 0018, AC-4, AC-5): the strip under the header, the group "Workflow", names its steps,
+    and Ctrl+Shift+G opens Stages, with a row for the intake, and Escape goes back to the conversation. Stream C's semantic
+    names: the strip "Workflow"; the "Thread view" group holding "Conversation" and "Stages", the open one ", selected"."""
+    strip = wait_for(lambda: find("Workflow", GROUPS) is not None and in_group("Thread view", "Conversation, selected"), 10)
     pills = [step for step in ("intake", "brief_ok", "developer", "check", "reviewer") if any(step in found for found in names(BUTTONS))]
     shot("s4c-strip")
     xinput.key("g", modifiers=("Control", "Shift"))
-    stages = wait_for(lambda: find("Conversation") is not None and find_prefix("intake", BUTTONS + GROUPS + ("list item",)) is not None, 10)
+    stages = wait_for(lambda: in_group("Thread view", "Stages, selected") and find_prefix("intake", BUTTONS + GROUPS + ("list item",)) is not None, 10)
     shot("s4c-stages")
     xinput.key("Escape")
     back = wait_for(lambda: find(REPLY, ("text", "entry")) is not None or find("Approve") is not None, 10)
     ok("S4c-1", "the strip names the workflow with a pill per step, and Stages opens with a row per step and goes back (feature 0018, AC-4, AC-5)",
        strip and len(pills) >= 3 and stages and back,
-       f"WORKFLOW shown {strip}; pills found {pills}; Stages with an intake row {stages}; back to the conversation {back}")
+       f"Workflow strip shown {strip}; pills found {pills}; Stages with an intake row {stages}; back to the conversation {back}")
 
 
 def s4c1(attempt):

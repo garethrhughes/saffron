@@ -107,6 +107,13 @@ with the same symlink-safe opening the definition store uses (open then check th
 UI: a `DialogRequest` holding the read-only view (provisional, DQ-193). The plan row in the returned block, the gate card's
 shown path and Stages fields use one link control.
 
+As built (stream D): the engine opens with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC`, checks the open file is
+regular, then re-checks where it is through `/proc/self/fd`. Each refusal has its sentence (DQ-194, DQ-199). The text is
+one row per line in a virtual list (DQ-198's look); a line past 2,000 characters ends "…1,046,575 more characters".
+Measured with the `file-view-large` fixture (2 MiB less a byte: one 1 MiB line, then 80-character lines), headless at
+1440x900 from launch to the geometry dump: 3.24 to 3.54 s, against 3.29 to 3.32 s for the ordinary `file-view` fixture,
+two runs each. No difference shows at that grain: the rows are cut up off the UI thread and only a screenful is drawn.
+
 ## 5. Feature cycle, shipped
 
 `src/Saffron.Core/Defaults/workflows/feature-cycle.yml` from `~/.saffron/workflows/feature.yml` (the owner's), minus the
@@ -160,6 +167,12 @@ Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-test
 - **The file view reads a path an agent chose.** Confined to the thread's working folder and the project's reports folder
   after resolving links, regular files only, 2 MiB, read-only, never handed to the OS. A prompt-injected step can at most
   make Saffron show a file from its own working folder, which the agent could already read (R-063's frame).
+- **Accepted residual: hard links.** A hard link inside the thread's folder to a file elsewhere passes confinement, as
+  a hard link is the file itself. Mitigated: git clones carry none, the kernel's `protected_hardlinks` stops linking to a
+  file the user does not own, and only the user sees the text. Infosec over streams A and D, L-3.
+- **Accepted residual: a swapped parent folder.** A folder on the way swapped for a link after the path is resolved can
+  cause one non-blocking, `O_NOCTTY` open of a device before the `/proc/self/fd` re-check refuses it. Nothing is read
+  from it. `openat2` with `RESOLVE_BENEATH` is the later fix.
 - Rebuilt "Given" could differ from what was sent if the composer changes between versions; the copy pins the workflow,
   and the composer is versioned with the app. Accepted: the view says it is rebuilt (DQ-195).
 
@@ -182,11 +195,15 @@ where they differ the delta wins over this brief:
 
 ## Divergences
 
-- "Nothing returned.", "No tool calls." and "No messages." are placeholders no frame draws: DQ-197.
-- The file view shows a Markdown file as its raw text in the Agents screen's Markdown-view look (Geist Mono 12.5 at 1.7),
-  one row per line; WorkflowCards draws it rendered (headings, lists). Raised with the designer by the reviewer of stream D.
-- The file view cuts a line longer than 2,000 characters there and draws "… N more characters on this line" under it in
-  the secondary ink (infosec over streams A and D, M-3; ADR 0033's diff bound). No frame draws a long line.
+- None open. Resolved with the designer on 2026-12-14 (DELTA-2026-12-14, "Added later"):
+  - DQ-197: "Nothing returned yet." while the step runs, else "Nothing returned.", "No tool calls.", "No messages.", in
+    12.5 px text-secondary where the tab's first row would be. Built so.
+  - DQ-198: the raw view stands. WorkflowCards' rendered look was the frame's mistake, corrected there. Every file is
+    text in the Agents Markdown view look on term-bg at 1.7. Long lines wrap, with no hyphen added (Pango's
+    insert-hyphens is turned off for these rows). A line past 2,000 characters (ADR 0033's diff bound; infosec M-3)
+    ends with "…" and the count left, on the line itself: "…1,046,575 more characters". For the ADR.
+  - DQ-199: permission denied, a folder and a device, socket or pipe each have their own sentence, no longer the
+    not-text one.
 
 ## Decisions
 

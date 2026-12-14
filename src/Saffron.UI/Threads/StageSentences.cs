@@ -53,16 +53,16 @@ public static class StageSentences
     /// <summary>DQ-195: one line above what a step was given.</summary>
     public const string GivenRebuilt = "Rebuilt from the workflow and the earlier steps' results, not a copy of what was sent.";
 
-    /// <summary>
-    /// The Result tab of a row that returned nothing and has no label to say why. PLACEHOLDER: no frame draws it; with the
-    /// designer as DQ-197.
-    /// </summary>
+    /// <summary>The Result tab of a finished row that returned nothing and has no label to say why (DQ-197).</summary>
     public const string NothingReturned = "Nothing returned.";
+
+    /// <summary>The Result tab of a row whose step is still running (DQ-197).</summary>
+    public const string NothingReturnedYet = "Nothing returned yet.";
 
     /// <summary>DQ-183's sentence, for a step that is sent no message: a gate, a run step, a report.</summary>
     public const string GivenNothing = "Saffron runs this step itself, so it doesn't take a message.";
 
-    /// <summary>An execution with no tool call or no message. PLACEHOLDER: no frame draws it; with the designer as DQ-197.</summary>
+    /// <summary>An execution with no tool call or no message (DQ-197): 12.5 px text-secondary where the first row would be.</summary>
     public const string NoToolCalls = "No tool calls.";
 
     public const string NoMessages = "No messages.";
@@ -163,12 +163,15 @@ public static class StageSentences
         return line.ToUpperInvariant();
     }
 
-    /// <summary>A row that returned nothing: its label as a sentence ("Skipped, condition false."), else <see cref="NothingReturned"/>.</summary>
+    /// <summary>
+    /// A row that returned nothing: its label as a sentence ("Skipped, condition false."); else, while its step runs,
+    /// <see cref="NothingReturnedYet"/>, and after, <see cref="NothingReturned"/> (DQ-197).
+    /// </summary>
     public static string ResultNote(StageRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.RightLabel is { Length: > 0 } label
-            ? string.Concat(label[..1].ToUpperInvariant(), label.AsSpan(1), ".")
+        return row.RightLabel is { Length: > 0 } label ? string.Concat(label[..1].ToUpperInvariant(), label.AsSpan(1), ".")
+            : row.Mark == StageMark.Working ? NothingReturnedYet
             : NothingReturned;
     }
 }
