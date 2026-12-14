@@ -1,0 +1,102 @@
+# 0022 — Command output you can see, and commands stay in the folder
+
+**Date:** 2026-12-14
+**Status:** Planned.
+**Source:** Manual: Gareth Hughes, 2026-12-14, feedback on the 5a build (screenshot of a Feature cycle thread): "it's quite
+hard to see what's going on when an agent is doing something, displaying the output from the commands somewhere from
+std out would be good, also those texts 'waiting' are often out of position", then "yes please" and "can we disallow
+cd ../../../../ style traversal". Decisions: [ADR 0066](../decisions/0066-command-output-you-can-see-and-commands-stay-in-the-folder.md).
+**Builds on:** feature 0003 (command rows, D-17, the approval card, `CommandRules`), feature 0006 (the sandbox, the
+remembered folder), feature 0016 (`OutputTail`, run steps).
+**Frames:** `Main` (tool rows, lines 163 to 169), `States` (the status word and marks). No frame has the opened output yet.
+
+Note: feature 0021 is taken by work in one of the owner's own Saffron threads; this brief is 0022.
+
+## Summary
+
+A running command shows its last lines as they arrive, and any command row opens to show its whole output. The status
+word is never cut off. A step's text output reads as lines, not an escaped JSON string. A command that `cd`s or climbs
+with `..` out of the thread's working folder is refused before it runs, and if one ends outside it anyway the next
+command starts back in the folder.
+
+## Scope
+
+**In scope:** the five points below. **Out of scope:** the terminal drawer and command tabs (ADR 0013), colour from ANSI
+codes, searching the output, file tools (already held beneath the root), the CLI's own tools.
+
+## Acceptance criteria
+
+### Live and full output
+
+- **AC-1** While a command runs, its row shows its last two non-empty lines of output as they arrive (the same tail
+  lines it shows when it ends), updated at most every 100 ms through the thread's batched view-state deltas. A row
+  waiting for approval still shows nothing new.
+- **AC-2** The live text is held in memory per running call, as an `OutputTail` of at most 64 Ki characters, and is
+  dropped when the call ends. No new event kind is written; the stored record (the tool result and its blob) is unchanged.
+  A test proves nothing of the output reaches a log sink.
+- **AC-3** Pressing a command row, or Enter or Space on it when focused, opens its output under the row; pressing again
+  closes it. A finished call shows its kept output (from the tool result's blob, up to 4 MiB, with "Output cut at 4 MiB."
+  when `KeptTruncated`); a running call shows the live text and keeps its end in view until the user scrolls up. The
+  opened output is read-only and selectable, Geist Mono, at most 320 high with its own scroll, and its lines are
+  virtualised (as `GivenLineRowTemplate` / the file view's lines) so a large output never becomes one label. Opening is
+  per row, not stored, and survives the row being recycled while scrolled away.
+- **AC-4** The row's accessible name says whether it is open ("output shown"); the open output is in the accessible tree
+  as one text region.
+- **AC-5** Output is cleaned before it is drawn, in Core, not the UI: ANSI CSI and OSC sequences removed; a carriage
+  return not followed by a line end keeps only the text written after it on that line; hidden and direction-changing
+  characters drawn as `\u{XXXX}` by `CommandRules.ForDisplay`'s rule. Tests cover each, and a sequence cut across two
+  chunks.
+- **AC-6** A file call's row is unchanged: it does not open.
+
+### The status word
+
+- **AC-7** The status word ("waiting for you", "allowed once · done", "denied by you", ...) is never cut and never drawn
+  past the row's right edge, at the design size and the minimum window size, including when a row's status changes
+  while it is shown (running → waiting for you → allowed once · done) and when a recycled row view is given a row with a
+  longer word. The target column gives way to it. A geometry or layout test holds it.
+
+### Text output as text
+
+- **AC-8** Wherever the conversation shows a step's returned value or a run step's output (the screenshot: the checks
+  step's output given to the developer's second round, drawn as one JSON string ending `\n"` and `}`), a string with line
+  ends is drawn as its lines. The developer finds where this block is drawn and states it in the hand-back. The raw JSON
+  toggle, where one exists, still shows JSON.
+
+### Staying in the folder
+
+- **AC-9** Before a command is asked about or run, Core's permission engine refuses it, with the reason
+  `leaves_working_folder`, when its text has any of:
+  - a `cd` or `pushd` (as a command word, including after `;`, `&&`, `||`, `|`, `(`, or a newline) whose target, resolved
+    lexically from the folder the command starts in, is outside the thread's working folder;
+  - a `cd` with no target, `cd ~`, `cd ~user`, `cd -`, `popd`, or a target containing `$`, a backtick, `*`, `?` or `[`;
+  - any word (quoted or not) with a `..` path segment that, resolved from the start folder, climbs above the working folder.
+  Absolute paths that are not a `cd`/`pushd` target are not refused. A `cd` within the folder (`cd src`, `cd ../x` from a
+  subfolder that stays inside) is allowed.
+- **AC-10** A refused command's row says "refused"; the agent's result is: "Saffron refused this command: it leaves the
+  project folder. Commands run inside the project folder; use paths inside it." The approval card is never shown for it,
+  and an Always-allow rule cannot allow it.
+- **AC-11** If a command ends in a folder outside the working folder (the control stream's last folder), the remembered
+  folder is not updated to it: the next command starts in the working folder and its result begins "Started in the
+  project folder; the last command ended outside it." A remembered folder already stored outside (an old thread) is
+  treated the same way.
+- **AC-12** The working folder is the one the command policy is built from (`CommandPolicy.For`'s `workingDirectory`),
+  compared after resolving links (`FolderPaths.Resolved`); the check is a pure function with table tests covering at least
+  the cases above, quoting, `cd` inside a `$(...)`, and a folder name with spaces.
+
+### Records
+
+- **AC-13** Risk register: R-074, live and full output on screen (confidential text shown, never logged or stored beyond
+  the existing blob); R-075, the folder check is textual and can be got round by a command that hides its target, with
+  AC-11 and the sandbox behind it. Data inventory and PIA 0001 updated if the output handling changes what is kept (it
+  should not). DQ-226 (the opened output's look), DQ-227 (live lines' look), DQ-228 (the refused row's sentence) added
+  here and to the designer note.
+
+## Designer questions
+
+- **DQ-226** The opened output under a command row: its background, border, height cap (320 built), and the cut line.
+- **DQ-227** A running command's live lines: the same tail style as a finished one (built), or dimmer while running.
+- **DQ-228** A command refused for leaving the folder: the status word ("refused", built) and whether the row says why.
+
+## Checks
+
+The commands in AGENTS.md, plus `scripts/fidelity/check-geometry.sh` for the tool row frames.
