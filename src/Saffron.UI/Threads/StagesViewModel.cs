@@ -80,7 +80,9 @@ public sealed partial class StageRowEntry : StageListEntry
 /// and the opened row's detail, live through <see cref="IThreadStages.ObserveStageDetailAsync"/> while Stages shows.
 /// Keyboard: Up and Down move the highlight over rows, Home and End jump, Enter opens it, Escape goes back.
 /// </summary>
-public sealed partial class StagesViewModel(IThreadStages stages, IUiDispatcher ui, ThreadId thread, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action back)
+/// <param name="openPath">Opens a Result path in the file view (AC-7); null where nothing opens one.</param>
+public sealed partial class StagesViewModel(
+    IThreadStages stages, IUiDispatcher ui, ThreadId thread, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action back, Action<string>? openPath = null)
     : ObservableObject, IDisposable
 {
     private Subscription? _detail;
@@ -331,7 +333,7 @@ public sealed partial class StagesViewModel(IThreadStages stages, IUiDispatcher 
         }
         else
         {
-            Detail = new StageDetailViewModel(value, rowsFor);
+            Detail = new StageDetailViewModel(value, rowsFor, openPath);
         }
     }
 

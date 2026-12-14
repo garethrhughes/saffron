@@ -15,13 +15,16 @@ public sealed record GivenLine(string Text, bool IsDiffLine);
 public sealed partial class StageDetailViewModel : ObservableObject
 {
     private readonly Func<ThreadItem, IEnumerable<TranscriptRow>> _rowsFor;
+    private readonly Action<string>? _openPath;
     private readonly ItemRows _toolItems;
     private readonly ItemRows _conversationItems;
 
     /// <param name="rowsFor">The transcript's rows for an item, so the tabs draw tools and messages as the thread does.</param>
-    public StageDetailViewModel(StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor)
+    /// <param name="openPath">Opens a Result path in the file view (AC-7).</param>
+    public StageDetailViewModel(StageDetail detail, Func<ThreadItem, IEnumerable<TranscriptRow>> rowsFor, Action<string>? openPath = null)
     {
         _rowsFor = rowsFor;
+        _openPath = openPath;
         _toolItems = new ItemRows(ToolRows, rowsFor);
         _conversationItems = new ItemRows(ConversationRows, rowsFor);
         Update(detail);
@@ -123,7 +126,7 @@ public sealed partial class StageDetailViewModel : ObservableObject
         Key = detail.Row.Key;
         StepText = StageSentences.StepLine(detail.Row);
         Name = detail.Row.Name;
-        Fields = detail.Result is { } result ? [.. result.Fields.Select(field => new ReturnedFieldRow(field))] : [];
+        Fields = detail.Result is { } result ? [.. result.Fields.Select(field => new ReturnedFieldRow(field, _openPath))] : [];
         ResultNote = Fields.Count > 0 ? null : StageSentences.ResultNote(detail.Row);
         Json = detail.Result?.Json ?? string.Empty;
         Next = detail.Next;

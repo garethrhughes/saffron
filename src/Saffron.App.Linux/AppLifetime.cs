@@ -114,7 +114,8 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             shell.OpenProviders,
             services.GetRequiredService<IChangesService>(),
             new DialogPresenter(services.GetRequiredService<IKeyboardService>()),
-            services.GetRequiredService<IThreadStages>());
+            services.GetRequiredService<IThreadStages>(),
+            services.GetRequiredService<IThreadFiles>());
         return new SessionViewModels(
             providers,
             new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>())

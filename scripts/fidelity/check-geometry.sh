@@ -28,6 +28,9 @@
 #     tests/fidelity/StagesStrip.slice4c.json on the stages-open fixture, against reference/StagesDetails.geometry.json: the
 #     strip's pills, switch and Open report, sizes only (DQ-188, DQ-189); for StagesOpen tests/fidelity/StagesOpen.slice4c.json
 #     on the stages-open fixture, against reference/RunView.geometry.json: the Stages list and detail (feature 0018); and
+#     for FileView and FileViewRefused tests/fidelity/<Frame>.slice4c.json on the file-view and file-view-refused fixtures,
+#     against reference/WorkflowCards.geometry.json: the path link, the file view's title and Close, and a refusal's box,
+#     sizes only (DQ-193, DQ-194; colours not sampled under the scrim);
 #     WorkflowStripMinimum and StagesOpenMinimum at 960 by 640 against tests/fidelity/<Frame>.reference.json, regression
 #     guards written from DQ-189's rule and RunView's widths, not designer frames;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
@@ -80,6 +83,8 @@ fixture_of() {
     GateCard) echo "gate-waiting" ;;
     WorkflowStrip|WorkflowStripMinimum) echo "workflow-strip" ;;
     StagesOpen|StagesStrip|StagesOpenMinimum) echo "stages-open" ;;
+    FileView) echo "file-view" ;;
+    FileViewRefused) echo "file-view-refused" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -97,7 +102,7 @@ expectations_of() {
     ThreadMoreMenu) echo "$REPO/tests/fidelity/$1.details.json" ;;
     WsRounds) echo "$REPO/tests/fidelity/$1.slice4b.json" ;;
     GateCard) echo "$REPO/tests/fidelity/ThreadCards.gate.slice4b.json" ;;
-    WorkflowStrip|StagesStrip|StagesOpen|WorkflowStripMinimum|StagesOpenMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
+    WorkflowStrip|StagesStrip|StagesOpen|WorkflowStripMinimum|StagesOpenMinimum|FileView|FileViewRefused) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -113,6 +118,7 @@ reference_of() {
     GateCard) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowStrip|StagesStrip) echo "$REPO/docs/design/reference/StagesDetails.geometry.json" ;;
     StagesOpen) echo "$REPO/docs/design/reference/RunView.geometry.json" ;;
+    FileView|FileViewRefused) echo "$REPO/docs/design/reference/WorkflowCards.geometry.json" ;;
     *) echo "$REPO/docs/design/reference/$1.geometry.json" ;;
   esac
   return 0
@@ -128,7 +134,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum FileView FileViewRefused}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
@@ -179,6 +185,12 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
     # The open ⋯ menu's shadow falls on the header buttons the colour check samples; Main samples them with it closed.
     if [ "$FRAME" = "ThreadMoreMenu" ]; then
       echo "$FRAME $THEME colours: not sampled (the open menu's shadow lies on the sampled header buttons; Main samples them)"
+      continue
+    fi
+
+    # The file view's scrim lies over every sampled point; GateCard samples the same thread without it.
+    if [ "$FRAME" = "FileView" ] || [ "$FRAME" = "FileViewRefused" ]; then
+      echo "$FRAME $THEME colours: not sampled (the dialog's scrim lies over the sampled points; GateCard samples them)"
       continue
     fi
 

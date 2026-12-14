@@ -32,8 +32,11 @@ public sealed class StripPillViewModel(StripPill pill, bool hasRuleBefore, Actio
 /// </summary>
 /// <param name="openStages">Opens Stages at a row; null for the step the workflow is at.</param>
 /// <param name="showConversation">Back to the thread's conversation.</param>
-public sealed partial class WorkflowStripViewModel(Action<string?> openStages, Action showConversation) : ObservableObject
+/// <param name="openReport">Opens the report's path in the file view (AC-7); null where nothing opens one.</param>
+public sealed partial class WorkflowStripViewModel(Action<string?> openStages, Action showConversation, Action<string>? openReport = null) : ObservableObject
 {
+    private string? _reportPath;
+
     /// <summary>"Workflow" as drawn: in capitals, as the frame's <c>text-transform: uppercase</c>.</summary>
     public string WorkflowLabel { get; } = StageSentences.Workflow.ToUpperInvariant();
 
@@ -92,11 +95,17 @@ public sealed partial class WorkflowStripViewModel(Action<string?> openStages, A
     [ObservableProperty]
     public partial bool HasReport { get; private set; }
 
-    /// <summary>
-    /// Open report. Opening a file in Saffron is the file view's (feature 0018, section 4, stream D), so it cannot run
-    /// until that is built: the button is drawn, disabled.
-    /// </summary>
-    public IRelayCommand OpenReportCommand { get; } = new RelayCommand(() => { }, () => false);
+    /// <summary>Open report (DQ-188): the newest report, read-only in the file view, as a returned path opens (AC-7).</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenReport))]
+    private void OpenReport()
+    {
+        if (_reportPath is { } path)
+        {
+            openReport?.Invoke(path);
+        }
+    }
+
+    private bool CanOpenReport() => _reportPath is not null && openReport is not null;
 
     /// <summary>Stages shows in place of the conversation: the switch's Stages is pressed.</summary>
     [ObservableProperty]
@@ -127,6 +136,11 @@ public sealed partial class WorkflowStripViewModel(Action<string?> openStages, A
         LoopSentence = view.Loop?.Sentence ?? string.Empty;
         RoundText = view.Loop is { } loop ? StageSentences.Round(loop) : string.Empty;
         HasReport = view.ReportPath is not null;
+        if (_reportPath != view.ReportPath)
+        {
+            _reportPath = view.ReportPath;
+            OpenReportCommand.NotifyCanExecuteChanged();
+        }
 
         // Last, so whoever waits on it finds the rest in place.
         HasArrived = true;

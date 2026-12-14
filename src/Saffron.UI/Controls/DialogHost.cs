@@ -22,9 +22,10 @@ public sealed class DialogHost : ContentView
     private readonly Grid _layer = [];
     private readonly Border _box;
     private readonly VerticalStackLayout _parts;
-    private readonly List<Button> _buttons = [];
+    private readonly List<View> _buttons = [];
     private readonly List<FindingRow> _findings = [];
     private CheckRow? _check;
+    private ScrollView? _fileScroll;
     private Action? _restoreFocus;
 
     public DialogHost()
@@ -50,8 +51,10 @@ public sealed class DialogHost : ContentView
         shadow.SetDynamicResource(Shadow.BrushProperty, "Color.PopShadow");
         _box.Shadow = shadow;
         AutomationProperties.SetIsInAccessibleTree(_box, true);
+        DesignId.SetId(_box, BoxId);
         _layer.Add(_box);
         Content = _layer;
+        SizeChanged += (_, _) => FitFileText();
     }
 
     /// <summary>
@@ -66,8 +69,14 @@ public sealed class DialogHost : ContentView
         set => SetValue(PresenterProperty, value);
     }
 
-    /// <summary>The dialog's buttons as drawn, for a test and the fidelity hooks.</summary>
-    public IReadOnlyList<Button> Buttons => _buttons;
+    /// <summary>The design id of the dialog's box.</summary>
+    public const string BoxId = "div:dialog";
+
+    /// <summary>The design id of a dialog's button: "button:dialog Close", apart from the window's own Close.</summary>
+    public static string DesignIdOf(string button) => "button:dialog " + button;
+
+    /// <summary>The dialog's buttons as drawn, for a test and the fidelity hooks: text buttons, or the file view's Close.</summary>
+    public IReadOnlyList<View> Buttons => _buttons;
 
     private void Follow(DialogPresenter? before, DialogPresenter? after)
     {
@@ -115,6 +124,7 @@ public sealed class DialogHost : ContentView
                 _buttons.Clear();
                 _findings.Clear();
                 _check = null;
+                _fileScroll = null;
                 Action? restore = _restoreFocus;
                 _restoreFocus = null;
                 restore?.Invoke();
@@ -139,16 +149,24 @@ public sealed class DialogHost : ContentView
         _buttons.Clear();
         _findings.Clear();
         _check = null;
+        _fileScroll = null;
         _box.WidthRequest = request.Width switch
         {
             DialogWidth.Wide => Metrics.Dialog.WideWidth,
             DialogWidth.Import => Metrics.ImportDialog.Width,
+            DialogWidth.File => Metrics.FileView.Width,
             _ => Metrics.Dialog.Width,
         };
 
-        Label title = new() { Text = request.Title };
-        title.SetDynamicResource(StyleProperty, TextStyles.DialogTitle);
-        title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+        if (request.File is { } file)
+        {
+            BuildFile(request, file);
+            return;
+        }
+
+        _box.Padding = Metrics.Dialog.Padding;
+        _parts.Spacing = Metrics.Dialog.Gap;
+        Label title = TitleFor(request);
         _parts.Add(title);
         _parts.Add(Paragraph(request.Body));
 
@@ -178,11 +196,12 @@ public sealed class DialogHost : ContentView
             ShowCheck();
         }
 
+        // WorkflowCards' refusal (DQ-194) sets its buttons straight under the sentence, without the frame Dialogs' 6.
         HorizontalStackLayout row = new()
         {
             Spacing = Metrics.Dialog.ButtonGap,
             HorizontalOptions = LayoutOptions.End,
-            Margin = Metrics.Dialog.ButtonsMargin,
+            Margin = request.LiteralTitle ? new Thickness(0) : Metrics.Dialog.ButtonsMargin,
         };
         for (int index = 0; index < request.Buttons.Count; index++)
         {
@@ -192,6 +211,94 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+    }
+
+    private static Label TitleFor(DialogRequest request)
+    {
+        Label title = new() { Text = request.Title };
+        title.SetDynamicResource(StyleProperty, request.LiteralTitle ? TextStyles.FileViewTitle : TextStyles.DialogTitle);
+        title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+        if (request.LiteralTitle)
+        {
+            DesignId.SetId(title, "h3:" + request.Title);
+        }
+
+        return title;
+    }
+
+    /// <summary>
+    /// The file view (WorkflowCards; DQ-193): no padding round the box; a header row with the path, cut at its end when
+    /// long, then the mark and Close as a 28 px cross; a rule; then the text, read-only and selectable, scrolling inside
+    /// a box at most 80% of the window high. Close is the request's first button: Esc gives it and Tab stays on it.
+    /// </summary>
+    private void BuildFile(DialogRequest request, DialogFile file)
+    {
+        _box.Padding = 0;
+        _parts.Spacing = 0;
+
+        Label title = TitleFor(request);
+        title.LineBreakMode = LineBreakMode.TailTruncation;
+        title.VerticalOptions = LayoutOptions.Center;
+        Label mark = new() { Text = request.TitleMark ?? string.Empty, VerticalOptions = LayoutOptions.Center, IsVisible = request.TitleMark is not null };
+        mark.SetDynamicResource(StyleProperty, TextStyles.Caption);
+        mark.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+
+        Grid header = new()
+        {
+            Padding = Metrics.FileView.HeaderPadding,
+            ColumnSpacing = Metrics.FileView.HeaderGap,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+        };
+        header.Add(title, 0, 0);
+        header.Add(mark, 1, 0);
+        if (request.Buttons.Count > 0)
+        {
+            ContentButton close = CloseFor(request.Buttons[0].Text);
+            _buttons.Add(close);
+            header.Add(close, 2, 0);
+        }
+
+        BoxView rule = new() { HeightRequest = Metrics.FileView.Rule, InputTransparent = true };
+        rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+
+        SelectableLabel text = new() { Text = file.Text, LineBreakMode = LineBreakMode.CharacterWrap };
+        text.SetDynamicResource(StyleProperty, file.IsMarkdown ? TextStyles.FileViewMarkdown : TextStyles.FileViewText);
+        text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+        _fileScroll = new ScrollView { Content = new ContentView { Padding = Metrics.FileView.TextPadding, Content = text } };
+
+        _parts.Add(header);
+        _parts.Add(rule);
+        _parts.Add(_fileScroll);
+        FitFileText();
+    }
+
+    // DQ-193: the box is at most 80% of the window high; the text scrolls inside it.
+    private void FitFileText()
+    {
+        if (_fileScroll is not null && Height > 0)
+        {
+            _fileScroll.MaximumHeightRequest = Metrics.FileView.TextMaxHeight(Height);
+        }
+    }
+
+    /// <summary>The file view's Close (WorkflowCards): 28 by 28, radius 6, a 13 px cross at stroke 2.2 in text-secondary.</summary>
+    private ContentButton CloseFor(string name)
+    {
+        Microsoft.Maui.Controls.Shapes.Path cross = new() { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        Icon.SetData(cross, IconPaths.Cross);
+        Icon.SetSize(cross, Metrics.FileView.CloseIconSize);
+        Icon.SetStrokeWidth(cross, Metrics.FileView.CloseIconStroke);
+        cross.SetDynamicResource(Microsoft.Maui.Controls.Shapes.Shape.StrokeProperty, "Color.TextSecondary");
+        AutomationProperties.SetIsInAccessibleTree(cross, false);
+        Grid face = new() { WidthRequest = Metrics.FileView.CloseSize, HeightRequest = Metrics.FileView.CloseSize };
+        face.Add(cross);
+
+        ContentButton close = new() { Variant = ButtonVariant.Segment, Content = face, VerticalOptions = LayoutOptions.Center };
+        SemanticProperties.SetDescription(close, name);
+        DesignId.SetId(close, DesignIdOf(name));
+        close.Clicked += (_, _) => Presenter?.Choose(0);
+        close.Focused += (_, _) => Presenter?.FocusMoved(0);
+        return close;
     }
 
     private Button ButtonFor(DialogButton spec, int index)
@@ -207,6 +314,7 @@ public sealed class DialogHost : ContentView
         }));
         button.Clicked += (_, _) => Presenter?.Choose(index);
         button.Focused += (_, _) => Presenter?.FocusMoved(index);
+        DesignId.SetId(button, DesignIdOf(spec.Text));
         return button;
     }
 
