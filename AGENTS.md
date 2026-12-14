@@ -119,7 +119,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   the CLI's Bash and sandbox are not relied on. Linux uses bwrap and libseccomp; macOS and Windows
   commands are paused; built as slice 2e ([0038](docs/decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
   proposal 0002, spike S10). Commands may use Unix sockets, with host sockets covered, and every agent is told about the sandbox
-  in Saffron's hidden preamble ([0067](docs/decisions/0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md), owner, security exception).
+  in Saffron's hidden preamble ([0067](docs/decisions/0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md), owner, security exception). A run the user approves may have the network, and every command may reach the user's package registries through Saffron's proxy ([0068](docs/decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md), owner, security exception; features 0024 and 0025).
 - Saffron's sandbox binds the toolchain folders the user lists in their own settings (never a project file) read-only,
   with a deny list of credential and Saffron folders; amends 0038 and 0040
   ([0059](docs/decisions/0059-the-sandbox-mounts-named-toolchain-folders-read-only.md), R-065 accepted by the owner).

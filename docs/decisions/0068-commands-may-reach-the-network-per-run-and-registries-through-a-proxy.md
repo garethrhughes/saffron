@@ -1,0 +1,75 @@
+# 0068 — Commands may reach the network: per approved run, and registries through Saffron's proxy
+
+**Date:** 2026-12-15
+**Status:** Accepted. Points 1 and 4 are Gareth Hughes's, 2026-12-15. The owner asked "How much effort is it to allow
+network? npm and nuget are obviously going to need network access". Claude offered three options: full network always;
+full network for one approved run; registry-only access through a proxy. Claude recommended the second now and the third
+later as the default, keeping the second as the way out. The owner answered "both". Points 1 and 4 are a security
+exception, accepted by the owner. They amend proposal 0002's P-6 ("stays off") and ADR 0038. Points 2, 3 and 5 to 9 are
+accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)).
+**Related:** [ADR 0038](0038-saffron-runs-commands-in-its-own-sandbox.md) and proposal 0002 (P-6),
+[ADR 0008](0008-process-boundaries.md) (no listening port), [ADR 0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md)
+(the user's settings, never a project file), [ADR 0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md)
+(the socket cover, the preamble), [feature 0024](../features/0024-network-for-an-approved-run.md),
+[feature 0025](../features/0025-registries-through-saffrons-proxy.md).
+
+## Context
+
+Every command runs with `--unshare-all`, so it has its own empty network. `dotnet restore` works only from the
+package cache the toolchain binds share. `npm ci`, `pip install` and a NuGet restore of a new package fail inside the
+sandbox. Agents then ask the user to run them by hand, or work around the failure.
+
+## Decision
+
+1. **A run the user approves may have the network** (owner, security exception). The `run` tool takes an optional
+   `network: true` with the agent's reason. Such a call always comes to the approval card, whatever rules would allow the
+   command. The card offers "Allow with network" (this run only), "Run without network" and Deny. "Allow with network" is
+   never remembered: no Always allow, no Allow for this thread. That run shares the host's network namespace.
+2. **What a network run still keeps.** The same mounts, the hidden folders, the socket cover over path sockets, seccomp,
+   and the folder check. What it loses, for that run only:
+   - the separation of abstract Unix sockets (these are scoped by network namespace);
+   - the separation of the host's loopback services;
+   - and it can reach the local network and the internet.
+   The card says so in one sentence. R-078 records this.
+3. **DNS in a network run.** `/etc/resolv.conf` is often a link into `/run`, which the sandbox replaces with an empty
+   tmpfs. The resolved file is bound read-only at its own path for that run, so names resolve. Nothing else under `/run`
+   is shown.
+4. **Registries through Saffron's proxy, on by default** (owner, security exception). Every command, approved or always
+   allowed, may reach the hosts on a registry list over HTTPS and nothing else, through a proxy in the app. The list is in
+   the user's own settings, never a project file (as ADR 0059). It starts with the public npm, NuGet, PyPI and crates.io
+   hosts. The user can edit the list or turn registry access off in Settings.
+5. **How the proxy is reached without a port.** Commands keep their own empty network. The proxy listens on a Unix socket
+   that Saffron makes for each run, mode 0600, in its own run folder. That socket is bound into the sandbox, so ADR 0008's
+   "no listening port" holds. A small forwarder, Saffron's own binary, runs inside the sandbox. It listens on
+   `127.0.0.1:<port>` in the command's own network and forwards each connection to that socket. `HTTPS_PROXY`,
+   `HTTP_PROXY`, `NO_PROXY` and npm's own variables point the tools at it.
+6. **What the proxy allows.**
+   - Only `CONNECT host:443` to an exact name on the list. A `*.suffix` entry matches subdomains.
+   - No TLS interception: Saffron never sees the traffic.
+   - The proxy resolves the name itself, and refuses an address that is loopback, private, link-local, multicast or
+     unspecified, so no DNS answer can reach the user's own network.
+   - It connects to the address it checked.
+   - Per run: at most 64 open tunnels, a 30 s connect timeout and a 5 min idle timeout. All of the run's tunnels close
+     when the run ends.
+7. **Record and logs.**
+   - The run's row shows the user the hosts it reached and the hosts it was refused.
+   - The agent sees only the command's own output.
+   - The log keeps counts only. Host names are not logged, because a name can carry data.
+8. **The self-test** proves, for a proxied run, that a host not on the list is refused and that a literal private
+   address is refused. For a network run, it still proves a host path socket is covered. It no longer claims abstract
+   sockets are unreachable.
+9. **Order.** Feature 0024 (point 1) is built first, because it is small and unblocks the owner. Feature 0025
+   (points 4 to 8) follows. The preamble's sandbox paragraph gains one sentence for each:
+   - registries are reachable through the proxy;
+   - for anything else, ask with `network: true`, which the user approves each time.
+
+## Consequences
+
+- `npm ci`, `dotnet restore`, `pip install` and `cargo fetch` work in the sandbox with no approval, once 0025 is built.
+  Anything else on the network needs one approval per run.
+- A package's install scripts can reach the registries, and through them could send data out (for example as a
+  request path). They cannot publish, because there is no token in the sandbox, and they cannot reach anything else.
+  R-079 records this.
+- A network run is as exposed as the same command in the user's own terminal, apart from the folders the sandbox still
+  hides. The user chooses it each time.
+- Linux only. macOS and Windows commands are still paused.
