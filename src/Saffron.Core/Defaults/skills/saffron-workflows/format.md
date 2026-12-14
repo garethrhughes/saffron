@@ -202,7 +202,36 @@ steps:
 - `id`: required.
 - `run`: a command, one line, at most 4,096 characters; or `project.commands.<name>`, a command from the project's
   `.saffron/commands.yml` (see commands.yml).
+- `optional`: `true` or `false`, the default. Only for `run: project.commands.<name>`; on a command written in full it
+  is a problem. An optional step whose command the project does not have (no `commands.yml`, or no such name) does
+  not run: it is skipped, as an `if` passes a step over, so `<id> is skipped` holds and its fields read none. Stages, the report and the event log say why, for `check` "No check command; no tests ran." and for another
+  name "No <name> command; it did not run.", and the report's headline adds ", no tests ran" (", no <name> command"
+  for another name). A `commands.yml` that is there and cannot be used (a folder, a link, unreadable) is still a
+  problem, and with no project at all (the Scratchpad) a project command cannot be used, optional or not.
 - It takes no `with`: the command is all it runs.
+
+A condition that asks for an optional check to pass should accept it skipped too, or the loop can never end in a
+project with no check command:
+
+```yaml
+name: Build with an optional check
+steps:
+  - loop:
+      until:
+        all:
+          - any: [check.exit_code == 0, check is skipped]
+          - reviewer.verdict == "pass"
+      max_rounds: 3
+      steps:
+        - agent: developer
+        - id: check
+          run: project.commands.check
+          optional: true
+        - if:
+            any: [check.exit_code == 0, check is skipped]
+          steps:
+            - agent: reviewer
+```
 
 The user is asked before the command runs, each time it runs. It runs in the thread's folder, in Saffron's own sandbox.
 On macOS and Windows commands are paused for now: there a `run` step fails when it is reached, and the thread can
@@ -302,7 +331,7 @@ quote it twice: `'"v1.2"'`. A value with no dot, or a sentence ending in a full 
 | `>=` | Both are numbers, and the value is greater or equal |
 | `<=` | Both are numbers, and the value is less or equal |
 | `in` | The value equals one of the literals in `[` and `]` |
-| `is skipped` | The step was passed over by an `if` and has not run since |
+| `is skipped` | The step was passed over by an `if`, or is an optional `run` whose command the project lacks, and has not run since |
 | `all:` | Every condition in its list holds |
 | `any:` | At least one condition in its list holds |
 
@@ -405,12 +434,15 @@ test: make test
 
 A name is lower-case letters, digits, hyphens and underscores. At most 64 commands, each at most 4,096 characters; the
 file at most 64 KiB. A workflow naming a command the file does not have, or run where there is no project, is listed
-with that problem and cannot be chosen.
+with that problem and cannot be chosen, unless every step that names it is `optional: true`: then, in a project, those
+steps are skipped. A file that cannot be used is a problem either way.
 
 ## The thread's copy
 
 When a thread starts, it copies the workflow, every agent it names, their skills and the project's `commands.yml`.
 The thread runs from that copy: changing the files later changes only threads started after.
+So a thread started with no check command keeps skipping its optional check: add `check` to `commands.yml`, and
+the next thread runs it.
 
 ## Before the first step
 

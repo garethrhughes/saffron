@@ -398,30 +398,77 @@ public sealed class SaffronRootTests : IAsyncDisposable
         catalog.Skills.Where(row => row.Ref.Origin == AgentOrigin.Saffron).Select(row => (row.Ref.Name, row.Problem)).ShouldBe([("saffron-workflows", (string?)null)]);
     }
 
-    [Fact]
-    public async Task Feature_cycle_in_a_project_with_no_commands_file_is_listed_with_a_problem_naming_check()
+    [Theory]
+    [InlineData("workflow:feature-cycle", null)]
+    [InlineData("workflow:feature-cycle", "test: exit 0\n")]
+    [InlineData("workflow:build-with-review", null)]
+    [InlineData("workflow:build-with-review", "test: exit 0\n")]
+    public async Task A_shipped_workflow_can_be_chosen_in_a_project_with_no_check_command(string key, string? commands)
     {
-        // Feature 0018, AC-8; ADR 0061, point 7.
+        // ADR 0064, point 2 (it replaces feature 0018's AC-8 problem): the check is optional, so both work in any project.
         _fixture.SaffronRoot = Shipped;
         await _fixture.StartAsync();
-        await AddProjectAsync();
+        string project = await AddProjectAsync();
+        if (commands is not null)
+        {
+            WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), commands);
+        }
 
-        AgentChoice cycle = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "workflow:feature-cycle");
+        AgentChoice choice = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(listed => listed.Key == key);
 
-        (cycle.CanChoose, cycle.Unavailable).ShouldBe((false, $"Saffron/workflows/feature-cycle.yml, line {CheckLine()}: Runs project.commands.check, and this project has no .saffron/commands.yml."));
+        (choice.CanChoose, choice.Note).ShouldBe((true, "No check command; no tests will run."), choice.Unavailable);
+    }
+
+    [Theory]
+    [InlineData("workflow:feature-cycle")]
+    [InlineData("workflow:build-with-review")]
+    public async Task A_shipped_workflow_still_cannot_be_chosen_in_the_Scratchpad(string key)
+    {
+        // ADR 0064, point 4 (review of 697f054, Major 1): optional or not, a project command needs a project.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+
+        AgentChoice choice = (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Single(listed => listed.Key == key);
+
+        (choice.CanChoose, choice.Unavailable!.EndsWith("Runs project.commands.check, and a thread with no project has no project commands.", StringComparison.Ordinal))
+            .ShouldBe((false, true), choice.Unavailable);
     }
 
     [Fact]
-    public async Task Feature_cycle_in_a_project_whose_commands_file_has_no_check_is_listed_with_a_problem_naming_check()
+    public async Task A_shipped_workflow_in_a_project_with_a_check_command_has_no_note()
     {
         _fixture.SaffronRoot = Shipped;
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
-        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "test: exit 0\n");
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
 
-        AgentChoice cycle = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "workflow:feature-cycle");
+        AgentChoice choice = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(listed => listed.Key == "workflow:build-with-review");
 
-        (cycle.CanChoose, cycle.Unavailable).ShouldBe((false, $"Saffron/workflows/feature-cycle.yml, line {CheckLine()}: Runs project.commands.check, which this project's .saffron/commands.yml doesn't have."));
+        (choice.CanChoose, choice.Note).ShouldBe((true, (string?)null));
+    }
+
+    [Theory]
+    [InlineData("feature-cycle")]
+    [InlineData("build-with-review")]
+    public void The_shipped_workflows_mark_their_check_optional_and_say_a_check_command_is_recommended(string file)
+    {
+        // ADR 0064, point 2.
+        WorkflowDefinition workflow = WorkflowParser.Parse(new YamlDotNetReader(), file + ".yml", File.ReadAllText(Path.Combine(Shipped, "workflows", file + ".yml")));
+
+        workflow.AllBlocks().OfType<RunBlock>().Single(step => step.StepId == "check").Optional.ShouldBeTrue();
+        workflow.RequiredProjectCommands().ShouldBeEmpty();
+        workflow.Description.ShouldNotBeNull().ShouldContain("A check command in the project's .saffron/commands.yml is recommended, not needed");
+    }
+
+    [Theory]
+    [InlineData("feature-cycle")]
+    [InlineData("build-with-review")]
+    public void The_shipped_workflows_accept_a_skipped_check_wherever_they_ask_for_a_passing_one(string file)
+    {
+        string text = File.ReadAllText(Path.Combine(Shipped, "workflows", file + ".yml"));
+
+        (text.Contains("check.exit_code == 0", StringComparison.Ordinal), text.Split('\n').Where(line => line.Contains("check.exit_code == 0", StringComparison.Ordinal))
+            .All(line => line.Contains("any: [check.exit_code == 0, check is skipped]", StringComparison.Ordinal))).ShouldBe((true, true));
     }
 
     [Fact]
@@ -658,10 +705,6 @@ public sealed class SaffronRootTests : IAsyncDisposable
     private static WorkflowDefinition ShippedFeatureCycle() =>
         WorkflowParser.Parse(new YamlDotNetReader(), "feature-cycle.yml", File.ReadAllText(Path.Combine(Shipped, "workflows", "feature-cycle.yml")));
 
-    /// <summary>The line of Feature cycle's check step (its item's first line), as the problem names it.</summary>
-    private static int CheckLine() =>
-        Array.FindIndex(File.ReadAllLines(Path.Combine(Shipped, "workflows", "feature-cycle.yml")), line => line.Trim() == "- id: check") + 1;
-
     private static readonly string[] VendorWords = ["Claude", "Anthropic", "CLI", "MCP"];
 
     [Fact]
@@ -767,6 +810,51 @@ public sealed class SaffronRootTests : IAsyncDisposable
         // Infosec of stream D, L-4: the check runs the tests, so the shipped reviewer reads and runs nothing itself.
         _fixture.Provider.Requests[0].GrantedTools.ShouldContain("Bash");
         _fixture.Provider.Requests[2].GrantedTools.ShouldBe(["Read", "Grep", "Glob"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Build_with_review_with_no_commands_file_skips_the_check_the_reviewer_decides_and_every_place_says_no_tests_ran()
+    {
+        // ADR 0064, points 1 and 2: the check is skipped, not run; the reviewer still runs; the report and the event say why.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:build-with-review", AgentOrigin.Saffron, Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') FROM event WHERE kind = 'step_started' ORDER BY seq")
+            .ShouldBe(["developer:1", "reviewer:1", "report:"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.reason') FROM event WHERE kind = 'skipped'").ShouldBe(["check:no_command"]);
+        string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
+        string written = await File.ReadAllTextAsync(Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), report), Token);
+        written.ShouldStartWith("No check command; no tests ran.\n\n# Build with review\n");
+        written.ShouldContain("## 2. check (round 1)\n\nrun, skipped\n\nNo check command; no tests ran.\n");
+        await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        StageRow check = views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
+        (check.Mark, check.Note).ShouldBe((StageMark.Skipped, "No check command; no tests ran."));
+    }
+
+    [Fact]
+    public async Task Build_with_review_tells_its_reviewer_when_no_tests_ran()
+    {
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        await AddProjectAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:build-with-review", AgentOrigin.Saffron, Token);
+        await WaitForAsync(started.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
+
+        string given = _fixture.Provider.Requests[1].AfterPreamble();
+        given.ShouldSatisfyAllConditions(
+            () => given.ShouldContain("### check\n```\n(none)\n```"),
+            () => given.ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran"));
     }
 
     private async Task<string> AddProjectAsync()

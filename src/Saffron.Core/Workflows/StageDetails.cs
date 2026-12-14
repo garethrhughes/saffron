@@ -217,7 +217,7 @@ public static class StageDetails
             return new StageNext(branch.WhenText, Result: true, $"Took this branch: {first}.", StageNextKind.TookBranch, first);
         }
 
-        List<StageExecution> passed = [.. fold.Executions.Where(candidate => candidate.IsSkip && candidate.StartSeq > seq
+        List<StageExecution> passed = [.. fold.Executions.Where(candidate => candidate.IsSkip && candidate.SkipLine is null && candidate.StartSeq > seq
             && candidate.Frames.Count > condition.Path.Count && candidate.Frames.Take(condition.Path.Count).Select(frame => frame.I).SequenceEqual(condition.Path.Select(frame => frame.I)))];
         string? named = passed.Count == 0 ? null : fold.RowOf(passed[0]).Name;
         string sentence = passed.Count switch

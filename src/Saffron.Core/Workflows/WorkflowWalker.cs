@@ -41,8 +41,12 @@ public abstract record WalkEvent;
 /// <summary>A condition evaluated: the block's path, <c>if</c> or <c>until</c>, its result, and for <c>until</c> the round that ended. Never a value.</summary>
 public sealed record ConditionEvaluated(IReadOnlyList<Frame> Path, string Kind, bool Result, int? Round) : WalkEvent;
 
-/// <summary>A step in an if's branch not taken (ADR 0058, point 2: a skip is an execution).</summary>
-public sealed record StepSkipped(string Step, IReadOnlyList<Frame> Path) : WalkEvent;
+/// <summary>
+/// A step in an if's branch not taken, or an optional run step whose command the project lacks (ADR 0058, point 2: a skip is
+/// an execution; ADR 0064).
+/// </summary>
+/// <param name="Reason">Why, when no condition did it: <see cref="SkipReasons.NoCommand"/>; null for a branch not taken.</param>
+public sealed record StepSkipped(string Step, IReadOnlyList<Frame> Path, string? Reason = null) : WalkEvent;
 
 /// <summary>A walk's result: where the cursor is now, what was written on the way, and why it stopped.</summary>
 public sealed record Walk(IReadOnlyList<Frame> Frames, IReadOnlyList<WalkEvent> Events, WalkStop Stop);
@@ -77,10 +81,15 @@ public sealed class WorkflowWalker
 
     private readonly Dictionary<WorkflowBlock, int> _numbers = new(ReferenceEqualityComparer.Instance);
 
-    public WorkflowWalker(WorkflowDefinition definition)
+    /// <summary>The project's commands as the thread's copy holds them; an optional step whose command is not here is skipped.</summary>
+    private readonly IReadOnlyDictionary<string, string> _commands;
+
+    /// <param name="commands">The thread's copy of the project's commands (ADR 0064); none when null.</param>
+    public WorkflowWalker(WorkflowDefinition definition, IReadOnlyDictionary<string, string>? commands = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         Definition = definition;
+        _commands = commands ?? new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (WorkflowBlock block in definition.AllBlocks().Where(IsStep))
         {
             _numbers[block] = _numbers.Count + 1;
@@ -91,6 +100,9 @@ public sealed class WorkflowWalker
 
     /// <summary>How many steps the workflow has, at any depth: what "Step N" counts.</summary>
     public int StepCount => _numbers.Count;
+
+    /// <summary>An optional run step whose command the project does not have (ADR 0064, point 1): it is skipped, never run.</summary>
+    public bool IsUnavailable(WorkflowBlock block) => block is RunBlock { Optional: true, ProjectCommand: string command } && !_commands.ContainsKey(command);
 
     /// <summary>A block that runs as a step: anything but a loop or an if.</summary>
     public static bool IsStep(WorkflowBlock block) => block is not (LoopBlock or IfBlock);
@@ -318,6 +330,12 @@ public sealed class WorkflowWalker
                             continue;
                         case GateBlock:
                             return Done(WalkStop.Gate);
+                        case RunBlock run when walker.IsUnavailable(run):
+                            // ADR 0064, point 1: passed over as an if's branch is, so <id> is skipped holds and its fields read null.
+                            _events.Add(new StepSkipped(run.StepId, [.. frames], SkipReasons.NoCommand));
+                            _skipped.Add(run.StepId);
+                            Next();
+                            continue;
                         default:
                             return Done(WalkStop.Step);
                     }

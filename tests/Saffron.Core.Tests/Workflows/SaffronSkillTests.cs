@@ -52,7 +52,22 @@ public sealed partial class SaffronSkillTests
         examples.ShouldContain(workflow => workflow.AllBlocks().OfType<LoopBlock>().Any(loop => loop.MaxRounds != null && loop.Steps.OfType<AgentBlock>().Count() >= 2));
         examples.ShouldContain(workflow => workflow.AllBlocks().OfType<GateBlock>().Any() && workflow.AllBlocks().OfType<IfBlock>().Any(branch => branch.Else.Count > 0));
         examples.SelectMany(workflow => workflow.ProjectCommands()).ShouldNotBeEmpty();
-        examples.SelectMany(workflow => workflow.ProjectCommands()).ShouldAllBe(name => commands.ContainsKey(name));
+        examples.SelectMany(workflow => workflow.RequiredProjectCommands()).ShouldAllBe(name => commands.ContainsKey(name));
+    }
+
+    [Fact]
+    public void An_example_marks_its_check_optional_and_format_md_says_what_an_optional_step_does_without_its_command()
+    {
+        // ADR 0064: the format gains optional, and the skill teaches it.
+        WorkflowDefinition[] examples = [.. Examples().Where(file => Path.GetFileName(file) != CommandsFile.FileName)
+            .Select(file => WorkflowParser.Parse(Yaml, Path.GetFileName(file), File.ReadAllText(file)))];
+        string run = Section(FormatText, "### `run`");
+
+        examples.SelectMany(workflow => workflow.AllBlocks().OfType<RunBlock>()).ShouldContain(step => step.Optional && step.ProjectCommand == "check");
+        run.ShouldSatisfyAllConditions(
+            () => run.ShouldContain(SkipReasons.Line("check")),
+            () => run.ShouldContain("check is skipped"),
+            () => run.ShouldContain("project.commands.<name>"));
     }
 
     [Fact]

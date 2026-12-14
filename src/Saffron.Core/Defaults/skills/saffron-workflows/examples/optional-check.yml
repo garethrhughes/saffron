@@ -1,0 +1,29 @@
+# An optional run step: the project's check command runs when it has one. In a project with none, the step is skipped
+# and the reviewer alone decides; the reviewer is told so. A check command in .saffron/commands.yml is recommended.
+name: Build with an optional check
+description: The developer builds the task, the project's check runs when it has one, and the reviewer reviews it.
+steps:
+  - loop:
+      until:
+        all:
+          - any: [check.exit_code == 0, check is skipped]
+          - reviewer.verdict == "pass"
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - agent: developer
+          context: continue
+          with:
+            check: check.summary
+            findings: reviewer.findings
+        - id: check
+          run: project.commands.check
+          optional: true
+        - if:
+            any: [check.exit_code == 0, check is skipped]
+          steps:
+            - agent: reviewer
+              with:
+                diff: thread.diff
+                check: check.summary
+                check_note: '"When check is (none), the project has no check command and no tests ran."'

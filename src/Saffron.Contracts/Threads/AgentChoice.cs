@@ -59,6 +59,12 @@ public sealed record AgentChoice(string Name, string? Description, AgentOrigin O
     /// "N steps" (DQ-124, WorkflowRows). Null for an agent and for a workflow that can't run.
     /// </summary>
     public IReadOnlyList<string>? StepAgents { get; init; }
+
+    /// <summary>
+    /// A workflow that can run without a command it marks optional, which the project lacks (ADR 0064): the line its row
+    /// shows in place of its steps' agents, such as "No check command; no tests will run.". Null for none.
+    /// </summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>The chosen agent could not be loaded when the thread was to start (AC-7). Nothing was created; the draft is kept.</summary>

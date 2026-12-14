@@ -42,8 +42,9 @@ Rules for every task:
    hyphens. A workflow meant for every project belongs in `~/.saffron/workflows/`, which you may not be able to
    reach: write it to the project's `.saffron/drafts/<file>.yml` instead, which Saffron never loads, and say it is to
    be moved to `~/.saffron/workflows/`.
-7. A `run` step that names `project.commands.<name>` needs that name in the project's `.saffron/commands.yml`. When the
-   name is not there, add it, and say that you did. When it is there already, use it as it is.
+7. A `run` step that names `project.commands.<name>` needs that name in the project's `.saffron/commands.yml`, unless
+   it is `optional: true`. When the name is not there, add it, and say that you did, or make the step optional when the
+   workflow should work without it. When it is there already, use it as it is.
 8. Go through `review.md`, and fix what it finds.
 
 ## Update a workflow

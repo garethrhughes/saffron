@@ -145,6 +145,12 @@ public sealed record RunBlock(string StepId, int Line, string Command, IReadOnly
 
     public override string Kind => KindName;
 
+    /// <summary>
+    /// <c>optional: true</c> (ADR 0064, point 1): when the project has no such command, the step does not run and is skipped,
+    /// as an <c>if</c> passes a step over. Only a step that names a project command can be optional.
+    /// </summary>
+    public bool Optional { get; init; }
+
     /// <summary>The name in <c>project.commands.&lt;name&gt;</c>, from the thread's copy of <c>.saffron/commands.yml</c>; null for a line run as written.</summary>
     public string? ProjectCommand =>
         Command.StartsWith(ProjectCommandsPrefix, StringComparison.Ordinal) && References.StepIdPattern().IsMatch(Command[ProjectCommandsPrefix.Length..])
@@ -192,6 +198,10 @@ public sealed record WorkflowDefinition(string File, string Name, string? Descri
 
     /// <summary>The project commands its run steps name, each once, in file order (feature 0016, section 6).</summary>
     public IReadOnlyList<string> ProjectCommands() => [.. AllBlocks().OfType<RunBlock>().Select(step => step.ProjectCommand).OfType<string>().Distinct(StringComparer.Ordinal)];
+
+    /// <summary>The project commands a run step that is not optional names, each once, in file order (ADR 0064): those the project must have.</summary>
+    public IReadOnlyList<string> RequiredProjectCommands() =>
+        [.. AllBlocks().OfType<RunBlock>().Where(step => !step.Optional).Select(step => step.ProjectCommand).OfType<string>().Distinct(StringComparer.Ordinal)];
 
     /// <summary>Each agent step's agent, in file order, a repeated agent each time (the chip's row, DQ-124).</summary>
     public IReadOnlyList<string> StepAgents() => [.. AllBlocks().OfType<AgentBlock>().Select(step => step.Agent)];

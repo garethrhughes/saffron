@@ -1,7 +1,8 @@
 # 0020 — Slice 5a: the review rule and the Commit panel
 
 **Date:** 2026-12-14
-**Status:** In build (2026-12-14, owner: "Start 5a"). Stream A first; B once A's contracts are fixed.
+**Status:** In build (2026-12-14, owner: "Start 5a"). Stream A is built (merged 6aa3f17; reviewer and infosec passed with
+comments; [ADR 0065](../decisions/0065-slice-5a-stream-as-decisions.md)); stream B is next.
 **Source:** Manual: Gareth Hughes, 2026-12-14, "Lets look at slice 5", then "Yes" to writing the ADR and 5a's brief. The
 decisions are in [ADR 0063](../decisions/0063-slice-5-in-four-parts.md) points 1, 2 and 6, with the review rule from
 [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md).

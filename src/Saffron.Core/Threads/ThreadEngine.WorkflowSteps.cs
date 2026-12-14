@@ -231,7 +231,7 @@ internal sealed partial class ThreadEngine
             null => step,
         };
 
-        List<(string Step, int? Round, string? Execution, string Outcome, JsonElement? Output)> found = [];
+        List<(string Step, int? Round, string? Execution, string Outcome, JsonElement? Output, string? Note)> found = [];
         Dictionary<string, int> byExecution = new(StringComparer.Ordinal);
         long after = 0;
         while (true)
@@ -256,7 +256,7 @@ internal sealed partial class ThreadEngine
                         else
                         {
                             byExecution[id] = found.Count;
-                            found.Add((step, started.Round, id, "running", null));
+                            found.Add((step, started.Round, id, "running", null, null));
                         }
 
                         break;
@@ -265,7 +265,9 @@ internal sealed partial class ThreadEngine
                         found[at] = found[at] with { Outcome = finished.Outcome, Output = finished.Outcome == StepOutcomes.Completed ? finished.Output : null };
                         break;
                     case EventKinds.Skipped when ReadPayload(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
-                        found.Add((skipped.Step, skipped.Path.LastOrDefault(frame => frame.Round is not null)?.Round, null, "skipped", null));
+                        // ADR 0064: a skip no condition made says why, as Stages does.
+                        found.Add((skipped.Step, skipped.Path.LastOrDefault(frame => frame.Round is not null)?.Round, null, "skipped", null,
+                            SkipReasons.LineFor(skipped.Reason, definition.AllBlocks().FirstOrDefault(block => block.Id == skipped.Step))));
                         break;
                     default:
                         break;
@@ -280,7 +282,7 @@ internal sealed partial class ThreadEngine
             after = page[^1].Seq;
         }
 
-        return [.. found.Select(execution => new ReportExecution(execution.Step, DoerOf(execution.Step), execution.Round, execution.Outcome, execution.Output))];
+        return [.. found.Select(execution => new ReportExecution(execution.Step, DoerOf(execution.Step), execution.Round, execution.Outcome, execution.Output, execution.Note))];
     }
 
     /// <summary>
