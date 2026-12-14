@@ -42,4 +42,8 @@ public sealed class TestAppPaths(string dataDirectory) : IAppPaths
     public string RunRoot => Path.Combine(DataDirectory, "runs");
 
     public string RunDirectory(string threadId) => Path.Combine(RunRoot, threadId);
+
+    public string ReportRoot => Path.Combine(DataDirectory, "reports");
+
+    public string ReportDirectory(string threadId) => Path.Combine(ReportRoot, threadId);
 }

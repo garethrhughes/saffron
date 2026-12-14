@@ -27,7 +27,7 @@ public sealed class WorkflowSupportTests
         AgentBlock step = new("developer", 3, "developer", [], StepContext.Fresh, null);
         WorkflowBlock gate = new GateBlock("ok", 4, [], []);
         WorkflowBlock run = new RunBlock("tests", 5, "dotnet test", []);
-        WorkflowBlock report = new ReportBlock(null, 6, "all", "reports");
+        WorkflowBlock report = new ReportBlock(null, 6, "all");
 
         WorkflowSupport.FirstNotRun(Of(new LoopBlock(null, 1, new SkippedCondition("developer"), 2, OnExhausted.Ask, [new IfBlock(null, 2, new SkippedCondition("developer"), [step, gate], [run])]), report))
             .ShouldBeNull();
@@ -74,5 +74,5 @@ public sealed class WorkflowSupportTests
             (((int, string)?)null, (7, "check.exit_code is not a one_of or boolean field that check returns, so a headline cannot name it.")));
     }
 
-    private static ReportBlock Headlined(Reference field) => new(null, 7, "all", "reports") { Headline = new ReportHeadline("Security review", field) };
+    private static ReportBlock Headlined(Reference field) => new(null, 7, "all") { Headline = new ReportHeadline("Security review", field) };
 }

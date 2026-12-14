@@ -10,9 +10,10 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// Feature 0016, section 8 (AC-9, AC-12): a <c>report</c> step writes every step execution so far into the working folder,
-/// returns <c>{ path }</c> and writes <c>report_written</c> with the path; a write the folder policy refuses fails the step,
-/// retryably. Against a real SQLite file and the fake provider.
+/// Feature 0016, section 8 (AC-9, AC-12), as ADR 0063 point 10 amends it: a <c>report</c> step writes every step execution so
+/// far into Saffron's own store, <c>&lt;data&gt;/reports/&lt;thread&gt;/</c>, never the working folder; returns <c>{ path }</c>
+/// and writes <c>report_written</c> with the path; a write the store refuses fails the step, retryably. Against a real SQLite
+/// file and the fake provider.
 /// </summary>
 public sealed class ReportStepTests : IAsyncDisposable
 {
@@ -35,7 +36,7 @@ public sealed class ReportStepTests : IAsyncDisposable
                 steps:
                   - agent: reviewer
               - report:
-                  save_to: reports
+                  from: all
             """);
     }
 
@@ -57,7 +58,7 @@ public sealed class ReportStepTests : IAsyncDisposable
         ThreadId thread = await RunAsync(ThreadState.Done);
 
         string name = $"{Today}-{thread.Value[^8..]}.md";
-        string path = Path.Combine(_fixture.Paths.ScratchDirectory(thread.Value), "reports", name);
+        string path = Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), name);
         File.ReadAllText(path).ShouldBe($"""
             # Reported
 
@@ -77,10 +78,35 @@ public sealed class ReportStepTests : IAsyncDisposable
             agent reviewer, skipped
 
             """.ReplaceLineEndings("\n"));
-        Output("report").ShouldBe($$"""{"path":"reports/{{name}}"}""");
-        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'report_written'").ShouldBe([$$"""{"path":"reports/{{name}}"}"""]);
+        Output("report").ShouldBe($$"""{"path":"{{path}}"}""");
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'report_written'").ShouldBe([$$"""{"path":"{{path}}"}"""]);
         _fixture.Column("SELECT step_execution_id = (SELECT step_execution_id FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.step') = 'report') FROM event WHERE kind = 'report_written'")
             .ShouldBe(["1"]);
+    }
+
+    [Fact]
+    public async Task Nothing_is_written_into_the_working_folder()
+    {
+        // ADR 0063, point 10: a report written after the review would change the tree the review covered.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await RunAsync(ThreadState.Done);
+
+        Directory.EnumerateFileSystemEntries(_fixture.Paths.ScratchDirectory(thread.Value), "*.md", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.Exists(Path.Combine(_fixture.Paths.ScratchDirectory(thread.Value), AppIdentity.ProjectFolderName)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_report_goes_with_its_thread()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await RunAsync(ThreadState.Done);
+        Directory.Exists(_fixture.Paths.ReportDirectory(thread.Value)).ShouldBeTrue();
+
+        await Threads.DeleteAsync(thread, Token);
+
+        Directory.Exists(_fixture.Paths.ReportDirectory(thread.Value)).ShouldBeFalse();
     }
 
     [Fact]
@@ -90,8 +116,8 @@ public sealed class ReportStepTests : IAsyncDisposable
         string? taken = null;
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
         {
-            string folder = _fixture.Provider.Requests[^1].WorkingDirectory;
-            taken = Path.Combine(folder, "reports", $"{Today}-{Path.GetFileName(folder)[^8..]}.md");
+            string id = Path.GetFileName(_fixture.Provider.Requests[^1].WorkingDirectory);
+            taken = Path.Combine(_fixture.Paths.ReportDirectory(id), $"{Today}-{id[^8..]}.md");
             Directory.CreateDirectory(Path.GetDirectoryName(taken)!);
             File.WriteAllText(taken, "mine");
             return System.Threading.Tasks.Task.CompletedTask;
@@ -99,7 +125,7 @@ public sealed class ReportStepTests : IAsyncDisposable
         ThreadId thread = await RunAsync(ThreadState.Done);
 
         File.ReadAllText(taken!).ShouldBe("mine");
-        Output("report").ShouldBe($$"""{"path":"reports/{{Today}}-{{thread.Value[^8..]}}-2.md"}""");
+        Output("report").ShouldBe($$"""{"path":"{{Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), $"{Today}-{thread.Value[^8..]}-2.md")}}"}""");
     }
 
     [Fact]
@@ -108,8 +134,9 @@ public sealed class ReportStepTests : IAsyncDisposable
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
         {
-            // A file where the report's folder goes.
-            File.WriteAllText(Path.Combine(_fixture.Provider.Requests[^1].WorkingDirectory, "reports"), "in the way");
+            // A file where the thread's report folder goes.
+            Directory.CreateDirectory(_fixture.Paths.ReportRoot);
+            File.WriteAllText(_fixture.Paths.ReportDirectory(Path.GetFileName(_fixture.Provider.Requests[^1].WorkingDirectory)), "in the way");
             return System.Threading.Tasks.Task.CompletedTask;
         }).Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
         ThreadId thread = await RunAsync(ThreadState.Failed);

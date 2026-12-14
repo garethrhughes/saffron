@@ -173,8 +173,8 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// A <c>report</c> step (section 8): every step execution so far, in order, written as Markdown to
-    /// <c>&lt;save_to&gt;/&lt;date&gt;-&lt;id&gt;.md</c> in the working folder, folder by folder with no link followed, and never
-    /// into a git folder. A name taken gets <c>-2</c>, <c>-3</c>. While it writes, no command runs in the folder.
+    /// <c>&lt;data&gt;/reports/&lt;thread&gt;/&lt;date&gt;-&lt;id&gt;.md</c>, Saffron's own store (ADR 0063, point 10): never the
+    /// working folder, so a report written after the review leaves the reviewed tree as it was. A name taken gets <c>-2</c>, <c>-3</c>.
     /// </summary>
     private async Task<TurnEnd> WriteReportStepAsync(ThreadEntry entry, ActiveTurn turn, ReportBlock report, TurnFolder folder, string stepExecutionId)
     {
@@ -190,12 +190,7 @@ internal sealed partial class ThreadEngine
             : StagesProjection.Headline(await ReadAllEventsAsync(entry.Id, StagesProjection.Kinds, long.MaxValue, turn.Token).ConfigureAwait(false), definition);
         DateOnly today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         byte[] content = Encoding.UTF8.GetBytes(WorkflowReport.Compose(definition.Name, today, executions, headline));
-        string? written;
-        using (await commands.HoldFolderAsync(folder.WorkingDirectory, turn.Token).ConfigureAwait(false))
-        {
-            written = await ReportFile.WriteAsync(folder.WorkingDirectory, report.SaveTo, WorkflowReport.FileName(today, entry.Id), content, folder.WriteProtected, turn.Token)
-                .ConfigureAwait(false);
-        }
+        string? written = await ReportFile.WriteToStoreAsync(paths.ReportDirectory(entry.Id), WorkflowReport.FileName(today, entry.Id), content, turn.Token).ConfigureAwait(false);
 
         if (written is null)
         {

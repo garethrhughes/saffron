@@ -233,7 +233,7 @@ public sealed class StagesFold
                 _handoff = (stored.Seq, handoff.From, handoff.To);
                 break;
             case EventKinds.ReportWritten when Read(stored.PayloadJson, EventJson.Default.ReportWrittenPayload) is { } report:
-                // The parser refuses such a save_to; an event written before it did is drawn safely (infosec over 4c, L-A).
+                // A path from an older event (save_to, before ADR 0063 point 10) is drawn safely (infosec over 4c, L-A).
                 _reportPath = HiddenCharacters.Replace(report.Path);
                 break;
             case EventKinds.StateChanged when Read(stored.PayloadJson, EventJson.Default.StateChangedPayload) is { } state:

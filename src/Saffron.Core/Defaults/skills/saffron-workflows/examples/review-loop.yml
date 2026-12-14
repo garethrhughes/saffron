@@ -16,4 +16,4 @@ steps:
           with:
             request: thread.task
             diff: thread.diff
-  - report: { from: all, save_to: .saffron/reports/ }
+  - report: { from: all }
