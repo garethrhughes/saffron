@@ -51,6 +51,12 @@ public static class WorkflowReport
             report.Append(headline).Append("\n\n");
         }
 
+        // Infosec of 697f054, L-1: a step skipped for want of its command is said at the top, after the headline, once.
+        foreach (string note in executions.Select(execution => execution.Note).OfType<string>().Distinct(StringComparer.Ordinal))
+        {
+            report.Append(note).Append("\n\n");
+        }
+
         report.Append("# ").Append(workflowName).Append("\n\n").Append(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append("\n\n");
         if (executions.Count == 0)
         {

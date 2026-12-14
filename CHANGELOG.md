@@ -6,7 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
-- **No check command needed.** Build with review and Feature cycle work in any project: with no `check` in `.saffron/commands.yml` the check is skipped, the review decides, and Stages, the report and the agents say no tests ran. A `run: project.commands.<name>` step can be `optional: true`.
+- **No check command needed.** Build with review and Feature cycle run in any project: with no `check` in `.saffron/commands.yml` the check is skipped, the review decides, and the menu, Stages, the strip, the report and the agents say no tests ran. A project command's step can be `optional: true`.
 - **Feature cycle always reviews security.** Infosec runs every round, until it approves; the report's first line and a line under Done name its last verdict, and say so when changes were accepted at the round limit. Your sign-off shows whether the change is trivial and has a privacy yes.
 - **Returned paths open in Saffron.** A path a step returns, a sign-off card's path, a Stages field and Open report open read-only in a dialog, only from the thread's folder or reports, up to 2 MiB, or say why not. Nothing goes to the OS.
 - **Saffron ships a workflow author.** The workflow-author agent and its saffron-workflows skill create, change and check a workflow in `.saffron/workflows/`. Shipped skills show under Saffron, to view and export; your own agent can list one, and a skill of the same name of yours takes its place.

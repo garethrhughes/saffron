@@ -353,6 +353,16 @@ public sealed class WorkflowWalkerTests
             new Walk([new Frame(1)], [new ConditionEvaluated([new Frame(0)], WorkflowWalker.UntilKind, true, 1)], WalkStop.Ended), WalkComparer.Instance);
     }
 
+    [Fact]
+    public void A_run_step_that_is_not_optional_stops_the_walk_whatever_the_commands()
+    {
+        // Review of 697f054, Minor 1: only an optional step is skipped; the copy check fails a missing required one closed.
+        WorkflowWalker walker = new(WorkflowParser.Parse(Yaml, "flow.yml", "name: A\nsteps:\n  - agent: developer\n  - id: check\n    run: project.commands.check\n"),
+            new Dictionary<string, string>(StringComparer.Ordinal));
+
+        walker.Advance([new Frame(0)], _values).ShouldBe(new Walk([new Frame(1)], [], WalkStop.Step), WalkComparer.Instance);
+    }
+
     private static WorkflowWalker Walker(string yaml) => new(WorkflowParser.Parse(Yaml, "flow.yml", yaml));
 
     /// <summary>The values with one step's latest execution a skip, as the runner holds it once a walk's skip is taken.</summary>

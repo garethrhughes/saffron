@@ -416,7 +416,35 @@ public sealed class SaffronRootTests : IAsyncDisposable
 
         AgentChoice choice = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(listed => listed.Key == key);
 
-        choice.CanChoose.ShouldBeTrue(choice.Unavailable);
+        (choice.CanChoose, choice.Note).ShouldBe((true, "No check command; no tests will run."), choice.Unavailable);
+    }
+
+    [Theory]
+    [InlineData("workflow:feature-cycle")]
+    [InlineData("workflow:build-with-review")]
+    public async Task A_shipped_workflow_still_cannot_be_chosen_in_the_Scratchpad(string key)
+    {
+        // ADR 0064, point 4 (review of 697f054, Major 1): optional or not, a project command needs a project.
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+
+        AgentChoice choice = (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Single(listed => listed.Key == key);
+
+        (choice.CanChoose, choice.Unavailable!.EndsWith("Runs project.commands.check, and a thread with no project has no project commands.", StringComparison.Ordinal))
+            .ShouldBe((false, true), choice.Unavailable);
+    }
+
+    [Fact]
+    public async Task A_shipped_workflow_in_a_project_with_a_check_command_has_no_note()
+    {
+        _fixture.SaffronRoot = Shipped;
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+
+        AgentChoice choice = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(listed => listed.Key == "workflow:build-with-review");
+
+        (choice.CanChoose, choice.Note).ShouldBe((true, (string?)null));
     }
 
     [Theory]
@@ -803,6 +831,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.reason') FROM event WHERE kind = 'skipped'").ShouldBe(["check:no_command"]);
         string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
         string written = await File.ReadAllTextAsync(Path.Combine(project, report), Token);
+        written.ShouldStartWith("No check command; no tests ran.\n\n# Build with review\n");
         written.ShouldContain("## 2. check (round 1)\n\nrun, skipped\n\nNo check command; no tests ran.\n");
         await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
         (await views.MoveNextAsync()).ShouldBeTrue();

@@ -510,7 +510,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         IReadOnlyList<string> agents = workflow.StepAgents ?? [];
         return PopoverItem.Workflow(
             workflow.Title, new RelayCommand(() => ChooseAgent(workflow)), isCurrent: ChosenAgent == workflow,
-            detail: WorkflowSentences.StepAgents(agents), steps: WorkflowSentences.Steps(agents.Count), unavailable: workflow.Unavailable);
+            detail: workflow.Note ?? WorkflowSentences.StepAgents(agents), steps: WorkflowSentences.Steps(agents.Count), unavailable: workflow.Unavailable);
     }
 
     private void ImportFromList()

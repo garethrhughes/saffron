@@ -266,7 +266,7 @@ public sealed class StagesFold
         {
             StageExecution? last = _lastByStep.GetValueOrDefault(block.Id!);
             pills.Add(new StripPill(block.Id!, KindOf(block, agent: null), NameOf(block, block.Id!, agent: null), last is null ? StageMark.NotYet : MarkOf(last),
-                block.Id == currentStep, last?.Key));
+                block.Id == currentStep, last?.Key, last?.SkipLine));
         }
 
         return new StagesView(IsWorkflow: true, pills, finished ? null : LoopNow(latest, pending), Sections(finished), currentKey, finished, _reportPath);
@@ -323,8 +323,19 @@ public sealed class StagesFold
                 => value + RoundLimitSuffix(last, headline.Field, output),
             _ => HeadlineNoValue,
         };
-        return HiddenCharacters.Replace(headline.Title + HeadlineSeparator + outcome);
+        return HiddenCharacters.Replace(headline.Title + HeadlineSeparator + outcome + NoCommandSuffix());
     }
+
+    /// <summary>
+    /// ", no tests ran" for a check, ", no &lt;name&gt; command" for any other, for each optional command skipped for want of
+    /// it, in the order first skipped (infosec of 697f054, L-1): the headline never reads as though the tests passed.
+    /// </summary>
+    private string NoCommandSuffix() => string.Concat(_executions
+        .Where(execution => execution.SkipLine is not null)
+        .Select(execution => (execution.Block as RunBlock)?.ProjectCommand)
+        .OfType<string>()
+        .Distinct(StringComparer.Ordinal)
+        .Select(SkipReasons.HeadlineSuffix));
 
     /// <summary>
     /// A headline field's value as said: a one_of value with underscores as spaces, a boolean as its JSON (<c>true</c>,

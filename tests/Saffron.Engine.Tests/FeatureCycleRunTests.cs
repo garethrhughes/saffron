@@ -245,6 +245,18 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         _fixture.Provider.Requests[4].AfterPreamble().ShouldContain("### check_note\n```\nWhen check is (none), the project has no check command and no tests ran");
     }
 
+    [Fact]
+    public async Task With_no_check_command_the_reports_first_line_says_no_tests_ran()
+    {
+        // Infosec of 697f054, L-1: the headline, the report's first line and Done's note, says so.
+        await StartInProjectAsync(commands: false);
+        Enqueue(Intake, Architected, Built, Passed, Approved, Logged);
+
+        await RunToDoneAsync();
+
+        (await ReportFirstLineAsync()).ShouldBe("Security review: approved, no tests ran");
+    }
+
     private async Task StartInProjectAsync(bool commands = true)
     {
         await _fixture.StartAsync();

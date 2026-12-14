@@ -16,6 +16,23 @@ public static class SkipReasons
         return command == CheckCommand ? "No check command; no tests ran." : $"No {command} command; it did not run.";
     }
 
+    /// <summary>What a headline adds when <paramref name="command"/> was skipped: ", no tests ran" for check; ", no &lt;name&gt; command" otherwise.</summary>
+    public static string HeadlineSuffix(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command == CheckCommand ? ", no tests ran" : $", no {command} command";
+    }
+
+    /// <summary>
+    /// The new-thread menu's line for a workflow that will skip <paramref name="commands"/>: "No check command; no tests will
+    /// run." for check, "No &lt;name&gt; command; it will not run." otherwise, joined by a space.
+    /// </summary>
+    public static string MenuLine(IEnumerable<string> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        return string.Join(' ', commands.Select(command => command == CheckCommand ? "No check command; no tests will run." : $"No {command} command; it will not run."));
+    }
+
     /// <summary>
     /// The line for a skip with <paramref name="reason"/> of <paramref name="block"/>, or null for a branch not taken, a reason
     /// this build does not know, or a step that is not a project's command.

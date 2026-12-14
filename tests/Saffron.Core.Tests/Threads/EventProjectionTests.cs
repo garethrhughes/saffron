@@ -339,16 +339,19 @@ public sealed class EventProjectionTests
             () => row.Fields.ShouldBe([new EventLogField("role", "agent"), new EventLogField("chars", "12"), new EventLogField("interrupted", "true")]));
     }
 
-    [Theory]
-    [InlineData("""{"step":"check","path":[{"i":0,"round":1},{"i":1}],"reason":"no_command"}""", true)]
-    [InlineData("""{"step":"check","path":[{"i":0,"round":1},{"i":1}]}""", false)]
-    public void The_log_row_of_a_skip_names_why_when_no_condition_made_it(string payload, bool hasReason)
+    [Fact]
+    public void The_log_row_of_a_skip_for_want_of_a_command_names_why()
     {
         // ADR 0064, point 2: the event log says an optional check was skipped for want of its command.
-        EventLogRow row = EventProjection.ToRow(Event(EventKinds.Skipped, payload));
+        EventProjection.ToRow(Event(EventKinds.Skipped, """{"step":"check","path":[{"i":0,"round":1},{"i":1}],"reason":"no_command"}""")).Fields
+            .Single(field => field.Name == "reason").Value.ShouldBe("no_command");
+    }
 
-        row.Fields.Select(field => field.Name).ShouldBe(hasReason ? ["step", "path", "reason"] : ["step", "path"]);
-        (hasReason ? row.Fields[2].Value : "no_command").ShouldBe("no_command");
+    [Fact]
+    public void The_log_row_of_a_skip_a_condition_made_has_no_reason()
+    {
+        EventProjection.ToRow(Event(EventKinds.Skipped, """{"step":"check","path":[{"i":0,"round":1},{"i":1}]}""")).Fields
+            .Select(field => field.Name).ShouldBe(["step", "path"]);
     }
 
     [Fact]

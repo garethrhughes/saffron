@@ -69,7 +69,9 @@ asking you to accept a feature document cannot open it (ADR 0058 point 12). The 
 - **AC-8** Saffron's own root holds `workflows/feature-cycle.yml` and agents `feature-intake`, `architect`, `infosec` and
   `decision-log` beside the shipped `developer` and `reviewer`. They load with no problem; a project or home file of the
   same name takes each one's place as today. The workflow is the owner's shape (ADR 0061 point 6) and needs
-  `project.commands.check`; without it it is listed with 4b's problem naming `check`.
+  `project.commands.check`; without it it is listed with 4b's problem naming `check`. (Amended by
+  [ADR 0064](../decisions/0064-a-workflows-check-command-is-optional.md): the check is optional; without one it is skipped
+  and the workflow can be chosen in any project, though not in the Scratchpad.)
 - **AC-9** Feature cycle runs against the fake provider in an engine test from the task to the Done row: intake, accept at
   the gate, architect and accept, developer, check (exit 0), reviewer `pass`, infosec skipped, decision-log, report. *(Amended 2026-12-14: infosec always runs, the owner's
   decision, and the outer loop ends when it approves; [ADR 0061](../decisions/0061-slice-4cs-decisions.md#amended-after-infosecs-final-review-2026-12-14).)*

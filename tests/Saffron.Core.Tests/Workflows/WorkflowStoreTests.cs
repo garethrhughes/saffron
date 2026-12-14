@@ -187,14 +187,30 @@ public sealed class WorkflowStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task An_optional_command_leaves_a_workflow_ready_where_there_is_no_project()
+    public async Task An_optional_command_still_cannot_be_chosen_where_there_is_no_project()
     {
+        // ADR 0064, point 4 (ADR 0058, point 6): the Scratchpad is unchanged; there is no diff to review there.
         WriteAgent(_home, "developer");
         WriteChecked(_home, optional: true);
 
         WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
 
-        (listing.State, listing.Problem).ShouldBe((WorkflowListingState.Ready, null));
+        (listing.State, listing.Problem).ShouldBe((WorkflowListingState.Problem,
+            new DefinitionProblem(".saffron/workflows/checked.yml", 4, "Runs project.commands.check, and a thread with no project has no project commands.")));
+    }
+
+    [Fact]
+    public async Task With_no_file_the_problem_names_the_line_of_the_step_that_needs_the_command_not_an_optional_one_before_it()
+    {
+        // Review of 697f054, Minor 2.
+        WriteAgent(_home, "developer");
+        Write(_home, "workflows/checked.yml",
+            "name: Checked\nsteps:\n  - agent: developer\n  - id: first\n    run: project.commands.check\n    optional: true\n  - id: second\n    run: project.commands.check\n");
+        Directory.CreateDirectory(_project.Path);
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        listing.Problem.ShouldBe(new DefinitionProblem(".saffron/workflows/checked.yml", 7, "Runs project.commands.check, and this project has no .saffron/commands.yml."));
     }
 
     [Fact]
@@ -222,6 +238,95 @@ public sealed class WorkflowStoreTests : IDisposable
         WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
 
         listing.Problem.ShouldBe(new DefinitionProblem(".saffron/workflows/checked.yml", 7, "Runs project.commands.check, which this project's .saffron/commands.yml doesn't have."));
+    }
+
+    [Theory]
+    [InlineData("link")]
+    [InlineData("dangling")]
+    [InlineData("folder")]
+    public async Task A_commands_yml_that_is_there_but_not_a_plain_file_is_a_problem_for_an_optional_command(string kind)
+    {
+        // Infosec of 697f054, L-2: only a commands.yml that is not there at all is missing; anything else in its place is said.
+        WriteAgent(_home, "developer");
+        WriteChecked(_home, optional: true);
+        Directory.CreateDirectory(_project.Path);
+        string path = Path.Combine(_project.Path, "commands.yml");
+        string elsewhere = Path.Combine(_folder, "elsewhere.yml");
+        switch (kind)
+        {
+            case "link":
+                File.WriteAllText(elsewhere, "check: make\n");
+                File.CreateSymbolicLink(path, elsewhere);
+                break;
+            case "dangling":
+                File.CreateSymbolicLink(path, elsewhere);
+                break;
+            default:
+                Directory.CreateDirectory(path);
+                break;
+        }
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        (listing.State, listing.Problem?.Line).ShouldBe((WorkflowListingState.Problem, (int?)4), listing.Problem?.ToString());
+        listing.Problem!.Reason.ShouldStartWith("Runs project.commands.check, and this project's .saffron/commands.yml can't be used: ");
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public async Task A_project_saffron_folder_that_cannot_be_read_is_a_problem_for_an_optional_command()
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home, optional: true);
+        Directory.CreateDirectory(_project.Path);
+        File.SetUnixFileMode(_project.Path, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+            (listing.State, listing.Problem?.Reason).ShouldBe(
+                (WorkflowListingState.Problem, "Runs project.commands.check, and this project's .saffron/commands.yml can't be used: The folder could not be read."));
+        }
+        finally
+        {
+            File.SetUnixFileMode(_project.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task A_linked_project_saffron_folder_is_a_problem_for_an_optional_command()
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home, optional: true);
+        string real = Path.Combine(_folder, "real-saffron");
+        Directory.CreateDirectory(real);
+        Directory.CreateDirectory(Path.GetDirectoryName(_project.Path)!);
+        Directory.CreateSymbolicLink(_project.Path, real);
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single(found => found.File == "checked");
+
+        (listing.State, listing.Problem?.Reason).ShouldBe(
+            (WorkflowListingState.Problem, "Runs project.commands.check, and this project's .saffron/commands.yml can't be used: The file, or a folder on its way, is a symlink."));
+    }
+
+    [Theory]
+    [InlineData(null, "check")]
+    [InlineData("format: dotnet format\n", "check")]
+    [InlineData("check: make\n", null)]
+    public async Task A_ready_workflow_lists_the_optional_commands_the_project_lacks(string? file, string? missing)
+    {
+        // Infosec of 697f054, L-1: the menu says no tests will run before the thread starts.
+        WriteAgent(_home, "developer");
+        WriteChecked(_home, optional: true);
+        Directory.CreateDirectory(_project.Path);
+        if (file is not null)
+        {
+            Write(_project, "commands.yml", file);
+        }
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        string.Join(',', listing.MissingCommands ?? []).ShouldBe(missing ?? string.Empty);
     }
 
     [Fact]

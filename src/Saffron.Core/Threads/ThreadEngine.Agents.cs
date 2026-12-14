@@ -196,6 +196,9 @@ internal sealed partial class ThreadEngine
             Key = WorkflowKeys.Prefix + listing.File,
             Title = Cleaned(listing.Title) ?? listing.File,
             StepAgents = unavailable is null ? listing.StepAgents : null,
+
+            // Infosec of 697f054, L-1: said before the thread starts, in place of the steps' agents.
+            Note = unavailable is null && listing.MissingCommands is { Count: > 0 } missing ? SkipReasons.MenuLine(missing) : null,
         };
     }
 

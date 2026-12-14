@@ -195,6 +195,28 @@ public sealed class StagesProjectionTests
     }
 
     [Fact]
+    public void The_strip_pill_of_a_check_skipped_for_want_of_a_command_carries_its_line_and_a_branch_skip_does_not()
+    {
+        // Infosec of 697f054, L-1: a no-command skip is told apart from a branch not taken.
+        StripPill skipped = StagesProjection.Build(NoCheckCommand().Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
+        StripPill branch = StagesProjection.Build(NoCheckCommand(reason: null).Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
+
+        (skipped.Note, branch.Note).ShouldBe(("No check command; no tests ran.", (string?)null));
+    }
+
+    [Theory]
+    [InlineData(SkipReasons.NoCommand, "Review: approved, no tests ran")]
+    [InlineData(null, "Review: approved")]
+    public void The_headline_says_no_tests_ran_when_the_check_was_skipped_for_want_of_a_command(string? reason, string headline)
+    {
+        // Infosec of 697f054, L-1 (ADR 0064, Consequences): every summary of the run says that no tests ran.
+        string withHeadline = OptionalCheck.Replace("save_to: reports", "save_to: reports\n      headline: { title: Review, field: reviewer.verdict }", StringComparison.Ordinal);
+
+        StagesProjection.Build(NoCheckCommand(reason).Events, Parse(withHeadline)).Sections.SelectMany(section => section.Rows).Single(row => row.Kind == StageKind.Done)
+            .Note.ShouldBe(headline);
+    }
+
+    [Fact]
     public void A_skip_an_if_made_keeps_its_label_and_has_no_line()
     {
         StageRow check = StagesProjection.Build(NoCheckCommand(reason: null).Events, Parse(OptionalCheck)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
@@ -442,6 +464,25 @@ public sealed class StagesProjectionTests
         StageNext next = StageDetails.Build(log.Events, definition, "e1")!.Next!;
 
         (next.Result, next.Sentence, next.Kind).ShouldBe((false, "Passed this branch over: reviewer and 2 more were skipped.", StageNextKind.PassedBranchOver));
+    }
+
+    [Fact]
+    public void A_branch_passed_over_does_not_count_an_optional_step_skipped_in_the_branch_taken()
+    {
+        // Review of 697f054, Major 2: a skip for want of a command is not one the condition made.
+        WorkflowDefinition definition = Parse(
+            "name: B\nsteps:\n  - agent: developer\n  - if: developer.summary == \"x\"\n    steps:\n      - report: {}\n    else:\n      - id: check\n        run: project.commands.check\n        optional: true\n  - agent: closer\n");
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0)], begins: true);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Condition("e1", [new(1)], "if", result: false, round: null);
+        log.Skip("e1", "check", [new(1, Branch: "else"), new(0)], SkipReasons.NoCommand);
+        log.State("done");
+
+        StageNext next = StageDetails.Build(log.Events, definition, "e1")!.Next!;
+
+        (next.Kind, next.Sentence, next.Step, next.MoreSkipped).ShouldBe((StageNextKind.PassedBranchOver, "Passed this branch over.", (string?)null, 0));
     }
 
     [Fact]

@@ -123,7 +123,10 @@ public static class StageSentences
     {
         ArgumentNullException.ThrowIfNull(pill);
         string name = $"{pill.Label}, {MarkWord(pill.Mark)}";
-        return pill.IsCurrent ? $"{name}, {CurrentStep}" : name;
+        name = pill.IsCurrent ? $"{name}, {CurrentStep}" : name;
+
+        // ADR 0064 (review of 697f054, Major 4): a skip for want of a command says so, unlike a branch not taken.
+        return pill.Note is { Length: > 0 } note ? $"{name}. {note}" : name;
     }
 
     /// <summary>"Reviewer, step 3, round 1, done, changes requested", and ", open" for the opened row.</summary>

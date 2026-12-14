@@ -137,7 +137,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 WorkflowListingState state = load.Workflow is not null ? WorkflowListingState.Ready
                     : load.NotYet ? WorkflowListingState.NotYet
                     : WorkflowListingState.Problem;
-                listings.Add(new WorkflowListing(name, root.Kind, load.Title, load.Description, state, load.Problem, load.Workflow?.Workflow.StepAgents()));
+                listings.Add(new WorkflowListing(name, root.Kind, load.Title, load.Description, state, load.Problem, load.Workflow?.Workflow.StepAgents(),
+                    load.Workflow is { } ready ? MissingCommands(ready) : null));
             }
         }
 
@@ -304,8 +305,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
     /// <summary>
     /// The project's commands file when <paramref name="workflow"/> names a project command (feature 0016, section 6; AC-7), from
-    /// the project's root whichever root the workflow is in; null when it names none, or names only optional ones and there is
-    /// no file (ADR 0064, point 1). A workflow that needs one the project lacks, or that has no project, cannot run: the first
+    /// the project's root whichever root the workflow is in; null when it names none, or names only optional ones and the
+    /// project has no file (ADR 0064, point 1). With no project, any project command is a problem (ADR 0064, point 4). A workflow that needs one the project lacks, or that has no project, cannot run: the first
     /// such run step's line and the command are its problem. A file that is there and cannot be used is a problem whatever
     /// names it: it is never taken as no command.
     /// </summary>
@@ -321,38 +322,29 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         // The first step that needs the command, or for one only optional steps name, the first of those.
         int LineOf(string name) => workflow.AllBlocks().OfType<RunBlock>()
             .First(step => step.ProjectCommand == name && (!step.Optional || !required.Contains(name, StringComparer.Ordinal))).Line;
+        // ADR 0064, point 4 (ADR 0058, point 6): with no project, optional or not, a project command is a problem.
         if (roots.FirstOrDefault(root => root.Kind == DefinitionRootKind.Project) is not DefinitionRoot project)
         {
-            return required.Count == 0
-                ? null
-                : throw new DefinitionFormatException(LineOf(required[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{required[0]}, and a thread with no project has no project commands.");
-        }
-
-        string path = Path.Combine(project.Path, CommandsFile.FileName);
-        if (!File.Exists(path) && !IsLink(path))
-        {
-            return required.Count == 0
-                ? null
-                : throw new DefinitionFormatException(LineOf(required[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{required[0]}, and this project has no .saffron/{CommandsFile.FileName}.");
+            throw new DefinitionFormatException(LineOf(named[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{named[0]}, and a thread with no project has no project commands.");
         }
 
         string first = named[0];
-        LoadedCommands commands;
+        LoadedCommands? commands;
         try
         {
-            string? real = FolderPaths.Resolved(project.Path);
-            if (HasLinkFrom(project.Path, path) || real is null || !IsWhereExpected(project.Path, project.Path, real))
-            {
-                throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
-            }
-
-            byte[] bytes = await ReadFileAsync(path, CommandsFile.MaxBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
-            commands = new LoadedCommands(bytes, Hash(bytes), CommandsFile.Parse(yaml, Decode(bytes)));
+            commands = await ReadCommandsAsync(project, cancellationToken).ConfigureAwait(false);
         }
         catch (DefinitionFormatException exception)
         {
             string where = exception.Line is int line ? string.Create(CultureInfo.InvariantCulture, $"line {line}: ") : string.Empty;
             throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project's .saffron/{CommandsFile.FileName} can't be used: {where}{exception.Message}");
+        }
+
+        if (commands is null)
+        {
+            return required.Count == 0
+                ? null
+                : throw new DefinitionFormatException(LineOf(required[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{required[0]}, and this project has no .saffron/{CommandsFile.FileName}.");
         }
 
         if (required.FirstOrDefault(name => !commands.Commands.ContainsKey(name)) is string missing)
@@ -362,6 +354,89 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
         return commands;
     }
+
+    /// <summary>The optional commands a ready workflow names that the project lacks, each once, in file order (ADR 0064); null for none.</summary>
+    private static List<string>? MissingCommands(LoadedWorkflow workflow)
+    {
+        List<string> missing = [.. workflow.Workflow.ProjectCommands().Where(name => workflow.Commands?.Commands.ContainsKey(name) != true)];
+        return missing.Count == 0 ? null : missing;
+    }
+
+    /// <summary>
+    /// The project's commands file, or null only when it is not there at all (infosec of 697f054, L-2): no <c>.saffron</c>
+    /// folder, or no entry of that name in it. A linked <c>.saffron</c>, a folder that cannot be read, a link, a dangling link
+    /// or a folder in the file's place is a problem, never taken as no command.
+    /// </summary>
+    private async Task<LoadedCommands?> ReadCommandsAsync(DefinitionRoot project, CancellationToken cancellationToken)
+    {
+        string folder = Path.TrimEndingDirectorySeparator(project.Path);
+        if (!HasEntry(Path.GetDirectoryName(folder)!, Path.GetFileName(folder)))
+        {
+            return null;
+        }
+
+        if (IsLink(folder))
+        {
+            throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
+        }
+
+        if (!HasEntry(folder, CommandsFile.FileName))
+        {
+            return null;
+        }
+
+        string path = Path.Combine(folder, CommandsFile.FileName);
+        try
+        {
+            string? real = FolderPaths.Resolved(folder);
+            if (HasLinkFrom(folder, path) || real is null || !IsWhereExpected(folder, folder, real))
+            {
+                throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
+            }
+
+            byte[] bytes = await ReadFileAsync(path, CommandsFile.MaxBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
+            return new LoadedCommands(bytes, Hash(bytes), CommandsFile.Parse(yaml, Decode(bytes)));
+        }
+        catch (IOException)
+        {
+            throw new DefinitionFormatException(null, "The file could not be read.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new DefinitionFormatException(null, "The file could not be read.");
+        }
+    }
+
+    /// <summary>Whether <paramref name="folder"/> has an entry named <paramref name="name"/>, of any kind; a folder that cannot be read is a problem.</summary>
+    private static bool HasEntry(string folder, string name)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(folder, name, ExactName).Any();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            throw new DefinitionFormatException(null, "The folder could not be read.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new DefinitionFormatException(null, "The folder could not be read.");
+        }
+    }
+
+    /// <summary>One entry by its exact name: no wildcards, case as written, nothing passed over.</summary>
+    private static readonly EnumerationOptions ExactName = new()
+    {
+        MatchType = MatchType.Simple,
+        MatchCasing = MatchCasing.CaseSensitive,
+        IgnoreInaccessible = false,
+        AttributesToSkip = 0,
+        RecurseSubdirectories = false,
+    };
 
     private async Task<AgentLoad> LoadFileAsync(IReadOnlyList<DefinitionRoot> roots, DefinitionRoot root, string file, ModelList modelList, CancellationToken cancellationToken)
     {
