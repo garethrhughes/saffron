@@ -53,7 +53,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     private readonly ScopeWrapper? _wrapper;
 
-    public bool NetworkRunsScopeAbstractSockets => _landlockAbi >= Landlock.ScopeAbi && _wrapper is not null;
+    /// <summary>
+    /// Where the kernel can scope abstract sockets, every network run is scoped or refused (infosec R2-1): without the
+    /// scoped mode, <see cref="SandboxReasons.ScopeUnavailable"/>; with it loaded from a folder a command may write,
+    /// <see cref="SandboxReasons.ScopeWrapperWritable"/>.
+    /// </summary>
+    public bool NetworkRunsScopeAbstractSockets => _landlockAbi >= Landlock.ScopeAbi;
 
     /// <summary>The distribution's bwrap. Never looked up on PATH.</summary>
     public const string BwrapPath = "/usr/bin/bwrap";
@@ -287,6 +292,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
 
+        // ADR 0068, point 10 (infosec R2-1): where the kernel can scope a network run, it is never run unscoped.
+        if (policy.Network && NetworkRunsScopeAbstractSockets && _wrapper is null)
+        {
+            throw new SandboxStartException(SandboxReasons.ScopeUnavailable);
+        }
+
         // Feature 0024, AC-5: a network run's resolver file, laid in the sandbox's own /run with the policy's files.
         policy = ResolvConf.WithResolver(policy);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
@@ -300,6 +311,14 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         if (toolchains.Refused > 0)
         {
             ToolchainsRefused(logger, toolchains.Refused);
+        }
+
+        // Round 3, reviewer Minor 1: the scoped mode loads its files before it scopes itself, so none may lie where a command
+        // can write: this run's working folder (and every folder bound writable in it), or another folder commands may write.
+        if (resolved.Network && _wrapper is not null
+            && _wrapper.LoadsFromAny([resolved.WorkingDirectory, policy.WorkingDirectory, .. resolved.Toolchains?.WritableFolders ?? []]))
+        {
+            throw new SandboxStartException(SandboxReasons.ScopeWrapperWritable);
         }
 
         if (outsideHidden > 0)
@@ -574,11 +593,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return new BwrapProcess(process);
     }
 
+    /// <summary>How every line <see cref="ScopedExec"/> writes begins.</summary>
+    internal const string ScopedExecLine = "saffron: scoped exec: ";
+
     public string? ReasonFor(string controlText)
     {
         ArgumentNullException.ThrowIfNull(controlText);
         foreach (string line in controlText.Split('\n'))
         {
+            // Infosec R2-2: the scoped mode's own line (it exits 126): the network run was never started scoped.
+            if (line.StartsWith(ScopedExecLine, StringComparison.Ordinal))
+            {
+                return SandboxReasons.ScopeUnavailable;
+            }
+
             if (!line.StartsWith("bwrap: ", StringComparison.Ordinal))
             {
                 continue;

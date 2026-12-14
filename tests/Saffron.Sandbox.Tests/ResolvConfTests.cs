@@ -92,7 +92,7 @@ public sealed class ResolvConfTests : IDisposable
     }
 
     [Fact]
-    public void A_link_to_a_pipe_lays_nothing_and_does_not_wait_for_a_writer()
+    public async Task A_link_to_a_pipe_lays_nothing_and_does_not_wait_for_a_writer()
     {
         // Review round 1, m2 and infosec N-1: opened without following a link, and judged on the handle; a pipe is never read.
         string pipe = Path.Combine(_root, "run", "pipe.conf");
@@ -105,7 +105,8 @@ public sealed class ResolvConfTests : IDisposable
 
         LinkTo(pipe);
 
-        ResolvConf.LaidFor(Link, Run).ShouldBeNull();
+        // Only a guard: an open that waited for a writer fails here rather than hanging the run.
+        (await Task.Run(() => ResolvConf.LaidFor(Link, Run), TestContext.Current.CancellationToken).WaitAsync(SandboxRig.HangGuard, TestContext.Current.CancellationToken)).ShouldBeNull();
     }
 
     [Fact]

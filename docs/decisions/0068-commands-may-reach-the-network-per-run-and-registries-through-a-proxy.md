@@ -80,9 +80,11 @@ sandbox. Agents then ask the user to run them by hand, or work around the failur
     own binary in a small mode (`--saffron-scoped-exec`, `Saffron.Sandbox.ScopedExec`, checked first in the Linux head's
     `Main`): that process sets no_new_privs, scopes itself to abstract sockets (no file system or network rights handled)
     and execs `/usr/bin/bwrap`, and nothing else; nothing of the app is restricted, and nothing new runs inside the sandbox.
-    Scoping needs both ABI 6 and the wrapper: a sandbox built without one (a test's) says it does not scope, and the card
-    says abstract sockets are reachable. Landlock refuses with EPERM, which the self-test's probes count as out of reach for
+    Only a kernel without ABI 6 leaves abstract sockets reachable, and the card says so (round 3; round 2 also counted a
+    missing wrapper, now refused). Landlock refuses with EPERM, which the self-test's probes count as out of reach for
     an abstract socket only. A later helper (feature 0025) can be a second mode beside this one.
+    Round 3: where ABI 6 is offered a network run is scoped or refused (`scope_unavailable`), never run unscoped, and it is
+    refused (`scope_wrapper_writable`) when the mode's own files lie in a folder a command may write.
 
 ## Consequences
 

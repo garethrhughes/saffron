@@ -1,7 +1,7 @@
 # 0024 — Network for an approved run
 
 **Date:** 2026-12-15
-**Status:** Built (2026-12-15); round 2 built after the reviewer's BLOCK and infosec's M-1 and M-2 (ADR 0068, point 10); reviewer and infosec to re-check
+**Status:** Built (2026-12-15): reviewer passed with comments, infosec approved with comments, after three rounds
 **Source:** Manual. Gareth Hughes, 2026-12-15: "How much effort is it to allow network? npm and nuget are obviously going to
 need network access", then "both" (a network run approved per run, and registries through a proxy). Decisions:
 [ADR 0068](../decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1 to 3, 8 and 9.
@@ -172,7 +172,7 @@ re-confirmation (ADR 0068, point 10). Decided on record:
   runtime it runs on, for a framework-dependent build. Nothing of the app is restricted, nothing new runs inside the
   sandbox, and nothing new is shipped. Feature 0025's helper can be a second mode beside this one. Landlock code and the
   mode live in `Saffron.Sandbox` (`Landlock`, `ScopedExec`, `ScopeWrapper`); the composition root builds the wrapper.
-- **Where the kernel cannot scope** (Landlock ABI below 6, or no wrapper), the run goes on, and the card adds "On this
+- **Where the kernel cannot scope** (Landlock ABI below 6; round 3 refuses a run with no wrapper), the run goes on, and the card adds "On this
   computer it can also reach abstract sockets, such as the display's." (placeholder, DQ-232). The sandbox says which
   (`ICommandSandbox.NetworkRunsScopeAbstractSockets`), and the engine reads it through `CommandRunner`.
 - **The network self-test** listens on a path socket and, where scoped, an abstract one. Landlock refuses with EPERM, which
@@ -198,4 +198,35 @@ re-confirmation (ADR 0068, point 10). Decided on record:
 Host-only evidence, round 2 (Linux 7.0, Landlock ABI 8): `NetworkProbeTests`, 15 of 15. A host abstract socket is
 refused with EPERM in a network run; the command's own abstract socket works; with ABI 5 assumed, the run reaches the host's
 socket and the sandbox says it does not scope; both probes read EPERM as out of reach; the earlier six still pass.
+
+## As built, round 3
+
+After the reviewer's PASS WITH COMMENTS and infosec's APPROVED WITH COMMENTS on round 2, and feature 0026's review. Decided on
+record:
+
+- **The scope fails closed (infosec R2-1).** Where the kernel offers Landlock ABI 6, every network run is scoped or
+  refused: with no scoped mode (`ScopeWrapper.ForThisProcess` gave none), `scope_unavailable`. The card's "abstract sockets
+  are reachable" sentence is only for a kernel without ABI 6 (`NetworkRunsScopeAbstractSockets` now says what the kernel
+  can do). Ordinary runs are unaffected.
+- **The mode's files must not be writable by commands (reviewer Minor 1).** The scoped mode loads the app's program,
+  assembly and runtime before it scopes itself. A network run is refused with `scope_wrapper_writable` when any of those
+  folders (`ScopeWrapper.LoadedFrom`) is, or lies in, the run's working folder (as given and resolved; every writable bind
+  lies in it) or another folder commands may write (the toolchain request's writable folders). This catches a dev build
+  run from inside the project its thread works in. Decided on record; no hash of the files is taken.
+- **A mode failure is a sandbox refusal (infosec R2-2).** `ReasonFor` reads the mode's `saffron: scoped exec:` line (it
+  exits 126 with it) as `scope_unavailable`, so the agent and the row are told the network run was refused, never given
+  an empty result.
+- **No diagnostics in the mode (R2-4, reviewer Minor 2).** Its environment is the `DOTNET_ROOT*` variables and
+  `DOTNET_EnableDiagnostics=0`, nothing else; tested exactly.
+- **Refusals tested in a child process (reviewer Minor 3).** `ScopedExec.IsAllowed` is the pure check, with unit tests;
+  the refusal itself runs the built app with the mark and checks exit 126 and the one line, so a regression cannot exec
+  over the test host.
+- **A repeated key is refused (feature 0026's review).** A `run` input with any key twice, at any depth (above all
+  `network`), is refused before any decision: "The input has a repeated key. Nothing ran." Feature 0026 reads `network`
+  last-wins; no reader now sees such an input.
+- The pipe test runs under `SandboxRig.HangGuard`, so an open that waited would fail rather than hang.
+- The new reasons' sentences say only the network run was refused, and to run it without the network.
+- R-078 says both: closed or refused where ABI 6 is offered; a setuid bwrap refuses network runs only there.
+- Mutations: dropping the fail-closed check, or the writable check, each turns its test red; the reason mapping and the
+  repeated-key check were red before they were written.
 

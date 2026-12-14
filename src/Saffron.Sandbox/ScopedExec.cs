@@ -31,6 +31,13 @@ public static unsafe partial class ScopedExec
         return args.Count > 0 && args[0] == Mark;
     }
 
+    /// <summary>Whether <paramref name="args"/> ask for this mode and name the distribution's bwrap, exactly, as the program: nothing else is run.</summary>
+    public static bool IsAllowed(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return IsAsked(args) && args.Count >= 2 && string.Equals(args[1], LinuxCommandSandbox.BwrapPath, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Scopes this process and execs bwrap with <paramref name="args"/> after the mark and bwrap's path; returns only when it
     /// could not, with <see cref="Refused"/>, having written one line to standard error (the run's, which the self-test reads).
@@ -39,7 +46,7 @@ public static unsafe partial class ScopedExec
     public static int Run(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (!IsAsked(args) || args.Count < 2 || args[1] != LinuxCommandSandbox.BwrapPath)
+        if (!IsAllowed(args))
         {
             return Failed("only " + LinuxCommandSandbox.BwrapPath + " may be started");
         }
@@ -84,7 +91,7 @@ public static unsafe partial class ScopedExec
     {
         // The one place this mode writes: there is no log, and the run's standard error is where the sandbox looks.
         using Stream error = Console.OpenStandardError();
-        error.Write(Encoding.UTF8.GetBytes("saffron: scoped exec: " + why + "\n"));
+        error.Write(Encoding.UTF8.GetBytes(LinuxCommandSandbox.ScopedExecLine + why + "\n"));
         return Refused;
     }
 
@@ -101,6 +108,36 @@ public sealed record ScopeWrapper(string Program, IReadOnlyList<string> LeadingA
 {
     /// <summary>What a framework-dependent apphost needs to find the runtime; nothing else of the app's environment is passed.</summary>
     private static readonly string[] RuntimeVariables = ["DOTNET_ROOT", "DOTNET_ROOT_X64", "DOTNET_ROOT_ARM64"];
+
+    /// <summary>Reviewer R2-4, Minor 2: no diagnostics port, dump or trace in the scoped mode.</summary>
+    private const string DiagnosticsOff = "DOTNET_EnableDiagnostics";
+
+    /// <summary>
+    /// The folders whose files the mode loads before it scopes itself: the program's, the entry assembly's and the runtime's.
+    /// A command able to write any of them could change what runs unscoped (<see cref="LoadsFromAny"/>).
+    /// </summary>
+    public IReadOnlyList<string> LoadedFrom { get; init; } = [];
+
+    /// <summary>
+    /// Reviewer Minor 1, round 2: whether any of <see cref="LoadedFrom"/> is, or lies inside, one of <paramref name="writable"/>
+    /// (as given, or through its links).
+    /// </summary>
+    public bool LoadsFromAny(IReadOnlyList<string> writable)
+    {
+        ArgumentNullException.ThrowIfNull(writable);
+        List<string> folders = [.. writable.SelectMany(Forms)];
+        return LoadedFrom.SelectMany(Forms).Any(loaded => folders.Any(folder => BwrapArguments.IsInside(loaded, folder)));
+    }
+
+    private static IEnumerable<string> Forms(string folder)
+    {
+        string trimmed = folder.Length > 1 ? folder.TrimEnd('/') : folder;
+        yield return trimmed;
+        if (Core.Diagnostics.FolderPaths.Resolved(trimmed) is string resolved && !string.Equals(resolved, trimmed, StringComparison.Ordinal))
+        {
+            yield return resolved;
+        }
+    }
 
     /// <summary>
     /// The wrapper for the process at <paramref name="processPath"/> (<c>Environment.ProcessPath</c>), whose entry assembly is
@@ -136,7 +173,10 @@ public sealed record ScopeWrapper(string Program, IReadOnlyList<string> LeadingA
             passed[RuntimeVariables[0]] = root;
         }
 
-        return new ScopeWrapper(processPath, underHost ? [entryAssembly!] : [], passed);
+        List<string> loadedFrom = [.. new[] { processPath, entryAssembly }.OfType<string>().Where(path => path.Length > 0).Select(path => Path.GetDirectoryName(path) ?? "/")];
+        loadedFrom.AddRange(passed.Values);
+        passed[DiagnosticsOff] = "0";
+        return new ScopeWrapper(processPath, underHost ? [entryAssembly!] : [], passed) { LoadedFrom = [.. loadedFrom.Distinct(StringComparer.Ordinal)] };
     }
 
     /// <summary>The install root of a shared runtime folder (<c>&lt;root&gt;/shared/Microsoft.NETCore.App/&lt;version&gt;</c>); null for any other folder.</summary>

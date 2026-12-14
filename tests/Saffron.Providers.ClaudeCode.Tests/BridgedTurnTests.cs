@@ -281,6 +281,22 @@ public sealed class BridgedTurnTests : IDisposable
         (reply.Text, reply.IsError, _fixture.Host.Commands.Count).ShouldBe((PermissionTool.NetworkNotBooleanMessage, true, 0));
     }
 
+    [Theory]
+    [InlineData("""{"command":"npm ci","network":false,"network":true}""")]
+    [InlineData("""{"command":"npm ci","network":true,"network":false}""")]
+    [InlineData("""{"command":"ls","command":"npm ci"}""")]
+    public async Task A_run_input_with_a_repeated_key_is_refused_and_nothing_is_asked(string input)
+    {
+        // Feature 0026's review: a reader that takes the last of a repeated key and one that takes the first must never
+        // disagree about whether a run has the network, so no such input is read at all.
+        PermissionTool tool = new(_fixture.Host, _fixture.ToolRequest(), new TurnClock(_fixture.Time), _fixture.Log, Token);
+        BridgeCall call = new("run", JsonElement.Parse(input), JsonElement.Parse("""{"claudecode/toolUseId":"toolu_9"}"""));
+
+        BridgeReply reply = await tool.HandleAsync(call, Token);
+
+        (reply.Text, reply.IsError, _fixture.Host.Commands.Count).ShouldBe((PermissionTool.RepeatedKeyMessage, true, 0));
+    }
+
     /// <summary>Y-4: the claimed bridge's connection ended; the turn fails at once.</summary>
     [Fact]
     public async Task A_lost_bridge_fails_the_turn_as_bridge_lost()

@@ -32,6 +32,12 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
     /// <summary>Feature 0024 (review round 1, suggestion): a <c>run</c> call whose <c>network</c> is there but not a JSON boolean.</summary>
     public const string NetworkNotBooleanMessage = "network must be true or false. Nothing ran.";
 
+    /// <summary>
+    /// Feature 0024, round 3 (from feature 0026's review): an input with a key twice, at any depth, is refused before any
+    /// decision, so no two readers (first wins, last wins) can disagree about it, above all about <c>network</c>.
+    /// </summary>
+    public const string RepeatedKeyMessage = "The input has a repeated key. Nothing ran.";
+
     /// <summary>The key under the request's <c>_meta</c> where the CLI puts the call's tool-use id (C-3, CLI 2.1.334).</summary>
     public const string ToolUseIdKey = "claudecode/toolUseId";
 
@@ -113,6 +119,12 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     private async ValueTask<BridgeReply> RunAsync(BridgeCall forwarded, CancellationToken cancellationToken)
     {
+        if (HasRepeatedKey(forwarded.Arguments))
+        {
+            PermissionToolCall(logger, "unreadable", ToolEffect.Runs, ToolVerdict.NotGranted, PermissionFlags.None);
+            return BridgeReply.Failure(RepeatedKeyMessage);
+        }
+
         if (HasNonBooleanNetwork(forwarded.Arguments))
         {
             PermissionToolCall(logger, "unreadable", ToolEffect.Runs, ToolVerdict.NotGranted, PermissionFlags.None);
@@ -185,7 +197,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
         // Feature 0024, AC-1: a JSON true asks for the network; false or no field is a command without it; anything else is
         // not read as either (RunAsync tells the agent so).
-        if (HasNonBooleanNetwork(input))
+        if (HasNonBooleanNetwork(input) || HasRepeatedKey(input))
         {
             return null;
         }
@@ -204,6 +216,29 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
     }
 
     /// <summary>The arguments have a <c>network</c> field that is neither JSON <c>true</c> nor <c>false</c>.</summary>
+    /// <summary>Whether an object anywhere in <paramref name="value"/> holds a key twice (see <see cref="RepeatedKeyMessage"/>).</summary>
+    private static bool HasRepeatedKey(JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                HashSet<string> names = new(StringComparer.Ordinal);
+                foreach (JsonProperty property in value.EnumerateObject())
+                {
+                    if (!names.Add(property.Name) || HasRepeatedKey(property.Value))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            case JsonValueKind.Array:
+                return value.EnumerateArray().Any(HasRepeatedKey);
+            default:
+                return false;
+        }
+    }
+
     private static bool HasNonBooleanNetwork(JsonElement input) =>
         input.ValueKind == JsonValueKind.Object && input.TryGetProperty("network", out JsonElement network)
         && network.ValueKind is not (JsonValueKind.True or JsonValueKind.False);
