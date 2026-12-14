@@ -9,8 +9,11 @@ namespace Saffron.Core.Commits;
 /// It ran in a session of its own (ADR 0052): a workflow step always does; a one-agent thread's turn only when it is the thread's
 /// first (a reply asked for again is the same turn).
 /// </param>
+/// <param name="AgentRoot">The root its agent was copied from (<c>project</c>, <c>home</c>, <c>saffron</c>); null when not known.</param>
+/// <param name="WorkflowRoot">The root its workflow was copied from; null for a one-agent thread.</param>
 internal sealed record ReviewerExecution(
-    string Id, string Agent, string? Step, long StartedSeq, long FinishedSeq, string Outcome, JsonElement? Output, DateTimeOffset At, bool Fresh);
+    string Id, string Agent, string? Step, long StartedSeq, long FinishedSeq, string Outcome, JsonElement? Output, DateTimeOffset At, bool Fresh,
+    string? AgentRoot = null, string? WorkflowRoot = null);
 
 /// <summary>The thread's history, as far as a review's coverage needs it.</summary>
 /// <param name="Rows">The written snapshots, in order.</param>
@@ -53,12 +56,15 @@ internal static class ReviewCoverage
 
     private static (ReviewerCheck Check, ReviewerExecution? By) CheckOne(ReviewRequirement requirement, ReviewHistory history, string tree)
     {
-        ReviewerExecution? newest = history.Executions
-            .Where(execution => execution.Agent == requirement.Agent && execution.Fresh && execution.Outcome == Threads.StepOutcomes.Completed)
-            .MaxBy(execution => execution.FinishedSeq);
+        List<ReviewerExecution> reviews = [.. history.Executions
+            .Where(execution => execution.Agent == requirement.Agent && execution.Fresh && execution.Outcome == Threads.StepOutcomes.Completed)];
+        ReviewerExecution? newest = reviews.Where(execution => Trusted(requirement, execution)).MaxBy(execution => execution.FinishedSeq);
         if (newest is null)
         {
-            return (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotReviewed, Review: null), null);
+            // A review from a root the rule does not trust is named, so the panel can say why it does not count.
+            return reviews.MaxBy(execution => execution.FinishedSeq) is { } untrusted
+                ? (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotTrusted, new ReviewRef(untrusted.Id, untrusted.Step, untrusted.At)), null)
+                : (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotReviewed, Review: null), null);
         }
 
         ReviewRef review = new(newest.Id, newest.Step, newest.At);
@@ -72,6 +78,19 @@ internal static class ReviewCoverage
             ? (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.Passed, review), newest)
             : (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.DidNotPass, review), null);
     }
+
+    /// <summary>
+    /// Whether <paramref name="execution"/> may speak for <paramref name="requirement"/> (ADR 0063, point 11): its agent and its
+    /// workflow both from the home folder or Saffron's own root, so a repository cannot ship a reviewer that always passes, nor a
+    /// workflow that feeds the user's reviewer what to say. Only a rule the user wrote naming the project's agent counts that one,
+    /// in any workflow. A root not known (an event written before roots were recorded) is not trusted.
+    /// </summary>
+    internal static bool Trusted(ReviewRequirement requirement, ReviewerExecution execution) =>
+        requirement.FromProject
+            ? execution.AgentRoot == Threads.ThreadEngine.RootProject
+            : IsTrustedRoot(execution.AgentRoot) && (execution.WorkflowRoot is null || IsTrustedRoot(execution.WorkflowRoot));
+
+    private static bool IsTrustedRoot(string? root) => root is Threads.ThreadEngine.RootHome or Threads.ThreadEngine.RootSaffron;
 
     /// <summary>
     /// The tree the execution reviewed, when it is still the thread's: the newest snapshot written before it finished (its own

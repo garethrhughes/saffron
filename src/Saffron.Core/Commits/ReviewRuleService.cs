@@ -5,6 +5,7 @@ using Saffron.Contracts.Commits;
 using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Commits;
 
@@ -169,7 +170,7 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
     }
 
     private static ReviewRequirement[] RuleOf(StoredRule? stored) =>
-        stored?.Reviewers is { } reviewers ? [.. reviewers.Select(reviewer => new ReviewRequirement(reviewer.Agent, reviewer.Condition))] : DefaultRule;
+        stored?.Reviewers is { } reviewers ? [.. reviewers.Select(reviewer => reviewer.Requirement())] : DefaultRule;
 
     /// <summary>What a suggestion adds: the requirements the rule does not already have, by agent and condition alike.</summary>
     private static IEnumerable<ReviewRequirement> Adds(IReadOnlyList<ReviewRequirement> rule, IReadOnlyList<ReviewRequirement> suggested) =>
@@ -217,7 +218,7 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
             StoredRule? stored = JsonSerializer.Deserialize(json, ReviewRuleJson.Default.StoredRule);
             if (stored is null
                 || (stored.Reviewers is { } reviewers
-                    && Check([.. reviewers.Select(reviewer => new ReviewRequirement(reviewer.Agent ?? string.Empty, reviewer.Condition ?? string.Empty))]) is not null))
+                    && Check([.. reviewers.Select(reviewer => new ReviewRequirement(reviewer.Agent ?? string.Empty, reviewer.Condition ?? string.Empty, reviewer.FromProject == true))]) is not null))
             {
                 return (null, false);
             }
@@ -287,7 +288,9 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
             return Refused(id, where + failure.Message);
         }
 
-        static Suggested Refused(string id, string problem) => new(id, [], $".saffron/{ReviewRuleView.SuggestionFile} can't be used: {problem}");
+        // The reason can echo the file's text (a key, a name): drawn as DefinitionProblem draws one (infosec over stream A, L-1).
+        static Suggested Refused(string id, string problem) =>
+            new(id, [], HiddenCharacters.Replace($".saffron/{ReviewRuleView.SuggestionFile} can't be used: {problem}"));
     }
 
     /// <summary>
@@ -344,11 +347,16 @@ internal sealed record StoredRule(
     [property: JsonPropertyName("reviewers")] StoredRequirement[]? Reviewers,
     [property: JsonPropertyName("answered")] string? Answered);
 
+/// <param name="FromProject">True only when the user named the project's own agent (ADR 0063, point 11); absent otherwise.</param>
 internal sealed record StoredRequirement(
     [property: JsonPropertyName("agent")] string Agent,
-    [property: JsonPropertyName("condition")] string Condition)
+    [property: JsonPropertyName("condition")] string Condition,
+    [property: JsonPropertyName("from_project")] bool? FromProject = null)
 {
-    public static StoredRequirement Of(ReviewRequirement requirement) => new(requirement.Agent, requirement.Condition);
+    public static StoredRequirement Of(ReviewRequirement requirement) =>
+        new(requirement.Agent, requirement.Condition, requirement.FromProject ? true : null);
+
+    public ReviewRequirement Requirement() => new(Agent, Condition, FromProject == true);
 }
 
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

@@ -29,14 +29,14 @@ internal sealed class NoYamlReader : IYamlReader
 
 internal sealed partial class ThreadEngine
 {
-    private const string RootProject = "project";
+    internal const string RootProject = "project";
 
     /// <summary>The definition a thread's agent was copied from, for the failure card's Open the agent (DQ-86); null for the assistant.</summary>
     private static DefinitionRef? AgentRefOf(ThreadAgent? agent) => agent is null
         ? null
         : new DefinitionRef(DefinitionKind.Agent, agent.Name, OriginOfCopy(agent.Copy.AgentRoot));
-    private const string RootHome = "home";
-    private const string RootSaffron = "saffron";
+    internal const string RootHome = "home";
+    internal const string RootSaffron = "saffron";
 
     /// <summary>
     /// A hidden shipped file's reason (feature 0016, section 9), naming the root whose file of the same name hides it, so a
@@ -74,6 +74,14 @@ internal sealed partial class ThreadEngine
     };
 
     /// <summary>The origin of a thread's copy, from the root name it was stored with.</summary>
+    /// <summary>The copy's root name of a workflow from <paramref name="from"/>, as its agents' copies name theirs.</summary>
+    private static string RootNameOf(AgentOrigin from) => from switch
+    {
+        AgentOrigin.EveryProject => RootHome,
+        AgentOrigin.Saffron => RootSaffron,
+        _ => RootProject,
+    };
+
     private static AgentOrigin OriginOfCopy(string root) => root switch
     {
         RootProject => AgentOrigin.Project,

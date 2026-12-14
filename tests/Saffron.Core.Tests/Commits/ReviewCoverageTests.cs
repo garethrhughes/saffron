@@ -24,8 +24,8 @@ public sealed class ReviewCoverageTests
         new("t1", n, kind, "commit-" + n, tree, null, null, seq, Gap: false, SnapshotSkips.None, At);
 
     private static ReviewerExecution Review(long started, long finished, string verdict = "pass", string agent = "reviewer", string? step = "review", bool fresh = true,
-        string outcome = StepOutcomes.Completed) =>
-        new("e" + started, agent, step, started, finished, outcome, JsonElement.Parse($$"""{"verdict":"{{verdict}}","summary":"ok"}"""), At, fresh);
+        string outcome = StepOutcomes.Completed, string? agentRoot = "saffron", string? workflowRoot = "home") =>
+        new("e" + started, agent, step, started, finished, outcome, JsonElement.Parse($$"""{"verdict":"{{verdict}}","summary":"ok"}"""), At, fresh, agentRoot, workflowRoot);
 
     /// <summary>Baseline at 1, the developer's change at 3, the review from 5 to 8, the turn's end at 9.</summary>
     private static ReviewHistory Workflow(ReviewerExecution review, params SnapshotRecord[] more) =>
@@ -150,5 +150,41 @@ public sealed class ReviewCoverageTests
         IReadOnlyList<ReviewRequirement> rule = [new("reviewer", condition)];
 
         ReviewCoverage.Check(rule, Workflow(Review(5, 8)), Reviewed).Check.Met.ShouldBe(met);
+    }
+
+    [Theory]
+    [InlineData("home", "home", false, true)]
+    [InlineData("saffron", "saffron", false, true)]
+    [InlineData("home", null, false, true)]
+    [InlineData("project", "home", false, false)]
+    [InlineData("home", "project", false, false)]
+    [InlineData(null, "home", false, false)]
+    [InlineData("elsewhere", "home", false, false)]
+    [InlineData("project", "project", true, true)]
+    [InlineData("project", null, true, true)]
+    [InlineData("home", "home", true, false)]
+    public void A_review_is_trusted_only_from_the_home_or_saffron_root_unless_the_rule_names_the_projects_agent(
+        string? agentRoot, string? workflowRoot, bool fromProject, bool trusted)
+    {
+        // ADR 0063, point 11.
+        ReviewCoverage.Trusted(new ReviewRequirement("reviewer", "verdict == \"pass\"", fromProject), Review(5, 8, agentRoot: agentRoot, workflowRoot: workflowRoot))
+            .ShouldBe(trusted);
+    }
+
+    [Fact]
+    public void An_untrusted_pass_is_named_not_trusted_and_does_not_meet_the_rule()
+    {
+        (ReviewCheck check, _) = ReviewCoverage.Check(DefaultRule, Workflow(Review(5, 8, agentRoot: "project")), Reviewed);
+
+        (check.Met, check.Reviewers.Single().Status).ShouldBe((false, ReviewerStatus.NotTrusted));
+    }
+
+    [Fact]
+    public void A_trusted_pass_counts_though_an_untrusted_one_ran_after_it()
+    {
+        ReviewHistory history = Workflow(Review(5, 8));
+        history = history with { Executions = [.. history.Executions, Review(9, 9, verdict: "block", agentRoot: "project")] };
+
+        ReviewCoverage.Check(DefaultRule, history, Reviewed).Check.Met.ShouldBeTrue();
     }
 }

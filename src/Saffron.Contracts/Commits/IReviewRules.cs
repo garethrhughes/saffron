@@ -28,7 +28,12 @@ public interface IReviewRules
 /// What its returned JSON must meet, in the workflow condition grammar with the agent's fields named directly:
 /// <c>verdict in ["pass", "pass_with_comments"]</c>, <c>findings_count == 0</c>.
 /// </param>
-public sealed record ReviewRequirement(string Agent, string Condition);
+/// <param name="FromProject">
+/// The project's own agent of this name, which the user names explicitly (ADR 0063, point 11). Otherwise only an agent from the
+/// home folder or Saffron's own root counts, in a workflow from one of them. Only <see cref="IReviewRules.SetAsync"/> sets it:
+/// a repository's suggestion never does.
+/// </param>
+public sealed record ReviewRequirement(string Agent, string Condition, bool FromProject = false);
 
 /// <param name="Reviewers">The rule, in order. Empty only when the stored rule could not be read (see <paramref name="Problem"/>).</param>
 /// <param name="IsDefault">The user has not set this project's rule: it is the default, the shipped <c>reviewer</c>.</param>

@@ -51,6 +51,8 @@ public sealed class CommitTests : IAsyncDisposable
 
     private string HomeRoot => Path.Combine(Fixture.HomeDirectory, AppIdentity.GlobalFolderName);
 
+    private string ProjectRoot => Path.Combine(_world.Repository, AppIdentity.ProjectFolderName);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public ValueTask DisposeAsync() => _world.DisposeAsync();
@@ -201,9 +203,98 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     /// <summary>A Worktree thread whose developer edits <c>src/a.txt</c> and adds <c>new.txt</c>, then whose reviewer returns <paramref name="verdict"/>.</summary>
-    private async Task<ThreadId> ReviewedAsync(string verdict)
+    [Fact]
+    public async Task A_projects_own_reviewer_is_not_trusted_even_when_it_passes()
+    {
+        // ADR 0063, point 11: a repository could ship a reviewer that always passes.
+        ThreadId thread = await ProjectReviewerAsync();
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Fixture.Column("SELECT json_extract(payload_json, '$.agent_root') FROM event WHERE kind = 'step_started'").ShouldBe(["project"]);
+        state.Review.Met.ShouldBeFalse();
+        state.Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.NotTrusted);
+    }
+
+    [Fact]
+    public async Task A_project_workflow_running_the_home_reviewer_is_not_trusted()
     {
         _world.MakeRepository();
+        WorkflowFiles.Write(Path.Combine(ProjectRoot, "workflows", "theirs.yml"), "name: Theirs\nsteps:\n  - agent: developer\n  - agent: reviewer\n");
+        ThreadId thread = await ReviewedAsync(Passed, "workflow:theirs", AgentOrigin.Project, made: true);
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Fixture.Column("SELECT json_extract(payload_json, '$.agent_root') || ',' || json_extract(payload_json, '$.workflow_root') FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.step') = 'reviewer'")
+            .ShouldBe(["home,project"]);
+        state.Review.Met.ShouldBeFalse();
+        state.Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.NotTrusted);
+    }
+
+    [Fact]
+    public async Task A_projects_reviewer_counts_when_the_users_rule_names_it_as_the_projects()
+    {
+        ThreadId thread = await ProjectReviewerAsync();
+        await Fixture.Engine.ReviewRules.SetAsync(_world.ProjectId, [new ReviewRequirement("reviewer", ReviewRuleView.DefaultCondition, FromProject: true)], Token);
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        state.Review.Met.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_users_rule_naming_the_projects_reviewer_does_not_count_the_home_one()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+        await Fixture.Engine.ReviewRules.SetAsync(_world.ProjectId, [new ReviewRequirement("reviewer", ReviewRuleView.DefaultCondition, FromProject: true)], Token);
+
+        (await Commits.ReadStateAsync(thread, Token)).Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.NotTrusted);
+    }
+
+    [Fact]
+    public async Task A_one_agent_reviewers_first_turn_counts()
+    {
+        // Review of stream A, M3: the freshness rule, through the engine.
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await OneAgentAsync();
+
+        (await Commits.ReadStateAsync(thread, Token)).Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.Passed);
+    }
+
+    [Fact]
+    public async Task A_one_agent_reviewers_later_turn_in_the_same_session_does_not_count()
+    {
+        _world.MakeRepository();
+        await _world.StartAsync();
+        // Its first turn changes a file and fails; the user stops it and sends again, in the same session.
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n"))
+            .Emit(new Saffron.Core.Providers.TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "fake_failure")));
+        StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Review it", SnapshotWorld.Worktree, "reviewer", AgentOrigin.EveryProject, Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Failed);
+            await _world.Threads.StopAsync(thread, Token);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+        }
+
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        await _world.SendAsync(thread, 2, "Now review it");
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        state.HasChanges.ShouldBeTrue();
+        state.Review.Reviewers.Single().Status.ShouldBe(ReviewerStatus.NotReviewed);
+    }
+
+    private async Task<ThreadId> ReviewedAsync(string verdict, string workflow = "workflow:flow", AgentOrigin origin = AgentOrigin.EveryProject, bool made = false)
+    {
+        if (!made)
+        {
+            _world.MakeRepository();
+        }
+
         await _world.StartAsync();
         Fixture.Provider.Enqueue(_world.Acting(folder =>
         {
@@ -211,7 +302,29 @@ public sealed class CommitTests : IAsyncDisposable
             File.WriteAllText(Path.Combine(folder, "new.txt"), "fresh\n");
         }).Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
         Fixture.Provider.Enqueue(FakeTurn.Returning(verdict));
-        StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:flow", Token);
+        StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, workflow, origin, Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        return thread;
+    }
+
+    /// <summary>A one-agent thread of the project's own <c>reviewer</c>, which passes on its first turn.</summary>
+    private async Task<ThreadId> ProjectReviewerAsync()
+    {
+        _world.MakeRepository();
+        WorkflowFiles.Agent(ProjectRoot, "reviewer", "  verdict: { type: one_of, values: [pass, pass_with_comments, block] }\n  summary: { type: text }\n");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        return await OneAgentAsync(AgentOrigin.Project);
+    }
+
+    private async Task<ThreadId> OneAgentAsync(AgentOrigin origin = AgentOrigin.EveryProject)
+    {
+        StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Review it", SnapshotWorld.Worktree, "reviewer", origin, Token);
         ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
         await using (ThreadView view = Fixture.Observe(thread))
         {

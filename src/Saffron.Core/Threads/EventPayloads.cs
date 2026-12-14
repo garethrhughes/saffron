@@ -204,9 +204,14 @@ public static class WorkflowDecisions
 /// <param name="Round">Feature 0016, section 4: the round of the innermost loop the step runs in; null outside a loop.</param>
 /// <param name="Number">Feature 0016: the step's number in file order, its header's "Step N"; absent on 4a's events, whose number is the path's first index plus one.</param>
 /// <param name="Frames">Feature 0016, section 2: the cursor the step runs at, so that a step begun again in a later round is told apart.</param>
+/// <param name="AgentRoot">
+/// ADR 0063, point 11: the root the step's agent was copied from (<c>project</c>, <c>home</c> or <c>saffron</c>); null for the
+/// built-in assistant, a gate, a run or a report, and on events written before it. A review counts only from a trusted root.
+/// </param>
+/// <param name="WorkflowRoot">The root the thread's workflow was copied from; null for a one-agent thread.</param>
 public sealed record StepStartedPayload(
     string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null, string? Step = null, IReadOnlyList<int>? Path = null, bool? Begins = null,
-    int? Given = null, int? Round = null, int? Number = null, IReadOnlyList<CursorFrame>? Frames = null);
+    int? Given = null, int? Round = null, int? Number = null, IReadOnlyList<CursorFrame>? Frames = null, string? AgentRoot = null, string? WorkflowRoot = null);
 
 /// <param name="Output">Feature 0008, section 5: on a completed agent step, the JSON it returned, its fields in declaration order. Confidential: never logged.</param>
 /// <param name="Types">With <paramref name="Output"/>: each top-level field's declared type (<c>text</c>, <c>one_of</c>, ...), for the thread's returned block.</param>

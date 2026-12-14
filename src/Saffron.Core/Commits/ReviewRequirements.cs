@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Saffron.Contracts.Commits;
 using Saffron.Core.Definitions;
+using Saffron.Core.Text;
 using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Commits;
@@ -20,8 +21,23 @@ internal static class ReviewRequirements
     /// <summary>The requirement's condition, read; null with <paramref name="problem"/> set when it cannot be read.</summary>
     public static Condition? Parse(ReviewRequirement requirement, out string? problem)
     {
+        Condition? condition = ParseCore(requirement, out problem);
+
+        // What a problem echoes (a name, a condition) is drawn with each hidden character as U+FFFD (infosec over stream A, L-1).
+        problem = problem is null ? null : HiddenCharacters.Replace(problem);
+        return condition;
+    }
+
+    private static Condition? ParseCore(ReviewRequirement requirement, out string? problem)
+    {
         ArgumentNullException.ThrowIfNull(requirement);
         problem = null;
+        if (HiddenCharacters.Replace(requirement.Condition) != requirement.Condition)
+        {
+            problem = "The condition has a character that draws as nothing.";
+            return null;
+        }
+
         if (!FrontMatter.NamePattern().IsMatch(requirement.Agent))
         {
             problem = $"{Shown(requirement.Agent)} is not an agent's name: lower-case letters, digits and hyphens.";

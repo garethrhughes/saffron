@@ -143,6 +143,52 @@ public sealed class ReviewRuleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_rule_naming_the_projects_own_agent_is_kept_across_a_restart()
+    {
+        // ADR 0063, point 11.
+        await StartAsync();
+        await Rules.SetAsync(_world.ProjectId, [new ReviewRequirement("reviewer", Security, FromProject: true)], Token);
+        await _world.Fixture.RestartAsync();
+
+        (await Rules.ReadAsync(_world.ProjectId, Token)).Reviewers.ShouldBe([new ReviewRequirement("reviewer", Security, FromProject: true)]);
+    }
+
+    [Fact]
+    public async Task A_suggestion_can_never_name_a_projects_own_agent()
+    {
+        await StartAsync();
+        Suggest("reviewers:\n  - agent: security\n    condition: verdict == \"pass\"\n    from_project: true\n");
+        RuleSuggestion refused = (await Rules.ReadAsync(_world.ProjectId, Token)).Suggestion!;
+        Suggest("reviewers:\n  - agent: security\n    condition: verdict == \"pass\"\n");
+        RuleSuggestion shown = (await Rules.ReadAsync(_world.ProjectId, Token)).Suggestion!;
+
+        ReviewRuleView view = await Rules.AcceptSuggestionAsync(_world.ProjectId, shown.Id, Token);
+
+        refused.Adds.ShouldBeEmpty();
+        refused.Problem.ShouldNotBeNull();
+        view.Reviewers.ShouldAllBe(reviewer => !reviewer.FromProject);
+    }
+
+    [Fact]
+    public async Task A_suggestions_hidden_characters_are_refused_and_never_shown()
+    {
+        // Infosec over stream A, L-1: the file is the repository's; a direction mark in it would reorder what the panel shows.
+        await StartAsync();
+        Suggest("reviewers:\n  - agent: security\n    condition: summary != \"a\u202Eb\"\n");
+        RuleSuggestion inCondition = (await Rules.ReadAsync(_world.ProjectId, Token)).Suggestion!;
+        Suggest("reviewers:\n  - agent: secu\u202Erity\n    condition: verdict == \"pass\"\n");
+        RuleSuggestion inName = (await Rules.ReadAsync(_world.ProjectId, Token)).Suggestion!;
+        Suggest("reviewers:\n  - agent: security\n    condition: verdict == \"pass\"\n    note\u202E: x\n");
+        RuleSuggestion inKey = (await Rules.ReadAsync(_world.ProjectId, Token)).Suggestion!;
+
+        foreach (RuleSuggestion suggestion in new[] { inCondition, inName, inKey })
+        {
+            suggestion.Adds.ShouldBeEmpty();
+            suggestion.Problem.ShouldNotBeNull().ShouldNotContain("\u202E");
+        }
+    }
+
+    [Fact]
     public async Task A_suggestion_file_behind_a_link_is_not_read()
     {
         await StartAsync();

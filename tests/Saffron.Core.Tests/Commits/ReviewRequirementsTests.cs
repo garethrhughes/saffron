@@ -55,4 +55,14 @@ public sealed class ReviewRequirementsTests
     [InlineData("- agent: security\n")]
     public void A_suggestion_file_that_says_anything_else_is_refused(string text) =>
         Should.Throw<DefinitionFormatException>(() => ReviewRuleService.ParseSuggestion(Yaml, text));
+
+    [Fact]
+    public void A_condition_with_a_hidden_character_is_refused_and_the_problem_shows_none()
+    {
+        ReviewRequirements.Parse(new ReviewRequirement("reviewer", "summary != \"a\u202Eb\""), out string? problem).ShouldBeNull();
+        problem.ShouldNotBeNull();
+
+        ReviewRequirements.Parse(new ReviewRequirement("re\u202Eviewer", "verdict == \"pass\""), out string? named).ShouldBeNull();
+        named.ShouldNotBeNull().ShouldNotContain("\u202E");
+    }
 }

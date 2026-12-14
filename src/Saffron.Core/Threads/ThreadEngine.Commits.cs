@@ -330,7 +330,7 @@ internal sealed partial class ThreadEngine : ICommitService
                         {
                             executions.Add(new ReviewerExecution(
                                 ended, begun.Started.Agent, begun.Started.Step, begun.Seq, stored.Seq, finished.Outcome,
-                                finished.Outcome == StepOutcomes.Completed ? finished.Output : null, stored.At, begun.Fresh));
+                                finished.Outcome == StepOutcomes.Completed ? finished.Output : null, stored.At, begun.Fresh, begun.Started.AgentRoot, begun.Started.WorkflowRoot));
                         }
 
                         finishedBefore |= finished.Outcome != StepOutcomes.OutputInvalid;

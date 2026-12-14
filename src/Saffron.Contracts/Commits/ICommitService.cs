@@ -115,6 +115,9 @@ public enum ReviewerStatus
     /// <summary>It passed a tree the thread has changed since: a later change voids a review.</summary>
     ChangedSinceReview,
 
+    /// <summary>It reviewed this thread, but from a place the rule does not trust: a project's agent or a project's workflow (ADR 0063, point 11).</summary>
+    NotTrusted,
+
     /// <summary>It reviewed this tree and what it returned does not meet its condition.</summary>
     DidNotPass,
 }
