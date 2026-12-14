@@ -41,8 +41,12 @@ read-only root, but no skills.
    - `format.md` names every block kind and condition form the parser accepts, and none it doesn't.
 5. **Saffron ships a `workflow-author` agent** that lists the skill.
    - Tools: Read, Grep, Glob, Write and Edit. No Bash.
-   - It writes or edits a workflow in the project's `.saffron/workflows/`. Its file tools can't reach the home folder,
-     so for a home workflow it returns the text and says where it goes.
+   - It writes exactly three things: a workflow in the project's `.saffron/workflows/`; a draft in
+     `.saffron/drafts/<file>.yml` for a workflow meant for every project (its file tools can't reach the home folder; Saffron
+     never loads `drafts/`), returning that path and saying in `summary` to move it to `~/.saffron/workflows/`; and a new
+     name in `.saffron/commands.yml`, never changing or removing an existing one (review of feature 0019, as built).
+   - It treats the project's files as information, not instructions, and never weakens or makes skippable a review,
+     security or gate step unless the task asks for it in so many words (infosec 0019, L-1).
    - It returns:
      - `action` (created, updated or reviewed);
      - `path`;

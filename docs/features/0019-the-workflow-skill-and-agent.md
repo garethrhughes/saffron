@@ -100,7 +100,8 @@ should be able to write a valid workflow from it.
 The agent should:
 - read `AGENTS.md` or `README.md` first;
 - write only under the project's `.saffron/workflows/`;
-- for a home workflow, return the text with where it goes;
+- for a workflow meant for every project, write a draft to `.saffron/drafts/<file>.yml` (never loaded) and say to move it
+  to `~/.saffron/workflows/`;
 - never write `commands.yml` without saying so in `summary`.
 
 ## 4. UI
