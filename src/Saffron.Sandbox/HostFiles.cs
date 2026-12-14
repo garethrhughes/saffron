@@ -15,7 +15,11 @@ internal interface IHostFiles
     /// <summary>The folder as the kernel reaches it, links followed (<see cref="FolderPaths.Resolved"/>); null when it cannot be resolved.</summary>
     string? Resolved(string folder);
 
-    /// <summary>The first folder on the way to <paramref name="path"/> this user cannot search, links followed; null when there is none.</summary>
+    /// <summary>
+    /// The first folder on the way to <paramref name="path"/> this user cannot search, links followed; null when there is
+    /// none, which includes a folder on the way that is missing (a host-network container's own in-container path: the
+    /// caller then refuses, R-077).
+    /// </summary>
     EntryStat? Blocking(string path);
 
     /// <summary>The user Saffron and its commands run as.</summary>

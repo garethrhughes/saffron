@@ -622,6 +622,23 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
+    public void A_folder_in_the_working_folder_this_user_may_read_but_not_search_refuses_the_command()
+    {
+        // Infosec D-1: mode 0400 lists its names, but nothing in it can be looked at; the walk refuses rather than throw past it.
+        string work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
+        string listed = Directory.CreateDirectory(Path.Combine(work, "listed", "inner")).Parent!.FullName;
+        File.SetUnixFileMode(listed, UnixFileMode.UserRead);
+        try
+        {
+            Should.Throw<SandboxStartException>(() => SocketWalk.Find([work])).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        }
+        finally
+        {
+            File.SetUnixFileMode(listed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public void A_folder_in_the_working_folder_this_user_can_search_but_not_read_refuses_the_command()
     {
         // A command could reach a socket in it by its name; the walk cannot see the name.

@@ -16,6 +16,9 @@ public enum HostNeed
 
     /// <summary>The real git, which Saffron refuses where its files are not root's, as they are not in the sandbox's user namespace.</summary>
     RealGit,
+
+    /// <summary>The host's own file owners and groups (a folder's uid, a supplementary group), which the sandbox's user namespace maps away.</summary>
+    HostUsersAndGroups,
 }
 
 /// <summary>

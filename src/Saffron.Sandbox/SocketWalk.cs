@@ -80,8 +80,9 @@ internal static class SocketWalk
                 Limits limits = new(mostEntries, deepest, mounts);
                 Walk(descriptor, Encoding.UTF8.GetBytes(root.TrimEnd('/')), Posix.Fstat(descriptor).MountId, 0, ref seen, limits, found);
             }
-            catch (IOException failure)
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
             {
+                // Infosec D-1: anything inside that cannot be looked at (a folder this user may read but not search) refuses.
                 throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
             }
             finally

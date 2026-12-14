@@ -1,8 +1,8 @@
 # 0023 — Working in the sandbox
 
 **Date:** 2026-12-14
-**Status:** Built, 2026-12-14; reworked after the reviewer's and infosec's BLOCK, 2026-12-15 (pending re-review; see
-[As built](#as-built-after-the-review-2026-12-15)). Built after feature 0022 was merged (both touch the command runner).
+**Status:** Built (2026-12-15): reviewer passed with comments after six rounds, infosec approved with comments (see
+[As built](#as-built-after-the-review-2026-12-15) and the rounds after it). Built after feature 0022 was merged (both touch the command runner).
 **Source:** Manual: Gareth Hughes, 2026-12-14, after a Feature cycle run that never reached its reviewer: "Lets look at the
 sandbox fighting, this is likely going to be an ongoing issue", then "Yes, allow sockets. And yes for the recommendations,
 but don't include that text in the agents visible to the user, include it automatically in any agent", "Yes, it should"
@@ -223,12 +223,22 @@ The reviewer blocked on one Major; infosec approved with comments and asked for 
   holders the table cannot see, and (i) a hidden place the host also mounts at a shown path (recorded, not built); the
   walk's entry into a mount `mountinfo` does not list is tested. A dump whose end carries an error code refuses.
 
+## As built after the round-6 comments, 2026-12-15 (round 7)
+
+- Infosec D-1: a folder this user may read but not search (mode 0400) in a walked folder refuses the command
+  (`host_socket_unsafe`) instead of throwing past the walk. `HostFilesTests` (host-only) checks `SystemHostFiles.Blocking`
+  (the first locked folder with its owner, the outer of two, none through a missing folder) and that a file's owner is read
+  as its user, not its group (review m-A, m-B). R-077 records a host-network container named by its own in-container path.
+
 ## Open
 
 - **For the owner: host-network containers are the main residual (R-076 (d)).** A container on the host network with a
   volume (`network_mode: host`, `-v /opt/app/run:/run/app`) binds a socket under a name that is hidden here while its file
   sits in a folder a command sees read-only and that is not walked; its holder is root in another mount namespace, so the
   socket is passed over and a command can connect to it.
+- **A host-network container named by its in-container path refuses every command while it runs (R-077).** Its socket's
+  name, under a place a command is shown (say `/app/s.sock`), does not exist on the host, so the folder cannot be resolved and the command is refused;
+  confirmed by the reviewer with `docker --network host`. The user stops the container, or runs it without host networking.
 - **A hidden place also mounted at a shown path (R-076 (i)).** `/data/home` bind-mounted at `/home` on the host: a socket
   under `/home` is passed over, yet a command reaches it at `/data/home`. Not built; `MountTable` does not read the root field.
 
