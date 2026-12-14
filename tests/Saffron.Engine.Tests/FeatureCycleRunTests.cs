@@ -1,0 +1,240 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0018, section 5 and AC-9 (ADR 0061, points 6 and 7): the shipped Feature cycle runs from the task to its report
+/// against a real SQLite file, the fake provider and the stand-in sandbox, with its gates answered as a user would.
+/// </summary>
+public sealed class FeatureCycleRunTests : IAsyncDisposable
+{
+    private const string Task = "Add a dark theme";
+    private const string FeatureDoc = "docs/features/0001-dark-theme.md";
+    private const string Proposal = "docs/proposals/0001-dark-theme.md";
+
+    private const string Intake = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":false,"privacy_pia":false,"questions":[]}""";
+    private const string IntakeWithPia = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":false,"privacy_pia":true,"questions":[]}""";
+    private const string TrivialIntake = """{"summary":"A dark theme.","acceptance_criteria":["AC-1 It is dark."],"feature_doc":["docs/features/0001-dark-theme.md"],"trivial":true,"privacy_pia":false,"questions":[]}""";
+    private const string BuiltTouchingSecurity = """{"summary":"Made it.","files_changed":["a.txt"],"tests":"passed","touches_security":true,"pr_draft":[]}""";
+    private const string ChangesRequired = """{"verdict":"requires_changes","summary":"Fix the token.","findings":[{"severity":"high","where":"a.txt","finding":"A secret."}],"exceptions":[]}""";
+    private const string Architected = """{"summary":"Tokens per theme.","needs_proposal":true,"proposal":["docs/proposals/0001-dark-theme.md"],"has_ui":true,"privacy_pia":"not_needed"}""";
+    private const string Built = """{"summary":"Made it.","files_changed":["a.txt"],"tests":"passed","touches_security":false,"pr_draft":[]}""";
+    private const string Passed = """{"verdict":"pass","summary":"Reviewed: fine.","findings":[]}""";
+    private const string Approved = """{"verdict":"approved","summary":"Nothing to fix.","findings":[],"exceptions":[]}""";
+    private const string Logged = """{"summary":"One decision.","adrs":["docs/decisions/0001-dark-theme.md"]}""";
+
+    private readonly EngineFixture _fixture = new();
+    private string _projectId = string.Empty;
+    private string _project = string.Empty;
+
+    public FeatureCycleRunTests()
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        _fixture.SaffronRoot = Path.Combine(AppContext.BaseDirectory, "defaults");
+        Directory.CreateDirectory(Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName));
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task Feature_cycle_runs_from_intake_to_its_report_with_infosec_skipped()
+    {
+        // AC-9: intake, accept, architect, accept, developer, check (exit 0), reviewer pass, infosec skipped, decision-log, report.
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "decisions", "report"]);
+    }
+
+    [Fact]
+    public async Task Infosec_is_passed_over_when_neither_the_change_nor_the_intake_asks_for_it()
+    {
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'skipped'").ShouldBe(["infosec"]);
+    }
+
+    [Fact]
+    public async Task Feature_cycle_writes_its_report_into_the_projects_reports_folder()
+    {
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
+        report.ShouldStartWith(".saffron/reports/");
+        File.Exists(Path.Combine(_project, report)).ShouldBeTrue(report);
+    }
+
+    [Fact]
+    public async Task The_developer_is_given_the_accepted_feature_document_and_proposal()
+    {
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        string given = _fixture.Provider.Requests[2].AfterPreamble();
+        given.ShouldSatisfyAllConditions(
+            () => given.ShouldContain($"### feature_doc\n```json\n[\n  \"{FeatureDoc}\"\n]"),
+            () => given.ShouldContain($"### proposal\n```json\n[\n  \"{Proposal}\"\n]"));
+    }
+
+    [Fact]
+    public async Task The_decision_log_is_given_the_reviewers_summary()
+    {
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        _fixture.Provider.Requests[4].AfterPreamble().ShouldContain("### review\n```\nReviewed: fine.");
+    }
+
+    [Fact]
+    public async Task Infosec_runs_when_the_intake_says_the_privacy_screening_has_a_yes()
+    {
+        await StartInProjectAsync();
+        Enqueue(IntakeWithPia, Architected, Built, Passed, Approved, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
+    }
+
+    [Fact]
+    public async Task Infosec_runs_again_after_it_asked_for_changes_even_when_the_next_build_says_it_touches_no_security()
+    {
+        // Review of stream B, Major 1: a later step's own claim cannot end the loop before infosec approves.
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected, BuiltTouchingSecurity, Passed, ChangesRequired, Built, Passed, Approved, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(
+        [
+            "intake", "brief_ok", "architect", "proposal_ok",
+            "developer", "check", "reviewer", "infosec",
+            "developer", "check", "reviewer", "infosec",
+            "decisions", "report",
+        ]);
+    }
+
+    [Theory]
+    [InlineData("new")]
+    [InlineData("updated")]
+    public async Task Infosec_runs_when_the_architect_wrote_or_updated_a_privacy_assessment(string assessment)
+    {
+        // Review of stream B, Minor 2.
+        await StartInProjectAsync();
+        Enqueue(Intake, Architected.Replace("\"privacy_pia\":\"not_needed\"", $"\"privacy_pia\":\"{assessment}\"", StringComparison.Ordinal), Built, Passed, Approved, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(["intake", "brief_ok", "architect", "proposal_ok", "developer", "check", "reviewer", "infosec", "decisions", "report"]);
+    }
+
+    [Fact]
+    public async Task A_trivial_change_passes_over_the_architect_and_its_sign_off()
+    {
+        // Review of stream B, Minor 4.
+        await StartInProjectAsync();
+        Enqueue(TrivialIntake, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        StepsStarted().ShouldBe(["intake", "brief_ok", "developer", "check", "reviewer", "decisions", "report"]);
+    }
+
+    [Fact]
+    public async Task On_a_trivial_change_the_developer_reviewer_and_decision_log_are_given_no_proposal()
+    {
+        await StartInProjectAsync();
+        Enqueue(TrivialIntake, Built, Passed, Logged);
+
+        await RunToDoneAsync();
+
+        _fixture.Provider.Requests.Select(request => request.AfterPreamble().Contains("### proposal\n```\n(none)\n```", StringComparison.Ordinal))
+            .ShouldBe([false, true, true, true]);
+    }
+
+    private async Task StartInProjectAsync()
+    {
+        await _fixture.StartAsync();
+        _project = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(_project);
+        _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_project, Token)).ProjectId;
+        WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+    }
+
+    private void Enqueue(params string[] returned)
+    {
+        foreach (string json in returned)
+        {
+            _fixture.Provider.Enqueue(FakeTurn.Returning(json));
+        }
+    }
+
+    /// <summary>
+    /// Starts Feature cycle and runs it to Done: each gate is accepted and each run of the check allowed once, as each
+    /// card appears (a definite signal: the card's request is newer than the last one answered).
+    /// </summary>
+    private async Task RunToDoneAsync()
+    {
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:feature-cycle", AgentOrigin.Saffron, Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        long answered = 0;
+        while (true)
+        {
+            await view.WaitForAsync(
+                seen => seen.Header?.State == ThreadState.Done
+                    || seen.Gate?.RequestSeq > answered
+                    || seen.Approval?.RequestSeq > answered,
+                refuted: EndedOtherwise);
+            if (view.Gate is { } gate && gate.RequestSeq > answered)
+            {
+                answered = gate.RequestSeq;
+                (await Threads.AnswerGateAsync(thread, gate.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+            }
+            else if (view.Approval is { } approval && approval.RequestSeq > answered)
+            {
+                answered = approval.RequestSeq;
+                approval.Source.ShouldNotBeNull().ProjectCommand.ShouldBe("check");
+                (await Threads.AnswerAsync(thread, approval.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            }
+            else
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A new Feature cycle thread is never Failed or Stopped until it has run, so resting in either means it cannot reach
+    /// Done: the wait fails at once with why. A gate or an approval is NeedsYou, which refutes nothing.
+    /// </summary>
+    private static string? EndedOtherwise(ThreadView view) =>
+        view.Header?.State is ThreadState.Failed or ThreadState.Stopped
+            ? $"Waiting for Done: the thread came to rest as {view.Header.State} instead."
+            : null;
+
+    private IReadOnlyList<string> StepsStarted() =>
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq");
+}
