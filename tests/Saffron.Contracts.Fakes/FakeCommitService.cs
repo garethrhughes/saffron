@@ -89,12 +89,35 @@ public sealed class FakeCommitService : ICommitService
                 return Task.FromResult<CommitResult>(new CommitRefused(CommitRefusal.ReviewRequired));
             }
 
+            if (state.HooksWillRun && state.Hooks == HooksAnswer.NotAsked)
+            {
+                return Task.FromResult<CommitResult>(new CommitRefused(CommitRefusal.HooksNotAnswered));
+            }
+
             _made++;
             string commit = string.Concat(Enumerable.Repeat(_made.ToString("x2", System.Globalization.CultureInfo.InvariantCulture), 20));
             IReadOnlyList<ReviewRef> reviews = withoutReview ? [] : [.. state.Review.Reviewers.Select(reviewer => reviewer.Review).OfType<ReviewRef>()];
-            CommitMade made = new(commit, commit[..7], "saffron/fixture", message.Split('\n', 2)[0], withoutReview, reviews, DateTimeOffset.UnixEpoch.AddDays(_made));
+            CommitMade made = new(commit, commit[..7], "saffron/fixture", message.Split('\n', 2)[0], withoutReview, reviews, DateTimeOffset.UnixEpoch.AddDays(_made))
+            {
+                HooksRan = state.Hooks == HooksAnswer.Run,
+            };
             _states[request.Thread] = state with { Files = [], MoreFiles = 0, LastCommit = made };
             return Task.FromResult<CommitResult>(new Committed(made));
         }
+    }
+
+    /// <summary>Keeps the answer on every state of the thread's, as the engine keeps it for the project.</summary>
+    public Task<HooksAnswer> SetHooksAnswerAsync(ThreadId thread, bool runHooks, CancellationToken cancellationToken)
+    {
+        HooksAnswer answer = runHooks ? HooksAnswer.Run : HooksAnswer.Skip;
+        lock (_gate)
+        {
+            if (_states.TryGetValue(thread, out CommitState? state))
+            {
+                _states[thread] = state with { Hooks = answer };
+            }
+        }
+
+        return Task.FromResult(answer);
     }
 }

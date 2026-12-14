@@ -48,11 +48,17 @@ their controls are drawn off, each with its reason.
 - **AC-1:** A project has a review rule in the user's own settings, never a project file. It names one or more agents
   and the condition each must return, e.g. `verdict in ["pass", "pass_with_comments"]`. A new project's rule names the
   shipped `reviewer`. A repository's `.saffron/review.yml` (or the name the design gives it) may suggest a rule. It
-  binds only when the user accepts it, and it can only add reviewers to the user's rule.
+  binds only when the user accepts it, and it can only add reviewers to the user's rule. A suggestion can never name an
+  agent from the project's own `.saffron/`; only the user can add such a requirement, marked "from the project"
+  ([ADR 0063](../decisions/0063-slice-5-in-four-parts.md), point 11). The suggestion's text is shown with hidden
+  characters made visible, and a condition with one is refused.
 - **AC-2:** **A review counts for the exact tree it saw.** It counts when a reviewer agent named in the rule returned a
   passing value over a tree whose snapshot equals the tree to be committed. That review may be a workflow step on the
   same tree, or a reviewer run in a fresh session. Any later change to the tree voids it. Saffron records which review
-  covered a commit.
+  covered a commit. **A review counts only from a trusted root** (ADR 0063, point 11): the reviewer's definition and
+  the workflow that ran it come from the user's home `~/.saffron/` or Saffron's own root, never the project's
+  `.saffron/`, unless the requirement is marked "from the project", which counts only the project's agent. An
+  untrusted review shows as `NotTrusted`. A step that recorded no root (an older event) is not trusted.
 - **AC-3:** When a thread reaches Done with changes, the right panel switches from Diff to Commit (`WsDone`). It can
   also be switched to by hand. The panel shows:
   - the file list, from the store's whole-thread list, with A/M/D marks;
@@ -74,10 +80,13 @@ their controls are drawn off, each with its reason.
   - in the thread's work tree, on the thread's branch;
   - with the user's `user.name` and `user.email` from git, with no override;
   - with exactly the files in the list;
-  - with no hooks skipped and no signing changed: the user's git config applies.
+  - with no signing changed: the user's git config applies;
+  - with the user's hooks run only when the project's answer says so (AC-12);
+  - only while the folder still makes the reviewed tree once the paths are staged, else refused `TreeChanged` with
+    nothing left staged; and never while another thread is working in the same folder (`AnotherThreadWorking`).
 
-  A failure, such as a hook refusing, no identity, a conflict or a locked index, shows git's own reason in one
-  sentence and changes nothing in the thread. Git arguments appear only in `src/Saffron.Git` (`GitArgumentsTests`).
+  A failure, such as a hook refusing, no identity, a conflict (unmerged entries included) or a locked index, shows
+  git's own reason in one sentence and changes nothing in the thread. Git arguments appear only in `src/Saffron.Git` (`GitArgumentsTests`).
 - **AC-7:** After a commit, the thread shows a commit row in the transcript with the short hash, the message's first
   line and the steps-ran summary (0058 point 10). The panel shows the committed state. A further change in the thread
   makes the panel offer a new commit, which needs a new review.
@@ -85,11 +94,21 @@ their controls are drawn off, each with its reason.
   chosen workflow at step 1 with the history as context.
 - **AC-9:** A Scratchpad thread, or one whose folder is not a git repository, has no Commit panel. The Diff panel stays,
   with one sentence saying why.
-- **AC-10:** The event log gains `commit_made` (the hash, the tree, the review that covered it or "without review") and
-  `review_waived`. No message text, file contents or diff is logged; the event holds the message, as the transcript
+- **AC-10:** The event log gains `commit_made` (the hash, the tree, the review that covered it or "without review",
+  whether the user's hooks ran, and whether a hook changed what was committed) and `review_waived`. No message text, file contents or diff is logged; the event holds the message, as the transcript
   shows it.
 - **AC-11:** The geometry check passes against `WsDone` at 1440x900 and at the minimum window, within 1 px.
   Accessibility: every control has a semantic name and is reachable by keyboard.
+- **AC-12:** **The user's hooks are asked about once per project** (ADR 0063, point 9). The commit state says whether
+  any executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` or `reference-transaction` would run.
+  While it would and the project has no answer, the commit is refused `HooksNotAnswered`. The answer (run / skip) is
+  kept in the user's own settings, never a project file. On "skip", git commits with every hook skipped and
+  `commit_made` says so. A hooks folder inside the work tree runs only while it is as it was when the thread started
+  (its baseline snapshot); a hooks path that is the tree's root is refused as an unsupported repository, and agents
+  may not write anywhere a hooks path points inside the tree.
+- **AC-13:** **A workflow's report is written in Saffron's own store** (`<data>/reports/<thread>/`, ADR 0063, point
+  10), never in the project; it goes when its thread is deleted. `save_to` is no longer part of a workflow and is
+  refused with a load problem. Saving a report into the project is the user's action (stream B).
 
 ## 1. The review rule (engine)
 
@@ -115,7 +134,10 @@ version checks.
 | AC-1, AC-2 | `ReviewRuleTests` (Core): the default rule, a suggested rule accepted and refused, adding only, the same-tree rule, a later change voiding it, a workflow step counting |
 | AC-3 to AC-5, AC-7 | `CommitPanelViewModelTests` (UI), with the fake engine |
 | AC-4 | The draft call through the fake provider: no tools, the small model, a failure gives an empty box |
-| AC-6 | `CommitTests` (Git, against a real temp repository): identity, exact files, a hook refusing, no identity, a locked index; `GitArgumentsTests` extended |
+| AC-6 | `CommitTests` (Git, against a real temp repository): identity, exact files, a hook refusing, no identity, a locked index, unmerged entries, the second look after staging; `GitArgumentsTests` extended; `Integrated/CommitTests` (engine): `TreeChanged` after staging, `AnotherThreadWorking`, a Send under the gate |
+| AC-2 (roots) | `ReviewCoverageTests`, `Integrated/CommitTests`: a project reviewer and a project workflow are `NotTrusted`; a "from the project" requirement; `ShippedWorkflowReviewTests`: Build with review and Feature cycle reach a met rule end to end |
+| AC-12 | `CommitTests` (Git): what will run, the husky folder, a planted hook, a root hooks path, a link; `Integrated/CommitTests`: not answered, skip, run kept across a restart, a re-staging hook recorded |
+| AC-13 | `ReportStepTests`, `ThreadFileViewTests`, `WorkflowParserTests` (`save_to` refused) |
 | AC-8, AC-9 | Engine tests |
 | AC-10 | Log-capture tests: no message, diff or contents |
 | AC-11 | `check-geometry.sh` with `WsDone` fixtures |
@@ -149,8 +171,8 @@ for both when 5a is built.
 ## Risks
 
 - **A review voided by a later change goes unnoticed.** The same-tree rule is enforced in the engine, not in the UI.
-- **A repository's hooks run on commit.** That is the user's own git doing what their config says. Saffron doesn't
-  skip hooks, and the agent never commits.
+- **A repository's hooks run on commit** (R-071). They run only when the user has said yes for that project
+  (AC-12); otherwise they are skipped. The agent never commits.
 
 ## 6. Open Questions (for the designer)
 

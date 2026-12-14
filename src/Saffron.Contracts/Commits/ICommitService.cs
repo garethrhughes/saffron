@@ -28,6 +28,26 @@ public interface ICommitService
     /// The thread records a <c>review_waived</c> naming the tree, with the commit; nothing is recorded when the commit is refused.
     /// </summary>
     Task<CommitResult> CommitWithoutReviewAsync(CommitRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The user's answer to "Run my git hooks on Saffron's commits?" for the thread's project (ADR 0063, point 9), kept in their own
+    /// settings, never a project file. Asked once per project: <see cref="CommitState.Hooks"/> says when it has not been. Returns
+    /// the answer now kept; <see cref="HooksAnswer.NotAsked"/> when the thread has no project.
+    /// </summary>
+    Task<HooksAnswer> SetHooksAnswerAsync(ThreadId thread, bool runHooks, CancellationToken cancellationToken);
+}
+
+/// <summary>The project's answer to running the user's git hooks on Saffron's commits (ADR 0063, point 9).</summary>
+public enum HooksAnswer
+{
+    /// <summary>Not asked yet: a commit whose hooks would run is refused with <see cref="CommitRefusal.HooksNotAnswered"/>.</summary>
+    NotAsked,
+
+    /// <summary>The user's hooks run, outside Saffron's sandbox, as the user.</summary>
+    Run,
+
+    /// <summary>Saffron commits with every hook skipped, and says so.</summary>
+    Skip,
 }
 
 /// <param name="Tree">The <see cref="CommitState.Tree"/> the user looked at: the commit is refused when the folder no longer makes it.</param>
@@ -79,6 +99,15 @@ public enum CommitUnavailable
 public sealed record CommitState(
     ThreadId Thread, CommitUnavailable Unavailable, string? Tree, IReadOnlyList<ChangedFile> Files, int MoreFiles, ReviewCheck Review, CommitMade? LastCommit)
 {
+    /// <summary>
+    /// Committing with hooks would run one of the user's (a <c>pre-commit</c>, <c>prepare-commit-msg</c>, <c>commit-msg</c>,
+    /// <c>post-commit</c> or <c>reference-transaction</c>), outside Saffron's sandbox (ADR 0063, point 9). The panel always says so.
+    /// </summary>
+    public bool HooksWillRun { get; init; }
+
+    /// <summary>The project's stored answer to running the user's hooks.</summary>
+    public HooksAnswer Hooks { get; init; }
+
     /// <summary>The most files the state lists; the rest are counted in <see cref="MoreFiles"/>.</summary>
     public const int MostListed = 500;
 
@@ -139,7 +168,14 @@ public sealed record ReviewRef(string StepExecutionId, string? Step, DateTimeOff
 /// <param name="FirstLine">The message's first line.</param>
 /// <param name="WithoutReview">The user chose "Commit without review".</param>
 /// <param name="Reviews">The reviews that covered it, one per requirement of the rule; empty without review.</param>
-public sealed record CommitMade(string Commit, string ShortCommit, string Branch, string FirstLine, bool WithoutReview, IReadOnlyList<ReviewRef> Reviews, DateTimeOffset At);
+public sealed record CommitMade(string Commit, string ShortCommit, string Branch, string FirstLine, bool WithoutReview, IReadOnlyList<ReviewRef> Reviews, DateTimeOffset At)
+{
+    /// <summary>The user's hooks were allowed to run on it; false: every hook was skipped (ADR 0063, point 9).</summary>
+    public bool HooksRan { get; init; }
+
+    /// <summary>The commit holds other than what was staged for it: a hook changed or staged files (risk R-073).</summary>
+    public bool ChangedByHooks { get; init; }
+}
 
 /// <summary>What a commit came to.</summary>
 public abstract record CommitResult;
@@ -188,8 +224,14 @@ public enum CommitRefusal
     /// <summary>The branch has no commit yet.</summary>
     NoCommits,
 
-    /// <summary>The hooks folder inside the work tree differs from the branch's, so its hooks are not run.</summary>
+    /// <summary>The hooks folder inside the work tree differs from when the thread started, so its hooks are not run.</summary>
     HooksChanged,
+
+    /// <summary>The user's hooks would run and the project's answer has not been given: ask, then commit again.</summary>
+    HooksNotAnswered,
+
+    /// <summary>Another thread is working in the same folder: what it writes would be committed with this one (risk R-073).</summary>
+    AnotherThreadWorking,
 
     /// <summary>The user's configuration asks for a signature, and signing failed.</summary>
     SigningFailed,

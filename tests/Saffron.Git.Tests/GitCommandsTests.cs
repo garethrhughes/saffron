@@ -58,12 +58,18 @@ public sealed class GitCommandsTests
             ["--no-pager", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "commit", "-q", "--cleanup=verbatim", "-F", "-"]
         },
         {
-            "hooks status", [.. GitCommands.HooksStatus(Admin, Worktree, ".githooks")],
-            [
-                "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z",
-                "--untracked-files=all", "--ignored=matching", "--ignore-submodules=all", "--", ".githooks",
-            ]
+            "user commit without hooks", [.. GitCommands.UserCommit(Admin, Worktree, runHooks: false)],
+            ["--no-pager", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "commit", "-q", "--no-verify", "--cleanup=verbatim", "-F", "-"]
         },
+        {
+            "unmerged names", [.. GitCommands.UnmergedNames(Admin, Worktree)],
+            ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--name-only", "-z", "--diff-filter=U"]
+        },
+        {
+            "staged raw", [.. GitCommands.StagedRaw(Admin, Worktree)],
+            ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"]
+        },
+        { "commit raw", [.. GitCommands.CommitRaw(Admin, Sha, Sha)], ["--no-pager", "--git-dir=" + Admin, "diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--end-of-options", Sha, Sha] },
         {
             "status", [.. GitCommands.Status(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"]

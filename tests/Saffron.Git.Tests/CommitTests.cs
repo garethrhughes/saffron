@@ -38,6 +38,9 @@ public sealed class CommitTests : IDisposable
         return repository;
     }
 
+    /// <summary>The user said yes to their hooks, and none is inside the work tree.</summary>
+    private static readonly CommitOptions Hooked = new(RunHooks: true, HooksFacts.Outside);
+
     private static CommitPlace Checkout(string repository) => new(repository, Path.Combine(repository, ".git"), Path.Combine(repository, ".git"), Branch: null);
 
     private static IReadOnlyList<ReadOnlyMemory<byte>> Paths(params string[] paths) => [.. paths.Select(path => (ReadOnlyMemory<byte>)Encoding.UTF8.GetBytes(path))];
@@ -62,7 +65,7 @@ public sealed class CommitTests : IDisposable
         Change(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt"), Message, Hooked, Token);
 
         GitCommitMade made = outcome.ShouldBeOfType<GitCommitMade>();
         made.Commit.ShouldBe(Head(repository));
@@ -84,7 +87,7 @@ public sealed class CommitTests : IDisposable
         GitTool tool = await _sandbox.ToolAsync();
 
         // never.txt: in a My checkout baseline as an untracked file, then deleted by the agent.
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt", "never.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt", "never.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitMade>();
         _sandbox.Git(repository, "show", "--name-status", "--format=", "HEAD").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(["D\ta.txt", "A\tb.txt"]);
@@ -98,7 +101,7 @@ public sealed class CommitTests : IDisposable
         Change(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        await tool.CommitAsync(Checkout(repository), Paths("a.txt"), "Fix #12\n\n# not a comment", Token);
+        await tool.CommitAsync(Checkout(repository), Paths("a.txt"), "Fix #12\n\n# not a comment", Hooked, Token);
 
         _sandbox.Git(repository, "show", "-s", "--format=%B", "HEAD").ShouldBe("Fix #12\n\n# not a comment\n");
     }
@@ -112,7 +115,7 @@ public sealed class CommitTests : IDisposable
         string before = Head(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt"), Message, Hooked, Token);
 
         GitCommitRefused refused = outcome.ShouldBeOfType<GitCommitRefused>();
         refused.Code.ShouldBe(CommitCodes.NoIdentity);
@@ -132,7 +135,7 @@ public sealed class CommitTests : IDisposable
         string before = Head(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt"), Message, Hooked, Token);
 
         GitCommitRefused refused = outcome.ShouldBeOfType<GitCommitRefused>();
         refused.Code.ShouldBe(CommitCodes.CommitFailed);
@@ -152,7 +155,7 @@ public sealed class CommitTests : IDisposable
         _sandbox.MarkerScript("commit-msg", Path.Combine(repository, ".git", "hooks", "commit-msg"));
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitMade>();
         _sandbox.MarkersLeft().ShouldBe(["commit-msg", "pre-commit"]);
@@ -170,7 +173,7 @@ public sealed class CommitTests : IDisposable
         string before = Head(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.SigningFailed);
         _sandbox.MarkersLeft().ShouldBe(["signer"]);
@@ -189,7 +192,7 @@ public sealed class CommitTests : IDisposable
         string before = Head(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
 
         GitCommitRefused refused = outcome.ShouldBeOfType<GitCommitRefused>();
         refused.Code.ShouldBe(CommitCodes.IndexLocked);
@@ -208,7 +211,7 @@ public sealed class CommitTests : IDisposable
         string before = Head(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.AlreadyStaged);
         Head(repository).ShouldBe(before);
@@ -222,7 +225,7 @@ public sealed class CommitTests : IDisposable
         string repository = Repository();
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.NothingToCommit);
     }
@@ -236,7 +239,7 @@ public sealed class CommitTests : IDisposable
         Change(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.NotOnBranch);
     }
@@ -252,7 +255,7 @@ public sealed class CommitTests : IDisposable
         CommitPlace place = new(worktree, Path.Combine(repository, ".git", "worktrees", "wt"), Path.Combine(repository, ".git"), "saffron/t1");
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitMade made = (await tool.CommitAsync(place, Paths("a.txt"), Message, Token)).ShouldBeOfType<GitCommitMade>();
+        GitCommitMade made = (await tool.CommitAsync(place, Paths("a.txt"), Message, Hooked, Token)).ShouldBeOfType<GitCommitMade>();
 
         made.Branch.ShouldBe("saffron/t1");
         _sandbox.Git(repository, "rev-parse", "saffron/t1").Trim().ShouldBe(made.Commit);
@@ -260,7 +263,7 @@ public sealed class CommitTests : IDisposable
 
         _sandbox.Git(worktree, "checkout", "-q", "-b", "elsewhere");
         File.WriteAllText(Path.Combine(worktree, "a.txt"), "changed again\n");
-        GitCommitOutcome again = await tool.CommitAsync(place, Paths("a.txt"), Message, Token);
+        GitCommitOutcome again = await tool.CommitAsync(place, Paths("a.txt"), Message, Hooked, Token);
         again.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.NotOnBranch);
     }
 
@@ -275,33 +278,250 @@ public sealed class CommitTests : IDisposable
         CommitPlace place = new(worktree, Path.Combine(repository, ".git", "worktrees", "wt"), Path.Combine(repository, ".git"), "saffron/t1");
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(place, Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(place, Paths("a.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.RepositoryUnsupported);
     }
 
     [Fact]
-    public async Task A_hooks_folder_inside_the_work_tree_runs_only_as_the_branch_has_it()
+    public async Task A_hooks_folder_inside_the_work_tree_runs_only_as_it_was_when_the_thread_started()
     {
         UserConfig();
         string repository = Repository();
         _sandbox.MarkerScript("tracked-hook", Path.Combine(repository, ".githooks", "pre-commit"));
         _sandbox.Commit(repository, "hooks");
         _sandbox.Git(repository, "config", "core.hooksPath", ".githooks");
-        Change(repository);
         GitTool tool = await _sandbox.ToolAsync();
+        HooksFacts started = await tool.ReadHooksAsync(Checkout(repository), Token);
+        CommitOptions options = new(RunHooks: true, started.Fingerprint);
+        Change(repository);
 
-        (await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token)).ShouldBeOfType<GitCommitMade>();
+        (await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options, Token)).ShouldBeOfType<GitCommitMade>();
         _sandbox.MarkersLeft().ShouldBe(["tracked-hook"]);
 
         // An agent's new hook, hidden from git status by an ignore file it wrote too.
         _sandbox.MarkerScript("planted-hook", Path.Combine(repository, ".githooks", "commit-msg"));
         File.WriteAllText(Path.Combine(repository, ".githooks", ".gitignore"), "commit-msg\n");
         string before = Head(repository);
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("b.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("b.txt"), Message, options, Token);
 
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.HooksChanged);
         _sandbox.MarkersLeft().ShouldBe(["tracked-hook"]);
+        Head(repository).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task Huskys_ignored_hook_folder_as_it_was_when_the_thread_started_runs()
+    {
+        // Review of stream A: husky's .husky/_ is ignored by its own .gitignore, so comparing with the branch refused every commit.
+        UserConfig();
+        string repository = Repository();
+        _sandbox.MarkerScript("husky-hook", Path.Combine(repository, ".husky", "_", "pre-commit"));
+        File.WriteAllText(Path.Combine(repository, ".husky", "_", ".gitignore"), "*\n");
+        _sandbox.Git(repository, "config", "core.hooksPath", ".husky/_");
+        GitTool tool = await _sandbox.ToolAsync();
+        HooksFacts started = await tool.ReadHooksAsync(Checkout(repository), Token);
+        Change(repository);
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, new CommitOptions(RunHooks: true, started.Fingerprint), Token);
+
+        outcome.ShouldBeOfType<GitCommitMade>().HooksRan.ShouldBeTrue();
+        started.WillRun.ShouldBeTrue();
+        _sandbox.MarkersLeft().ShouldBe(["husky-hook"]);
+    }
+
+    [Fact]
+    public async Task A_hooks_folder_inside_the_work_tree_with_no_baseline_runs_nothing()
+    {
+        UserConfig();
+        string repository = Repository();
+        _sandbox.MarkerScript("tracked-hook", Path.Combine(repository, ".githooks", "pre-commit"));
+        _sandbox.Git(repository, "config", "core.hooksPath", ".githooks");
+        Change(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, new CommitOptions(RunHooks: true, HooksBaseline: null), Token);
+
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.HooksChanged);
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("./")]
+    [InlineData("whole")]
+    public async Task A_hooks_path_that_is_the_work_trees_root_is_refused(string hooksPath)
+    {
+        UserConfig();
+        string repository = Repository();
+        _sandbox.Git(repository, "config", "core.hooksPath", hooksPath == "whole" ? repository : hooksPath);
+        Change(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+
+        HooksFacts facts = await tool.ReadHooksAsync(Checkout(repository), Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, new CommitOptions(RunHooks: false), Token);
+
+        facts.WholeTree.ShouldBeTrue();
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.RepositoryUnsupported);
+    }
+
+    [Fact]
+    public async Task A_hooks_path_through_a_link_into_the_work_tree_is_inside_it()
+    {
+        UserConfig();
+        string repository = Repository();
+        string link = _sandbox.Combine("link-to-repository");
+        Directory.CreateSymbolicLink(link, repository);
+        Directory.CreateDirectory(Path.Combine(repository, ".githooks"));
+        _sandbox.Git(repository, "config", "core.hooksPath", Path.Combine(link, ".githooks"));
+        GitTool tool = await _sandbox.ToolAsync();
+        HooksFacts started = await tool.ReadHooksAsync(Checkout(repository), Token);
+        _sandbox.MarkerScript("planted-hook", Path.Combine(repository, ".githooks", "pre-commit"));
+        Change(repository);
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, new CommitOptions(RunHooks: true, started.Fingerprint), Token);
+
+        started.Fingerprint.ShouldNotBe(HooksFacts.Outside);
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.HooksChanged);
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Answered_no_no_hook_runs_and_the_commit_is_made()
+    {
+        // ADR 0063, point 9: a pre-commit that refuses, a commit-msg and a post-commit, none run.
+        UserConfig();
+        string repository = Repository();
+        GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n");
+        _sandbox.MarkerScript("commit-msg", Path.Combine(repository, ".git", "hooks", "commit-msg"));
+        _sandbox.MarkerScript("post-commit", Path.Combine(repository, ".git", "hooks", "post-commit"));
+        _sandbox.MarkerScript("reference-transaction", Path.Combine(repository, ".git", "hooks", "reference-transaction"));
+        Change(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitMade made = (await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, new CommitOptions(RunHooks: false), Token)).ShouldBeOfType<GitCommitMade>();
+
+        made.HooksRan.ShouldBeFalse();
+        made.Commit.ShouldBe(Head(repository));
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("pre-commit", true)]
+    [InlineData("prepare-commit-msg", true)]
+    [InlineData("commit-msg", true)]
+    [InlineData("post-commit", true)]
+    [InlineData("reference-transaction", true)]
+    [InlineData("post-checkout", false)]
+    [InlineData("pre-push", false)]
+    public async Task Hooks_will_run_names_only_an_executable_commit_hook(string? hook, bool willRun)
+    {
+        UserConfig();
+        string repository = Repository();
+        foreach (string sample in Directory.GetFiles(Path.Combine(repository, ".git", "hooks")))
+        {
+            File.Delete(sample);
+        }
+
+        if (hook is not null)
+        {
+            GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", hook), "#!/bin/sh\nexit 0\n");
+        }
+
+        File.WriteAllText(Path.Combine(repository, ".git", "hooks", "pre-commit.sample"), "#!/bin/sh\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        HooksFacts facts = await tool.ReadHooksAsync(Checkout(repository), Token);
+
+        (facts.WillRun, facts.Fingerprint).ShouldBe((willRun, HooksFacts.Outside));
+    }
+
+    [Fact]
+    public async Task A_commit_hook_that_is_not_executable_does_not_run_and_is_not_named()
+    {
+        UserConfig();
+        string repository = Repository();
+        File.WriteAllText(Path.Combine(repository, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.ReadHooksAsync(Checkout(repository), Token)).WillRun.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_folder_changed_once_staged_is_not_committed_and_is_unstaged()
+    {
+        // Risk R-073: the second look comes after staging and before git commits.
+        UserConfig();
+        string repository = Repository();
+        Change(repository);
+        string before = Head(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+        CommitOptions options = Hooked with { StillTheTree = _ => Task.FromResult(false) };
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt", "b.txt"), Message, options, Token);
+
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.TreeChanged);
+        Head(repository).ShouldBe(before);
+        Staged(repository).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_second_look_comes_after_the_paths_are_staged()
+    {
+        UserConfig();
+        string repository = Repository();
+        Change(repository);
+        string? stagedThen = null;
+        GitTool tool = await _sandbox.ToolAsync();
+        CommitOptions options = Hooked with
+        {
+            StillTheTree = _ =>
+            {
+                stagedThen = Staged(repository);
+                return Task.FromResult(true);
+            },
+        };
+
+        (await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options, Token)).ShouldBeOfType<GitCommitMade>().ChangedByHooks.ShouldBeFalse();
+
+        stagedThen.ShouldBe("a.txt\n");
+    }
+
+    [Fact]
+    public async Task A_hook_that_stages_more_is_said_to_have_changed_the_commit()
+    {
+        UserConfig();
+        string repository = Repository();
+        Change(repository);
+        GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-commit"), "#!/bin/sh\ngit add c.txt\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitMade made = (await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token)).ShouldBeOfType<GitCommitMade>();
+
+        made.ChangedByHooks.ShouldBeTrue();
+        _sandbox.Git(repository, "show", "--name-only", "--format=", "HEAD").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(["a.txt", "c.txt"]);
+    }
+
+    [Fact]
+    public async Task Unmerged_entries_are_a_conflict()
+    {
+        // Review of stream A, m3.
+        UserConfig();
+        string repository = Repository();
+        _sandbox.Git(repository, "checkout", "-q", "-b", "other");
+        File.WriteAllText(Path.Combine(repository, "a.txt"), "theirs\n");
+        _sandbox.Commit(repository, "theirs");
+        _sandbox.Git(repository, "checkout", "-q", "main");
+        File.WriteAllText(Path.Combine(repository, "a.txt"), "ours\n");
+        _sandbox.Commit(repository, "ours");
+        _sandbox.PlainGit(repository, "merge", "-q", "other").Exit.ShouldNotBe(0);
+        string before = Head(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
+
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.Conflict);
         Head(repository).ShouldBe(before);
     }
 
@@ -314,7 +534,7 @@ public sealed class CommitTests : IDisposable
         Change(repository);
         GitTool tool = await _sandbox.ToolAsync();
 
-        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Token);
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, Hooked, Token);
 
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.RepositoryUnsupported);
     }
@@ -328,7 +548,7 @@ public sealed class CommitTests : IDisposable
         GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho 'hook says private-words' >&2\nexit 1\n");
         GitTool tool = await _sandbox.ToolAsync();
 
-        await tool.CommitAsync(Checkout(repository), Paths("secret-name.txt"), "message-words here", Token);
+        await tool.CommitAsync(Checkout(repository), Paths("secret-name.txt"), "message-words here", Hooked, Token);
 
         string logged = string.Join('\n', _sandbox.Logger.Lines.Select(line => line.Text));
         logged.ShouldContain("Git commit refused: commit_failed");

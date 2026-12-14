@@ -182,9 +182,13 @@ public sealed class GitEnvironmentAndScanTests
     [InlineData("/top/x/hooks", "x/hooks")]
     [InlineData("/elsewhere/hooks", null)]
     [InlineData("../hooks", null)]
-    [InlineData(".", null)]
     [InlineData("~/hooks", null)]
-    public void A_hooks_path_is_inside_the_tree_only_when_it_names_a_folder_under_the_top_level(string hooksPath, string? expected)
+    [InlineData(".", ".")]
+    [InlineData("./", ".")]
+    [InlineData("/top", ".")]
+    [InlineData("/top/", ".")]
+    [InlineData("x/..", ".")]
+    public void A_hooks_path_is_inside_the_tree_only_when_it_names_a_folder_under_the_top_level_and_the_root_is_the_whole_tree(string hooksPath, string? expected)
     {
         GitConfigScan.HooksInsideTree(hooksPath, "/top").ShouldBe(expected);
     }

@@ -268,21 +268,26 @@ public static class GitCommands
         [NoPager, LiteralPathspecs, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "reset", "-q", PathsFromInput, PathsSeparatedByNul];
 
     /// <summary>
-    /// The user's commit: the message from standard input, kept as written, and nothing else said. No identity, hook, signing or
-    /// verification option: the user's own configuration decides (ADR 0063, point 2).
+    /// The user's commit: the message from standard input, kept as written. No identity or signing option: the user's own
+    /// configuration decides (ADR 0063, point 2). With <paramref name="runHooks"/> false (the user's answer, ADR 0063 point 9),
+    /// <c>--no-verify</c>, and the runner keeps its own <c>core.hooksPath=/dev/null</c>, so no hook runs, a post-commit included.
     /// </summary>
-    public static IReadOnlyList<string> UserCommit(string gitDirectory, string workTree) =>
-        [NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "commit", "-q", "--cleanup=verbatim", "-F", "-"];
+    public static IReadOnlyList<string> UserCommit(string gitDirectory, string workTree, bool runHooks = true) =>
+        runHooks
+            ? [NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "commit", "-q", "--cleanup=verbatim", "-F", "-"]
+            : [NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "commit", "-q", "--no-verify", "--cleanup=verbatim", "-F", "-"];
 
-    /// <summary>
-    /// What differs in the hooks folder inside the work tree from what the branch has: changed, untracked and ignored files alike,
-    /// never into a nested repository. Reads only.
-    /// </summary>
-    public static IReadOnlyList<string> HooksStatus(string gitDirectory, string workTree, string hooksFolder) =>
-    [
-        NoPager, "--no-optional-locks", LiteralPathspecs, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "status", "--porcelain=v1", "-z",
-        "--untracked-files=all", "--ignored=matching", "--ignore-submodules=all", PathsFollow, hooksFolder,
-    ];
+    /// <summary>The names of unmerged index entries, NUL-separated: a merge left unfinished. Reads only.</summary>
+    public static IReadOnlyList<string> UnmergedNames(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff", "--cached", "--name-only", "-z", "--diff-filter=U"];
+
+    /// <summary>What is staged against <c>HEAD</c>, as raw entries (modes, full object ids, paths): what the commit is to hold. Reads only.</summary>
+    public static IReadOnlyList<string> StagedRaw(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", In, workTree, GitDir + gitDirectory, WorkTree + workTree, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"];
+
+    /// <summary>What <paramref name="after"/> changed from <paramref name="before"/>, in the same raw form as <see cref="StagedRaw"/>.</summary>
+    public static IReadOnlyList<string> CommitRaw(string gitDirectory, string before, string after) =>
+        [NoPager, GitDir + gitDirectory, "diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", EndOfOptions, before, after];
 
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];

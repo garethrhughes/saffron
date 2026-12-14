@@ -246,8 +246,11 @@ public sealed record ReportWrittenPayload(string Path);
 /// <param name="Reviews">The reviewer executions that covered the tree, one per requirement of the rule; null without review.</param>
 /// <param name="WithoutReview">True when the user chose "Commit without review".</param>
 /// <param name="Message">The message Saffron gave git (a hook may have added to it). Confidential: never logged.</param>
+/// <param name="HooksRan">True when the user's hooks were allowed to run; false when every hook was skipped (ADR 0063, point 9).</param>
+/// <param name="ChangedByHooks">True when the commit's tree is not the one staged for it: a hook changed or staged files (R-073).</param>
 public sealed record CommitMadePayload(
-    string Commit, string Tree, string Branch, string Message, IReadOnlyList<CommitReviewPayload>? Reviews = null, bool? WithoutReview = null);
+    string Commit, string Tree, string Branch, string Message, IReadOnlyList<CommitReviewPayload>? Reviews = null, bool? WithoutReview = null,
+    bool? HooksRan = null, bool? ChangedByHooks = null);
 
 /// <summary>A review that covered a commit: the agent and its execution.</summary>
 public sealed record CommitReviewPayload(string Agent, string StepExecutionId, string? Step = null);
@@ -296,9 +299,13 @@ public sealed record WorkspacePayload(string Kind, string? Branch = null, string
 /// <param name="Changed">The tree differs from the snapshot before it.</param>
 /// <param name="Code">Why it failed: one of <see cref="Git.SnapshotCodes"/>. Null when written.</param>
 /// <param name="Gap">An attempt failed since the snapshot before this one.</param>
+/// <param name="Hooks">
+/// On a written <c>baseline</c>: the fingerprint of a hooks folder inside the work tree as the thread started (ADR 0063, point 9),
+/// or <c>outside</c>. A commit runs such a folder's hooks only while it is the same. Null when not read.
+/// </param>
 public sealed record SnapshotPayload(
     string Kind, string Outcome, int? N = null, string? Commit = null, bool? Changed = null, string? Code = null,
-    bool? Gap = null, int? SkippedLarge = null, int? SkippedNested = null, int? SkippedOther = null);
+    bool? Gap = null, int? SkippedLarge = null, int? SkippedNested = null, int? SkippedOther = null, string? Hooks = null);
 
 /// <summary>A <c>snapshot</c> event's outcome.</summary>
 public static class SnapshotOutcomes

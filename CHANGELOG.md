@@ -6,7 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
-- **Commit with review (engine).** A thread's files can be committed with your git identity, hooks and signing, only when the project's reviewers passed that exact tree, or "without review" with the waiver recorded. Each project's rule is in your settings; a repository can only suggest reviewers.
+- **Commit with review (engine).** Commits your files with your git identity once the project's reviewers, from your own or Saffron's agents, passed that exact tree, or "without review". Your hooks run only if you said yes for the project. Reports stay in Saffron, not the project.
 - **Feature cycle always reviews security.** Infosec runs every round, until it approves; the report's first line and a line under Done name its last verdict, and say so when changes were accepted at the round limit. Your sign-off shows whether the change is trivial and has a privacy yes.
 - **Returned paths open in Saffron.** A path a step returns, a sign-off card's path, a Stages field and Open report open read-only in a dialog, only from the thread's folder or reports, up to 2 MiB, or say why not. Nothing goes to the OS.
 - **Saffron ships a workflow author.** The workflow-author agent and its saffron-workflows skill create, change and check a workflow in `.saffron/workflows/`. Shipped skills show under Saffron, to view and export; your own agent can list one, and a skill of the same name of yours takes its place.

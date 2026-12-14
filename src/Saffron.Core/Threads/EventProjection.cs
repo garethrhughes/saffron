@@ -461,6 +461,8 @@ public static class EventProjection
                     fields.Add(Number("reviews", made.Reviews?.Count ?? 0));
                     fields.Add(Flag("without_review", made.WithoutReview == true));
                     fields.Add(Number("message_chars", made.Message.Length));
+                    fields.Add(Flag("hooks_ran", made.HooksRan == true));
+                    fields.Add(Flag("changed_by_hooks", made.ChangedByHooks == true));
                     break;
                 case EventKinds.ReviewWaived:
                     // Feature 0020, AC-5: that the user chose it; the tree is the thread's own and not shown.

@@ -179,6 +179,17 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_hooks_path_that_is_the_project_folder_protects_all_of_it()
+    {
+        // Review of slice 5a stream A, item 5: every file of the tree is then a hook, so the agent may write none.
+        await StartWithRepositoryAsync(hooksInsideTree: ".");
+
+        await RunAsync("Hello", new Placement(WorkspaceKind.Checkout, null));
+
+        _fixture.Provider.Requests.ShouldHaveSingleItem().WriteProtectedDirectories.ShouldBe([Common, _folder]);
+    }
+
+    [Fact]
     public async Task A_checkout_thread_runs_in_the_project_folder()
     {
         await StartWithRepositoryAsync(hooksInsideTree: ".husky");

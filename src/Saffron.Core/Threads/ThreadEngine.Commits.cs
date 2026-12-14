@@ -28,6 +28,18 @@ internal sealed partial class ThreadEngine : ICommitService
     /// <summary>The project review rules, for the commit's check. Null: no rule service, and no rule is met.</summary>
     public ReviewRuleService? ReviewRules { get; init; }
 
+    /// <summary>The projects' answers to running the user's hooks (ADR 0063, point 9). Null: never asked, and hooks never run.</summary>
+    public HooksAnswers? HooksAnswers { get; init; }
+
+    /// <summary>
+    /// For tests only (review of stream A, m1): run after a commit's first look and before it waits for the snapshot gate, as a
+    /// Send arriving then would. Flows with the caller's async context.
+    /// </summary>
+    internal static readonly AsyncLocal<Func<Task>?> BeforeCommitGate = new();
+
+    /// <summary>For tests only (risk R-073): run once the paths are staged, before the second look at the folder.</summary>
+    internal static readonly AsyncLocal<Func<Task>?> BeforeSecondLook = new();
+
     private static readonly IReadOnlyList<string> CommitEventKinds =
         [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Snapshot, EventKinds.CommitMade];
 
@@ -60,6 +72,28 @@ internal sealed partial class ThreadEngine : ICommitService
 
     public Task<CommitResult> CommitWithoutReviewAsync(CommitRequest request, CancellationToken cancellationToken) => CommitCoreAsync(request, waived: true, cancellationToken);
 
+    public async Task<HooksAnswer> SetHooksAnswerAsync(ThreadId thread, bool runHooks, CancellationToken cancellationToken)
+    {
+        string? projectId = catalog.Find(thread) is ThreadEntry entry ? ProjectOf(entry) : null;
+        if (projectId is null || HooksAnswers is null)
+        {
+            return HooksAnswer.NotAsked;
+        }
+
+        HooksAnswer answer = runHooks ? HooksAnswer.Run : HooksAnswer.Skip;
+        await HooksAnswers.SetAsync(projectId, answer, cancellationToken).ConfigureAwait(false);
+        HooksAnswerSet(logger, answer);
+        return answer;
+    }
+
+    private static string? ProjectOf(ThreadEntry entry)
+    {
+        lock (entry.Gate)
+        {
+            return entry.ProjectId;
+        }
+    }
+
     private async Task<CommitResult> CommitCoreAsync(CommitRequest request, bool waived, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -85,6 +119,11 @@ internal sealed partial class ThreadEngine : ICommitService
             return new CommitRefused(CommitRefusal.Unavailable, Unavailable: looked.Unavailable);
         }
 
+        if (BeforeCommitGate.Value is { } window)
+        {
+            await window().ConfigureAwait(false);
+        }
+
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -92,6 +131,12 @@ internal sealed partial class ThreadEngine : ICommitService
             {
                 // A Send came while the gate was waited for: its turn is about to be given the folder.
                 return new CommitRefused(CommitRefusal.Unavailable, Unavailable: CommitUnavailable.ThreadWorking);
+            }
+
+            if (AnotherWorkingIn(entry, looked.Place!.WorkTree))
+            {
+                // Risk R-073: a thread working in the same folder (My checkout) would have its files committed with these.
+                return Refused(CommitRefusal.AnotherThreadWorking);
             }
 
             Prepared prepared = await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false);
@@ -116,10 +161,28 @@ internal sealed partial class ThreadEngine : ICommitService
                 return Refused(CommitRefusal.ReviewRequired);
             }
 
-            WorkspaceRecord workspace = looked.Workspace!;
-            CommitPlace place = new(
-                looked.Place!.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null);
-            GitCommitOutcome outcome = await git.CommitAsync(place, prepared.Paths, message, cancellationToken).ConfigureAwait(false);
+            CommitPlace place = CommitPlaceOf(looked.Workspace!, looked.Place!);
+            if (state.HooksWillRun && state.Hooks == HooksAnswer.NotAsked)
+            {
+                return Refused(CommitRefusal.HooksNotAnswered);
+            }
+
+            SnapshotPlace snapshots = looked.Place!;
+            string tree = state.Tree!;
+            CommitOptions options = new(RunHooks: state.Hooks == HooksAnswer.Run, prepared.HooksBaseline)
+            {
+                StillTheTree = async token =>
+                {
+                    if (BeforeSecondLook.Value is { } window)
+                    {
+                        await window().ConfigureAwait(false);
+                    }
+
+                    return string.Equals((await git.CaptureTreeAsync(snapshots, token).ConfigureAwait(false)).Tree, tree, StringComparison.Ordinal);
+                },
+            };
+            GitCommitOutcome outcome = await git.CommitAsync(place, prepared.Paths, message, options, cancellationToken).ConfigureAwait(false);
+
             if (outcome is not GitCommitMade made)
             {
                 GitCommitRefused refused = (GitCommitRefused)outcome;
@@ -137,13 +200,22 @@ internal sealed partial class ThreadEngine : ICommitService
         }
     }
 
+    /// <summary>Where the thread's commit is made: its work tree, its git folders, and for a worktree its branch.</summary>
+    private static CommitPlace CommitPlaceOf(WorkspaceRecord workspace, SnapshotPlace place) =>
+        new(place.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null);
+
+    /// <summary>Whether a thread other than <paramref name="entry"/> is working, or about to, in <paramref name="workTree"/>.</summary>
+    private bool AnotherWorkingIn(ThreadEntry entry, string workTree) =>
+        catalog.All().Any(other => !ReferenceEquals(other, entry) && Working(other) && PlaceOf(other) is SnapshotPlace place
+            && string.Equals(Path.TrimEndingDirectorySeparator(place.WorkTree), Path.TrimEndingDirectorySeparator(workTree), StringComparison.Ordinal));
+
     /// <summary>Writes <c>review_waived</c> (without review) and <c>commit_made</c> in one flushed command, after git made the commit.</summary>
     private async Task<CommitMade> RecordCommitAsync(ThreadEntry entry, GitCommitMade made, string tree, string message, IReadOnlyList<ReviewerExecution>? covering)
     {
         CommitMadePayload payload = new(
             made.Commit, tree, made.Branch, message,
             covering is null ? null : [.. covering.Select(review => new CommitReviewPayload(review.Agent, review.Id, review.Step))],
-            WithoutReview: covering is null ? true : null);
+            WithoutReview: covering is null ? true : null, HooksRan: made.HooksRan, ChangedByHooks: made.ChangedByHooks ? true : null);
         ValueTask stored;
         DateTimeOffset at;
         using (entry.Enter())
@@ -178,10 +250,10 @@ internal sealed partial class ThreadEngine : ICommitService
     private sealed record Looked(CommitUnavailable Unavailable, WorkspaceRecord? Workspace, SnapshotPlace? Place, string? ProjectId, CommitHistory? History);
 
     /// <summary>The thread's commit, worked out, and what committing it needs.</summary>
-    private sealed record Prepared(CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering);
+    private sealed record Prepared(CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering, string? HooksBaseline = null);
 
-    /// <summary>The thread's events a commit reads: reviewer executions, failed snapshots, and its commits.</summary>
-    private sealed record CommitHistory(IReadOnlyList<ReviewerExecution> Executions, IReadOnlyList<long> FailedSnapshotSeqs, CommitMade? LastCommit, string? LastTree);
+    /// <summary>The thread's events a commit reads: reviewer executions, failed snapshots, its commits, and its hooks as it started.</summary>
+    private sealed record CommitHistory(IReadOnlyList<ReviewerExecution> Executions, IReadOnlyList<long> FailedSnapshotSeqs, CommitMade? LastCommit, string? LastTree, string? HooksBaseline = null);
 
     private static bool Working(ThreadEntry entry)
     {
@@ -291,8 +363,14 @@ internal sealed partial class ThreadEngine : ICommitService
             }
         }
 
-        CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit);
-        return new Prepared(state, paths, covering);
+        HooksFacts hooks = await git.ReadHooksAsync(CommitPlaceOf(looked.Workspace!, place), cancellationToken).ConfigureAwait(false);
+        HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
+        CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit)
+        {
+            HooksWillRun = hooks.WillRun,
+            Hooks = answer,
+        };
+        return new Prepared(state, paths, covering, history.HooksBaseline);
     }
 
     private static ChangeKind KindOf(RawChange change) => change switch
@@ -313,6 +391,7 @@ internal sealed partial class ThreadEngine : ICommitService
         List<ReviewerExecution> executions = [];
         List<long> failed = [];
         StoredEvent? lastCommit = null;
+        string? hooksBaseline = null;
         bool finishedBefore = false;
         long after = 0;
         while (true)
@@ -335,8 +414,16 @@ internal sealed partial class ThreadEngine : ICommitService
 
                         finishedBefore |= finished.Outcome != StepOutcomes.OutputInvalid;
                         break;
-                    case EventKinds.Snapshot when ReadPayload(stored.PayloadJson, EventJson.Default.SnapshotPayload) is { Outcome: SnapshotOutcomes.Failed }:
-                        failed.Add(stored.Seq);
+                    case EventKinds.Snapshot when ReadPayload(stored.PayloadJson, EventJson.Default.SnapshotPayload) is { } snapshot:
+                        if (snapshot.Outcome == SnapshotOutcomes.Failed)
+                        {
+                            failed.Add(stored.Seq);
+                        }
+                        else if (snapshot.Kind == SnapshotKinds.Baseline)
+                        {
+                            hooksBaseline = snapshot.Hooks;
+                        }
+
                         break;
                     case EventKinds.CommitMade:
                         lastCommit = stored;
@@ -363,14 +450,18 @@ internal sealed partial class ThreadEngine : ICommitService
             made = MadeOf(commit, reviews, lastCommit!.At);
         }
 
-        return new CommitHistory(executions, failed, made, commit?.Tree);
+        return new CommitHistory(executions, failed, made, commit?.Tree, hooksBaseline);
     }
 
     private static CommitMade MadeOf(CommitMadePayload payload, IReadOnlyList<ReviewRef> reviews, DateTimeOffset at)
     {
         string firstLine = payload.Message.Split('\n', 2)[0];
         string shortCommit = payload.Commit.Length <= ShortCommitLength ? payload.Commit : payload.Commit[..ShortCommitLength];
-        return new CommitMade(payload.Commit, shortCommit, payload.Branch, firstLine, payload.WithoutReview == true, reviews, at);
+        return new CommitMade(payload.Commit, shortCommit, payload.Branch, firstLine, payload.WithoutReview == true, reviews, at)
+        {
+            HooksRan = payload.HooksRan == true,
+            ChangedByHooks = payload.ChangedByHooks == true,
+        };
     }
 
     /// <summary>The message as git is given it: line ends as LF, blank space at either end dropped.</summary>
@@ -388,6 +479,7 @@ internal sealed partial class ThreadEngine : ICommitService
         CommitCodes.NotOnBranch => CommitRefusal.NotOnBranch,
         CommitCodes.NoCommits => CommitRefusal.NoCommits,
         CommitCodes.HooksChanged => CommitRefusal.HooksChanged,
+        CommitCodes.TreeChanged => CommitRefusal.TreeChanged,
         CommitCodes.SigningFailed => CommitRefusal.SigningFailed,
         CommitCodes.RepositoryUnsupported => CommitRefusal.RepositoryUnsupported,
         CommitCodes.GitUnavailable => CommitRefusal.GitUnavailable,
@@ -407,4 +499,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
     [LoggerMessage(EventId = 1243, Level = LogLevel.Error, Message = "A commit was made and the thread could not record it")]
     private static partial void CommitNotRecorded(ILogger logger);
+
+    [LoggerMessage(EventId = 1244, Level = LogLevel.Information, Message = "Hooks answer set for a project: {Answer}")]
+    private static partial void HooksAnswerSet(ILogger logger, HooksAnswer answer);
 }

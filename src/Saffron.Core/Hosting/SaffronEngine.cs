@@ -215,6 +215,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             yaml, loggers.CreateLogger<ThreadEngine>())
         {
             ReviewRules = _reviewRules,
+            HooksAnswers = new Commits.HooksAnswers(store, time),
             Signals = options.Signals,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
