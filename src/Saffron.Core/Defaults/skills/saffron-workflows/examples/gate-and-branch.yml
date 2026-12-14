@@ -1,0 +1,24 @@
+# An if and else after a gate: the architect plans, you sign the plan off, and only an accepted plan is built.
+name: Plan, sign off, build
+description: The architect plans the change and you sign the plan off. An accepted plan is built; otherwise the plan is recorded.
+steps:
+  - id: plan
+    agent: architect
+    with:
+      brief: thread.task
+  - id: plan_ok
+    gate:
+      show: [plan.summary, plan.proposal]
+      answers: [accept, record_only, stop]
+  - if: plan_ok.decision == "accept"
+    steps:
+      - id: build
+        agent: developer
+        with:
+          proposal: plan.proposal
+          feedback: plan_ok.feedback
+    else:
+      - id: record
+        agent: decision-log
+        with:
+          proposal: plan.proposal

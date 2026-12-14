@@ -51,15 +51,18 @@ internal sealed partial class ThreadEngine
                     listing.State == AgentListingState.Hidden))];
                 List<DefinitionRow> skills = [];
                 HashSet<string> seen = new(StringComparer.Ordinal);
-                // Saffron's own root ships no skills, and no agent loads one from it (feature 0016, section 9).
-                foreach (DefinitionRoot root in roots.Where(root => root.Kind != DefinitionRootKind.Saffron))
+                // Saffron's own root, read-only, after home (ADR 0062, points 1 and 6): a project's or home skill of the same name hides it.
+                HashSet<string> atHome = [.. roots.Where(root => root.Kind == DefinitionRootKind.Home).SelectMany(root => SafeSkillNames(root.Path))];
+                HashSet<string> inProject = [.. roots.Where(root => root.Kind == DefinitionRootKind.Project).SelectMany(root => SafeSkillNames(root.Path))];
+                foreach (DefinitionRoot root in roots)
                 {
                     foreach (string name in SafeSkillNames(root.Path))
                     {
                         bool hidden = !seen.Add(name);
-                        skills.Add(new DefinitionRow(
-                            new DefinitionRef(DefinitionKind.Skill, name, OriginOf(root.Kind)), null,
-                            hidden ? "Hidden by this project's skill of the same name." : null, hidden));
+                        string? reason = !hidden ? null
+                            : root.Kind == DefinitionRootKind.Saffron ? ShippedSkillHidden(atHome.Contains(name), inProject.Contains(name), name)
+                            : "Hidden by this project's skill of the same name.";
+                        skills.Add(new DefinitionRow(new DefinitionRef(DefinitionKind.Skill, name, OriginOf(root.Kind)), null, reason, hidden));
                     }
                 }
 
@@ -320,6 +323,18 @@ internal sealed partial class ThreadEngine
         return null;
     }
 
+    /// <summary>
+    /// Why a shipped skill's row is hidden (review of d7f9495, Minor 3; re-review of b14804e): a project's skill of its name
+    /// is used by the project's agents only, as home and Saffron agents never read a project's skill; a home one by every
+    /// other agent. Placeholder wording, for the designer.
+    /// </summary>
+    internal static string ShippedSkillHidden(bool atHome, bool inProject, string name) => (atHome, inProject) switch
+    {
+        (true, true) => $"This project's agents use its own {name} skill; your home folder's is used in its place everywhere else.",
+        (true, false) => $"Your home folder's {name} skill is used in its place.",
+        _ => $"This project's agents use its own {name} skill; your home and Saffron's agents don't.",
+    };
+
     /// <summary>The root and the file of a definition in a place; null when the place has no such root.</summary>
     private (string Root, string File)? FileOf(ThreadSource place, DefinitionRef definition)
     {
@@ -328,7 +343,7 @@ internal sealed partial class ThreadEngine
             return null;
         }
 
-        if (definition.Origin == AgentOrigin.BuiltIn || (definition.Kind == DefinitionKind.Skill && definition.Origin == AgentOrigin.Saffron))
+        if (definition.Origin == AgentOrigin.BuiltIn)
         {
             return null;
         }

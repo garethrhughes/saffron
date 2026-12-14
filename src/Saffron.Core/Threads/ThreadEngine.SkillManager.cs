@@ -78,6 +78,12 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private static List<string> CanCarry(DefinitionRef skill, IReadOnlyList<AgentListing> agents, bool projectHasIt, bool readsSkills = true)
     {
+        if (skill.Origin == AgentOrigin.Saffron)
+        {
+            // A shipped skill is viewed and exported only (feature 0019, AC-8): the user adds it to an agent in its file.
+            return [];
+        }
+
         return [.. agents
             .Where(agent => agent.State == AgentListingState.Ready && agent.ReadsSkills == readsSkills && !(agent.Skills ?? []).Any(use => use.Name == skill.Name))
 

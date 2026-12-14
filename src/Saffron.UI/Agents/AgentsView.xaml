@@ -29,7 +29,7 @@
             <!-- A skill's header (feature 0012): Duplicate and Export, the frame's raised buttons, where an agent has View and Try. -->
             <HorizontalStackLayout Grid.Column="1" Grid.ColumnSpan="2" Spacing="{x:Static d:Metrics+Skills.HeaderButtonGap}" VerticalOptions="Center"
                                    IsVisible="{Binding IsSkill}">
-            <c:ContentButton Variant="Raised" d:DesignId.Id="button:Duplicate" VerticalOptions="Center"
+            <c:ContentButton Variant="Raised" d:DesignId.Id="button:Duplicate" VerticalOptions="Center" IsVisible="{Binding CanChangeSkill}"
                              Command="{Binding DuplicateCommand}" SemanticProperties.Description="{x:Static a:AgentsViewModel.DuplicateButton}">
                 <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
                         Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">

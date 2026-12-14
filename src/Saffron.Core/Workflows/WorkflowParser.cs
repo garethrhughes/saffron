@@ -31,6 +31,45 @@ public static class WorkflowParser
 
     private static readonly string[] Kinds = ["agent", "loop", "if", "gate", "run", "report", "publish", "call"];
 
+    /// <summary>The block kinds the parser knows, in the order it looks for them. Shipped skill's drift tests read it (feature 0019, AC-6).</summary>
+    public static IReadOnlyList<string> BlockKinds => Kinds;
+
+    /// <summary>The keys a workflow file may have at its top.</summary>
+    public static IReadOnlyList<string> FileKeys { get; } = ["name", "description", "inputs", "steps"];
+
+    /// <summary>The keys an input may have.</summary>
+    public static IReadOnlyList<string> InputKeys { get; } = ["from", "default"];
+
+    /// <summary>The keys a step of each kind may have, its kind's own key among them.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> StepKeys { get; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+    {
+        ["agent"] = ["agent", "id", "with", "context", "fresh_each_round", "limits"],
+        ["loop"] = ["loop", "id"],
+        ["if"] = ["if", "id", "steps", "else"],
+        ["gate"] = ["gate", "id"],
+        ["run"] = ["run", "id", "with"],
+        ["report"] = ["report", "id"],
+        ["publish"] = ["publish", "id"],
+        ["call"] = ["call", "id", "with"],
+    };
+
+    /// <summary>The keys inside a block's own value (<c>loop:</c>, <c>gate:</c>, ...), and inside an agent step's <c>limits:</c> and a publish's <c>pull_request:</c>.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> InnerKeys { get; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+    {
+        ["loop"] = ["until", "max_rounds", "on_exhausted", "steps"],
+        ["gate"] = ["show", "answers"],
+        ["report"] = ["from", "save_to"],
+        ["publish"] = ["pull_request"],
+        ["pull_request"] = ["body_from"],
+        ["limits"] = ["turns", "budget_usd"],
+    };
+
+    /// <summary>The keys that join conditions: every part true, or any part true.</summary>
+    public static IReadOnlyList<string> ConditionJoins { get; } = [AllJoin, AnyJoin];
+
+    private const string AllJoin = "all";
+    private const string AnyJoin = "any";
+
     /// <summary>The folders under a project's <c>.saffron/</c> that Saffron reads definitions from, where no report may be saved (infosec N-1).</summary>
     private static readonly string[] DefinitionFolders = [DefinitionStore.AgentsFolder, DefinitionStore.SkillsFolder, DefinitionStore.WorkflowsFolder];
 
@@ -66,7 +105,7 @@ public static class WorkflowParser
             throw new DefinitionFormatException(root.Line, "The file is not a set of keys and values.");
         }
 
-        Known(map, "name", "description", "inputs", "steps");
+        Known(map, [.. FileKeys]);
         string name = Text(Required(map, "name"), "name", MaxNameLength);
         string? description = map.Find("description") is { } d ? Text(d, "description", AgentParser.MaxDescriptionLength) : null;
         List<WorkflowInput> inputs = map.Find("inputs") is { } i ? Inputs(i) : [];
@@ -169,7 +208,7 @@ public static class WorkflowParser
                 throw new DefinitionFormatException(value.Line, $"The input {key.Value} is not {{ from: task }} or {{ default: <value> }}.");
             }
 
-            Known(spec, "from", "default");
+            Known(spec, [.. InputKeys]);
             bool fromTask = false;
             if (spec.Find("from") is { } from)
             {
@@ -230,36 +269,19 @@ public static class WorkflowParser
             string? id = map.Find("id") is { } idNode ? Id(idNode, state) : null;
             List<RawBlock> steps = [];
             List<RawBlock> otherwise = [];
+            Known(map, [.. StepKeys[kind]]);
             switch (kind)
             {
-                case "agent":
-                    Known(map, "agent", "id", "with", "context", "fresh_each_round", "limits");
-                    break;
                 case "loop":
-                    Known(map, "loop", "id");
                     YamlMap loop = Map(map.Find("loop")!, "loop");
-                    Known(loop, "until", "max_rounds", "on_exhausted", "steps");
+                    Known(loop, [.. InnerKeys["loop"]]);
                     steps = Blocks(Required(loop, "steps"), "The loop's steps", depth + 1, state);
                     break;
                 case "if":
-                    Known(map, "if", "id", "steps", "else");
                     steps = Blocks(Required(map, "steps"), "The if's steps", depth + 1, state);
                     otherwise = map.Find("else") is { } e ? Blocks(e, "else", depth + 1, state) : [];
                     break;
-                case "gate":
-                    Known(map, "gate", "id");
-                    break;
-                case "run":
-                    Known(map, "run", "id", "with");
-                    break;
-                case "report":
-                    Known(map, "report", "id");
-                    break;
-                case "publish":
-                    Known(map, "publish", "id");
-                    break;
                 default:
-                    Known(map, "call", "id", "with");
                     break;
             }
 
@@ -374,7 +396,7 @@ public static class WorkflowParser
             case "gate":
                 {
                     YamlMap gate = Map(map.Find("gate")!, "gate");
-                    Known(gate, "show", "answers");
+                    Known(gate, [.. InnerKeys["gate"]]);
                     List<Reference> show = [];
                     if (gate.Find("show") is { } shown)
                     {
@@ -427,7 +449,7 @@ public static class WorkflowParser
             case "report":
                 {
                     YamlMap report = Map(map.Find("report")!, "report");
-                    Known(report, "from", "save_to");
+                    Known(report, [.. InnerKeys["report"]]);
                     string from = report.Find("from") is { } f ? Text(f, "from", 16) : "all";
                     if (from != "all")
                     {
@@ -441,12 +463,12 @@ public static class WorkflowParser
             case "publish":
                 {
                     YamlMap publish = Map(map.Find("publish")!, "publish");
-                    Known(publish, "pull_request");
+                    Known(publish, [.. InnerKeys["publish"]]);
                     string? bodyFrom = null;
                     if (publish.Find("pull_request") is { } pr)
                     {
                         YamlMap request = Map(pr, "pull_request");
-                        Known(request, "body_from");
+                        Known(request, [.. InnerKeys["pull_request"]]);
                         bodyFrom = request.Find("body_from") is { } b ? Text(b, "body_from", 64) : null;
                     }
 
@@ -549,14 +571,14 @@ public static class WorkflowParser
             throw new DefinitionFormatException(node.Line, $"Conditions are nested more than {MaxConditionDepth} deep.");
         }
 
-        if (node is not YamlMap map || map.Entries.Count != 1 || map.Entries[0].Key.Value is not ("all" or "any"))
+        if (node is not YamlMap map || map.Entries.Count != 1 || !ConditionJoins.Contains(map.Entries[0].Key.Value, StringComparer.Ordinal))
         {
             throw new DefinitionFormatException(node.Line, $"{what} is a condition, or all: or any: with a list of conditions.");
         }
 
         string join = map.Entries[0].Key.Value;
         List<Condition> parts = [.. Items(map.Entries[0].Value, join, MaxConditions).Select(item => Condition(item, join, depth + 1, state))];
-        return join == "all" ? new AllCondition(parts) : new AnyCondition(parts);
+        return join == AllJoin ? new AllCondition(parts) : new AnyCondition(parts);
     }
 
     /// <summary>
@@ -572,7 +594,7 @@ public static class WorkflowParser
 
         KeyValuePair<YamlScalar, YamlNode> entry = ((YamlMap)node).Entries[0];
         IEnumerable<YamlNode> parts = entry.Value is YamlList list ? list.Items : [entry.Value];
-        string joined = string.Join(entry.Key.Value == "all" ? " and " : " or ", parts.Select(part => ConditionText(part, nested: true)));
+        string joined = string.Join(entry.Key.Value == AllJoin ? " and " : " or ", parts.Select(part => ConditionText(part, nested: true)));
         return nested ? "(" + joined + ")" : joined;
     }
 
@@ -602,7 +624,7 @@ public static class WorkflowParser
         }
 
         YamlMap limits = Map(node, "limits");
-        Known(limits, "turns", "budget_usd");
+        Known(limits, [.. InnerKeys["limits"]]);
         int? turns = limits.Find("turns") is { } t ? Integer(t, "turns", 1, MaxTurns) : null;
         decimal? budget = null;
         if (limits.Find("budget_usd") is { } b)

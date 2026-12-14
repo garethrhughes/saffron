@@ -415,11 +415,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         root.Kind == DefinitionRootKind.Project ? roots : [.. roots.Where(candidate => candidate.Kind != DefinitionRootKind.Project)];
 
     /// <summary>
-    /// The roots an agent in <paramref name="root"/> finds its skills in: a project's agent, the project's then home; a home or
-    /// Saffron agent, home only (infosec review of 3a, M-2). Saffron's own root ships no skills and is never searched for one.
+    /// The roots an agent in <paramref name="root"/> finds its skills in (ADR 0062, point 2): a project's agent, the project's,
+    /// then home, then Saffron's own; a home or Saffron agent, home then Saffron's own, never the project's, so a repository
+    /// cannot change what the user's own or Saffron's agent reads (infosec review of 3a, M-2). The first root with the name wins.
     /// </summary>
     internal static IReadOnlyList<DefinitionRoot> SkillRootsFor(DefinitionRoot root, IReadOnlyList<DefinitionRoot> roots) =>
-        [.. roots.Where(candidate => candidate.Kind == DefinitionRootKind.Home || (root.Kind == DefinitionRootKind.Project && candidate.Kind == DefinitionRootKind.Project))];
+        root.Kind == DefinitionRootKind.Project ? roots : [.. roots.Where(candidate => candidate.Kind != DefinitionRootKind.Project)];
 
     /// <summary>
     /// The provider's model aliases, read once per listing or load, and only when an agent names a model (review of the

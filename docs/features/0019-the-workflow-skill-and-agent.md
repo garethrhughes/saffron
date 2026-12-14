@@ -1,7 +1,7 @@
 # 0019 — The workflow skill and the workflow-author agent
 
 **Date:** 2026-12-14
-**Status:** Planned. It is built through `create-feature` once 4c's stream D is merged.
+**Status:** Built (2026-12-14), through `create-feature`; review and infosec to follow.
 **Source:** Manual: Gareth Hughes, 2026-12-14: "We should add a skill to saffron for creating / updating / reviewing
 saffron workflows". He chose a skill plus an agent. The decisions are in [ADR 0062](../decisions/0062-saffron-ships-a-workflow-skill-and-agent.md).
 **Builds on:**
