@@ -192,9 +192,12 @@ public sealed class SaffronRootTests : IAsyncDisposable
 
         DefinitionRow byProjectOnly = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
         Skill(HomeRoot, "HOME-KIT");
-        DefinitionRow byHome = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
+        DefinitionRow byBoth = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref == Kit);
+        DefinitionRow byHomeOnly = (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Skills.Single(row => row.Ref == Kit);
 
-        (byHome.Hidden, byHome.Problem).ShouldBe((true, "Your home folder's kit skill is used in its place."));
+        // Re-review of b14804e: with both, the project's agents use the project's copy, and the row says so.
+        (byHomeOnly.Hidden, byHomeOnly.Problem).ShouldBe((true, "Your home folder's kit skill is used in its place."));
+        (byBoth.Hidden, byBoth.Problem).ShouldBe((true, "This project's agents use its own kit skill; your home folder's is used in its place everywhere else."));
         (byProjectOnly.Hidden, byProjectOnly.Problem).ShouldBe((true, "This project's agents use its own kit skill; your home and Saffron's agents don't."));
     }
 

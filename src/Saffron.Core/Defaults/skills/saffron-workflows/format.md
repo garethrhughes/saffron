@@ -205,7 +205,8 @@ steps:
 - It takes no `with`: the command is all it runs.
 
 The user is asked before the command runs, each time it runs. It runs in the thread's folder, in Saffron's own sandbox.
-On macOS and Windows commands are paused for now: there a `run` step is refused.
+On macOS and Windows commands are paused for now: there a `run` step fails when it is reached, and the thread can
+be retried.
 It returns `exit_code` (a number, or none when it ran out of time), `summary` (Saffron's one line, such as
 `Exited 1.`) and `output` (what it printed). A non-zero exit is a result, not a failure: test it with a condition.
 

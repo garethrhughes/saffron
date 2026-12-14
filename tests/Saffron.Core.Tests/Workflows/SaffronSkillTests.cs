@@ -68,38 +68,56 @@ public sealed partial class SaffronSkillTests
     [Fact]
     public void Every_yaml_block_in_the_skills_Markdown_parses()
     {
+        Directory.GetFiles(Folder, "*.md", SearchOption.AllDirectories)
+            .SelectMany(file => FenceProblems(Path.GetFileName(file), File.ReadAllText(file)))
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_check_reports_an_unlabelled_fence_and_a_yml_fence()
+    {
+        // Re-review of b14804e: a fence the check cannot read is a problem, not passed over.
+        string text = "```\nname: A\n```\n\n```yml\nname: B\n```\n\n```yaml\nname: C\nsteps:\n  - agent: helper\n```\n";
+
+        FenceProblems("example.md", text).ShouldBe(
+        [
+            "example.md, line 2: a fence labelled \"\"; label each yaml or markdown, so the check reads it.",
+            "example.md, line 6: a fence labelled \"yml\"; label each yaml or markdown, so the check reads it.",
+        ]);
+    }
+
+    /// <summary>Each fence of one Markdown file that is not labelled yaml or markdown, or does not parse as its label says.</summary>
+    private static List<string> FenceProblems(string fileName, string text)
+    {
         List<string> problems = [];
-        foreach (string file in Directory.GetFiles(Folder, "*.md", SearchOption.AllDirectories))
+        foreach ((string language, string block, int line) in Fences(text))
         {
-            foreach ((string language, string block, int line) in Fences(File.ReadAllText(file)))
+            string where = $"{fileName}, line {line}";
+            try
             {
-                string where = $"{Path.GetFileName(file)}, line {line}";
-                try
+                switch (language)
                 {
-                    switch (language)
-                    {
-                        case "yaml":
-                            Parse(block.StartsWith("# .saffron/commands.yml", StringComparison.Ordinal) ? CommandsFile.FileName : "example.yml", block);
-                            break;
-                        case "markdown" when block.StartsWith("---\n", StringComparison.Ordinal):
-                            string name = AgentName().Match(block).Groups[1].Value;
-                            AgentParser.Parse(Yaml, name + ".md", block);
-                            break;
-                        case "markdown":
-                            break;
-                        default:
-                            problems.Add($"{where}: a fence labelled \"{language}\"; label each yaml or markdown, so the check reads it.");
-                            break;
-                    }
+                    case "yaml":
+                        Parse(block.StartsWith("# .saffron/commands.yml", StringComparison.Ordinal) ? CommandsFile.FileName : "example.yml", block);
+                        break;
+                    case "markdown" when block.StartsWith("---\n", StringComparison.Ordinal):
+                        string name = AgentName().Match(block).Groups[1].Value;
+                        AgentParser.Parse(Yaml, name + ".md", block);
+                        break;
+                    case "markdown":
+                        break;
+                    default:
+                        problems.Add($"{where}: a fence labelled \"{language}\"; label each yaml or markdown, so the check reads it.");
+                        break;
                 }
-                catch (DefinitionFormatException problem)
-                {
-                    problems.Add($"{where}: {problem.Line}: {problem.Message}");
-                }
+            }
+            catch (DefinitionFormatException problem)
+            {
+                problems.Add($"{where}: {problem.Line}: {problem.Message}");
             }
         }
 
-        problems.ShouldBeEmpty();
+        return problems;
     }
 
     [Fact]
