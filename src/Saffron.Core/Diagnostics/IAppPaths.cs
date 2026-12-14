@@ -56,4 +56,13 @@ public interface IAppPaths
     /// record. Internal (definitions may hold project details). Goes with the thread.
     /// </summary>
     string RunDirectory(string threadId);
+
+    /// <summary>The folder that holds one reports folder per thread (ADR 0063, point 10).</summary>
+    string ReportRoot { get; }
+
+    /// <summary>
+    /// A workflow thread's reports, Saffron's record of its runs, kept out of the project so a report written after the review
+    /// does not change the tree the review covered. Confidential (a report names steps and what they returned). Goes with the thread.
+    /// </summary>
+    string ReportDirectory(string threadId);
 }

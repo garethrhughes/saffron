@@ -11,7 +11,7 @@ namespace Saffron.Engine.Tests;
 
 /// <summary>
 /// Feature 0018, AC-7's engine part and AC-12: a path a step returned is read for the file view only when it resolves, after
-/// links, to a regular file of at most 2 MiB of UTF-8 inside the thread's working folder or its project's reports folder.
+/// links, to a regular file of at most 2 MiB of UTF-8 inside the thread's working folder or its reports in Saffron's store (ADR 0063, point 10).
 /// Against a temp folder; the logs say only whether it was shown and why not.
 /// </summary>
 public sealed class ThreadFileViewTests : IAsyncDisposable
@@ -150,7 +150,32 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_projects_reports_folder_is_read_from_a_worktree_thread_and_the_rest_of_the_project_is_not()
+    public async Task The_threads_reports_in_saffrons_store_are_read_and_another_threads_are_not()
+    {
+        // ADR 0063, point 10: a report lives in <data>/reports/<thread>/, and the view opens it there (the strip's Open report).
+        (ThreadId thread, _) = await ThreadAsync();
+        ThreadId other = await _fixture.RunThreadAsync("Another");
+        string report = Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), "2026-12-14-abcdef12.md");
+        Write(report, "# Report");
+        string theirs = Path.Combine(_fixture.Paths.ReportDirectory(other.Value), "2026-12-14-12345678.md");
+        Write(theirs, Canary);
+
+        (await Files.ReadForViewAsync(thread, report, Token)).ShouldBe(new FileViewText("# Report", IsMarkdown: true));
+        (await Files.ReadForViewAsync(thread, theirs, Token)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+    }
+
+    [Fact]
+    public async Task Saving_a_report_into_the_project_says_it_is_not_built_yet_and_writes_nothing()
+    {
+        // ADR 0063, point 10: the contract is stream B's to build.
+        (ThreadId thread, string folder) = await ThreadAsync();
+
+        (await Files.SaveReportToProjectAsync(thread, "r.md", "docs", Token)).ShouldBe(new ReportNotSaved(ReportSaveRefusal.NotBuilt));
+        Directory.Exists(Path.Combine(folder, "docs")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_projects_old_reports_folder_is_no_longer_a_root()
     {
         await _fixture.StartAsync();
         string project = Path.Combine(_fixture.Root, "projects", "saffron-project");
@@ -167,10 +192,8 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
 
         string report = Path.Combine(project, AppIdentity.ProjectFolderName, "reports", "2026-12-14-abcdef12.md");
         Write(report, "# Report");
-        Write(Path.Combine(project, "README.md"), Canary);
 
-        (await Files.ReadForViewAsync(thread, report, Token)).ShouldBe(new FileViewText("# Report", IsMarkdown: true));
-        (await Files.ReadForViewAsync(thread, Path.Combine(project, "README.md"), Token)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+        (await Files.ReadForViewAsync(thread, report, Token)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
     }
 
     [Fact]
@@ -193,25 +216,15 @@ public sealed class ThreadFileViewTests : IAsyncDisposable
     [Fact]
     public async Task A_linked_reports_folder_does_not_widen_the_roots()
     {
-        await _fixture.StartAsync();
-        string project = Path.Combine(_fixture.Root, "projects", "saffron-project");
-        string common = Path.Combine(project, ".git");
-        Directory.CreateDirectory(common);
-        _fixture.Git.AddRepository(project, new Core.Git.RepositoryFacts(project, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
-        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
-        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ProjectSource(projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token);
-        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
-        await using (ThreadView view = _fixture.Observe(thread))
-        {
-            await view.WaitForStateAsync(ThreadState.Done);
-        }
-
+        (ThreadId thread, _) = await ThreadAsync();
         string home = Path.Combine(_fixture.Root, "fakehome");
         Write(Path.Combine(home, ".ssh", "id_ed25519"), Canary);
-        Directory.CreateDirectory(Path.Combine(project, AppIdentity.ProjectFolderName));
-        Directory.CreateSymbolicLink(Path.Combine(project, AppIdentity.ProjectFolderName, "reports"), home);
+        Directory.CreateDirectory(_fixture.Paths.ReportRoot);
+        Directory.CreateSymbolicLink(_fixture.Paths.ReportDirectory(thread.Value), home);
 
         (await Files.ReadForViewAsync(thread, Path.Combine(home, ".ssh", "id_ed25519"), Token)).ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
+        (await Files.ReadForViewAsync(thread, Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), ".ssh", "id_ed25519"), Token))
+            .ShouldBe(new FileViewRefused(FileViewRefusal.OutsideThread));
     }
 
     private async Task<(ThreadId Thread, string Folder)> ThreadAsync()

@@ -1,0 +1,596 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Changes;
+using Saffron.Contracts.Commits;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Changes;
+using Saffron.Core.Commits;
+using Saffron.Core.Git;
+using Saffron.Core.Storage;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// A thread's commit (feature 0020; ADR 0063, point 2; ADR 0052). What it would commit is what the thread changed: from its first
+/// snapshot, or the tree of its last commit, to the folder as it is now, captured into the thread's own store. The project's
+/// review rule is checked for that very tree. The commit is Saffron's git, with the user's identity, hooks and signing, behind the
+/// thread's snapshot gate, so no turn's snapshot (and so no turn) starts while it runs. Logs codes and counts only: never the
+/// message, a path, a branch or git's words.
+/// </summary>
+internal sealed partial class ThreadEngine : ICommitService
+{
+    /// <summary>One page of the events a commit's check reads.</summary>
+    private const int CommitEventPage = 500;
+
+    private const int ShortCommitLength = 7;
+
+    /// <summary>The project review rules, for the commit's check. Null: no rule service, and no rule is met.</summary>
+    public ReviewRuleService? ReviewRules { get; init; }
+
+    /// <summary>The projects' answers to running the user's hooks (ADR 0063, point 9). Null: never asked, and hooks never run.</summary>
+    public HooksAnswers? HooksAnswers { get; init; }
+
+    /// <summary>
+    /// For tests only (review of stream A, m1): run after a commit's first look and before it waits for the snapshot gate, as a
+    /// Send arriving then would. Flows with the caller's async context.
+    /// </summary>
+    internal static readonly AsyncLocal<Func<Task>?> BeforeCommitGate = new();
+
+    /// <summary>For tests only (risk R-073): run once the paths are staged, before the second look at the folder.</summary>
+    internal static readonly AsyncLocal<Func<Task>?> BeforeSecondLook = new();
+
+    private static readonly IReadOnlyList<string> CommitEventKinds =
+        [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Snapshot, EventKinds.CommitMade];
+
+    public async Task<CommitState> ReadStateAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return CommitState.Without(thread, CommitUnavailable.NotFound);
+        }
+
+        Looked looked = await LookAsync(entry, cancellationToken).ConfigureAwait(false);
+        if (looked.Unavailable != CommitUnavailable.None)
+        {
+            return CommitState.Without(thread, looked.Unavailable, looked.History?.LastCommit);
+        }
+
+        await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Prepared prepared = await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false);
+            return prepared.State;
+        }
+        finally
+        {
+            entry.SnapshotGate.Release();
+        }
+    }
+
+    public Task<CommitResult> CommitAsync(CommitRequest request, CancellationToken cancellationToken) => CommitCoreAsync(request, waived: false, cancellationToken);
+
+    public Task<CommitResult> CommitWithoutReviewAsync(CommitRequest request, CancellationToken cancellationToken) => CommitCoreAsync(request, waived: true, cancellationToken);
+
+    public async Task<HooksAnswer> SetHooksAnswerAsync(ThreadId thread, bool runHooks, CancellationToken cancellationToken)
+    {
+        string? projectId = catalog.Find(thread) is ThreadEntry entry ? ProjectOf(entry) : null;
+        if (projectId is null || HooksAnswers is null)
+        {
+            return HooksAnswer.NotAsked;
+        }
+
+        HooksAnswer answer = runHooks ? HooksAnswer.Run : HooksAnswer.Skip;
+        await HooksAnswers.SetAsync(projectId, answer, cancellationToken).ConfigureAwait(false);
+        HooksAnswerSet(logger, answer);
+        return answer;
+    }
+
+    private static string? ProjectOf(ThreadEntry entry)
+    {
+        lock (entry.Gate)
+        {
+            return entry.ProjectId;
+        }
+    }
+
+    private async Task<CommitResult> CommitCoreAsync(CommitRequest request, bool waived, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string message = Normalised(request.Message ?? string.Empty);
+        if (message.Length == 0)
+        {
+            return Refused(CommitRefusal.EmptyMessage);
+        }
+
+        if (message.Length > CommitRequest.MostMessageCharacters)
+        {
+            return Refused(CommitRefusal.MessageTooLong);
+        }
+
+        if (catalog.Find(request.Thread) is not ThreadEntry entry)
+        {
+            return new CommitRefused(CommitRefusal.Unavailable, Unavailable: CommitUnavailable.NotFound);
+        }
+
+        Looked looked = await LookAsync(entry, cancellationToken).ConfigureAwait(false);
+        if (looked.Unavailable != CommitUnavailable.None)
+        {
+            return new CommitRefused(CommitRefusal.Unavailable, Unavailable: looked.Unavailable);
+        }
+
+        if (BeforeCommitGate.Value is { } window)
+        {
+            await window().ConfigureAwait(false);
+        }
+
+        await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Working(entry))
+            {
+                // A Send came while the gate was waited for: its turn is about to be given the folder.
+                return new CommitRefused(CommitRefusal.Unavailable, Unavailable: CommitUnavailable.ThreadWorking);
+            }
+
+            // Held to the end of the commit (infosec re-review, L-4): a turn of any thread to be given this folder waits for it.
+            using CommitFolderHold folderHold = await HoldCommitFolderAsync(looked.Place!.WorkTree, cancellationToken).ConfigureAwait(false);
+            if (AnotherWorkingIn(entry, looked.Place!.WorkTree))
+            {
+                // Risk R-073: a thread working in the same folder (My checkout) would have its files committed with these.
+                return Refused(CommitRefusal.AnotherThreadWorking);
+            }
+
+            Prepared prepared = await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false);
+            CommitState state = prepared.State;
+            if (state.Unavailable != CommitUnavailable.None)
+            {
+                return new CommitRefused(CommitRefusal.Unavailable, Unavailable: state.Unavailable);
+            }
+
+            if (!string.Equals(state.Tree, request.Tree, StringComparison.Ordinal))
+            {
+                return Refused(CommitRefusal.TreeChanged);
+            }
+
+            if (prepared.Paths.Count == 0)
+            {
+                return Refused(CommitRefusal.NothingToCommit);
+            }
+
+            if (!waived && !state.Review.Met)
+            {
+                return Refused(CommitRefusal.ReviewRequired);
+            }
+
+            CommitPlace place = CommitPlaceOf(looked.Workspace!, looked.Place!);
+            if (state.HooksWillRun && state.Hooks == HooksAnswer.NotAsked)
+            {
+                return Refused(CommitRefusal.HooksNotAnswered);
+            }
+
+            SnapshotPlace snapshots = looked.Place!;
+            string tree = state.Tree!;
+            CommitOptions options = new(RunHooks: state.Hooks == HooksAnswer.Run, prepared.HooksBaseline)
+            {
+                StillTheTree = async token =>
+                {
+                    if (BeforeSecondLook.Value is { } window)
+                    {
+                        await window().ConfigureAwait(false);
+                    }
+
+                    return string.Equals((await git.CaptureTreeAsync(snapshots, token).ConfigureAwait(false)).Tree, tree, StringComparison.Ordinal);
+                },
+            };
+            GitCommitOutcome outcome = await git.CommitAsync(place, prepared.Paths, message, options, cancellationToken).ConfigureAwait(false);
+
+            if (outcome is not GitCommitMade made)
+            {
+                GitCommitRefused refused = (GitCommitRefused)outcome;
+                CommitNotMade(logger, refused.Code);
+                return new CommitRefused(RefusalOf(refused.Code), refused.Reason);
+            }
+
+            CommitMade recorded = await RecordCommitAsync(entry, made, state.Tree!, message, waived ? null : prepared.Covering).ConfigureAwait(false);
+            CommitWritten(logger, prepared.Paths.Count, waived);
+            return new Committed(recorded);
+        }
+        finally
+        {
+            entry.SnapshotGate.Release();
+        }
+    }
+
+    /// <summary>The folders a commit is being made in, one gate each; a gate is kept for the app's life (one per folder used).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _commitFolders = new(StringComparer.Ordinal);
+
+    private SemaphoreSlim CommitFolderGate(string workTree) =>
+        _commitFolders.GetOrAdd(Path.TrimEndingDirectorySeparator(workTree), _ => new SemaphoreSlim(1, 1));
+
+    private async Task<CommitFolderHold> HoldCommitFolderAsync(string workTree, CancellationToken cancellationToken)
+    {
+        SemaphoreSlim gate = CommitFolderGate(workTree);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new CommitFolderHold(gate);
+    }
+
+    /// <summary>
+    /// Before a turn is given <paramref name="workTree"/>: waits for a commit under way there to end. The turn is already Working,
+    /// so a commit that takes the gate later refuses <see cref="CommitRefusal.AnotherThreadWorking"/>.
+    /// </summary>
+    private async Task WaitForCommitInFolderAsync(string workTree, CancellationToken cancellationToken)
+    {
+        SemaphoreSlim gate = CommitFolderGate(workTree);
+        await new Hosting.SignalledAwait(gate.WaitAsync(cancellationToken), Signals.CommitInFolderAwaited);
+        gate.Release();
+    }
+
+    /// <summary>A held commit folder gate, released when disposed.</summary>
+    private sealed class CommitFolderHold(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
+
+    /// <summary>Where the thread's commit is made: its work tree, its git folders, and for a worktree its branch.</summary>
+    private static CommitPlace CommitPlaceOf(WorkspaceRecord workspace, SnapshotPlace place) =>
+        new(place.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null);
+
+    /// <summary>Whether a thread other than <paramref name="entry"/> is working, or about to, in <paramref name="workTree"/>.</summary>
+    private bool AnotherWorkingIn(ThreadEntry entry, string workTree) =>
+        catalog.All().Any(other => !ReferenceEquals(other, entry) && Working(other) && PlaceOf(other) is SnapshotPlace place
+            && string.Equals(Path.TrimEndingDirectorySeparator(place.WorkTree), Path.TrimEndingDirectorySeparator(workTree), StringComparison.Ordinal));
+
+    /// <summary>Writes <c>review_waived</c> (without review) and <c>commit_made</c> in one flushed command, after git made the commit.</summary>
+    private async Task<CommitMade> RecordCommitAsync(ThreadEntry entry, GitCommitMade made, string tree, string message, IReadOnlyList<ReviewerExecution>? covering)
+    {
+        CommitMadePayload payload = new(
+            made.Commit, made.Tree ?? tree, made.Branch, message,
+            covering is null ? null : [.. covering.Select(review => new CommitReviewPayload(review.Agent, review.Id, review.Step))],
+            WithoutReview: covering is null ? true : null, HooksRan: made.HooksRan, ChangedByHooks: made.ChangedByHooks ? true : null, ReviewedTree: tree);
+        ValueTask stored;
+        DateTimeOffset at;
+        using (entry.Enter())
+        {
+            List<WriteOp> ops = [];
+            if (covering is null)
+            {
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ReviewWaived, JsonSerializer.Serialize(new ReviewWaivedPayload(tree), EventJson.Default.ReviewWaivedPayload), null)));
+            }
+
+            StoredEvent commit = NewEvent(entry, EventKinds.CommitMade, JsonSerializer.Serialize(payload, EventJson.Default.CommitMadePayload), null);
+            at = commit.At;
+            ops.Add(new AppendEvent(commit));
+            stored = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+        }
+
+        try
+        {
+            await stored.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            // The commit is made in the user's repository and cannot be taken back: it is reported, and the next check finds the
+            // files committed. What the thread could not record is logged by its code alone.
+            CommitNotRecorded(logger);
+        }
+
+        return MadeOf(payload, covering?.Select(review => new ReviewRef(review.Id, review.Step, review.At)).ToList() ?? [], at);
+    }
+
+    /// <summary>What a commit needs from the thread before the gate, under its lock.</summary>
+    private sealed record Looked(CommitUnavailable Unavailable, WorkspaceRecord? Workspace, SnapshotPlace? Place, string? ProjectId, CommitHistory? History);
+
+    /// <summary>The thread's commit, worked out, and what committing it needs.</summary>
+    private sealed record Prepared(CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering, string? HooksBaseline = null);
+
+    /// <summary>The thread's events a commit reads: reviewer executions, failed snapshots, its commits, and its hooks as it started.</summary>
+    /// <param name="LastTree">The snapshot tree the last commit was checked against: the next commit's files are counted from it.</param>
+    /// <param name="LastCommittedTree">When a hook changed the last commit, the tree git really made; else null.</param>
+    private sealed record CommitHistory(
+        IReadOnlyList<ReviewerExecution> Executions, IReadOnlyList<long> FailedSnapshotSeqs, CommitMade? LastCommit, string? LastTree,
+        string? HooksBaseline = null, string? LastCommittedTree = null);
+
+    private static bool Working(ThreadEntry entry)
+    {
+        lock (entry.Gate)
+        {
+            return entry.Turn is not null || entry.State is ThreadState.Working or ThreadState.Queued;
+        }
+    }
+
+    /// <summary>Whether the thread has a commit to offer, after the snapshot its last turn left owed.</summary>
+    private async Task<Looked> LookAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    {
+        WorkspaceRecord? workspace;
+        string? projectId;
+        Task tail;
+        bool working;
+        lock (entry.Gate)
+        {
+            workspace = entry.Workspace;
+            projectId = entry.ProjectId;
+            tail = entry.SnapshotTail;
+            working = entry.Turn is not null || entry.State is ThreadState.Working or ThreadState.Queued;
+        }
+
+        if (workspace is null || workspace.Kind == WorkspaceKind.Scratchpad || projectId is null)
+        {
+            return new Looked(CommitUnavailable.Scratchpad, null, null, null, null);
+        }
+
+        if (PlaceOf(entry) is not SnapshotPlace place)
+        {
+            return new Looked(CommitUnavailable.NotARepository, workspace, null, projectId, null);
+        }
+
+        CommitHistory history = await ReadCommitHistoryAsync(entry, cancellationToken).ConfigureAwait(false);
+        if (working)
+        {
+            return new Looked(CommitUnavailable.ThreadWorking, workspace, place, projectId, history);
+        }
+
+        await tail.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new Looked(CommitUnavailable.None, workspace, place, projectId, history);
+    }
+
+    /// <summary>Behind the snapshot gate: the folder captured now, the files since the last commit, and the rule's check.</summary>
+    private async Task<Prepared> PrepareAsync(ThreadEntry entry, Looked looked, CancellationToken cancellationToken)
+    {
+        SnapshotPlace place = looked.Place!;
+        SnapshotRecord[] rows;
+        lock (entry.Gate)
+        {
+            rows = [.. entry.Snapshots.OrderBy(row => row.N)];
+        }
+
+        // The events again, behind the gate: the snapshot the last turn owed is written now.
+        CommitHistory history = await ReadCommitHistoryAsync(entry, cancellationToken).ConfigureAwait(false);
+        CommitState Without(CommitUnavailable why) => CommitState.Without(new ThreadId(entry.Id), why, history.LastCommit);
+        if (rows.Length == 0)
+        {
+            return new Prepared(Without(CommitUnavailable.NothingRecorded), [], []);
+        }
+
+        string tree;
+        ChangeList list;
+        try
+        {
+            TreeCapture capture = await git.CaptureTreeAsync(place, cancellationToken).ConfigureAwait(false);
+            tree = capture.Tree;
+            string from = history.LastTree ?? rows[0].CommitId;
+            list = await git.ListChangesAsync(place, from, tree, CommitState.MostFiles + 1, cancellationToken).ConfigureAwait(false);
+            if (history.LastCommittedTree is { } committed)
+            {
+                list = await WithoutWhatHooksSettledAsync(place, list, committed, tree, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (GitOperationException failure)
+        {
+            CommitStateNotRead(logger, failure.Code);
+            return new Prepared(Without(failure.Code is SnapshotCodes.GitMissing or SnapshotCodes.GitChanged ? CommitUnavailable.GitUnavailable : CommitUnavailable.Unreadable), [], []);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            CommitStateNotRead(logger, SnapshotCodes.StoreFailed);
+            return new Prepared(Without(CommitUnavailable.Unreadable), [], []);
+        }
+
+        if (list.TooLargeToList || list.Total > CommitState.MostFiles)
+        {
+            return new Prepared(Without(CommitUnavailable.TooManyFiles), [], []);
+        }
+
+        IReadOnlyList<ReviewRequirement>? rule = ReviewRules is null ? null : await ReviewRules.RuleAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
+        (ReviewCheck check, IReadOnlyList<ReviewerExecution> covering) = ReviewCoverage.Check(rule, new ReviewHistory(history.Executions, rows, history.FailedSnapshotSeqs), tree);
+
+        List<ChangedFile> files = [];
+        List<ReadOnlyMemory<byte>> paths = [];
+        for (int ordinal = 0; ordinal < list.Entries.Count; ordinal++)
+        {
+            ChangedEntry changed = list.Entries[ordinal];
+            paths.Add(changed.Path);
+            if (changed.Change == RawChange.Renamed)
+            {
+                paths.Add(changed.OldPath);
+            }
+
+            if (files.Count < CommitState.MostListed)
+            {
+                files.Add(new ChangedFile(
+                    string.Create(CultureInfo.InvariantCulture, $"commit:{ordinal}"), KindOf(changed.Change), DiffText.Path(changed.Path.Span, changes.MostLineCharacters),
+                    changed.Change == RawChange.Renamed ? DiffText.Path(changed.OldPath.Span, changes.MostLineCharacters) : null));
+            }
+        }
+
+        HooksFacts hooks = await git.ReadHooksAsync(CommitPlaceOf(looked.Workspace!, place), cancellationToken).ConfigureAwait(false);
+        HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
+        CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit)
+        {
+            HooksWillRun = hooks.WillRun,
+            Hooks = answer,
+            TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
+        };
+        return new Prepared(state, paths, covering, history.HooksBaseline);
+    }
+
+    /// <summary>
+    /// After a hook changed the last commit (re-review of stream A): a path the commit already holds as the folder has it now is
+    /// not offered again. Files the commit left out (a My checkout's own untracked files) are still counted from the reviewed tree.
+    /// When the commit's tree cannot be compared, the list is kept as it is.
+    /// </summary>
+    private async Task<ChangeList> WithoutWhatHooksSettledAsync(SnapshotPlace place, ChangeList list, string committed, string tree, CancellationToken cancellationToken)
+    {
+        if (list.TooLargeToList || list.Entries.Count == 0)
+        {
+            return list;
+        }
+
+        ChangeList sinceCommit = await git.ListChangesAsync(place, committed, tree, CommitState.MostFiles + 1, cancellationToken).ConfigureAwait(false);
+        if (sinceCommit.TooLargeToList || sinceCommit.Total > CommitState.MostFiles)
+        {
+            return list;
+        }
+
+        HashSet<string> unsettled = new(StringComparer.Ordinal);
+        foreach (ChangedEntry changed in sinceCommit.Entries)
+        {
+            unsettled.Add(Convert.ToBase64String(changed.Path.Span));
+            if (changed.Change == RawChange.Renamed)
+            {
+                unsettled.Add(Convert.ToBase64String(changed.OldPath.Span));
+            }
+        }
+
+        ChangedEntry[] kept = [.. list.Entries.Where(changed => unsettled.Contains(Convert.ToBase64String(changed.Path.Span))
+            || (changed.Change == RawChange.Renamed && unsettled.Contains(Convert.ToBase64String(changed.OldPath.Span))))];
+        return list with { Entries = kept, Total = kept.Length };
+    }
+
+    /// <summary>Whether <paramref name="path"/> is a <c>.gitattributes</c> file, or is under the hooks folder inside the tree.</summary>
+    private static bool TouchesHooksOrAttributes(ReadOnlySpan<byte> path, string? hooksInsideTree)
+    {
+        const string attributes = ".gitattributes";
+        string text = Encoding.UTF8.GetString(path);
+        string name = text[(text.LastIndexOf('/') + 1)..];
+        if (string.Equals(name, attributes, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return hooksInsideTree is { } hooks
+            && (string.Equals(text, hooks, StringComparison.Ordinal) || text.StartsWith(hooks.TrimEnd('/') + "/", StringComparison.Ordinal));
+    }
+
+    private static ChangeKind KindOf(RawChange change) => change switch
+    {
+        RawChange.Added => ChangeKind.Added,
+        RawChange.Deleted => ChangeKind.Deleted,
+        RawChange.Renamed => ChangeKind.Renamed,
+        _ => ChangeKind.Modified,
+    };
+
+    /// <summary>
+    /// The thread's reviewer executions, its failed snapshots and its last commit, from its events. An execution is the agent its
+    /// <c>step_started</c> names; a one-agent thread's turn is fresh only when nothing finished before it but replies asked for again.
+    /// </summary>
+    private async Task<CommitHistory> ReadCommitHistoryAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    {
+        Dictionary<string, (StepStartedPayload Started, long Seq, bool Fresh)> started = new(StringComparer.Ordinal);
+        List<ReviewerExecution> executions = [];
+        List<long> failed = [];
+        StoredEvent? lastCommit = null;
+        string? hooksBaseline = null;
+        bool finishedBefore = false;
+        long after = 0;
+        while (true)
+        {
+            IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(entry.Id, after, CommitEventPage, CommitEventKinds, cancellationToken).ConfigureAwait(false);
+            foreach (StoredEvent stored in page)
+            {
+                switch (stored.Kind)
+                {
+                    case EventKinds.StepStarted when stored.StepExecutionId is string id && ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { } payload:
+                        started[id] = (payload, stored.Seq, payload.Step is not null || !finishedBefore);
+                        break;
+                    case EventKinds.StepFinished when ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
+                        if (stored.StepExecutionId is string ended && started.TryGetValue(ended, out (StepStartedPayload Started, long Seq, bool Fresh) begun))
+                        {
+                            executions.Add(new ReviewerExecution(
+                                ended, begun.Started.Agent, begun.Started.Step, begun.Seq, stored.Seq, finished.Outcome,
+                                finished.Outcome == StepOutcomes.Completed ? finished.Output : null, stored.At, begun.Fresh, begun.Started.AgentRoot, begun.Started.WorkflowRoot));
+                        }
+
+                        finishedBefore |= finished.Outcome != StepOutcomes.OutputInvalid;
+                        break;
+                    case EventKinds.Snapshot when ReadPayload(stored.PayloadJson, EventJson.Default.SnapshotPayload) is { } snapshot:
+                        if (snapshot.Outcome == SnapshotOutcomes.Failed)
+                        {
+                            failed.Add(stored.Seq);
+                        }
+                        else if (snapshot.Kind == SnapshotKinds.Baseline)
+                        {
+                            hooksBaseline = snapshot.Hooks;
+                        }
+
+                        break;
+                    case EventKinds.CommitMade:
+                        lastCommit = stored;
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            if (page.Count < CommitEventPage)
+            {
+                break;
+            }
+
+            after = page[^1].Seq;
+        }
+
+        CommitMadePayload? commit = lastCommit is null ? null : ReadPayload(lastCommit.PayloadJson, EventJson.Default.CommitMadePayload);
+        CommitMade? made = null;
+        if (commit is not null)
+        {
+            List<ReviewRef> reviews = [.. (commit.Reviews ?? []).Select(review =>
+                new ReviewRef(review.StepExecutionId, review.Step, executions.FirstOrDefault(execution => execution.Id == review.StepExecutionId)?.At ?? lastCommit!.At))];
+            made = MadeOf(commit, reviews, lastCommit!.At);
+        }
+
+        string? committedTree = commit is { ChangedByHooks: true, ReviewedTree: not null } ? commit.Tree : null;
+        return new CommitHistory(executions, failed, made, commit?.ReviewedTree ?? commit?.Tree, hooksBaseline, committedTree);
+    }
+
+    private static CommitMade MadeOf(CommitMadePayload payload, IReadOnlyList<ReviewRef> reviews, DateTimeOffset at)
+    {
+        string firstLine = payload.Message.Split('\n', 2)[0];
+        string shortCommit = payload.Commit.Length <= ShortCommitLength ? payload.Commit : payload.Commit[..ShortCommitLength];
+        return new CommitMade(payload.Commit, shortCommit, payload.Branch, firstLine, payload.WithoutReview == true, reviews, at)
+        {
+            HooksRan = payload.HooksRan == true,
+            ChangedByHooks = payload.ChangedByHooks == true,
+        };
+    }
+
+    /// <summary>The message as git is given it: line ends as LF, blank space at either end dropped.</summary>
+    internal static string Normalised(string message) => message.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Trim();
+
+    private static CommitRefused Refused(CommitRefusal reason) => new(reason);
+
+    private static CommitRefusal RefusalOf(string code) => code switch
+    {
+        CommitCodes.NothingToCommit => CommitRefusal.NothingToCommit,
+        CommitCodes.NoIdentity => CommitRefusal.NoIdentity,
+        CommitCodes.IndexLocked => CommitRefusal.IndexLocked,
+        CommitCodes.AlreadyStaged => CommitRefusal.AlreadyStaged,
+        CommitCodes.Conflict => CommitRefusal.Conflict,
+        CommitCodes.NotOnBranch => CommitRefusal.NotOnBranch,
+        CommitCodes.NoCommits => CommitRefusal.NoCommits,
+        CommitCodes.HooksChanged => CommitRefusal.HooksChanged,
+        CommitCodes.TreeChanged => CommitRefusal.TreeChanged,
+        CommitCodes.SigningFailed => CommitRefusal.SigningFailed,
+        CommitCodes.RepositoryUnsupported => CommitRefusal.RepositoryUnsupported,
+        CommitCodes.GitUnavailable => CommitRefusal.GitUnavailable,
+        CommitCodes.TimedOut => CommitRefusal.TimedOut,
+        _ => CommitRefusal.Failed,
+    };
+
+    // Codes and counts: never the message, a path, a branch, a reviewer's output or git's words.
+    [LoggerMessage(EventId = 1240, Level = LogLevel.Information, Message = "Commit made: {Paths} paths, without review {WithoutReview}")]
+    private static partial void CommitWritten(ILogger logger, int paths, bool withoutReview);
+
+    [LoggerMessage(EventId = 1241, Level = LogLevel.Warning, Message = "Commit not made: {Code}")]
+    private static partial void CommitNotMade(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 1242, Level = LogLevel.Warning, Message = "Commit state not read: {Code}")]
+    private static partial void CommitStateNotRead(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 1243, Level = LogLevel.Error, Message = "A commit was made and the thread could not record it")]
+    private static partial void CommitNotRecorded(ILogger logger);
+
+    [LoggerMessage(EventId = 1244, Level = LogLevel.Information, Message = "Hooks answer set for a project: {Answer}")]
+    private static partial void HooksAnswerSet(ILogger logger, HooksAnswer answer);
+}

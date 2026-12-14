@@ -24,6 +24,12 @@ public sealed record GitOptions
     /// <summary><c>worktree add</c> and <c>worktree remove</c> check out or remove every file (section 3.3, R-037).</summary>
     public TimeSpan WorktreeTimeout { get; init; } = TimeSpan.FromSeconds(120);
 
+    /// <summary>
+    /// The user's commit (feature 0020, section 3): the user's own hooks run in it, and a pre-commit hook may run a build or the
+    /// tests. Killed, with every hook it started, after this.
+    /// </summary>
+    public TimeSpan CommitTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Standard output beyond this is not kept, and the command counts as failed (section 3.3).</summary>
     public int MostOutputBytes { get; init; } = 1 << 20;
 

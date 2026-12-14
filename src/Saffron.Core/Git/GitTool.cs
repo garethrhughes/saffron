@@ -151,6 +151,21 @@ public interface IGitTool
     /// <summary>One listed file's patch between the same two commits, within <paramref name="limits"/> (sections 8.2 and 8.3).</summary>
     /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>.</exception>
     Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stages exactly <paramref name="paths"/> (bytes as git printed them, relative to the work tree's top) and commits them with
+    /// <paramref name="message"/>, in the user's repository, with the user's identity and signing, and their hooks only as
+    /// <paramref name="options"/> says (feature 0020, AC-6; ADR 0063, point 9). Refused when anything else is already staged, the
+    /// index has unmerged entries, or <see cref="CommitOptions.StillTheTree"/> says the folder changed once staged. On any refusal
+    /// nothing is committed and what this call staged is unstaged. Never throws for git's answer: only the caller's cancellation.
+    /// </summary>
+    Task<GitCommitOutcome> CommitAsync(CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, CommitOptions options, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The place's commit hooks (ADR 0063, point 9): whether one would run, and a fingerprint of a hooks folder inside the work
+    /// tree, which an agent could write. Reads only; never runs a hook. Never throws for git's answer.
+    /// </summary>
+    Task<HooksFacts> ReadHooksAsync(CommitPlace place, CancellationToken cancellationToken);
 }
 
 /// <summary>

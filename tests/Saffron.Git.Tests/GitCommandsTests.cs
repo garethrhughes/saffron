@@ -35,6 +35,42 @@ public sealed class GitCommandsTests
             ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "config", "--list", "--includes", "--show-scope", "-z"]
         },
         { "check out", [.. GitCommands.CheckOut(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "reset", "--hard", "-q"] },
+        // Feature 0020: the user's commit. Nothing overrides their identity, hooks or signing; no --no-verify.
+        { "current branch", [.. GitCommands.CurrentBranch(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "symbolic-ref", "-q", "HEAD"] },
+        {
+            "staged names", [.. GitCommands.StagedNames(Admin, Worktree)],
+            ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--name-only", "-z", "--no-renames"]
+        },
+        {
+            "stage paths", [.. GitCommands.StagePaths(Admin, Worktree)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        },
+        {
+            "stage removals", [.. GitCommands.StageRemovals(Admin, Worktree)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "rm", "--cached", "-q", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        },
+        {
+            "unstage paths", [.. GitCommands.UnstagePaths(Admin, Worktree)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        },
+        {
+            "user commit", [.. GitCommands.UserCommit(Admin, Worktree)],
+            ["--no-pager", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "commit", "-q", "--cleanup=verbatim", "-F", "-"]
+        },
+        {
+            "user commit without hooks", [.. GitCommands.UserCommit(Admin, Worktree, runHooks: false)],
+            ["--no-pager", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "commit", "-q", "--no-verify", "--cleanup=verbatim", "-F", "-"]
+        },
+        {
+            "unmerged names", [.. GitCommands.UnmergedNames(Admin, Worktree)],
+            ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--name-only", "-z", "--diff-filter=U"]
+        },
+        {
+            "staged raw", [.. GitCommands.StagedRaw(Admin, Worktree)],
+            ["--no-pager", "--no-optional-locks", "-C", Worktree, "--git-dir=" + Admin, "--work-tree=" + Worktree, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"]
+        },
+        { "tree of", [.. GitCommands.TreeOf(Admin, Sha)], ["--no-pager", "--git-dir=" + Admin, "rev-parse", "--verify", "--end-of-options", Sha + "^{tree}"] },
+        { "commit raw", [.. GitCommands.CommitRaw(Admin, Sha, Sha)], ["--no-pager", "--git-dir=" + Admin, "diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--end-of-options", Sha, Sha] },
         {
             "status", [.. GitCommands.Status(Admin, Worktree)],
             ["--no-pager", "--no-optional-locks", "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"]

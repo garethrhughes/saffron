@@ -9,6 +9,8 @@
     <InternalsVisibleTo Include="Saffron.Core.Tests" />
     <!-- The file view's read against real pipes and devices needs the Linux reader (infosec over 4c streams A and D, M-2). -->
     <InternalsVisibleTo Include="Saffron.Platform.Linux.Tests" />
+    <!-- Slice 5a review, m1: the commit's window between its first look and the snapshot gate (ThreadEngine.BeforeCommitGate). -->
+    <InternalsVisibleTo Include="Saffron.Engine.Tests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -49,6 +49,13 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
     /// The file view's read (AC-7). Every file look runs on the thread pool, never on the caller's thread, so a slow disk does
     /// not hold the UI.
     /// </summary>
+    /// <summary>Stream B of slice 5a builds it (ADR 0063, point 10): it will write through <see cref="ReportFile.WriteAsync"/>'s folder policy.</summary>
+    public Task<ReportSaveResult> SaveReportToProjectAsync(ThreadId thread, string report, string folder, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        return Task.FromResult<ReportSaveResult>(new ReportNotSaved(ReportSaveRefusal.NotBuilt));
+    }
+
     public async Task<FileViewResult> ReadForViewAsync(ThreadId thread, string path, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
@@ -59,12 +66,13 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
             return new FileViewRefused(FileViewRefusal.Missing);
         }
 
-        // The project's own path is the user's choice and its links are trusted; .saffron and reports below it are not (review of stream A, Major 1).
-        List<FileViewRoot> roots = [new(entry.Workspace?.WorkingDirectory ?? paths.ScratchDirectory(entry.Id))];
-        if (entry.ProjectId is not null && projects.Find(entry.ProjectId) is ProjectRecord project)
-        {
-            roots.Add(new FileViewRoot(project.Path, AppIdentity.ProjectFolderName + "/" + ReportsFolder));
-        }
+        // The thread's own reports, in Saffron's store (ADR 0063, point 10): the reports root is Saffron's and its links trusted;
+        // the thread's folder below it is not.
+        List<FileViewRoot> roots =
+        [
+            new(entry.Workspace?.WorkingDirectory ?? paths.ScratchDirectory(entry.Id)),
+            new(paths.ReportRoot, Path.GetFileName(paths.ReportDirectory(entry.Id))),
+        ];
 
         // Off the caller's thread before any file is touched: the UI awaits this (review of stream A, Minor 6).
         Func<string, string, Diagnostics.FileOpening>? openRegular = projects.RegularFileOpener;
@@ -81,8 +89,14 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
         return result;
     }
 
-    /// <summary>The project's reports folder, which the file view also opens (AC-7).</summary>
-    private const string ReportsFolder = "reports";
+    /// <summary>
+    /// A report's event names only its file (infosec re-review of stream A, L-3); the view, for the file view alone, is given its
+    /// path in the thread's reports folder. A path from an older event is kept as it was.
+    /// </summary>
+    private StagesView WithReportPath(ThreadEntry entry, StagesView view) =>
+        view.ReportPath is { } name && Path.GetFileName(name) == name
+            ? view with { ReportPath = Path.Combine(paths.ReportDirectory(entry.Id), name) }
+            : view;
 
     private static WorkflowDefinition? DefinitionOf(ThreadEntry entry)
     {
@@ -126,7 +140,7 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
                 fold.Apply(stored);
             }
 
-            yield return fold.View();
+            yield return WithReportPath(entry, fold.View());
             while (await channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 bool changed = false;
@@ -141,7 +155,7 @@ internal sealed partial class ThreadEngine : IThreadStages, IThreadFiles
 
                 if (changed)
                 {
-                    yield return fold.View();
+                    yield return WithReportPath(entry, fold.View());
                 }
             }
         }

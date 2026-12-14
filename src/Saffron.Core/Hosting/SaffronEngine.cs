@@ -170,6 +170,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Changes.ChangesService _changes;
     private readonly MachineNotices _notices;
     private readonly Commands.ToolchainSettingsService _toolchains;
+    private readonly Commits.ReviewRuleService _reviewRules;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
@@ -205,12 +206,16 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _toolchains = new Commands.ToolchainSettingsService(
             store, options.CommandSandbox, options.HomeDirectory, options.Paths.DataDirectory, options.RuntimeFolders,
             () => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot], time);
+        Definitions.IYamlReader yaml = options.Yaml ?? new NoYamlReader();
+        _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileCheck, time);
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
             new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>(), options.Signals), options.HomeDirectory, _notices,
-            options.Yaml ?? new NoYamlReader(), loggers.CreateLogger<ThreadEngine>())
+            yaml, loggers.CreateLogger<ThreadEngine>())
         {
+            ReviewRules = _reviewRules,
+            HooksAnswers = new Commits.HooksAnswers(store, time),
             Signals = options.Signals,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
@@ -237,6 +242,12 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
+
+    /// <summary>A thread's commit: its files, the review rule's check for them, and the commit (feature 0020).</summary>
+    public Contracts.Commits.ICommitService Commits => _threads;
+
+    /// <summary>Each project's review rule, in the user's own settings (feature 0020, AC-1).</summary>
+    public Contracts.Commits.IReviewRules ReviewRules => _reviewRules;
 
     public async Task<EngineStart> StartAsync(CancellationToken cancellationToken)
     {

@@ -31,7 +31,7 @@ public sealed class StagesProjectionTests
             steps:
               - agent: infosec
           - report:
-              save_to: reports
+              from: all
         """;
 
     /// <summary>Feature cycle's shape (ADR 0061, point 6): intake and its gate in a loop, a run, a review loop, an if, a report.</summary>
@@ -60,7 +60,7 @@ public sealed class StagesProjectionTests
             steps:
               - agent: infosec
           - report:
-              save_to: reports
+              from: all
         """;
 
     private const string Nested = """

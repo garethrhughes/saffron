@@ -52,6 +52,16 @@ public static class EventKinds
     /// <summary>A workflow's <c>report</c> was written (feature 0016, section 8; ADR 0058, point 8): its path in the working folder, nothing else.</summary>
     public const string ReportWritten = "report_written";
 
+    /// <summary>
+    /// The user committed the thread's files (feature 0020, AC-6): the commit, the snapshot tree it holds, the branch, the reviews
+    /// that covered it or that it was made without review, and the message as the user gave it. The message is the user's text:
+    /// shown in the thread, never logged; the event log shows its length only.
+    /// </summary>
+    public const string CommitMade = "commit_made";
+
+    /// <summary>The user chose "Commit without review" (feature 0020, AC-5): the tree it was for. Written only with its <c>commit_made</c>.</summary>
+    public const string ReviewWaived = "review_waived";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -194,9 +204,14 @@ public static class WorkflowDecisions
 /// <param name="Round">Feature 0016, section 4: the round of the innermost loop the step runs in; null outside a loop.</param>
 /// <param name="Number">Feature 0016: the step's number in file order, its header's "Step N"; absent on 4a's events, whose number is the path's first index plus one.</param>
 /// <param name="Frames">Feature 0016, section 2: the cursor the step runs at, so that a step begun again in a later round is told apart.</param>
+/// <param name="AgentRoot">
+/// ADR 0063, point 11: the root the step's agent was copied from (<c>project</c>, <c>home</c> or <c>saffron</c>); null for the
+/// built-in assistant, a gate, a run or a report, and on events written before it. A review counts only from a trusted root.
+/// </param>
+/// <param name="WorkflowRoot">The root the thread's workflow was copied from; null for a one-agent thread.</param>
 public sealed record StepStartedPayload(
     string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null, string? Step = null, IReadOnlyList<int>? Path = null, bool? Begins = null,
-    int? Given = null, int? Round = null, int? Number = null, IReadOnlyList<CursorFrame>? Frames = null);
+    int? Given = null, int? Round = null, int? Number = null, IReadOnlyList<CursorFrame>? Frames = null, string? AgentRoot = null, string? WorkflowRoot = null);
 
 /// <param name="Output">Feature 0008, section 5: on a completed agent step, the JSON it returned, its fields in declaration order. Confidential: never logged.</param>
 /// <param name="Types">With <paramref name="Output"/>: each top-level field's declared type (<c>text</c>, <c>one_of</c>, ...), for the thread's returned block.</param>
@@ -222,8 +237,37 @@ public sealed record StepFinishedPayload(
 /// <summary>What a step given <c>thread.diff</c> was sent: the diff's characters, or null when it was sent "(none)".</summary>
 internal sealed record GivenDiff(int? Characters);
 
-/// <summary>A <c>report_written</c> (feature 0016, section 8): the report's path, relative to the working folder, '/'-separated.</summary>
+/// <summary>
+/// A <c>report_written</c> (feature 0016, section 8; ADR 0063, point 10): the report's file name in the thread's reports folder
+/// (<c>&lt;data&gt;/reports/&lt;thread&gt;/</c>). It is also the step's returned <c>path</c>, so agents and the provider never see the
+/// data folder's path (infosec re-review of stream A, L-3). Older events hold a path relative to the working folder.
+/// </summary>
 public sealed record ReportWrittenPayload(string Path);
+
+/// <summary>A <c>commit_made</c> (feature 0020, AC-6).</summary>
+/// <param name="Commit">The commit's full id, in the user's repository.</param>
+/// <param name="Tree">
+/// The tree the commit holds, as git made it, hooks' changes included (re-review of stream A). Before <paramref name="ReviewedTree"/>
+/// was written, the snapshot tree that was reviewed.
+/// </param>
+/// <param name="Reviews">The reviewer executions that covered the tree, one per requirement of the rule; null without review.</param>
+/// <param name="WithoutReview">True when the user chose "Commit without review".</param>
+/// <param name="Message">The message Saffron gave git (a hook may have added to it). Confidential: never logged.</param>
+/// <param name="HooksRan">True when the user's hooks were allowed to run; false when every hook was skipped (ADR 0063, point 9).</param>
+/// <param name="ChangedByHooks">True when the commit's tree is not the one staged for it: a hook changed or staged files (R-073).</param>
+/// <param name="ReviewedTree">
+/// The snapshot tree, in the thread's store, that the commit was checked against: the next commit's files are counted from it,
+/// less those a hook settled. Null on events written before it; <paramref name="Tree"/> is then that tree.
+/// </param>
+public sealed record CommitMadePayload(
+    string Commit, string Tree, string Branch, string Message, IReadOnlyList<CommitReviewPayload>? Reviews = null, bool? WithoutReview = null,
+    bool? HooksRan = null, bool? ChangedByHooks = null, string? ReviewedTree = null);
+
+/// <summary>A review that covered a commit: the agent and its execution.</summary>
+public sealed record CommitReviewPayload(string Agent, string StepExecutionId, string? Step = null);
+
+/// <summary>A <c>review_waived</c> (feature 0020, AC-5): the tree the user committed without review.</summary>
+public sealed record ReviewWaivedPayload(string Tree);
 
 /// <summary>A <c>handoff</c> (feature 0013, section 4.2): from one step id to the next.</summary>
 public sealed record HandoffPayload(string From, string To);
@@ -266,9 +310,13 @@ public sealed record WorkspacePayload(string Kind, string? Branch = null, string
 /// <param name="Changed">The tree differs from the snapshot before it.</param>
 /// <param name="Code">Why it failed: one of <see cref="Git.SnapshotCodes"/>. Null when written.</param>
 /// <param name="Gap">An attempt failed since the snapshot before this one.</param>
+/// <param name="Hooks">
+/// On a written <c>baseline</c>: the fingerprint of a hooks folder inside the work tree as the thread started (ADR 0063, point 9),
+/// or <c>outside</c>. A commit runs such a folder's hooks only while it is the same. Null when not read.
+/// </param>
 public sealed record SnapshotPayload(
     string Kind, string Outcome, int? N = null, string? Commit = null, bool? Changed = null, string? Code = null,
-    bool? Gap = null, int? SkippedLarge = null, int? SkippedNested = null, int? SkippedOther = null);
+    bool? Gap = null, int? SkippedLarge = null, int? SkippedNested = null, int? SkippedOther = null, string? Hooks = null);
 
 /// <summary>A <c>snapshot</c> event's outcome.</summary>
 public static class SnapshotOutcomes
@@ -307,6 +355,8 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(StepFinishedPayload))]
 [JsonSerializable(typeof(HandoffPayload))]
 [JsonSerializable(typeof(ReportWrittenPayload))]
+[JsonSerializable(typeof(CommitMadePayload))]
+[JsonSerializable(typeof(ReviewWaivedPayload))]
 [JsonSerializable(typeof(WorkflowCursor))]
 [JsonSerializable(typeof(ConditionPayload))]
 [JsonSerializable(typeof(SkippedPayload))]

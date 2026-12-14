@@ -92,7 +92,8 @@ internal sealed partial class ThreadEngine
         // Section 5.4: a hooks folder inside the tree is read again each turn, so one the user adds later is protected too.
         if (workspace.GitDirectory is not null && await git.ProbeAsync(workspace.WorkingDirectory, cancellationToken).ConfigureAwait(false) is Repository { Facts.HooksInsideTree: string hooks } repository)
         {
-            protectedFolders.Add(Path.Combine(repository.Facts.TopLevel, hooks));
+            // A hooks path of "." is the whole tree (review of slice 5a stream A, item 5): all of it is protected.
+            protectedFolders.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(repository.Facts.TopLevel, hooks))));
         }
 
         return new TurnFolder(
