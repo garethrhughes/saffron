@@ -88,9 +88,18 @@ public static class PermissionRules
     /// </summary>
     public const string Network = "ask:network";
 
-    /// <summary>PLACEHOLDER (DQ-232): the network card's rule line, said once: what the network reaches, and what stays hidden.</summary>
+    /// <summary>
+    /// PLACEHOLDER (DQ-232): the network card's rule line, said once: what the network reaches, that this may let the command
+    /// act as the user (R-078; ADR 0068, point 10), and what stays hidden.
+    /// </summary>
     public const string NetworkSentence =
-        "With the network it can reach the internet, your local network and services on this computer. The folders the sandbox hides stay hidden.";
+        "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
+
+    /// <summary>
+    /// PLACEHOLDER (DQ-232): added to <see cref="NetworkSentence"/> where the kernel cannot keep a network run from abstract
+    /// sockets (Landlock ABI below 6, before Linux 6.12; ADR 0068, point 10).
+    /// </summary>
+    public const string NetworkUnscopedSentence = "On this computer it can also reach abstract sockets, such as the display's.";
 
     /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
     public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule switch

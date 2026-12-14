@@ -85,6 +85,6 @@ public sealed class NetworkPermissionTests
     public void The_network_cards_rule_line_says_what_the_network_reaches_and_that_hidden_folders_stay_hidden()
     {
         PermissionRules.SentenceFor(PermissionRules.Network, ApprovalOfferKind.Network).ShouldBe(
-            "With the network it can reach the internet, your local network and services on this computer. The folders the sandbox hides stay hidden.");
+            "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.");
     }
 }

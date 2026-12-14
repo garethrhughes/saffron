@@ -257,13 +257,28 @@ public sealed class BridgedTurnTests : IDisposable
     [InlineData("""{"command":"npm ci","network":true}""", PermissionFlags.Network)]
     [InlineData("""{"command":"npm ci","network":false}""", PermissionFlags.None)]
     [InlineData("""{"command":"npm ci"}""", PermissionFlags.None)]
-    [InlineData("""{"command":"npm ci","network":"true"}""", PermissionFlags.None)]
     public void A_run_call_asks_for_the_network_only_with_network_true(string arguments, PermissionFlags flags)
     {
         // Feature 0024, AC-1: an optional boolean; a call without it is unchanged.
         BridgeCall call = new("run", JsonElement.Parse(arguments), JsonElement.Parse("""{"claudecode/toolUseId":"toolu_8"}"""));
 
         PermissionTool.ParseCommand(call, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.GrantedTools)!.Value.Request.Flags.ShouldBe(flags);
+    }
+
+    [Theory]
+    [InlineData("\"true\"")]
+    [InlineData("1")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task A_network_that_is_not_true_or_false_is_refused_and_nothing_is_asked(string network)
+    {
+        // Feature 0024 review, suggestion: the agent is told what it got wrong, rather than the call running without the network.
+        PermissionTool tool = new(_fixture.Host, _fixture.ToolRequest(), new TurnClock(_fixture.Time), _fixture.Log, Token);
+        BridgeCall call = new("run", JsonElement.Parse($$"""{"command":"npm ci","network":{{network}}}"""), JsonElement.Parse("""{"claudecode/toolUseId":"toolu_8"}"""));
+
+        BridgeReply reply = await tool.HandleAsync(call, Token);
+
+        (reply.Text, reply.IsError, _fixture.Host.Commands.Count).ShouldBe((PermissionTool.NetworkNotBooleanMessage, true, 0));
     }
 
     /// <summary>Y-4: the claimed bridge's connection ended; the turn fails at once.</summary>

@@ -10,7 +10,8 @@ namespace Saffron.Sandbox.Tests;
 /// <summary>
 /// Feature 0024, AC-4, AC-5 and AC-7 (ADR 0068, points 1 to 3), against the real bwrap: a network run resolves a name and
 /// opens a TCP connection to a public host; an ordinary run can do neither; a network run still cannot connect to a host socket
-/// a command can see, which stays covered; the network self-test passes and listens on a path only. The internet tests skip,
+/// a command can see, which stays covered; the network self-test passes. Round 2 (ADR 0068, point 10): where Landlock scopes
+/// abstract sockets, a network run is refused a host's and can use its own, and the self-test proves it. The internet tests skip,
 /// with the reason, when the host itself cannot resolve or reach the public host (a definite answer, before any sandbox runs).
 /// </summary>
 [HostOnly(HostNeed.BwrapAndNetwork)]
@@ -125,11 +126,108 @@ public sealed class NetworkProbeTests : IDisposable
     }
 
     [Fact]
-    public void The_network_self_test_listens_on_a_path_only()
+    public void Where_abstract_sockets_are_scoped_the_network_self_test_listens_on_a_path_and_an_abstract_socket()
     {
+        // ADR 0068, point 10 (infosec M-2): the network self-test proves a host abstract socket is refused.
+        SkipUnlessScoping();
         using SelfTestListeners listeners = _rig.Sandbox.ListenForSelfTest(Network);
 
-        listeners.Addresses.ShouldHaveSingleItem().ShouldStartWith(_rig.Work + "/.saffron-self-test-");
+        (listeners.Addresses.Count, listeners.Addresses[0].StartsWith(_rig.Work + "/.saffron-self-test-", StringComparison.Ordinal), listeners.Addresses[1][0])
+            .ShouldBe((2, true, '@'));
+    }
+
+    [Fact]
+    public void Where_they_are_not_the_network_self_test_listens_on_a_path_only()
+    {
+        using SandboxRig older = new(hideSharedFolders: false, landlockAbi: Landlock.ScopeAbi - 1);
+        using SelfTestListeners listeners = older.Sandbox.ListenForSelfTest(older.Policy with { Network = true });
+
+        listeners.Addresses.ShouldHaveSingleItem().ShouldStartWith(older.Work + "/.saffron-self-test-");
+    }
+
+    [Fact]
+    public async Task A_network_run_is_refused_a_host_abstract_socket()
+    {
+        SkipUnlessScoping();
+        string name = ListenAbstract();
+
+        CommandResult result = await RunAsync(Network, ConnectAbstract(name));
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "refused EPERM\n"), result.ForModel);
+    }
+
+    [Theory]
+    [InlineData("python3")]
+    [InlineData("perl")]
+    public async Task The_self_tests_probe_reads_landlocks_refusal_as_out_of_reach(string tool)
+    {
+        // A scoped connect fails with EPERM, not ECONNREFUSED: the probe counts it as out of reach for an abstract socket only.
+        SkipUnlessScoping();
+        string name = ListenAbstract();
+        string probe = tool == "python3"
+            ? "python3 -c " + LinuxCommandSandbox.PythonSocketProbe + " @" + name
+            : "perl -e " + LinuxCommandSandbox.PerlSocketProbe + " -- @" + name;
+
+        CommandResult result = await RunAsync(Network, probe + " && echo PROBED");
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "PROBED\n"), result.ForModel);
+    }
+
+    [Fact]
+    public async Task An_abstract_socket_a_network_run_makes_itself_works()
+    {
+        SkipUnlessScoping();
+
+        CommandResult result = await RunAsync(
+            Network,
+            "python3 -c \"import socket\nn='\\\\0saffron-own-'+str(__import__('os').getpid())\ns=socket.socket(socket.AF_UNIX); s.bind(n); s.listen()\n"
+            + "c=socket.socket(socket.AF_UNIX); c.connect(n); a,_=s.accept(); c.sendall(b'y'); print('own', a.recv(1).decode())\"");
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "own y\n"), result.ForModel);
+    }
+
+    [Fact]
+    public async Task On_a_kernel_without_scoping_a_network_run_still_runs_and_the_sandbox_says_abstract_sockets_are_reachable()
+    {
+        // R-078: the run goes on without scoping, and the card says so (the engine reads NetworkRunsScopeAbstractSockets).
+        using SandboxRig older = new(hideSharedFolders: false, landlockAbi: Landlock.ScopeAbi - 1);
+        string name = ListenAbstract();
+
+        CommandResult result = await older.Runner.RunAsync(
+            older.Policy with { Network = true }, ConnectAbstract(name), older.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (older.Sandbox.NetworkRunsScopeAbstractSockets, result.SandboxFailure, result.Kept).ShouldBe((false, null, "CONNECTED\n"), result.ForModel);
+    }
+
+    [Fact]
+    public async Task An_ordinary_run_never_reaches_a_host_abstract_socket()
+    {
+        string name = ListenAbstract();
+
+        CommandResult result = await RunAsync(_rig.Policy, ConnectAbstract(name));
+
+        (result.SandboxFailure, result.Kept.StartsWith("refused", StringComparison.Ordinal)).ShouldBe((null, true), result.Kept);
+    }
+
+    private static void SkipUnlessScoping() =>
+        Assert.SkipWhen(
+            Landlock.Abi < Landlock.ScopeAbi,
+            "This kernel's Landlock ABI is " + Landlock.Abi + "; scoping abstract sockets needs " + Landlock.ScopeAbi + " (Linux 6.12).");
+
+    /// <summary>A command that connects to the abstract socket <paramref name="name"/> and prints CONNECTED, or refused and the error's name.</summary>
+    private static string ConnectAbstract(string name) =>
+        "python3 -c \"import socket,errno\ns=socket.socket(socket.AF_UNIX)\ntry:\n  s.connect('\\\\0" + name + "'); print('CONNECTED')\n"
+        + "except OSError as e: print('refused', errno.errorcode.get(e.errno, e.errno))\"";
+
+    /// <summary>Listens on a fresh abstract socket on the host; its name, without the leading NUL.</summary>
+    private string ListenAbstract()
+    {
+        string name = "saffron-host-" + Guid.NewGuid().ToString("N");
+        Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        _listening.Add(socket);
+        socket.Bind(new UnixDomainSocketEndPoint("\0" + name));
+        socket.Listen();
+        return name;
     }
 
     private void Listen(string path)

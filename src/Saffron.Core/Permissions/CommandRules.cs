@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Text;
 
@@ -31,7 +32,7 @@ public sealed record CommandOffer(ApprovalOfferKind Kind, IReadOnlyList<string>?
 /// What this does not cover (R-030): an exact command that runs files the agent can edit (<c>npm test</c>, <c>make</c>).
 /// The CLI's own matcher is never given the rules.
 /// </summary>
-public static class CommandRules
+public static partial class CommandRules
 {
     /// <summary>
     /// What a rule for a project's named command (feature 0023, AC-11) names in place of a tool: this and the command's name.
@@ -109,6 +110,47 @@ public static class CommandRules
 
         return shown.ToString();
     }
+
+    /// <summary>The most characters of an agent's reason a card shows, the ellipsis included.</summary>
+    public const int LongestReason = 300;
+
+    /// <summary>
+    /// The agent's reason as every command's card shows it (feature 0024, infosec round 1, M-1): on one line, every line break
+    /// (and a run of them) folded to one space, then drawn as <see cref="ForDisplay"/> draws a command, then cut to
+    /// <see cref="LongestReason"/> characters with an ellipsis, never inside a drawn code or a surrogate pair. Null when the
+    /// agent gave none, or only white space.
+    /// </summary>
+    public static string? ReasonForDisplay(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return null;
+        }
+
+        string shown = ForDisplay(LineBreaks().Replace(reason.Trim(), " "));
+        if (shown.Length <= LongestReason)
+        {
+            return shown;
+        }
+
+        int cut = LongestReason - 1;
+        // A drawn code is "\\u{" and up to six digits and "}": one that starts before the cut and ends at or after it goes whole.
+        int code = shown.AsSpan(0, Math.Min(shown.Length, cut + 3)).LastIndexOf("\\u{", StringComparison.Ordinal);
+        if (code >= 0 && code < cut && shown.IndexOf('}', code) >= cut)
+        {
+            cut = code;
+        }
+        else if (char.IsHighSurrogate(shown[cut - 1]))
+        {
+            cut--;
+        }
+
+        return shown[..cut] + "\u2026";
+    }
+
+    /// <summary>Every line break, and every run of them with the spaces between: CR, LF, NEL and the Unicode line and paragraph separators.</summary>
+    [GeneratedRegex(@"[ \t]*(?:\r\n|[\r\n\u0085\u2028\u2029])(?:[ \t]*(?:\r\n|[\r\n\u0085\u2028\u2029]))*[ \t]*", RegexOptions.CultureInvariant)]
+    private static partial Regex LineBreaks();
 
     /// <summary>
     /// Whether <paramref name="rune"/> would draw as nothing, or change how its neighbours draw: the rule the diff shares

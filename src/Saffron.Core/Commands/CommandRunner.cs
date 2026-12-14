@@ -143,6 +143,9 @@ public sealed partial class CommandRunner
     public async Task<string?> CheckAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe) =>
         (await CheckedAsync(probe).ConfigureAwait(false)).Reason;
 
+    /// <summary>ADR 0068, point 10: whether a network run is kept from abstract sockets made outside it (the sandbox's answer).</summary>
+    public bool NetworkRunsScopeAbstractSockets => _sandbox?.NetworkRunsScopeAbstractSockets ?? false;
+
     /// <summary>
     /// As <see cref="CheckAsync(Func{ValueTuple{SandboxPolicy, IReadOnlyList{string}}})"/>, with the words for the agent and the row.
     /// <paramref name="network"/> (feature 0024, AC-7): the self-test of a network run, its probe's policy with the network; its

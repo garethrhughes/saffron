@@ -110,6 +110,8 @@ public sealed class SelfTestMaskProbeTests : IDisposable
 
         public string? Unavailable() => inner.Unavailable();
 
+        public bool NetworkRunsScopeAbstractSockets => inner.NetworkRunsScopeAbstractSockets;
+
         public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments) => inner.Start(policy, program, arguments);
 
         public string? ReasonFor(string controlText) => inner.ReasonFor(controlText);

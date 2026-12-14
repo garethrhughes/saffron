@@ -188,7 +188,7 @@ internal sealed partial class ThreadEngine
                     stepExecutionId, refSeq: call.Seq);
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
-                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind),
+                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason), RuleSentence(evaluation),
                     evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, runStep?.Source);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
@@ -381,6 +381,15 @@ internal sealed partial class ThreadEngine
         {
             Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, status, tail, decision, network)));
         }
+    }
+
+    /// <summary>The card's rule line; for a network ask, with what the kernel cannot keep out (ADR 0068, point 10).</summary>
+    private string RuleSentence(PermissionEvaluation evaluation)
+    {
+        string sentence = PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind);
+        return evaluation.Rule == PermissionRules.Network && !commands.NetworkRunsScopeAbstractSockets
+            ? sentence + " " + PermissionRules.NetworkUnscopedSentence
+            : sentence;
     }
 
     /// <param name="network">For the user's answer to a network card (feature 0024, AC-6): whether they granted it; null otherwise.</param>

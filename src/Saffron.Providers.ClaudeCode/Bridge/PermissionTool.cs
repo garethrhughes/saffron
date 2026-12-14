@@ -29,6 +29,9 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
     /// <summary>What the agent is told when a command call cannot be read: nothing ran.</summary>
     public const string UnreadableCommandMessage = "Saffron could not read this command request, so nothing ran.";
 
+    /// <summary>Feature 0024 (review round 1, suggestion): a <c>run</c> call whose <c>network</c> is there but not a JSON boolean.</summary>
+    public const string NetworkNotBooleanMessage = "network must be true or false. Nothing ran.";
+
     /// <summary>The key under the request's <c>_meta</c> where the CLI puts the call's tool-use id (C-3, CLI 2.1.334).</summary>
     public const string ToolUseIdKey = "claudecode/toolUseId";
 
@@ -110,6 +113,12 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     private async ValueTask<BridgeReply> RunAsync(BridgeCall forwarded, CancellationToken cancellationToken)
     {
+        if (HasNonBooleanNetwork(forwarded.Arguments))
+        {
+            PermissionToolCall(logger, "unreadable", ToolEffect.Runs, ToolVerdict.NotGranted, PermissionFlags.None);
+            return BridgeReply.Failure(NetworkNotBooleanMessage);
+        }
+
         if (ParseCommand(forwarded, FolderPolicy.For(request), request.GrantedTools) is not { } parsed)
         {
             PermissionToolCall(logger, "unreadable", ToolEffect.Runs, ToolVerdict.NotGranted, PermissionFlags.None);
@@ -174,7 +183,13 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             flags |= PermissionFlags.Background;
         }
 
-        // Feature 0024, AC-1: only a JSON true asks for the network; anything else is a command without it.
+        // Feature 0024, AC-1: a JSON true asks for the network; false or no field is a command without it; anything else is
+        // not read as either (RunAsync tells the agent so).
+        if (HasNonBooleanNetwork(input))
+        {
+            return null;
+        }
+
         if (input.TryGetProperty("network", out JsonElement network) && network.ValueKind == JsonValueKind.True)
         {
             flags |= PermissionFlags.Network;
@@ -187,6 +202,11 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             command, StringField(input, "description"), flags);
         return (parsed, timeout);
     }
+
+    /// <summary>The arguments have a <c>network</c> field that is neither JSON <c>true</c> nor <c>false</c>.</summary>
+    private static bool HasNonBooleanNetwork(JsonElement input) =>
+        input.ValueKind == JsonValueKind.Object && input.TryGetProperty("network", out JsonElement network)
+        && network.ValueKind is not (JsonValueKind.True or JsonValueKind.False);
 
     private void Remember(string callId, bool allowed)
     {

@@ -1,0 +1,59 @@
+{
+ "frame": "The network card and a row that had the network (no frame)",
+ "title": "The network card and a row that had the network at 1440 by 900.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "span",
+   "label": "tool-network",
+   "x": 1206,
+   "y": 251.8,
+   "w": 50,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "card-lead",
+   "x": 343,
+   "y": 409.3,
+   "w": 1058,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "card-reason",
+   "x": 343,
+   "y": 438.15,
+   "w": 1058,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Allow with network",
+   "x": 343,
+   "y": 499.15,
+   "w": 143,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Run without network",
+   "x": 494,
+   "y": 499.15,
+   "w": 154,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 656,
+   "y": 499.15,
+   "w": 58,
+   "h": 32
+  }
+ ]
+}

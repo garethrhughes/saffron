@@ -1,0 +1,12 @@
+{
+  "frame": "The network card and a row that had the network (no frame)",
+  "note": "Feature 0024, review round 1, m4, on the waiting-network fixture (a command allowed with the network, then one asking for it): a REGRESSION GUARD written from the build as DQ-231 and DQ-232 stand provisionally, not a designer frame. The row's network label sits after the command, before the status; the card leads with Saffron's sentence in its own label, the agent's words under it, then Allow with network, Run without network and Deny. Every y is judged from the lead's top (anchor), as the transcript above it sets the card's own y; the label's y is left out for the same reason.",
+  "elements": [
+    { "id": "span:tool-network", "compare": ["x", "w", "h"] },
+    { "id": "span:card-lead", "compare": ["x", "w", "h"] },
+    { "id": "span:card-reason", "anchor": "span:card-lead" },
+    { "id": "button:Allow with network", "anchor": "span:card-lead" },
+    { "id": "button:Run without network", "anchor": "span:card-lead" },
+    { "id": "button:Deny", "anchor": "span:card-lead" }
+  ]
+}

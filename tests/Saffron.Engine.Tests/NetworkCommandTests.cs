@@ -1,4 +1,6 @@
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
@@ -182,6 +184,89 @@ public sealed class NetworkCommandTests : IAsyncDisposable
         }
 
         _fixture.Column("SELECT json_extract(payload_json, '$.network') FROM event WHERE kind = 'tool_result'").ShouldBe(["1"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_agents_reason_reaches_every_command_card_cleaned(bool network)
+    {
+        // Infosec round 1, M-1: drawn as the command is, on one line; Saffron's own words are the card's, not the agent's.
+        (_, ThreadView view, _) = await AskAsync(FakeAsk.Command("c1", "npm ci", reason: "Install\n\nthe \u202Epackages\u200B", flags: network ? PermissionFlags.Network : PermissionFlags.None).Request);
+        await using (view)
+        {
+            view.Approval!.Reason.ShouldBe("Install the \\u{202E}packages\\u{200B}");
+        }
+    }
+
+    [Fact]
+    public async Task Where_abstract_sockets_cannot_be_scoped_the_card_says_they_are_reachable_too()
+    {
+        // ADR 0068, point 10: on a kernel without Landlock's scope the run goes on, and the card adds one sentence.
+        _fixture.CommandSandbox.NetworkRunsScopeAbstractSockets = false;
+        (_, ThreadView view, _) = await AskAsync(Networked("c1", "npm ci"));
+        await using (view)
+        {
+            view.Approval!.RuleSentence.ShouldBe(PermissionRules.NetworkSentence + " " + PermissionRules.NetworkUnscopedSentence);
+        }
+    }
+
+    [Fact]
+    public void The_network_sentence_says_it_may_act_as_you()
+    {
+        PermissionRules.NetworkSentence.ShouldBe(
+            "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.");
+    }
+
+    [Fact]
+    public async Task Allow_with_network_on_an_ordinary_card_runs_without_the_network_and_records_none()
+    {
+        // Review round 1, Major: the engine grants the network only on a card that offered it, whatever the caller sends.
+        (ThreadId thread, ThreadView view, TaskCompletionSource<CommandReply> reply) = await AskAsync(FakeAsk.Command("c1", "echo plain", reason: "Say it").Request);
+        await using (view)
+        {
+            view.Approval!.Offer.ShouldNotBe(ApprovalOfferKind.Network);
+            await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowWithNetwork, note: null, Token);
+            await reply.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            (_fixture.CommandSandbox.Started[^1].Network, view.Items.OfType<ToolCallItem>().Single().Network).ShouldBe((false, false));
+        }
+
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.network'), 'absent') FROM event WHERE kind IN ('decision', 'tool_result') ORDER BY seq")
+            .ShouldBe(["absent", "absent"]);
+    }
+
+    [Fact]
+    public async Task Allow_with_network_on_a_workflow_run_steps_card_runs_without_the_network_and_records_none()
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        string home = Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+        WorkflowFiles.Agent(home, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(home, "workflows", "flow.yml"), """
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: echo step
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Made it."}"""));
+        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(
+            new ScratchpadSource(), "Make it", new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
+            await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AllowWithNetwork, note: null, Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            (_fixture.CommandSandbox.Started[^1].Network, view.Items.OfType<ToolCallItem>().Single().Network).ShouldBe((false, false));
+        }
+
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.network'), 'absent') FROM event WHERE kind IN ('decision', 'tool_result') ORDER BY seq")
+            .ShouldBe(["absent", "absent"]);
     }
 
     [Theory]

@@ -20,6 +20,12 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The line under a run step's command that says where it came from (infosec L-1; PLACEHOLDER, DQ-187).</summary>
     public const string CardSourceId = "span:card-source";
 
+    /// <summary>Feature 0024, infosec M-1: Saffron's own lead sentence on a network card.</summary>
+    public const string CardLeadId = "span:card-lead";
+
+    /// <summary>Feature 0024, infosec M-1: the agent's words on the card.</summary>
+    public const string CardReasonId = "span:card-reason";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
@@ -74,6 +80,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly Border _commandBox;
         private readonly SelectableLabel _command = new() { LineBreakMode = LineBreakMode.CharacterWrap };
         private readonly Label _source = new();
+        private readonly Label _lead = new();
         private readonly Label _body = new();
         private readonly Label _rule = new() { VerticalOptions = LayoutOptions.Center };
         private readonly ActivityIndicator _allowOnceSpinner = Spinner();
@@ -132,6 +139,14 @@ public sealed partial class TranscriptRowTemplate
 
             _body.SetDynamicResource(StyleProperty, TextStyles.ThreadText);
             _body.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            DesignId.SetId(_body, CardReasonId);
+
+            // Feature 0024, infosec M-1 (PLACEHOLDER, DQ-232): Saffron's own sentence, in the card's heading weight, so the
+            // agent's words under it never read as Saffron's.
+            _lead.SetDynamicResource(StyleProperty, TextStyles.BodySemibold);
+            _lead.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            _lead.IsVisible = false;
+            DesignId.SetId(_lead, CardLeadId);
 
             // DQ-36: the rule on its own 12px line, after a 12px shield, in secondary ink.
             _rule.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
@@ -167,7 +182,7 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _source, _body, ruleLine, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _source, _lead, _body, ruleLine, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -219,6 +234,8 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
             _source.Text = row.SourceSentence;
             _source.IsVisible = row.HasSource;
+            _lead.Text = row.Lead;
+            _lead.IsVisible = row.HasLead;
             _body.Text = row.Body;
             _body.IsVisible = row.HasBody;
             _rule.Text = row.RuleSentence;

@@ -41,14 +41,20 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public string CommandName => RunSentences.CommandName(Card.Input);
 
     /// <summary>
-    /// The agent's own words, or empty when it gave none (DQ-36: the rule has a line of its own). On a network card (feature
-    /// 0024, AC-3), led by "This command asks for the network."
+    /// The agent's own words, as Core cleaned them, or empty when it gave none (DQ-36: the rule has a line of its own). On a
+    /// network card they are marked as the agent's ("The agent says: …"), apart from Saffron's <see cref="Lead"/> (feature
+    /// 0024, infosec M-1; PLACEHOLDER, DQ-232).
     /// </summary>
-    public string Body => !OffersNetwork ? Card.Reason?.Trim() ?? string.Empty
-        : string.IsNullOrWhiteSpace(Card.Reason) ? RunSentences.NetworkAsk
-        : RunSentences.NetworkAsk + " " + Card.Reason.Trim();
+    public string Body => string.IsNullOrWhiteSpace(Card.Reason) ? string.Empty
+        : OffersNetwork ? RunSentences.AgentSays + Card.Reason.Trim()
+        : Card.Reason.Trim();
 
     public bool HasBody => Body.Length > 0;
+
+    /// <summary>Saffron's own sentence that leads a network card, in a label of its own (feature 0024, AC-3, infosec M-1); empty on any other.</summary>
+    public string Lead => OffersNetwork ? RunSentences.NetworkAsk : string.Empty;
+
+    public bool HasLead => Lead.Length > 0;
 
     /// <summary>For a workflow's run step: where its command came from, on its own line (infosec L-1; PLACEHOLDER, DQ-187). Empty otherwise.</summary>
     public string SourceSentence => Card.Source is RunCommandSource source ? RunSentences.RunSource(source) : string.Empty;

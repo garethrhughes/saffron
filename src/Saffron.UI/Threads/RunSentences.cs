@@ -350,6 +350,9 @@ public static class RunSentences
     /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): what the network card's body leads with, before the agent's reason.</summary>
     public const string NetworkAsk = "This command asks for the network.";
 
+    /// <summary>Feature 0024, infosec M-1 (PLACEHOLDER, DQ-232): what marks the agent's words on a network card as its own.</summary>
+    public const string AgentSays = "The agent says: ";
+
     /// <summary>Feature 0024, AC-6 (PLACEHOLDER, DQ-231): the label beside a command whose run had the network.</summary>
     public const string NetworkLabel = "network";
 

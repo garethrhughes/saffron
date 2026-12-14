@@ -78,6 +78,12 @@ public interface ICommandSandbox
     ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments);
 
     /// <summary>
+    /// ADR 0068, point 10 (feature 0024, round 2): a run with <see cref="SandboxPolicy.Network"/> cannot connect to abstract
+    /// sockets made outside it. False where the kernel cannot scope them: the run goes on, and the card says they are reachable.
+    /// </summary>
+    bool NetworkRunsScopeAbstractSockets { get; }
+
+    /// <summary>
     /// The reason in <see cref="SandboxReasons"/> that a sandbox which failed before its program ran reported on its
     /// control stream, or null when the text does not say. Reads only the sandbox's own fixed messages.
     /// </summary>

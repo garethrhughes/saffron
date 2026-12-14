@@ -1,7 +1,7 @@
 # 0024 — Network for an approved run
 
 **Date:** 2026-12-15
-**Status:** Built (2026-12-15), not yet reviewed; reviewer and infosec next
+**Status:** Built (2026-12-15); round 2 built after the reviewer's BLOCK and infosec's M-1 and M-2 (ADR 0068, point 10); reviewer and infosec to re-check
 **Source:** Manual. Gareth Hughes, 2026-12-15: "How much effort is it to allow network? npm and nuget are obviously going to
 need network access", then "both" (a network run approved per run, and registries through a proxy). Decisions:
 [ADR 0068](../decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1 to 3, 8 and 9.
@@ -146,4 +146,56 @@ Host-only evidence (this machine, Linux 7.0, `/etc/resolv.conf` → `../run/syst
 `NetworkProbeTests`, 6 of 6. A network run resolves `example.com` and connects to it on 443. An ordinary run does neither.
 A network run's `/etc/resolv.conf` reads as the host's. A network run cannot connect to a covered host socket in a shown
 folder or in the working folder. The network self-test passes, and listens on a path only.
+
+## As built, round 2
+
+After the reviewer's BLOCK (one Major, m1 to m4) and infosec's APPROVED WITH COMMENTS (M-1, M-2, L-1, N-1), and the owner's
+re-confirmation (ADR 0068, point 10). Decided on record:
+
+- **The engine's gate is tested (Major).** "Allow with network" answered on an ordinary card, or on a workflow run step's,
+  runs without the network, records no `network` on the decision or the result, and draws no label
+  (`NetworkCommandTests`). Dropping `asksNetwork &&` turns both red.
+- **The agent's reason (M-1).** Core cleans it for every command's card (`CommandRules.ReasonForDisplay`). Line breaks, and
+  runs of them, fold to one space. Hidden and reordering characters are drawn as `\u{XXXX}`, as the command is. It is cut
+  to 300 characters with an ellipsis, never inside a drawn code or a surrogate pair. On a network card, "This command asks
+  for the network." is its own label (`span:card-lead`, `BodySemibold`), and the agent's words are another label under it
+  (`span:card-reason`), led by "The agent says: ". Both are placeholders until DQ-232 is answered. An ordinary card's body
+  is the cleaned reason, as before.
+- **Abstract sockets (M-2, ADR 0068 point 10): Saffron's own binary as an exec wrapper.** A thread inside the app scoped
+  with Landlock was tried first. The host test found that every thread and process the scoped thread caused to be made
+  inherits the scope (the child-reaping and pool threads), so later ordinary commands were scoped too. Had an unscoped
+  thread made them first, network runs would not have been scoped. So a network run starts Saffron's own binary with
+  `--saffron-scoped-exec /usr/bin/bwrap <bwrap's arguments>`. `Main` in the Linux head checks for that first, before GTK,
+  settings or the single-instance lock. That process sets no_new_privs, applies a ruleset that handles only
+  `LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET`, and execs bwrap with an empty environment and the descriptors it inherited. It
+  starts nothing but `/usr/bin/bwrap`. The wrapper is given only `DOTNET_ROOT`, from the app's environment or from the
+  runtime it runs on, for a framework-dependent build. Nothing of the app is restricted, nothing new runs inside the
+  sandbox, and nothing new is shipped. Feature 0025's helper can be a second mode beside this one. Landlock code and the
+  mode live in `Saffron.Sandbox` (`Landlock`, `ScopedExec`, `ScopeWrapper`); the composition root builds the wrapper.
+- **Where the kernel cannot scope** (Landlock ABI below 6, or no wrapper), the run goes on, and the card adds "On this
+  computer it can also reach abstract sockets, such as the display's." (placeholder, DQ-232). The sandbox says which
+  (`ICommandSandbox.NetworkRunsScopeAbstractSockets`), and the engine reads it through `CommandRunner`.
+- **The network self-test** listens on a path socket and, where scoped, an abstract one. Landlock refuses with EPERM, which
+  the python and perl probes count as out of reach for an abstract target only. Without that, the self-test fails.
+- **The card sentence** is now "With the network it can reach the internet, your local network and services on this
+  computer, which may let it act as you. The folders the sandbox hides stay hidden." (placeholder, DQ-232).
+- **ResolvConf (m2, m3, N-1).** The file is opened with `O_NOFOLLOW | O_NONBLOCK` and judged on that handle
+  (`statx` with `AT_EMPTY_PATH`): a pipe or a device is never read, and nothing waits. Then it is read to at most 64 KiB
+  and decoded as strict UTF-8. **Link chains:** the chain is followed one link at a time. A chain whose links outside
+  `/run` end at a file in `/run` is laid at that file (the read-only root shows the links). A chain with a link inside
+  `/run` lays nothing, because the sandbox's own `/run` would not have that link; the run goes on, and names may not
+  resolve. That is a limitation, recorded here rather than laying links with `--symlink`. Tested: a pipe, non-UTF-8
+  content, and both kinds of chain. Dropping the regular-file check, or decoding as Latin-1, turns them red.
+- **`network` must be a boolean.** A `run` call whose `network` is there but is not JSON `true` or `false` is refused
+  before anything is asked: "network must be true or false. Nothing ran." `PermissionToolCall`'s log line (event 4020)
+  already writes the request's flags, so it now says `Network` when a call asked for it; it has no command or host.
+- **Evidence for the UI (m4).** The `NetworkApproval` and `NetworkApprovalMinimum` regression guards draw the
+  `waiting-network` fixture (a row that had the network, then a waiting network card) at 1440 by 900 and 960 by 640,
+  in each theme: the label, the lead, the agent's words and the three buttons. Widening the label by 20 fails the guard.
+- **Records.** R-078 is reworded and raised (Medium, High). The seccomp comment names the shared namespace (L-1). Corrections
+  log row 106.
+
+Host-only evidence, round 2 (Linux 7.0, Landlock ABI 8): `NetworkProbeTests`, 15 of 15. A host abstract socket is
+refused with EPERM in a network run; the command's own abstract socket works; with ABI 5 assumed, the run reaches the host's
+socket and the sandbox says it does not scope; both probes read EPERM as out of reach; the earlier six still pass.
 

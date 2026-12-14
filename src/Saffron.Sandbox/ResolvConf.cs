@@ -33,9 +33,15 @@ internal static class ResolvConf
         return policy.Network && LaidFor(link, ownRun) is SandboxFile file ? policy with { Files = [.. policy.Files, file] } : policy;
     }
 
+    /// <summary>The most links followed from <see cref="HostPath"/>, as the kernel's own limit.</summary>
+    private const int MostLinks = 40;
+
     /// <summary>
-    /// The file to lay for <paramref name="link"/>: when it is a link that resolves into <paramref name="ownRun"/>, to a regular
-    /// file of at most <see cref="LargestFile"/> bytes of UTF-8, that file's path and content; else null.
+    /// The file to lay for <paramref name="link"/>: when it is a chain of links that ends, inside <paramref name="ownRun"/>, at a
+    /// regular file of at most <see cref="LargestFile"/> bytes of UTF-8, that file's path and content; else null. Every link
+    /// on the way must sit outside <paramref name="ownRun"/> (the read-only root shows those; a link inside the sandbox's own
+    /// <c>/run</c> would be missing there, and only the file is laid, review round 2). The file is opened without following a
+    /// link and judged on its handle: a pipe or a device is never read, and nothing waits on one.
     /// </summary>
     public static SandboxFile? LaidFor(string link, string ownRun)
     {
@@ -43,31 +49,43 @@ internal static class ResolvConf
         ArgumentException.ThrowIfNullOrEmpty(ownRun);
         try
         {
-            if (new FileInfo(link).LinkTarget is null || FolderPaths.Resolved(link) is not string resolved
-                || !resolved.StartsWith(ownRun, StringComparison.Ordinal) || resolved.Split('/').Any(step => step is "." or ".."))
+            if (EndOfChain(link, ownRun) is not string resolved || FolderPaths.Resolved(link) != resolved
+                || !resolved.StartsWith(ownRun, StringComparison.Ordinal))
             {
                 return null;
             }
 
-            // A regular file only: never a folder, and never a pipe or device, whose open could wait or whose read never end.
-            if (Posix.Lstat(resolved) is not { IsRegular: true })
-            {
-                return null;
-            }
-
-            using FileStream stream = new(resolved, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            if (stream.Length > LargestFile)
-            {
-                return null;
-            }
-
-            byte[] content = new byte[stream.Length];
-            stream.ReadExactly(content);
-            return new SandboxFile(resolved, StrictUtf8.GetString(content));
+            return Posix.ReadRegularFile(resolved, LargestFile) is byte[] content ? new SandboxFile(resolved, StrictUtf8.GetString(content)) : null;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or DecoderFallbackException or NotSupportedException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Where the chain of links from <paramref name="link"/> ends, one link at a time; null when the first step is not a link,
+    /// a link on the way sits inside <paramref name="ownRun"/>, or the chain is longer than the kernel would follow.
+    /// </summary>
+    private static string? EndOfChain(string link, string ownRun)
+    {
+        string current = link;
+        for (int step = 0; step <= MostLinks; step++)
+        {
+            if (Posix.Lstat(current) is not { IsLink: true })
+            {
+                return step == 0 ? null : current;
+            }
+
+            if (step > 0 && current.StartsWith(ownRun, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            string target = new FileInfo(current).LinkTarget!;
+            current = Path.GetFullPath(target, Path.GetDirectoryName(current)!);
+        }
+
+        return null;
     }
 }

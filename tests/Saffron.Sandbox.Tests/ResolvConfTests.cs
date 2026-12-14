@@ -91,6 +91,57 @@ public sealed class ResolvConfTests : IDisposable
         ResolvConf.LaidFor(Link, Run).ShouldBeNull();
     }
 
+    [Fact]
+    public void A_link_to_a_pipe_lays_nothing_and_does_not_wait_for_a_writer()
+    {
+        // Review round 1, m2 and infosec N-1: opened without following a link, and judged on the handle; a pipe is never read.
+        string pipe = Path.Combine(_root, "run", "pipe.conf");
+        Directory.CreateDirectory(Path.GetDirectoryName(pipe)!);
+        using (System.Diagnostics.Process made = System.Diagnostics.Process.Start("mkfifo", [pipe]))
+        {
+            made.WaitForExit();
+            made.ExitCode.ShouldBe(0);
+        }
+
+        LinkTo(pipe);
+
+        ResolvConf.LaidFor(Link, Run).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_file_that_is_not_utf8_lays_nothing()
+    {
+        string stub = Path.Combine(_root, "run", "latin1.conf");
+        Directory.CreateDirectory(Path.GetDirectoryName(stub)!);
+        File.WriteAllBytes(stub, [.. "search caf"u8, 0xE9, (byte)'\n']);
+        LinkTo(stub);
+
+        ResolvConf.LaidFor(Link, Run).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_chain_through_a_link_inside_run_lays_nothing_as_the_sandbox_cannot_show_that_link()
+    {
+        // As built, round 2: only the last step of the chain is laid; a link inside the sandbox's own /run would be missing.
+        Made("run/systemd/resolve/stub-resolv.conf", "nameserver 127.0.0.53\n");
+        Directory.CreateDirectory(Path.Combine(_root, "run", "NetworkManager"));
+        File.CreateSymbolicLink(Path.Combine(_root, "run", "NetworkManager", "resolv.conf"), Path.Combine(_root, "run", "systemd", "resolve", "stub-resolv.conf"));
+        LinkTo(Path.Combine(_root, "run", "NetworkManager", "resolv.conf"));
+
+        ResolvConf.LaidFor(Link, Run).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_chain_through_a_link_outside_run_is_laid_at_the_file_it_ends_at()
+    {
+        string stub = Made("run/systemd/resolve/stub-resolv.conf", "nameserver 127.0.0.53\n");
+        Directory.CreateDirectory(Path.Combine(_root, "etc", "alternatives"));
+        File.CreateSymbolicLink(Path.Combine(_root, "etc", "alternatives", "resolv.conf"), stub);
+        LinkTo(Path.Combine(_root, "etc", "alternatives", "resolv.conf"));
+
+        ResolvConf.LaidFor(Link, Run).ShouldBe(new SandboxFile(stub, "nameserver 127.0.0.53\n"));
+    }
+
     private static readonly SandboxPolicy Ordinary = new("/w", [], [], new Dictionary<string, string>(StringComparer.Ordinal));
 
     [Fact]

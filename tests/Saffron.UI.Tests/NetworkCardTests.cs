@@ -1,6 +1,7 @@
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
@@ -8,13 +9,13 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Feature 0024, AC-3 (DQ-232, PLACEHOLDER words): the card for a command that asks for the network leads with that and the
-/// agent's reason, says once what the network reaches, and offers "Allow with network", "Run without network" and "Deny" in
+/// Feature 0024, AC-3 (DQ-232, PLACEHOLDER words): the card for a command that asks for the network leads with that, in
+/// Saffron's own label, and shows the agent's reason in another (infosec M-1), says once what the network reaches, and offers "Allow with network", "Run without network" and "Deny" in
 /// that order, with no rule to keep and nothing focused by itself.
 /// </summary>
 public sealed class NetworkCardTests
 {
-    private const string Sentence = "With the network it can reach the internet, your local network and services on this computer. The folders the sandbox hides stay hidden.";
+    private const string Sentence = "With the network it can reach the internet, your local network and services on this computer, which may let it act as you. The folders the sandbox hides stay hidden.";
 
     private static ApprovalCardRow Row(string? reason = "Install the packages", List<ApprovalAnswer>? answers = null) =>
         new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm ci", reason, Sentence, ApprovalOfferKind.Network, OfferLabel: null, 0),
@@ -55,15 +56,48 @@ public sealed class NetworkCardTests
     }
 
     [Fact]
-    public void The_body_leads_with_the_ask_and_the_agents_reason()
+    public void Saffrons_ask_and_the_agents_words_are_apart()
     {
-        Row().Body.ShouldBe("This command asks for the network. Install the packages");
+        // Infosec round 1, M-1 (DQ-232, PLACEHOLDER): the agent's words can never read as Saffron's own sentence.
+        ApprovalCardRow row = Row();
+
+        (row.Lead, row.Body).ShouldBe(("This command asks for the network.", "The agent says: Install the packages"));
     }
 
     [Fact]
-    public void With_no_reason_the_body_is_the_ask_alone()
+    public void With_no_reason_only_the_ask_is_shown()
     {
-        Row(reason: null).Body.ShouldBe("This command asks for the network.");
+        ApprovalCardRow row = Row(reason: null);
+
+        (row.Lead, row.HasLead, row.HasBody).ShouldBe(("This command asks for the network.", true, false));
+    }
+
+    [Fact]
+    public void The_ask_and_the_agents_words_are_drawn_in_two_labels()
+    {
+        IEnumerable<Label> labels = Tree(Bound(Row())).OfType<Label>().Where(label => label.IsVisible);
+
+        (labels.Count(label => label.Text == "This command asks for the network."), labels.Count(label => label.Text == "The agent says: Install the packages"))
+            .ShouldBe((1, 1));
+    }
+
+    [Fact]
+    public void Saffrons_ask_comes_first_in_its_own_label_then_the_agents_words()
+    {
+        // The look (Saffron's heading weight against the agent's body text) is held by the NetworkApproval fidelity guard.
+        List<string?> order = [.. Tree(Bound(Row())).OfType<Label>().Select(DesignId.GetId).Where(id => id is TranscriptRowTemplate.CardLeadId or TranscriptRowTemplate.CardReasonId)];
+
+        order.ShouldBe([TranscriptRowTemplate.CardLeadId, TranscriptRowTemplate.CardReasonId]);
+    }
+
+    [Fact]
+    public void An_ordinary_card_has_no_lead_and_its_body_is_the_reason()
+    {
+        ApprovalCardRow row = new(
+            new ApprovalCard(5, 4, "Bash", ToolKind.Command, "ls", "List it", "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0),
+            (_, _) => Task.CompletedTask);
+
+        (row.HasLead, row.Body).ShouldBe((false, "List it"));
     }
 
     [Fact]
