@@ -93,6 +93,19 @@ internal sealed partial class ThreadEngine
         // Review round 1, item 8: the list as it is now, so access turned off or a host removed while this waited applies to it.
         policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries };
 
+        // Review round 2, item 3: a list turned on while this waited has its own self-test before any run is given a proxy
+        // (the runner gives one only once that self-test has passed). It is cached, so it runs once a session.
+        if (policy.Registries.Count > 0)
+        {
+            SandboxCheck proven = await SelfTestFor(policy).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (proven.Reason is string refused)
+            {
+                notices.SandboxRefused(refused);
+                KeepSandboxTail(entry, request.CallId, proven.HeldBy is null ? null : proven.ForUser);
+                return new CommandReply(proven.Message!, IsError: true, Allowed: true);
+            }
+        }
+
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
         CommandResult result;
         using (LiveOutput live = LiveOutputFor(entry, request.CallId))

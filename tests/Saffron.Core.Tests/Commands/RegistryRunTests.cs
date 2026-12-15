@@ -42,8 +42,12 @@ public sealed class RegistryRunTests : IDisposable
     private SandboxPolicy Policy(params string[] registries) =>
         CommandPolicy.For(Work, [], "/home/u", Path.Combine(_root, "data"), null, null) with { Registries = registries };
 
-    private Task<CommandResult> RunAsync(SandboxPolicy policy, string command = "echo ran") =>
-        _runner.RunAsync(policy, command, Work, TimeSpan.FromSeconds(30), live: null, Token);
+    /// <summary>The self-test with registry access first, as the engine runs it before every command, then the command.</summary>
+    private async Task<CommandResult> RunAsync(SandboxPolicy policy, string command = "echo ran")
+    {
+        await _runner.CheckedAsync(() => (policy, []), registries: true);
+        return await _runner.RunAsync(policy, command, Work, TimeSpan.FromSeconds(30), live: null, Token);
+    }
 
     private SandboxPolicy Started => _sandbox.Started[^1];
 
@@ -152,6 +156,7 @@ public sealed class RegistryRunTests : IDisposable
     public async Task A_cancelled_run_closes_its_proxy()
     {
         using CancellationTokenSource cancel = new();
+        await _runner.CheckedAsync(() => (Policy("pypi.org"), []), registries: true);
         _sandbox.OnStart = _ => cancel.Cancel();
 
         await Should.ThrowAsync<OperationCanceledException>(() => _runner.RunAsync(Policy("pypi.org"), "sleep 30", Work, TimeSpan.FromSeconds(30), live: null, cancel.Token));
@@ -240,6 +245,52 @@ public sealed class RegistryRunTests : IDisposable
         new RegistryRoutes(folder, new NoNetwork(), TimeProvider.System).SweepStale();
 
         Directory.EnumerateFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal).ShouldBe(["bridge.sock", "registry-notes.txt"]);
+    }
+
+    // --- review round 2: the fallback through its real routes, and a run the registries self-test has not proven
+
+    [Fact]
+    public async Task A_registries_self_test_whose_forwarder_failed_to_start_leaves_commands_running_without_a_proxy()
+    {
+        _sandbox.SelfTestOutputWithRegistry = "saffron: forward: could not listen";
+        _sandbox.ControlReason = SandboxReasons.StartFailed;
+
+        SandboxCheck check = await _runner.CheckedAsync(() => (Policy("pypi.org"), []), registries: true);
+        CommandResult result = await _runner.RunAsync(Policy("pypi.org"), "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        (check.Reason, result.ExitCode, Started.RegistrySocket).ShouldBe(((string?)null, 0, (string?)null));
+    }
+
+    [Fact]
+    public async Task A_registries_self_test_refused_for_a_host_socket_refuses_commands()
+    {
+        _sandbox.FailRegistrySelfTest = SandboxReasons.HostSocketUnsafe;
+
+        SandboxCheck check = await _runner.CheckedAsync(() => (Policy("pypi.org"), []), registries: true);
+
+        check.Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+    }
+
+    [Fact]
+    public async Task A_run_whose_registries_self_test_has_not_passed_gets_no_proxy()
+    {
+        await _runner.CheckedAsync(() => (Policy(), []));
+
+        await _runner.RunAsync(Policy("pypi.org"), "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        (Started.RegistrySocket, Started.Environment.ContainsKey("HTTPS_PROXY")).ShouldBe(((string?)null, false));
+    }
+
+    [Fact]
+    public async Task A_proxy_that_let_a_refused_request_through_is_logged_as_the_proxys_failure()
+    {
+        RecordingLogger logger = new();
+        _sandbox.SelfTestOutputWithRegistry = "saffron-sandbox-ok " + RegistrySandbox.SelfTestRefusalFailed;
+        CommandRunner runner = Logging(logger);
+
+        await runner.CheckedAsync(() => (Policy("pypi.org"), []), registries: true);
+
+        logger.Entries.Where(entry => entry.Id == 1131).Select(entry => entry.Text).ShouldBe(["A command ran without registry access: proxy_failed"]);
     }
 
     private CommandRunner Logging(RecordingLogger logger) => new(_sandbox, logger)

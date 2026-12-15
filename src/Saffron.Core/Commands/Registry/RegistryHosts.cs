@@ -114,6 +114,11 @@ public static class RegistryHosts
     {
         "github.io", "gitlab.io", "s3.amazonaws.com", "cloudfront.net", "workers.dev", "pages.dev", "vercel.app", "netlify.app",
         "herokuapp.com", "azurewebsites.net", "appspot.com", "web.app", "firebaseapp.com", "blob.core.windows.net",
+
+        // Infosec round 2, R2-3.
+        "amazonaws.com", "githubusercontent.com", "googleapis.com", "googleusercontent.com", "azureedge.net", "azurefd.net",
+        "fastly.net", "akamaized.net", "r2.dev", "on.aws", "fly.dev", "onrender.com", "ngrok-free.app", "ngrok.io",
+        "trycloudflare.com", "readthedocs.io", "blogspot.com",
     };
 
     /// <summary>The second-level labels countries commonly register under (as in co.uk, com.au, ne.jp).</summary>
@@ -126,7 +131,8 @@ public static class RegistryHosts
 
     private static bool IsSharedSuffix(string name)
     {
-        if (SharedHosting.Contains(name))
+        // Infosec round 2, R2-3: a listed parent, or any name under one (each user's or region's name there is shared too).
+        if (SharedHosting.Contains(name) || SharedHosting.Any(parent => name.EndsWith("." + parent, StringComparison.Ordinal)))
         {
             return true;
         }

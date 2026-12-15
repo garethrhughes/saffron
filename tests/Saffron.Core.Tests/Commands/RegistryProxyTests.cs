@@ -305,9 +305,11 @@ public sealed class RegistryProxyTests : IAsyncLifetime
             await TunnelAsync();
         }
 
-        (_, string reply) = await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n");
+        // Review round 2, item 4: the proxy answers 503 and closes before reading, so a send could find it closed already; the
+        // reply is read without sending.
+        Socket over = await ConnectAsync();
 
-        StatusOf(reply).ShouldBe("HTTP/1.1 503 Service Unavailable");
+        StatusOf(await ReplyAsync(over)).ShouldBe("HTTP/1.1 503 Service Unavailable");
     }
 
     [Fact]

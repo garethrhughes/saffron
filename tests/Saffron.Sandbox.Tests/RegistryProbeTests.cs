@@ -41,8 +41,12 @@ public sealed class RegistryProbeTests : IDisposable
 
     private SandboxPolicy WithRegistries(params string[] entries) => _rig.Policy with { Registries = entries.Length == 0 ? [Npm] : entries };
 
-    private Task<CommandResult> RunAsync(SandboxPolicy policy, string command, int seconds = 60) =>
-        _rig.Runner.RunAsync(policy, command, _rig.Work, TimeSpan.FromSeconds(seconds), live: null, Token);
+    /// <summary>The self-test with registry access first, as the engine runs it before every command (a proxy is given only after it passes), then the command.</summary>
+    private async Task<CommandResult> RunAsync(SandboxPolicy policy, string command, int seconds = 60)
+    {
+        (await _rig.Runner.CheckedAsync(() => (policy, [_rig.Database]), registries: policy.Registries.Count > 0)).Reason.ShouldBeNull();
+        return await _rig.Runner.RunAsync(policy, command, _rig.Work, TimeSpan.FromSeconds(seconds), live: null, Token);
+    }
 
     [Fact]
     public void The_sandbox_has_the_built_apps_forwarder_for_a_run_in_the_rig()

@@ -251,6 +251,19 @@ public sealed class RegistrySettingsTests : IAsyncDisposable
         (reply.IsError, RunPolicy().RegistrySocket).ShouldBe((false, (string?)null));
     }
 
+    [Fact]
+    public async Task Access_turned_on_while_a_command_waits_gets_its_self_test_before_a_proxy()
+    {
+        _fixture.RegistrySocketFolder = Path.Combine(_fixture.Root, "run");
+        await _fixture.StartAsync();
+        await Settings.SetOnAsync(false, Token);
+
+        await RunAgentCommandAsync(async () => await Settings.SetOnAsync(true, Token));
+
+        (RunPolicy().RegistrySocket is not null, _fixture.CommandSandbox.Started.Any(policy => IsSelfTest(policy) && policy.RegistrySocket is not null))
+            .ShouldBe((true, true));
+    }
+
     private static bool IsSelfTest(SandboxPolicy policy) => policy.WorkingDirectory.EndsWith("sandbox-check", StringComparison.Ordinal);
 
     /// <summary>The run step's command, not the self-test's.</summary>

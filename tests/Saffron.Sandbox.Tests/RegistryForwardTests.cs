@@ -163,6 +163,56 @@ public sealed class RegistryForwardTests
         }
     }
 
+    // Review round 2, item 5, and infosec R2-2: a manifest that names a file outside the app's folder means no forwarder.
+    [Theory]
+    [InlineData("""{"targets":{"t":{"L/1":{"runtimeTargets":{"/etc/hostname":{"rid":"linux-x64"}}}}}}""")]
+    [InlineData("""{"targets":{"t":{"L/1":{"runtimeTargets":{"../outside.so":{"rid":"linux-x64"}}}}}}""")]
+    [InlineData("""{"targets":{"t":{"L/1":{"runtimeTargets":{"../missing.so":{"rid":"linux-x64"}}}}}}""")]
+    [InlineData("""{"targets":{"t":{"L/1":{"runtimeTargets":{"/missing/x.so":{"rid":"linux-x64"}}}}}}""")]
+    [InlineData("""{"targets":{"t":{"L/1":{"runtimeTargets":{"runtimes/../../outside.so":{"rid":"linux-x64"}}}}}}""")]
+    [InlineData("""{"targets":{"t":{"L/1":{"resources":{"lib/x/L.resources.dll":{"locale":"../.."}}}}}}""")]
+    [InlineData("""{"targets":{"t":{"L/1":{"resources":{"lib/x/L.resources.dll":{"locale":"/etc"}}}}}}""")]
+    public void A_manifest_naming_a_path_outside_the_apps_folder_gives_no_forwarder_files(string manifest)
+    {
+        string parent = Directory.CreateTempSubdirectory("saffron-fwd-").FullName;
+        try
+        {
+            string folder = Path.Combine(parent, "app");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(parent, "outside.so"), "x");
+            File.WriteAllText(Path.Combine(parent, "L.resources.dll"), "x");
+            File.WriteAllText(Path.Combine(folder, "Saffron.dll"), "x");
+            File.WriteAllText(Path.Combine(folder, "Saffron.deps.json"), manifest);
+
+            RegistryForwarder.AppFilesOf(Path.Combine(folder, "Saffron.dll")).ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(parent, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_listed_file_that_links_outside_the_apps_folder_gives_no_forwarder_files()
+    {
+        string parent = Directory.CreateTempSubdirectory("saffron-fwd-").FullName;
+        try
+        {
+            string folder = Path.Combine(parent, "app");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(parent, "Lib.dll"), "x");
+            File.CreateSymbolicLink(Path.Combine(folder, "Lib.dll"), Path.Combine(parent, "Lib.dll"));
+            File.WriteAllText(Path.Combine(folder, "Saffron.dll"), "x");
+            File.WriteAllText(Path.Combine(folder, "Saffron.deps.json"), """{"targets":{"t":{"Lib/1":{"runtime":{"lib/net11.0/Lib.dll":{}}}}}}""");
+
+            RegistryForwarder.AppFilesOf(Path.Combine(folder, "Saffron.dll")).ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(parent, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("not json")]

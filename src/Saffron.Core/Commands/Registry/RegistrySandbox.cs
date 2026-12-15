@@ -25,6 +25,12 @@ public static class RegistrySandbox
     public const string NoProxy = "localhost,127.0.0.1,::1";
 
     /// <summary>
+    /// What the self-test with registry access prints when the forwarder passed on a request the proxy should have refused: the
+    /// proxy let something through (infosec round 2, Info). The sandbox's script writes it; the runner reads it.
+    /// </summary>
+    public const string SelfTestRefusalFailed = "FAIL:registry-refusal";
+
+    /// <summary>
     /// The proxy variables (AC-7): both spellings tools read, and npm's own. Set after the policy's own, so a project file
     /// cannot change them; the command line can, which is harmless, as nothing but the forwarder has a network.
     /// </summary>
@@ -75,6 +81,12 @@ public static class RegistryRefusals
 
     /// <summary>The self-test with registry access failed: the forwarder cannot serve here (review round 1, item 4).</summary>
     public const string ForwarderFailed = "forwarder_failed";
+
+    /// <summary>The self-test with registry access found the proxy let a request through it should have refused.</summary>
+    public const string ProxyFailed = "proxy_failed";
+
+    /// <summary>The self-test with registry access has not passed yet for this session, so the run is not given a proxy.</summary>
+    public const string Unchecked = "registries_unchecked";
 }
 
 /// <summary>

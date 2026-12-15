@@ -134,7 +134,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         "if [ $registry = 1 ]; then for target in saffron-self-test.invalid 10.0.0.1; do\n"
         + "  reply=$(exec 4<>/dev/tcp/127.0.0.1/" + RegistrySandbox.Port.ToString(CultureInfo.InvariantCulture)
         + " && printf 'CONNECT %s:443 HTTP/1.1\\r\\n\\r\\n' \"$target\" >&4 && IFS= read -r -t 10 line <&4 && printf '%s' \"$line\")\n"
-        + "  case \"$reply\" in 'HTTP/1.1 403 '*) ;; *) echo FAIL:registry-refusal;; esac\n"
+        + "  case \"$reply\" in 'HTTP/1.1 403 '*) ;; *) echo " + RegistrySandbox.SelfTestRefusalFailed + ";; esac\n"
         + "done; fi\n";
 
     /// <summary>

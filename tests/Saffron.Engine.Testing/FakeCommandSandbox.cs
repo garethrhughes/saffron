@@ -82,6 +82,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             throw new SandboxStartException(selfTestReason) { HeldBy = heldBy };
         }
 
+        if (selfTest && arguments.Count > 3 && arguments[3] == "--registry" && FailRegistrySelfTest is string registryReason)
+        {
+            throw new SandboxStartException(registryReason);
+        }
+
         if (selfTest && arguments.Count > 3 && arguments[3] == "--registry" && SelfTestOutputWithRegistry is string registryOutput)
         {
             arguments = [arguments[0], "echo " + registryOutput, .. arguments.Skip(2)];
@@ -129,7 +134,13 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         return running;
     }
 
-    public string? ReasonFor(string controlText) => null;
+    public string? ReasonFor(string controlText) => ControlReason;
+
+    /// <summary>What <see cref="ReasonFor"/> reads from a run's control stream: none, unless a test plays the real sandbox's reading.</summary>
+    public string? ControlReason { get; set; }
+
+    /// <summary>When set, every self-test with registry access (first argument <c>--registry</c>) does not start: it throws with this reason.</summary>
+    public string? FailRegistrySelfTest { get; set; }
 
     /// <summary>What <see cref="RegistryRefusal"/> answers: null, the stand-in forwards (feature 0025).</summary>
     public string? RegistryRefusalAnswer { get; set; }

@@ -91,6 +91,27 @@ public sealed class RegistryHostsTests
     [InlineData("*.web.app")]
     [InlineData("*.firebaseapp.com")]
     [InlineData("*.blob.core.windows.net")]
+    [InlineData("*.amazonaws.com")]
+    [InlineData("*.s3.eu-west-1.amazonaws.com")]
+    [InlineData("*.githubusercontent.com")]
+    [InlineData("*.googleapis.com")]
+    [InlineData("*.storage.googleapis.com")]
+    [InlineData("*.googleusercontent.com")]
+    [InlineData("*.azureedge.net")]
+    [InlineData("*.azurefd.net")]
+    [InlineData("*.fastly.net")]
+    [InlineData("*.akamaized.net")]
+    [InlineData("*.r2.dev")]
+    [InlineData("*.on.aws")]
+    [InlineData("*.fly.dev")]
+    [InlineData("*.onrender.com")]
+    [InlineData("*.ngrok-free.app")]
+    [InlineData("*.ngrok.io")]
+    [InlineData("*.trycloudflare.com")]
+    [InlineData("*.readthedocs.io")]
+    [InlineData("*.blogspot.com")]
+    [InlineData("*.someone.github.io")]
+    [InlineData("*.a.b.vercel.app")]
     public void A_star_entry_over_a_shared_suffix_is_refused_with_its_reason(string typed)
     {
         RegistryHosts.Check(typed).ShouldBe(new RegistryEntryCheck(null, RegistryHosts.SharedSuffixRefusal));
@@ -98,6 +119,8 @@ public sealed class RegistryHostsTests
 
     [Theory]
     [InlineData("example.github.io", "example.github.io")]
+    [InlineData("raw.githubusercontent.com", "raw.githubusercontent.com")]
+    [InlineData("pkg.s3.eu-west-1.amazonaws.com", "pkg.s3.eu-west-1.amazonaws.com")]
     [InlineData("*.example.co.uk", "*.example.co.uk")]
     [InlineData("*.mirror.example.com", "*.mirror.example.com")]
     public void A_site_under_a_shared_suffix_may_be_listed(string typed, string kept)

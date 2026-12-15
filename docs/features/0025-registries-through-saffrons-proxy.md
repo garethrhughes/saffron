@@ -1,7 +1,7 @@
 # 0025 — Registries through Saffron's proxy
 
 **Date:** 2026-12-15
-**Status:** Built, reviews in progress.
+**Status:** Built. Reviewer passed with comments and infosec approved with comments in round 2; their comments are fixed in round 3.
 **Source:** Manual: Gareth Hughes, 2026-12-15, "both" (see feature 0024). Decisions:
 [ADR 0068](../decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 4 to 9.
 **Builds on:** feature 0024, feature 0023 (the socket cover, the preamble), ADR 0059 (the user's settings), ADR 0008.
@@ -237,3 +237,32 @@ owner keeps registry access on by default and re-confirmed ADR 0068 point 4 afte
   and Add.
 - **Start-up cost.** A run with registries starts the forwarder (the runtime's host and the app's assembly) before the shell:
   about 180 ms per command on the development machine. Recorded in ADR 0017's budgets note.
+
+## As built, round 3
+
+Reviewer round 2 (PASS WITH COMMENTS) and infosec round 2 (APPROVED WITH COMMENTS), fixed test first on 2026-12-15.
+Decided on record ([0042](../decisions/0042-what-comes-to-the-owner.md)); registry access stays on by default:
+
+- **The fallback is tested through its real routes.** A registries self-test whose forwarder wrote its `saffron: forward:`
+  line (`start_failed`) leaves commands running without a proxy; one refused for a host socket refuses commands. Dropping
+  `start_failed` from the rule, or widening it to any reason, each turns a test red.
+- **A run gets a proxy only once the registries self-test has passed** in this session. Until then (not run, still running,
+  or failed) the run goes without registries and logs 1131 with `registries_unchecked`, or the failure's code. When access
+  is turned on while a command waits on its card, the engine runs that self-test (cached, once a session) before the
+  command; a refusal there refuses the command as any self-test does.
+- **`proxy_failed`.** When the self-test's forwarder ran but the proxy let through a request it should refuse
+  (`FAIL:registry-refusal`), 1131 logs `proxy_failed`, not `forwarder_failed`. Registry access is off for the session;
+  commands run.
+- **The forwarder's half-close is unit tested.** `RegistryForward.ForwardAsync` takes the proxy's address, so
+  `RegistryForwardCopyTests` drives it between two Unix sockets: a sender that ends its side still gets the reply.
+  `WhenAny` in place of `WhenAll` turns it red.
+- **The manifest cannot name a file outside the app's folder.** `AppFilesOf` refuses a rooted or `..` asset name, and
+  checks each listed file's real path (links followed); any outside the folder means no forwarder, so no registries.
+- **Shared suffixes (R2-3).** Added `amazonaws.com`, `githubusercontent.com`, `googleapis.com`, `googleusercontent.com`,
+  `azureedge.net`, `azurefd.net`, `fastly.net`, `akamaized.net`, `r2.dev`, `on.aws`, `fly.dev`, `onrender.com`,
+  `ngrok-free.app`, `ngrok.io`, `trycloudflare.com`, `readthedocs.io` and `blogspot.com`. A `*.` base is refused when it is
+  a listed parent or ends with `.` and one (`*.s3.eu-west-1.amazonaws.com`, `*.someone.github.io`); exact names under them
+  stay allowed.
+- **The 503 test reads without sending**, since the proxy answers and closes before reading (no timing).
+- **R-080's wording (R2-1):** the dev-build risk is a command in Saffron's own repository rewriting the build other
+  projects' runs start as their forwarder; only `npm publish` reaches a default host.

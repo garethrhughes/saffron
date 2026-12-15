@@ -163,19 +163,22 @@ public static class RegistryForward
                 return;
             }
 
-            _ = ForwardAsync(accepted);
+            _ = ForwardAsync(accepted, ProxyInSandbox);
         }
     }
 
-    /// <summary>One connection to the run's proxy socket, bytes copied both ways until either side ends.</summary>
-    private static async Task ForwardAsync(Socket accepted)
+    private static readonly UnixDomainSocketEndPoint ProxyInSandbox = new(RegistrySandbox.SocketInSandbox);
+
+    /// <summary>One connection to the run's proxy socket at <paramref name="proxyAt"/>, bytes copied both ways until both have ended.</summary>
+    internal static async Task ForwardAsync(Socket accepted, EndPoint proxyAt)
     {
+        ArgumentNullException.ThrowIfNull(accepted);
         using (accepted)
         using (Socket proxy = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
         {
             try
             {
-                await proxy.ConnectAsync(new UnixDomainSocketEndPoint(RegistrySandbox.SocketInSandbox)).ConfigureAwait(false);
+                await proxy.ConnectAsync(proxyAt).ConfigureAwait(false);
                 // Review round 1, item 3: one side's end is passed on as a half-close; the connection ends when both ways have.
                 // The proxy's idle timeout and the run's end close it from the other side.
                 await Task.WhenAll(CopyAsync(accepted, proxy), CopyAsync(proxy, accepted)).ConfigureAwait(false);
@@ -302,8 +305,32 @@ public sealed record RegistryForwarder(string Program, IReadOnlyList<string> Lea
             return null;
         }
 
-        return [.. new[] { entryAssembly, manifest, stem + ".runtimeconfig.json" }.Concat(assets.Select(asset => Path.Combine(folder, asset)))
+        // Review round 2, item 5: a name that is rooted or climbs out is not one the SDK writes; the manifest is not trusted.
+        if (assets.Any(asset => Path.IsPathRooted(asset) || asset.Split('/').Contains("..")))
+        {
+            return null;
+        }
+
+        List<string> files = [.. new[] { entryAssembly, manifest, stem + ".runtimeconfig.json" }.Concat(assets.Select(asset => Path.Combine(folder, asset)))
             .Distinct(StringComparer.Ordinal).Where(File.Exists)];
+
+        // Infosec R2-2: each file where it really is; one that lies, or links, outside the app's folder means no forwarder.
+        string inside = Path.GetFullPath(folder);
+        return files.All(file => BwrapArguments.IsInside(Resolved(file), inside)) ? files : null;
+    }
+
+    /// <summary>Where <paramref name="file"/> really is: its full path, or the final target of its link.</summary>
+    private static string Resolved(string file)
+    {
+        string full = Path.GetFullPath(file);
+        try
+        {
+            return new FileInfo(full).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? full;
+        }
+        catch (IOException)
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>Where each asset of one library of the manifest lies in the app's folder, as the SDK copies it there.</summary>

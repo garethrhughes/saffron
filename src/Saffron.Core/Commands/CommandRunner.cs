@@ -197,18 +197,28 @@ public sealed partial class CommandRunner
     /// A self-test with registries that the forwarder may have failed: its probe failed, or the sandbox read a start failure (the
     /// forwarder's refusal). Any other reason (a host socket, the platform) is the sandbox's own, and refuses commands as ever.
     /// </summary>
-    private static bool IsForwarderFailure(string? reason) => reason is SandboxReasons.SelfTestFailed or SandboxReasons.StartFailed;
+    private static bool IsForwarderFailure(string? reason) => reason is SandboxReasons.SelfTestFailed or SandboxReasons.StartFailed or RegistryRefusals.ProxyFailed;
+
+    /// <summary>The log code for a registries self-test that failed with <paramref name="reason"/>: the proxy's, or the forwarder's.</summary>
+    private static string RegistriesFailure(string? reason) => reason == RegistryRefusals.ProxyFailed ? RegistryRefusals.ProxyFailed : RegistryRefusals.ForwarderFailed;
 
     private const int OrdinaryCheck = 0;
     private const int NetworkCheck = 1;
     private const int RegistriesCheck = 2;
 
     /// <summary>Whether the self-test with registry access ran and failed: its forwarder cannot serve, so no run is given one.</summary>
-    private bool RegistriesFailed()
+    /// <summary>
+    /// Why a run may not be given a proxy, from the self-test with registry access (review round 2, item 3): null once it has
+    /// passed; the forwarder's or the proxy's code when it failed; <see cref="RegistryRefusals.Unchecked"/> while it has not run or
+    /// is still running, so a run never has a forwarder no self-test proved.
+    /// </summary>
+    private string? RegistriesUnproven()
     {
         lock (_gate)
         {
-            return _checks[RegistriesCheck] is { IsCompletedSuccessfully: true } done && IsForwarderFailure(done.Result.Reason);
+            return _checks[RegistriesCheck] is { IsCompletedSuccessfully: true } done
+                ? done.Result.Reason is null ? null : RegistriesFailure(done.Result.Reason)
+                : RegistryRefusals.Unchecked;
         }
     }
 
@@ -249,7 +259,7 @@ public sealed partial class CommandRunner
         else if (probe.Registries.Count > 0 && !probe.Network && IsForwarderFailure(reason))
         {
             // Review round 1, item 4: not a refusal of commands; the ordinary self-test decides that.
-            RegistriesOff(_logger, RegistryRefusals.ForwarderFailed);
+            RegistriesOff(_logger, RegistriesFailure(reason));
         }
         else
         {
@@ -262,7 +272,7 @@ public sealed partial class CommandRunner
     private async Task<(string? Reason, string? HeldBy)> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         // Feature 0025, AC-12: a self-test with registry access runs through its own proxy and forwarder, as a command would.
-        (probe, RegistryProxy? proxy) = WithRegistry(probe);
+        (probe, RegistryProxy? proxy) = WithRegistry(probe, isSelfTest: true);
         try
         {
             return await ProbedAsync(sandbox, probe, hiddenPaths).ConfigureAwait(false);
@@ -315,6 +325,12 @@ public sealed partial class CommandRunner
             return (null, null);
         }
 
+        // Infosec round 2, Info: the forwarder ran and the proxy let a request through it should have refused.
+        if (probe.RegistrySocket is not null && output.Contains(RegistrySandbox.SelfTestRefusalFailed, StringComparison.Ordinal))
+        {
+            return (RegistryRefusals.ProxyFailed, null);
+        }
+
         // The program never ran (the sandbox said why on its control stream), or a probe did not hold.
         return (output.Contains(SelfTestOk, StringComparison.Ordinal) ? SandboxReasons.SelfTestFailed : sandbox.ReasonFor(control) ?? SandboxReasons.SelfTestFailed, null);
     }
@@ -354,7 +370,7 @@ public sealed partial class CommandRunner
         CommandOutput output = new();
 
         // Feature 0025, AC-2 and AC-5: the run's own proxy, closed with every tunnel when the run ends or is cancelled.
-        (policy, RegistryProxy? proxy) = WithRegistry(policy);
+        (policy, RegistryProxy? proxy) = WithRegistry(policy, isSelfTest: false);
         string control;
         int? exit;
         string? failure;
@@ -436,22 +452,23 @@ public sealed partial class CommandRunner
     /// registry access, no network, and the sandbox can forward; otherwise as it is, with no proxy. A proxy that cannot be made
     /// leaves the run as without access, as does a sandbox that cannot forward; each is logged by its code.
     /// </summary>
-    private (SandboxPolicy Policy, RegistryProxy? Proxy) WithRegistry(SandboxPolicy policy)
+    private (SandboxPolicy Policy, RegistryProxy? Proxy) WithRegistry(SandboxPolicy policy, bool isSelfTest)
     {
         if (policy.Registries.Count == 0 || policy.Network || Registries is null || _sandbox is null)
         {
             return (policy, null);
         }
 
-        if (RegistriesFailed())
-        {
-            RegistriesOff(_logger, RegistryRefusals.ForwarderFailed);
-            return (policy, null);
-        }
-
         if (_sandbox.RegistryRefusal(policy) is string refusal)
         {
             RegistriesOff(_logger, refusal);
+            return (policy, null);
+        }
+
+        // A self-test's own probe goes through its proxy; a command's only once that self-test has passed.
+        if (!isSelfTest && RegistriesUnproven() is string unproven)
+        {
+            RegistriesOff(_logger, unproven);
             return (policy, null);
         }
 
