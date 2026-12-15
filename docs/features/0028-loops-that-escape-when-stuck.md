@@ -258,3 +258,35 @@ feature 0027, is merged in.
 - **Suggestion 5.** One `_inXunitSummary` reset trigger is kept: xUnit's banner, which starts every test app's output.
   `Each_xunit_test_app_reads_only_its_own_summary` fails with it removed.
 
+## As built, after round 5
+
+Feature 0028 merged on main (a3b6d11) with the reviewer passing round 5 with comments and infosec approving with
+comments. This follow-up fixes those comments.
+
+- **Reviewer Minor: the trap could not write in some exits.** A command that ends the shell from inside the wrapper's
+  `{ eval "$3"; } 3>&-` group (an `exit` in a function, `kill -TERM $$`, `kill -INT $$`, `kill -HUP $$`) ran the EXIT trap
+  with fd 3 still closed, so neither the status line nor the folder line was written, and "Bad file descriptor" leaked into
+  the command's output. Reproduced in bash for each.
+  - The trap now writes on fd 3 and, when that fails, on fd 10: the copy of fd 3 that bash itself keeps while the group
+    runs, to restore it afterwards. Bash places it at the lowest free descriptor from 10, close-on-exec, and the wrapper
+    holds none from 10 when the group starts.
+  - What the command can reach is unchanged. Bash's own code inside the command can write on fd 10, as it already could
+    (infosec F-6; `A_command_that_sets_out_to_can_forge_the_folder_line` pins it). No program the command starts has fd 10,
+    because the copy is close-on-exec. The real-sandbox probe lists a child's descriptors as 0, 1, 2 (and `ls`'s own 3).
+    No new descriptor is opened. The suggested `exec 4>&2` copy was not used: a copy the wrapper opens itself is inherited
+    by every program the command starts (checked: a `{c}>&2` copy at fd 10 showed up in a child), and closing it in the
+    group would leave the trap without it again.
+  - A command that takes fd 10 for itself has bash move its copy (the line still arrives; checked); one that closes it
+    loses only its own lines, and its process's exit code is used.
+  - Traps on HUP, INT, QUIT and TERM turn a signal the shell gets into `exit` with the usual 128+n status. Without them
+    the EXIT trap saw `$?` 0 after `kill -TERM $$` (the `kill` builtin's own status), so with a wrong 0 from the runtime a
+    killed command would have read as a pass. A command can still set its own traps, as before.
+  - Tests: `CommandExitTests` runs `f() { exit 1; }; f`, `kill -TERM $$` and `kill -INT $$` with the stand-in reporting
+    exit 0, expecting 1, 143 and 130, and checks that the folder line arrives and no "Bad file descriptor" text is kept.
+    `SandboxProbeTests.A_command_that_exits_inside_its_group_still_writes_its_lines_on_bashs_copy` proves it in the real
+    sandbox. The Core tests were red before the change, and the probe fails with the fd 10 fallback removed. Removing
+    the fallback, or the signal traps, fails its own Core tests.
+- **Infosec Low.** `ExitOf` takes any non-zero status line, not only the last, so a forged `SAFFRON-EXIT:0` written after
+  the shell's real line cannot hide it (test added).
+- **Reviewer Minor.** The `ExitOf` theory has a control stream with only a folder line: exit 0 stays 0.
+

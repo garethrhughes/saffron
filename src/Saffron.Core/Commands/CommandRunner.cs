@@ -59,12 +59,31 @@ public sealed partial class CommandRunner
     /// change it. Fd 3 is the control stream; the command runs with it closed, which stops a stray write, not a command
     /// that sets out to forge the line (infosec F-6): the line is only a hint of where the next command starts. The trap also
     /// writes the shell's own exit status first (feature 0028, round 5), read by <see cref="ExitOf"/>.
+    /// <para>
+    /// A command can end the shell from inside the group that closes fd 3 (an <c>exit</c> in a function, a signal it sends
+    /// itself); the trap then runs with fd 3 still closed, and writes to <see cref="SavedControl"/> instead: bash's own copy of
+    /// fd 3, which it keeps while the group runs to restore it after. That copy is close-on-exec, so no program the command
+    /// starts has it; the shell's own code could already write to it (infosec F-6), so nothing new is reachable. A signal the
+    /// command sends itself is turned into an exit with its usual status, so the trap sees that status and not the last
+    /// command's 0. Review of round 5.
+    /// </para>
     /// </summary>
     public const string Wrapper =
         "exec 3>&2 2>&1\n"
-        + "trap 's=$?; printf \"\\n" + ExitMarker + "%s\\n" + DirectoryMarker + "%s\\n\" \"$s\" \"$PWD\" >&3' EXIT\n"
+        + "trap 's=$?; { " + ControlLines + " >&3; } 2>/dev/null || { " + ControlLines + " >&" + SavedControl + "; } 2>/dev/null' EXIT\n"
+        + "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 143' TERM\n"
         + "cd -- \"$1\" 2>/dev/null || cd -- \"$2\" || exit 125\n"
         + "{ eval \"$3\"; } 3>&-\n";
+
+    /// <summary>
+    /// Where bash keeps fd 3 while the command's group runs: it copies it to the lowest free descriptor from 10, close-on-exec,
+    /// and the wrapper holds none from 10 when the group starts. A command that takes fd 10 for itself has bash move its copy;
+    /// one that closes it loses only its own lines, and its process's exit code is used.
+    /// </summary>
+    private const string SavedControl = "10";
+
+    /// <summary>The trap's two lines: the shell's status, then the folder it ended in.</summary>
+    private const string ControlLines = "printf \"\\n" + ExitMarker + "%s\\n" + DirectoryMarker + "%s\\n\" \"$s\" \"$PWD\"";
 
     /// <summary>What a command's result begins with when the last one ended outside the working folder (feature 0022, AC-11).</summary>
     public const string StartedOverNote = "Started in the project folder; the last command ended outside it.";
@@ -501,8 +520,8 @@ public sealed partial class CommandRunner
         new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason) { HeldBy = heldBy };
 
     /// <summary>
-    /// The command's exit code (feature 0028, round 5): the process's, unless it is 0 and the shell's own status line (the last
-    /// one on the control stream) says otherwise. .NET's <c>Process.ExitCode</c> once read 0 for a shell whose EXIT trap saw 1;
+    /// The command's exit code (feature 0028, round 5): the process's, unless it is 0 and a status line on the control stream
+    /// says otherwise. .NET's <c>Process.ExitCode</c> once read 0 for a shell whose EXIT trap saw 1;
     /// a non-zero from either is taken, so neither that nor a status line a command forged turns a failure into a pass. No exit
     /// code (a timeout) stays none.
     /// </summary>
@@ -514,17 +533,18 @@ public sealed partial class CommandRunner
             return process;
         }
 
-        int? shell = null;
+        // Infosec, review of round 5: any non-zero line, so a zero line written after the shell's own cannot hide it.
         foreach (string line in control.Split('\n'))
         {
             if (line.StartsWith(ExitMarker, StringComparison.Ordinal)
-                && int.TryParse(line.AsSpan(ExitMarker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int status))
+                && int.TryParse(line.AsSpan(ExitMarker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int status)
+                && status != 0)
             {
-                shell = status;
+                return status;
             }
         }
 
-        return shell is int said && said != 0 ? said : process;
+        return process;
     }
 
     /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>

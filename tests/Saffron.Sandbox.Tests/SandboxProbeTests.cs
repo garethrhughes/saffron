@@ -581,6 +581,16 @@ public sealed class SandboxProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_command_that_exits_inside_its_group_still_writes_its_lines_on_bashs_copy()
+    {
+        // Review of feature 0028 round 5: the trap runs with fd 3 closed and writes on bash's saved copy, which programs the
+        // command starts never have.
+        CommandResult result = await _rig.ShAsync("ls /proc/self/fd | tr '\\n' ' '; cd /usr; f() { exit 4; }; f");
+
+        (result.ExitCode, result.Directory, result.Kept.Trim()).ShouldBe((4, "/usr", "0 1 2 3"));
+    }
+
+    [Fact]
     public async Task A_failing_command_says_its_exit_code_first()
     {
         CommandResult result = await _rig.ShAsync("echo out; echo err >&2; exit 3");
