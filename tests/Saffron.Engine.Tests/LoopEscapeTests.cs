@@ -450,22 +450,24 @@ public sealed class LoopEscapeTests : IAsyncDisposable
             if (view.Approval is ApprovalCard card)
             {
                 (await Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-                await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq);
+                await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq && MovedOn(seen));
                 continue;
             }
 
             if (carryOn && view.Gate is GateCard gate)
             {
-                // The card goes before the next step begins: wait for that step, so the thread is not read as resting at the
-                // state the gate left it in.
-                int begun = Steps().Count;
                 (await Threads.AnswerGateAsync(thread, gate.RequestSeq, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
-                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != gate.RequestSeq && Steps().Count > begun);
+                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != gate.RequestSeq && MovedOn(seen));
                 continue;
             }
 
             return;
         }
+
+        // An answered card goes before the header says the thread is at work again: the answer has been taken up once the
+        // view has left the NeedsYou the card held it in, or shows a newer card, so the thread is not read as resting there.
+        static bool MovedOn(ThreadView seen) =>
+            seen.Header?.State != ThreadState.NeedsYou || seen.Approval is not null || seen.Rounds is not null || seen.Gate is not null;
     }
 
     private long AskedSeq() =>

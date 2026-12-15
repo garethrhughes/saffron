@@ -1,6 +1,6 @@
 # Feature 0028: Loops that escape when they are stuck
 
-**Status:** Built (2026-12-15; review rounds 2 and 3 fixed).
+**Status:** Built (2026-12-15; review rounds 2 to 4 fixed).
 **Decision:** [ADR 0069](../decisions/0069-workflow-loops-escape-when-stuck.md).
 **Classification:** internal. Test names and command output stay local, are never logged and are not sent anywhere new.
 
@@ -182,3 +182,36 @@ Infosec approved round 2 with comments; the reviewer blocked on two false passes
   it names no part of the condition. The sentence wraps at 960, so `RoundsBlockedMinimum`'s reference was rewritten
   from the build.
 - `HeadlessCheckProbeTests.The_geometry_check_passes_inside_the_sandbox` passes on the developer's host (3.4 s).
+
+## As built, round 4
+
+The reviewer blocked on one Major; infosec approved round 3 with two comments. The owner accepted point 2 as narrowed
+([ADR 0069's amendment](../decisions/0069-workflow-loops-escape-when-stuck.md#amendment-owner-2026-12-15)): only output
+from recognised test runners is accounted for, and a `baseline:` check runs its non-test stages before its tests.
+
+- **Non-test stages (Major).** This repository's `check` now runs restore, build and `dotnet format whitespace` first,
+  so a failure there stops the command with no test named (unknown); then every test app and the privacy guard
+  (`node --test`, a runner Saffron reads), failing at the end if any failed. `CommandsFileTests` asserts the line.
+  format.md and the skill's review checklist say a `baseline:` check runs non-test stages before its tests, or only
+  test runners. The engine does **not** judge unrecognised output after the last runner summary: wrappers (`make`,
+  `npm`, `yarn`, `just`) print their own failure lines after any failing test run, and node's spec reporter repeats
+  each failure with free text after its summary, so that rule would make nearly every check unknown. The ordering rule
+  and R-082 stand in its place.
+- **Unread runners (Minor).** unittest's `Ran N tests in` is no longer an abort (a passing run prints it); `BUILD
+  FAILED` is anchored to the start of a line. A passing unittest stage beside pytest failures stays known.
+- **xUnit summaries per app (Minor).** The summary state resets at each app's "xUnit.net v3 In-Process Runner" or
+  "Starting:" line, so a line the second app's test prints is not read as the first app's summary.
+- **Blocked card (Minor).** A test that the card names no gate when the loop's agent is blocked, shown red with the
+  rule removed.
+- **Infosec C-1.** These make the run unknown: a line ending ` [FAIL]` that is not where xUnit writes one; a
+  summary-shaped `Total: N, Errors: N, Failed: N` line before the summary heading; Go fail text the line pattern did not
+  read, in a run with a Go package line (a real fail line written onto a test's unterminated output). Outside a Go run,
+  `--- FAIL:` text is another runner's output (the xUnit sample's passing test prints it mid-line, and stays known).
+  Checked against this repository's own test apps, run as its `check` runs them (2026-12-15): all 13 summary lines
+  follow their heading, no `--- FAIL:` line appears, and the one ` [FAIL]` line (a real failure) is at xUnit's indent.
+- **Infosec C-2.** R-082 is corrected: hiding a real Go fail line is closed by C-1; the shipped Feature cycle and
+  Build with review now give the reviewer `check_output: check.output`, so the mitigation that the reviewer sees the
+  check's output is true; non-test stages are added.
+- A test helper that answered an approval or Carry on could read the thread as resting at the NeedsYou the card left
+  it in, before the header said it was at work again (it failed under `dotnet test --solution`'s load); after each
+  answer it now waits until the view leaves NeedsYou or shows a newer card (24 loaded parallel runs green).
