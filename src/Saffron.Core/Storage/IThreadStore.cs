@@ -24,6 +24,12 @@ public sealed record InsertThread(ThreadRecord Thread) : WriteOp;
 
 public sealed record UpdateThreadState(string ThreadId, ThreadState State, ThreadStateReason Reason, DateTimeOffset At) : WriteOp;
 
+/// <summary>
+/// Replaces a thread's title (feature 0029: the small model's title for the first-line one). Its last activity is left as it
+/// was: a title is not activity, so the thread keeps its place. Confidential, as the task it names is.
+/// </summary>
+public sealed record SetThreadTitle(string ThreadId, string Title) : WriteOp;
+
 /// <param name="Session">Null forgets the session: the provider no longer has it.</param>
 public sealed record SetThreadSession(string ThreadId, string? Session, DateTimeOffset At) : WriteOp;
 

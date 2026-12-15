@@ -50,6 +50,9 @@ public static class SpawnContract
     public const string StructuredOutputTool = "StructuredOutput";
 
     public const string ExecutableName = "claude";
+
+    /// <summary>The flag that keeps a print-mode session off the disk (feature 0029): it cannot be resumed, and no transcript is written.</summary>
+    public const string NoSessionPersistence = "--no-session-persistence";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
     public const string TokenVariable = "CLAUDE_CODE_OAUTH_TOKEN";
     public const string PathVariable = "PATH";
@@ -299,9 +302,13 @@ public static class SpawnContract
     /// <param name="instructionsFile">The agent's instructions, added to the CLI's own system prompt (V3a-1); null for none.</param>
     /// <param name="skillsDirectory">The agent's skills, readable through <c>--add-dir</c> (V3a-3); null for none.</param>
     /// <param name="outputSchema">The JSON Schema the reply returns, with <c>--json-schema</c> on every turn, a resumed one too (V3b-1); null for none.</param>
+    /// <param name="persistSession">
+    /// False for a call whose session is never resumed (feature 0029: a thread's title): <c>--no-session-persistence</c>, so the CLI
+    /// writes no transcript. The turn contract (<see cref="Version"/>) is unchanged: a turn always keeps its session.
+    /// </param>
     public static List<string> Arguments(
         string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null, string? instructionsFile = null, string? skillsDirectory = null,
-        string? outputSchema = null)
+        string? outputSchema = null, bool persistSession = true)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(tools);
@@ -352,6 +359,11 @@ public static class SpawnContract
             arguments.AddRange(["--json-schema", outputSchema]);
         }
 
+        if (!persistSession)
+        {
+            arguments.Add(NoSessionPersistence);
+        }
+
         arguments.AddRange(["--model", modelAlias]);
         switch (session)
         {
@@ -382,7 +394,8 @@ public static class SpawnContract
     /// as a session leader that the operating system ends with the app (section 7.1).
     /// </summary>
     /// <param name="dataDirectory">Saffron's data folder: a turn with no repository of its own is pinned to <see cref="NoRepository"/> in it. Required (the adapter refuses a turn without one).</param>
-    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge, string dataDirectory)
+    /// <param name="persistSession">False for a call whose session is never resumed (feature 0029); see <see cref="Arguments"/>.</param>
+    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge, string dataDirectory, bool persistSession = true)
     {
         ArgumentNullException.ThrowIfNull(dataDirectory);
         ArgumentNullException.ThrowIfNull(pin);
@@ -390,7 +403,9 @@ public static class SpawnContract
         bool bridged = request.GrantedTools.Count > 0;
         return new ProcessStart(
             pin.ResolvedPath,
-            Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge, request.InstructionsFile, request.GrantedTools.Count > 0 ? request.SkillsDirectory : null, request.OutputSchema),
+            Arguments(
+                request.ModelAlias, request.Session, request.GrantedTools, bridge, request.InstructionsFile, request.GrantedTools.Count > 0 ? request.SkillsDirectory : null, request.OutputSchema,
+                persistSession),
             Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree)
                 : NoRepository(dataDirectory, request.WorkingDirectory)),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);

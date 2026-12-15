@@ -108,4 +108,6 @@ public sealed class DefaultModelProvider(IProvider inner, string modelAlias) : I
     public Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken) => inner.DeleteSessionDataAsync(data, cancellationToken);
 
     public Task TidyAsync(SessionDataRef data, CancellationToken cancellationToken) => inner.TidyAsync(data, cancellationToken);
+
+    public Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken) => inner.TitleAsync(request, host, cancellationToken);
 }

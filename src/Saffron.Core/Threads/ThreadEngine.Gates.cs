@@ -168,7 +168,7 @@ internal sealed partial class ThreadEngine
             return SendBlock.NotSaved;
         }
 
-        ThreadRow row = ShowAnswered(entry, undo, shown, firstSeq, turn);
+        ShowAnswered(entry, undo, shown, firstSeq, turn);
         if (loopStopped is not null)
         {
             using (entry.Enter())
@@ -182,7 +182,7 @@ internal sealed partial class ThreadEngine
 
         // Feature 0016, AC-12: which kind of answer only; never the word a workflow file gave, nor the feedback.
         GateAnswered(logger, answer.Decision is GateAnswers.Accept or GateAnswers.Revise or GateAnswers.Stop ? answer.Decision : "other");
-        catalog.RowChanged(entry, row);
+        catalog.RowChanged(entry);
         if (turn is not null)
         {
             ActiveTurn running = turn;
@@ -194,9 +194,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Shows a stored answer to a workflow's question, in one batch: the rows it wrote, the cards, the header and the composer.
-    /// An observer that subscribed after the seqs were given out read the rows from the store. Returns the thread's row.
+    /// An observer that subscribed after the seqs were given out read the rows from the store.
     /// </summary>
-    private ThreadRow ShowAnswered(ThreadEntry entry, RoundsUndo undo, List<ThreadItem> shown, long firstSeq, ActiveTurn? turn)
+    private void ShowAnswered(ThreadEntry entry, RoundsUndo undo, List<ThreadItem> shown, long firstSeq, ActiveTurn? turn)
     {
         using (entry.Enter())
         {
@@ -219,8 +219,6 @@ internal sealed partial class ThreadEngine
             {
                 turn.Stop(StopReason.Pause);
             }
-
-            return entry.Row;
         }
     }
 

@@ -214,6 +214,21 @@ public sealed class WritePathTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_threads_title_can_be_replaced_without_moving_its_last_activity()
+    {
+        // Feature 0029: the small model's title replaces the first-line title; the thread's place in the lists stays.
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+        ThreadRecord before = (await store.ReadThreadsAsync(Token)).ShouldHaveSingleItem();
+
+        await store.WriteAsync(new WriteCommand([new SetThreadTitle("t1", "Fix the login redirect")], Flush: true), Token);
+
+        ThreadRecord thread = (await store.ReadThreadsAsync(Token)).ShouldHaveSingleItem();
+        thread.Title.ShouldBe("Fix the login redirect");
+        thread.UpdatedAt.ShouldBe(before.UpdatedAt);
+    }
+
+    [Fact]
     public async Task Thread_rows_keep_their_state_reason_and_session()
     {
         SqliteThreadStore store = await _fixture.OpenAsync();

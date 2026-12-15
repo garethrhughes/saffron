@@ -50,4 +50,10 @@ public sealed class EngineSignals
 
     /// <summary>A caller found the preflight for its pin already running and shares that run rather than starting another.</summary>
     public Action? PreflightShared { get; set; }
+
+    /// <summary>
+    /// A thread's title call (feature 0029) is over, however it ended: its title is stored and shown if it gave one, and its folders
+    /// are gone. Called once per call, last, so a test that waits on it sees everything the call did, or that it changed nothing.
+    /// </summary>
+    public Action? TitleSettled { get; set; }
 }

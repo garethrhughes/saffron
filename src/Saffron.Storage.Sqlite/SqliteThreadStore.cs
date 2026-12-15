@@ -866,6 +866,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     transaction, "UPDATE thread SET state = $a, state_reason = $b, updated_at = $c WHERE id = $d",
                     ThreadStateNames.Of(update.State), ThreadStateNames.Of(update.Reason), update.At.ToUnixTimeMilliseconds(), update.ThreadId);
                 break;
+            case SetThreadTitle titled:
+                // Feature 0029: not activity, so updated_at stays.
+                Execute(transaction, "UPDATE thread SET title = $a WHERE id = $b", titled.Title, titled.ThreadId);
+                break;
             case SetThreadSession session:
                 Execute(transaction, "UPDATE thread SET provider_session = $a, updated_at = $b WHERE id = $c", session.Session, session.At.ToUnixTimeMilliseconds(), session.ThreadId);
                 break;

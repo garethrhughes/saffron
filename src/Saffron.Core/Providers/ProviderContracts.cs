@@ -501,4 +501,43 @@ public interface IProvider
     /// ADR 0063, point 6). Null: the provider names none, and such a call uses the thread's model. The name is the adapter's.
     /// </summary>
     string? SmallModelAlias => null;
+
+    /// <summary>
+    /// Asks the provider's small model for a thread's title (feature 0029, ADR 0070), once, after the thread has started. The call has
+    /// no tools, no MCP server, no session kept or resumed and no project: it runs in <see cref="TitleRequest.WorkingDirectory"/>, an
+    /// empty folder of Saffron's own, which the adapter makes if it uses it and Core removes afterwards with the state folder. The
+    /// model and the flags are the adapter's. A failure is a reply with a code, never an exception; cancelling stops the call, and
+    /// every process the adapter started is dead before the task ends. Null: the provider has no such operation, and the thread keeps
+    /// its first-line title.
+    /// </summary>
+    Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<TitleReply?>(null);
 }
+
+/// <summary>A title call (feature 0029, ADR 0070): Saffron's fixed instructions and the task, fenced, with what a turn needs to start.</summary>
+public sealed record TitleRequest
+{
+    /// <summary>The whole message: the instructions and the task, cut and fenced as data by Core. Never logged.</summary>
+    public required string Message { get; init; }
+
+    /// <summary>A folder of Saffron's own for this call alone, not yet made: never a project's. Core removes it afterwards.</summary>
+    public required string WorkingDirectory { get; init; }
+
+    /// <summary>A folder Saffron owns where the runtime keeps its files for this call alone. Core removes it afterwards.</summary>
+    public required string ProviderStateDirectory { get; init; }
+
+    /// <summary>The credential turns use, read through the host when the call starts.</summary>
+    public required CredentialKind Credential { get; init; }
+
+    /// <summary>The pinned program turns run (R-020); an adapter that drives a program does not call without it.</summary>
+    public RuntimePin? Runtime { get; init; }
+
+    /// <summary>As <see cref="TurnRequest.RuntimeUntestedAllowed"/>.</summary>
+    public bool RuntimeUntestedAllowed { get; init; }
+
+    public TurnTimeouts Timeouts { get; init; } = TurnTimeouts.Default;
+}
+
+/// <summary>What a title call came back with: the model's answer, raw, which Core cleans as data; or, with no answer, a short machine code saying why.</summary>
+/// <param name="Text">The answer as the model gave it; null when there is none.</param>
+/// <param name="FailureCode">Null when the call completed; otherwise a code such as <c>credential_missing</c>. Never provider prose.</param>
+public sealed record TitleReply(string? Text, string? FailureCode = null);

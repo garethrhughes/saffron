@@ -237,6 +237,9 @@ internal sealed partial class ThreadEngine
             await new Hosting.SignalledAwait(turn.Completion, Signals.TurnEndAwaited);
         }
 
+        // 1a (feature 0029). Its title call is stopped and waited for: a late answer then finds the thread deleted.
+        await StopNamingAsync(entry).ConfigureAwait(false);
+
         // 1b (feature 0005, section 11.1). A snapshot or a diff of the thread that is running is cancelled, and the gate
         // is held until the thread's folders have gone, so no git of Saffron's is in the store while it is removed.
         CancellationTokenSource snapshots;
