@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Saffron.Core.Commands.Registry;
 
 namespace Saffron.Core.Commands;
 
@@ -22,6 +23,12 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
 
     /// <summary>Every character the command wrote, kept or not: the record's length (review m2).</summary>
     public long TotalCharacters { get; init; }
+
+    /// <summary>
+    /// Feature 0025, AC-10: what the run's registry proxy did, for the user's row only; never in <see cref="ForModel"/>. Null when
+    /// the run had no proxy.
+    /// </summary>
+    public RegistryTally? Registry { get; init; }
 }
 
 /// <summary>
@@ -76,6 +83,12 @@ public sealed partial class CommandRunner
     /// <summary>Feature 0024, AC-3: what a command's result begins with when it asked for the network and the user ran it without.</summary>
     public const string RanWithoutNetworkNote = "Ran without the network: the user chose to run this command without it.";
 
+    /// <summary>
+    /// Feature 0025, AC-12: the self-test's first argument when it runs with registry access, so its script proves, through the
+    /// forwarder, that a host not on the list and a literal private address are refused. A full path never reads so.
+    /// </summary>
+    public const string SelfTestRegistryMark = "--registry";
+
     /// <summary>In the self-test's arguments, the mark before the host sockets it must fail to connect to (ADR 0067, point 2).</summary>
     public const string SelfTestUnreachableMark = "--unreachable";
     private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
@@ -86,8 +99,11 @@ public sealed partial class CommandRunner
     private readonly Lock _gate = new();
     private readonly FolderGate _folders;
 
-    /// <summary>The self-test's answer for ordinary runs, and for network runs (feature 0024, AC-7): neither stands in for the other.</summary>
-    private readonly Task<SandboxCheck>?[] _checks = new Task<SandboxCheck>?[2];
+    /// <summary>
+    /// The self-test's answer for ordinary runs, for network runs (feature 0024, AC-7) and for runs with registry access (feature
+    /// 0025, AC-12): none stands in for another.
+    /// </summary>
+    private readonly Task<SandboxCheck>?[] _checks = new Task<SandboxCheck>?[3];
 
     /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
     public CommandRunner(ICommandSandbox? sandbox, ILogger logger)
@@ -105,6 +121,12 @@ public sealed partial class CommandRunner
         _logger = logger;
         _folders = new FolderGate(signals);
     }
+
+    /// <summary>
+    /// Feature 0025, AC-2: where each run's registry proxy socket is made, and how the proxy reaches the internet; null when the
+    /// head gives none, and no run gets registry access.
+    /// </summary>
+    public RegistryRoutes? Registries { get; init; }
 
     /// <summary>
     /// Holds <paramref name="folder"/> as a running command does: until the lease is disposed, no command runs in it or in
@@ -151,10 +173,15 @@ public sealed partial class CommandRunner
     /// <paramref name="network"/> (feature 0024, AC-7): the self-test of a network run, its probe's policy with the network; its
     /// answer is kept apart from the ordinary one's, so a pass of either never stands in for the other.
     /// </summary>
-    public Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe, bool network = false)
+    /// <param name="registries">
+    /// Feature 0025, AC-12: the self-test of a run with registry access, its probe's policy carrying the list; kept apart from the
+    /// others. Never with <paramref name="network"/>, which has no proxy (AC-9).
+    /// </param>
+    public Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe, bool network = false, bool registries = false)
     {
         ArgumentNullException.ThrowIfNull(probe);
-        int key = network ? 1 : 0;
+        registries = registries && !network;
+        int key = network ? 1 : registries ? 2 : 0;
         lock (_gate)
         {
             if (_checks[key] is { IsCompletedSuccessfully: true, Result.Reason: SandboxReasons.HostSocketUnsafe })
@@ -165,7 +192,7 @@ public sealed partial class CommandRunner
             return _checks[key] ??= Task.Run(() =>
             {
                 (SandboxPolicy policy, IReadOnlyList<string> hidden) = probe();
-                return SelfTestAsync(policy with { Network = network }, hidden);
+                return SelfTestAsync(policy with { Network = network, Registries = registries ? policy.Registries : [] }, hidden);
             });
         }
     }
@@ -193,7 +220,21 @@ public sealed partial class CommandRunner
         return new SandboxCheck(reason, heldBy);
     }
 
-    private static async Task<(string? Reason, string? HeldBy)> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
+    private async Task<(string? Reason, string? HeldBy)> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
+    {
+        // Feature 0025, AC-12: a self-test with registry access runs through its own proxy and forwarder, as a command would.
+        (probe, RegistryProxy? proxy) = WithRegistry(probe);
+        try
+        {
+            return await ProbedAsync(sandbox, probe, hiddenPaths).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Closed(proxy).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<(string? Reason, string? HeldBy)> ProbedAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         // Host sockets, made first so the probe's mounts cover them, that it must fail to reach (ADR 0067, point 2).
         SelfTestListeners listeners;
@@ -216,6 +257,11 @@ public sealed partial class CommandRunner
         {
             // Feature 0024, AC-7: the script then does not claim the network is out of reach.
             probes = [SelfTestNetworkMark, .. probes];
+        }
+        else if (probe.RegistrySocket is not null)
+        {
+            // Feature 0025, AC-12: the script then proves the forwarder's refusals.
+            probes = [SelfTestRegistryMark, .. probes];
         }
 
         (string output, string control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
@@ -267,14 +313,30 @@ public sealed partial class CommandRunner
         }
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = new();
-        (_, string control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
-            _sandbox, policy, ["-c", Wrapper, "saffron", start, fallback, command], timeout,
-            chunk =>
-            {
-                output.Append(chunk);
-                live?.Invoke(chunk);
-            },
-            cancellationToken).ConfigureAwait(false);
+
+        // Feature 0025, AC-2 and AC-5: the run's own proxy, closed with every tunnel when the run ends or is cancelled.
+        (policy, RegistryProxy? proxy) = WithRegistry(policy);
+        string control;
+        int? exit;
+        string? failure;
+        string? heldBy;
+        try
+        {
+            (_, control, exit, failure, heldBy) = await StartAndReadAsync(
+                _sandbox, policy, ["-c", Wrapper, "saffron", start, fallback, command], timeout,
+                chunk =>
+                {
+                    output.Append(chunk);
+                    live?.Invoke(chunk);
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Closed(proxy).ConfigureAwait(false);
+        }
+
+        RegistryTally? registry = proxy?.Tally();
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         if (failure is not null)
         {
@@ -324,7 +386,40 @@ public sealed partial class CommandRunner
             CommandHadNetwork(_logger);
         }
 
-        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters };
+        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry };
+    }
+
+    /// <summary>The run's proxy closed, with every tunnel, and its socket removed; nothing without one.</summary>
+    private static ValueTask Closed(RegistryProxy? proxy) => proxy?.DisposeAsync() ?? ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Feature 0025, AC-2, AC-8 and AC-9: <paramref name="policy"/> with its own proxy's socket and the proxy variables, when it has
+    /// registry access, no network, and the sandbox can forward; otherwise as it is, with no proxy. A proxy that cannot be made
+    /// leaves the run as without access, as does a sandbox that cannot forward; each is logged by its code.
+    /// </summary>
+    private (SandboxPolicy Policy, RegistryProxy? Proxy) WithRegistry(SandboxPolicy policy)
+    {
+        if (policy.Registries.Count == 0 || policy.Network || Registries is null || _sandbox is null)
+        {
+            return (policy, null);
+        }
+
+        if (_sandbox.RegistryRefusal(policy) is string refusal)
+        {
+            RegistriesOff(_logger, refusal);
+            return (policy, null);
+        }
+
+        try
+        {
+            RegistryProxy proxy = Registries.Open(policy.Registries, _logger);
+            return (RegistrySandbox.WithProxy(policy, proxy.SocketPath), proxy);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
+        {
+            RegistriesOff(_logger, RegistryRefusals.SocketFailed);
+            return (policy, null);
+        }
     }
 
     /// <summary>The folder a command holds while it runs: the outermost folder it is shown around its working folder, else that.</summary>
@@ -458,4 +553,8 @@ public sealed partial class CommandRunner
 
     [LoggerMessage(EventId = 1108, Level = LogLevel.Information, Message = "Command ran with the network, as the user allowed for this run")]
     private static partial void CommandHadNetwork(ILogger logger);
+
+    // Feature 0025: a code only, never a path or a host.
+    [LoggerMessage(EventId = 1131, Level = LogLevel.Warning, Message = "A command ran without registry access: {Reason}")]
+    private static partial void RegistriesOff(ILogger logger, string reason);
 }

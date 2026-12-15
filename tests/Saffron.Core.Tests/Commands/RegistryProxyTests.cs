@@ -1,0 +1,515 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Core.Commands.Registry;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Commands;
+
+/// <summary>
+/// Feature 0025, AC-2 to AC-5 and AC-11 (ADR 0068, points 5 and 6): the proxy of one command run, against a fake resolver and a
+/// fake upstream (a Unix socket the test holds the far end of), on a clock the test moves. Every refusal, the limits, and its
+/// tunnels closing when the run ends. Waits only on definite signals: a reply read, a socket's end, a timer armed.
+/// </summary>
+[System.Runtime.Versioning.SupportedOSPlatform("linux")]
+public sealed class RegistryProxyTests : IAsyncLifetime
+{
+    private static readonly IPAddress Public = IPAddress.Parse("104.16.0.1");
+    private readonly string _folder = Directory.CreateTempSubdirectory("saffron-reg-").FullName;
+    private readonly ManualTimeProvider _time = new();
+    private readonly FakeRegistryNetwork _network;
+    private readonly List<Socket> _clients = [];
+    private RegistryProxy? _proxy;
+
+    public RegistryProxyTests()
+    {
+        _network = new FakeRegistryNetwork(Path.Combine(_folder, "up.sock"));
+        _network.Answers["registry.npmjs.org"] = [Public];
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private string SocketPath => Path.Combine(_folder, "registry.sock");
+
+    public ValueTask InitializeAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The proxy's socket is a Linux one (ADR 0068, point 5).");
+        return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _clients.ForEach(client => client.Dispose());
+        if (_proxy is not null)
+        {
+            await _proxy.DisposeAsync();
+        }
+
+        _network.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private RegistryProxy Start(params string[] list)
+    {
+        _proxy = RegistryProxy.Listen(SocketPath, new RegistryList(list.Length == 0 ? ["registry.npmjs.org"] : list), _network, _time, NullLogger.Instance);
+        return _proxy;
+    }
+
+    private async Task<Socket> ConnectAsync()
+    {
+        Socket client = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        _clients.Add(client);
+        await client.ConnectAsync(new UnixDomainSocketEndPoint(SocketPath), Token);
+        return client;
+    }
+
+    private async Task<(Socket Client, string Reply)> AskAsync(string head)
+    {
+        Socket client = await ConnectAsync();
+        await client.SendAsync(Encoding.Latin1.GetBytes(head), Token);
+        return (client, await ReplyAsync(client));
+    }
+
+    /// <summary>The reply's head, up to its empty line.</summary>
+    private static async Task<string> ReplyAsync(Socket client)
+    {
+        StringBuilder reply = new();
+        byte[] one = new byte[1];
+        while (!reply.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+        {
+            if (await client.ReceiveAsync(one, Token) == 0)
+            {
+                return reply.ToString();
+            }
+
+            reply.Append((char)one[0]);
+        }
+
+        return reply.ToString();
+    }
+
+    private static string StatusOf(string reply) => reply.Split("\r\n")[0];
+
+    private static async Task<string> ReadAsync(Socket socket, int count, CancellationToken token)
+    {
+        byte[] buffer = new byte[count];
+        int read = 0;
+        while (read < count)
+        {
+            int got = await socket.ReceiveAsync(buffer.AsMemory(read), token);
+            if (got == 0)
+            {
+                break;
+            }
+
+            read += got;
+        }
+
+        return Encoding.ASCII.GetString(buffer, 0, read);
+    }
+
+    /// <summary>The socket's far end has closed: a read returns nothing (or the connection is reset).</summary>
+    private static async Task<bool> EndedAsync(Socket socket)
+    {
+        try
+        {
+            return await socket.ReceiveAsync(new byte[1], Token) == 0;
+        }
+        catch (SocketException)
+        {
+            return true;
+        }
+    }
+
+    private async Task<(Socket Client, Socket Upstream)> TunnelAsync()
+    {
+        (Socket client, string reply) = await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\n\r\n");
+        StatusOf(reply).ShouldBe("HTTP/1.1 200 Connection established");
+        return (client, await _network.AcceptedAsync(Token));
+    }
+
+    // --- the socket (AC-2)
+
+    [Fact]
+    public void The_socket_is_only_its_owners_to_open()
+    {
+        Start();
+
+        File.GetUnixFileMode(SocketPath).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    [Fact]
+    public async Task The_socket_is_removed_when_the_run_ends()
+    {
+        await Start().DisposeAsync();
+
+        File.Exists(SocketPath).ShouldBeFalse();
+    }
+
+    // --- what it allows (AC-3, AC-4, AC-5)
+
+    [Fact]
+    public async Task A_listed_host_gets_a_tunnel_whose_bytes_pass_unchanged_both_ways()
+    {
+        Start();
+        (Socket client, Socket upstream) = await TunnelAsync();
+
+        await client.SendAsync("\u0016\u0003\u0001hello"u8.ToArray(), Token);
+        string sent = await ReadAsync(upstream, 8, Token);
+        await upstream.SendAsync("world"u8.ToArray(), Token);
+        string back = await ReadAsync(client, 5, Token);
+
+        (sent, back).ShouldBe(("\u0016\u0003\u0001hello", "world"));
+    }
+
+    [Fact]
+    public async Task It_connects_to_the_address_it_checked_on_443()
+    {
+        Start();
+        await TunnelAsync();
+
+        _network.Connected.ShouldBe([(Public, 443)]);
+    }
+
+    [Fact]
+    public async Task Bytes_sent_after_the_head_before_the_reply_reach_the_upstream()
+    {
+        Start();
+        Socket client = await ConnectAsync();
+        await client.SendAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\nEARLY"u8.ToArray(), Token);
+        StatusOf(await ReplyAsync(client)).ShouldBe("HTTP/1.1 200 Connection established");
+
+        (await ReadAsync(await _network.AcceptedAsync(Token), 5, Token)).ShouldBe("EARLY");
+    }
+
+    [Fact]
+    public async Task Any_method_but_connect_gets_a_405_and_nothing_is_resolved()
+    {
+        Start();
+
+        (_, string reply) = await AskAsync("GET http://registry.npmjs.org/ HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n");
+
+        (StatusOf(reply), _network.Resolved.Count).ShouldBe(("HTTP/1.1 405 Method Not Allowed", 0));
+    }
+
+    [Fact]
+    public async Task Another_port_gets_a_403()
+    {
+        Start();
+
+        (_, string reply) = await AskAsync("CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n");
+
+        StatusOf(reply).ShouldBe("HTTP/1.1 403 Forbidden");
+    }
+
+    [Fact]
+    public async Task A_host_not_on_the_list_gets_a_403_is_never_resolved_and_is_named_as_refused()
+    {
+        Start();
+
+        (_, string reply) = await AskAsync("CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+
+        (StatusOf(reply), _network.Resolved.Count, string.Join(",", _proxy!.Tally().Refused)).ShouldBe(("HTTP/1.1 403 Forbidden", 0, "example.com"));
+    }
+
+    [Fact]
+    public async Task A_literal_private_address_gets_a_403()
+    {
+        Start();
+
+        (_, string reply) = await AskAsync("CONNECT 10.0.0.1:443 HTTP/1.1\r\n\r\n");
+
+        (StatusOf(reply), _network.Connected.Count).ShouldBe(("HTTP/1.1 403 Forbidden", 0));
+    }
+
+    [Theory]
+    [InlineData("10.0.0.1")]
+    [InlineData("127.0.0.1")]
+    [InlineData("::ffff:192.168.1.1")]
+    [InlineData("fd00::1")]
+    [InlineData("169.254.169.254")]
+    public async Task A_listed_name_that_resolves_to_any_private_address_gets_a_403_and_nothing_is_connected(string answer)
+    {
+        _network.Answers["registry.npmjs.org"] = [Public, IPAddress.Parse(answer)];
+        Start();
+
+        (_, string reply) = await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n");
+
+        (StatusOf(reply), _network.Connected.Count, string.Join(",", _proxy!.Tally().Refused)).ShouldBe(("HTTP/1.1 403 Forbidden", 0, "registry.npmjs.org"));
+    }
+
+    [Fact]
+    public async Task A_name_that_does_not_resolve_gets_a_502_and_is_not_named_as_refused()
+    {
+        _network.Answers["registry.npmjs.org"] = [];
+        Start();
+
+        (_, string reply) = await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n");
+
+        (StatusOf(reply), _proxy!.Tally().Refused.Count).ShouldBe(("HTTP/1.1 502 Bad Gateway", 0));
+    }
+
+    [Fact]
+    public async Task A_head_of_8_kib_is_read()
+    {
+        Start();
+        string start = "CONNECT registry.npmjs.org:443 HTTP/1.1\r\nX: ";
+        string head = start + new string('a', RegistryRequest.MostHeadBytes - start.Length - 4) + "\r\n\r\n";
+
+        (_, string reply) = await AskAsync(head);
+
+        StatusOf(reply).ShouldBe("HTTP/1.1 200 Connection established");
+    }
+
+    [Fact]
+    public async Task A_head_over_8_kib_is_refused_with_a_431_and_nothing_is_resolved()
+    {
+        Start();
+        string start = "CONNECT registry.npmjs.org:443 HTTP/1.1\r\nX: ";
+        string head = start + new string('a', RegistryRequest.MostHeadBytes - start.Length - 3) + "\r\n\r\n";
+
+        (_, string reply) = await AskAsync(head);
+
+        (StatusOf(reply), _network.Resolved.Count).ShouldBe(("HTTP/1.1 431 Request Header Fields Too Large", 0));
+    }
+
+    // --- the limits (AC-5)
+
+    [Fact]
+    public async Task A_65th_connection_at_once_gets_a_503()
+    {
+        Start();
+        for (int index = 0; index < RegistryLimits.Default.MostConnections; index++)
+        {
+            await TunnelAsync();
+        }
+
+        (_, string reply) = await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n");
+
+        StatusOf(reply).ShouldBe("HTTP/1.1 503 Service Unavailable");
+    }
+
+    [Fact]
+    public async Task A_closed_tunnel_frees_its_place()
+    {
+        Start();
+        List<(Socket Client, Socket Upstream)> tunnels = [];
+        for (int index = 0; index < RegistryLimits.Default.MostConnections; index++)
+        {
+            tunnels.Add(await TunnelAsync());
+        }
+
+        tunnels[0].Client.Dispose();
+        (await EndedAsync(tunnels[0].Upstream)).ShouldBeTrue();
+        await _proxy!.ConnectionsAtMostAsync(RegistryLimits.Default.MostConnections - 1, Token);
+
+        StatusOf((await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n")).Reply).ShouldBe("HTTP/1.1 200 Connection established");
+    }
+
+    [Fact]
+    public async Task A_head_that_does_not_arrive_in_30_seconds_gets_a_408()
+    {
+        Start();
+        Socket client = await ConnectAsync();
+        await client.SendAsync("CONNECT registry.npmjs.org"u8.ToArray(), Token);
+        await _time.ArmedAtAsync(TimeSpan.FromSeconds(30).Ticks, Token);
+
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        StatusOf(await ReplyAsync(client)).ShouldBe("HTTP/1.1 408 Request Timeout");
+    }
+
+    [Fact]
+    public async Task A_connect_that_takes_30_seconds_gets_a_504()
+    {
+        _network.HangConnect = true;
+        Start();
+        Socket client = await ConnectAsync();
+        await client.SendAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n"u8.ToArray(), Token);
+        await _network.ConnectStarted.Task.WaitAsync(Token);
+        await _time.ArmedAtAsync(TimeSpan.FromSeconds(30).Ticks, Token);
+
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        StatusOf(await ReplyAsync(client)).ShouldBe("HTTP/1.1 504 Gateway Timeout");
+    }
+
+    [Fact]
+    public async Task A_tunnel_idle_for_5_minutes_is_closed_both_ways()
+    {
+        Start();
+        (Socket client, Socket upstream) = await TunnelAsync();
+        await _time.ArmedAtAsync(TimeSpan.FromMinutes(5).Ticks, Token);
+
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        (await EndedAsync(upstream), await EndedAsync(client)).ShouldBe((true, true));
+    }
+
+    [Fact]
+    public async Task Bytes_either_way_keep_a_tunnel_open_for_another_5_minutes()
+    {
+        Start();
+        (Socket client, Socket upstream) = await TunnelAsync();
+        await _time.ArmedAtAsync(TimeSpan.FromMinutes(5).Ticks, Token);
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await upstream.SendAsync("a"u8.ToArray(), Token);
+        (await ReadAsync(client, 1, Token)).ShouldBe("a");
+        await _time.ArmedAtAsync(TimeSpan.FromMinutes(9).Ticks, Token);
+
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await client.SendAsync("b"u8.ToArray(), Token);
+
+        (await ReadAsync(upstream, 1, Token)).ShouldBe("b");
+    }
+
+    // --- the end of the run (AC-5)
+
+    [Fact]
+    public async Task Every_tunnel_closes_when_the_run_ends()
+    {
+        Start();
+        (Socket client, Socket upstream) = await TunnelAsync();
+
+        await _proxy!.DisposeAsync();
+
+        (await EndedAsync(upstream), await EndedAsync(client)).ShouldBe((true, true));
+    }
+
+    [Fact]
+    public async Task A_connect_still_waiting_ends_with_the_run()
+    {
+        _network.HangConnect = true;
+        Start();
+        Socket client = await ConnectAsync();
+        await client.SendAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n"u8.ToArray(), Token);
+        await _network.ConnectStarted.Task.WaitAsync(Token);
+
+        await _proxy!.DisposeAsync();
+
+        (await EndedAsync(client)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task No_connection_is_taken_after_the_run_ends()
+    {
+        await Start().DisposeAsync();
+
+        Socket client = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        _clients.Add(client);
+
+        await Should.ThrowAsync<SocketException>(async () => await client.ConnectAsync(new UnixDomainSocketEndPoint(SocketPath), Token));
+    }
+
+    // --- what is kept (AC-10, AC-11)
+
+    [Fact]
+    public async Task The_tally_names_each_host_reached_and_refused_once_and_counts_the_rest()
+    {
+        Start("registry.npmjs.org");
+        await TunnelAsync();
+        await TunnelAsync();
+        await AskAsync("CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+        await AskAsync("CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+        await AskAsync("GET / HTTP/1.1\r\n\r\n");
+
+        RegistryTally tally = _proxy!.Tally();
+
+        (string.Join(",", tally.Reached), string.Join(",", tally.Refused), tally.Opened, tally.RefusedCount).ShouldBe(("registry.npmjs.org", "example.com", 2, 3));
+    }
+
+    [Fact]
+    public async Task The_tally_counts_the_bytes_each_way()
+    {
+        Start();
+        (Socket client, Socket upstream) = await TunnelAsync();
+        await client.SendAsync("12345"u8.ToArray(), Token);
+        await ReadAsync(upstream, 5, Token);
+        await upstream.SendAsync("123"u8.ToArray(), Token);
+        await ReadAsync(client, 3, Token);
+
+        await _proxy!.DisposeAsync();
+
+        (_proxy.Tally().BytesOut, _proxy.Tally().BytesIn).ShouldBe((5L, 3L));
+    }
+
+    [Fact]
+    public async Task A_refused_name_is_kept_as_it_was_asked_cut_to_the_longest_host_name()
+    {
+        Start();
+
+        await AskAsync("CONNECT " + new string('a', 300) + ":443 HTTP/1.1\r\n\r\n");
+
+        _proxy!.Tally().Refused[0].Length.ShouldBe(RegistryHosts.LongestName);
+    }
+
+    /// <summary>A resolver with fixed answers, and an upstream that is a Unix socket the test accepts from.</summary>
+    private sealed class FakeRegistryNetwork : IRegistryNetwork, IDisposable
+    {
+        private readonly Socket _listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        private readonly string _path;
+
+        public FakeRegistryNetwork(string path)
+        {
+            _path = path;
+            _listener.Bind(new UnixDomainSocketEndPoint(path));
+            _listener.Listen(128);
+        }
+
+        public Dictionary<string, IPAddress[]> Answers { get; } = new(StringComparer.Ordinal);
+
+        public List<string> Resolved { get; } = [];
+
+        public List<(IPAddress Address, int Port)> Connected { get; } = [];
+
+        public bool HangConnect { get; set; }
+
+        public TaskCompletionSource ConnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken)
+        {
+            lock (Resolved)
+            {
+                Resolved.Add(host);
+            }
+
+            return Task.FromResult<IReadOnlyList<IPAddress>>(Answers.TryGetValue(host, out IPAddress[]? answer) ? answer : []);
+        }
+
+        public async Task<Socket> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken)
+        {
+            ConnectStarted.TrySetResult();
+            if (HangConnect)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            lock (Connected)
+            {
+                Connected.Add((address, port));
+            }
+
+            Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(_path), cancellationToken);
+            return socket;
+        }
+
+        private readonly List<Socket> _accepted = [];
+
+        public async Task<Socket> AcceptedAsync(CancellationToken cancellationToken)
+        {
+            Socket accepted = await _listener.AcceptAsync(cancellationToken);
+            _accepted.Add(accepted);
+            return accepted;
+        }
+
+        public void Dispose()
+        {
+            _accepted.ForEach(socket => socket.Dispose());
+            _listener.Dispose();
+        }
+    }
+}

@@ -108,6 +108,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             info.Environment[name] = value;
         }
 
+        OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
         Running running = new(process);
@@ -121,6 +122,14 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     }
 
     public string? ReasonFor(string controlText) => null;
+
+    /// <summary>What <see cref="RegistryRefusal"/> answers: null, the stand-in forwards (feature 0025).</summary>
+    public string? RegistryRefusalAnswer { get; set; }
+
+    public string? RegistryRefusal(SandboxPolicy policy) => RegistryRefusalAnswer;
+
+    /// <summary>Called with each program's policy as it starts, before the program runs (feature 0025: a test plays the command's tool).</summary>
+    public Action<SandboxPolicy>? OnStart { get; set; }
 
     /// <summary>What <see cref="SelfTestMasked"/> answers: none.</summary>
     public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy) => [];
