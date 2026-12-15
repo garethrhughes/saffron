@@ -112,7 +112,8 @@ public static partial class MauiProgram
         FocusChanged: static (button, focused) => button.SetKeyboardFocus(focused),
         FocusVisibleChanged: static (button, visible) => button.KeyboardFocusVisible = visible,
         KeyShortcuts: Tooltip.GetKeyShortcuts,
-        KeyShortcutsProperty: Tooltip.KeyShortcutsProperty.PropertyName);
+        KeyShortcutsProperty: Tooltip.KeyShortcutsProperty.PropertyName,
+        KeyboardActivate: button => button.ActivateFromKeyboard());
 
     /// <summary>What the corrections for stock controls ask the UI: a control's variant, the composer's keys and its height.</summary>
     private static Gtk4ControlAdapters ControlAdapters { get; } = new(
@@ -121,7 +122,8 @@ public static partial class MauiProgram
         EditorKey: ComposerView.HandleKey,
         EditorNaturalHeight: ComposerView.ApplyNaturalHeight,
         EditorGutter: GutterOf,
-        EditorFrontMatter: FrontMatterOf);
+        EditorFrontMatter: FrontMatterOf,
+        FinishesShortScrolls: VirtualList.FinishesShortScrolls);
 
     /// <summary>The colours the UI declares for an editor's front matter (AgentsMarkdown), in the platform's terms; null when not coloured.</summary>
     // Not coloured until both colours are known, so a missing one never draws text invisible (infosec L-3, 2026-12-07).

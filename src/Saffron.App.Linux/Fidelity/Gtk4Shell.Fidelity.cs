@@ -31,6 +31,7 @@ public sealed partial class Gtk4Shell
     private const string ColoursFileName = "colours.json";
     private const string PerfFileName = "perf.json";
     private const string ReadyFileName = "ready";
+    private const string HomeMissedFileName = "home-missed";
     private const int BoxDecimals = 3;
     private const double FrameBudgetMilliseconds = 16.7;
     private const string ChangesFixturePrefix = "changes-";
@@ -297,7 +298,7 @@ public sealed partial class Gtk4Shell
             }
             else if (world is not null && options.FidelityFixture == Fixtures.CardAfterScroll && FindTranscript(page) is { } readBack)
             {
-                await CardAfterScrollAsync(readBack, world);
+                await CardAfterScrollAsync(readBack, world, directory);
             }
             else
             {
@@ -318,12 +319,14 @@ public sealed partial class Gtk4Shell
     /// Feature 0027: the user reads back to the top of a long thread (Home, as the key does), and once the view is there the
     /// thread stops for them with an approval card. The dump that follows must show the card whole, at the bottom.
     /// </summary>
-    private static async Task CardAfterScrollAsync(VirtualList list, FakeWorld world)
+    private static async Task CardAfterScrollAsync(VirtualList list, FakeWorld world, string directory)
     {
         TaskCompletionSource atTop = new(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnScrolled(object? sender, ScrolledEventArgs args)
         {
-            if (args.ScrollY <= TopTolerance)
+            // Home shows the first row at the top, with the transcript's top padding scrolled past (VirtualList restores row 0's
+            // anchor at its offset plus TopInset), so that is where Home lands.
+            if (args.ScrollY <= list.TopInset + TopTolerance)
             {
                 atTop.TrySetResult();
             }
@@ -337,7 +340,8 @@ public sealed partial class Gtk4Shell
         }
         catch (TimeoutException)
         {
-            // Left where it was: the dump then shows wherever the card is, and the comparison says so.
+            // The scenario did not run as written: check-geometry.sh reads this marker and fails the frame (round 2, item 7).
+            await File.WriteAllTextAsync(Path.Combine(directory, HomeMissedFileName), string.Empty);
         }
 
         list.Scrolled -= OnScrolled;

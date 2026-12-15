@@ -205,7 +205,7 @@
                        Source="{Binding Rows}" NearTopCommand="{Binding LoadOlderCommand}"
                        RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
                        TopInset="{x:Static d:Metrics+Transcript.PaddingTop}"
-                       TakesPagingKeys="True" />
+                       TakesPagingKeys="True" FinishesClampedScrolls="True" />
 
         <Grid Grid.Row="3" Padding="{x:Static d:Metrics+Composer.OuterPadding}" IsVisible="{Binding IsConversationShown}">
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />

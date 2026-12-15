@@ -14,7 +14,9 @@ namespace Saffron.UI.Tests;
 /// Feature 0027: a card that waits for the user (an approval, a sign-off, a rounds question) is brought wholly into view
 /// when it appears in the open thread, even when the user had scrolled up; once per card, and ordinary rows still follow
 /// only a list that is at the bottom. The thread's rows drive a real <see cref="VirtualList"/>, as the transcript does.
+/// In the keyboard-focus collection: the focus tests set the buttons' shared focus, so nothing else may run beside them.
 /// </summary>
+[Collection(nameof(KeyboardStopTests))]
 public sealed class CardIntoViewTests : IDisposable
 {
     private const double RowHeight = 20;
@@ -36,6 +38,7 @@ public sealed class CardIntoViewTests : IDisposable
 
     public void Dispose()
     {
+        ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
         _thread.Dispose();
         _harness.Dispose();
     }
@@ -127,6 +130,102 @@ public sealed class CardIntoViewTests : IDisposable
         _asked.ShouldBe([Bottom]);
     }
 
+    [Fact]
+    public void An_approval_and_a_question_with_the_same_number_are_each_brought_into_view()
+    {
+        // Round 2, reviewer item 7: the memo is kept per kind of card.
+        Opened();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        Apply(new ApprovalChanged(null));
+        ScrolledToTop();
+
+        Apply(new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept])));
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void A_card_arriving_while_keyboard_focus_is_on_a_row_above_leaves_the_view_where_it_is()
+    {
+        // Round 2, reviewer item 6: scrolling the focused row away would drop GTK's focus, so the reveal is skipped.
+        Opened();
+        ScrolledToTop();
+        FocusFirstRow();
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_card_arriving_while_keyboard_focus_is_on_a_row_above_leaves_the_focus_on_that_row()
+    {
+        Opened();
+        ScrolledToTop();
+        ContentButton focused = FocusFirstRow();
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        ContentButton.KeyboardFocused.ShouldBeSameAs(focused);
+    }
+
+    [Fact]
+    public void A_card_arriving_while_keyboard_focus_is_outside_the_transcript_is_brought_into_view()
+    {
+        Opened();
+        ScrolledToTop();
+        ContentButton outside = new();
+        outside.SetKeyboardFocus(true);
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        (_asked.SequenceEqual([Bottom]), ReferenceEquals(ContentButton.KeyboardFocused, outside)).ShouldBe((true, true));
+    }
+
+    [Fact]
+    public void Focus_left_on_a_row_the_list_has_let_go_does_not_hold_the_card_back()
+    {
+        Opened();
+        ScrolledToTop();
+        ContentButton focused = FocusFirstRow();
+        focused.IsVisible = false;
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void A_list_given_other_rows_is_not_moved_by_a_card_in_the_rows_it_showed_before()
+    {
+        // Round 2, reviewer U9: a thread in the background cannot scroll the open one.
+        Opened();
+        ScrolledToTop();
+        VirtualRows<string> other = new();
+        _harness.Ui.Run(() =>
+        {
+            other.Reset(Enumerable.Range(0, Messages).Select(number => "line " + number));
+            _list.Source = other;
+            Run();
+            ((IScrollViewController)_list).SetScrolledPosition(0, Bottom);
+            ((IScrollViewController)_list).SetScrolledPosition(0, 0);
+            Run();
+            _asked.Clear();
+            return true;
+        });
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _asked.ShouldBeEmpty();
+    }
+
+    private ContentButton FocusFirstRow() => _harness.Ui.Run(() =>
+    {
+        ContentButton button = ((Layout)_list.Content).Children.OfType<ContentButton>().First(view => view.IsVisible && view.BindingContext is not null);
+        button.SetKeyboardFocus(true);
+        return button;
+    });
+
     private double Bottom => _list.Extent - ListHeight;
 
     private static ApprovalCard Approval(long requestSeq, int moreWaiting = 0) =>
@@ -196,6 +295,6 @@ public sealed class CardIntoViewTests : IDisposable
     {
         public object KeyOf(object row) => "row";
 
-        public View Create(object key) => new Label();
+        public View Create(object key) => new ContentButton { Content = new Label() };
     }
 }

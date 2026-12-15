@@ -13,11 +13,14 @@ namespace Saffron.UI.Threads;
 public sealed partial class ApprovalCardRow : TranscriptRow
 {
     private readonly Func<ApprovalCardRow, ApprovalAnswer, Task> _answer;
+    private readonly CardPointerGuard _guard;
 
     /// <param name="answer">What a button does: the thread reads the composer for a Deny's note and calls the engine.</param>
-    public ApprovalCardRow(ApprovalCard card, Func<ApprovalCardRow, ApprovalAnswer, Task> answer)
+    /// <param name="time">The clock the pointer guard reads (round 2, infosec L-1); the system's when none is given.</param>
+    public ApprovalCardRow(ApprovalCard card, Func<ApprovalCardRow, ApprovalAnswer, Task> answer, TimeProvider? time = null)
         : base(long.MaxValue)
     {
+        _guard = new CardPointerGuard(time ?? TimeProvider.System);
         Card = card;
         Title = card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow) : RunSentences.ApprovalTitle;
         _answer = answer;
@@ -107,6 +110,12 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>Feature 0024, AC-3: "Allow with network", on a network card only. "Run without network" is <see cref="AllowOnceCommand"/>.</summary>
     public IAsyncRelayCommand AllowWithNetworkCommand { get; }
+
+    /// <summary>The card was bound or brought into view: a pointer press is ignored for a while (infosec L-1).</summary>
+    public void Arm() => _guard.Arm();
+
+    /// <summary>False while the card has only just moved under the pointer.</summary>
+    public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer was already sent.</summary>
     public bool TryTakeAnswer(ApprovalAnswer answer)

@@ -7,6 +7,31 @@ for me". The behaviour below was decided on record ([ADR 0042](../decisions/0042
 changes no settled decision and sends nothing off the machine.
 **Builds on:** feature 0001 (the virtual panel, section 6.3), feature 0003 (the approval card, D-19), feature 0016 (the
 sign-off and rounds cards), ADR 0056 (tests wait on definite signals).
+**Round 2 (2026-12-15):** the reviewer passed round 1 with comments and infosec approved it with comments; their items
+are fixed below.
+
+## Acceptance criteria
+
+1. **AC-1.** An approval, sign-off or rounds card that arrives while the user has scrolled up comes wholly into view,
+   aligned to the bottom of the transcript.
+2. **AC-2.** This happens once per request. The same request shown again (its "more waiting" count changed, say) does not
+   pull back a reader who scrolled away. An approval and a question with the same request number are each revealed.
+3. **AC-3.** An ordinary row follows only a list that is already at the bottom.
+4. **AC-4.** A thread opened while it waits shows its card.
+5. **AC-5.** In the real GTK window, the card's buttons sit inside the transcript after a scroll up, at 1440×900 and at the
+   minimum window size (the `CardAfterScroll` geometry guards).
+6. **AC-6.** The GTK correction applies only to the transcript: a `VirtualList` that follows its end and is marked
+   `FinishesClampedScrolls`. Any other scroll view is left alone.
+7. **AC-7.** A scroll that landed short is finished at the next change of extent, and only that one. A move up made
+   before then, in any size of step (including steps under half a pixel), cancels it.
+8. **AC-8.** Focus does not move to the card (D-19). While keyboard focus is on a row of the transcript, the card does not
+   scroll the list, and focus stays on that row.
+9. **AC-9.** A card's buttons ignore a pointer press for 400 ms after the card is bound or brought into view. A focused
+   button activated with Space or Enter answers at once.
+10. **AC-10.** A list given other rows is not moved by a card in the rows it showed before.
+
+**Accepted on record (ADR 0042), reversible:** a card pulls a reader who scrolled up back once per request. The owner was
+told this and did not object.
 
 ## Privacy screening
 
@@ -45,26 +70,78 @@ true. A card that replaces another, at the bottom, follows like any other row.
 - **The thread**: `ThreadViewModel` reveals the end when an approval, sign-off or rounds card is added for a request it
   has not revealed yet. That includes the snapshot a thread opens with. The same request shown again, for example when the
   "more waiting" count changes, does not pull back a user who scrolled up to read. A scroll up after the reveal is left
-  alone.
+  alone. The memo is kept per kind of card (approval, question).
 - **The GTK correction**: `Saffron.Platform.Linux/Corrections/ScrollIsClampedBeforeTheExtentArrives.cs`. After the
   backend's `RequestScrollTo`, the correction remembers a scroll that landed short. When the adjustment's extent changes, it
   finishes that scroll, unless the user moved up first. The decision is `ShortScroll`, tested in `ShortScrollTests`.
   Delete the correction when the backend applies a scroll after the content's allocation.
-- **Focus**: unchanged. A card never takes focus by itself (feature 0003, D-19), and the reveal moves only the scroll, so a
-  user typing in the composer keeps the caret. Tab reaches the card's buttons in the order they are drawn, as before.
+  - *Scope (round 2, infosec L-2):* the head passes `VirtualList.FinishesShortScrolls`, and the correction returns early for
+    any view it does not accept. Only a `VirtualList` with `FollowsTail` and `FinishesClampedScrolls` is accepted, and only
+    the transcript in `ThreadView.xaml` sets the mark.
+  - *One shot (round 2, infosec L-2):* a scroll still owed is dropped at the first change of extent after the request,
+    whether or not that change reached it. So a resize much later cannot jump the view. This was chosen over "drop only
+    after a change that grew the extent", because the geometry guards still pass with it.
+  - *A move up (round 2, reviewer item 3):* any fall of more than 0.5 px below the highest value since the request cancels
+    it. A slow or kinetic move up in steps under half a pixel adds up and is seen.
+- **Focus (round 2, reviewer item 6)**: a card never takes focus by itself (feature 0003, D-19). While keyboard focus is on
+  a row of the transcript (a button or a keyboard stop in a shown row), the reveal is skipped: scrolling that row away
+  would let the list release it, and GTK would drop the focus. The card is still in the transcript, and the header says
+  Needs you. A row the list has already let go (hidden) does not count. What is tested: no scroll is asked, and the focused
+  button is still the focused one; focus outside the transcript still reveals, and stays where it was. The composer's caret
+  is outside the transcript, so it is not affected. That case is not tested on its own.
+- **The pointer guard (round 2, infosec L-1)**: `CardPointerGuard`. A card's buttons ignore a pointer press for 400 ms
+  after the card's view is bound. The reveal binds it as it brings it in. Why 400 ms: the reveal lands within a frame or
+  two, but a click already on its way when the card moved arrives up to a reaction time later (about 250 ms), plus the
+  press itself (about 100 ms). Reading a card and deciding takes well over a second, so a deliberate press is never held
+  back. The keyboard is not guarded: GTK emits `activate` for Space, Enter and the accessible activate action before
+  `clicked`, and `ContentButtonHandler` sends that click to `ContentButton.ActivateFromKeyboard`. Only a focused button
+  answers from the keys, and focus never jumps to a card (D-19). The time comes from the thread's `TimeProvider`, and the
+  tests move a manual clock.
 
 ## Checks
 
-- `tests/Saffron.UI.Tests/CardIntoViewTests.cs`: the thread's rows drive a real `VirtualList`. The approval, sign-off and
-  rounds cards come into view after a scroll up. An ordinary row does not move the view. The same request is not revealed
-  twice, and the next request is. A thread opened while it waits shows its card.
-- `tests/Saffron.Platform.Linux.Tests/ShortScrollTests.cs`: the correction's decision. Each test was seen failing with
-  its rule broken.
+- `tests/Saffron.UI.Tests/CardIntoViewTests.cs` (AC-1 to AC-4, AC-8, AC-10): the thread's rows drive a real `VirtualList`.
+  - The approval, sign-off and rounds cards come into view after a scroll up.
+  - An ordinary row does not move the view.
+  - The same request is not revealed twice, and the next request is. So are an approval and a question with the same number.
+  - A thread opened while it waits shows its card.
+  - With focus on a row: no scroll, and focus stays. With focus outside: a scroll. Focus on a released row: a scroll.
+  - After `Source` changes, the old rows' card does not scroll the list.
+- `tests/Saffron.Platform.Linux.Tests/ShortScrollTests.cs` (AC-7): the correction's decision, including the reviewer's
+  probe (200 steps of 0.4 px up, then the extent arrives: nothing). `ShortScrollGateTests` and
+  `tests/Saffron.UI.Tests/ShortScrollMarkTests.cs` (AC-6): the gate, the mark, and that the transcript sets it.
+- `tests/Saffron.UI.Tests/CardPointerGuardTests.cs` (AC-9): with a manual clock, at 399 ms and at 400 ms, after a rebind
+  and after `Arm`, for the approval, sign-off and rounds cards; the keyboard path answers at once.
+- **Mutants run in round 2.** Round 1 said each ShortScroll test was seen failing with its rule broken. That was not so:
+  `A_scroll_once_finished_is_not_applied_again` passed with its own rule removed, because the move-up rule held it. That
+  test is replaced. Each rule below was broken on its own, and each time a test failed:
+  - no drop on a move up: 3 tests failed;
+  - the last value used, not the highest: 2;
+  - no one-shot: 2;
+  - a newer request does not replace: 1;
+  - the move-up drop and the one-shot broken together: 6.
+
+  On the UI side:
+  - one memo for both kinds: 1 test failed;
+  - no focus skip: 1;
+  - hidden rows counted as focus: 1;
+  - the guard always accepts: 4;
+  - no arm on rebind, approval: 1;
+  - no arm on rebind, sign-off: 1;
+  - question buttons left unguarded: 1;
+  - the mark ignores `FollowsTail`: 1;
+  - the keyboard sent through the guard: 1.
+
+  The `ContentButtonHandler` split of `activate` and `clicked` is GTK-only and has no unit test. A pointer click in the
+  live app is the check still owed.
 - Geometry guards `CardAfterScroll` and `CardAfterScrollMinimum` in `scripts/fidelity/check-geometry.sh`, on the
   `card-after-scroll` fixture. The head scrolls a 40-message working thread to its top with Home, then publishes the
   waiting call, its approval card and Needs you. The card's diamond, reason and three buttons must sit at the bottom of the
   transcript (references in `tests/fidelity/CardAfterScroll*.reference.json`). Before the GTK correction, the buttons were
-  at y 996 under a transcript that ends at 789.
+  at y 996 under a transcript that ends at 789. If Home does not reach the top before the card arrives, the head writes
+  `home-missed` and check-geometry fails the frame (round 2, reviewer item 7). The marker found that round 1's wait never
+  ended: it waited for 0, but Home lands at the transcript's top padding (20), since `VirtualList` restores row 0's anchor
+  plus `TopInset`. The wait now uses `TopInset`, and a trace showed Home at 20 before the card arrived.
 
 ## Not done
 

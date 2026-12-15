@@ -140,6 +140,15 @@ public sealed class VirtualList : ScrollView
     /// <summary>False for a list read from its top (a diff, a file list): it starts there and rows added below never move it.</summary>
     public bool FollowsTail { get; set; } = true;
 
+    /// <summary>
+    /// Opts this list in to the Linux head's correction that finishes a programmatic scroll GTK clamped short (feature 0027,
+    /// infosec L-2): set on the transcript only.
+    /// </summary>
+    public bool FinishesClampedScrolls { get; set; }
+
+    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list that follows its end.</summary>
+    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true, FollowsTail: true };
+
     /// <summary>True for the list that Page Up, Page Down, Home and End move while it is shown.</summary>
     public bool TakesPagingKeys { get; set; }
 
@@ -303,13 +312,42 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>
     /// The last row waits for the user (feature 0027): the view goes to the end, where that row is whole and at the bottom,
-    /// and follows it again. Only this once: a user who then scrolls up is left where they go.
+    /// and follows it again. Only this once: a user who then scrolls up is left where they go. Skipped while keyboard focus
+    /// is on a row of this list (round 2, reviewer item 6): scrolling that row away would let it go and GTK would drop the
+    /// focus; the card is still announced, and the user reaches it from the keyboard.
     /// </summary>
     private void OnEndRevealed()
     {
+        if (HasKeyboardFocusOnARow())
+        {
+            return;
+        }
+
         _layout.StickToBottom = true;
         _restore = null;
         Refresh();
+    }
+
+    /// <summary>True while a shown row of this list holds keyboard focus: a button in it, or a keyboard stop in it.</summary>
+    private bool HasKeyboardFocusOnARow() => IsShownRowPart(ContentButton.KeyboardFocused) || IsShownRowPart(KeyboardStop.Focused);
+
+    // A row's view the list let go is hidden, and a focus the platform has not yet taken back from it does not count.
+    private bool IsShownRowPart(Element? element)
+    {
+        for (Element? at = element; at is not null; at = at.Parent)
+        {
+            if (at is VisualElement { IsVisible: false })
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(at, _canvas))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void OnScrolled(object? sender, ScrolledEventArgs args)

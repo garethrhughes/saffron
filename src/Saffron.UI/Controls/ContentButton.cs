@@ -191,6 +191,9 @@ public sealed class ContentButton : ContentView
     /// <summary>The button that has keyboard focus, as the platform last said; null when none of them has it.</summary>
     private static ContentButton? _keyboardFocused;
 
+    /// <summary>The button that has keyboard focus, as the platform last said; null when none has it.</summary>
+    public static ContentButton? KeyboardFocused => _keyboardFocused;
+
     /// <summary>Called by the platform when keyboard focus enters or leaves this button's native widget. UI thread only.</summary>
     public void SetKeyboardFocus(bool focused)
     {
@@ -219,8 +222,27 @@ public sealed class ContentButton : ContentView
         return true;
     }
 
-    /// <summary>What a click does. Called by the platform's native button.</summary>
+    /// <summary>
+    /// Asked before a pointer press activates the button; false ignores the press (feature 0027, infosec L-1: a card that
+    /// just moved under the pointer). Null accepts every press. Keyboard activation never asks.
+    /// </summary>
+    public Func<bool>? AcceptsPointerPress { get; set; }
+
+    /// <summary>What a click does. Called by the platform's native button for a pointer press.</summary>
     public void Activate()
+    {
+        if (AcceptsPointerPress?.Invoke() == false)
+        {
+            return;
+        }
+
+        Run();
+    }
+
+    /// <summary>Space or Enter on the focused button, or an assistive technology's activate action: never guarded.</summary>
+    public void ActivateFromKeyboard() => Run();
+
+    private void Run()
     {
         if (!IsEnabled)
         {

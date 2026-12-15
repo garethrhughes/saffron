@@ -32,11 +32,14 @@ public sealed record QuestionButton(string Word, string Label, QuestionButtonLoo
 public abstract partial class QuestionCardRow : TranscriptRow
 {
     private readonly Func<QuestionCardRow, string, Task> _answer;
+    private readonly CardPointerGuard _guard;
 
     /// <param name="answer">What a button does: the thread reads the composer, calls the engine, and says what it refused.</param>
-    protected QuestionCardRow(Func<QuestionCardRow, string, Task> answer)
+    /// <param name="time">The clock the pointer guard reads (round 2, infosec L-1); the system's when none is given.</param>
+    protected QuestionCardRow(Func<QuestionCardRow, string, Task> answer, TimeProvider? time = null)
         : base(long.MaxValue)
     {
+        _guard = new CardPointerGuard(time ?? TimeProvider.System);
         _answer = answer;
         IsPending = true;
     }
@@ -77,6 +80,12 @@ public abstract partial class QuestionCardRow : TranscriptRow
     public partial string? Problem { get; private set; }
 
     public bool HasProblem => Problem is not null;
+
+    /// <summary>The card was bound or brought into view: a pointer press is ignored for a while (infosec L-1).</summary>
+    public void Arm() => _guard.Arm();
+
+    /// <summary>False while the card has only just moved under the pointer.</summary>
+    public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer is already on its way.</summary>
     public bool TryTakeAnswer(string word)
@@ -120,8 +129,8 @@ public abstract partial class QuestionCardRow : TranscriptRow
 /// <summary>The rounds card (feature 0016, section 4; WsRounds): One more round, Accept as it is, Stop.</summary>
 public sealed class RoundsCardRow : QuestionCardRow
 {
-    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer)
-        : base(answer)
+    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, TimeProvider? time = null)
+        : base(answer, time)
     {
         Card = card;
         SetButtons(
@@ -151,8 +160,8 @@ public sealed class RoundsCardRow : QuestionCardRow
 public sealed class GateCardRow : QuestionCardRow
 {
     /// <param name="openPath">Opens a shown path in the file view (AC-7).</param>
-    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, Action<string>? openPath = null)
-        : base(answer)
+    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, Action<string>? openPath = null, TimeProvider? time = null)
+        : base(answer, time)
     {
         Card = card;
         Fields = [.. card.Shown.Select(field => new ReturnedFieldRow(field, openPath))];

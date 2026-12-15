@@ -203,6 +203,12 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
       continue
     fi
 
+    if [ -e "$RUN/home-missed" ]; then
+      # Feature 0027: the scenario scrolls to the top before the card arrives; if Home never got there it did not run as written.
+      echo "$FRAME $THEME: Home did not reach the top before the card arrived, so the scenario did not run as written"
+      STATUS=1
+    fi
+
     "$DOTNET" "$COMPARE" "$REFERENCE" "$RUN/geometry.json" "$EXPECTATIONS" > "$RUN/geometry.md"
     COMPARED=$?
     echo "$FRAME $THEME geometry$(judge_of "$FRAME"): $(tail -n 1 "$RUN/geometry.md")"

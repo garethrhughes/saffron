@@ -1,4 +1,5 @@
 using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
 
 namespace Saffron.Platform.Linux.Corrections;
@@ -6,31 +7,38 @@ namespace Saffron.Platform.Linux.Corrections;
 /// <summary>The decision of <see cref="ScrollIsClampedBeforeTheExtentArrives"/>, with no widget in it.</summary>
 public sealed class ShortScroll
 {
-    // GTK positions are whole pixels: this much short still counts as landed.
+    // GTK positions are whole pixels: a move up this small, from the highest point, may be rounding.
     private const double Tolerance = 0.5;
 
     private double? _owed;
-    private double _last;
+    private double _highest;
 
     /// <summary>A scroll to <paramref name="wanted"/> was asked for and the adjustment ended at <paramref name="landed"/>.</summary>
     public void Asked(double wanted, double landed)
     {
-        _owed = landed < wanted - Tolerance ? wanted : null;
-        _last = landed;
+        _owed = wanted;
+        _highest = landed;
     }
 
-    /// <summary>The adjustment's value changed. A move up is the user (or a shrinking extent): what was owed is dropped.</summary>
+    /// <summary>
+    /// The adjustment's value changed. Any move up from the highest value since the request, slow or kinetic steps under a
+    /// pixel included, is the user (or a shrinking extent): what was owed is dropped (round 2, reviewer item 3).
+    /// </summary>
     public void Moved(double value)
     {
-        if (_owed is { } owed && (value < _last - Tolerance || value >= owed - Tolerance))
+        if (value < _highest - Tolerance)
         {
             _owed = null;
         }
 
-        _last = value;
+        _highest = Math.Max(_highest, value);
     }
 
-    /// <summary>The adjustment's extent changed: the value to scroll to now, or null when nothing is owed or it cannot go further.</summary>
+    /// <summary>
+    /// The adjustment's extent changed: the value to scroll to now, or null when nothing is owed or it cannot go further.
+    /// Only the first change after a request is used, whether it reaches the request or not, so a much later resize cannot
+    /// jump the view (round 2, infosec L-2).
+    /// </summary>
     public double? ExtentChanged(double value, double upper, double pageSize)
     {
         if (_owed is not { } owed)
@@ -38,18 +46,9 @@ public sealed class ShortScroll
             return null;
         }
 
+        _owed = null;
         double reach = Math.Min(owed, Math.Max(0, upper - pageSize));
-        if (reach <= value + Tolerance)
-        {
-            return null;
-        }
-
-        if (reach >= owed - Tolerance)
-        {
-            _owed = null;
-        }
-
-        return reach;
+        return reach > value + Tolerance ? reach : null;
     }
 }
 
@@ -58,19 +57,24 @@ public sealed class ShortScroll
 /// <c>ScrollViewHandler</c> sets a programmatic scroll on the scrolled window's adjustment at once, but MAUI has laid the
 /// content out at its new height before GTK has allocated it, so the adjustment's upper is still the old one and GTK clamps
 /// the scroll short; nothing asks again. The transcript then stopped one change short of its end, with the card that waits
-/// for the user under the fold. This remembers a scroll that was clamped short and finishes it when the adjustment's extent
-/// changes, unless the user moved up first. Delete when the backend applies a scroll after the content's allocation.
+/// for the user under the fold. This remembers a scroll that was clamped short and finishes it at the adjustment's next
+/// change of extent, unless the user moved up first.
+/// <para>
+/// Only for a scroll view the head marks (infosec L-2): the transcript, a list that follows its end. Every other scroll
+/// view is left to the backend. Delete when the backend applies a scroll after the content's allocation.
+/// </para>
 /// </summary>
 public static class ScrollIsClampedBeforeTheExtentArrives
 {
     private static readonly OncePerInstance<Gtk.Adjustment> Watched = new();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Gtk.Adjustment, ShortScroll> Scrolls = [];
 
-    public static void Register() =>
-        ScrollViewHandler.CommandMapper.AppendToMapping(nameof(IScrollView.RequestScrollTo), (handler, _, request) =>
+    /// <param name="marked">True for a scroll view the head opts in: the transcript.</param>
+    public static void Register(Func<BindableObject, bool> marked) =>
+        ScrollViewHandler.CommandMapper.AppendToMapping(nameof(IScrollView.RequestScrollTo), (handler, view, request) =>
         {
             // Runs after the backend's own mapping: the adjustment already holds where the scroll landed.
-            if (request is not ScrollToRequest asked || handler.PlatformView is not Gtk.ScrolledWindow scroller
+            if (!Corrects(view, marked) || request is not ScrollToRequest asked || handler.PlatformView is not Gtk.ScrolledWindow scroller
                 || scroller.GetVadjustment() is not { } adjustment)
             {
                 return;
@@ -78,6 +82,9 @@ public static class ScrollIsClampedBeforeTheExtentArrives
 
             Of(adjustment).Asked(asked.VerticalOffset, adjustment.GetValue());
         });
+
+    /// <summary>True only for a scroll view the head marked; every other one is left alone.</summary>
+    public static bool Corrects(object? view, Func<BindableObject, bool> marked) => view is BindableObject bindable && marked(bindable);
 
     private static ShortScroll Of(Gtk.Adjustment adjustment)
     {

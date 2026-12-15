@@ -20,6 +20,10 @@ namespace Saffron.Platform.Linux.Corrections;
 /// Told when focus on the button starts or stops being shown: GTK's focus-visible, set when focus came from the keyboard,
 /// not a click (a tooltip shows at once then, DQ-92).
 /// </param>
+/// <param name="KeyboardActivate">
+/// Called in place of <paramref name="Activate"/> when the click came from the button's activate signal (Space, Enter, or an
+/// assistive technology's activate action), not a pointer (feature 0027, infosec L-1); null uses <paramref name="Activate"/>.
+/// </param>
 /// <param name="KeyShortcuts">
 /// The button's keys as the menus spell them, given to GTK as the accessible key shortcuts (aria-keyshortcuts, DQ-92);
 /// empty for none. <paramref name="KeyShortcutsProperty"/> names the property whose change re-reads it.
@@ -32,7 +36,8 @@ public sealed record ContentButtonAdapter<TButton>(
     Action<TButton, bool>? FocusChanged = null,
     Action<TButton, bool>? FocusVisibleChanged = null,
     Func<TButton, string>? KeyShortcuts = null,
-    string? KeyShortcutsProperty = null)
+    string? KeyShortcutsProperty = null,
+    Action<TButton>? KeyboardActivate = null)
     where TButton : ContentView;
 
 /// <summary>
@@ -53,6 +58,9 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     private string? _appliedClass;
     private bool _focused;
     private bool _focusVisible;
+
+    // GTK's button emits activate for Space, Enter and the accessible activate action, then clicked; a pointer emits clicked only.
+    private bool _activatedByKey;
 
     public ContentButtonHandler(ContentButtonAdapter<TButton> adapter)
         : base(CreateMapper(adapter))
@@ -94,12 +102,14 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     {
         base.ConnectHandler(platformView);
         platformView.OnClicked += OnClicked;
+        platformView.OnActivate += OnActivate;
         platformView.OnStateFlagsChanged += OnStateFlagsChanged;
     }
 
     protected override void DisconnectHandler(Gtk.Button platformView)
     {
         platformView.OnClicked -= OnClicked;
+        platformView.OnActivate -= OnActivate;
         platformView.OnStateFlagsChanged -= OnStateFlagsChanged;
         base.DisconnectHandler(platformView);
     }
@@ -202,12 +212,24 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         }
     }
 
+    private void OnActivate(Gtk.Button sender, EventArgs args) => _activatedByKey = true;
+
     private void OnClicked(Gtk.Button sender, EventArgs args)
     {
-        if (VirtualView is { } view)
+        bool byKey = _activatedByKey;
+        _activatedByKey = false;
+        if (VirtualView is not { } view)
         {
-            _adapter.Activate(view);
+            return;
         }
+
+        if (byKey && _adapter.KeyboardActivate is { } keyboard)
+        {
+            keyboard(view);
+            return;
+        }
+
+        _adapter.Activate(view);
     }
 }
 
