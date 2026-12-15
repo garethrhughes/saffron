@@ -72,5 +72,6 @@
 | [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) | A run the user approves may have the network (never remembered); every command may reach the user's registry list over HTTPS through Saffron's proxy on a per-run Unix socket; amends P-6 and 0038 | Accepted (owner, points 1 and 4, security exception; rest on record) | 2026-12-15 |
 | [0069](0069-workflow-loops-escape-when-stuck.md) | A loop ends and asks when a round changes nothing or an agent returns `blocked`; a `run` step reports failing tests and can be judged against a baseline; amends 0010 and 0058; amended: `blocked` only when stuck, and a changed round is still reviewed | Accepted (owner) | 2026-12-15 |
 | [0070](0070-a-small-model-names-each-thread.md) | After a thread starts, the provider's smallest model names it from its task, with no tools, project or session; the first line stays on any failure | Accepted (owner) | 2026-12-15 |
+| [0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md) | Saffron's own root ships only the developer, reviewer and workflow-author agents, the saffron-workflows skill and Build with review; Feature cycle and its four agents are dropped (amends 0061 point 6) | Accepted (owner) | 2026-12-15 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
