@@ -54,3 +54,7 @@ idle (target 0%; the backend ticks continuously) and 265 to 313 MB (target 250 M
 display refreshes faster than 60 Hz, so 16.7 ms is a ceiling, not its frame interval. Gareth
 Hughes, 2026-11-30: "Sure" to keeping the start and frame targets and revisiting idle CPU and
 memory once the backend's idle tick is understood.
+
+**Noted, 2026-12-15 (feature 0025):** a command run with registry access starts Saffron's forwarder before its shell, about
+180 ms more per command on the development machine (the runtime's host loading the app's assembly). There is no budget for a
+command's start; this is recorded so one can be set against it.

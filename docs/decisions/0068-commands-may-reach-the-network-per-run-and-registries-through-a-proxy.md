@@ -46,7 +46,7 @@ sandbox. Agents then ask the user to run them by hand, or work around the failur
 4. **Registries through Saffron's proxy, on by default** (owner, security exception). Every command, approved or always
    allowed, may reach the hosts on a registry list over HTTPS and nothing else, through a proxy in the app. The list is in
    the user's own settings, never a project file (as ADR 0059). It starts with the public npm, NuGet, PyPI and crates.io
-   hosts. The user can edit the list or turn registry access off in Settings.
+   hosts (crates.io's index and download hosts only, not its publishing API: feature 0025, round 2). The user can edit the list or turn registry access off in Settings.
 5. **How the proxy is reached without a port.** Commands keep their own empty network. The proxy listens on a Unix socket
    that Saffron makes for each run, mode 0600, in its own run folder. That socket is bound into the sandbox, so ADR 0008's
    "no listening port" holds. A small forwarder, Saffron's own binary, runs inside the sandbox. It listens on

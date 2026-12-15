@@ -1,7 +1,7 @@
 # 0025 — Registries through Saffron's proxy
 
 **Date:** 2026-12-15
-**Status:** Planned. It is built after feature 0024.
+**Status:** Built, reviews in progress.
 **Source:** Manual: Gareth Hughes, 2026-12-15, "both" (see feature 0024). Decisions:
 [ADR 0068](../decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 4 to 9.
 **Builds on:** feature 0024, feature 0023 (the socket cover, the preamble), ADR 0059 (the user's settings), ADR 0008.
@@ -27,8 +27,8 @@ goes through a proxy inside Saffron that it reaches over a Unix socket, so comma
 ### The list
 
 - **AC-1** The registry list is in the user's own settings, never in a project file. These entries are on by default:
-  `registry.npmjs.org`, `api.nuget.org`, `globalcdn.nuget.org`, `pypi.org`, `files.pythonhosted.org`, `crates.io`,
-  `index.crates.io` and `static.crates.io`.
+  `registry.npmjs.org`, `api.nuget.org`, `globalcdn.nuget.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io` and
+  `static.crates.io` (`crates.io` itself dropped in round 2, below).
   - An entry is an exact host name, or `*.` followed by a name, which matches its subdomains only.
   - IP literals, ports, schemes, paths and a bare `*` are refused when saved, with the reason.
   - Settings has a switch, "Let commands reach package registries", on by default, and the editable list.
@@ -188,3 +188,50 @@ Host demonstration (Ubuntu, kernel 7.0, 2026-12-15, `RegistryProbeTests`): curl 
 `registry.npmjs.org` and was refused `example.com`. `dotnet restore` of a `netstandard2.0` project with Newtonsoft.Json and
 an empty package folder succeeded. `npm ci --ignore-scripts` of `is-number@7.0.0` succeeded, with npm from `~/.asdf`. The
 registries self-test passed.
+
+## As built, round 2
+
+Reviewer round 1 (BLOCK on test gaps) and infosec round 1 (APPROVED WITH COMMENTS), fixed test first on 2026-12-15. The
+owner keeps registry access on by default and re-confirmed ADR 0068 point 4 after M-1. Decided on record
+([0042](../decisions/0042-what-comes-to-the-owner.md)) unless marked:
+
+- **The guards are tested through the real sandbox** (`RegistryForwarderGuardTests`, host only). A forwarder copied into the
+  working folder gives `forwarder_writable`; one whose shown paths hold the home folder, or lie inside the data folder, gives
+  `forwarder_denied`. Each run then has no proxy variables, no socket in the sandbox, no listener and no socket left behind.
+  `Start` refuses a proxy socket with the network, or one the sandbox cannot forward to. Each guard's line was broken once
+  and its test failed.
+- **A tunnel ends when both ways have** (proxy and forwarder). One side's end is passed on as a half-close, so a request
+  whose sender ends its side still gets its reply. A failed copy, the idle timer or the run's end still closes both.
+- **A forwarder that fails at run time takes registry access away, never commands.** When the self-test with registries
+  fails, the runner logs 1131 `forwarder_failed`, the ordinary self-test is the gate, and every later run goes without a
+  proxy (1131 again). The forwarder's mode writes a `saffron: forward:` line for any failure at run time too. Tested with
+  `/usr/bin/env false` as the forwarder, in the real sandbox and in the engine.
+- **The list is read when each command runs**, not when the turn began: access turned off, or a host removed, while a
+  command waits on its card applies to that command.
+- **The log lines are tested with a capturing logger:** 1130 carries the counts and no host; 1131 the code only.
+- **Bounded waits.** Every wait in the proxy tests has a 30 s bound linked to the test's token, so a broken proxy fails the
+  test instead of hanging the run (checked by mutation).
+- **Item 12: `crates.io` is off the default list.** `cargo fetch` of `itoa 1.0.11` succeeded in the sandbox with only
+  `index.crates.io` and `static.crates.io` listed (host test), so the publishing API is not needed to fetch.
+- **L-1.** A `*.` entry over a shared suffix is refused when saved, with its sentence: two-label country forms (`co`, `com`,
+  `net`, `org`, `ac`, `gov`, `edu`, `ne`, `or`, `go`, `ltd`, `plc`, `me`, `gob`, `mil`, `nom`, `sch` under a two-letter code)
+  and the shared hosts the review named. It is a built-in list, not the public suffix list. An exact name under one
+  (`example.github.io`) may still be listed.
+- **L-2.** Names are resolved with a trailing dot, so no search domain is tried. **L-4.** The head is searched only from
+  three bytes before the newest read. **L-5.** Any exception in a connection counts as failed and closes it, so the run's close always completes.
+- **L-3: the forwarder is shown only the files it loads, never its folder.** `RegistryForwarder.AppFilesOf` reads the app's
+  `.deps.json` and lists the assembly, the manifest, the runtime config, and each listed asset (runtime, native, resources
+  by locale, runtime-specific) that is in the folder; a framework-dependent build adds the runtime's host, `host/` and its
+  version folder as before. A missing or unreadable manifest means no forwarder, so no registries. Chosen over refusing a
+  folder with "foreign" files because the app's folder legitimately holds fonts, defaults, icons and symbols that no rule
+  could tell from a stranger's file.
+- **I-2: the preamble says registries are "usually reachable"**, that the user can turn this off and a run can go without
+  it, and to say so rather than retry. Chosen over a note per tool result: the result stays the command's output alone (AC-10).
+- **I-3** needed no change: the lines already use the tail's style, Geist Mono 11.5. **I-4:** stale `registry-*.sock` files
+  in the run folder are removed at start, once the data folder's lock is held.
+- **UI evidence.** Regression guards `RegistryRow`, `RegistryRowMinimum`, `RegistryCard` and `RegistryCardMinimum` in
+  `check-geometry.sh`, written from the build (DQ-233 and DQ-234 stand provisionally). The row lines now have their own ids,
+  `span:tool-reached` and `span:tool-refused`; the card has `section:registries`, its label, the access button, the field
+  and Add.
+- **Start-up cost.** A run with registries starts the forwarder (the runtime's host and the app's assembly) before the shell:
+  about 180 ms per command on the development machine. Recorded in ADR 0017's budgets note.
