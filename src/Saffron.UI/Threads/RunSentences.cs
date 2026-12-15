@@ -119,7 +119,7 @@ public static class RunSentences
     public static string BlockedTitle(string? agent) => agent is null ? "An agent says it is blocked" : $"The {agent} says it is blocked";
 
     /// <summary>Feature 0028: under <see cref="BlockedTitle"/> in a loop. PLACEHOLDER (DQ-236).</summary>
-    public const string BlockedBody = "The loop stopped. What the agent said is below. Your choice applies to this thread only.";
+    public const string BlockedBody = "The loop stopped, and the steps after this agent did not run this round. What the agent said is below. Your choice applies to this thread only.";
 
     /// <summary>Feature 0028: under <see cref="BlockedTitle"/> for a step outside a loop. PLACEHOLDER (DQ-236).</summary>
     public const string BlockedOutsideLoopBody = "The workflow paused at this step. What the agent said is below. Your choice applies to this thread only.";

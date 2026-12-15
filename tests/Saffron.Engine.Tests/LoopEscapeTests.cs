@@ -246,6 +246,9 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Rounds is not null);
         (view.Header!.State, view.Rounds!.Reason, view.Rounds.Blocked).ShouldBe((ThreadState.NeedsYou, LoopEndReason.Blocked, "The three failing tests are outside this task."));
         Steps().ShouldBe(["developer", "check", "reviewer", "infosec", "developer"]);
+
+        // Infosec round 2, item 7: the card names the blocked agent, never a step of the condition that did not run.
+        (view.Rounds.Agent, view.Rounds.Gate).ShouldBe(("developer", (string?)null));
     }
 
     [Fact]

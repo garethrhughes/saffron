@@ -110,6 +110,9 @@ public sealed class QuestionCardTests : IDisposable
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
 
         (card.Title, card.Fields.Single().Name).ShouldBe(("The developer says it is blocked", "blocked"));
+
+        // Infosec round 2, item 7: the steps after it, the check and review, did not run this round.
+        card.Body.ShouldBe("The loop stopped, and the steps after this agent did not run this round. What the agent said is below. Your choice applies to this thread only.");
     }
 
     [Fact]

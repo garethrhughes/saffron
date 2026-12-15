@@ -207,6 +207,114 @@ public sealed class TestFailuresTests
         TestFailures.UnknownOnTimeout(() => throw new System.Text.RegularExpressions.RegexMatchTimeoutException()).ShouldBe(Unknown, Comparer.Instance);
     }
 
+    // --- Round 3: fail-fast, unread runners, and each guard alone
+
+    [Fact]
+    public void Cargo_stopping_at_its_first_failing_test_binary_is_unknown()
+    {
+        // Reviewer round 3, item 1: cargo's default fail-fast never ran the binaries after the first that failed.
+        TestFailures.Of(101, Sample("cargo-stops-early")).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("pytest-then-unittest")]
+    [InlineData("mocha")]
+    [InlineData("rspec")]
+    [InlineData("maven")]
+    [InlineData("gradle")]
+    public void A_runner_Saffron_does_not_read_beside_one_it_does_is_unknown(string unread)
+    {
+        // Reviewer round 3, item 2: only output from recognised runners is accounted for; any other runner's summary
+        // means failures Saffron cannot name.
+        string output = unread == "pytest-then-unittest" ? Sample(unread) : Sample("pytest-failures") + Unread(unread);
+
+        TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_go_package_that_failed_with_no_failed_test_is_unknown()
+    {
+        // TestMain exited non-zero, or a test called os.Exit: the package failed and named no test.
+        TestFailures.Of(1, "--- FAIL: TestA (0.00s)\nFAIL\texample.com/a\t0.01s\nFAIL\texample.com/b\t0.01s\nFAIL\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_go_failed_test_in_a_package_that_passed_is_unknown()
+    {
+        TestFailures.Of(1, "--- FAIL: TestFake (0.00s)\nok  \texample.com/b\t0.01s\n--- FAIL: TestA (0.00s)\nFAIL\texample.com/a\t0.01s\nFAIL\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_go_failed_test_whose_package_line_never_came_is_unknown_beside_another_runner()
+    {
+        TestFailures.Of(101, Cargo("test tests::refuses ... FAILED") + "--- FAIL: TestA (0.00s)\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_go_fail_line_that_is_not_at_the_start_of_its_line_is_unknown()
+    {
+        // Infosec round 2, item 6: a line drawn over by a carriage return or a cursor sequence, which the cleaned output hides.
+        TestFailures.Of(1, "--- FAIL: TestA (0.00s)\nhidden\r--- FAIL: TestB (0.00s)\nFAIL\texample.com/a\t0.01s\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_vitest_file_that_failed_to_load_beside_failing_tests_is_unknown()
+    {
+        string both = Vitest.Replace(" Test Files  1 failed (1)", " Test Files  2 failed (2)", StringComparison.Ordinal)
+            + "\n⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  src/broken.test.ts [ src/broken.test.ts ]\nError: Cannot find module './missing'\n";
+
+        TestFailures.Of(1, both).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_pytest_error_line_in_the_short_summary_alone_is_unknown()
+    {
+        string output = Sample("pytest-failures").Replace(
+            "FAILED tests/test_parse.py::test_cases[2]\n", "FAILED tests/test_parse.py::test_cases[2]\nERROR tests/test_parse.py::test_uses_db - RuntimeError\n", StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!")]
+    [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!")]
+    public void A_pytest_run_that_was_interrupted_or_stopped_early_alone_is_unknown(string marker)
+    {
+        string output = Sample("pytest-failures").Replace(
+            "=========================== short test summary info", marker + "\n=========================== short test summary info", StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void An_xunit_summary_a_test_printed_is_not_read()
+    {
+        // Reviewer round 3, item 4: a test printed a summary line for an assembly that never ran.
+        string output = Sample("xunit-v3-in-process").Replace(
+            "  Finished:", "   Other.Tests  Total: 9, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.100s\n  Finished:", StringComparison.Ordinal);
+
+        (TestFailures.SuitesOf(output), TestFailures.Of(1, output).Known).ShouldBe((1, true));
+    }
+
+    [Fact]
+    public void An_xunit_fail_line_a_test_printed_at_another_indent_is_not_read()
+    {
+        string output = Sample("xunit-v3-in-process").Replace(
+            "[FAIL] not ok 9", "      Fake.Printed.Name [FAIL]\n[FAIL] not ok 9", StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).Known.ShouldBeTrue();
+    }
+
+    /// <summary>A failing summary from a runner Saffron does not read, as each prints it.</summary>
+    private static string Unread(string runner) => runner switch
+    {
+        "mocha" => "\n  2 passing (8ms)\n  1 failing\n\n  1) parse\n       refuses:\n     AssertionError: expected 3 to equal 4\n",
+        "rspec" => "\nFailures:\n\n  1) Parser refuses\n     Failure/Error: expect(parse).to eq(4)\n\nFinished in 0.01 seconds\n3 examples, 1 failure\n",
+        "maven" => "[ERROR] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0\n[INFO] BUILD FAILURE\n",
+        "gradle" => "ParserTest > refuses() FAILED\n\n3 tests completed, 1 failed\n\nFAILURE: Build failed with an exception.\n\nBUILD FAILED in 2s\n",
+        _ => throw new ArgumentOutOfRangeException(nameof(runner)),
+    };
+
     // --- Exit codes, cleaning and limits
 
     [Fact]

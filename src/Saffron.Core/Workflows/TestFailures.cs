@@ -82,6 +82,14 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     private static Reading Read(string output)
     {
         Reading reading = new();
+
+        // Infosec round 2, item 6: a Go fail line on a raw line with a lone carriage return or a cursor sequence before it
+        // was drawn over, or draws over another; the cleaned output cannot be trusted for it, so the run is unknown.
+        if (HiddenGoFail().IsMatch(output))
+        {
+            reading.Abort();
+        }
+
         foreach (string raw in OutputText.Lines(OutputText.Clean(output, complete: true)))
         {
             reading.Take(CutMarker().Replace(raw, string.Empty));
@@ -139,14 +147,22 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         private bool _goUnaccounted;
         private bool _inPytestSummary;
         private bool _inTestPlatformSummary;
+        private bool _inXunitSummary;
+        private bool _cargoRerun;
+        private bool _cargoTargetsFailed;
         private string? _jestFile;
 
         public int Suites { get; private set; }
 
+        public void Abort() => _aborted = true;
+
         public void Take(string line)
         {
             int at = _line++;
-            if (AbortMarker().IsMatch(line))
+
+            // Reviewer round 3, item 2: only output from the runners read here is accounted for; another runner's summary
+            // means failures Saffron cannot name.
+            if (AbortMarker().IsMatch(line) || UnreadRunner().IsMatch(line))
             {
                 _aborted = true;
             }
@@ -163,6 +179,10 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         {
             // A Go test whose package line never came: the run stopped before it.
             _goUnaccounted |= _goPending.Count > 0;
+
+            // Reviewer round 3, item 1: cargo's default fail-fast stops at the first test binary that failed, and says so
+            // with no "N targets failed" at the end, which only --no-fail-fast prints.
+            _aborted |= _cargoRerun && !_cargoTargetsFailed;
         }
 
         public TestFailures Failures()
@@ -197,7 +217,11 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             {
                 _dotnet.Add(at, platform.Groups["name"].Value);
             }
-            else if (Match(XunitSummary(), line) is Match summary)
+            else if (line == XunitSummaryHeading)
+            {
+                _inXunitSummary = true;
+            }
+            else if (_inXunitSummary && Match(XunitSummary(), line) is Match summary)
             {
                 // xUnit's own runner, one line per assembly: an error is a failure outside any test (a fixture, a class).
                 _aborted |= Number(summary.Groups["errors"]) > 0;
@@ -244,7 +268,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             }
 
             if ((_inPytestSummary && line.StartsWith("ERROR ", StringComparison.Ordinal)) || PytestVerboseError().IsMatch(line)
-                || line.Contains("Interrupted: ", StringComparison.Ordinal))
+                || line.Contains("Interrupted: ", StringComparison.Ordinal) || PytestStopped().IsMatch(line))
             {
                 _aborted = true;
             }
@@ -340,6 +364,14 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
                 _cargo.Counted(Number(result.Groups["failed"]));
                 Suites++;
             }
+            else if (line.StartsWith("error: test failed, to rerun pass ", StringComparison.Ordinal))
+            {
+                _cargoRerun = true;
+            }
+            else if (CargoTargetsFailed().IsMatch(line))
+            {
+                _cargoTargetsFailed = true;
+            }
         }
 
         private void TakeNode(int at, string line)
@@ -379,6 +411,26 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         }
     }
 
+    /// <summary>The line xUnit's own runner prints before its summaries; only lines after it are read as summaries (reviewer round 3, item 4).</summary>
+    private const string XunitSummaryHeading = "=== TEST EXECUTION SUMMARY ===";
+
+    // A Go fail line after a lone carriage return or an escape sequence on its raw line: it draws over, or is drawn over by,
+    // what the cleaned output shows. Plain text before it is a test's own print, which the line patterns do not read.
+    [GeneratedRegex(@"(?:\r(?!\n)|\u001b)[^\n]*--- FAIL: ", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex HiddenGoFail();
+
+    // Runners Saffron does not read, by their failing summaries: unittest, mocha, rspec, Maven and Gradle.
+    [GeneratedRegex(@"^FAILED \(|^Ran \d+ tests? in |^\s*\d+ failing\s*$|^\d+ examples?, [1-9]\d* failures?|BUILD FAILURE|BUILD FAILED|Tests run: \d+, Failures: (?:[1-9]|\d+, Errors: [1-9])|^\d+ tests completed, \d+ failed", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex UnreadRunner();
+
+    // pytest -x or --maxfail: "!!!! stopping after 1 failures !!!!".
+    [GeneratedRegex(@"stopping after \d+ failures?", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex PytestStopped();
+
+    // cargo --no-fail-fast's end: "error: 2 targets failed:".
+    [GeneratedRegex(@"^error: \d+ targets? failed:", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex CargoTargetsFailed();
+
     // OutputText's cut line ends "…1,046 more characters": never part of a name.
     [GeneratedRegex(@"…[\d,]+ more characters$", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex CutMarker();
@@ -387,11 +439,11 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     private static partial Regex AbortMarker();
 
     // xUnit's own runner: "    Namespace.Class.Method [FAIL]", or under VSTest "[xUnit.net 00:00:00.41]     Namespace.Class.Method [FAIL]".
-    [GeneratedRegex(@"^(?:\[xUnit\.net [^\]]*\])?\s+(?<name>[\w.`+<>]+(?:\(.*\))?) \[FAIL\]$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    [GeneratedRegex(@"^(?:\[xUnit\.net [^\]]*\]\s+|    )(?<name>[\w.`+<>]+(?:\(.*\))?) \[FAIL\]$", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex XunitFail();
 
     // "   Saffron.Core.Tests  Total: 5, Errors: 0, Failed: 3, Skipped: 0, Not Run: 0, Time: 0.361s".
-    [GeneratedRegex(@"^\s*\S+\s+Total: \d+, Errors: (?<errors>\d+), Failed: (?<failed>\d+),", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    [GeneratedRegex(@"^   \S+\s+Total: \d+, Errors: (?<errors>\d+), Failed: (?<failed>\d+),", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex XunitSummary();
 
     // dotnet test on VSTest: "  Failed Namespace.Class.Method [12 ms]", "[1 s]", "[< 1 ms]".

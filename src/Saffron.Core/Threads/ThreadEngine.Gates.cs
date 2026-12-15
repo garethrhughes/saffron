@@ -396,14 +396,17 @@ internal sealed partial class ThreadEngine
     /// <summary>The rounds card while the thread waits for a loop's answer (section 4; WsRounds), or null; it names its request.</summary>
     private static RoundsCard? RoundsCardOf(ThreadEntry entry) =>
         entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { AwaitsRounds: true } workflow, RoundsRequestSeq: long asked }
-            ? new RoundsCard(asked, workflow.Held ? 0 : workflow.Place.Round ?? 0, workflow.ExhaustedLoopAgent())
+            ? new RoundsCard(
+                asked,
+                workflow.Held ? 0 : workflow.Place.Round ?? 0,
+                workflow.LoopEnd == LoopEndReason.Blocked && !workflow.Held ? workflow.BlockedAgent() : workflow.ExhaustedLoopAgent())
             {
                 // Feature 0028, AC-6: why the loop ended, and a blocked agent's own words, as data.
                 Reason = workflow.LoopEnd ?? LoopEndReason.Rounds,
                 Blocked = BlockedText(workflow),
                 OutsideLoop = workflow.Held,
                 Checks = workflow.ExhaustedLoopChecks(),
-                Gate = workflow.ExhaustedLoopGate(),
+                Gate = workflow.LoopEnd == LoopEndReason.Blocked ? null : workflow.ExhaustedLoopGate(),
             }
             : null;
 

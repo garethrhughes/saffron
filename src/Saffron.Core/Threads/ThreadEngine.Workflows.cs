@@ -240,6 +240,13 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         return Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == UnmetStep())?.Agent;
     }
 
+    /// <summary>
+    /// Feature 0028, round 3 (infosec item 7): the agent of the step whose <c>blocked</c> ended its loop; the rest of that
+    /// round did not run, so no part of the loop's condition is named.
+    /// </summary>
+    public string? BlockedAgent() =>
+        BlockedBy is string step ? Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == step)?.Agent : null;
+
     /// <summary>Feature 0028, round 2 (infosec I-1): the gate whose answer is the part of the exhausted loop's condition not met.</summary>
     public string? ExhaustedLoopGate() =>
         Held ? null : Definition.AllBlocks().OfType<GateBlock>().FirstOrDefault(block => block.StepId == UnmetStep())?.StepId;

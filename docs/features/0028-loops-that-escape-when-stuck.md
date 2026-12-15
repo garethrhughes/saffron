@@ -1,6 +1,6 @@
 # Feature 0028: Loops that escape when they are stuck
 
-**Status:** Built (2026-12-15; review round 2 fixed).
+**Status:** Built (2026-12-15; review rounds 2 and 3 fixed).
 **Decision:** [ADR 0069](../decisions/0069-workflow-loops-escape-when-stuck.md).
 **Classification:** internal. Test names and command output stay local, are never logged and are not sent anywhere new.
 
@@ -152,3 +152,33 @@ The reviewer blocked (1 Blocker, 5 Majors) and infosec blocked (1 High, 1 Medium
   the card's title, sentence and fields now carry design ids).
 - **Known residual (infosec LOW-2), [R-081](../risk-register.md).** Each round's capture leaves unreferenced objects in
   the thread's own snapshot store until the thread is deleted; pruning that store when a thread ends is the follow-up.
+
+## As built, round 3
+
+Infosec approved round 2 with comments; the reviewer blocked on two false passes and on guards no test could fail.
+
+- **cargo fail-fast (Major).** cargo's `error: test failed, to rerun pass` with no closing `error: N targets failed:`
+  (which only `--no-fail-fast` prints) is an abort, so the default fail-fast run is unknown; tested with the real pair
+  (both runs stopped at the first failing binary). pytest's `stopping after N failures` (`-x`) is an abort too.
+- **Runners Saffron does not read (Major).** Their failing summaries are abort markers: unittest `FAILED (` and
+  `Ran N tests in`, mocha `N failing`, rspec `N examples, M failures` (M not 0), Maven `BUILD FAILURE` and
+  `Tests run: …, Failures: ` or `Errors: ` not 0, Gradle `BUILD FAILED` and `N tests completed, M failed`. Only output
+  from recognised runners is accounted for (ADR 0069, point 2's As built note; format.md). Tested with real unittest
+  output after pytest's, and real-shaped mocha, rspec, Maven and Gradle summaries.
+- **Guards no test could fail (Major).** Each now has a case, and each was shown red under its mutation (the line
+  replaced by a no-op): Go's three `_goUnaccounted` setters (a package failed with no test, a failed test in a package
+  that passed, a test whose package line never came beside another runner), xUnit's per-assembly suite count (a
+  baseline with two assemblies, a change with one), the Vitest failed-suite abort beside failing tests, the pytest
+  `ERROR` summary line alone, `Interrupted` alone, and the new cargo, unread-runner, hidden-Go-line and xUnit-heading
+  rules.
+- **A printed xUnit summary (Minor).** Summaries are read only after `=== TEST EXECUTION SUMMARY ===`, at its exact
+  3-space indent; `[FAIL]` lines only at xUnit's 4-space indent (or after `[xUnit.net …]`).
+- **format.md (Minor)** says a check with a `baseline:` must run every suite, with no fail-fast.
+- **Infosec item 6.** A Go fail line after a lone carriage return or an escape sequence on its raw line makes the run
+  unknown. The forgeries that remain (a printed Go fail line, a failure-shaped line where a runner does not capture a
+  test's output, a printed suite line) are [R-082](../risk-register.md): each needs test code in the diff and is no
+  worse than deleting a test.
+- **Infosec item 7.** A blocked round's card names the blocked agent and says the steps after it did not run this round;
+  it names no part of the condition. The sentence wraps at 960, so `RoundsBlockedMinimum`'s reference was rewritten
+  from the build.
+- `HeadlessCheckProbeTests.The_geometry_check_passes_inside_the_sandbox` passes on the developer's host (3.4 s).

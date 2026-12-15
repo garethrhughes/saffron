@@ -173,6 +173,29 @@ public sealed class RunStepOutputTests
         RunStepOutput.WithBaseline(RunStepOutput.Of(3, "Exited 3.", TwoFail), baseline).GetProperty("new_exit_code").GetInt32().ShouldBe(3);
     }
 
+    [Fact]
+    public void Cargo_failing_fast_in_both_the_baseline_and_the_change_does_not_pass()
+    {
+        // Reviewer round 3, item 1: the change's new integration-test failure never ran, in either run.
+        string stopped = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Workflows", "TestOutputs", "cargo-stops-early.txt"));
+
+        RunStepOutput.WithBaseline(RunStepOutput.Of(101, "Exited 101.", stopped), RunStepOutput.Of(101, "Exited 101.", stopped))
+            .GetProperty("new_exit_code").GetInt32().ShouldBe(101);
+    }
+
+    [Fact]
+    public void A_dotnet_check_that_reported_fewer_assemblies_than_its_baseline_does_not_pass()
+    {
+        // Reviewer round 3, item 3: xUnit's own runner, one summary line per assembly.
+        const string Fail = "    A.Tests.Fails [FAIL]\n";
+        const string Marker = "=== TEST EXECUTION SUMMARY ===\n";
+        const string LineA = "   A.Tests  Total: 2, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 0.1s\n";
+        const string LineB = "   B.Tests  Total: 2, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.1s\n";
+        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", Fail + Marker + LineA + LineB);
+
+        RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", Fail + Marker + LineA), baseline).GetProperty("new_exit_code").GetInt32().ShouldBe(1);
+    }
+
     private static List<string> Names(JsonElement output, string field) => [.. output.GetProperty(field).EnumerateArray().Select(item => item.GetString()!)];
 
     // --- Feature 0026, AC-3: what an agent step is given
