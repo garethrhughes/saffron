@@ -9,8 +9,10 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// Feature 0018, section 5 and AC-9 (ADR 0061, points 6 and 7): the shipped Feature cycle runs from the task to its report
-/// against a real SQLite file, the fake provider and the stand-in sandbox, with its gates answered as a user would.
+/// Feature 0018, section 5 and AC-9 (ADR 0061, points 6 and 7): Feature cycle runs from the task to its report against a real
+/// SQLite file, the fake provider and the stand-in sandbox, with its gates answered as a user would. Since ADR 0071 it is the
+/// tests' own (<see cref="FeatureCycleFixture"/>), in the home folder as the owner keeps theirs, with Saffron's shipped
+/// developer and reviewer.
 /// </summary>
 public sealed class FeatureCycleRunTests : IAsyncDisposable
 {
@@ -38,7 +40,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     {
         _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
         _fixture.SaffronRoot = Path.Combine(AppContext.BaseDirectory, "defaults");
-        Directory.CreateDirectory(Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName));
+        FeatureCycleFixture.CopyInto(Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName));
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -287,7 +289,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
     /// </summary>
     private async Task RunToDoneAsync(bool acceptAtRoundLimit = false)
     {
-        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:feature-cycle", AgentOrigin.Saffron, Token);
+        StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:feature-cycle", AgentOrigin.EveryProject, Token);
         ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = _fixture.Observe(thread);
         long answered = 0;

@@ -14,7 +14,8 @@ namespace Saffron.Engine.Tests.Integrated;
 /// The guard the review of stream A asked for (corrections log: an exact-tree rule is tested against the shipped workflows end
 /// to end): each workflow Saffron ships, run to Done in a real repository through the fake provider with every step passing,
 /// leaves a tree the default review rule is met for. A step that changes files after the last review, or a report written into
-/// the project, fails it.
+/// the project, fails it. Feature cycle is no longer shipped (ADR 0071): it runs as the tests' own, from the home folder as the
+/// owner keeps theirs (<see cref="FeatureCycleFixture"/>), whose workflow and agents the default rule trusts as it does Saffron's.
 /// </summary>
 [SupportedOSPlatform("linux")]
 [HostOnly(HostNeed.RealGit)]
@@ -33,7 +34,7 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
     {
         _world.Fixture.HomeDirectory = Path.Combine(_world.Root, "user");
         _world.Fixture.SaffronRoot = Path.Combine(AppContext.BaseDirectory, "defaults");
-        Directory.CreateDirectory(Path.Combine(_world.Fixture.HomeDirectory, AppIdentity.GlobalFolderName));
+        FeatureCycleFixture.CopyInto(Path.Combine(_world.Fixture.HomeDirectory, AppIdentity.GlobalFolderName));
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -47,7 +48,7 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
         _world.Fixture.Provider.Enqueue(Turn(Built, folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n")));
         _world.Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
 
-        ThreadId thread = await RunToDoneAsync("build-with-review");
+        ThreadId thread = await RunToDoneAsync("build-with-review", AgentOrigin.Saffron);
 
         CommitState state = await _world.Fixture.Engine.Commits.ReadStateAsync(thread, Token);
         state.HasChanges.ShouldBeTrue();
@@ -72,7 +73,7 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
         }));
         _world.Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
 
-        ThreadId thread = await RunToDoneAsync("feature-cycle");
+        ThreadId thread = await RunToDoneAsync("feature-cycle", AgentOrigin.EveryProject);
 
         CommitState state = await _world.Fixture.Engine.Commits.ReadStateAsync(thread, Token);
         state.Files.Select(file => file.Path).ShouldContain("docs/decisions/0001-dark-theme.md");
@@ -91,11 +92,11 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
     private FakeTurn Turn(string returned, Action<string> act) =>
         _world.Acting(act).Emit(new OutputReturned(returned)).Emit(new TurnCompleted());
 
-    /// <summary>Runs <paramref name="workflow"/> from Saffron's own root to Done, accepting each gate and allowing each check once, as each appears.</summary>
-    private async Task<ThreadId> RunToDoneAsync(string workflow)
+    /// <summary>Runs <paramref name="workflow"/> from the root of <paramref name="origin"/> to Done, accepting each gate and allowing each check once, as each appears.</summary>
+    private async Task<ThreadId> RunToDoneAsync(string workflow, AgentOrigin origin)
     {
         IThreadService threads = _world.Threads;
-        StartThreadResult started = await threads.StartAsync(new ProjectSource(_world.ProjectId), "Add a dark theme", SnapshotWorld.Worktree, "workflow:" + workflow, AgentOrigin.Saffron, Token);
+        StartThreadResult started = await threads.StartAsync(new ProjectSource(_world.ProjectId), "Add a dark theme", SnapshotWorld.Worktree, "workflow:" + workflow, origin, Token);
         ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = _world.Fixture.Observe(thread);
         long answered = 0;

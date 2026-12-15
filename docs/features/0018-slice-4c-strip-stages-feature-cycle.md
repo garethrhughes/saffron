@@ -66,7 +66,7 @@ asking you to accept a feature document cannot open it (ADR 0058 point 12). The 
   or the project's `.saffron/reports/`, of 2 MiB at most. Markdown is drawn as the Agents screen draws it, other text as
   mono text, in a read-only view in the window (DQ-193). A refused path says why (outside the thread's folder, missing,
   too large, not text; DQ-194). Nothing is passed to the OS to open. The report opens the same way from Open report.
-- **AC-8** Saffron's own root holds `workflows/feature-cycle.yml` and agents `feature-intake`, `architect`, `infosec` and
+- **AC-8** (No longer shipped since [ADR 0071](../decisions/0071-saffron-ships-only-developer-reviewer-and-workflow-author.md).) Saffron's own root holds `workflows/feature-cycle.yml` and agents `feature-intake`, `architect`, `infosec` and
   `decision-log` beside the shipped `developer` and `reviewer`. They load with no problem; a project or home file of the
   same name takes each one's place as today. The workflow is the owner's shape (ADR 0061 point 6) and needs
   `project.commands.check`; without it it is listed with 4b's problem naming `check`. (Amended by
@@ -118,6 +118,10 @@ Measured with the `file-view-large` fixture (2 MiB less a byte: one 1 MiB line, 
 two runs each. No difference shows at that grain: the rows are cut up off the UI thread and only a screenful is drawn.
 
 ## 5. Feature cycle, shipped
+
+> Removed by [ADR 0071](../decisions/0071-saffron-ships-only-developer-reviewer-and-workflow-author.md) (2026-12-15):
+> Saffron no longer ships Feature cycle or these four agents. The files are kept as the tests' fixture,
+> `tests/Saffron.Engine.Tests/FeatureCycle/`, which `check-live.sh`'s S4c-1 copies into its scratch project.
 
 `src/Saffron.Core/Defaults/workflows/feature-cycle.yml` from `~/.saffron/workflows/feature.yml` (the owner's), minus the
 design loop and the `design_plan` inputs. New `src/Saffron.Core/Defaults/agents/` files: `feature-intake.md`,

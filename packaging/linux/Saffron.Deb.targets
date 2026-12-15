@@ -16,17 +16,7 @@
            Text="The .deb has no defaults/agents/developer.md under $(_DebInstallPrefix): Build with review could not run." />
     <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/reviewer.md')"
            Text="The .deb has no defaults/agents/reviewer.md under $(_DebInstallPrefix): Build with review could not run." />
-    <!-- Feature 0018, section 5: Feature cycle and the four agents it adds to the developer and reviewer. -->
-    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/workflows/feature-cycle.yml')"
-           Text="The .deb has no defaults/workflows/feature-cycle.yml under $(_DebInstallPrefix): Saffron's shipped Feature cycle would be missing." />
-    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/feature-intake.md')"
-           Text="The .deb has no defaults/agents/feature-intake.md under $(_DebInstallPrefix): Feature cycle could not run." />
-    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/architect.md')"
-           Text="The .deb has no defaults/agents/architect.md under $(_DebInstallPrefix): Feature cycle could not run." />
-    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/infosec.md')"
-           Text="The .deb has no defaults/agents/infosec.md under $(_DebInstallPrefix): Feature cycle could not run." />
-    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/decision-log.md')"
-           Text="The .deb has no defaults/agents/decision-log.md under $(_DebInstallPrefix): Feature cycle could not run." />
+    <!-- ADR 0071: Feature cycle and its four agents are no longer shipped; nothing of theirs is required here. -->
     <!-- Feature 0019, AC-9: the workflow-author agent and its skill, defaults/skills/saffron-workflows/**. -->
     <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/defaults/agents/workflow-author.md')"
            Text="The .deb has no defaults/agents/workflow-author.md under $(_DebInstallPrefix): Saffron's shipped workflow author would be missing." />

@@ -27,9 +27,11 @@
 # blocks (feature 0016, S4b-1 to S4b-4: a loop, the rounds card, a gate, a run step deciding an if, a report), and the
 # chip lists Saffron's own Build with review under the heading Saffron (S4b-0). The sixth, feature, is slice 4's exit
 # (feature 0018, AC-10; ADR 0061, point 8): with a HOME of its own, on a third throwaway project that has a check command
-# and nothing of Saffron's but .saffron/commands.yml, Saffron's own Feature cycle runs from a task to "ready to commit";
-# the driver approves each gate as a person would and allows the check each time it runs (S4c-1). It runs the shipped
-# agents, not ones written for the check, so it costs the most of the six launches. It runs only when PHASES names it.
+# and, in its .saffron, the Feature cycle and its four agents that Saffron shipped until ADR 0071 (copied from the tests'
+# fixture, tests/Saffron.Engine.Tests/FeatureCycle), Feature cycle runs from a task to "ready to commit"; the driver
+# approves each gate as a person would and allows the check each time it runs (S4c-1). Its developer and reviewer are
+# Saffron's shipped ones, not ones written for the check, so it costs the most of the six launches. It runs only when
+# PHASES names it.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -265,7 +267,8 @@ steps:
   - report: { from: all }
 CHECK
 # Slice 4's exit (S4c-1): a scratch project whose check command is its own tests.sh, which fails until greet.sh exists
-# and prints Hello, <name>. Nothing else of Saffron's is in it, so Feature cycle and its agents come from Saffron's root.
+# and prints Hello, <name>. Saffron no longer ships Feature cycle (ADR 0071, point 4): the scenario writes the workflow and
+# its four agents into the project's .saffron from the tests' fixture; the developer and reviewer come from Saffron's root.
 FEATURE="$ROOT/feature-$CANARY"
 mkdir -p "$FEATURE/.saffron" && git -C "$FEATURE" init -q -b main || fail "git init failed"
 cat > "$FEATURE/README.md" << 'FEATUREREADME'
@@ -284,6 +287,9 @@ FEATURETESTS
 cat > "$FEATURE/.saffron/commands.yml" << 'FEATURECOMMANDS'
 check: sh tests.sh
 FEATURECOMMANDS
+FEATURE_CYCLE="$REPO/tests/Saffron.Engine.Tests/FeatureCycle"
+[ -f "$FEATURE_CYCLE/workflows/feature-cycle.yml" ] || fail "no Feature cycle fixture at $FEATURE_CYCLE"
+cp -r "$FEATURE_CYCLE/agents" "$FEATURE_CYCLE/workflows" "$FEATURE/.saffron/" || fail "copying the Feature cycle fixture failed"
 git -C "$FEATURE" add . && git -C "$FEATURE" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
 for part in agents RULES.md rules templates; do
   [ -e "$REPO/.claude/$part" ] && cp -r "$REPO/.claude/$part" "$AGENTS/.claude/"
@@ -314,7 +320,7 @@ for phase in $PHASES; do
   case "$phase" in
     agents|workflows|feature)
       # A HOME of its own unless AGENTS_PRIVATE_HOME=off says otherwise, out loud (infosec 2026-12-07, L-2). Saffron's
-      # own root is offered only outside the home folder, so the feature phase needs one to see Feature cycle.
+      # own root is offered only outside the home folder, so the feature phase needs one to see its developer and reviewer.
       case "${AGENTS_PRIVATE_HOME-1}" in
         1) private=1 ;;
         off) private= ; echo "check-live: the $phase launch uses your real HOME and its ~/.saffron" >&2 ;;

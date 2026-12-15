@@ -1,3 +1,6 @@
+# The tests' own Feature cycle (ADR 0071): the workflow Saffron shipped until then, kept so that the engine features built
+# for it stay tested. Its agents are beside it in ../agents; the developer and reviewer are Saffron's own. check-live.sh's S4c-1
+# copies these files into its scratch project's .saffron.
 name: Feature cycle
 description: A feature from request to ready to commit. Intake and your sign-off, a proposal and your sign-off, build, check and review rounds, a security review every round, the decision log, a closing review and a report. A check command in the project's .saffron/commands.yml is recommended, not needed; without one no tests run and the reviews alone decide.
 inputs:

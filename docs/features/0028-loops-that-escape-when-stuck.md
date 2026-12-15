@@ -43,7 +43,8 @@ A Feature cycle ran four build rounds on three failures that had already failed 
 - A timeout is never 0.
 
 **AC-4. The shipped workflows and the owner's file use it.**
-- `feature-cycle.yml` and `build-with-review.yml` under `src/Saffron.Core/Defaults/workflows`:
+- `feature-cycle.yml` and `build-with-review.yml` under `src/Saffron.Core/Defaults/workflows` (`feature-cycle.yml` removed by
+  [ADR 0071](../decisions/0071-saffron-ships-only-developer-reviewer-and-workflow-author.md); now a test fixture):
   - set the loop's check condition on `checks.new_exit_code == 0`;
   - pass `baseline_failures` and `new_failures` to the developer and reviewer.
 - If Build with review has no baseline step, add one in the same way as the Feature cycle.

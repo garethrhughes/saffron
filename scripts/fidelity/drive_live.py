@@ -22,8 +22,8 @@ data folder:
   workflows slice 4a, on the same project and HOME: the hand-written workflow "Relay pair" chosen in the chip's Workflows
           section runs sower then reaper; both step header rows show their outcome, and reaper returns the word sower
           returned, which it was given only through with: (feature 0013, AC-1, AC-5, AC-6, AC-8)
-  feature  slice 4's exit (feature 0018, AC-10; ADR 0061, point 8), on a third project with a HOME of its own: Saffron's
-          own Feature cycle runs from a task to "ready to commit", each gate approved as a person would, the project's
+  feature  slice 4's exit (feature 0018, AC-10; ADR 0061, point 8), on a third project with a HOME of its own: the
+          Feature cycle check-live.sh wrote into its .saffron (ADR 0071) runs from a task to "ready to commit", each gate approved as a person would, the project's
           check command allowed once each time it runs; the strip and Stages are looked at on the way (S4c-1)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
@@ -1410,7 +1410,7 @@ def s4c1(attempt):
     verdicts = [o.get("verdict") for o in outputs(tid, "reviewer")]
     written = [p.get("path") for _, _, p in events(tid, ("report_written",))]
     greet = file_with(workspace_dir(tid), "greet.sh")
-    # Every shipped step ran, or was passed over by its condition: the architect and its sign-off for a change the intake
+    # Every Feature cycle step ran, or was passed over by its condition: the architect and its sign-off for a change the intake
     # called trivial. Infosec always runs (the owner, 2026-12-14: "Always").
     trivial = [o.get("trivial") for o in outputs(tid, "intake")][-1:] == [True]
     # The closing review of the tree as it will be committed runs last, after the decision log (ADR 0063).
