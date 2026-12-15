@@ -52,10 +52,23 @@ internal static class LaidOut
         public Size GetDesiredSize(double widthConstraint, double heightConstraint) => VirtualView switch
         {
             ICrossPlatformLayout layout => layout.CrossPlatformMeasure(widthConstraint, heightConstraint),
+            Label { LineBreakMode: LineBreakMode.WordWrap } label => Wrapped(label, widthConstraint),
             Label label => new Size((label.Text?.Length ?? 0) * CharacterWidth, LineHeight),
             IView view => new Size(Math.Max(0, view.Width), Math.Max(0, view.Height)),
             _ => Size.Zero,
         };
+
+        // A label that wraps takes as many lines as its text needs at the width it is given.
+        private static Size Wrapped(Label label, double widthConstraint)
+        {
+            double wide = (label.Text?.Length ?? 0) * CharacterWidth;
+            if (double.IsInfinity(widthConstraint) || widthConstraint <= 0 || wide <= widthConstraint)
+            {
+                return new Size(wide, LineHeight);
+            }
+
+            return new Size(widthConstraint, Math.Ceiling(wide / widthConstraint) * LineHeight);
+        }
 
         public void PlatformArrange(Rect frame)
         {
@@ -75,6 +88,11 @@ internal static class LaidOut
 
         public void Invoke(string command, object? args = null)
         {
+            // A focus request waits for an answer: the stand-in takes the focus.
+            if (args is FocusRequest request)
+            {
+                request.TrySetResult(true);
+            }
         }
 
         public void DisconnectHandler() => VirtualView = null;

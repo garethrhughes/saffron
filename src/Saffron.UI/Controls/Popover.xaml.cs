@@ -51,7 +51,12 @@ public sealed partial class Popover : ContentView
     {
         InitializeComponent();
         SizeChanged += (_, _) => Reposition();
+        // Each of these measures again; setting the height raises SizeChanged once more, and ApplyScrollHeight sets nothing
+        // when the height is already right, which is what ends the cycle.
         Rows.SizeChanged += (_, _) => ApplyScrollHeight();
+        Scroll.SizeChanged += (_, _) => ApplyScrollHeight();
+        Rows.ChildAdded += (_, _) => QueueScrollHeight();
+        Rows.ChildRemoved += (_, _) => QueueScrollHeight();
         ApplyScrollHeight();
     }
 
@@ -136,14 +141,46 @@ public sealed partial class Popover : ContentView
     // height is the scroll view's.
     private void ApplyScrollHeight()
     {
-        double most = Metrics.Popover.ListMaxHeight - (List?.ShowsFilter == true ? Metrics.Popover.FilterBlockHeight : 0);
-        double width = Rows.Width > 0 ? Rows.Width : Metrics.Popover.MaxWidth - (2 * (Metrics.Popover.Border + Metrics.Popover.Padding));
+        double width = Rows.Width > 0 ? Rows.Width : RowsWidthBeforeLayout();
         double content = Rows.Children.Count == 0 ? 0 : ((IView)Rows).Measure(width, double.PositiveInfinity).Height;
-        double height = content > 0 ? Math.Min(content, most) : -1;
+        double height = ScrollHeight(content, List?.ShowsFilter == true);
         if (Math.Abs(Scroll.HeightRequest - height) > double.Epsilon)
         {
             Scroll.HeightRequest = height;
         }
+    }
+
+    // Before the rows have a width (a closed popover is not laid out) they are measured at the width they will be drawn at:
+    // the list's own, or the widest a surface goes. A wrapping row measured wider than that comes back too short.
+    private double RowsWidthBeforeLayout()
+    {
+        double surface = List?.Width ?? Metrics.Popover.MaxWidth;
+        return surface - (2 * (Metrics.Popover.Border + Metrics.Popover.Padding));
+    }
+
+    /// <summary>The scroll view's height for rows of the measured height: theirs up to the cap, or -1 (the default) with no rows.</summary>
+    public static double ScrollHeight(double content, bool showsFilter)
+    {
+        double most = Metrics.Popover.ListMaxHeight - (showsFilter ? Metrics.Popover.FilterBlockHeight : 0);
+        return content > 0 ? Math.Min(content, most) : -1;
+    }
+
+    // Filling N rows raises N child changes: one measure after them all, once the rows have been laid out.
+    private bool scrollHeightQueued;
+
+    private void QueueScrollHeight()
+    {
+        if (scrollHeightQueued)
+        {
+            return;
+        }
+
+        scrollHeightQueued = true;
+        Dispatcher.Dispatch(() =>
+        {
+            scrollHeightQueued = false;
+            ApplyScrollHeight();
+        });
     }
 
     private void OnShownChanged(object? sender, NotifyCollectionChangedEventArgs args) => Dispatcher.Dispatch(ApplyScrollHeight);
@@ -157,6 +194,7 @@ public sealed partial class Popover : ContentView
         }
 
         Reposition();
+        QueueScrollHeight(); // after the layout pass that gives the rows their width, not at the fallback width
         Dispatcher.Dispatch(FocusInside);
     }
 

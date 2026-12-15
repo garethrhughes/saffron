@@ -1,0 +1,51 @@
+{
+ "frame": "The agent chip's list opened on the new-thread composer (no frame)",
+ "title": "The agent list, as tall as its wrapping rows, at 960 by 640.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "popover-rows",
+   "x": 309,
+   "y": 338.6,
+   "w": 330,
+   "h": 296
+  },
+  {
+   "tag": "div",
+   "label": "option-assistant",
+   "x": 309,
+   "y": 338.6,
+   "w": 330,
+   "h": 67
+  },
+  {
+   "tag": "div",
+   "label": "option-reviewer",
+   "x": 309,
+   "y": 430.95,
+   "w": 330,
+   "h": 67
+  },
+  {
+   "tag": "div",
+   "label": "option-triage",
+   "x": 309,
+   "y": 523.3,
+   "w": 330,
+   "h": 67
+  },
+  {
+   "tag": "div",
+   "label": "option-Import agents from a folder…",
+   "x": 309,
+   "y": 602.15,
+   "w": 330,
+   "h": 32
+  }
+ ]
+}

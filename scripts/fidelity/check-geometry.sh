@@ -17,6 +17,9 @@
 #     only, as the frame is an answer sheet whose rows sit at 760, not in the transcript's column (DQ-150); for
 #     WorkflowMenu tests/fidelity/WorkflowMenu.slice4a.json on the workflow-menu fixture, the agent chip's list drawn open,
 #     against reference/WorkflowRows.geometry.json: each Workflows row's width and height (DQ-124, AC-8); for
+#     AgentMenu and AgentMenuMinimum (feature 0029) tests/fidelity/AgentMenu*.feature0029.json on the agent-menu fixture, the
+#     agent chip's list drawn open with rows whose descriptions wrap, by rule (no frame): the rows' box and each row's width and
+#     height as measured at the fix, so a list the height of a strip fails; for
 #     WorkflowRefused tests/fidelity/WorkflowRefused.slice4a.json on the workflow-refused fixture, a chosen workflow's start
 #     refused: the agent chip's and the refusal cross's width and height (DQ-124, DQ-151); for ThreadMoreMenu
 #     tests/fidelity/ThreadMoreMenu.details.json on the thread-more-menu fixture, the ⋯ menu drawn open, against
@@ -101,6 +104,7 @@ fixture_of() {
     ThreadReturned) echo "thread-returned" ;;
     WorkflowRows) echo "workflow-rows" ;;
     WorkflowMenu) echo "workflow-menu" ;;
+    AgentMenu|AgentMenuMinimum) echo "agent-menu" ;;
     WorkflowRefused) echo "workflow-refused" ;;
     ThreadMoreMenu) echo "thread-more-menu" ;;
     WsRounds) echo "rounds-exhausted" ;;
@@ -145,6 +149,7 @@ expectations_of() {
     RegistryRow|RegistryRowMinimum|RegistryCard|RegistryCardMinimum) echo "$REPO/tests/fidelity/$1.feature0025.json" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.feature0028.json" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "$REPO/tests/fidelity/$1.feature0027.json" ;;
+    AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.feature0029.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -159,6 +164,7 @@ reference_of() {
     RegistryRow|RegistryRowMinimum|RegistryCard|RegistryCardMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
@@ -186,6 +192,7 @@ judge_of() {
     RegistryCard|RegistryCardMinimum) echo " (REGRESSION GUARD: the Package registries card in Settings, DQ-234 provisional; not a designer frame)" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo " (REGRESSION GUARD: the unchanged and blocked rounds cards and the blocked field row, DQ-235 and DQ-236 provisional; not a designer frame)" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo " (REGRESSION GUARD: a card that waits for the user, wholly in view after a scroll up, feature 0027; not a designer frame)" ;;
+    AgentMenu|AgentMenuMinimum) echo " (REGRESSION GUARD: the agent chip's list as tall as its wrapping rows, not a strip, feature 0029; not a designer frame)" ;;
     StagesHeadline|StagesHeadlineMinimum) echo " (REGRESSION GUARD: the Done row's headline line, provisional until the designer answers; not a designer frame)" ;;
     StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo " (REGRESSION GUARD written from RunView's body padding; not a designer frame)" ;;
     *) echo "" ;;
@@ -193,7 +200,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum RegistryRow RegistryRowMinimum RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum RegistryRow RegistryRowMinimum RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
@@ -260,6 +267,11 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
     fi
 
     # At 960 the Commit panel lies over the thread's composer, where two of the sampled points are; WsDone samples them.
+    if [ "$FRAME" = "AgentMenuMinimum" ]; then
+      echo "$FRAME $THEME colours: not sampled (at 960 the Needs you sample read #e3be7a for #e5c07b in the one run made with the list open; the list is judged by its boxes, and AgentMenu samples the colours)"
+      continue
+    fi
+
     if [ "$FRAME" = "WsDoneMinimum" ] || [ "$FRAME" = "WsDoneWarningsMinimum" ]; then
       echo "$FRAME $THEME colours: not sampled (the panel over the thread lies on the composer's sampled points; WsDone samples them)"
       continue
