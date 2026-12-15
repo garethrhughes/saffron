@@ -204,7 +204,9 @@ owner keeps registry access on by default and re-confirmed ADR 0068 point 4 afte
   whose sender ends its side still gets its reply. A failed copy, the idle timer or the run's end still closes both.
 - **A forwarder that fails at run time takes registry access away, never commands.** When the self-test with registries
   fails, the runner logs 1131 `forwarder_failed`, the ordinary self-test is the gate, and every later run goes without a
-  proxy (1131 again). The forwarder's mode writes a `saffron: forward:` line for any failure at run time too. Tested with
+  proxy (1131 again). Only a failed probe or a start failure counts as the forwarder's; a self-test refused for a host
+  socket or the platform refuses commands as before. Without a socket folder no run can have a proxy, so there is no
+  separate self-test with registries. The forwarder's mode writes a `saffron: forward:` line for any failure at run time too. Tested with
   `/usr/bin/env false` as the forwarder, in the real sandbox and in the engine.
 - **The list is read when each command runs**, not when the turn began: access turned off, or a host removed, while a
   command waits on its card applies to that command.
