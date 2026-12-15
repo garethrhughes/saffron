@@ -191,6 +191,9 @@ public sealed record RequestPayload(
 
     /// <summary>Feature 0028, AC-5: a loop's request, true when the blocked step is outside any loop.</summary>
     public bool? Held { get; init; }
+
+    /// <summary>ADR 0069, amendment 2: a loop's request, true when the blocked agent's round changed the folder and ran to its end.</summary>
+    public bool? RoundRan { get; init; }
 }
 
 /// <summary>

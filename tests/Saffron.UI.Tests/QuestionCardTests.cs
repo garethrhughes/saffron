@@ -116,6 +116,16 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
+    public void A_blocked_card_whose_round_ran_to_its_end_says_the_checks_and_review_ran()
+    {
+        // ADR 0069, amendment 2: the round changed the folder, so its later steps ran before the loop stopped.
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", RoundRan = true };
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
+
+        card.Body.ShouldBe("The rest of this round ran, then the loop stopped. What the agent said is below. Your choice applies to this thread only.");
+    }
+
+    [Fact]
     public void A_blocked_step_outside_a_loop_offers_to_try_it_again()
     {
         RoundsCard held = new(40, 0, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", OutsideLoop = true };

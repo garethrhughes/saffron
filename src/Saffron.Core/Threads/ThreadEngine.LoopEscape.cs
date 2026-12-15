@@ -90,6 +90,36 @@ internal sealed partial class ThreadEngine
         }
     }
 
+    /// <summary>
+    /// ADR 0069, amendment 2: sets <see cref="ThreadWorkflow.BlockedRoundChanged"/> when the agent step at the cursor, in a loop,
+    /// returned <c>blocked</c> (<paramref name="returned"/>) and the folder is not as its round started. A thread with no folder,
+    /// a round whose start was not seen, and a capture that failed all leave it false: the round then ends at once.
+    /// </summary>
+    private async Task MeasureBlockedRoundAsync(ThreadEntry entry, System.Text.Json.JsonElement returned, CancellationToken cancellationToken)
+    {
+        SnapshotPlace place;
+        string started;
+        lock (entry.Gate)
+        {
+            if (entry.Workflow is not ThreadWorkflow { Current: AgentBlock } workflow || string.IsNullOrWhiteSpace(BlockedField.Of(returned))
+                || workflow.RoundStartTree() is not string tree || PlaceOf(entry) is not SnapshotPlace found)
+            {
+                return;
+            }
+
+            (place, started) = (found, tree);
+        }
+
+        string? now = await CaptureRoundAsync(entry, place, cancellationToken).ConfigureAwait(false);
+        lock (entry.Gate)
+        {
+            if (entry.Workflow is ThreadWorkflow workflow)
+            {
+                workflow.BlockedRoundChanged = now is not null && !string.Equals(now, started, StringComparison.Ordinal);
+            }
+        }
+    }
+
     /// <summary>The id of the tree of the thread's folder now, or null when it could not be captured within the after-turn budget.</summary>
     private async Task<string?> CaptureRoundAsync(ThreadEntry entry, SnapshotPlace place, CancellationToken cancellationToken)
     {

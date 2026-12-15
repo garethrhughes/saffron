@@ -86,12 +86,47 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>Feature 0028, AC-5: the step whose <c>blocked</c> ended the loop or holds the thread; null for none.</summary>
     public string? BlockedBy { get; set; }
 
+    /// <summary>ADR 0069, amendment 2: the blocked agent's round changed the folder, so its checks and review ran before the loop ended.</summary>
+    public bool BlockedRoundRan { get; set; }
+
     /// <summary>
     /// Feature 0028, AC-1: the thread's diff as the round that ends now left it, as the id of the tree Saffron captured (a hash,
     /// never a file's contents); <see cref="string.Empty"/> for a thread with no folder; null when not measured, which leaves
     /// the round unjudged. Set just before the walk that ends a round, and cleared by the walk taken.
     /// </summary>
     public string? RoundDiff { get; set; }
+
+    /// <summary>
+    /// ADR 0069, amendment 2: the step that just ran said it is blocked and its round has changed the thread's folder so far.
+    /// Set just before the walk after that step, and cleared by the walk taken.
+    /// </summary>
+    public bool BlockedRoundChanged { get; set; }
+
+    /// <summary>
+    /// ADR 0069, amendment 2: the round of the innermost loop (<see cref="WorkflowWalker.RoundKey"/>) whose start Saffron saw, and
+    /// the id of the folder's tree as its first snapshot had it (a hash, never a file's contents). Held in memory only: after a
+    /// restart a round's start is not known, and a blocked agent then ends its round at once, as before the amendment.
+    /// </summary>
+    public (string Round, string Tree)? RoundStart { get; private set; }
+
+    /// <summary>
+    /// Notes <paramref name="tree"/>, the folder as the step at the cursor begins, as the start of its round when no step of
+    /// that round has noted one.
+    /// </summary>
+    public void NoteRoundStart(string tree)
+    {
+        if (Walker.RoundKey(Frames) is string round && RoundStart?.Round != round)
+        {
+            RoundStart = (round, tree);
+        }
+    }
+
+    /// <summary>The tree the round at the cursor started with, or null when its start was not seen.</summary>
+    public string? RoundStartTree() =>
+        Walker.RoundKey(Frames) is string round && RoundStart is (string started, string tree) && started == round ? tree : null;
+
+    /// <summary>The round of the innermost loop the step's latest execution ran in; null for none, or outside every loop.</summary>
+    public int? RoundOf(string stepId) => OutputRounds.GetValueOrDefault(stepId);
 
     /// <summary>Feature 0028, AC-1: the last round each loop recorded, by <see cref="RoundFingerprint.Key"/>, from its <c>condition</c> events.</summary>
     public Dictionary<string, RoundMark> Rounds { get; } = new(StringComparer.Ordinal);
@@ -298,6 +333,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         Frames = walk.Frames;
         Held = walk.Stop == WalkStop.Held;
         RoundDiff = null;
+        BlockedRoundChanged = false;
         foreach (ConditionEvaluated condition in walk.Events.OfType<ConditionEvaluated>())
         {
             if (condition is { Fingerprint: string fingerprint, Round: int round })
@@ -309,11 +345,13 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         if (walk.Ended is LoopEndReason ended)
         {
             LoopEnd = ended;
-            BlockedBy = ended == LoopEndReason.Blocked ? BlockedStep(walk) : null;
+            string? ranOn = walk.Events.OfType<ConditionEvaluated>().LastOrDefault(condition => condition.Ended is not null)?.BlockedStep;
+            BlockedBy = ended != LoopEndReason.Blocked ? null : ranOn ?? BlockedStep(walk);
+            BlockedRoundRan = ended == LoopEndReason.Blocked && ranOn is not null;
         }
         else
         {
-            (LoopEnd, BlockedBy) = (null, null);
+            (LoopEnd, BlockedBy, BlockedRoundRan) = (null, null, false);
         }
     }
 
@@ -384,6 +422,11 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         public string? RoundDiff => workflow.RoundDiff;
 
         public RoundMark? LastRound(string loopKey) => workflow.LastRound(loopKey);
+
+        public bool BlockedRoundChanged => workflow.BlockedRoundChanged;
+
+        // The step that completes ran in the round at the cursor; its output is not yet the workflow's.
+        public int? RoundOf(string stepId) => stepId == step ? workflow.Walker.Place(workflow.Frames)?.Round : workflow.RoundOf(stepId);
     }
 }
 

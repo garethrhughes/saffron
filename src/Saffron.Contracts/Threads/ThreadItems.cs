@@ -266,6 +266,12 @@ public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent)
 
     /// <summary>The gate whose answer is the part of the loop's condition not met (feature 0028, round 2; infosec I-1); null for none.</summary>
     public string? Gate { get; init; }
+
+    /// <summary>
+    /// A blocked agent's round changed the working tree, so the rest of the round (its checks and review) ran before the loop
+    /// stopped (ADR 0069, amendment 2). False when the round stopped at the agent.
+    /// </summary>
+    public bool RoundRan { get; init; }
 }
 
 /// <summary>The words a gate's answer is written with (feature 0016, section 5; ADR 0058, point 4). A gate may list others.</summary>

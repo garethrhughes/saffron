@@ -326,3 +326,34 @@ The follow-up merged on main (c148c11) with the reviewer passing it with comment
     cannot be taken; a pipeline exits 0; the HUP, QUIT, USR1, USR2 and ALRM signals (USR1, USR2 and ALRM red before).
   - `SandboxProbeTests.A_command_s_own_fd_3_never_gets_saffrons_lines` covers the fd 3 case in the real sandbox.
 
+## As built, amendment 2 (blocked is for being stuck)
+
+ADR 0069, amendment 2 (owner, 2026-12-15). In the owner's thread a Feature cycle developer did its round's work, then
+returned `blocked` over two review findings it left. The loop stopped before the reviewer saw the round.
+
+- **Wording.** `SaffronPreamble.Blocked`, `BlockedField.Description` and the shipped developer now say `blocked` is only
+  for when nothing more can be done and another round would repeat the same result. Findings the agent chose not to do,
+  or that need a decision, go in its summary.
+- **A changed round goes on to review.** When an agent step in a loop returns `blocked`, the engine captures the folder's
+  tree (the same capture as the round fingerprint) and compares it with the tree at the round's start. The round's start
+  is the newest snapshot as the round's first step begins, kept in memory as `ThreadWorkflow.RoundStart`.
+  - Changed: the walker goes on (`IWorkflowValues.BlockedRoundChanged`), so the check and the reviewer run. At the round's
+    end, if `until` is not met, the loop ends Blocked and asks (or fails under `on_exhausted: fail`), whatever its
+    `on_exhausted`, with the agent's reason on the card. The card says the rest of the round ran (`RoundsCard.RoundRan`,
+    kept in the `request` event so a restart asks the same way).
+  - Not changed, or not known: `blocked` ends the round at once, as before. Not known covers the Scratchpad (no folder),
+    a capture that failed, and a round whose start was not seen. A restart in the middle of a round forgets its start, and
+    a blocked agent then stops the round at once.
+- **`until` met in a blocked but changed round: the loop ends normally (decided on record).** The round did what the loop
+  waits for, so the agent's word does not override the reviewer's pass. The agent's reason stays on its returned block.
+  This was the coordinator's suggestion.
+- **Tests (engine, fake provider).** In `LoopEscapeTests`:
+  - a changed round reaches the check and the reviewer, then asks with the reason (red before the change);
+  - a round that changed nothing stops at the developer (a guard, shown to fail when the change test is forced on);
+  - a changed round that then passes ends the loop and runs the next step, with `blocked` still on the developer's output
+    (red before the change).
+  - Wording tests are in `SaffronPreambleTests` and `ReturnsDeclarationTests`, and the card's sentence is in
+    `QuestionCardTests`; each was red first.
+- **Placeholder.** The card's new sentence, "The rest of this round ran, then the loop stopped.", waits on the designer
+  with the other blocked sentences (DQ-236).
+

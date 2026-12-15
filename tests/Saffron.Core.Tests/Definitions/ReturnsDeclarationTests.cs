@@ -81,6 +81,17 @@ public sealed class ReturnsDeclarationTests
     }
 
     [Fact]
+    public void The_schema_reserves_blocked_for_when_another_round_would_repeat_the_same_result()
+    {
+        // ADR 0069, amendment 2: findings left undone or needing a decision go in the summary, not in blocked.
+        using JsonDocument schema = JsonDocument.Parse(ReturnsDeclaration.Default.ToJsonSchema());
+
+        string description = schema.RootElement.GetProperty("properties").GetProperty("blocked").GetProperty("description").GetString()!;
+        (description.Contains("another round would repeat the same result", StringComparison.Ordinal),
+            description.Contains("in your summary", StringComparison.Ordinal)).ShouldBe((true, true));
+    }
+
+    [Fact]
     public void A_declared_field_named_blocked_is_refused()
     {
         Should.Throw<DefinitionFormatException>(() => Returns("  blocked: { type: text }\n")).Message.ShouldContain("blocked is reserved");
