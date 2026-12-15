@@ -43,6 +43,9 @@ public abstract partial class QuestionCardRow : TranscriptRow
 
     public abstract string Title { get; }
 
+    /// <summary>The engine's request this card answers: a new one is brought into view once (feature 0027).</summary>
+    public abstract long RequestSeq { get; }
+
     /// <summary>The card is a group named by its title.</summary>
     public string AccessibleName => Title;
 
@@ -131,6 +134,8 @@ public sealed class RoundsCardRow : QuestionCardRow
 
     public RoundsCard Card { get; }
 
+    public override long RequestSeq => Card.RequestSeq;
+
     public override string Title => RunSentences.RoundsTitle(Card.Rounds, Card.Agent);
 
     public override string Body => RunSentences.RoundsBody;
@@ -172,6 +177,8 @@ public sealed class GateCardRow : QuestionCardRow
     }
 
     public GateCard Card { get; }
+
+    public override long RequestSeq => Card.RequestSeq;
 
     public override string Title => Card.Kind == GateCardKind.CheckFailsBefore ? RunSentences.CheckFailsBefore : RunSentences.GateTitle(Card.Step);
 

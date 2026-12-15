@@ -1,0 +1,59 @@
+{
+ "frame": "A card that waits for the user, arriving after a scroll up (no frame)",
+ "title": "An approval card arriving after the user scrolled up, at 960 by 640.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "list",
+   "label": "transcript",
+   "x": 304,
+   "y": 102,
+   "w": 656,
+   "h": 427
+  },
+  {
+   "tag": "span",
+   "label": "card-needs-you",
+   "x": 343.5,
+   "y": 336.15,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "card-reason",
+   "x": 343,
+   "y": 406.3,
+   "w": 578,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 343,
+   "y": 467.3,
+   "w": 93,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Always allow this exact command",
+   "x": 444,
+   "y": 467.3,
+   "w": 231,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 683,
+   "y": 467.3,
+   "w": 58,
+   "h": 32
+  }
+ ]
+}

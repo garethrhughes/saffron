@@ -95,6 +95,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private ApprovalCardRow? _approval;
     private QuestionCardRow? _question;
 
+    // The request whose card was last brought into view (feature 0027): each is brought in once, never again while it shows.
+    private long? _revealedRequest;
+
     /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
     public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null)
     {
@@ -462,6 +465,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     _card = null;
                     _approval = null;
                     _question = null;
+                    _revealedRequest = null;
                     _newestStep = null;
                     Rows.Reset(reset.Snapshot.Items.SelectMany(RowsFor));
                     Regroup(0, Rows.Count);
@@ -1614,10 +1618,27 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         Rows.Add(row);
+        RevealWaiting(row.RequestSeq);
         if (appears)
         {
             Announced?.Invoke(RunSentences.WorkflowWaiting);
         }
+    }
+
+    /// <summary>
+    /// Feature 0027: a card that waits for the user, just added as the last row, is brought wholly into view even when the
+    /// user had scrolled up, because it is what the thread waits on. Once per request: the same request shown again (its
+    /// "more waiting" count changed) leaves a user who scrolled away to read where they are. Focus is not moved (D-19).
+    /// </summary>
+    private void RevealWaiting(long requestSeq)
+    {
+        if (_revealedRequest == requestSeq)
+        {
+            return;
+        }
+
+        _revealedRequest = requestSeq;
+        Rows.RevealEnd();
     }
 
     private void RemoveCardRow(TranscriptRow card)
@@ -1649,6 +1670,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _approval = new ApprovalCardRow(card, AnswerFromCardAsync);
         Rows.Add(_approval);
+        RevealWaiting(card.RequestSeq);
         if (appears)
         {
             Announced?.Invoke(RunSentences.AgentWaiting);

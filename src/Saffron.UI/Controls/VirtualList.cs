@@ -239,6 +239,7 @@ public sealed class VirtualList : ScrollView
             old.Inserted -= OnInserted;
             old.Removed -= OnRemoved;
             old.Invalidated -= OnInvalidated;
+            old.EndRevealed -= OnEndRevealed;
         }
 
         if (now is not null)
@@ -247,6 +248,7 @@ public sealed class VirtualList : ScrollView
             now.Inserted += OnInserted;
             now.Removed += OnRemoved;
             now.Invalidated += OnInvalidated;
+            now.EndRevealed += OnEndRevealed;
         }
 
         OnReset();
@@ -296,6 +298,17 @@ public sealed class VirtualList : ScrollView
     private void OnInvalidated(int index)
     {
         _layout.Invalidate(index);
+        Refresh();
+    }
+
+    /// <summary>
+    /// The last row waits for the user (feature 0027): the view goes to the end, where that row is whole and at the bottom,
+    /// and follows it again. Only this once: a user who then scrolls up is left where they go.
+    /// </summary>
+    private void OnEndRevealed()
+    {
+        _layout.StickToBottom = true;
+        _restore = null;
         Refresh();
     }
 
