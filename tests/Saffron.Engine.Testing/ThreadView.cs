@@ -20,6 +20,15 @@ public sealed class ThreadView : IAsyncDisposable
 
     private readonly Func<Task>? _settle;
 
+    /// <summary>Whether this view has been shown the thread working, waiting for the user or queued.</summary>
+    private bool _seenAtWork;
+
+    /// <summary>
+    /// Whether the thread's latest rest (Done, Failed or Stopped) came after this view saw it at work; cleared when the view
+    /// sees it at work again, so a rest before a Retry refutes nothing after it (review M9).
+    /// </summary>
+    private bool _restedAfterWork;
+
     /// <param name="settle">
     /// Awaited after a waited-for condition is met, before the wait returns. The engine tells its observers of a
     /// change when the write for it is queued, a moment before it is committed; a test that reads the database
@@ -99,6 +108,12 @@ public sealed class ThreadView : IAsyncDisposable
         lock (_gate)
         {
             already = condition(this);
+            if (!already && refuted?.Invoke(this) is string why)
+            {
+                // Feature 0026, AC-1: a wait that can no longer succeed when it begins fails at once too.
+                throw new InvalidOperationException(why);
+            }
+
             if (!already)
             {
                 _waiters.Add((condition, refuted, met));
@@ -114,7 +129,7 @@ public sealed class ThreadView : IAsyncDisposable
             }
             catch (TimeoutException)
             {
-                throw Patience.RanOut("a condition on a thread's view", limit);
+                throw Patience.RanOut("a condition on a thread's view, which showed " + Shown(), limit);
             }
         }
 
@@ -154,6 +169,13 @@ public sealed class ThreadView : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Waits for something the thread shows while it is at work or waiting for the user, such as a card (feature 0026,
+    /// AC-1). Once this view has seen the thread at work and then seen it come to rest as Done, Failed or Stopped, the
+    /// wait fails at once, saying so, where it would otherwise run to its limit.
+    /// </summary>
+    public Task WaitWhileAtWorkAsync(Func<ThreadView, bool> condition) => WaitForAsync(condition, refuted: CameToRest());
+
     public Task WaitForStateAsync(ThreadState state) => WaitForAsync(view => view.Header?.State == state, refuted: EndedOtherwise(state, userMessages: null));
 
     /// <summary>Waits until the thread holds <paramref name="userMessages"/> messages from the user and is in <paramref name="state"/>: the end of that turn, not of an earlier one.</summary>
@@ -188,6 +210,37 @@ public sealed class ThreadView : IAsyncDisposable
                 ? $"Waiting for {awaited}: the thread came to rest as {now} instead."
                 : null;
         };
+    }
+
+    /// <summary>
+    /// What the view showed when a wait ran out (feature 0026, AC-1): the thread's state and reason, and which cards were
+    /// up, so the next one to run out says where the thread stood. States and counts only, never a command or its output.
+    /// </summary>
+    private string Shown()
+    {
+        lock (_gate)
+        {
+            string state = Header is ThreadHeader header ? $"{header.State} ({header.Reason})" : "no header";
+            return $"{state}, {(Approval is null ? "no approval card" : "an approval card")}, {(Gate is null ? "no sign-off card" : "a sign-off card")}, {_items.Count} items after {_batches.Count} batches";
+        }
+    }
+
+    /// <summary>Refutes a wait once this view has seen the thread at work and then at rest as Done, Failed or Stopped.</summary>
+    private static Func<ThreadView, string?> CameToRest() => view =>
+        view._restedAfterWork ? $"The thread came to rest as {view.Header!.State} instead." : null;
+
+    /// <summary>Notes the state the view was shown. Under the view's lock.</summary>
+    private void Saw(ThreadState state)
+    {
+        if (state is ThreadState.Working or ThreadState.NeedsYou or ThreadState.Queued)
+        {
+            _seenAtWork = true;
+            _restedAfterWork = false;
+        }
+        else if (state is ThreadState.Done or ThreadState.Failed or ThreadState.Stopped)
+        {
+            _restedAfterWork = _seenAtWork;
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -251,6 +304,7 @@ public sealed class ThreadView : IAsyncDisposable
         {
             case ThreadReset reset:
                 Header = reset.Snapshot.Header;
+                Saw(Header.State);
                 Composer = reset.Snapshot.Composer;
                 Failure = reset.Snapshot.Failure;
                 Approval = reset.Snapshot.Approval;
@@ -274,6 +328,7 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case HeaderChanged header:
                 Header = header.Header;
+                Saw(Header.State);
                 break;
             case RoundsCardChanged rounds:
                 Rounds = rounds.Card;

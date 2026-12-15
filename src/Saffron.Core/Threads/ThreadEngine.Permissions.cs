@@ -1,12 +1,16 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
+using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
+using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
 
@@ -162,6 +166,13 @@ internal sealed partial class ThreadEngine
 
         // A large input goes to a blob before the event that names it is queued (feature 0002, section 4.3).
         BlobWrite? blob = known ? null : WriteBlob(entry, request.InputJson);
+
+        // Feature 0026, round 3 (infosec R2-1): the project's command earns a thread rule only while the last commit lists it.
+        string? named = runStep is null ? ListedCommandOf(entry, request, folders) : runStep.Source.ProjectCommand;
+        LastCommit? lastCommit = named is not null && request.Command is string line
+            ? await LastCommitOfAsync(entry, named, line, cancellationToken).ConfigureAwait(false)
+            : null;
+        bool committed = lastCommit is LastCommit answer && OffersThreadRule(named, answer);
         PendingApproval? pending = null;
         PermissionEvaluation evaluation;
         ThreadRow? row = null;
@@ -176,8 +187,12 @@ internal sealed partial class ThreadEngine
 
             List<WriteOp> ops = [];
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
+
+            // Feature 0026, AC-4 (round 2): an agent's call of a listed line is the project's command, as a run step's is; round 3:
+            // only while the last commit lists it, or it is asked as an ordinary command (a run step's, every time).
+            RunCommandSource? source = runStep?.Source ?? (committed ? new RunCommandSource(Text.HiddenCharacters.Replace(named!), AgentOrigin.Project) : null);
             evaluation = PermissionEngine.Evaluate(
-                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, runStep?.Source.ProjectCommand);
+                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named : null);
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(
@@ -188,8 +203,9 @@ internal sealed partial class ThreadEngine
                     stepExecutionId, refSeq: call.Seq);
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
-                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason), RuleSentence(evaluation),
-                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, runStep?.Source);
+                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
+                    CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
+                    evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)
@@ -219,7 +235,7 @@ internal sealed partial class ThreadEngine
                 else if (evaluation.By == PermissionBy.ThreadRule)
                 {
                     // DQ-41: a rule the user made with Always allow; feature 0023, AC-11: or with Allow for this thread.
-                    entry.Decisions[request.CallId] = runStep?.Source.ProjectCommand is not null ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed;
+                    entry.Decisions[request.CallId] = source?.ProjectCommand is not null ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed;
                 }
             }
 
@@ -243,6 +259,153 @@ internal sealed partial class ThreadEngine
         notifier.NeedsYou(new ThreadId(entry.Id), pending.NotificationId);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Feature 0026, AC-4 (round 2, extending ADR 0067 point 6): the name of the thread's listed project command whose line an
+    /// agent's run tool call runs byte for byte. The line is the thread's copy of the project's file, not the agent's. Null
+    /// when none matches; when the call is not the run tool's (no <paramref name="folders"/>) or starts anywhere but the
+    /// working folder (round 3, infosec R2-2); and when its input is not plainly the run tool's (<see cref="IsPlainRunInput"/>).
+    /// </summary>
+    private static string? ListedCommandOf(ThreadEntry entry, PermissionRequest request, CommandFolders? folders)
+    {
+        if (request.Effect != ToolEffect.Runs || request.Command is not string command || folders is null || request.Flags.HasFlag(PermissionFlags.Network)
+            || !string.Equals(folders.Start, folders.Working, StringComparison.Ordinal) || !IsPlainRunInput(request.InputJson))
+        {
+            return null;
+        }
+
+        IReadOnlyDictionary<string, string> listed;
+        lock (entry.Gate)
+        {
+            listed = entry.ProjectCommands;
+        }
+
+        foreach ((string name, string line) in listed)
+        {
+            if (string.Equals(line, command, StringComparison.Ordinal))
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a run tool call's input is one object with no key given twice at any depth (reviewer Minor 2: which of two
+    /// values counts is a reader's choice, so neither is trusted) and no network asked for (feature 0024's <c>network</c>,
+    /// anything but <c>false</c>). Unreadable input is not.
+    /// </summary>
+    private static bool IsPlainRunInput(string inputJson)
+    {
+        try
+        {
+            using JsonDocument input = JsonDocument.Parse(inputJson);
+            JsonElement root = input.RootElement;
+            return root.ValueKind == JsonValueKind.Object && !HasKeyTwice(root)
+                && (!root.TryGetProperty(NetworkField, out JsonElement network) || network.ValueKind == JsonValueKind.False);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasKeyTwice(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                HashSet<string> keys = new(StringComparer.Ordinal);
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    if (!keys.Add(property.Name) || HasKeyTwice(property.Value))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            case JsonValueKind.Array:
+                return element.EnumerateArray().Any(HasKeyTwice);
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Feature 0026, rounds 3 and 4 (infosec R2-1): whether the last commit of the thread's work tree lists
+    /// <paramref name="name"/> as exactly <paramref name="line"/> in its <c>.saffron/commands.yml</c>, read through git.
+    /// Neither the file nor the line is logged.
+    /// </summary>
+    private async Task<LastCommit> LastCommitOfAsync(ThreadEntry entry, string name, string line, CancellationToken cancellationToken)
+    {
+        SnapshotPlace? place;
+        lock (entry.Gate)
+        {
+            place = PlaceOf(entry);
+        }
+
+        if (place is null)
+        {
+            return LastCommit.None;
+        }
+
+        string path = (place.Scope.Length == 0 ? string.Empty : place.Scope + "/") + AppIdentity.ProjectFolderName + "/" + CommandsFile.FileName;
+        CommittedFile file = await git.ReadCommittedFileAsync(place, path, CommandsFile.MaxBytes, cancellationToken).ConfigureAwait(false);
+        if (file.Bytes is not byte[] bytes)
+        {
+            return file.HeadRead ? LastCommit.DoesNotList : LastCommit.None;
+        }
+
+        try
+        {
+            return CommandsFile.Parse(yaml, DefinitionStore.Decode(bytes)).TryGetValue(name, out string? held) && string.Equals(held, line, StringComparison.Ordinal)
+                ? LastCommit.Lists
+                : LastCommit.DoesNotList;
+        }
+        catch (DefinitionFormatException)
+        {
+            return LastCommit.DoesNotList;
+        }
+    }
+
+    /// <summary>What the last commit says of a project command's line (feature 0026, rounds 3 and 4).</summary>
+    internal enum LastCommit
+    {
+        /// <summary>It lists the same name with the same line.</summary>
+        Lists,
+
+        /// <summary>It was read and does not (no file, another line, or a file that does not parse).</summary>
+        DoesNotList,
+
+        /// <summary>There is no repository or commit, or it could not be read.</summary>
+        None,
+    }
+
+    /// <summary>
+    /// Whether a project command's line can be offered Allow for this thread (feature 0026, round 4): only when the last commit
+    /// lists it and its name is clean, as the card and the stored rule name it (a hidden character would part them).
+    /// </summary>
+    internal static bool OffersThreadRule(string? named, LastCommit lastCommit) =>
+        lastCommit == LastCommit.Lists && named is not null && string.Equals(Text.HiddenCharacters.Replace(named), named, StringComparison.Ordinal);
+
+    /// <summary>The card's rule line: an agent's listed line's own (infosec R2-3), and the note when the last commit does not list it.</summary>
+    private string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
+    {
+        string sentence = listedLine && evaluation.Rule == PermissionRules.ProjectCommand
+            ? PermissionRules.ListedLineSentence
+            : RuleSentence(evaluation);
+        return lastCommit switch
+        {
+            LastCommit.DoesNotList => sentence + " " + PermissionRules.NotInLastCommitNote,
+            LastCommit.None => sentence + " " + PermissionRules.NoCommitNote,
+            _ => sentence,
+        };
+    }
+
+    /// <summary>The run tool's field that asks for the network (feature 0024, AC-1).</summary>
+    private const string NetworkField = "network";
 
     /// <summary>
     /// What a workflow's <c>run</c> step's card names (feature 0016, section 6): the workflow, cleaned of hidden characters

@@ -9,7 +9,11 @@ namespace Saffron.Core.Workflows;
 /// </summary>
 public interface IWorkflowValues
 {
-    /// <summary>The value, or null when the step never ran, was skipped, or the field is missing.</summary>
+    /// <summary>
+    /// The value, or null when the step never ran, was passed over in its latest execution, or the field is missing. Only an
+    /// agent step's <c>with:</c> is given a passed-over step's last fields, marked with their round (feature 0026); a
+    /// condition never reads them.
+    /// </summary>
     JsonElement? Resolve(Reference reference);
 
     /// <summary>True when the step's latest execution is a skip (ADR 0058, point 2).</summary>

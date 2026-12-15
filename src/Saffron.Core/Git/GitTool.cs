@@ -166,6 +166,14 @@ public interface IGitTool
     /// tree, which an agent could write. Reads only; never runs a hook. Never throws for git's answer.
     /// </summary>
     Task<HooksFacts> ReadHooksAsync(CommitPlace place, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <paramref name="path"/> (relative to the work tree's top, '/'-separated, plain: no '.', '..' or empty part, no leading
+    /// ':', backslash or NUL, or git is never run) as the place's <c>HEAD</c> holds it (feature 0026, rounds 3 and 4): what the
+    /// last commit holds, never the working file, and whether that commit could be read. Reads only; never throws for git's
+    /// answer. Contents are never logged.
+    /// </summary>
+    Task<CommittedFile> ReadCommittedFileAsync(SnapshotPlace place, string path, int mostBytes, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -211,4 +219,14 @@ public sealed class GitOperationException : Exception
         : base(code, innerException) => Code = code;
 
     public string Code { get; }
+}
+
+/// <summary>
+/// A file as the last commit holds it (feature 0026, round 4). <paramref name="HeadRead"/>: <c>HEAD</c> named a commit Saffron
+/// read; false when there is no commit, it cannot be read, or the path was not plain. <paramref name="Bytes"/>: the file;
+/// null when that commit does not hold it as a file, or it is over the limit.
+/// </summary>
+public sealed record CommittedFile(bool HeadRead, byte[]? Bytes)
+{
+    public static CommittedFile NoCommit { get; } = new(HeadRead: false, Bytes: null);
 }

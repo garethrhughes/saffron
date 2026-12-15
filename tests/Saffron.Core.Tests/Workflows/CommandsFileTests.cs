@@ -18,7 +18,7 @@ public sealed class CommandsFileTests
     {
         IReadOnlyDictionary<string, string> commands = CommandsFile.Parse(Yaml, File.ReadAllText(RepositoryFile));
 
-        commands.Keys.ShouldBe(["build", "test", "format", "privacy", "check"]);
+        commands.Keys.ShouldBe(["build", "test", "format", "privacy", "check", "ui"]);
         commands["build"].ShouldBe("dotnet build Saffron.slnx");
         // Infosec N-1 (review of streams A and B): the check restores from the lockfile, then builds with no restore of its own.
         // AC-15: shaped to pass in Saffron's sandbox (no build servers or nodes, no audit on the sandboxed restore, test apps
@@ -29,6 +29,13 @@ public sealed class CommandsFileTests
             + " && for p in tests/*.Tests; do dotnet \"$p/bin/Debug/net11.0/${p#tests/}.dll\" -noColor -trait- Category=Host || exit 1; done"
             + " && dotnet format whitespace . --folder --exclude spikes --verify-no-changes"
             + " && node --test scripts/__tests__/privacy-screening.test.mjs");
+    }
+
+    [Fact]
+    public void Saffrons_own_ui_command_runs_the_geometry_check_into_a_new_folder_in_the_sandboxs_tmp()
+    {
+        // Feature 0026, AC-6: check-geometry.sh wants an empty folder; mktemp makes one in the sandbox's own /tmp.
+        CommandsFile.Parse(Yaml, File.ReadAllText(RepositoryFile))["ui"].ShouldBe("d=$(mktemp -d) && scripts/fidelity/check-geometry.sh \"$d\"");
     }
 
     [Fact]

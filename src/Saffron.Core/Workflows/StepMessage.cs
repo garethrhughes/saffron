@@ -99,6 +99,9 @@ public static class StepMessage
         return Given(new WithEntry(name, new WithReference(new Reference(ReferenceKind.Thread, name, []))), _ => value).Render()[PartBreak.Length..];
     }
 
+    /// <summary>A value as a step is shown it inside its fence: text as itself, JSON indented, none as <see cref="None"/>.</summary>
+    public static string Shown(JsonElement? value) => Render(value);
+
     /// <summary>The field <paramref name="fields"/> names inside <paramref name="output"/>; null when a part of the path is not there.</summary>
     public static JsonElement? Field(JsonElement output, IReadOnlyList<string> fields)
     {

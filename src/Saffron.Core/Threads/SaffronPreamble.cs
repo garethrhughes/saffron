@@ -59,6 +59,9 @@ public static class SaffronPreamble
     /// <summary>Before the project's named commands (AC-6).</summary>
     public const string ProjectCommandsLead = "This project names its commands; prefer them to build and test:";
 
+    /// <summary>After the project's named commands (feature 0026, AC-4): the exact line is what a thread's rule can match.</summary>
+    public const string ProjectCommandsRunExactly = "To run one of these, run its line exactly as written; if it is in the last commit, it can then be allowed for this thread.";
+
     /// <summary>Before a failed starting check's last lines, once the user carried on past it (AC-9).</summary>
     public const string CheckFailedLead = "The project's check already failed before this change, with these last lines:";
 
@@ -68,8 +71,32 @@ public static class SaffronPreamble
     /// <summary>How many of the project's commands are listed (AC-6).</summary>
     public const int MostCommands = 20;
 
-    /// <summary>Where each listed command is cut (AC-6).</summary>
+    /// <summary>Where each of a failed check's last lines is cut (AC-9); a listed command is listed whole up to <see cref="MostListedCommandCharacters"/>.</summary>
     public const int MostCommandCharacters = 300;
+
+    /// <summary>
+    /// The longest project command listed (feature 0026, AC-4, round 2): whole, so an agent can run it exactly as written and
+    /// the thread's rule for it can match.
+    /// </summary>
+    public const int MostListedCommandCharacters = 2000;
+
+    /// <summary>What stands for a project command longer than <see cref="MostListedCommandCharacters"/>.</summary>
+    public const string TooLongToList = "(too long to list; run it by name through a workflow step)";
+
+    /// <summary>
+    /// The longest the list of project commands is (feature 0026, round 3): past it, each command is named only, with
+    /// <see cref="ByNameOnly"/>, so long lines cannot fill the preamble.
+    /// </summary>
+    public const int MostListCharacters = 8000;
+
+    /// <summary>What stands for each command's line when the list is over <see cref="MostListCharacters"/>.</summary>
+    public const string ByNameOnly = "(run it by name through a workflow step)";
+
+    /// <summary>
+    /// After a command listed with a hidden character drawn or a control character made a space (feature 0026, round 3): it
+    /// cannot be run exactly as listed, so it is not promised a thread rule.
+    /// </summary>
+    public const string ShownAltered = "(shown altered; run it by name through a workflow step)";
 
     /// <summary>How many of a failed starting check's last lines are given (AC-9).</summary>
     public const int MostCheckLines = 40;
@@ -99,8 +126,12 @@ public static class SaffronPreamble
         text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(Sandbox);
         if (context?.ProjectCommands is { Count: > 0 } commands)
         {
-            text.Append(PartBreak).Append(ProjectCommandsLead).Append(PartBreak).Append(DataNote).Append(PartBreak)
-                .Append(Fenced(string.Join('\n', commands.Take(MostCommands).Select(command => command.Key + ": " + OneLine(command.Value)))));
+            (string list, bool anyWhole) = CommandList(commands);
+            text.Append(PartBreak).Append(ProjectCommandsLead).Append(PartBreak).Append(DataNote).Append(PartBreak).Append(Fenced(list));
+            if (anyWhole)
+            {
+                text.Append(PartBreak).Append(ProjectCommandsRunExactly);
+            }
         }
 
         if (context?.CheckFailedBefore is string lines)
@@ -127,17 +158,49 @@ public static class SaffronPreamble
     {
         ArgumentNullException.ThrowIfNull(output);
         string[] lines = Saffron.Core.Commands.OutputText.Clean(output, complete: true).TrimEnd('\n').Split('\n');
-        return string.Join('\n', lines.Skip(Math.Max(0, lines.Length - MostCheckLines)).Select(Cut));
+        return string.Join('\n', lines.Skip(Math.Max(0, lines.Length - MostCheckLines)).Select(line => Cut(line)));
+    }
+
+    /// <summary>
+    /// The first <see cref="MostCommands"/> project commands as listed, and whether any is listed whole as it runs (only then
+    /// is the agent told it can be allowed). Over <see cref="MostListCharacters"/>, each is named only (feature 0026, round 3).
+    /// </summary>
+    private static (string List, bool AnyWhole) CommandList(IEnumerable<KeyValuePair<string, string>> commands)
+    {
+        List<(string Name, string Shown, bool Whole)> lines = [.. commands.Take(MostCommands).Select(command => Listed(command.Key, command.Value))];
+        string list = string.Join('\n', lines.Select(line => line.Shown));
+        return list.Length <= MostListCharacters
+            ? (list, lines.Any(line => line.Whole))
+            : (string.Join('\n', lines.Select(line => line.Name + ": " + ByNameOnly)), false);
+    }
+
+    /// <summary>
+    /// A project command as listed (feature 0026, AC-4, round 2): whole on one line, so it can be run exactly as written;
+    /// <see cref="TooLongToList"/> when it is over <see cref="MostListedCommandCharacters"/>; followed by
+    /// <see cref="ShownAltered"/> when it could only be shown changed (round 3). Whole: listed exactly as it runs.
+    /// </summary>
+    private static (string Name, string Shown, bool Whole) Listed(string name, string command)
+    {
+        if (command.Length > MostListedCommandCharacters)
+        {
+            return (name, name + ": " + TooLongToList, false);
+        }
+
+        string shown = OneLine(command, MostListedCommandCharacters);
+        bool whole = string.Equals(shown, command, StringComparison.Ordinal);
+        return (name, name + ": " + shown + (whole ? string.Empty : " " + ShownAltered), whole);
     }
 
     /// <summary>
     /// A command on one line (each line break or other control character a space, each other hidden character drawn as
-    /// U+FFFD), cut at <see cref="MostCommandCharacters"/>.
+    /// U+FFFD), cut at <paramref name="most"/> characters. A command with such characters cannot be run exactly as listed.
     /// </summary>
-    private static string OneLine(string command) =>
-        Cut(Text.HiddenCharacters.Replace(string.Concat(command.Select(character => char.IsControl(character) ? ' ' : character))));
+    private static string OneLine(string command, int most) =>
+        Cut(Text.HiddenCharacters.Replace(string.Concat(command.Select(character => char.IsControl(character) ? ' ' : character))), most);
 
-    private static string Cut(string line) => line.Length <= MostCommandCharacters ? line : line[..MostCommandCharacters] + CutMark;
+    private static string Cut(string line) => Cut(line, MostCommandCharacters);
+
+    private static string Cut(string line, int most) => line.Length <= most ? line : line[..most] + CutMark;
 
     /// <summary><paramref name="body"/> in a fence longer than any run of backticks in it, so nothing in it can end the block.</summary>
     private static string Fenced(string body)

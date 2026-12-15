@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Core.Workflows;
@@ -160,7 +161,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
 
         await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
-        await view.WaitForAsync(seen => seen.Gate is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
 
         view.Gate!.Kind.ShouldBe(GateCardKind.CheckFailsBefore);
         view.Gate.Answers.ShouldBe([StartingCheck.CarryOn]);
@@ -170,13 +171,60 @@ public sealed class StartingCheckTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_wait_for_the_checks_question_on_a_thread_that_came_to_rest_otherwise_fails_at_once_saying_so()
+    {
+        // Feature 0026, AC-1: a question that will never come is said at once, with where the thread rested, not after the limit.
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.Deny);
+
+        InvalidOperationException refused = await Should.ThrowAsync<InvalidOperationException>(view.WaitWhileAtWorkAsync(seen => seen.Gate is not null));
+
+        refused.Message.ShouldBe("The thread came to rest as Failed instead.");
+    }
+
+    [Fact]
+    public async Task A_wait_begun_on_a_thread_already_at_rest_after_work_fails_at_once()
+    {
+        // Review M9: the rest is seen before the wait begins.
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.Deny);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        InvalidOperationException refused = await Should.ThrowAsync<InvalidOperationException>(view.WaitWhileAtWorkAsync(seen => seen.Gate is not null));
+
+        refused.Message.ShouldBe("The thread came to rest as Failed instead.");
+    }
+
+    [Fact]
+    public async Task A_thread_seen_working_again_after_a_rest_is_waited_for_until_its_question()
+    {
+        // Review M9: a rest before the thread was retried refutes nothing once the view has seen it at work again.
+        await StartWithCheckAsync("exit 1");
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.Deny);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
+
+        view.Gate!.Kind.ShouldBe(GateCardKind.CheckFailsBefore);
+    }
+
+    [Fact]
     public async Task Stop_at_the_failing_check_stops_the_thread_and_runs_nothing()
     {
         await StartWithCheckAsync("exit 1");
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);
         await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
-        await view.WaitForAsync(seen => seen.Gate is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
 
         (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
         await view.WaitForStateAsync(ThreadState.Stopped);
@@ -236,7 +284,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);
         await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
-        await view.WaitForAsync(seen => seen.Gate is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
 
         (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Revise, "Fix it"), Token)).ShouldBe(SendBlock.ThreadBusy);
     }
@@ -251,7 +299,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
         await using (ThreadView view = _fixture.Observe(thread))
         {
             await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
-            await view.WaitForAsync(seen => seen.Gate is not null);
+            await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
         }
 
         await _fixture.RestartAsync();
@@ -291,13 +339,13 @@ public sealed class StartingCheckTests : IAsyncDisposable
     [Fact]
     public async Task A_project_command_allowed_for_the_thread_runs_again_there_without_asking()
     {
-        await StartWithCheckAsync("exit 0");
+        await StartWithCheckAsync("exit 0", committed: true);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);
 
-        await view.WaitForAsync(seen => seen.Approval is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
         view.Approval!.Offer.ShouldBe(ApprovalOfferKind.ForThread);
         (await Threads.AnswerAsync(thread, view.Approval.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Done);
@@ -311,7 +359,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
     [Fact]
     public async Task A_project_command_allowed_for_one_thread_is_asked_about_in_another()
     {
-        await StartWithCheckAsync("exit 0");
+        await StartWithCheckAsync("exit 0", committed: true);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId first = await StartAsync();
@@ -322,22 +370,63 @@ public sealed class StartingCheckTests : IAsyncDisposable
         ThreadId second = await StartAsync();
         await using ThreadView view = _fixture.Observe(second);
 
-        await view.WaitForAsync(seen => seen.Approval is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
         view.Approval!.Offer.ShouldBe(ApprovalOfferKind.ForThread);
     }
 
-    private async System.Threading.Tasks.Task StartWithCheckAsync(string? commands)
+    [Fact]
+    public async Task A_project_command_the_last_commit_does_not_list_is_asked_every_time_with_a_note()
+    {
+        // Feature 0026, round 3 (infosec R2-1): a line an earlier thread's agent wrote, never committed, earns no thread rule.
+        await StartWithCheckAsync("exit 0", committed: false);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
+        view.Approval.RuleSentence.ShouldBe(PermissionRules.WorkflowRunSentence + " " + PermissionRules.NotInLastCommitNote);
+    }
+
+    [Fact]
+    public async Task A_project_command_whose_last_commit_lists_another_line_is_asked_every_time()
+    {
+        await StartWithCheckAsync("exit 0", committed: true, committedLine: "exit 1");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
+    }
+
+    /// <param name="committed">The project is a git repository whose last commit holds the commands file, with <paramref name="committedLine"/> (by default the same line) as <c>check</c>; false: none committed.</param>
+    private async System.Threading.Tasks.Task StartWithCheckAsync(string? commands, bool? committed = null, string? committedLine = null)
     {
         await _fixture.StartAsync();
         _project = Path.Combine(_fixture.Root, "projects", "plain");
         Directory.CreateDirectory(_project);
         if (commands is not null)
         {
-            WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: \"" + commands.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"\n");
+            WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), CheckLine(commands));
+        }
+
+        if (committed is bool held)
+        {
+            string common = Path.Combine(_project, ".git");
+            _fixture.Git.AddRepository(_project, new Core.Git.RepositoryFacts(_project, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+            if (held && commands is not null)
+            {
+                _fixture.Git.CommittedFiles[AppIdentity.ProjectFolderName + "/commands.yml"] = CheckLine(committedLine ?? commands);
+            }
         }
 
         _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_project, Token)).ProjectId;
     }
+
+    private static string CheckLine(string command) => "check: \"" + command.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"\n";
 
     private async Task<ThreadId> StartAsync()
     {
@@ -347,7 +436,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
 
     private async System.Threading.Tasks.Task AnswerApprovalAsync(ThreadView view, ThreadId thread, ApprovalAnswer answer)
     {
-        await view.WaitForAsync(seen => seen.Approval is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
         long answered = view.Approval!.RequestSeq;
         (await Threads.AnswerAsync(thread, answered, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
 
@@ -364,7 +453,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
             await AnswerApprovalAsync(view, thread, ApprovalAnswer.AllowOnce);
         }
 
-        await view.WaitForAsync(seen => seen.Gate is not null);
+        await view.WaitWhileAtWorkAsync(seen => seen.Gate is not null);
         long asked = view.Gate!.RequestSeq;
         (await Threads.AnswerGateAsync(thread, asked, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
         await view.WaitForAsync(seen => seen.Gate?.RequestSeq != asked);
@@ -376,7 +465,7 @@ public sealed class StartingCheckTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         while (true)
         {
-            await view.WaitForAsync(seen => seen.Approval is not null || (seen.Header?.State == state && seen.Approval is null));
+            await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null || (seen.Header?.State == state && seen.Approval is null));
             if (view.Approval is not ApprovalCard card)
             {
                 return;

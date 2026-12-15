@@ -86,7 +86,8 @@ public static class StageDetails
 
     /// <summary>
     /// AC-2: the 4a composer's text over the copy's <c>with:</c>, each step reference resolved against the latest completed
-    /// output written before <paramref name="startSeq"/> (a skip after it reads as none), never a later one.
+    /// output written before <paramref name="startSeq"/>, never a later one, by the composer's own rule (<see cref="GivenValues"/>,
+    /// feature 0026): a run's output cut, and a step passed over since given its last fields marked with their round.
     /// </summary>
     public static string Given(IReadOnlyList<StoredEvent> events, WorkflowDefinition definition, AgentBlock step, long startSeq, string? diffLine)
     {
@@ -95,6 +96,8 @@ public static class StageDetails
         string task = string.Empty;
         Dictionary<string, JsonElement> outputs = new(StringComparer.Ordinal);
         HashSet<string> skipped = new(StringComparer.Ordinal);
+        Dictionary<string, int?> rounds = new(StringComparer.Ordinal);
+        Dictionary<string, int?> startedIn = new(StringComparer.Ordinal);
         bool taskSeen = false;
         foreach (StoredEvent stored in events.TakeWhile(stored => stored.Seq < startSeq))
         {
@@ -104,12 +107,15 @@ public static class StageDetails
                     taskSeen = true;
                     task = Read(stored.PayloadJson, EventJson.Default.MessagePayload)?.Text ?? string.Empty;
                     break;
+                case EventKinds.StepStarted when Read(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { Step: string started } payload:
+                    startedIn[started] = payload.Round;
+                    break;
                 case EventKinds.Skipped when Read(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skip:
-                    outputs.Remove(skip.Step);
                     skipped.Add(skip.Step);
                     break;
                 case EventKinds.StepFinished when Read(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { Outcome: StepOutcomes.Completed, Step: string id, Output: JsonElement output }:
                     outputs[id] = output.Clone();
+                    rounds[id] = startedIn.GetValueOrDefault(id);
                     skipped.Remove(id);
                     break;
                 default:
@@ -135,8 +141,10 @@ public static class StageDetails
                     WorkflowInput? input = definition.Inputs.FirstOrDefault(candidate => candidate.Name == reference.Name);
                     string? text = input is { FromTask: true } ? task : input?.Default;
                     return text is null ? null : JsonSerializer.SerializeToElement(text, EventJson.Default.String);
-                case ReferenceKind.Step when !skipped.Contains(reference.Name) && outputs.TryGetValue(reference.Name, out JsonElement output):
-                    return StepMessage.Field(output, reference.Fields);
+                case ReferenceKind.Step:
+                    return GivenValues.ForAgent(
+                        definition, reference, outputs.TryGetValue(reference.Name, out JsonElement output) ? output : null, skipped.Contains(reference.Name),
+                        rounds.GetValueOrDefault(reference.Name));
                 default:
                     return null;
             }

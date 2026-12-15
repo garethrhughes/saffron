@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
@@ -163,6 +165,8 @@ public sealed class PermissionTests : IAsyncDisposable
         await otherView.WaitForAsync(seen => seen.Approval is not null);
         other.Decided.IsCompleted.ShouldBeFalse();
     }
+
+    // Feature 0026, AC-4: an agent's call of a listed line is in ListedLineTests (round 3: through the run tool only).
 
     [Fact]
     public async Task Deny_tells_the_agent_with_the_note_and_the_turn_continues()

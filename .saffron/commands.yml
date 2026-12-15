@@ -12,3 +12,8 @@ privacy: node --test scripts/__tests__/privacy-screening.test.mjs
 # folder, as the full `dotnet format` loads the solution over a pipe (the build already fails on style and analyzer
 # warnings, EnforceCodeStyleInBuild; CI runs the full format). Node's version comes from the repository's .tool-versions.
 check: dotnet restore Saffron.slnx --locked-mode --disable-build-servers -m:1 -p:NuGetAudit=false && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1 && for p in tests/*.Tests; do dotnet "$p/bin/Debug/net11.0/${p#tests/}.dll" -noColor -trait- Category=Host || exit 1; done && dotnet format whitespace . --folder --exclude spikes --verify-no-changes && node --test scripts/__tests__/privacy-screening.test.mjs
+# `ui` is the headless geometry check (feature 0026), which runs in Saffron's sandbox: it needs a Debug build first
+# (`build`), Xvfb, xvfb-run, dbus-run-session, xwd and ffmpeg, and ~/.dotnet among the toolchain folders in Saffron's
+# settings. It writes into a new folder in the sandbox's own /tmp. FRAMES and THEMES, when exported, narrow the runs.
+# It is too slow for every round, so no workflow's `check` runs it.
+ui: d=$(mktemp -d) && scripts/fidelity/check-geometry.sh "$d"

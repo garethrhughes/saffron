@@ -471,7 +471,7 @@ public sealed class RunStepTests : IAsyncDisposable
     {
         // AC-7: the commands file is copied with the thread.
         await _fixture.StartAsync();
-        string project = await AddProjectAsync();
+        string project = await AddProjectAsync(committedCommands: "# Checks.\ncheck: printf 'copied\\n'\n");
         string commands = Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml");
         WorkflowFiles.Write(commands, "# Checks.\ncheck: printf 'copied\\n'\n");
         WriteFlow("project.commands.check");
@@ -533,12 +533,111 @@ public sealed class RunStepTests : IAsyncDisposable
         EngineFixture.FilesContaining(_fixture.LogDirectory, "commandcanary77").ShouldBeEmpty();
     }
 
+    // --- Feature 0026, AC-3: a run's output as an agent is given it
+
+    [Fact]
+    public async Task A_run_steps_output_given_to_an_agent_is_its_last_200_lines_after_a_line_saying_how_many_were_left_out()
+    {
+        await RunThenGiveOutputAsync(lines: 250);
+
+        string sent = _fixture.Provider.Requests[^1].UserMessage;
+        sent.ShouldContain("### output\n```\n(50 earlier lines left out)\nline 51\n");
+        (sent.Contains("line 250\n\n```", StringComparison.Ordinal), sent.Contains("line 50\n", StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
+    [Fact]
+    public async Task A_run_steps_full_output_stays_in_its_own_record()
+    {
+        await RunThenGiveOutputAsync(lines: 250);
+
+        OutputField("tests", "output").ShouldBe(string.Concat(Enumerable.Range(1, 250).Select(line => "line " + line + "\n")));
+    }
+
+    [Fact]
+    public async Task A_run_steps_output_of_200_lines_is_given_whole()
+    {
+        await RunThenGiveOutputAsync(lines: 200);
+
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### output\n```\nline 1\nline 2\n");
+        _fixture.Provider.Requests[^1].UserMessage.ShouldNotContain("earlier lines left out");
+    }
+
+    [Fact]
+    public async Task Stages_shows_the_fixer_the_run_steps_output_cut_as_it_was_sent()
+    {
+        await RunThenGiveOutputAsync(lines: 250);
+        ThreadId thread = new(_fixture.Column("SELECT id FROM thread").Single());
+
+        await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        StageRow fixer = views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Name == "fixer");
+        StageDetail detail = (await _fixture.Engine.Stages.ReadStageDetailAsync(thread, fixer.Key, Token))!;
+
+        detail.Given!.ShouldContain("### output\n```\n(50 earlier lines left out)\nline 51\n");
+    }
+
+    [Fact]
+    public async Task An_agent_steps_own_output_field_is_given_whole()
+    {
+        // Review M8: only a run step's output is cut; an agent may return a field of the same name.
+        WorkflowFiles.Agent(HomeRoot, "printer", "  output: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Printed
+            steps:
+              - agent: printer
+              - agent: fixer
+                with:
+                  output: printer.output
+            """);
+        await _fixture.StartAsync();
+        string printed = string.Concat(Enumerable.Range(1, 250).Select(line => "line " + line + "\n"));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("{\"output\":\"" + printed.Replace("\n", "\\n", StringComparison.Ordinal) + "\"}"));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        string sent = _fixture.Provider.Requests[^1].UserMessage;
+        (sent.Contains("### output\n```\nline 1\nline 2\n", StringComparison.Ordinal), sent.Contains("earlier lines left out", StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
+    /// <summary>The developer, a run that prints <paramref name="lines"/> numbered lines and fails, then the fixer given its output.</summary>
+    private async Task RunThenGiveOutputAsync(int lines)
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), $$"""
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: "seq 1 {{lines}} | sed 's/^/line /'; exit 1"
+              - agent: fixer
+                with:
+                  output: tests.output
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+    }
+
     private string _projectId = string.Empty;
 
-    private async Task<string> AddProjectAsync()
+    /// <param name="committedCommands">When given, the project is a git repository whose last commit holds this commands file (feature 0026, round 3).</param>
+    private async Task<string> AddProjectAsync(string? committedCommands = null)
     {
         string folder = Path.Combine(_fixture.Root, "projects", "plain");
         Directory.CreateDirectory(folder);
+        if (committedCommands is not null)
+        {
+            string common = Path.Combine(folder, ".git");
+            _fixture.Git.AddRepository(folder, new Core.Git.RepositoryFacts(folder, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+            _fixture.Git.CommittedFiles[AppIdentity.ProjectFolderName + "/commands.yml"] = committedCommands;
+        }
+
         _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
         return folder;
     }

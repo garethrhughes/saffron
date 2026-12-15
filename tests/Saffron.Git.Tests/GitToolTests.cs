@@ -39,6 +39,90 @@ public sealed class GitToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_committed_file_is_read_as_the_last_commit_holds_it_not_as_it_is_now()
+    {
+        // Feature 0026, round 3 (infosec R2-1): what HEAD holds, so an uncommitted edit earns nothing.
+        string repository = _sandbox.Repository();
+        Directory.CreateDirectory(Path.Combine(repository, ".saffron"));
+        File.WriteAllText(Path.Combine(repository, ".saffron", "commands.yml"), "check: make\n");
+        _sandbox.Commit(repository, "commands");
+        File.WriteAllText(Path.Combine(repository, ".saffron", "commands.yml"), "check: rm -rf x\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        CommittedFile read = await tool.ReadCommittedFileAsync(Place(repository), ".saffron/commands.yml", 1024, Token);
+
+        System.Text.Encoding.UTF8.GetString(read.Bytes.ShouldNotBeNull()).ShouldBe("check: make\n");
+    }
+
+    [Fact]
+    public async Task A_file_the_last_commit_does_not_hold_reads_as_none()
+    {
+        string repository = _sandbox.Repository();
+        Directory.CreateDirectory(Path.Combine(repository, ".saffron"));
+        File.WriteAllText(Path.Combine(repository, ".saffron", "commands.yml"), "check: make\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        // Round 4: the last commit was read, and it does not hold the file.
+        (await tool.ReadCommittedFileAsync(Place(repository), ".saffron/commands.yml", 1024, Token)).ShouldBe(new CommittedFile(HeadRead: true, Bytes: null));
+    }
+
+    [Fact]
+    public async Task A_committed_file_over_the_limit_reads_as_none()
+    {
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.ReadCommittedFileAsync(Place(repository), "README.md", 3, Token)).Bytes.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_repository_with_no_commit_has_no_committed_file()
+    {
+        string folder = _sandbox.Combine("empty");
+        Directory.CreateDirectory(folder);
+        _sandbox.Git(folder, "init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(folder, "README.md"), "hello\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.ReadCommittedFileAsync(Place(folder), "README.md", 1024, Token)).ShouldBe(CommittedFile.NoCommit);
+    }
+
+    [Theory]
+    [InlineData("./README.md")]
+    [InlineData("sub/../README.md")]
+    [InlineData("..")]
+    [InlineData("sub//README.md")]
+    [InlineData("")]
+    [InlineData(":README.md")]
+    [InlineData("sub\\README.md")]
+    [InlineData("README.md\0")]
+    public async Task A_committed_file_path_that_is_not_plain_reads_as_none_without_running_git(string path)
+    {
+        // Feature 0026, round 4 (infosec): git would resolve some of these (./ against its folder), so none is handed to it.
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+
+        CommittedFile read = await tool.ReadCommittedFileAsync(Place(repository), path, 1024, Token);
+
+        (read.Bytes, _sandbox.Logger.Lines.Count(line => line.Text.StartsWith("Git committed_file", StringComparison.Ordinal))).ShouldBe((null, 0));
+    }
+
+    [Fact]
+    public async Task A_plain_committed_file_path_runs_git_once()
+    {
+        // The other side of the test above: a plain path is read, and the read is seen in the log.
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+
+        await tool.ReadCommittedFileAsync(Place(repository), "README.md", 1024, Token);
+
+        _sandbox.Logger.Lines.Count(line => line.Text.StartsWith("Git committed_file", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    private static SnapshotPlace Place(string repository) =>
+        new("t1", Path.Combine(repository, "store"), Path.Combine(repository, "index"), repository, Path.Combine(repository, ".git"), Path.Combine(repository, ".git"), string.Empty);
+
+    [Fact]
     public async Task A_folder_that_is_not_a_repository_is_said_to_be_one()
     {
         string folder = _sandbox.Combine("plain");

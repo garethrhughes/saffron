@@ -101,6 +101,22 @@ public static class PermissionRules
     /// </summary>
     public const string NetworkUnscopedSentence = "On this computer it can also reach abstract sockets, such as the display's.";
 
+    /// <summary>
+    /// PLACEHOLDER (DQ-230; feature 0026, round 3, infosec R2-3): the card's rule line for an agent's run of a listed line, whose
+    /// rule is the project's command's, so it covers the workflow's run of the same line in the thread too.
+    /// </summary>
+    public const string ListedLineSentence =
+        "The project's own command, by its exact line. Allowed for this thread, it runs again here while it reads the same, from an agent or this thread's workflow.";
+
+    /// <summary>
+    /// Feature 0026, round 3 (infosec R2-1): added to the card's rule line when a listed line is not in the last commit's
+    /// commands file, or that commit cannot be read, so it is asked as an ordinary command.
+    /// </summary>
+    public const string NotInLastCommitNote = "This line is not in the last commit's commands.yml.";
+
+    /// <summary>Feature 0026, round 4: added instead when there is no repository or commit, or it could not be read.</summary>
+    public const string NoCommitNote = "This project has no commit to check this line against.";
+
     /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
     public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule switch
     {
@@ -192,7 +208,7 @@ public static class PermissionEngine
     /// <param name="askFolders">The folders of the thread's copies of the skills that ask before their scripts run (feature 0012, section 8).</param>
     /// <param name="workflowRun">The command is a workflow's <c>run</c> step's, not an agent's (feature 0016, section 6).</param>
     /// <param name="folders">The folders the command's text is checked against (feature 0022, AC-9); none: it is not checked.</param>
-    /// <param name="projectCommand">For a workflow's run of the project's named command, its name (feature 0023, AC-11); null otherwise.</param>
+    /// <param name="projectCommand">For a run of the project's named command, its name: a workflow's run step's (feature 0023, AC-11), or an agent's call of its exact line (feature 0026, AC-4); null otherwise.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
         bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null)
@@ -276,8 +292,9 @@ public static class PermissionEngine
 
         // Infosec L-3 (feature 0016's final review): a workflow's run step is asked about every round, and no agent's rule
         // covers it. Feature 0023, AC-11 (ADR 0067, point 6): a run of the project's named command the user allowed for this
-        // thread runs again while its text is the same; the text is the thread's copy's, which no agent can change.
-        if (workflowRun)
+        // thread runs again while its text is the same; the text is the thread's copy's, which no agent can change. Feature
+        // 0026, AC-4: so does an agent's call whose command is that copy's line byte for byte (the caller names it).
+        if (workflowRun || projectCommand is not null)
         {
             if (projectCommand is null)
             {
