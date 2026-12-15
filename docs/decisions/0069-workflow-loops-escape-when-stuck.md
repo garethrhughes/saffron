@@ -1,0 +1,45 @@
+# 0069. Workflow loops escape when they are stuck
+
+**Status:** Accepted, by the owner (Gareth Hughes), 2026-12-15: "Yes, do all 3".
+**Amends:** [0010](0010-workflow-format-v1.md) (the workflow format gains one loop option and one reserved returned field),
+[0058](0058-slice-4bs-decisions.md) (what a `run` step returns).
+**Feature:** [0028](../features/0028-loops-that-escape-when-stuck.md).
+
+## Context
+
+On 2026-12-15 a Feature cycle thread ran its build loop round after round with nothing changing.
+- The project's `check` failed on three tests that had already failed in the baseline the owner accepted.
+- The developer agent returned the same change each round, because the failures were outside its task.
+- The loop had no way to see that it was stuck, and the agent had no way to say so.
+
+The only escape was `max_rounds`, which spends every round first.
+
+## Decision
+
+1. **A loop stops when a round changes nothing.**
+   - At the end of each round the engine records:
+     - the thread's working tree, as its diff;
+     - each `run` step's exit code and failing tests;
+     - each gate's answer.
+   - If that record equals the previous round's, the loop ends as if its rounds were used, and `on_exhausted` decides what happens (`ask` or `fail`).
+   - The question the user sees says why: the round changed nothing and the same checks failed.
+   - The loop option is `stop_when_unchanged`. It is on by default for every loop, and a workflow may set it to `false`.
+2. **A `run` step reports its failing tests, and a check can be judged against a baseline.**
+   - A `run` step's output gains `failures`: the failing test names Saffron recognises in the output of common runners, such as xUnit, dotnet test, pytest, Jest and Vitest, Go, cargo test and `node --test`.
+   - It also gains `failures_known`, which is false when nothing in the output was recognised.
+   - A `run` step may name an earlier `run` step as its `baseline:`. It then also returns:
+     - `new_failures`: failures not in the baseline;
+     - `new_exit_code`: 0 when every failure was already in the baseline, otherwise the command's own exit code.
+   - Without recognised failures, both fall back to the command's own result. Saffron never guesses a pass.
+   - The shipped Feature cycle and Build with review, and the owner's own `~/.saffron` Feature cycle, judge their checks by `new_exit_code` against the accepted baseline. The developer and reviewer are told which failures were there before.
+3. **An agent can say it is stuck.**
+   - Every agent may return the reserved field `blocked` (text) in addition to its declared fields. Saffron's hidden preamble tells agents when to use it: when the remaining problem is outside their task or cannot be fixed by them.
+   - A non-empty `blocked` ends the enclosing loop as in point 1, and the question shows the agent's reason.
+   - Outside a loop, the thread asks the user with the reason.
+
+## Consequences
+
+- No loop spends its rounds repeating itself.
+- A failure that was already there before the work began no longer holds up the cycle, and it is still shown to the developer and reviewer.
+- Recognising test output is heuristic. An unrecognised runner falls back to the exit code, as today.
+- The workflow skill and its examples document the new option and fields.

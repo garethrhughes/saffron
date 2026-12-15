@@ -126,6 +126,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - Commands reach the package registries on the user's list (npm, NuGet, PyPI, crates.io by default) over HTTPS through a
   per-run Unix-socket proxy in Core and a forwarder mode of Saffron's own binary in the sandbox; no host port (ADR 0068 points 4 to 8,
   [feature 0025](docs/features/0025-registries-through-saffrons-proxy.md), R-080 accepted by the owner).
+- A workflow loop ends and asks when a round changes nothing or an agent returns `blocked`, and a check can be judged against an accepted baseline ([0069](docs/decisions/0069-workflow-loops-escape-when-stuck.md), owner, 2026-12-15; feature 0028).
 - No Flatpak target: Linux releases are AppImage and `.deb` ([0039](docs/decisions/0039-drop-the-flatpak-target.md)).
 - A workflow step is its own agent with its own tools and session, sent its `with:` values as fenced data before its task,
   which comes last; the handoff is one store write; an unreadable copy fails that thread closed
