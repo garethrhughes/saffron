@@ -18,6 +18,12 @@ public interface IVirtualListSource
 
     /// <summary>One row's content changed, so its height may have: it is the only row measured again.</summary>
     event Action<int>? Invalidated;
+
+    /// <summary>
+    /// The last row waits for the user: the list shows it whole, at the bottom, and follows its end again, even if the user
+    /// had scrolled away (feature 0027).
+    /// </summary>
+    event Action? EndRevealed;
 }
 
 /// <summary>The rows of a virtual list. Changed on the UI thread only.</summary>
@@ -33,6 +39,8 @@ public sealed class VirtualRows<T> : IVirtualListSource
     public event Action<int, int>? Removed;
 
     public event Action<int>? Invalidated;
+
+    public event Action? EndRevealed;
 
     public int Count => _rows.Count;
 
@@ -77,6 +85,9 @@ public sealed class VirtualRows<T> : IVirtualListSource
 
     /// <summary>Says that the row at <paramref name="index"/> must be measured again.</summary>
     public void Invalidate(int index) => Invalidated?.Invoke(index);
+
+    /// <summary>Asks the list to show the last row whole and follow the end again: it waits for the user (feature 0027).</summary>
+    public void RevealEnd() => EndRevealed?.Invoke();
 
     /// <summary>The index of the last row that matches, searched from the end: the tail is where changes land.</summary>
     public int LastIndexOf(Func<T, bool> match)

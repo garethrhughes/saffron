@@ -31,9 +31,11 @@ public sealed partial class Gtk4Shell
     private const string ColoursFileName = "colours.json";
     private const string PerfFileName = "perf.json";
     private const string ReadyFileName = "ready";
+    private const string HomeMissedFileName = "home-missed";
     private const int BoxDecimals = 3;
     private const double FrameBudgetMilliseconds = 16.7;
     private const string ChangesFixturePrefix = "changes-";
+    private const double TopTolerance = 0.5;
 
     // Layout and font loading finish within a few frames; the spike measured content laid out about 1 s after start.
     private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(1500);
@@ -294,6 +296,10 @@ public sealed partial class Gtk4Shell
             {
                 await MeasureAsync(list, world, TimeSpan.FromSeconds(seconds), Path.Combine(directory, PerfFileName));
             }
+            else if (world is not null && options.FidelityFixture == Fixtures.CardAfterScroll && FindTranscript(page) is { } readBack)
+            {
+                await CardAfterScrollAsync(readBack, world, directory);
+            }
             else
             {
                 world?.Start();
@@ -307,6 +313,40 @@ public sealed partial class Gtk4Shell
         {
             FidelityDumpFailed(logger, exception.GetType().Name);
         }
+    }
+
+    /// <summary>
+    /// Feature 0027: the user reads back to the top of a long thread (Home, as the key does), and once the view is there the
+    /// thread stops for them with an approval card. The dump that follows must show the card whole, at the bottom.
+    /// </summary>
+    private static async Task CardAfterScrollAsync(VirtualList list, FakeWorld world, string directory)
+    {
+        TaskCompletionSource atTop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnScrolled(object? sender, ScrolledEventArgs args)
+        {
+            // Home shows the first row at the top, with the transcript's top padding scrolled past (VirtualList restores row 0's
+            // anchor at its offset plus TopInset), so that is where Home lands.
+            if (args.ScrollY <= list.TopInset + TopTolerance)
+            {
+                atTop.TrySetResult();
+            }
+        }
+
+        list.Scrolled += OnScrolled;
+        list.HandleKey(ListKey.Home);
+        try
+        {
+            await atTop.Task.WaitAsync(SettleTime);
+        }
+        catch (TimeoutException)
+        {
+            // The scenario did not run as written: check-geometry.sh reads this marker and fails the frame (round 2, item 7).
+            await File.WriteAllTextAsync(Path.Combine(directory, HomeMissedFileName), string.Empty);
+        }
+
+        list.Scrolled -= OnScrolled;
+        world.Threads.Publish(Fixtures.ScriptedThread, [.. Fixtures.CardArrives]);
+        await Task.Delay(SettleTime);
     }
 
     private static VirtualList? FindTranscript(Page page) =>

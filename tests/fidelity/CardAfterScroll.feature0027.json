@@ -1,0 +1,64 @@
+{
+  "frame": "A card that waits for the user, arriving after a scroll up (no frame)",
+  "note": "Feature 0027, on the card-after-scroll fixture: a working thread far longer than the window is scrolled to its top (Home), then the thread stops for the user with an approval card. A REGRESSION GUARD written from the decided behaviour (the card that waits for the user comes wholly into view, at the bottom, even when the user had scrolled up), not a designer frame. Every y is compared: a card left under the fold, or a scroll GTK clamped one change short, puts the card's buttons below the transcript's bottom edge. Round 3: the reply input's height races at startup (issue #7: 26 px instead of 22), which moves the transcript's bottom edge and everything on it by 3 to 4 px. So the card's boxes are judged from the reply input's top (anchor), which sits just under the transcript and moves with that edge, and the transcript's own h is left out. A card left under the fold still misses by far more than the tolerance.",
+  "elements": [
+    {
+      "id": "list:transcript",
+      "compare": [
+        "x",
+        "y",
+        "w"
+      ]
+    },
+    {
+      "id": "span:card-needs-you",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "anchor": "input:#dr-msg"
+    },
+    {
+      "id": "span:card-reason",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "anchor": "input:#dr-msg"
+    },
+    {
+      "id": "button:Allow once",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "anchor": "input:#dr-msg"
+    },
+    {
+      "id": "button:Always allow this exact command",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "anchor": "input:#dr-msg"
+    },
+    {
+      "id": "button:Deny",
+      "compare": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "anchor": "input:#dr-msg"
+    }
+  ]
+}

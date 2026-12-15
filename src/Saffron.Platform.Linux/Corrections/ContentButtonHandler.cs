@@ -20,6 +20,10 @@ namespace Saffron.Platform.Linux.Corrections;
 /// Told when focus on the button starts or stops being shown: GTK's focus-visible, set when focus came from the keyboard,
 /// not a click (a tooltip shows at once then, DQ-92).
 /// </param>
+/// <param name="KeyboardActivate">
+/// Called in place of <paramref name="Activate"/> when the click came from the button's activate signal (Space, Enter, or an
+/// assistive technology's activate action), not a pointer (feature 0027, infosec L-1); null uses <paramref name="Activate"/>.
+/// </param>
 /// <param name="KeyShortcuts">
 /// The button's keys as the menus spell them, given to GTK as the accessible key shortcuts (aria-keyshortcuts, DQ-92);
 /// empty for none. <paramref name="KeyShortcutsProperty"/> names the property whose change re-reads it.
@@ -32,7 +36,8 @@ public sealed record ContentButtonAdapter<TButton>(
     Action<TButton, bool>? FocusChanged = null,
     Action<TButton, bool>? FocusVisibleChanged = null,
     Func<TButton, string>? KeyShortcuts = null,
-    string? KeyShortcutsProperty = null)
+    string? KeyShortcutsProperty = null,
+    Action<TButton>? KeyboardActivate = null)
     where TButton : ContentView;
 
 /// <summary>
@@ -53,6 +58,10 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     private string? _appliedClass;
     private bool _focused;
     private bool _focusVisible;
+
+    // Whether a click came from the keyboard (round 3, infosec L-4); a pointer press seen in the capture phase clears it.
+    private readonly ClickOrigin _origin = new();
+    private Gtk.GestureClick? _pointer;
 
     public ContentButtonHandler(ContentButtonAdapter<TButton> adapter)
         : base(CreateMapper(adapter))
@@ -94,13 +103,32 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     {
         base.ConnectHandler(platformView);
         platformView.OnClicked += OnClicked;
+        platformView.OnActivate += OnActivate;
+        platformView.OnUnrealize += OnUnrealize;
         platformView.OnStateFlagsChanged += OnStateFlagsChanged;
+
+        // Watches presses only: it claims nothing, so the button's own gesture still handles the click.
+        _pointer = Gtk.GestureClick.New();
+        _pointer.SetButton(0);
+        _pointer.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        _pointer.OnPressed += OnPointerPressed;
+        platformView.AddController(_pointer);
     }
 
     protected override void DisconnectHandler(Gtk.Button platformView)
     {
         platformView.OnClicked -= OnClicked;
+        platformView.OnActivate -= OnActivate;
+        platformView.OnUnrealize -= OnUnrealize;
         platformView.OnStateFlagsChanged -= OnStateFlagsChanged;
+        if (_pointer is not null)
+        {
+            _pointer.OnPressed -= OnPointerPressed;
+            platformView.RemoveController(_pointer);
+            _pointer = null;
+        }
+
+        _origin.Forget();
         base.DisconnectHandler(platformView);
     }
 
@@ -202,12 +230,27 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         }
     }
 
+    private void OnActivate(Gtk.Button sender, EventArgs args) => _origin.Activated();
+
+    private void OnPointerPressed(Gtk.GestureClick sender, Gtk.GestureClick.PressedSignalArgs args) => _origin.PointerPressed();
+
+    private void OnUnrealize(Gtk.Widget sender, EventArgs args) => _origin.Forget();
+
     private void OnClicked(Gtk.Button sender, EventArgs args)
     {
-        if (VirtualView is { } view)
+        bool byKey = _origin.Clicked();
+        if (VirtualView is not { } view)
         {
-            _adapter.Activate(view);
+            return;
         }
+
+        if (byKey && _adapter.KeyboardActivate is { } keyboard)
+        {
+            keyboard(view);
+            return;
+        }
+
+        _adapter.Activate(view);
     }
 }
 

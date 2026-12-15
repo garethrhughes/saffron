@@ -48,6 +48,12 @@ public sealed class VirtualList : ScrollView
     private RowRange _range = RowRange.Empty;
     private double _measuredWidth = -1;
     private double _lastScrollY;
+
+    // The realised row that holds keyboard focus, kept while the view is away from it (feature 0027, round 4), and its index,
+    // moved with the rows inserted and removed above it (round 5).
+    private object? _pinned;
+    private int _pinnedIndex;
+
     private bool _refreshing;
     private bool _scrollPosted;
     private RowAnchor? _restore;
@@ -139,6 +145,15 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>False for a list read from its top (a diff, a file list): it starts there and rows added below never move it.</summary>
     public bool FollowsTail { get; set; } = true;
+
+    /// <summary>
+    /// Opts this list in to the Linux head's correction that finishes a programmatic scroll GTK clamped short (feature 0027,
+    /// infosec L-2): set on the transcript only.
+    /// </summary>
+    public bool FinishesClampedScrolls { get; set; }
+
+    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list that follows its end.</summary>
+    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true, FollowsTail: true };
 
     /// <summary>True for the list that Page Up, Page Down, Home and End move while it is shown.</summary>
     public bool TakesPagingKeys { get; set; }
@@ -239,6 +254,7 @@ public sealed class VirtualList : ScrollView
             old.Inserted -= OnInserted;
             old.Removed -= OnRemoved;
             old.Invalidated -= OnInvalidated;
+            old.EndRevealed -= OnEndRevealed;
         }
 
         if (now is not null)
@@ -247,6 +263,7 @@ public sealed class VirtualList : ScrollView
             now.Inserted += OnInserted;
             now.Removed += OnRemoved;
             now.Invalidated += OnInvalidated;
+            now.EndRevealed += OnEndRevealed;
         }
 
         OnReset();
@@ -270,6 +287,11 @@ public sealed class VirtualList : ScrollView
 
     private void OnInserted(int index, int count)
     {
+        if (_pinned is not null && index <= _pinnedIndex)
+        {
+            _pinnedIndex += count;
+        }
+
         // A page prepended above the view must not move what the view shows.
         RowAnchor? anchor = _layout.StickToBottom ? null : Place().After(index, count);
         _layout.Insert(index, count);
@@ -279,6 +301,20 @@ public sealed class VirtualList : ScrollView
 
     private void OnRemoved(int index, int count)
     {
+        if (_pinned is { } pinned && _pinnedIndex >= index)
+        {
+            if (_pinnedIndex < index + count)
+            {
+                // The kept row has left the rows (a card answered or rebuilt): its view goes now, and GTK moves the focus on.
+                _pinned = null;
+                Release(pinned);
+            }
+            else
+            {
+                _pinnedIndex -= count;
+            }
+        }
+
         // Rows removed above the view (a live output's window sliding) must not move what it shows either (re-check of
         // 476eff0, n2).
         RowAnchor? anchor = _layout.StickToBottom ? null : Place().AfterRemoving(index, count);
@@ -296,6 +332,18 @@ public sealed class VirtualList : ScrollView
     private void OnInvalidated(int index)
     {
         _layout.Invalidate(index);
+        Refresh();
+    }
+
+    /// <summary>
+    /// The last row waits for the user (feature 0027): the view goes to the end, where that row is whole and at the bottom,
+    /// and follows it again. Only this once: a user who then scrolls up is left where they go. A row holding keyboard focus
+    /// is kept while the view moves away from it (round 4: see <see cref="TrackFocus"/>), so the focus is not lost.
+    /// </summary>
+    private void OnEndRevealed()
+    {
+        _layout.StickToBottom = true;
+        _restore = null;
         Refresh();
     }
 
@@ -327,6 +375,7 @@ public sealed class VirtualList : ScrollView
         _refreshing = true;
         try
         {
+            TrackFocus();
             if (_measuredWidth != CanvasWidth)
             {
                 // Wrapping depends on the width: every height is stale.
@@ -419,10 +468,63 @@ public sealed class VirtualList : ScrollView
             _keep.Add(source.RowAt(index));
         }
 
+        if (_pinned is not null)
+        {
+            _keep.Add(_pinned);
+        }
+
         foreach (object row in _realised.Keys.Where(row => !_keep.Contains(row)).ToArray())
         {
             Release(row);
         }
+    }
+
+    /// <summary>
+    /// Keeps <see cref="_pinned"/> on the realised row whose view holds keyboard focus (a button, or a keyboard stop, in it).
+    /// GTK drops the focus of a widget that is hidden, so a row the view moves away from (a card brought into view, feature
+    /// 0027) is kept, shown and placed where its row is, until the focus leaves it or the row leaves the rows. Called at the
+    /// start of each refresh. Every realised row but the kept one lies in <see cref="_range"/>; each is read through the rows
+    /// as they are now, so a row an insert or removal moved is found at its new index, or not found and kept in range by the
+    /// view's anchor.
+    /// </summary>
+    private void TrackFocus()
+    {
+        if (_pinned is { } kept && _realised.TryGetValue(kept, out View? keptView) && HoldsFocus(keptView))
+        {
+            return;
+        }
+
+        _pinned = null;
+        if (Source is not { } source)
+        {
+            return;
+        }
+
+        for (int index = _range.First; index <= _range.Last && index < source.Count; index++)
+        {
+            object row = source.RowAt(index);
+            if (_realised.TryGetValue(row, out View? view) && HoldsFocus(view))
+            {
+                _pinned = row;
+                _pinnedIndex = index;
+                return;
+            }
+        }
+    }
+
+    private static bool HoldsFocus(View view) => Holds(view, ContentButton.KeyboardFocused) || Holds(view, KeyboardStop.Focused);
+
+    private static bool Holds(View view, Element? focus)
+    {
+        for (Element? at = focus; at is not null; at = at.Parent)
+        {
+            if (ReferenceEquals(at, view))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private View Rent(object row)
@@ -469,6 +571,7 @@ public sealed class VirtualList : ScrollView
 
     private void ReleaseAll()
     {
+        _pinned = null;
         foreach (object row in _realised.Keys.ToArray())
         {
             Release(row);
@@ -585,26 +688,13 @@ public sealed class VirtualList : ScrollView
                     double rowWidth = list.ScrollsSideways ? Math.Max(bounds.Width, list.CanvasWidth) : bounds.Width;
                     for (int index = range.First; index <= range.Last && index < source.Count; index++)
                     {
-                        if (list._realised.TryGetValue(source.RowAt(index), out View? view))
-                        {
-                            double top = list.TopInset + list._layout.TopOf(index);
-                            double bottom = top + list._layout.HeightOf(index);
-                            if (list.FixedRowHeight > 0)
-                            {
-                                // Rows of a fractional height (a 20.4px diff line) are placed edge to edge on whole pixels:
-                                // the backend cuts an arranged size down to whole pixels (gap 3), which would leave a
-                                // line of the background between two filled rows. No edge moves by more than half a pixel.
-                                top = Math.Round(top, MidpointRounding.AwayFromZero);
-                                bottom = Math.Round(bottom, MidpointRounding.AwayFromZero);
-                            }
+                        Place(list, source.RowAt(index), index, rowWidth);
+                    }
 
-                            if (list._unmeasured.Remove(view))
-                            {
-                                ((IView)view).Measure(rowWidth, list.FixedRowHeight);
-                            }
-
-                            ((IView)view).Arrange(new Rect(0, top, rowWidth, bottom - top));
-                        }
+                    // The row kept for its focus, when the view is away from it, is placed where its row is.
+                    if (list._pinned is { } pinned && (list._pinnedIndex < range.First || list._pinnedIndex > range.Last))
+                    {
+                        Place(list, pinned, list._pinnedIndex, rowWidth);
                     }
                 }
 
@@ -612,6 +702,32 @@ public sealed class VirtualList : ScrollView
                 double right = list.ScrollsSideways ? Math.Max(0, Math.Max(bounds.Width, list.CanvasWidth) - 1) : 0;
                 ((IView)canvas._sentinel).Arrange(new Rect(right, Math.Max(0, list.Extent - 1), 1, 1));
                 return new Size(bounds.Width, list.Extent);
+            }
+
+            private static void Place(VirtualList list, object row, int index, double rowWidth)
+            {
+                if (!list._realised.TryGetValue(row, out View? view))
+                {
+                    return;
+                }
+
+                double top = list.TopInset + list._layout.TopOf(index);
+                double bottom = top + list._layout.HeightOf(index);
+                if (list.FixedRowHeight > 0)
+                {
+                    // Rows of a fractional height (a 20.4px diff line) are placed edge to edge on whole pixels:
+                    // the backend cuts an arranged size down to whole pixels (gap 3), which would leave a
+                    // line of the background between two filled rows. No edge moves by more than half a pixel.
+                    top = Math.Round(top, MidpointRounding.AwayFromZero);
+                    bottom = Math.Round(bottom, MidpointRounding.AwayFromZero);
+                }
+
+                if (list._unmeasured.Remove(view))
+                {
+                    ((IView)view).Measure(rowWidth, list.FixedRowHeight);
+                }
+
+                ((IView)view).Arrange(new Rect(0, top, rowWidth, bottom - top));
             }
         }
     }

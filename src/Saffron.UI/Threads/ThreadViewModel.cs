@@ -95,6 +95,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private ApprovalCardRow? _approval;
     private QuestionCardRow? _question;
 
+    // The requests whose cards were last brought into view, per kind of card (feature 0027): each is brought in once.
+    private long? _revealedApproval;
+    private long? _revealedQuestion;
+
     /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
     public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null)
     {
@@ -462,13 +466,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     _card = null;
                     _approval = null;
                     _question = null;
+                    _revealedApproval = null;
+                    _revealedQuestion = null;
                     _newestStep = null;
                     Rows.Reset(reset.Snapshot.Items.SelectMany(RowsFor));
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
-                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync, _files.Open)
-                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync) : null);
+                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync, _files.Open, _services.Time)
+                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync, _services.Time) : null);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
                     ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
@@ -527,14 +533,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 case RoundsCardChanged changed:
                     if (changed.Card is not null || _question is RoundsCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync));
+                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync, _services.Time));
                     }
 
                     break;
                 case GateCardChanged changed:
                     if (changed.Card is not null || _question is GateCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync, _files.Open));
+                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync, _files.Open, _services.Time));
                     }
 
                     break;
@@ -1603,6 +1609,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         if (_question is not null)
         {
             RemoveCardRow(_question);
+            row?.KeepGuardOf(_question);
         }
 
         _question = row;
@@ -1614,10 +1621,37 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         Rows.Add(row);
+        if (RevealWaiting(ref _revealedQuestion, row.RequestSeq))
+        {
+            // Defensive (infosec R3-1): a reveal always comes with a new row, whose guard starts at its first bind, so no test
+            // can fail through this call; it holds if a reveal ever moves a card already shown.
+            row.Restart();
+        }
+
         if (appears)
         {
             Announced?.Invoke(RunSentences.WorkflowWaiting);
         }
+    }
+
+    /// <summary>
+    /// Feature 0027: a card that waits for the user, just added as the last row, is brought wholly into view even when the
+    /// user had scrolled up, because it is what the thread waits on. Once per request: the same request shown again (its
+    /// "more waiting" count changed) leaves a user who scrolled away to read where they are. Focus is not moved (D-19).
+    /// The memo is kept per kind of card, so an approval and a question with the same sequence number are each revealed.
+    /// Returns true when the end was asked for: the card is moved under the pointer, so its pointer guard starts again
+    /// (round 4, infosec R3-1); it also starts when the list first binds the card's view for a request (infosec L-1).
+    /// </summary>
+    private bool RevealWaiting(ref long? revealed, long requestSeq)
+    {
+        if (revealed == requestSeq)
+        {
+            return false;
+        }
+
+        revealed = requestSeq;
+        Rows.RevealEnd();
+        return true;
     }
 
     private void RemoveCardRow(TranscriptRow card)
@@ -1636,6 +1670,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private void ShowApproval(ApprovalCard? card)
     {
         bool appears = _approval is null && card is not null;
+        ApprovalCardRow? previous = _approval;
         if (_approval is not null)
         {
             RemoveCardRow(_approval);
@@ -1647,8 +1682,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _approval = new ApprovalCardRow(card, AnswerFromCardAsync);
+        _approval = new ApprovalCardRow(card, AnswerFromCardAsync, _services.Time);
+        if (previous is not null)
+        {
+            _approval.KeepGuardOf(previous);
+        }
+
         Rows.Add(_approval);
+        if (RevealWaiting(ref _revealedApproval, card.RequestSeq))
+        {
+            // Defensive, as in ShowQuestion: no test can fail through this call.
+            _approval.Restart();
+        }
+
         if (appears)
         {
             Announced?.Invoke(RunSentences.AgentWaiting);
