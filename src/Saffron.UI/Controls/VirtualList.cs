@@ -49,8 +49,8 @@ public sealed class VirtualList : ScrollView
     private double _measuredWidth = -1;
     private double _lastScrollY;
 
-    // A card's reveal held back by keyboard focus on a row (feature 0027, round 3), run when that focus ends.
-    private bool _revealOwed;
+    // The realised row that holds keyboard focus, kept while the view is away from it (feature 0027, round 4).
+    private object? _pinned;
 
     private bool _refreshing;
     private bool _scrollPosted;
@@ -255,8 +255,6 @@ public sealed class VirtualList : ScrollView
             old.EndRevealed -= OnEndRevealed;
         }
 
-        DropOwedReveal();
-
         if (now is not null)
         {
             now.WasReset += OnReset;
@@ -318,90 +316,14 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>
     /// The last row waits for the user (feature 0027): the view goes to the end, where that row is whole and at the bottom,
-    /// and follows it again. Only this once: a user who then scrolls up is left where they go. Held back while the keyboard
-    /// has put focus on a row of this list (round 2, reviewer item 6): scrolling that row away would let it go and GTK would
-    /// drop the focus. Held back, not dropped (round 3): it runs once that focus leaves the rows or stops being shown.
+    /// and follows it again. Only this once: a user who then scrolls up is left where they go. A row holding keyboard focus
+    /// is kept while the view moves away from it (round 4: see <see cref="FocusedRow"/>), so the focus is not lost.
     /// </summary>
     private void OnEndRevealed()
-    {
-        if (HasKeyboardFocusOnARow())
-        {
-            OweReveal();
-            return;
-        }
-
-        RevealEnd();
-    }
-
-    private void RevealEnd()
     {
         _layout.StickToBottom = true;
         _restore = null;
         Refresh();
-    }
-
-    // Round 3 (reviewer Major): a reveal held back by keyboard focus is owed, never dropped; it runs when that focus ends.
-    private void OweReveal()
-    {
-        if (_revealOwed)
-        {
-            return;
-        }
-
-        _revealOwed = true;
-        ContentButton.KeyboardFocusMoved += OnFocusMoved;
-        KeyboardStop.FocusedChanged += OnFocusMoved;
-    }
-
-    private void DropOwedReveal()
-    {
-        if (!_revealOwed)
-        {
-            return;
-        }
-
-        _revealOwed = false;
-        ContentButton.KeyboardFocusMoved -= OnFocusMoved;
-        KeyboardStop.FocusedChanged -= OnFocusMoved;
-    }
-
-    private void OnFocusMoved()
-    {
-        if (!_revealOwed || HasKeyboardFocusOnARow())
-        {
-            return;
-        }
-
-        DropOwedReveal();
-        RevealEnd();
-    }
-
-    /// <summary>
-    /// True while a shown row of this list holds keyboard focus that the keyboard put there (focus-visible): a button in it,
-    /// or a keyboard stop in it. GTK also focuses a button that is clicked, without showing it (round 3, reviewer Major), and
-    /// that focus does not hold a reveal back.
-    /// </summary>
-    private bool HasKeyboardFocusOnARow() =>
-        IsShownRowPart(ContentButton.KeyboardFocused is { KeyboardFocusVisible: true } button ? button : null)
-        || IsShownRowPart(KeyboardStop.FocusedAndShown);
-
-    // A row's view the list let go is hidden, and a focus the platform has not yet taken back from it does not count.
-    private bool IsShownRowPart(Element? element)
-    {
-        for (Element? at = element; at is not null; at = at.Parent)
-        {
-            if (at is VisualElement { IsVisible: false })
-            {
-                return false;
-            }
-
-            if (ReferenceEquals(at, _canvas))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private void OnScrolled(object? sender, ScrolledEventArgs args)
@@ -524,10 +446,61 @@ public sealed class VirtualList : ScrollView
             _keep.Add(source.RowAt(index));
         }
 
+        _pinned = FocusedRow();
+        if (_pinned is not null)
+        {
+            _keep.Add(_pinned);
+        }
+
         foreach (object row in _realised.Keys.Where(row => !_keep.Contains(row)).ToArray())
         {
             Release(row);
         }
+    }
+
+    /// <summary>
+    /// The realised row whose view holds keyboard focus (a button, or a keyboard stop, in it), or null. GTK drops the focus
+    /// of a widget that is hidden, so a row the view moves away from (a card brought into view, feature 0027) is kept, shown
+    /// and placed where its row is, until the focus leaves it; the list's next change then lets it go.
+    /// </summary>
+    private object? FocusedRow()
+    {
+        foreach ((object row, View view) in _realised)
+        {
+            if (Holds(view, ContentButton.KeyboardFocused) || Holds(view, KeyboardStop.Focused))
+            {
+                return row;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool Holds(View view, Element? focus)
+    {
+        for (Element? at = focus; at is not null; at = at.Parent)
+        {
+            if (ReferenceEquals(at, view))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The index of <paramref name="row"/> in <paramref name="source"/>, or -1.</summary>
+    private static int RowIndexOf(IVirtualListSource source, object row)
+    {
+        for (int index = 0; index < source.Count; index++)
+        {
+            if (Equals(source.RowAt(index), row))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     private View Rent(object row)
@@ -574,6 +547,7 @@ public sealed class VirtualList : ScrollView
 
     private void ReleaseAll()
     {
+        _pinned = null;
         foreach (object row in _realised.Keys.ToArray())
         {
             Release(row);
@@ -690,26 +664,13 @@ public sealed class VirtualList : ScrollView
                     double rowWidth = list.ScrollsSideways ? Math.Max(bounds.Width, list.CanvasWidth) : bounds.Width;
                     for (int index = range.First; index <= range.Last && index < source.Count; index++)
                     {
-                        if (list._realised.TryGetValue(source.RowAt(index), out View? view))
-                        {
-                            double top = list.TopInset + list._layout.TopOf(index);
-                            double bottom = top + list._layout.HeightOf(index);
-                            if (list.FixedRowHeight > 0)
-                            {
-                                // Rows of a fractional height (a 20.4px diff line) are placed edge to edge on whole pixels:
-                                // the backend cuts an arranged size down to whole pixels (gap 3), which would leave a
-                                // line of the background between two filled rows. No edge moves by more than half a pixel.
-                                top = Math.Round(top, MidpointRounding.AwayFromZero);
-                                bottom = Math.Round(bottom, MidpointRounding.AwayFromZero);
-                            }
+                        Place(list, source.RowAt(index), index, rowWidth);
+                    }
 
-                            if (list._unmeasured.Remove(view))
-                            {
-                                ((IView)view).Measure(rowWidth, list.FixedRowHeight);
-                            }
-
-                            ((IView)view).Arrange(new Rect(0, top, rowWidth, bottom - top));
-                        }
+                    // The row kept for its focus, when the view is away from it, is placed where its row is.
+                    if (list._pinned is { } pinned && RowIndexOf(source, pinned) is int at && at >= 0 && (at < range.First || at > range.Last))
+                    {
+                        Place(list, pinned, at, rowWidth);
                     }
                 }
 
@@ -717,6 +678,32 @@ public sealed class VirtualList : ScrollView
                 double right = list.ScrollsSideways ? Math.Max(0, Math.Max(bounds.Width, list.CanvasWidth) - 1) : 0;
                 ((IView)canvas._sentinel).Arrange(new Rect(right, Math.Max(0, list.Extent - 1), 1, 1));
                 return new Size(bounds.Width, list.Extent);
+            }
+
+            private static void Place(VirtualList list, object row, int index, double rowWidth)
+            {
+                if (!list._realised.TryGetValue(row, out View? view))
+                {
+                    return;
+                }
+
+                double top = list.TopInset + list._layout.TopOf(index);
+                double bottom = top + list._layout.HeightOf(index);
+                if (list.FixedRowHeight > 0)
+                {
+                    // Rows of a fractional height (a 20.4px diff line) are placed edge to edge on whole pixels:
+                    // the backend cuts an arranged size down to whole pixels (gap 3), which would leave a
+                    // line of the background between two filled rows. No edge moves by more than half a pixel.
+                    top = Math.Round(top, MidpointRounding.AwayFromZero);
+                    bottom = Math.Round(bottom, MidpointRounding.AwayFromZero);
+                }
+
+                if (list._unmeasured.Remove(view))
+                {
+                    ((IView)view).Measure(rowWidth, list.FixedRowHeight);
+                }
+
+                ((IView)view).Arrange(new Rect(0, top, rowWidth, bottom - top));
             }
         }
     }

@@ -1621,7 +1621,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         Rows.Add(row);
-        RevealWaiting(ref _revealedQuestion, row.RequestSeq);
+        if (RevealWaiting(ref _revealedQuestion, row.RequestSeq))
+        {
+            row.Restart();
+        }
 
         if (appears)
         {
@@ -1634,18 +1637,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// user had scrolled up, because it is what the thread waits on. Once per request: the same request shown again (its
     /// "more waiting" count changed) leaves a user who scrolled away to read where they are. Focus is not moved (D-19).
     /// The memo is kept per kind of card, so an approval and a question with the same sequence number are each revealed.
-    /// The reveal does not touch the card's pointer guard: that starts when the list first binds the card's view for this
-    /// request (infosec L-1).
+    /// Returns true when the end was asked for: the card is moved under the pointer, so its pointer guard starts again
+    /// (round 4, infosec R3-1); it also starts when the list first binds the card's view for a request (infosec L-1).
     /// </summary>
-    private void RevealWaiting(ref long? revealed, long requestSeq)
+    private bool RevealWaiting(ref long? revealed, long requestSeq)
     {
         if (revealed == requestSeq)
         {
-            return;
+            return false;
         }
 
         revealed = requestSeq;
         Rows.RevealEnd();
+        return true;
     }
 
     private void RemoveCardRow(TranscriptRow card)
@@ -1683,7 +1687,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         Rows.Add(_approval);
-        RevealWaiting(ref _revealedApproval, card.RequestSeq);
+        if (RevealWaiting(ref _revealedApproval, card.RequestSeq))
+        {
+            _approval.Restart();
+        }
 
         if (appears)
         {

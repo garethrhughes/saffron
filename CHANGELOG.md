@@ -71,7 +71,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **A card that waits for you comes into view.** An approval, sign-off or question card scrolls into view whole, once per request, even if you scrolled up (if the keyboard is on a row, once it moves on). Its buttons ignore a click in the first 400 ms. The transcript no longer stops short of its end.
+- **A card that waits for you comes into view.** An approval, sign-off or question card scrolls into view whole, once per request, even if you scrolled up; a row holding focus keeps it. Its buttons ignore a click in the first 400 ms. The transcript no longer stops short of its end.
 - **Host sockets stay out of reach.** Commands no longer see `/var/tmp`. A command is refused, and told why, while a socket on the machine that it could reach can't be covered safely; the next command checks again. Each thread keeps the project's command list it started with.
 - **Threads in one repository take turns at commands.** Two threads in different subfolders of one repository no longer run commands at once. A project folder too large to check for sockets refuses commands and says why; a socket refusal names the program holding it.
 

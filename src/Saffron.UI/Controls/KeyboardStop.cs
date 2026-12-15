@@ -51,37 +51,6 @@ public static class KeyboardStop
     /// <summary>Raised when <see cref="Focused"/> changes: a stop that draws where its highlight is (the Stages list) follows it.</summary>
     public static event Action? FocusedChanged;
 
-    /// <summary>
-    /// The stop in focus when its focus is shown (GTK's focus-visible: reached with the keyboard, not a click); null otherwise
-    /// (feature 0027, round 3).
-    /// </summary>
-    public static View? FocusedAndShown => ReferenceEquals(Focused, _shown) ? Focused : null;
-
-    private static View? _shown;
-
-    /// <summary>
-    /// Called by the platform when <paramref name="stop"/>'s focus starts or stops being shown. Raises
-    /// <see cref="FocusedChanged"/> when <see cref="FocusedAndShown"/> changes.
-    /// </summary>
-    public static void SetFocusVisible(View stop, bool visible)
-    {
-        ArgumentNullException.ThrowIfNull(stop);
-        View? before = FocusedAndShown;
-        if (visible)
-        {
-            _shown = stop;
-        }
-        else if (ReferenceEquals(_shown, stop))
-        {
-            _shown = null;
-        }
-
-        if (!ReferenceEquals(before, FocusedAndShown))
-        {
-            FocusedChanged?.Invoke();
-        }
-    }
-
     /// <summary>Called by the platform when keyboard focus enters or leaves <paramref name="stop"/> or anything inside it.</summary>
     public static void SetFocused(View stop, bool focused)
     {
@@ -118,7 +87,6 @@ public static class KeyboardStop
     {
         bool had = Focused is not null;
         Focused = null;
-        _shown = null;
         if (had)
         {
             FocusedChanged?.Invoke();

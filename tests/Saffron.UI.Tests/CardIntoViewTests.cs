@@ -146,31 +146,6 @@ public sealed class CardIntoViewTests : IDisposable
     }
 
     [Fact]
-    public void A_card_arriving_while_keyboard_focus_is_on_a_row_above_leaves_the_view_where_it_is()
-    {
-        // Round 2, reviewer item 6: scrolling the focused row away would drop GTK's focus, so the reveal is skipped.
-        Opened();
-        ScrolledToTop();
-        FocusFirstRow();
-
-        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-
-        _asked.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void A_card_arriving_while_keyboard_focus_is_on_a_row_above_leaves_the_focus_on_that_row()
-    {
-        Opened();
-        ScrolledToTop();
-        ContentButton focused = FocusFirstRow();
-
-        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-
-        ContentButton.KeyboardFocused.ShouldBeSameAs(focused);
-    }
-
-    [Fact]
     public void A_card_arriving_while_keyboard_focus_is_outside_the_transcript_is_brought_into_view()
     {
         Opened();
@@ -181,19 +156,6 @@ public sealed class CardIntoViewTests : IDisposable
         Apply(new ApprovalChanged(Approval(requestSeq: 50)));
 
         (_asked.SequenceEqual([Bottom]), ReferenceEquals(ContentButton.KeyboardFocused, outside)).ShouldBe((true, true));
-    }
-
-    [Fact]
-    public void Focus_left_on_a_row_the_list_has_let_go_does_not_hold_the_card_back()
-    {
-        Opened();
-        ScrolledToTop();
-        ContentButton focused = FocusFirstRow();
-        focused.IsVisible = false;
-
-        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-
-        _asked.ShouldBe([Bottom]);
     }
 
     [Fact]
@@ -221,12 +183,12 @@ public sealed class CardIntoViewTests : IDisposable
     }
 
     [Fact]
-    public void A_card_arriving_while_a_row_has_focus_from_a_click_is_brought_into_view()
+    public void A_card_arriving_while_keyboard_focus_is_on_a_row_above_is_brought_into_view()
     {
-        // Round 3, reviewer Major: GTK gives a clicked button focus, but not focus-visible; that is no reason to hold back.
+        // Round 4: the reveal is never held back; the focused row is kept instead.
         Opened();
         ScrolledToTop();
-        FocusFirstRow(shown: false);
+        FocusFirstRow();
 
         Apply(new ApprovalChanged(Approval(requestSeq: 50)));
 
@@ -234,93 +196,119 @@ public sealed class CardIntoViewTests : IDisposable
     }
 
     [Fact]
-    public void A_card_held_back_by_keyboard_focus_on_a_row_comes_into_view_once_focus_leaves_the_transcript()
+    public void A_row_with_keyboard_focus_is_kept_while_a_card_scrolls_it_out_of_view()
     {
-        // Round 3, reviewer Major: a reveal that was skipped is owed, never dropped.
+        // Round 4: a row the list let go would lose GTK's focus; the focused one is pinned, still shown and bound.
         Opened();
         ScrolledToTop();
         ContentButton focused = FocusFirstRow();
+        object row = focused.BindingContext!;
+
         Apply(new ApprovalChanged(Approval(requestSeq: 50)));
 
-        _harness.Ui.Run(() =>
-        {
-            // In GTK's order: focus leaves, then it stops being shown (ContentButtonHandler.OnStateFlagsChanged).
-            focused.SetKeyboardFocus(false);
-            focused.KeyboardFocusVisible = false;
-            Run();
-            return true;
-        });
-
-        _asked.ShouldBe([Bottom]);
+        (focused.IsVisible, focused.BindingContext, ContentButton.KeyboardFocused).ShouldBe((true, row, focused));
     }
 
     [Fact]
-    public void A_card_held_back_by_keyboard_focus_comes_into_view_once_the_focus_is_no_longer_shown()
+    public void A_row_with_focus_from_a_click_is_kept_too()
     {
         Opened();
         ScrolledToTop();
-        ContentButton focused = FocusFirstRow();
+        ContentButton focused = FocusFirstRow(shown: false);
+        object row = focused.BindingContext!;
+
         Apply(new ApprovalChanged(Approval(requestSeq: 50)));
 
-        _harness.Ui.Run(() =>
-        {
-            focused.KeyboardFocusVisible = false;
-            Run();
-            return true;
-        });
-
-        _asked.ShouldBe([Bottom]);
+        (focused.IsVisible, focused.BindingContext).ShouldBe((true, row));
     }
 
     [Fact]
-    public void A_card_held_back_comes_into_view_only_once()
+    public void A_row_holding_a_focused_keyboard_stop_is_kept()
     {
         Opened();
         ScrolledToTop();
-        ContentButton focused = FocusFirstRow();
+        View stop = _harness.Ui.Run(() =>
+        {
+            View first = FirstRow();
+            KeyboardStop.SetKeys(first, _ => false);
+            KeyboardStop.SetFocused(first, true);
+            return first;
+        });
+        object row = stop.BindingContext!;
+
         Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-        _harness.Ui.Run(() =>
-        {
-            focused.KeyboardFocusVisible = false;
-            Run();
-            return true;
-        });
-        ScrolledToTop();
 
-        _harness.Ui.Run(() =>
-        {
-            focused.KeyboardFocusVisible = true;
-            focused.KeyboardFocusVisible = false;
-            Run();
-            return true;
-        });
-
-        _asked.ShouldBeEmpty();
+        (stop.IsVisible, stop.BindingContext).ShouldBe((true, row));
     }
 
     [Fact]
-    public void A_card_held_back_in_rows_the_list_no_longer_shows_does_not_move_it_when_focus_leaves()
+    public void A_kept_row_moves_with_its_row_when_rows_come_in_above()
     {
+        // A kept row out of the view's range is still placed where its row is, so it never lies over the rows shown.
         Opened();
-        ScrolledToTop();
-        ContentButton focused = FocusFirstRow();
-        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-        VirtualRows<string> other = new();
-        _harness.Ui.Run(() =>
+        VirtualRows<string> lines = new();
+        ContentButton focused = _harness.Ui.Run(() =>
         {
-            other.Reset(Enumerable.Range(0, Messages).Select(number => "line " + number));
-            _list.Source = other;
+            lines.Reset(Enumerable.Range(0, Messages).Select(number => "line " + number));
+            _list.Source = lines;
             Run();
             ((IScrollViewController)_list).SetScrolledPosition(0, Bottom);
             ((IScrollViewController)_list).SetScrolledPosition(0, 0);
             Run();
-            _asked.Clear();
-            return true;
+            ContentButton first = ((Layout)_list.Content).Children.OfType<ContentButton>()
+                .Single(view => view.IsVisible && Equals(view.BindingContext, "line 0"));
+            first.SetKeyboardFocus(true);
+            ((IScrollViewController)_list).SetScrolledPosition(0, Bottom);
+            Run();
+            return first;
         });
 
         _harness.Ui.Run(() =>
         {
-            focused.KeyboardFocusVisible = false;
+            lines.InsertRange(0, ["older 1", "older 2"]);
+            Run();
+            ((IView)_list.Content).Measure(400, double.PositiveInfinity);
+            ((IView)_list.Content).Arrange(new Rect(0, 0, 400, _list.Extent));
+            return true;
+        });
+
+        (focused.BindingContext, focused.Frame.Y).ShouldBe(("line 0", 2 * RowHeight));
+    }
+
+    [Fact]
+    public void A_row_the_focus_has_left_is_let_go_when_the_list_next_changes()
+    {
+        Opened();
+        ScrolledToTop();
+        ContentButton focused = FocusFirstRow();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        _harness.Ui.Run(() =>
+        {
+            focused.SetKeyboardFocus(false);
+            return true;
+        });
+
+        Apply(new ItemsAppended([new UserMessageItem(Messages + 1, "One more.")]));
+
+        focused.IsVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Moving_focus_from_row_to_row_does_not_scroll()
+    {
+        // The reviewer's round 3 probes: focus events no longer scroll anything. In GTK's order: out, then in, then shown.
+        Opened();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        ScrolledToTop();
+        ContentButton first = FocusFirstRow();
+        _harness.Ui.Run(() =>
+        {
+            ContentButton second = ((Layout)_list.Content).Children.OfType<ContentButton>()
+                .Where(view => view.IsVisible && view.BindingContext is not null).Skip(1).First();
+            first.SetKeyboardFocus(false);
+            first.KeyboardFocusVisible = false;
+            second.SetKeyboardFocus(true);
+            second.KeyboardFocusVisible = true;
             Run();
             return true;
         });
@@ -329,40 +317,49 @@ public sealed class CardIntoViewTests : IDisposable
     }
 
     [Fact]
-    public void A_card_arriving_while_a_keyboard_stop_in_a_row_has_shown_focus_leaves_the_view_where_it_is()
+    public void A_card_brought_into_view_again_by_a_reset_takes_no_press_at_once()
     {
+        // Round 4 (infosec R3-1): a reset brings the same waiting card into view again, moving it under the pointer. A reset
+        // builds a new row, so its guard starts afresh; CardPointerGuard.Restart is tested on its own.
         Opened();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        View card = _harness.Ui.Run(() => Bound(_thread.Rows.Rows.OfType<ApprovalCardRow>().Single()));
+        _harness.Time.Advance(CardPointerGuard.Length);
         ScrolledToTop();
-        _harness.Ui.Run(() =>
+
+        Reset(Approval(requestSeq: 50));
+        ApprovalCardRow shown = _harness.Ui.Run(() =>
         {
-            View stop = FirstRow();
-            KeyboardStop.SetKeys(stop, _ => false);
-            KeyboardStop.SetFocused(stop, true);
-            KeyboardStop.SetFocusVisible(stop, true);
-            return true;
+            ApprovalCardRow row = _thread.Rows.Rows.OfType<ApprovalCardRow>().Single();
+            card.BindingContext = row;
+            ((IVisualTreeElement)card).GetVisualTreeDescendants().OfType<ContentButton>()
+                .Single(button => SemanticProperties.GetDescription(button) == "Allow once").Activate();
+            return row;
         });
 
-        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-
-        _asked.ShouldBeEmpty();
+        shown.IsPending.ShouldBeTrue();
     }
 
     [Fact]
-    public void A_card_arriving_while_a_keyboard_stop_in_a_row_has_focus_from_a_click_is_brought_into_view()
+    public void A_sign_off_card_rebuilt_for_the_same_request_keeps_its_pointer_guard()
     {
+        // Round 4, reviewer item 3: the question side of KeepGuardOf.
         Opened();
-        ScrolledToTop();
-        _harness.Ui.Run(() =>
+        Apply(new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept])));
+        View card = _harness.Ui.Run(() => Bound(_thread.Rows.Rows.OfType<GateCardRow>().Single()));
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        Apply(new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept])));
+        GateCardRow rebuilt = _harness.Ui.Run(() =>
         {
-            View stop = FirstRow();
-            KeyboardStop.SetKeys(stop, _ => false);
-            KeyboardStop.SetFocused(stop, true);
-            return true;
+            GateCardRow row = _thread.Rows.Rows.OfType<GateCardRow>().Single();
+            card.BindingContext = row;
+            ((IVisualTreeElement)card).GetVisualTreeDescendants().OfType<ContentButton>()
+                .Single(button => SemanticProperties.GetDescription(button) == "Approve").Activate();
+            return row;
         });
 
-        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-
-        _asked.ShouldBe([Bottom]);
+        rebuilt.IsPending.ShouldBeFalse();
     }
 
     [Fact]

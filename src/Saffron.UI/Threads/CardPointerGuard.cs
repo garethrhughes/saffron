@@ -15,7 +15,8 @@ public sealed class CardPointerGuard(TimeProvider time)
     /// </summary>
     public static readonly TimeSpan Length = TimeSpan.FromMilliseconds(400);
 
-    private DateTimeOffset _armedAt;
+    // A timestamp, not the wall clock (round 4, infosec R3-2): a system time set back must not hold presses back.
+    private long _armedAt;
     private long? _armedFor;
 
     /// <summary>
@@ -30,9 +31,12 @@ public sealed class CardPointerGuard(TimeProvider time)
         }
 
         _armedFor = request;
-        _armedAt = time.GetUtcNow();
+        _armedAt = time.GetTimestamp();
     }
 
+    /// <summary>A reveal moved the card under the pointer: the guard starts again, whatever the request.</summary>
+    public void Restart() => _armedAt = time.GetTimestamp();
+
     /// <summary>True once the guard has passed since the card was first bound for its request; false before it was bound.</summary>
-    public bool AcceptsPointerPress() => _armedFor is not null && time.GetUtcNow() - _armedAt >= Length;
+    public bool AcceptsPointerPress() => _armedFor is not null && time.GetElapsedTime(_armedAt) >= Length;
 }

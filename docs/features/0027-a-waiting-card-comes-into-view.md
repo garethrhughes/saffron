@@ -26,12 +26,14 @@ keyboard flag (L-4); both are fixed below, with the reviewer's minors.
    `FinishesClampedScrolls`. Any other scroll view is left alone.
 7. **AC-7.** A scroll that landed short is finished at the next change of extent, and only that one. A move up made
    before then, in any size of step (including steps under half a pixel), cancels it.
-8. **AC-8.** Focus does not move to the card (D-19). While focus the keyboard put on a row of the transcript (shown, GTK's
-   focus-visible) is there, the card does not scroll the list, and focus stays on that row. The card comes into view once
-   that focus leaves the rows or stops being shown. Focus from a click does not hold the card back.
-9. **AC-9.** A card's buttons ignore a pointer press for 400 ms after the card is first bound for its request. A "more
-   waiting" update of the same request does not start the 400 ms again. A focused button activated with Space or Enter
-   answers at once; a pointer click after a stray activate is still a pointer click.
+8. **AC-8.** Focus does not move to the card (D-19), and the card is not held back by it. A transcript row that holds
+   keyboard focus (a button or a keyboard stop in it, from the keyboard or a click) is kept shown, bound and placed where
+   its row is while the card scrolls the view away from it, so the focus stays on that row. Once focus leaves it, the
+   list's next change lets it go.
+9. **AC-9.** A card's buttons ignore a pointer press for 400 ms after the card is first bound for its request, and again
+   whenever a reveal brings it into view. A "more waiting" update or a rebuild of the same request does not start the
+   400 ms again. A focused button activated with Space or Enter answers at once; a pointer click after a stray activate is
+   still a pointer click. The 400 ms is measured on a monotonic clock.
 10. **AC-10.** A list given other rows is not moved by a card in the rows it showed before.
 
 **Accepted on record (ADR 0042), reversible:** a card pulls a reader who scrolled up back once per request. The owner was
@@ -87,21 +89,25 @@ true. A card that replaces another, at the bottom, follows like any other row.
     after a change that grew the extent", because the geometry guards still pass with it.
   - *A move up (round 2, reviewer item 3):* any fall of more than 0.5 px below the highest value since the request cancels
     it. A slow or kinetic move up in steps under half a pixel adds up and is seen.
-- **Focus (round 2, reviewer item 6; round 3, reviewer Major)**: a card never takes focus by itself (feature 0003, D-19).
-  While the keyboard has put focus on a row of the transcript, the reveal is held back: scrolling that row away would let
-  the list release it, and GTK would drop the focus. That covers a button or a keyboard stop in a shown row whose focus is
-  shown: `ContentButton.KeyboardFocusVisible`, `KeyboardStop.FocusedAndShown`, both from GTK's focus-visible. GTK also
-  focuses a button that is clicked (`focus-on-click`), without showing it. That focus does not hold the card back; round
-  2 missed this, and a mouse user who clicked a row never saw the card. A held-back reveal is owed, not dropped: the list
-  runs it once that focus leaves the rows or stops being shown (`ContentButton.KeyboardFocusMoved`,
-  `KeyboardStop.FocusedChanged`). It drops it when its rows change. A row the list has already let go (hidden) does not
-  count. What is tested: no scroll is asked, and the focused button is still the focused one. Focus from a click, a stop's
-  or a button's, still reveals. The owed reveal runs when focus leaves or stops being shown, only once, and not in rows
-  the list no longer shows. The composer's caret is outside the transcript, so it is not affected; that case is not tested
-  on its own.
+- **Focus (round 2, reviewer item 6; rounds 3 and 4)**: a card never takes focus by itself (feature 0003, D-19). Scrolling
+  a focused row away would let the list release it (hide it and reuse its view), and GTK drops the focus of a hidden widget.
+  Round 2 skipped the reveal then. Round 3 deferred it, which both reviewers blocked: a bare flag fired on any focus
+  event, after the card was answered, after a reset, and when tabbing from row to row. **Round 4 pins instead**, and the
+  deferral is deleted.
+  - The reveal always runs.
+  - `VirtualList.FocusedRow` finds the realised row whose view holds `ContentButton.KeyboardFocused` or `KeyboardStop.Focused`.
+    `ReleaseOutside` keeps it, and the canvas places it where its row is even outside the view's range, so rows inserted
+    above move it with them.
+  - When focus leaves it, the list's next change releases it.
+  - Focus from a click is kept the same way, so the focus-visible distinction and its plumbing from round 3 are gone.
+  - Focus events never scroll anything.
+  - Cost: finding the kept row's index is a scan of the rows, run only in a layout pass while a kept row is outside the view.
 - **The pointer guard (round 2, infosec L-1)**: `CardPointerGuard`. A card's buttons ignore a pointer press for 400 ms
   after the card's view is first bound for its request. Round 3: a rebind, or a "more waiting" update of the same request
-  (a new row that keeps the old row's guard), does not start it again. Why 400 ms: the reveal lands within a frame or
+  (a new row that keeps the old row's guard), does not start it again. Round 4 (infosec R3-1, R3-2): a reveal restarts
+  it (`Restart`), and it measures with `TimeProvider.GetTimestamp` and `GetElapsedTime`, so a system clock set back cannot
+  hold presses back. With no deferral, a reveal always comes with a new row whose guard starts at its first bind, so no
+  thread-level test can fail through `Restart`; `CardPointerGuardTests` tests it directly. Why 400 ms: the reveal lands within a frame or
   two, but a click already on its way when the card moved arrives up to a reaction time later (about 250 ms), plus the
   press itself (about 100 ms). Reading a card and deciding takes well over a second, so a deliberate press is never held
   back. The keyboard is not guarded: GTK emits `activate` for Space, Enter and the accessible activate action before
@@ -118,13 +124,18 @@ true. A card that replaces another, at the bottom, follows like any other row.
   - An ordinary row does not move the view.
   - The same request is not revealed twice, and the next request is. So are an approval and a question with the same number.
   - A thread opened while it waits shows its card.
-  - With focus on a row: no scroll, and focus stays. With focus outside: a scroll. Focus on a released row: a scroll.
+  - With focus on a row (from the keyboard, a click, or a keyboard stop): the card comes into view, and the row is kept
+    shown and bound with the focus on it. The kept row moves with its row when rows come in above. Once focus leaves, the
+    next change lets it go. Moving focus from row to row scrolls nothing. Focus outside the transcript: a scroll.
+  - The pointer guard: kept when a sign-off card is rebuilt for the same request; a card a reset brings back takes no
+    press at once.
   - After `Source` changes, the old rows' card does not scroll the list.
 - `tests/Saffron.Platform.Linux.Tests/ShortScrollTests.cs` (AC-7): the correction's decision, including the reviewer's
   probe (200 steps of 0.4 px up, then the extent arrives: nothing). `ShortScrollGateTests` and
   `tests/Saffron.UI.Tests/ShortScrollMarkTests.cs` (AC-6): the gate, the mark, and that the transcript sets it.
 - `tests/Saffron.UI.Tests/CardPointerGuardTests.cs` (AC-9): with a manual clock, at 399 ms and at 400 ms, after a rebind
-  and after `Arm`, for the approval, sign-off and rounds cards; the keyboard path answers at once.
+  and after `Arm`, for the approval, sign-off and rounds cards; the keyboard path answers at once. `Restart`, and a
+  system clock set back an hour while the monotonic clock moves on.
 - **Mutants run in round 2.** Round 1 said each ShortScroll test was seen failing with its rule broken. That was not so:
   `A_scroll_once_finished_is_not_applied_again` passed with its own rule removed, because the move-up rule held it. That
   test is replaced. Each rule below was broken on its own, and each time a test failed:
@@ -149,7 +160,18 @@ true. A card that replaces another, at the bottom, follows like any other row.
   but the wiring does not; a pointer click in the live app is the check still owed. Likewise, that the GTK mapper calls
   `Corrects` before acting is covered only by the `CardAfterScroll` geometry guards (an unmarked list would still land),
   not by a unit test (round 3, item 5).
-- **Mutants run in round 3.** Each was broken on its own, and each time a test failed:
+- **Mutants run in round 4.** Each was broken on its own, and each time a test failed:
+  - no pin: 4 tests failed;
+  - a focused stop not pinned: 1;
+  - a pin kept after focus leaves: 1;
+  - a kept row not placed at its row: 1;
+  - the question guard not kept on a rebuild: 1;
+  - `Restart` doing nothing: 1;
+  - the wall clock read in place of the timestamp: 1.
+
+  Not killed: the thread not calling `Restart` on a reveal (see the pointer guard, above).
+- **Mutants run in round 3**, on the round 3 code; the deferral they covered is deleted in round 4. Each was broken on its
+  own, and each time a test failed:
   - focus counted without focus-visible, button: 3 tests failed;
   - the same for a stop: 1;
   - a held-back reveal dropped: 3;

@@ -84,6 +84,9 @@ public abstract partial class QuestionCardRow : TranscriptRow
     /// <summary>The card's view was bound: a pointer press is ignored for a while, once per request (infosec L-1).</summary>
     public void Arm() => _guard.Arm(RequestSeq);
 
+    /// <summary>The card was brought into view, moving it under the pointer: the guard starts again (round 4, infosec R3-1).</summary>
+    public void Restart() => _guard.Restart();
+
     /// <summary>
     /// This row replaces <paramref name="previous"/>: for the same request the card did not move, so its pointer guard
     /// carries on rather than starting again (round 3).

@@ -25,11 +25,7 @@ public static class ContainersAreNotKeyboardStops
     /// <summary>Makes <paramref name="widget"/> one keyboard stop. Call once per widget, on the UI thread.</summary>
     /// <param name="focusChanged">Told true when keyboard focus enters the widget, false when it leaves.</param>
     /// <param name="ringOutside">True to draw the ring outside the widget's edge (the scope group, DQ-7).</param>
-    /// <param name="focusVisibleChanged">
-    /// Told whether the widget's focus is shown (GTK's focus-visible: reached with the keyboard, not a click) each time that
-    /// changes (feature 0027, round 3); null for none.
-    /// </param>
-    public static void Attach(Gtk.Widget widget, Action<bool> focusChanged, bool ringOutside = false, Action<bool>? focusVisibleChanged = null)
+    public static void Attach(Gtk.Widget widget, Action<bool> focusChanged, bool ringOutside = false)
     {
         ArgumentNullException.ThrowIfNull(widget);
         ArgumentNullException.ThrowIfNull(focusChanged);
@@ -50,20 +46,6 @@ public static class ContainersAreNotKeyboardStops
         focus.OnEnter += (_, _) => focusChanged(true);
         focus.OnLeave += (_, _) => focusChanged(false);
         widget.AddController(focus);
-        if (focusVisibleChanged is not null)
-        {
-            bool shown = false;
-            widget.OnStateFlagsChanged += (sender, _) =>
-            {
-                Gtk.StateFlags flags = sender.GetStateFlags();
-                bool now = flags.HasFlag(Gtk.StateFlags.Focused) && flags.HasFlag(Gtk.StateFlags.FocusVisible);
-                if (now != shown)
-                {
-                    shown = now;
-                    focusVisibleChanged(now);
-                }
-            };
-        }
     }
 
     /// <summary>

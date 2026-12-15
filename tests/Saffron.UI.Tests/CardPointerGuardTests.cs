@@ -99,6 +99,33 @@ public sealed class CardPointerGuardTests
     }
 
     [Fact]
+    public void Restarting_the_guard_starts_it_again_for_the_same_request()
+    {
+        // Round 4 (infosec R3-1): a reveal moved the card under the pointer.
+        CardPointerGuard guard = new(_time);
+        guard.Arm(1);
+        _time.Advance(CardPointerGuard.Length);
+
+        guard.Restart();
+        _time.Advance(JustUnder);
+
+        guard.AcceptsPointerPress().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_guard_reads_a_clock_that_only_moves_forward()
+    {
+        // Round 4 (infosec R3-2): a wall clock set back an hour must not hold a press back for that hour.
+        SteppedClock clock = new();
+        CardPointerGuard guard = new(clock);
+        guard.Arm(1);
+
+        clock.Step(CardPointerGuard.Length, wallClockBy: TimeSpan.FromHours(-1));
+
+        guard.AcceptsPointerPress().ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_card_never_shown_takes_no_pointer_press() =>
         new CardPointerGuard(_time).AcceptsPointerPress().ShouldBeFalse();
 
@@ -140,4 +167,23 @@ public sealed class CardPointerGuardTests
     private static ContentButton Button(View view, string name) =>
         ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>()
             .Single(button => SemanticProperties.GetDescription(button) == name);
+
+    // A wall clock and a monotonic timestamp that move apart, as when the user sets the system time.
+    private sealed class SteppedClock : TimeProvider
+    {
+        private DateTimeOffset _wall = new(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => _wall;
+
+        public override long GetTimestamp() => _ticks;
+
+        public void Step(TimeSpan by, TimeSpan wallClockBy)
+        {
+            _ticks += by.Ticks;
+            _wall += wallClockBy;
+        }
+    }
 }
