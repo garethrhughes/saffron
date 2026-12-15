@@ -32,8 +32,12 @@ smallest model for a title of a few words, and replaces the first-line title wit
 
 ## Privacy screening
 
-- **Data classes:** the task text (confidential, the user's own) goes to the same provider and account it already goes
-  to when the thread runs. The title is stored in Saffron's SQLite database, as the first-line title is now.
-- **New data leaving the machine:** none beyond one extra request carrying the task text to the same provider.
-  The owner asked for this.
-- **Logging:** codes and durations only.
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | The title is derived from the user's own task text and stored where the first-line title is stored now; nothing about the title is logged |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The task text already goes to the same provider and account when the thread runs |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The title replaces the stored title and is deleted with the thread |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | One extra request carries the task text to the same provider and account that already receive it; the owner asked for it (ADR 0070) |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | A title summarises the task, not the person |
+
+**Result:** No PIA: the task text goes only to the provider that already receives it, and the title is stored like today's title.
