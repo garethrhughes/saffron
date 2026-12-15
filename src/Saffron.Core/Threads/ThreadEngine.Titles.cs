@@ -1,0 +1,210 @@
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Bridge;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// A thread's title (feature 0029, ADR 0070): a new thread starts with the first line of its task, and straight after, in the
+/// background, its provider is asked once for a title of a few words through <see cref="IProvider.TitleAsync"/>. A usable answer
+/// replaces the first-line title in the store, the side panel and the header; any failure, a timeout, a cancel or an answer with
+/// nothing usable in it leaves the first-line title and shows the user nothing. The call runs in a folder of its own, removed
+/// after it with every file the provider's runtime kept for it. Deleting the thread and quitting stop it and wait for it. Logs an
+/// outcome code and a duration only: never the task, the answer or the title.
+/// </summary>
+internal sealed partial class ThreadEngine
+{
+    /// <summary>The longest a title call may take before it is given up (AC-5).</summary>
+    public static readonly TimeSpan TitlePatience = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Starts the thread's title call, once, as the thread is made (AC-1, AC-2). The call is recorded on the thread before it
+    /// runs, so deletion and quit always find it.
+    /// </summary>
+    /// <param name="approval">The check the thread was started on: the call runs the same pin, with the same allowance.</param>
+    private void StartNaming(ThreadEntry entry, string task, RuntimeApproval approval)
+    {
+        CancellationTokenSource stop = new();
+        TaskCompletionSource recorded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task done = Task.Run(
+            async () =>
+            {
+                await recorded.Task.ConfigureAwait(false);
+                await NameAsync(entry, task, approval, stop.Token).ConfigureAwait(false);
+            },
+            CancellationToken.None);
+        using (entry.Enter())
+        {
+            entry.Naming = new TitleCall(stop, done);
+        }
+
+        recorded.SetResult();
+    }
+
+    /// <summary>Stops the thread's title call, if it has one, and waits until it is over and its folders are gone (AC-5).</summary>
+    private static async Task StopNamingAsync(ThreadEntry entry)
+    {
+        TitleCall? call;
+        using (entry.Enter())
+        {
+            call = entry.Naming;
+        }
+
+        if (call is null)
+        {
+            return;
+        }
+
+        await call.Stop.CancelAsync().ConfigureAwait(false);
+        await call.Done.ConfigureAwait(false);
+    }
+
+    /// <summary>The call, its outcome and the clean-up. Never throws: whatever goes wrong leaves the first-line title.</summary>
+    private async Task NameAsync(ThreadEntry entry, string task, RuntimeApproval approval, CancellationToken stopped)
+    {
+        long started = time.GetTimestamp();
+        string outcome = TitleOutcomes.Failed;
+        string code = TitleOutcomes.NoCode;
+        string key = Guid.NewGuid().ToString("N");
+        string folder = paths.ScratchDirectory(key);
+        string state = paths.ProviderStateDirectory(provider.Id.Value, key);
+        bool called = false;
+        using CancellationTokenSource patience = new(TitlePatience, time);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(stopped, patience.Token);
+        try
+        {
+            TitleRequest request = new()
+            {
+                Message = ThreadTitles.Message(task),
+                WorkingDirectory = folder,
+                ProviderStateDirectory = state,
+                Credential = settings.Credential,
+                Runtime = approval.Pin,
+                RuntimeUntestedAllowed = approval.UntestedAllowed,
+                Timeouts = new TurnTimeouts(TitlePatience, TitlePatience),
+            };
+            called = true;
+            TitleReply? reply = await provider.TitleAsync(request, new TitleHost(this, entry), linked.Token).ConfigureAwait(false);
+            // A provider with no such operation made nothing to remove.
+            called = reply is not null;
+            (outcome, code) = await OutcomeAsync(entry, reply, stopped.IsCancellationRequested, patience.IsCancellationRequested).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopped.IsCancellationRequested)
+        {
+            outcome = TitleOutcomes.Cancelled;
+        }
+        catch (OperationCanceledException) when (patience.IsCancellationRequested)
+        {
+            outcome = TitleOutcomes.TimedOut;
+        }
+#pragma warning disable CA1031 // A background call that fails in any way leaves the first-line title; nothing is shown, and the kind is logged.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            (outcome, code) = (TitleOutcomes.Failed, failure.GetType().Name);
+        }
+        finally
+        {
+            if (called)
+            {
+                // The call keeps nothing: what the runtime kept of it (a copy of the task) and its folder go now. Left behind by a
+                // crash, both are swept at the next start as folders of no thread.
+                await RemoveProviderFilesAsync(key, provider.Id.Value, session: null, folder).ConfigureAwait(false);
+                TryDelete(folder);
+            }
+
+            long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
+            TitleCallEnded(logger, entry.Id, outcome, code, milliseconds);
+            Signals.TitleSettled?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// What the reply comes to: an answer that came back after the call was stopped or ran out of time is not used, nor one with
+    /// nothing usable in it (AC-4, AC-5); otherwise the title is applied.
+    /// </summary>
+    private async Task<(string Outcome, string Code)> OutcomeAsync(ThreadEntry entry, TitleReply? reply, bool stopped, bool timedOut)
+    {
+        if (reply is null)
+        {
+            return (TitleOutcomes.Unsupported, TitleOutcomes.NoCode);
+        }
+
+        if (reply.FailureCode is string failed)
+        {
+            return (TitleOutcomes.Failed, failed);
+        }
+
+        if (stopped || timedOut)
+        {
+            return (stopped ? TitleOutcomes.Cancelled : TitleOutcomes.TimedOut, TitleOutcomes.NoCode);
+        }
+
+        if (ThreadTitles.Cleaned(reply.Text) is not string title)
+        {
+            return (TitleOutcomes.Empty, TitleOutcomes.NoCode);
+        }
+
+        return (await ApplyTitleAsync(entry, title).ConfigureAwait(false) ? TitleOutcomes.Named : TitleOutcomes.Gone, TitleOutcomes.NoCode);
+    }
+
+    /// <summary>The title, stored and shown at once (AC-2); false, changing nothing, for a thread already deleted (AC-5).</summary>
+    private async Task<bool> ApplyTitleAsync(ThreadEntry entry, string title)
+    {
+        ThreadRow row;
+        ValueTask written;
+        using (entry.Enter())
+        {
+            // Saffron has no rename yet (AC-6): the first-line title is the only one a call may replace.
+            if (entry.Deleted)
+            {
+                return false;
+            }
+
+            entry.Title = title;
+            Post(entry, new HeaderChanged(Header(entry)));
+            row = entry.Row;
+            written = Queue(new WriteCommand([new SetThreadTitle(entry.Id, title)], Flush: true));
+        }
+
+        catalog.TitleChanged(entry, row);
+        await written.ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>The title call's host: the credential as a turn reads it, its process recorded against the thread, no bridge and every tool refused.</summary>
+    private sealed class TitleHost(ThreadEngine engine, ThreadEntry entry) : ITurnHost
+    {
+        public ValueTask<Secrets.SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken) => engine.ReadCredentialAsync(kind, cancellationToken);
+
+        public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<PermissionDecision>(new PermissionDenied("No tool is given to the title call."));
+
+        public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => throw new InvalidOperationException("The title call has no bridge.");
+
+        public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken) => engine.NoteProcessAsync(entry, mark);
+
+        public ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken) => engine.ForgetProcessAsync(entry, run);
+    }
+
+    /// <summary>How a title call ended, for the log: a closed set.</summary>
+    private static class TitleOutcomes
+    {
+        public const string Named = "named";
+        public const string Unsupported = "unsupported";
+        public const string Failed = "failed";
+        public const string Empty = "empty";
+        public const string TimedOut = "timed_out";
+        public const string Cancelled = "cancelled";
+        public const string Gone = "thread_gone";
+        public const string NoCode = "none";
+    }
+
+    // AC-7: an outcome, the provider's machine code and a duration. Never the task, the answer or the title.
+    [LoggerMessage(EventId = 1249, Level = LogLevel.Information, Message = "Thread title call ended: {Outcome}, code {Code}, {Milliseconds} ms, thread {ThreadId}")]
+    private static partial void TitleCallEnded(ILogger logger, string threadId, string outcome, string code, long milliseconds);
+}

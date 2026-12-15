@@ -396,6 +396,47 @@ public sealed class FakeProvider : IProvider
     /// <summary>The small model a call such as the commit message draft runs on (feature 0020, AC-4).</summary>
     public string? SmallModelAlias { get; set; } = "fake-small";
 
+    private readonly List<TitleRequest> _titleRequests = [];
+
+    /// <summary>
+    /// What a title call does (feature 0029): given the request, the host and the call's token, its reply. Null, the default: the
+    /// fake has no title operation, as a provider without one, and every thread keeps its first-line title. A handler that awaits
+    /// the token stands for a call still running; one that throws for the adapter's own failure.
+    /// </summary>
+    public Func<TitleRequest, ITurnHost, CancellationToken, Task<TitleReply?>>? Titles { get; set; }
+
+    /// <summary>Every title call made while <see cref="Titles"/> was set, in order.</summary>
+    public IReadOnlyList<TitleRequest> TitleRequests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _titleRequests];
+            }
+        }
+    }
+
+    public Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (Titles is not { } titles)
+        {
+            return Task.FromResult<TitleReply?>(null);
+        }
+
+        lock (_gate)
+        {
+            _titleRequests.Add(request);
+        }
+
+        // As the adapter does, it makes the folders it is named and writes there what its runtime would.
+        Directory.CreateDirectory(request.WorkingDirectory);
+        Directory.CreateDirectory(request.ProviderStateDirectory);
+        File.AppendAllText(Path.Combine(request.ProviderStateDirectory, TranscriptFileName), request.Message + "\n");
+        return titles(request, host, cancellationToken);
+    }
+
     /// <summary>When set, <see cref="ModelsAsync"/> throws it: the CLI missing, not yet checked, or a script refused.</summary>
     public Exception? ModelsFailure { get; set; }
 

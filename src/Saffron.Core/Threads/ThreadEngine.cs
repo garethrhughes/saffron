@@ -356,11 +356,14 @@ internal sealed partial class ThreadEngine(
 
             if (stopping.Count == 0)
             {
-                return;
+                break;
             }
 
             await new Hosting.SignalledAwait(Task.WhenAll(stopping), Signals.TurnEndAwaited);
         }
+
+        // Feature 0029: a title call still out is stopped, and its folders are gone before the store closes.
+        await Task.WhenAll(catalog.All().Select(StopNamingAsync)).ConfigureAwait(false);
     }
 
     /// <summary>Hands a write to the store. Called under the thread's lock, so writes reach the store in the order their sequence numbers were given, and an observer that takes the lock afterwards and then flushes is behind every one of them. The caller awaits the result after it has let go of the lock.</summary>
@@ -715,6 +718,11 @@ internal sealed partial class ThreadEngine(
         {
             // The app began to quit while the thread was being made: its turn is paused like any other.
             turn.Stop(StopReason.Pause);
+        }
+        else
+        {
+            // Feature 0029: its title is asked for now, in the background; the turn never waits on it.
+            StartNaming(entry, text, approval);
         }
 
         _ = Task.Run(() => RunTurnAsync(entry, turn, sent, stepExecutionId, runId), CancellationToken.None);

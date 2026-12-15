@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Threads get short names.** A new thread starts with its first line as its title, then Claude's smallest model (Haiku) names it in a few words, shown in the side panel, header and window title. It sees only the task, with no tools or files. If it fails, the first line stays.
 - **Workflow loops stop when stuck.** A round that changed nothing ends the loop and asks you. An agent can say it is blocked, which stops the loop with its reason. A check judged against the one before the change passes on failures that were already there. Failing tests are named.
 - **Commands reach package registries.** `npm ci`, `dotnet restore`, `pip install` and `cargo fetch` work in the sandbox with no approval, through Saffron's proxy, over HTTPS to npm, NuGet, PyPI and crates.io only. Edit the list or turn it off in Settings. A run's row shows the hosts it reached.
 - **A command can ask for the network.** An agent asks when it needs it (installing packages); you choose Allow with network, Run without network or Deny, every time. That run may act as you; the rest of the sandbox holds, and on Linux 6.12+ desktop sockets stay shut. Its row says network.

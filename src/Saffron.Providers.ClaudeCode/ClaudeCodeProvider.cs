@@ -116,7 +116,19 @@ public sealed partial class ClaudeCodeProvider : IProvider
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("sonnet", IsDefault: true), new ModelInfo("opus", IsDefault: false), new ModelInfo("haiku", IsDefault: false)]);
 
     /// <summary>The commit message draft's model (feature 0020, AC-4): the smallest the CLI offers.</summary>
-    public string? SmallModelAlias => "haiku";
+    public string? SmallModelAlias => TitleModelAlias;
+
+    /// <summary>The model a thread's title call runs on (feature 0029, ADR 0070): the smallest and fastest the CLI offers.</summary>
+    private const string TitleModelAlias = "haiku";
+
+    /// <summary>The most of a streamed title answer kept when the CLI sends no whole message: far past a title's length.</summary>
+    private const int MostTitleAnswerCharacters = 4096;
+
+    /// <summary>A title call's runtime started a tool, which it is not given.</summary>
+    private const string TitleToolCalled = "title_tool_called";
+
+    /// <summary>A title call's stream ended with neither a result nor a failure.</summary>
+    private const string TitleNoEnd = "title_no_end";
 
     public IReadOnlyCollection<string> KnownToolNames => SpawnContract.KnownTools;
 
@@ -152,6 +164,59 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         StopOutcome stop = new();
         return ReportingBreachAsync(RunTurnAsync(request, host, stop, cancellationToken), stop, cancellationToken);
+    }
+
+    /// <summary>
+    /// A thread's title (feature 0029, ADR 0070): the text-only turn's contract (no tools, no bridge, the empty settings sources and
+    /// <c>--strict-mcp-config</c>, so no project file, MCP server or hook is loaded) on <see cref="SmallModelAlias"/>, in the empty
+    /// folder Core named, with <see cref="SpawnContract.NoSessionPersistence"/> and a new session id, so nothing is resumed or kept.
+    /// The same pin, allowance and credential checks as a turn run first: a missing pin or credential starts nothing. The answer is
+    /// handed back raw, for Core to clean; a tool call, which no title call is given, is a failure.
+    /// </summary>
+    public async Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(host);
+        PrivateFiles.CreateDirectory(request.WorkingDirectory);
+        TurnRequest turn = new()
+        {
+            RunId = new RunId(Guid.NewGuid().ToString("N")),
+            Session = new NewSession(Guid.NewGuid()),
+            UserMessage = request.Message,
+            ModelAlias = TitleModelAlias,
+            WorkingDirectory = request.WorkingDirectory,
+            ProviderStateDirectory = request.ProviderStateDirectory,
+            Credential = request.Credential,
+            GrantedTools = [],
+            Runtime = request.Runtime,
+            RuntimeUntestedAllowed = request.RuntimeUntestedAllowed,
+            Timeouts = request.Timeouts,
+            Folder = FolderKind.Scratchpad,
+        };
+        StringBuilder streamed = new();
+        string? whole = null;
+        await foreach (ProviderEvent happened in RunTurnAsync(turn, host, new StopOutcome(), cancellationToken, persistSession: false).ConfigureAwait(false))
+        {
+            switch (happened)
+            {
+                case TextDelta delta when streamed.Length < MostTitleAnswerCharacters:
+                    streamed.Append(delta.Text);
+                    break;
+                case MessageCompleted completed:
+                    whole = completed.Text;
+                    break;
+                case ToolCallStarted:
+                    return new TitleReply(null, TitleToolCalled);
+                case TurnFailed failed:
+                    return new TitleReply(null, failed.Code);
+                case TurnCompleted:
+                    return new TitleReply(whole ?? streamed.ToString());
+                default:
+                    break;
+            }
+        }
+
+        return new TitleReply(null, TitleNoEnd);
     }
 
     /// <summary>
@@ -244,7 +309,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private string? FindExecutable() =>
         _options.FindExecutable(SpawnContract.ExecutableName, _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.PathVariable));
 
-    private async IAsyncEnumerable<ProviderEvent> RunTurnAsync(TurnRequest request, ITurnHost host, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken)
+    /// <param name="persistSession">False for a title call (feature 0029): the CLI keeps no session on disk.</param>
+    private async IAsyncEnumerable<ProviderEvent> RunTurnAsync(
+        TurnRequest request, ITurnHost host, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken, bool persistSession = true)
     {
         long spawnedAt = Stopwatch.GetTimestamp();
         string expectedSession = request.Session is ResumeSession resumed ? resumed.Handle : SpawnContract.SessionId((NewSession)request.Session);
@@ -298,7 +365,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             host.NoteRuntimeStubs(CliLeftovers.Stubs(leftovers, request.WorkingDirectory));
         }
 
-        (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool);
+        (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool, persistSession);
         if (process is null)
         {
             TidyLeftovers(request, leftovers);
@@ -753,7 +820,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Starts the pinned target, never a name found on PATH (R-020), re-checked immediately before the start
     /// (section 2.3). A changed or refused program ends the turn RuntimeNotTrusted with no process started.
     /// </summary>
-    private (IChildProcess? Process, BridgeRun? Bridge, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential, ITurnHost host, PermissionTool? tool)
+    private (IChildProcess? Process, BridgeRun? Bridge, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential, ITurnHost host, PermissionTool? tool, bool persistSession)
     {
         static (IChildProcess?, BridgeRun?, TurnFailed?) Refuse(RunErrorKind kind, string code) => (null, null, new TurnFailed(kind, Retryable: false, RetryAfter: null, code));
 
@@ -817,7 +884,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         try
         {
-            return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."))), run, null);
+            return (_launcher.Start(SpawnContract.Turn(
+                pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."), persistSession)), run, null);
         }
         catch (Win32Exception failure) when (failure.NativeErrorCode is E2Big or ErrorFilenameExcedRange)
         {

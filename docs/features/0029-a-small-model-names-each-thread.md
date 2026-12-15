@@ -1,6 +1,6 @@
 # Feature 0029: a small model names each thread
 
-**Status:** Planned (2026-12-15). **Decision:** [ADR 0070](../decisions/0070-a-small-model-names-each-thread.md).
+**Status:** Built (2026-12-15); reviewer and infosec to come. **Decision:** [ADR 0070](../decisions/0070-a-small-model-names-each-thread.md).
 **Asked for by the owner:** "Do a small model call to name the threads instead of just taking the first line".
 
 ## What changes
@@ -41,3 +41,88 @@ smallest model for a title of a few words, and replaces the first-line title wit
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | A title summarises the task, not the person |
 
 **Result:** No PIA: the task text goes only to the provider that already receives it, and the title is stored like today's title.
+
+## As built
+
+**Where.** `IProvider.TitleAsync(TitleRequest, ITurnHost, CancellationToken)` returns `TitleReply?` and defaults to null, meaning
+the provider has no title operation. It sits in `src/Saffron.Core/Providers/ProviderContracts.cs`. Core sends only the message and its
+folders. The engine part is `src/Saffron.Core/Threads/ThreadEngine.Titles.cs`. The message and the cleaning are in `ThreadTitles.cs`
+in the same folder. The store has a new write, `SetThreadTitle`, which leaves `updated_at` as it was. The catalog has a new
+`TitleChanged`, which sends the row where it already is, so a title never moves a thread. The adapter part is `ClaudeCodeProvider.TitleAsync`.
+`SpawnContract.NoSessionPersistence` is the one new flag.
+
+**How each criterion is met.**
+
+- **AC-1.** `CreateThreadAsync` starts the title call after the thread is stored and listed, beside the turn, which never waits on
+  it. Scratchpad, project and workflow threads all start through this one method. The engine tests cover a Scratchpad thread;
+  project and workflow threads take the same path but have no test of their own.
+- **AC-2.** The call runs once, from thread creation only. A later message, a retry or a restart never asks again. A usable
+  answer goes through these steps, in order:
+  1. It is written with `SetThreadTitle`.
+  2. It is posted as `HeaderChanged`, which updates the thread header.
+  3. It is published as `ThreadRowChanged` at the row's current index. That updates the side panel, the window title (through
+     `OpenThreadTitle`) and the delete dialog, which reads the row's title.
+
+  The UI already applied both deltas, so it needed no change. A UI test shows a title-only row change reaching the row and the
+  window title.
+- **AC-3.** Only the adapter names the model (`haiku`) and the flags. The call uses the text-only turn's contract:
+  - `--setting-sources ""` and `--strict-mcp-config`, as turns and the preflight use, so no project settings, CLAUDE.md, hooks or
+    MCP servers load;
+  - `--tools ""`, `--permission-prompts none` and no bridge or `--mcp-config`;
+  - `--no-session-persistence` with a new `--session-id`, and never `--resume`.
+
+  It runs in `<data>/scratch/<key>`, which the adapter makes empty. Its CLI state folder is `<data>/provider/claude/threads/<key>`.
+  Core removes both through `DeleteSessionDataAsync` once the call is over. The call uses the thread's start approval (the same pin
+  and untested allowance) and reads the credential through the host, as a turn does. With no pin, an untested version that was
+  not allowed, or no credential, nothing is started.
+- **AC-4.** `ThreadTitles.Cleaned` keeps the first line with text, skipping code-fence lines. It drops control and hidden
+  characters, using `HiddenCharacters`. It turns runs of white space into one space. It removes `**`, `__`, leading `#`, `>` and
+  list markers, a `Title:` label, surrounding quotes (straight, curly, backtick and guillemets, repeatedly) and a final full stop.
+  It cuts the result to 60 characters, at a word boundary when one falls in the second half, and never inside a surrogate pair.
+  An empty result keeps the first-line title. The task is sent at most 4,000 characters long, in a fence longer than any run of
+  backticks inside it, after instructions to treat it as data.
+- **AC-5.** These all leave the first-line title and show nothing:
+  - a failure code;
+  - an exception;
+  - a 20 s timeout, measured on the engine's `TimeProvider`;
+  - a stop;
+  - an empty answer.
+
+  Delete and quit (`PauseAllAsync`) cancel the call and wait for it, so its folders are gone before the rows or the store go. An
+  answer that arrives after a stop or the timeout is not used. `ApplyTitleAsync` also refuses a thread marked deleted.
+- **AC-6.** Saffron has no rename, so no title a user set exists. The only title a call replaces is the first-line one. A future
+  rename needs a "set by the user" flag that this path checks.
+- **AC-7.** One log event, 1249: "Thread title call ended: {Outcome}, code {Code}, {Milliseconds} ms, thread {ThreadId}". The
+  outcome is one of a closed set:
+  - `named`
+  - `unsupported`
+  - `failed`
+  - `empty`
+  - `timed_out`
+  - `cancelled`
+  - `thread_gone`
+
+  The code is the provider's machine code or the exception's type name. A test checks that neither the task nor the title reaches
+  the log files.
+- **AC-8.** The tests:
+  - `tests/Saffron.Core.Tests/Threads/ThreadTitlesTests.cs`: cleaning and the message, 34 cases.
+  - `tests/Saffron.Engine.Tests/ThreadTitleTests.cs`: 22 tests against the fake provider. They cover success, each failure kind,
+    a throw, the timeout, cleaning, a provider without the operation, delete with a late answer, quit, once per thread,
+    a restart, clean-up and the log.
+  - `tests/Saffron.Providers.ClaudeCode.Tests/TitleCallTests.cs`: 11 tests. The spawn arguments, environment, folder and refusals
+    are checked as data against a fake process.
+  - A storage test for `SetThreadTitle`, and a UI test for the row and the window title.
+
+**Decided on record.**
+
+- The turn contract stays at version 11, because a turn's arguments are unchanged. The preflight does not exercise the title
+  call's `--no-session-persistence`. If a CLI rejects the flag, the call fails and the first-line title stays.
+- The call reuses the approval the thread was just started on and does not run the check again.
+- A call cut short by quitting is not retried: that thread keeps its first-line title.
+
+**Open.**
+
+- No live call was made. The owner's live run should confirm two things on the pinned CLI: that `--no-session-persistence` with
+  `--session-id` still reports that id in `init`, since the init check requires it, and that a thread gets a Haiku title.
+- Reviewer and infosec have not reviewed this yet.
+

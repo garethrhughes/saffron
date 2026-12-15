@@ -227,4 +227,19 @@ public sealed class SidePanelAnswersTests
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(open.Id))])));
         harness.Ui.Run(() => workspace.OpenThreadTitle).ShouldBe("Thread open");
     }
+    [Fact]
+    public void A_new_title_for_a_thread_shows_in_its_row_and_the_window_title_without_moving_it()
+    {
+        // Feature 0029: the small model's title arrives as the thread's row, sent where it already is.
+        ThreadRow open = Row("open");
+        ThreadRow other = Row("other");
+        using Harness harness = new(new FakeWorld());
+        using WorkspaceViewModel workspace = Create(harness);
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new WorkspaceReset(new WorkspaceSnapshot([other, open], [], new ThreadSelected(open.Id), [], null))])));
+
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new ThreadRowChanged(open with { Title = "Fix the login redirect" }, ProjectId: null, Index: 1)])));
+
+        harness.Ui.Run(() => workspace.OpenThreadTitle).ShouldBe("Fix the login redirect");
+        harness.Ui.Run(() => workspace.Entries.Where(entry => entry.Thread is not null).Select(entry => entry.Text).ToList()).ShouldBe(["Thread other", "Fix the login redirect"]);
+    }
 }

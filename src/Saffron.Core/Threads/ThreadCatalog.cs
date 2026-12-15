@@ -161,6 +161,9 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     public void Dispose() => stop.Dispose();
 }
 
+/// <summary>A thread's title call (feature 0029): how to stop it, and its task, which completes once the call is over and tidied.</summary>
+internal sealed record TitleCall(CancellationTokenSource Stop, Task Done);
+
 /// <summary>One thread while the app runs. Its fields change only under <see cref="Gate"/>.</summary>
 internal sealed class ThreadEntry(string id, string title, DateTimeOffset createdAt)
 {
@@ -168,7 +171,14 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     public string Id { get; } = id;
 
-    public string Title { get; } = title;
+    /// <summary>The first line of its task, until a title call gives a better one (feature 0029); changed under <see cref="Gate"/>.</summary>
+    public string Title { get; set; } = title;
+
+    /// <summary>
+    /// The thread's title call while it is out (feature 0029): its stop and its task, which ends once the call's folders are gone.
+    /// Set once, as the thread is made; read under <see cref="Gate"/> by deletion and quit, which stop it and wait for it.
+    /// </summary>
+    public TitleCall? Naming { get; set; }
 
     public DateTimeOffset CreatedAt { get; } = createdAt;
 
@@ -482,6 +492,22 @@ internal sealed class ThreadCatalog
         }
 
         WorkingChanged.Publish(true);
+    }
+
+    /// <summary>
+    /// A thread's title changed (feature 0029): its row is sent where it is. A title is not activity, so nothing moves; a thread
+    /// already removed is not sent again.
+    /// </summary>
+    public void TitleChanged(ThreadEntry entry, ThreadRow row)
+    {
+        lock (Gate)
+        {
+            int index = _ordered.Where(listed => listed.ProjectId == entry.ProjectId).ToList().IndexOf(entry);
+            if (index >= 0)
+            {
+                Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(row, entry.ProjectId, index)]));
+            }
+        }
     }
 
     /// <summary>A Scratchpad thread whose row changed has had activity, so it moves to the top of its list (DQ-19).</summary>
