@@ -1,4 +1,5 @@
 using Saffron.Core.Commands;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -153,6 +154,7 @@ public sealed class ScopedExecTests
     }
 
     [Fact]
+    [HostOnly(HostNeed.BwrapAndNetwork)]
     public async Task Where_the_kernel_can_scope_and_there_is_no_wrapper_a_network_run_is_refused_not_run_unscoped()
     {
         // Infosec R2-1: fail closed. The card's "reachable" sentence is only for a kernel that truly cannot scope.
@@ -164,6 +166,7 @@ public sealed class ScopedExecTests
     }
 
     [Fact]
+    [HostOnly(HostNeed.BwrapAndNetwork)]
     public async Task Without_a_wrapper_an_ordinary_run_still_runs()
     {
         using SandboxRig rig = new(hideSharedFolders: false, landlockAbi: Landlock.ScopeAbi, wrapper: null);
@@ -174,6 +177,7 @@ public sealed class ScopedExecTests
     }
 
     [Fact]
+    [HostOnly(HostNeed.BwrapAndNetwork)]
     public async Task A_wrapper_loaded_from_the_working_folder_refuses_the_network_run()
     {
         // Reviewer Minor 1: a dev build whose files lie in the folder the command may write.
