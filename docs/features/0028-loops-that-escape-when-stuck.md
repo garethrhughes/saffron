@@ -214,4 +214,47 @@ from recognised test runners is accounted for, and a `baseline:` check runs its 
   check's output is true; non-test stages are added.
 - A test helper that answered an approval or Carry on could read the thread as resting at the NeedsYou the card left
   it in, before the header said it was at work again (it failed under `dotnet test --solution`'s load); after each
-  answer it now waits until the view leaves NeedsYou or shows a newer card (24 loaded parallel runs green).
+  answer it now waits until the view leaves NeedsYou or shows a newer card (24 loaded parallel runs green). Round 5
+  found this was not enough and replaced it.
+
+## As built, round 5
+
+Fixes the reviewer's round 5 BLOCK (two Majors, two Minors, one suggestion); infosec approved round 4. Main, with
+feature 0027, is merged in.
+
+- **Major 1: a test that ended on "no card shown".** The LoopEscape helper ended when the header said NeedsYou with no
+  approval or sign-off card up. The header is projected before the card that comes with it, so it could end while the
+  baseline's sign-off was still unanswered. Run alone, `A_new_failure_does_not_pass_and_is_named_to_the_developer`
+  failed every time (5 of 5 here before the fix). The helper now ends only on a definite signal of the rest each caller
+  expects (ADR 0056):
+  - NeedsYou: a rounds card newer than any asked before the call;
+  - Failed: Failed, with an `error` event newer than any before the call;
+  - Done: Done.
+
+  The `after:` step counts are gone. With the helper fixed but not the exit code, the test passed alone 50 of 50 and
+  two other tests failed once each across 70 class runs, both with checks that exit non-zero (Major 2). With both fixes,
+  it passes alone 50 of 50 and the class passes 30 of 30.
+- **Major 2: a run step recorded `exit 1` as exit 0.** Diagnostics in the stand-in sandbox wrote the shell's own `$?`
+  from its EXIT trap beside what `Process.ExitCode` reported. Over 120 class runs, four at once, one command of 3,311 had
+  shell status 1 and `Process.ExitCode` 0. No pid was reused. So the wrong 0 comes from .NET's reading of the child's
+  exit, not from the engine's mapping or the stand-in. `CommandRunner` takes the exit code from the sandbox process as
+  it is, so the real sandbox could produce the same false pass.
+  - Not found: the mechanism inside the runtime. Standalone programs that start `bash -c 'exit 1'` with the stand-in's
+    redirects gave no wrong code: alone (3,000 runs), beside `Kill(entireProcessTree)` of another child (3,000), and beside
+    a thread walking `Process.GetProcesses()` nonstop (2,000). A fourth, the stand-in's whole lifecycle on four threads,
+    ran to its 10-minute limit without finishing (each tree kill walks `/proc`), so it settles nothing.
+  - The fix: the wrapper's EXIT trap writes the shell's own status (`SAFFRON-EXIT:<n>`) on the control stream before the
+    folder line, and `CommandRunner.ExitOf` takes the process's code unless it is 0 and the shell's last status line says
+    otherwise. A non-zero from either side wins, so neither a wrong 0 from the runtime nor a line a command forged (it can
+    reach the control stream only on purpose, infosec F-6) turns a failure into a pass. A command that removes the trap
+    gets the process's code, as before. A timeout still has no exit code.
+  - `CommandExitTests` (Core) reproduces it deterministically: the stand-in sandbox can report every program as having
+    exited 0 (`ReportsExitZero`), and a command that exits 1 still fails. Red before the fix, green after.
+  - Checked in bash: `false`, `true`, `exit 7`, `(exit 9)` and the test's own `printf x >> f; exit 1` keep their status
+    through the new trap, and the line carries it.
+- **Minor 3.** `SaffronRootTests.The_shipped_reviewer_is_given_the_checks_output` asserts `check_output: check.output` in
+  the reviewer's `with:` in both shipped workflows.
+- **Minor 4.** `A_passing_test_that_prints_build_failed_mid_line_stays_known`: red with `BUILD FAILED` unanchored.
+- **Suggestion 5.** One `_inXunitSummary` reset trigger is kept: xUnit's banner, which starts every test app's output.
+  `Each_xunit_test_app_reads_only_its_own_summary` fails with it removed.
+

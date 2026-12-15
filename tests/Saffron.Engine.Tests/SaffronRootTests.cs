@@ -705,6 +705,20 @@ public sealed class SaffronRootTests : IAsyncDisposable
         text.ShouldContain("For each exception accepted on purpose, also add a row where the project keeps its risks, or name in the summary that it has none.");
     }
 
+    [Theory]
+    [InlineData("feature-cycle")]
+    [InlineData("build-with-review")]
+    public void The_shipped_reviewer_is_given_the_checks_output(string file)
+    {
+        // Feature 0028 round 4 (infosec C-2): R-082's mitigation says the reviewer sees what the check printed.
+        WorkflowDefinition workflow = WorkflowParser.Parse(new YamlDotNetReader(), file + ".yml", File.ReadAllText(Path.Combine(Shipped, "workflows", file + ".yml")));
+        AgentBlock reviewer = workflow.AllBlocks().OfType<AgentBlock>().Single(step => step.StepId == "reviewer");
+
+        reviewer.With.Where(entry => entry.Value is WithReference)
+            .Select(entry => (entry.Name, ((WithReference)entry.Value).Reference.ToString()))
+            .ShouldContain(("check_output", "check.output"));
+    }
+
     private static WorkflowDefinition ShippedFeatureCycle() =>
         WorkflowParser.Parse(new YamlDotNetReader(), "feature-cycle.yml", File.ReadAllText(Path.Combine(Shipped, "workflows", "feature-cycle.yml")));
 

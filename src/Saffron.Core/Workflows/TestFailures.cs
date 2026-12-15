@@ -219,8 +219,9 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
                 _aborted = true;
             }
 
-            // Reviewer round 4, item 3: each test app's run begins again; only its own heading opens its summaries.
-            if (line.StartsWith("xUnit.net v3 In-Process Runner", StringComparison.Ordinal) || line.StartsWith("  Starting:", StringComparison.Ordinal))
+            // Reviewer round 4, item 3: each test app's run begins again with xUnit's banner; only its own heading opens its
+            // summaries.
+            if (line.StartsWith("xUnit.net v3 In-Process Runner", StringComparison.Ordinal))
             {
                 _inXunitSummary = false;
             }

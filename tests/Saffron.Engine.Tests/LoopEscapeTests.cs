@@ -87,7 +87,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
 
         (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.OneMoreRound, Token)).ShouldBe(SendBlock.None);
-        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou, after: 4);
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
 
         Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "developer:3", "check:3"]);
     }
@@ -102,7 +102,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
 
         _fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe(["loop_unchanged"]);
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
-        await AnswerEveryApprovalAsync(thread, ThreadState.Failed, after: 4);
+        await AnswerEveryApprovalAsync(thread, ThreadState.Failed);
 
         Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "developer:3", "check:3"]);
     }
@@ -240,7 +240,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
         ThreadId thread = await StartAsync();
 
-        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou, after: 4);
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
 
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
@@ -438,37 +438,56 @@ public sealed class LoopEscapeTests : IAsyncDisposable
 
     /// <summary>
     /// Answers each approval as it is asked, and with <paramref name="carryOn"/> the question when the check fails before the
-    /// change, until the thread rests at <paramref name="state"/> with more than <paramref name="after"/> steps begun.
+    /// change, until the thread rests at <paramref name="state"/>. The rest is a definite signal, never "no card shown"
+    /// (ADR 0056): the state can be projected before the card that comes with it. NeedsYou is a rounds question newer than
+    /// any asked before the call, Failed is an error newer than any before it, and Done is Done.
     /// </summary>
-    private async System.Threading.Tasks.Task AnswerEveryApprovalAsync(ThreadId thread, ThreadState state, bool carryOn = false, int after = 0)
+    private async System.Threading.Tasks.Task AnswerEveryApprovalAsync(ThreadId thread, ThreadState state, bool carryOn = false)
     {
+        Func<ThreadView, bool> rested = RestOf(state);
         await using ThreadView view = _fixture.Observe(thread);
         while (true)
         {
-            await view.WaitForAsync(seen => seen.Approval is not null || (carryOn && seen.Gate is not null)
-                || (seen.Header?.State == state && seen.Approval is null && seen.Gate is null && Steps().Count > after));
+            await view.WaitForAsync(seen => seen.Approval is not null || (carryOn && seen.Gate is not null) || rested(seen));
             if (view.Approval is ApprovalCard card)
             {
                 (await Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-                await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq && MovedOn(seen));
+                await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq);
                 continue;
             }
 
             if (carryOn && view.Gate is GateCard gate)
             {
                 (await Threads.AnswerGateAsync(thread, gate.RequestSeq, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
-                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != gate.RequestSeq && MovedOn(seen));
+                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != gate.RequestSeq);
                 continue;
             }
 
             return;
         }
-
-        // An answered card goes before the header says the thread is at work again: the answer has been taken up once the
-        // view has left the NeedsYou the card held it in, or shows a newer card, so the thread is not read as resting there.
-        static bool MovedOn(ThreadView seen) =>
-            seen.Header?.State != ThreadState.NeedsYou || seen.Approval is not null || seen.Rounds is not null || seen.Gate is not null;
     }
+
+    /// <summary>The definite signal that the thread rests at <paramref name="state"/>, read against the store as it is now.</summary>
+    private Func<ThreadView, bool> RestOf(ThreadState state)
+    {
+        switch (state)
+        {
+            case ThreadState.NeedsYou:
+                long asked = LastSeq("kind = 'request' AND json_extract(payload_json, '$.kind') = 'rounds_exhausted'");
+                return seen => seen.Rounds?.RequestSeq > asked;
+            case ThreadState.Failed:
+                long failed = LastSeq("kind = 'error'");
+                return seen => seen.Header?.State == ThreadState.Failed && LastSeq("kind = 'error'") > failed;
+            case ThreadState.Done:
+                return seen => seen.Header?.State == ThreadState.Done;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(state), state, "No definite rest is known for this state.");
+        }
+    }
+
+    /// <summary>The seq of the newest event that matches <paramref name="where"/>, or 0 when there is none.</summary>
+    private long LastSeq(string where) =>
+        long.Parse(_fixture.Column($"SELECT coalesce(max(seq), 0) FROM event WHERE {where}").Single(), System.Globalization.CultureInfo.InvariantCulture);
 
     private long AskedSeq() =>
         long.Parse(_fixture.Column("SELECT seq FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.kind') = 'rounds_exhausted' ORDER BY seq DESC LIMIT 1").Single(), System.Globalization.CultureInfo.InvariantCulture);

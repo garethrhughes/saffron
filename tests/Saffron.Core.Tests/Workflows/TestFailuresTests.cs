@@ -346,6 +346,18 @@ public sealed class TestFailuresTests
         TestFailures.SuitesOf(first + second).ShouldBe(2);
     }
 
+    [Fact]
+    public void A_passing_test_that_prints_build_failed_mid_line_stays_known()
+    {
+        // Reviewer round 5, item 4: Gradle's "BUILD FAILED" starts its line; the same words inside a test's print are not it.
+        string output = Sample("pytest-failures").Replace(
+            "=========================== short test summary info",
+            "log: retried after BUILD FAILED in the stub\n=========================== short test summary info",
+            StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).ShouldBe(Known("tests/test_parse.py::test_refuses", "tests/test_parse.py::test_cases[2]"), Comparer.Instance);
+    }
+
     /// <summary>A failing summary from a runner Saffron does not read, as each prints it.</summary>
     private static string Unread(string runner) => runner switch
     {
