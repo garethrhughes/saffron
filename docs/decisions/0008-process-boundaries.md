@@ -8,6 +8,10 @@ rule "UI code never touches the filesystem, git, child processes or the network"
 **Amended by:** [0024](0024-bridge-and-hub-protocol.md) (refines the bridge and hub: AOT bridge,
 per-user socket per data folder, peer checks, a capability spent at claim, failing closed; pending
 review)
+**Noted:** [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md), point 5, as built in
+[feature 0025](../features/0025-registries-through-saffrons-proxy.md): a command's registry proxy is a Unix socket Saffron
+makes for each run (mode 0600, in the hub's own folder, removed when the run ends), bound into that run's sandbox. Still
+no listening port on the host; the forwarder's `127.0.0.1` port is in the command's own network namespace.
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-005, R-009
 **Proposal:** [0001 §3](../proposals/0001-architecture-plan.md#3-system-shape),
 [§8](../proposals/0001-architecture-plan.md#8-how-an-agent-run-is-driven)

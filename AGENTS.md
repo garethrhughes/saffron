@@ -123,6 +123,9 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - Saffron's sandbox binds the toolchain folders the user lists in their own settings (never a project file) read-only,
   with a deny list of credential and Saffron folders; amends 0038 and 0040
   ([0059](docs/decisions/0059-the-sandbox-mounts-named-toolchain-folders-read-only.md), R-065 accepted by the owner).
+- Commands reach the package registries on the user's list (npm, NuGet, PyPI, crates.io by default) over HTTPS through a
+  per-run Unix-socket proxy in Core and a forwarder mode of Saffron's own binary in the sandbox; no host port (ADR 0068 points 4 to 8,
+  [feature 0025](docs/features/0025-registries-through-saffrons-proxy.md), R-080 accepted by the owner).
 - No Flatpak target: Linux releases are AppImage and `.deb` ([0039](docs/decisions/0039-drop-the-flatpak-target.md)).
 - A workflow step is its own agent with its own tools and session, sent its `with:` values as fenced data before its task,
   which comes last; the handoff is one store write; an unreadable copy fails that thread closed

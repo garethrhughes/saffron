@@ -120,3 +120,71 @@ Host-only:
 
 - **DQ-233** The "Reached" and "Refused" lines on a run's row.
 - **DQ-234** The Settings section: the switch and the editable registry list.
+
+## As built
+
+Decided on record ([0042](../decisions/0042-what-comes-to-the-owner.md)), 2026-12-15:
+
+- **Where the proxy lives: `Saffron.Core`, `Commands/Registry`.** Not a project of its own. It needs no new package (plain
+  sockets, `Dns`, `IdnMapping`), Core already owns the hub's Unix socket listener, and it is UI-free. A separate project
+  would add a lockfile and a composition step without fencing off any dependency. No `HttpClient`: the proxy reads one
+  `CONNECT` head and copies bytes, with explicit timeouts on a `TimeProvider`.
+- **AC-1.** The switch and the list are two settings, `sandbox.registry_access` (JSON `true`/`false`, absent is on) and
+  `sandbox.registry_hosts` (a JSON array, absent is the defaults), in the settings table (`RegistrySettingsService`). Each
+  entry is saved as Saffron compares it: lower case, IDNA (`UseStd3AsciiRules`), one trailing dot dropped. A stored entry is
+  checked again when read. A list that cannot be read gives commands none, with a problem in Settings; a switch that cannot
+  be read is off, with a problem. Refusals have one sentence each (empty, a bare `*`, a scheme, a path, a port, an address, a
+  `*` not at the start, a single label, `localhost`/`.localhost`/`.invalid`, not a name). An IP literal is refused, and so is
+  a name whose last label is all digits.
+- **AC-2 and AC-5.** Each run with a list, no network and a usable forwarder gets `registry-<16 hex>.sock`, 0600, in the
+  hub's own folder (`HubEndpoint.Directory`: `$XDG_RUNTIME_DIR/<channel>` or `<data>/run`, 0700). It is opened by
+  `CommandRunner` around the run and the self-test, and disposed in a `finally`, so it closes on the end, a timeout or a
+  cancel. Disposing cancels every tunnel, waits for each and removes the socket. Statuses: 400 (not plain ASCII, not three
+  words, not `HTTP/1.1`, no port, a bracketed host), 405 (not `CONNECT`), 403 (another port, a name not on the list, any
+  resolved address refused), 408 (no full head within 30 s), 431 (8 KiB without the end of the head), 502 (no address, or
+  no address answered), 503 (64 tunnels open), 504 (the 30 s connect deadline passed). A tunnel closes when either side
+  ends; an idle timer of 5 min, re-armed on each chunk, closes it too. Early bytes after the head are forwarded.
+- **AC-4.** `RegistryAddresses.IsReachable` refuses, besides the brief's ranges, 0/8, 192.0.0/24, the documentation and
+  benchmark ranges, 6to4 relay, 240/4, broadcast, `::/96`, Teredo and `2001:db8::/32`, and any IPv6 outside `2000::/3`.
+  NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) are judged by their embedded IPv4. The proxy connects to the first reachable
+  address in order, only after every one resolved was checked (any refused address refuses the request).
+- **AC-6, the forwarder is a second mode of Saffron's own binary**, `--saffron-forward NAME=VALUE ... -- /bin/bash args`
+  (`Saffron.Sandbox.RegistryForward`), checked in the Linux head's `Main` right after the scoped mode. The argument check is
+  pure: plain variable names, each once, then `--`, then exactly `CommandRunner.Shell`. It listens on **127.0.0.1:39119** in
+  the command's own network, a fixed port (nothing else listens in that namespace before it), starts the shell with the
+  command's environment, forwards each connection to `/run/saffron/registry.sock`, and exits with the shell's code. A refusal
+  writes one `saffron: forward:` line and exits 126, which the sandbox reads as `start_failed`. bwrap's own environment is
+  only `DOTNET_EnableDiagnostics=0`; the command's comes as arguments.
+  - **How it starts.** A framework-dependent build is started by its runtime's host (`<root>/dotnet <app>.dll`), so no
+    `DOTNET_ROOT` reaches the command. A self-contained build is started by its own program. The folders it loads (the
+    app's, the host, `host/` and the runtime's version folder) are bound read-only at their own paths, as toolchain binds,
+    so the socket cover covers them like any other shown folder.
+  - **The cover.** The cover is worked out from the mounts without the run's socket. The socket's `--ro-bind` is the last
+    mount, after the covered sockets and before `--chdir`. Its own host path is covered like any other host socket, so
+    commands reach it only at `/run/saffron/registry.sock` (tested in the real sandbox).
+  - **Deviation: a forwarder that cannot be used turns registries off for that run, not the run.** Codes:
+    `forwarder_missing`, `forwarder_writable` (the forwarder's files in the working folder or a folder the toolchain request
+    names as writable, as `scope_wrapper_writable`), `forwarder_denied` (in, or holding, a folder no command may see), and
+    `registry_socket_failed`. The log says which (1131, a code only). Refusing the run would refuse every command of a dev
+    build working in its own repository. Without registries the run is exactly as before (AC-8).
+- **AC-7.** The eight variables are set over the policy's environment, pointing at `http://127.0.0.1:39119`, with
+  `NO_PROXY` `localhost,127.0.0.1,::1`.
+- **AC-9.** A network run's policy has no list, and the runner opens no proxy for one.
+- **AC-10.** `ToolResultPayload` keeps `reached`/`refused` (the first 10 cleaned names) and `reached_more`/`refused_more`;
+  `ToolCallItem.Registries` (`RegistryUse`) carries them; the row draws "Reached: …" and "Refused: …" under the tail, and
+  adds them to its accessible name (placeholder look, DQ-233). The agent's tool result is the output alone.
+- **AC-11.** One log line per run when the proxy closes (1130): tunnels opened, refused and failed, bytes each way.
+- **AC-12.** The self-test cache has three keys: ordinary, network, registries. A registries self-test runs through its own
+  proxy and forwarder. It passes `--registry` first, and its script asks the forwarder for
+  `CONNECT saffron-self-test.invalid:443` and `CONNECT 10.0.0.1:443` with bash's `/dev/tcp` and needs a 403 for each. The
+  `/dev/tcp/1.1.1.1` check still proves no network. No internet is needed (`.invalid` can never be an entry).
+- **AC-13.** The preamble's sandbox paragraph says the user's registries are reachable through the proxy the environment
+  sets, while the user allows it; "Commands have no other network".
+- **AC-1's switch** is drawn as a state line and a Turn off / Turn on button: there is no switch control (DQ-234).
+- **AC-14.** The install-scripts residual is **R-080**, because R-079 went to feature 0026 first. ADR 0068's consequence
+  now points to it.
+
+Host demonstration (Ubuntu, kernel 7.0, 2026-12-15, `RegistryProbeTests`): curl through the sandbox got 200 from
+`registry.npmjs.org` and was refused `example.com`. `dotnet restore` of a `netstandard2.0` project with Newtonsoft.Json and
+an empty package folder succeeded. `npm ci --ignore-scripts` of `is-number@7.0.0` succeeded, with npm from `~/.asdf`. The
+registries self-test passed.

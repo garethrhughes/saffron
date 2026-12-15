@@ -92,7 +92,12 @@ sandbox. Agents then ask the user to run them by hand, or work around the failur
   Anything else on the network needs one approval per run.
 - A package's install scripts can reach the registries, and through them could send data out (for example as a
   request path). They cannot publish, because there is no token in the sandbox, and they cannot reach anything else.
-  R-079 records this.
+  R-080 records this (R-079 went to feature 0026 first).
 - A network run is as exposed as the same command in the user's own terminal, apart from the folders the sandbox still
   hides. The user chooses it each time.
 - Linux only. macOS and Windows commands are still paused.
+
+**As built, points 4 to 8** ([feature 0025](../features/0025-registries-through-saffrons-proxy.md), accepted on record): the
+proxy is in `Saffron.Core` (`Commands/Registry`); the forwarder is a second mode of Saffron's own binary
+(`--saffron-forward`, `Saffron.Sandbox.RegistryForward`), listening on `127.0.0.1:39119` in the command's own network. A
+run whose forwarder cannot be started safely goes on without registry access, and the log says why by its code.

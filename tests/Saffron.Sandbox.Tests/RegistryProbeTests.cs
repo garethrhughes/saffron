@@ -120,6 +120,17 @@ public sealed class RegistryProbeTests : IDisposable
         Directory.EnumerateFileSystemEntries(Path.Combine(_rig.Root, "run")).ShouldBeEmpty();
     }
 
+    /// <summary>The newest npm asdf installed (its shims need the home folder's settings, which no command sees); null for none.</summary>
+    private static string? AsdfNpm(string home)
+    {
+        string installs = Path.Combine(home, ".asdf", "installs", "nodejs");
+        return Directory.Exists(installs)
+            ? Directory.EnumerateDirectories(installs).Select(folder => Path.Combine(folder, "bin", "npm")).Where(File.Exists)
+                .OrderByDescending(path => Version.TryParse(Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(path))), out Version? version) ? version : new Version())
+                .FirstOrDefault()
+            : null;
+    }
+
     // --- with the internet
 
     /// <summary>The host's own answer: it resolves and connects to the registry itself; else the test skips, saying why.</summary>
@@ -197,8 +208,9 @@ public sealed class RegistryProbeTests : IDisposable
     [Fact]
     public async Task Npm_ci_of_a_tiny_package_succeeds()
     {
-        string? npm = NpmPlaces.FirstOrDefault(File.Exists);
-        Assert.SkipWhen(npm is null, "npm is not installed at /usr/bin/npm or /usr/local/bin/npm.");
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string? npm = NpmPlaces.FirstOrDefault(File.Exists) ?? AsdfNpm(home);
+        Assert.SkipWhen(npm is null, "npm is not installed at /usr/bin/npm, /usr/local/bin/npm or under ~/.asdf/installs/nodejs.");
         await HostReachesAsync(Npm);
         File.WriteAllText(Path.Combine(_rig.Work, "package.json"), """{"name":"tiny","version":"1.0.0","dependencies":{"is-number":"7.0.0"}}""");
         File.WriteAllText(Path.Combine(_rig.Work, "package-lock.json"), """
@@ -206,7 +218,15 @@ public sealed class RegistryProbeTests : IDisposable
             "node_modules/is-number":{"version":"7.0.0","resolved":"https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz","integrity":"sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng=="}}}
             """);
 
-        CommandResult result = await RunAsync(WithRegistries(), $"HOME=/tmp npm_config_cache=/tmp/npm {npm} ci --ignore-scripts --no-audit --no-fund >/dev/null && ls node_modules", seconds: 300);
+        // npm's own folder first on the path, so its node is found; one in the home folder is listed as the user would list it.
+        string bin = Path.GetDirectoryName(npm)!;
+        SandboxPolicy policy = WithRegistries() with
+        {
+            Toolchains = bin.StartsWith(home + "/", StringComparison.Ordinal) ? new ToolchainRequest(home, _rig.Data, [Path.Combine(home, ".asdf")]) : null,
+        };
+
+        CommandResult result = await RunAsync(
+            policy, $"PATH={bin}:$PATH HOME=/tmp npm_config_cache=/tmp/npm npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier >/dev/null 2>&1 && ls node_modules | grep -x is-number", seconds: 300);
 
         (result.ExitCode, result.Kept).ShouldBe((0, "is-number\n"), result.ForModel);
     }
