@@ -56,6 +56,11 @@ public sealed class CommandExitTests : IDisposable
     [InlineData("f() { exit 1; }; f", 1)]
     [InlineData("kill -TERM $$", 143)]
     [InlineData("kill -INT $$", 130)]
+    [InlineData("kill -HUP $$", 129)]
+    [InlineData("kill -QUIT $$", 131)]
+    [InlineData("kill -USR1 $$", 138)]
+    [InlineData("kill -USR2 $$", 140)]
+    [InlineData("kill -ALRM $$", 142)]
     public async Task A_command_that_exits_from_inside_its_own_shell_still_says_its_status(string command, int status)
     {
         // Review of round 5: an exit inside the wrapper's group ran the trap with the control stream closed.
@@ -74,6 +79,37 @@ public sealed class CommandExitTests : IDisposable
         CommandResult result = await RunAsync("cd /usr; " + command);
 
         (result.Directory, result.Kept.Contains("Bad file descriptor", StringComparison.Ordinal)).ShouldBe(("/usr", false));
+    }
+
+    [Fact]
+    public async Task A_command_s_own_fd_3_never_gets_saffron_s_lines()
+    {
+        // Review of the follow-up: on an exit inside the group, the trap wrote to the fd 3 the command had opened.
+        _sandbox.ReportsExitZero = true;
+
+        CommandResult result = await RunAsync("exec 3>mine.txt; f() { exit 1; }; f");
+
+        (result.ExitCode, result.Directory, File.ReadAllText(Path.Combine(Work, "mine.txt"))).ShouldBe((1, Work, string.Empty));
+    }
+
+    [Fact]
+    public async Task A_command_cannot_take_fd_10_for_itself()
+    {
+        // Bash keeps its copy of the control stream at fd 10 while the command runs: the command's own "exec 10>file" does
+        // nothing, and what it writes on fd 10 goes to the control stream, never to its file or its output.
+        CommandResult result = await RunAsync("exec 10>mine.txt; echo written >&10; true");
+
+        (result.Kept, File.ReadAllText(Path.Combine(Work, "mine.txt")), result.Directory).ShouldBe((string.Empty, string.Empty, Work));
+    }
+
+    [Fact]
+    public async Task A_pipeline_whose_reader_stops_early_still_exits_normally()
+    {
+        // The signal traps are the wrapper's shell's own; the programs it starts keep what they inherit. (A process started
+        // by .NET inherits SIGPIPE ignored, so "yes" ends on a write error and says so, as it did before the traps.)
+        CommandResult result = await RunAsync("yes | head -1");
+
+        (result.ExitCode, result.Kept.StartsWith("y\n", StringComparison.Ordinal)).ShouldBe((0, true));
     }
 
     [Theory]
