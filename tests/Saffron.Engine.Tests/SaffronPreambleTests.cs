@@ -63,6 +63,14 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Only_a_workflow_steps_preamble_tells_it_how_to_say_it_is_blocked()
+    {
+        // Feature 0028, AC-5.
+        (SaffronPreamble.For(new PreambleStep(1, 2, ShownAtGate: false)).Contains(SaffronPreamble.Blocked, StringComparison.Ordinal),
+            SaffronPreamble.For(step: null).Contains(SaffronPreamble.Blocked, StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
+    [Fact]
     public async Task Every_later_message_of_a_one_agent_thread_is_sent_the_preamble_again()
     {
         await _fixture.StartAsync();

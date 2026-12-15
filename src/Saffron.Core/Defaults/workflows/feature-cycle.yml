@@ -51,7 +51,7 @@ steps:
         - loop:
             until:
               all:
-                - any: [check.exit_code == 0, check is skipped]
+                - any: [check.new_exit_code == 0, check is skipped]
                 - reviewer.verdict in ["pass", "pass_with_comments"]
             max_rounds: 4
             on_exhausted: ask
@@ -66,14 +66,18 @@ steps:
                   check_exit_code: check.exit_code
                   check: check.summary
                   check_output: check.output
+                  baseline_failures: check.baseline_failures
+                  new_failures: check.new_failures
                   check_note: '"check is (none) before the first check runs, and always when the project has no check command: then no tests run, so test what you can yourself and say how."'
                   review_findings: reviewer.findings
                   infosec_findings: infosec.findings
               - id: check
                 run: project.commands.check
                 optional: true
+                # Judged against Saffron's own check before the change: failures already there do not keep the loop going.
+                baseline: baseline
               - if:
-                  any: [check.exit_code == 0, check is skipped]
+                  any: [check.new_exit_code == 0, check is skipped]
                 steps:
                   - id: reviewer
                     agent: reviewer
@@ -84,6 +88,9 @@ steps:
                       proposal: architect.proposal
                       diff: thread.diff
                       check: check.summary
+                      check_output: check.output
+                      new_failures: check.new_failures
+                      baseline_failures: check.baseline_failures
                       check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
                       pr_draft: developer.pr_draft
         # What the developer and the intake said about security and privacy is context for infosec, never a reason to skip it.

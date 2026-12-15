@@ -18,7 +18,19 @@ public interface IWorkflowValues
 
     /// <summary>True when the step's latest execution is a skip (ADR 0058, point 2).</summary>
     bool IsSkipped(string stepId);
+
+    /// <summary>
+    /// Feature 0028, AC-1: the hash of the thread's diff as the round that is ending left it; empty for a thread that has no
+    /// diff (the Scratchpad); null when it is not known, and then no round is judged unchanged.
+    /// </summary>
+    string? RoundDiff => null;
+
+    /// <summary>Feature 0028, AC-1: the last round the loop <paramref name="loopKey"/> (<see cref="RoundFingerprint.Key"/>) recorded; null for none.</summary>
+    RoundMark? LastRound(string loopKey) => null;
 }
+
+/// <summary>A loop's round and its fingerprint, as its <c>condition</c> event recorded them (feature 0028, AC-1).</summary>
+public sealed record RoundMark(int Round, string Fingerprint);
 
 /// <summary>
 /// Evaluates a parsed condition (feature 0016, section 1; ADR 0058, point 2). Pure; nothing is evaluated as code. A value

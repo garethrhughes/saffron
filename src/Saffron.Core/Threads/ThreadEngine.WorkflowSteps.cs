@@ -62,6 +62,7 @@ internal sealed partial class ThreadEngine
     /// <summary>The types of what the step at the cursor returned, for its <c>step_finished</c>: an agent's declaration, or a run or report step's fixed fields.</summary>
     private static Dictionary<string, string> ReturnedTypes(ThreadEntry entry) => entry.Workflow?.Current switch
     {
+        RunBlock { Baseline: not null } => new Dictionary<string, string>(RunStepOutput.BaselineTypes, StringComparer.Ordinal),
         RunBlock => new Dictionary<string, string>(RunStepOutput.Types, StringComparer.Ordinal),
         ReportBlock => new Dictionary<string, string>(StringComparer.Ordinal) { [ReportPathField] = "path" },
         _ => ReturnedJson.TypesOf(entry.Agent!.Returns),
@@ -163,10 +164,24 @@ internal sealed partial class ThreadEngine
 
         await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, result.IsError ? ToolOutcome.Failed : ToolOutcome.Succeeded, result.ForModel, OmittedBlocks: 0, result.ExitCode))
             .ConfigureAwait(false);
-        string output = tail.ToString();
+        // Feature 0028, round 2: a cut tail's first line may be a part of one, and its failures are not all known.
+        string output = tail.WholeLines();
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
         // A timeout says the limit it ran into, not the moment the kill was seen.
-        return new Completed(Returned: RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output));
+        JsonElement returned = RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output, tail.WasCut);
+        if (run.Baseline is string baseline)
+        {
+            // Feature 0028, AC-3: judged against the baseline step's latest output; one passed over, or not run, is unknown.
+            JsonElement? before;
+            lock (entry.Gate)
+            {
+                before = entry.Workflow is ThreadWorkflow workflow && !workflow.IsSkipped(baseline) && workflow.Outputs.TryGetValue(baseline, out JsonElement kept) ? kept : null;
+            }
+
+            returned = RunStepOutput.WithBaseline(returned, before);
+        }
+
+        return new Completed(Returned: returned);
     }
 
     /// <summary>What the command's row shows: its first line, at most 200 characters, as an agent's command call's target is.</summary>

@@ -65,13 +65,41 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     public WorkflowPlace Place => Walker.Place(Frames) ?? throw new InvalidOperationException("The cursor does not resolve.");
 
     /// <summary>The agent step the next turn runs; null once the workflow has ended, while a loop's rounds have run out, and at a run or report step.</summary>
-    public AgentBlock? Running => Walker.StepAt(Frames) as AgentBlock;
+    /// <remarks>Feature 0028, AC-5: null too while <see cref="Held"/>: the step at the cursor ran and said it is blocked.</remarks>
+    public AgentBlock? Running => Current as AgentBlock;
 
     /// <summary>
     /// The step at the cursor, of any kind a turn runs: an agent step, or a <c>run</c> or <c>report</c> step, which Saffron
     /// runs itself with no provider (feature 0016, sections 6 and 8). Null where <see cref="Running"/> is, a gate included.
     /// </summary>
-    public WorkflowBlock? Current => Walker.StepAt(Frames);
+    public WorkflowBlock? Current => Held ? null : Walker.StepAt(Frames);
+
+    /// <summary>
+    /// Feature 0028, AC-5: the agent step at the cursor, outside any loop, ran and returned <c>blocked</c>; the thread asks as
+    /// at a loop whose rounds ran out, and the step runs again only on One more round.
+    /// </summary>
+    public bool Held { get; set; }
+
+    /// <summary>Feature 0028: why the loop the cursor waits at ended, or that the step it is held at is blocked; null for none.</summary>
+    public LoopEndReason? LoopEnd { get; set; }
+
+    /// <summary>Feature 0028, AC-5: the step whose <c>blocked</c> ended the loop or holds the thread; null for none.</summary>
+    public string? BlockedBy { get; set; }
+
+    /// <summary>
+    /// Feature 0028, AC-1: the thread's diff as the round that ends now left it, as the id of the tree Saffron captured (a hash,
+    /// never a file's contents); <see cref="string.Empty"/> for a thread with no folder; null when not measured, which leaves
+    /// the round unjudged. Set just before the walk that ends a round, and cleared by the walk taken.
+    /// </summary>
+    public string? RoundDiff { get; set; }
+
+    /// <summary>Feature 0028, AC-1: the last round each loop recorded, by <see cref="RoundFingerprint.Key"/>, from its <c>condition</c> events.</summary>
+    public Dictionary<string, RoundMark> Rounds { get; } = new(StringComparer.Ordinal);
+
+    public RoundMark? LastRound(string loopKey) => Rounds.GetValueOrDefault(loopKey);
+
+    /// <summary>The thread waits for the user's answer to a loop that ended, or at a held step (feature 0028).</summary>
+    public bool AwaitsRounds => Held || Exhausted;
 
     /// <summary>Whose workflow file the thread's copy was taken from: the project's, the home folder's or Saffron's own (infosec L-1).</summary>
     public AgentOrigin From { get; init; } = AgentOrigin.Project;
@@ -136,7 +164,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
     /// <summary>The cursor as stored (feature 0016, section 2): its frames, and while no step is at them the step that ran last.</summary>
     public string CursorJson() => JsonSerializer.Serialize(
-        new WorkflowCursor(Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null, Baseline: HasBaseline ? true : null),
+        new WorkflowCursor(Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null, Baseline: HasBaseline ? true : null, Held: Held ? true : null),
         EventJson.Default.WorkflowCursor);
 
     /// <summary>
@@ -204,9 +232,33 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// </summary>
     public string? ExhaustedLoopAgent()
     {
-        string? step = Walker.ExhaustedLoop(Frames) is LoopBlock loop ? FirstStep(loop.Until) : null;
-        return Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == step)?.Agent;
+        if (Held)
+        {
+            return (Walker.StepAt(Frames) as AgentBlock)?.Agent;
+        }
+
+        return Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == UnmetStep())?.Agent;
     }
+
+    /// <summary>
+    /// Feature 0028, round 3 (infosec item 7): the agent of the step whose <c>blocked</c> ended its loop; the rest of that
+    /// round did not run, so no part of the loop's condition is named.
+    /// </summary>
+    public string? BlockedAgent() =>
+        BlockedBy is string step ? Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == step)?.Agent : null;
+
+    /// <summary>Feature 0028, round 2 (infosec I-1): the gate whose answer is the part of the exhausted loop's condition not met.</summary>
+    public string? ExhaustedLoopGate() =>
+        Held ? null : Definition.AllBlocks().OfType<GateBlock>().FirstOrDefault(block => block.StepId == UnmetStep())?.StepId;
+
+    /// <summary>Feature 0028, round 2: the exhausted loop runs a <c>run</c> step.</summary>
+    public bool ExhaustedLoopChecks() =>
+        !Held && Walker.ExhaustedLoop(Frames) is LoopBlock loop
+        && new WorkflowDefinition(string.Empty, string.Empty, null, [], loop.Steps).AllBlocks().Any(block => block is RunBlock);
+
+    /// <summary>The step whose part of the exhausted loop's condition is not met; the one it names first when all are met.</summary>
+    private string? UnmetStep() =>
+        Walker.ExhaustedLoop(Frames) is LoopBlock loop ? LoopUnmet.StepOf(loop.Until, this) ?? FirstStep(loop.Until) : null;
 
     private static string? FirstStep(Condition condition) => condition switch
     {
@@ -244,7 +296,30 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         }
 
         Frames = walk.Frames;
+        Held = walk.Stop == WalkStop.Held;
+        RoundDiff = null;
+        foreach (ConditionEvaluated condition in walk.Events.OfType<ConditionEvaluated>())
+        {
+            if (condition is { Fingerprint: string fingerprint, Round: int round })
+            {
+                Rounds[RoundFingerprint.Key(condition.Path)] = new RoundMark(round, fingerprint);
+            }
+        }
+
+        if (walk.Ended is LoopEndReason ended)
+        {
+            LoopEnd = ended;
+            BlockedBy = ended == LoopEndReason.Blocked ? BlockedStep(walk) : null;
+        }
+        else
+        {
+            (LoopEnd, BlockedBy) = (null, null);
+        }
     }
+
+    /// <summary>The agent step whose <c>blocked</c> ended the walk: the one the cursor is held at, or the one that ran last.</summary>
+    private string? BlockedStep(Walk walk) =>
+        ((walk.Stop == WalkStop.Held ? Walker.StepAt(walk.Frames) : LastRan is null ? null : Walker.StepAt(LastRan)) as AgentBlock)?.StepId;
 
     /// <summary>
     /// A reference's value as a condition reads it (AC-6): a field of the step's latest completed execution, the task, or an
@@ -305,6 +380,10 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
             reference.Kind == ReferenceKind.Step && reference.Name == step ? StepMessage.Field(returned, reference.Fields) : workflow.Resolve(reference);
 
         public bool IsSkipped(string stepId) => stepId != step && workflow.IsSkipped(stepId);
+
+        public string? RoundDiff => workflow.RoundDiff;
+
+        public RoundMark? LastRound(string loopKey) => workflow.LastRound(loopKey);
     }
 }
 
@@ -565,8 +644,11 @@ internal sealed partial class ThreadEngine
 
         workflow.Frames = frames;
         workflow.LastRan = last;
+
+        // Feature 0028, AC-5: a step held after it said it is blocked is an agent step.
+        workflow.Held = stored?.Held == true && place.Kind == PlaceKind.Step;
         return place.Kind == PlaceKind.Step
-            ? workflow.Current is not null
+            ? workflow.Held ? workflow.Walker.StepAt(frames) is AgentBlock && last is not null : workflow.Current is not null
 
             // Feature 0023, AC-10: at the check's own question no agent step has run yet.
             : (last is not null && workflow.Walker.StepAt(last) is AgentBlock) || workflow.Gate is { Own: true };
@@ -598,10 +680,19 @@ internal sealed partial class ThreadEngine
         while (true)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
-                entry.Id, after, WorkflowEventPage, [EventKinds.StepFinished, EventKinds.StepStarted, EventKinds.Skipped], cancellationToken).ConfigureAwait(false);
+                entry.Id, after, WorkflowEventPage, [EventKinds.StepFinished, EventKinds.StepStarted, EventKinds.Skipped, EventKinds.Condition], cancellationToken).ConfigureAwait(false);
             foreach (StoredEvent stored2 in page)
             {
-                if (stored2.Kind == EventKinds.StepStarted)
+                if (stored2.Kind == EventKinds.Condition)
+                {
+                    // Feature 0028, AC-1: each loop's last judged round, which the next is compared with.
+                    if (ReadPayload(stored2.PayloadJson, EventJson.Default.ConditionPayload) is { Fingerprint: string fingerprint, Round: int round } condition
+                        && ThreadWorkflow.Read(condition.Path) is IReadOnlyList<Frame> path)
+                    {
+                        workflow.Rounds[RoundFingerprint.Key(path)] = new RoundMark(round, fingerprint);
+                    }
+                }
+                else if (stored2.Kind == EventKinds.StepStarted)
                 {
                     StepStartedPayload? started = ReadPayload(stored2.PayloadJson, EventJson.Default.StepStartedPayload);
                     if (started is { Step: string startedStep })
@@ -791,14 +882,28 @@ internal sealed partial class ThreadEngine
         string? last = null;
         bool handedOff = false;
         bool another = false;
+        LoopEndReason? loopEnd = null;
         long after = started.Seq;
         while (!another)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
-                threadId, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Handoff], cancellationToken).ConfigureAwait(false);
+                threadId, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Handoff, EventKinds.Condition, EventKinds.Request], cancellationToken)
+                .ConfigureAwait(false);
             foreach (StoredEvent stored in page)
             {
-                if (stored.Kind == EventKinds.StepStarted)
+                if (stored.Kind == EventKinds.Condition)
+                {
+                    // Feature 0028, AC-6: a loop that ended after this step says why on its header.
+                    loopEnd = EndedOf(ReadPayload(stored.PayloadJson, EventJson.Default.ConditionPayload)?.Ended) ?? loopEnd;
+                }
+                else if (stored.Kind == EventKinds.Request)
+                {
+                    if (ReadPayload(stored.PayloadJson, EventJson.Default.RequestPayload) is { Kind: WorkflowDecisions.RoundsExhausted, Held: true })
+                    {
+                        loopEnd = LoopEndReason.Blocked;
+                    }
+                }
+                else if (stored.Kind == EventKinds.StepStarted)
                 {
                     StepStartedPayload? payload = ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload);
                     if (payload?.Begins == true)
@@ -809,7 +914,7 @@ internal sealed partial class ThreadEngine
 
                     if (payload?.Step == header.Step)
                     {
-                        (last, handedOff) = (null, false);
+                        (last, handedOff, loopEnd) = (null, false, null);
                     }
                 }
                 else if (stored.Kind == EventKinds.Handoff)
@@ -832,6 +937,7 @@ internal sealed partial class ThreadEngine
 
         return header with
         {
+            LoopEnd = loopEnd,
             Outcome = last switch
             {
                 StepOutcomes.Completed => handedOff ? StepOutcome.HandedOff : StepOutcome.Done,
@@ -1026,7 +1132,14 @@ internal sealed partial class ThreadEngine
 
         // Feature 0016: only an agent step has a header to hand off; a run or report step leaves the last one as it is.
         handedOff = from is AgentBlock && workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
-        if (from is AgentBlock)
+
+        // Feature 0028, AC-6: a loop that ended and goes on (on_exhausted: continue) says why on the latest header.
+        if (walk.Ended is LoopEndReason ended && (handedOff ?? workflow.Header) is StepHeaderItem marked && marked.LoopEnd != ended)
+        {
+            handedOff = marked with { LoopEnd = ended };
+        }
+
+        if (from is AgentBlock || handedOff is not null)
         {
             workflow.Header = handedOff;
         }
@@ -1046,7 +1159,12 @@ internal sealed partial class ThreadEngine
             (string kind, string payload) = walked switch
             {
                 ConditionEvaluated condition => (EventKinds.Condition, JsonSerializer.Serialize(
-                    new ConditionPayload(ThreadWorkflow.Stored(condition.Path), condition.Kind, condition.Result, condition.Round), EventJson.Default.ConditionPayload)),
+                    new ConditionPayload(ThreadWorkflow.Stored(condition.Path), condition.Kind, condition.Result, condition.Round)
+                    {
+                        Fingerprint = condition.Fingerprint,
+                        Ended = condition.Ended is LoopEndReason ended ? EndedWord(ended) : null,
+                    },
+                    EventJson.Default.ConditionPayload)),
                 StepSkipped skipped => (EventKinds.Skipped, JsonSerializer.Serialize(new SkippedPayload(skipped.Step, ThreadWorkflow.Stored(skipped.Path), skipped.Reason), EventJson.Default.SkippedPayload)),
                 _ => throw new InvalidOperationException("A walk event of a kind this build does not know."),
             };
@@ -1091,9 +1209,19 @@ internal sealed partial class ThreadEngine
         private readonly Dictionary<string, JsonElement> _outputs = new(workflow.Outputs, StringComparer.Ordinal);
         private readonly HashSet<string> _skipped = new(workflow.Skipped, StringComparer.Ordinal);
         private readonly Dictionary<string, string> _sessions = new(workflow.Sessions, StringComparer.Ordinal);
+        private readonly Dictionary<string, RoundMark> _rounds = new(workflow.Rounds, StringComparer.Ordinal);
+        private readonly bool _held = workflow.Held;
+        private readonly LoopEndReason? _loopEnd = workflow.LoopEnd;
+        private readonly string? _blockedBy = workflow.BlockedBy;
+        private readonly string? _roundDiff = workflow.RoundDiff;
 
         public void Restore()
         {
+            Put(workflow.Rounds, _rounds);
+            workflow.Held = _held;
+            workflow.LoopEnd = _loopEnd;
+            workflow.BlockedBy = _blockedBy;
+            workflow.RoundDiff = _roundDiff;
             workflow.Frames = _frames;
             workflow.LastRan = _lastRan;
             workflow.BegunAt = _begunAt;

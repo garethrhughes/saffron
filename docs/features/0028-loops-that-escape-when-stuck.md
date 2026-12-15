@@ -1,6 +1,6 @@
 # Feature 0028: Loops that escape when they are stuck
 
-**Status:** Planned (2026-12-15).
+**Status:** Built (2026-12-15; review rounds 2 to 4 fixed).
 **Decision:** [ADR 0069](../decisions/0069-workflow-loops-escape-when-stuck.md).
 **Classification:** internal. Test names and command output stay local, are never logged and are not sent anywhere new.
 
@@ -87,3 +87,174 @@ A Feature cycle ran four build rounds on three failures that had already failed 
   - baseline failures alone pass the check condition;
   - a new failure doesn't.
 - No timing in tests (ADR 0056).
+
+## As built
+
+- **The round's diff (AC-1).** Measured just before the walk that ends a round with `until` false: Saffron captures the
+  thread's tree into its own snapshot store (the capture the commit draft uses, under the snapshot lock, within the
+  after-turn budget) and keeps only the tree id. The diff from the fixed baseline is a function of that tree, so no diff
+  text is read or stored. The Scratchpad has no diff (an empty diff); a project folder Saffron cannot snapshot (no git),
+  or a capture that fails or runs out of time, leaves the round unjudged, so it never ends a loop as unchanged.
+- **What is judged.** A round with no diff and no `run` step or gate output in the loop is not judged: a Scratchpad
+  writer and critic loop is never stopped as unchanged. A `run` step counts its exit code and sorted failures, or with
+  `failures_known` false a hash of its output with every digit removed; a gate its decision and feedback. Only the
+  64-character SHA-256 is stored, on the `condition` event (`fingerprint`, and `ended`: `rounds`, `unchanged` or
+  `blocked`). A round is compared only with the round just before it.
+- **Order.** `blocked` ends the round at once and the loop's `until` is not read for it (round 2: it may hold on an
+  earlier round's outputs). Otherwise unchanged, then rounds used.
+- **Ending the loop.** All three go through `on_exhausted` and the existing `rounds_exhausted` question; the request
+  carries `ended` and the blocked step, so the card is the same after a restart. `fail` fails retryably with the code
+  `rounds_exhausted`, `loop_unchanged` or `agent_blocked`. One more round and Retry run another round, which is judged
+  against the one before it.
+- **Blocked outside a loop.** The walk stops `Held` at the step; the cursor keeps it (`held: true`). The thread needs you
+  with the same question: One more round (labelled Try again) runs the step again, Accept as it is goes on past it.
+- **Baseline (AC-3).** `baseline: baseline` names Saffron's own check before the change and is allowed only on
+  `run: project.commands.check`. A baseline step that was skipped or never ran is unknown, so `new_exit_code` is the
+  step's own exit code.
+- **`blocked` (AC-5).** Optional in every schema (no `maxLength` since round 2: the engine cuts), never required; a declared field of that name is
+  refused. Kept after the declared fields, cleaned of hidden characters, trimmed and cut to 2,000 characters; an
+  empty or null value is left out; anything else is refused as "blocked must be text.". The preamble's sentence is
+  given to workflow steps only.
+- **UI (AC-6).** The rounds card's title and body by reason, the blocked text as a field (DQ-235, DQ-236 placeholders);
+  the step header adds "· loop stopped: …"; Stages' "What happened next" is `LoopStopped` with its sentence.
+
+## As built, round 2
+
+The reviewer blocked (1 Blocker, 5 Majors) and infosec blocked (1 High, 1 Medium). Fixed:
+
+- **A pass is never guessed (Blocker; infosec Medium; ADR 0069, point 2).** `failures_known` (and so `new_exit_code` 0)
+  needs the output to account for every failure: each runner seen printed its own count and it equals the names read for
+  it (xUnit v3's "Failed: N" per assembly, VSTest's and the testing platform's totals, pytest's "N failed", cargo's
+  "test result", Jest's "Tests:", Vitest's "Tests", node's "fail N"); no abort marker (xUnit "Catastrophic failure" or an
+  "Errors" count, a test host crash, pytest `ERROR` and "Interrupted", Jest "Test suite failed to run", Vitest "Failed
+  Suites", a Go `panic:` or `[build failed]`, node "cancelled"); the kept output not cut (the run step's 64 KiB tail;
+  its possibly partial first line is left out); no more than 200 names; and as many suites (assemblies, packages,
+  binaries, files) reported as the baseline did. Go prints no count: each failed test is tied to its package's
+  `FAIL\t<pkg>` line and named "<pkg> <test>", and a FAIL line with no test, or a test with no package line, is unknown.
+  A pattern that runs out of time is unknown (infosec LOW-1). pytest names need `::`; Jest names carry their file. The
+  recognisers are tested on real output captured from each runner (`tests/Saffron.Core.Tests/Workflows/TestOutputs/`),
+  including passing tests that print `[FAIL]`, `not ok`, `FAILED`, `✕` and `●` text. Residual: a test that prints a
+  line in Go's `--- FAIL:` shape is named too; that can only add a failure, never make a pass.
+- **This repository's `check`** runs every test app, then fails if any failed, so a baseline sees every failing app.
+- **`blocked` with stale outputs (Major; infosec High).** A round a `blocked` ended never reads `until`; it always asks,
+  or fails under `fail`, and never continues silently under `on_exhausted: continue` (Major). Tested in the walker and the
+  engine with the Feature cycle's nesting (outer round 2, the developer blocked after round 1's passing check and review).
+- **Gate loops (Major).** A round in which a gate was answered with anything but accept is never judged unchanged.
+  "the same checks failed" is said only for a loop with a `run` step; otherwise "Round N changed nothing.".
+- **Infosec I-1.** The rounds card names the part of the loop's condition not met: the agent that has not met it
+  (infosec, say) or "your sign-off" for a gate (`RoundsCard.Agent` is now that agent, `Gate` the gate; DQ-235 words).
+- **Mutants (Major).** Tests for the same feedback with a new decision and the same failures with another exit code.
+- **node's spec reporter (Major).** `✖ name (Nms)` lines are recognised; a passing test's printed `not ok` line is not a
+  failure, since node's own summary picks the reporter and its count must agree.
+- **Minors.** Status Built; `maxLength` dropped from the schema sent to the CLI; OutputText's "…N more characters" marker
+  is never part of a name; the gate path's "loop stopped" header shows live (posted once the store holds the answer);
+  geometry guards `RoundsUnchanged`, `RoundsBlocked` and `RoundsBlockedMinimum` (the cards and the blocked field row;
+  the card's title, sentence and fields now carry design ids).
+- **Known residual (infosec LOW-2), [R-081](../risk-register.md).** Each round's capture leaves unreferenced objects in
+  the thread's own snapshot store until the thread is deleted; pruning that store when a thread ends is the follow-up.
+
+## As built, round 3
+
+Infosec approved round 2 with comments; the reviewer blocked on two false passes and on guards no test could fail.
+
+- **cargo fail-fast (Major).** cargo's `error: test failed, to rerun pass` with no closing `error: N targets failed:`
+  (which only `--no-fail-fast` prints) is an abort, so the default fail-fast run is unknown; tested with the real pair
+  (both runs stopped at the first failing binary). pytest's `stopping after N failures` (`-x`) is an abort too.
+- **Runners Saffron does not read (Major).** Their failing summaries are abort markers: unittest `FAILED (` and
+  `Ran N tests in`, mocha `N failing`, rspec `N examples, M failures` (M not 0), Maven `BUILD FAILURE` and
+  `Tests run: …, Failures: ` or `Errors: ` not 0, Gradle `BUILD FAILED` and `N tests completed, M failed`. Only output
+  from recognised runners is accounted for (ADR 0069, point 2's As built note; format.md). Tested with real unittest
+  output after pytest's, and real-shaped mocha, rspec, Maven and Gradle summaries.
+- **Guards no test could fail (Major).** Each now has a case, and each was shown red under its mutation (the line
+  replaced by a no-op): Go's three `_goUnaccounted` setters (a package failed with no test, a failed test in a package
+  that passed, a test whose package line never came beside another runner), xUnit's per-assembly suite count (a
+  baseline with two assemblies, a change with one), the Vitest failed-suite abort beside failing tests, the pytest
+  `ERROR` summary line alone, `Interrupted` alone, and the new cargo, unread-runner, hidden-Go-line and xUnit-heading
+  rules.
+- **A printed xUnit summary (Minor).** Summaries are read only after `=== TEST EXECUTION SUMMARY ===`, at its exact
+  3-space indent; `[FAIL]` lines only at xUnit's 4-space indent (or after `[xUnit.net …]`).
+- **format.md (Minor)** says a check with a `baseline:` must run every suite, with no fail-fast.
+- **Infosec item 6.** A Go fail line after a lone carriage return or an escape sequence on its raw line makes the run
+  unknown. The forgeries that remain (a printed Go fail line, a failure-shaped line where a runner does not capture a
+  test's output, a printed suite line) are [R-082](../risk-register.md): each needs test code in the diff and is no
+  worse than deleting a test.
+- **Infosec item 7.** A blocked round's card names the blocked agent and says the steps after it did not run this round;
+  it names no part of the condition. The sentence wraps at 960, so `RoundsBlockedMinimum`'s reference was rewritten
+  from the build.
+- `HeadlessCheckProbeTests.The_geometry_check_passes_inside_the_sandbox` passes on the developer's host (3.4 s).
+
+## As built, round 4
+
+The reviewer blocked on one Major; infosec approved round 3 with two comments. The owner accepted point 2 as narrowed
+([ADR 0069's amendment](../decisions/0069-workflow-loops-escape-when-stuck.md#amendment-owner-2026-12-15)): only output
+from recognised test runners is accounted for, and a `baseline:` check runs its non-test stages before its tests.
+
+- **Non-test stages (Major).** This repository's `check` now runs restore, build and `dotnet format whitespace` first,
+  so a failure there stops the command with no test named (unknown); then every test app and the privacy guard
+  (`node --test`, a runner Saffron reads), failing at the end if any failed. `CommandsFileTests` asserts the line.
+  format.md and the skill's review checklist say a `baseline:` check runs non-test stages before its tests, or only
+  test runners. The engine does **not** judge unrecognised output after the last runner summary: wrappers (`make`,
+  `npm`, `yarn`, `just`) print their own failure lines after any failing test run, and node's spec reporter repeats
+  each failure with free text after its summary, so that rule would make nearly every check unknown. The ordering rule
+  and R-082 stand in its place.
+- **Unread runners (Minor).** unittest's `Ran N tests in` is no longer an abort (a passing run prints it); `BUILD
+  FAILED` is anchored to the start of a line. A passing unittest stage beside pytest failures stays known.
+- **xUnit summaries per app (Minor).** The summary state resets at each app's "xUnit.net v3 In-Process Runner" or
+  "Starting:" line, so a line the second app's test prints is not read as the first app's summary.
+- **Blocked card (Minor).** A test that the card names no gate when the loop's agent is blocked, shown red with the
+  rule removed.
+- **Infosec C-1.** These make the run unknown: a line ending ` [FAIL]` that is not where xUnit writes one; a
+  summary-shaped `Total: N, Errors: N, Failed: N` line before the summary heading; Go fail text the line pattern did not
+  read, in a run with a Go package line (a real fail line written onto a test's unterminated output). Outside a Go run,
+  `--- FAIL:` text is another runner's output (the xUnit sample's passing test prints it mid-line, and stays known).
+  Checked against this repository's own test apps, run as its `check` runs them (2026-12-15): all 13 summary lines
+  follow their heading, no `--- FAIL:` line appears, and the one ` [FAIL]` line (a real failure) is at xUnit's indent.
+- **Infosec C-2.** R-082 is corrected: hiding a real Go fail line is closed by C-1; the shipped Feature cycle and
+  Build with review now give the reviewer `check_output: check.output`, so the mitigation that the reviewer sees the
+  check's output is true; non-test stages are added.
+- A test helper that answered an approval or Carry on could read the thread as resting at the NeedsYou the card left
+  it in, before the header said it was at work again (it failed under `dotnet test --solution`'s load); after each
+  answer it now waits until the view leaves NeedsYou or shows a newer card (24 loaded parallel runs green). Round 5
+  found this was not enough and replaced it.
+
+## As built, round 5
+
+Fixes the reviewer's round 5 BLOCK (two Majors, two Minors, one suggestion); infosec approved round 4. Main, with
+feature 0027, is merged in.
+
+- **Major 1: a test that ended on "no card shown".** The LoopEscape helper ended when the header said NeedsYou with no
+  approval or sign-off card up. The header is projected before the card that comes with it, so it could end while the
+  baseline's sign-off was still unanswered. Run alone, `A_new_failure_does_not_pass_and_is_named_to_the_developer`
+  failed every time (5 of 5 here before the fix). The helper now ends only on a definite signal of the rest each caller
+  expects (ADR 0056):
+  - NeedsYou: a rounds card newer than any asked before the call;
+  - Failed: Failed, with an `error` event newer than any before the call;
+  - Done: Done.
+
+  The `after:` step counts are gone. With the helper fixed but not the exit code, the test passed alone 50 of 50 and
+  two other tests failed once each across 70 class runs, both with checks that exit non-zero (Major 2). With both fixes,
+  it passes alone 50 of 50 and the class passes 30 of 30.
+- **Major 2: a run step recorded `exit 1` as exit 0.** Diagnostics in the stand-in sandbox wrote the shell's own `$?`
+  from its EXIT trap beside what `Process.ExitCode` reported. Over 120 class runs, four at once, one command of 3,311 had
+  shell status 1 and `Process.ExitCode` 0. No pid was reused. So the wrong 0 comes from .NET's reading of the child's
+  exit, not from the engine's mapping or the stand-in. `CommandRunner` takes the exit code from the sandbox process as
+  it is, so the real sandbox could produce the same false pass.
+  - Not found: the mechanism inside the runtime. Standalone programs that start `bash -c 'exit 1'` with the stand-in's
+    redirects gave no wrong code: alone (3,000 runs), beside `Kill(entireProcessTree)` of another child (3,000), and beside
+    a thread walking `Process.GetProcesses()` nonstop (2,000). A fourth, the stand-in's whole lifecycle on four threads,
+    ran to its 10-minute limit without finishing (each tree kill walks `/proc`), so it settles nothing.
+  - The fix: the wrapper's EXIT trap writes the shell's own status (`SAFFRON-EXIT:<n>`) on the control stream before the
+    folder line, and `CommandRunner.ExitOf` takes the process's code unless it is 0 and the shell's last status line says
+    otherwise. A non-zero from either side wins, so neither a wrong 0 from the runtime nor a line a command forged (it can
+    reach the control stream only on purpose, infosec F-6) turns a failure into a pass. A command that removes the trap
+    gets the process's code, as before. A timeout still has no exit code.
+  - `CommandExitTests` (Core) reproduces it deterministically: the stand-in sandbox can report every program as having
+    exited 0 (`ReportsExitZero`), and a command that exits 1 still fails. Red before the fix, green after.
+  - Checked in bash: `false`, `true`, `exit 7`, `(exit 9)` and the test's own `printf x >> f; exit 1` keep their status
+    through the new trap, and the line carries it.
+- **Minor 3.** `SaffronRootTests.The_shipped_reviewer_is_given_the_checks_output` asserts `check_output: check.output` in
+  the reviewer's `with:` in both shipped workflows.
+- **Minor 4.** `A_passing_test_that_prints_build_failed_mid_line_stays_known`: red with `BUILD FAILED` unanchored.
+- **Suggestion 5.** One `_inXunitSummary` reset trigger is kept: xUnit's banner, which starts every test app's output.
+  `Each_xunit_test_app_reads_only_its_own_summary` fails with it removed.
+

@@ -176,8 +176,21 @@ public sealed record RequestPayload(
     public static RequestPayload ForGate(string step) => new(string.Empty, string.Empty, WorkflowDecisions.Gate, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.Gate, step);
 
     /// <summary>A loop's request when its rounds ran out with <c>on_exhausted: ask</c> (feature 0016, section 4): no step, call, tool, rule or offer.</summary>
-    public static RequestPayload ForRoundsExhausted() =>
-        new(string.Empty, string.Empty, WorkflowDecisions.RoundsExhausted, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.RoundsExhausted);
+    /// <remarks>
+    /// Feature 0028: with why the loop ended (<paramref name="ended"/>; none for rounds used, as before) and the blocked step,
+    /// so the question is asked the same way after a restart.
+    /// </remarks>
+    public static RequestPayload ForRoundsExhausted(string? ended = null, string? step = null) =>
+        new(string.Empty, string.Empty, WorkflowDecisions.RoundsExhausted, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.RoundsExhausted, step)
+        {
+            Ended = ended,
+        };
+
+    /// <summary>Feature 0028: a loop's request, why the loop ended: <c>unchanged</c> or <c>blocked</c>; null for its rounds used.</summary>
+    public string? Ended { get; init; }
+
+    /// <summary>Feature 0028, AC-5: a loop's request, true when the blocked step is outside any loop.</summary>
+    public bool? Held { get; init; }
 }
 
 /// <summary>
@@ -299,9 +312,10 @@ public sealed record HandoffPayload(string From, string To);
 /// the frames count Saffron's check before the change and its question before the workflow's blocks (feature 0023, AC-8); a
 /// cursor written before it is read without them, as it was written.
 /// </summary>
+/// <remarks>Feature 0028, AC-5: <c>held</c> when the step at the cursor ran and said it is blocked, outside any loop.</remarks>
 public sealed record WorkflowCursor(
     IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null,
-    bool? Baseline = null);
+    bool? Baseline = null, bool? Held = null);
 
 /// <summary>One frame of a cursor or a path as stored: <c>i</c>, and <c>round</c> or <c>branch</c> (<c>then</c>, <c>else</c>) when the cursor is inside the block.</summary>
 public sealed record CursorFrame(int I, int? Round = null, string? Branch = null);
@@ -309,7 +323,14 @@ public sealed record CursorFrame(int I, int? Round = null, string? Branch = null
 /// <summary>A <c>condition</c> (feature 0016, sections 3 and 4). Never a value.</summary>
 /// <param name="Kind"><c>if</c> or <c>until</c>.</param>
 /// <param name="Round">For <c>until</c>: the round that ended.</param>
-public sealed record ConditionPayload(IReadOnlyList<CursorFrame> Path, string Kind, bool Result, int? Round = null);
+public sealed record ConditionPayload(IReadOnlyList<CursorFrame> Path, string Kind, bool Result, int? Round = null)
+{
+    /// <summary>Feature 0028, AC-1: an <c>until</c> that was false, the round's fingerprint (a hash, never a value); null when not judged.</summary>
+    public string? Fingerprint { get; init; }
+
+    /// <summary>Feature 0028: an <c>until</c> that ended its loop, why: <c>rounds</c>, <c>unchanged</c> or <c>blocked</c>; null when it went round again.</summary>
+    public string? Ended { get; init; }
+}
 
 /// <summary>A <c>skipped</c> (feature 0016, section 3): the step passed over and its path.</summary>
 public sealed record SkippedPayload(string Step, IReadOnlyList<CursorFrame> Path, string? Reason = null);

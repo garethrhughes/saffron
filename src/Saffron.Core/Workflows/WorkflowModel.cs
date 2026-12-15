@@ -122,6 +122,12 @@ public sealed record LoopBlock(string? Id, int Line, Condition Until, int? MaxRo
 
     /// <summary><c>until:</c> as written in the file, for the strip's sentence (feature 0018, AC-4). Shown, never evaluated.</summary>
     public string UntilText { get; init; } = string.Empty;
+
+    /// <summary>
+    /// <c>stop_when_unchanged:</c> (feature 0028, AC-1; ADR 0069, point 1): a round that changed nothing ends the loop as if its
+    /// rounds were used. True when not written, so a thread's copy from before the option stops too.
+    /// </summary>
+    public bool StopWhenUnchanged { get; init; } = true;
 }
 
 public sealed record IfBlock(string? Id, int Line, Condition When, IReadOnlyList<WorkflowBlock> Steps, IReadOnlyList<WorkflowBlock> Else)
@@ -156,6 +162,12 @@ public sealed record RunBlock(string StepId, int Line, string Command, IReadOnly
     /// as an <c>if</c> passes a step over. Only a step that names a project command can be optional.
     /// </summary>
     public bool Optional { get; init; }
+
+    /// <summary>
+    /// <c>baseline:</c> (feature 0028, AC-3): the earlier run step, or Saffron's own check before the change, that this step is
+    /// judged against; null for none.
+    /// </summary>
+    public string? Baseline { get; init; }
 
     /// <summary>The name in <c>project.commands.&lt;name&gt;</c>, from the thread's copy of <c>.saffron/commands.yml</c>; null for a line run as written.</summary>
     public string? ProjectCommand =>

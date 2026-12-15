@@ -89,7 +89,7 @@ public sealed record StagesView(
 }
 
 /// <summary>What a condition that followed a step decided (feature 0018, AC-3; DQ-192).</summary>
-public enum StageNextKind { WentRoundAgain, LoopEnded, LoopAndWorkflowEnded, TookBranch, PassedBranchOver }
+public enum StageNextKind { WentRoundAgain, LoopEnded, LoopAndWorkflowEnded, TookBranch, PassedBranchOver, LoopStopped }
 
 /// <summary>"What happened next" (feature 0018, AC-3): the condition that followed an execution in its block.</summary>
 /// <param name="Condition">The condition as written in the file.</param>

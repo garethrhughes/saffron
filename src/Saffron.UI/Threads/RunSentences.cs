@@ -92,6 +92,41 @@ public static class RunSentences
     /// <summary>The rounds card's sentence (WsRounds).</summary>
     public const string RoundsBody = "The workflow is set to ask you when rounds run out. Your choice applies to this thread only.";
 
+    /// <summary>
+    /// Feature 0028: the rounds card when a round changed nothing; "the same checks failed" only for a loop that runs a check
+    /// (round 2). PLACEHOLDER (DQ-235).
+    /// </summary>
+    public static string UnchangedTitle(int round, bool checks) =>
+        checks
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Round {round} changed nothing: the same checks failed.")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Round {round} changed nothing.");
+
+    /// <summary>Feature 0028: under <see cref="UnchangedTitle"/>. PLACEHOLDER (DQ-235).</summary>
+    public const string UnchangedBody = "Another round would likely do the same. Your choice applies to this thread only.";
+
+    /// <summary>
+    /// Feature 0028, round 2 (infosec I-1): under <see cref="UnchangedTitle"/>, the part of the loop's condition not met first:
+    /// the agent that has not met it, or the sign-off not given. PLACEHOLDER (DQ-235).
+    /// </summary>
+    public static string UnchangedBodyFor(string? agent, string? gate) => (agent, gate) switch
+    {
+        (_, not null) => "Your sign-off hasn't been given. " + UnchangedBody,
+        (not null, _) => $"The {agent} still hasn't met the loop's condition. " + UnchangedBody,
+        _ => UnchangedBody,
+    };
+
+    /// <summary>Feature 0028: the rounds card when an agent said it is blocked. PLACEHOLDER (DQ-236).</summary>
+    public static string BlockedTitle(string? agent) => agent is null ? "An agent says it is blocked" : $"The {agent} says it is blocked";
+
+    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> in a loop. PLACEHOLDER (DQ-236).</summary>
+    public const string BlockedBody = "The loop stopped, and the steps after this agent did not run this round. What the agent said is below. Your choice applies to this thread only.";
+
+    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> for a step outside a loop. PLACEHOLDER (DQ-236).</summary>
+    public const string BlockedOutsideLoopBody = "The workflow paused at this step. What the agent said is below. Your choice applies to this thread only.";
+
+    /// <summary>Feature 0028: One more round's label for a blocked step outside a loop, which runs that step again. PLACEHOLDER (DQ-236).</summary>
+    public const string TryAgain = "Try again";
+
     private static readonly string[] CountWords = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
     /// <summary>
@@ -99,10 +134,16 @@ public static class RunSentences
     /// still has one finding"). PLACEHOLDER (DQ-166): the frame's ending is the reviewer's own summary, which a general
     /// condition does not give.
     /// </summary>
-    public static string RoundsTitle(int rounds, string? agent)
+    public static string RoundsTitle(int rounds, string? agent, string? gate = null)
     {
         string count = rounds >= 0 && rounds < CountWords.Length ? CountWords[rounds] : rounds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string used = $"{count} {(rounds == 1 ? "round" : "rounds")} used";
+        if (gate is not null)
+        {
+            // Feature 0028, round 2 (infosec I-1). PLACEHOLDER (DQ-235).
+            return $"{used}, and your sign-off still hasn't been given";
+        }
+
         return agent is null
             ? $"{used}, and the loop's condition still isn't met"
             : $"{used}, and the {agent} still hasn't met the loop's condition";

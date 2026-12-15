@@ -1,0 +1,41 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.0.2, pluggy-1.6.0
+rootdir: /tests
+plugins: typeguard-4.4.4
+collected 5 items
+
+tests/test_parse.py . [ 20%]
+F.FE                                                                     [100%]
+
+==================================== ERRORS ====================================
+______________________ ERROR at setup of test_uses_broken ______________________
+
+    @pytest.fixture
+    def broken():
+>       raise RuntimeError("fixture")
+E       RuntimeError: fixture
+
+/tests/test_parse.py:12: RuntimeError
+=================================== FAILURES ===================================
+_________________________________ test_refuses _________________________________
+
+    def test_refuses():
+>       assert 1 + 2 == 4
+E       assert (1 + 2) == 4
+
+/tests/test_parse.py:6: AssertionError
+________________________________ test_cases[2] _________________________________
+
+a = 2
+
+    @pytest.mark.parametrize("a", [1, 2])
+    def test_cases(a):
+>       assert a == 1
+E       assert 2 == 1
+
+/tests/test_parse.py:9: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_parse.py::test_refuses
+FAILED tests/test_parse.py::test_cases[2]
+ERROR tests/test_parse.py::test_uses_broken
+===================== 2 failed, 2 passed, 1 error in 0.02s =====================

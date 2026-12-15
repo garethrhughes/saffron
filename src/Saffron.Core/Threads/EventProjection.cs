@@ -181,14 +181,18 @@ public static class EventProjection
     }
 
     /// <summary>
-    /// A run step's reply: exactly its three fields with their types (feature 0016, section 6). Recognised by shape, as the
+    /// A run step's reply: its fields with their types (feature 0016, section 6). Recognised by shape, as the
     /// stored step_finished payload names no step kind: a marker there would be a change to stored events, and threads
     /// recorded before it would still need this (re-check of 476eff0, n5). An agent that declares exactly these three fields
     /// has its <c>output</c> drawn as a command's: cleaned and kept to its last lines, nothing hidden.
     /// </summary>
+    /// <remarks>
+    /// Feature 0028: its first three fields, and any of the fields a run step has returned since (<c>failures</c> and the
+    /// baseline's), each with its type; a field of any other name or type is an agent's.
+    /// </remarks>
     private static bool IsRunStep(IReadOnlyDictionary<string, string> types) =>
-        types.Count == Workflows.RunStepOutput.Types.Count
-        && Workflows.RunStepOutput.Types.All(pair => types.TryGetValue(pair.Key, out string? type) && type == pair.Value);
+        Workflows.RunStepOutput.FirstTypes.All(pair => types.TryGetValue(pair.Key, out string? type) && type == pair.Value)
+        && types.All(pair => Workflows.RunStepOutput.BaselineTypes.TryGetValue(pair.Key, out string? type) && type == pair.Value);
 
     /// <summary>What a gate shows for one <c>show:</c> field (feature 0016, section 5).</summary>
     public const string NoValue = "(none)";

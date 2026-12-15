@@ -11,7 +11,10 @@ privacy: node --test scripts/__tests__/privacy-screening.test.mjs
 # the tests marked Category=Host (they need sockets, bwrap or root-owned git; CI runs them); and whitespace checked by
 # folder, as the full `dotnet format` loads the solution over a pipe (the build already fails on style and analyzer
 # warnings, EnforceCodeStyleInBuild; CI runs the full format). Node's version comes from the repository's .tool-versions.
-check: dotnet restore Saffron.slnx --locked-mode --disable-build-servers -m:1 -p:NuGetAudit=false && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1 && for p in tests/*.Tests; do dotnet "$p/bin/Debug/net11.0/${p#tests/}.dll" -noColor -trait- Category=Host || exit 1; done && dotnet format whitespace . --folder --exclude spikes --verify-no-changes && node --test scripts/__tests__/privacy-screening.test.mjs
+# Feature 0028: the stages that are not tests (restore, build, whitespace) run first, so their failure stops the check
+# with no test named; then every test app and the privacy guard run, and the check fails after them if any failed, so a
+# baseline sees every failure.
+check: dotnet restore Saffron.slnx --locked-mode --disable-build-servers -m:1 -p:NuGetAudit=false && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1 && dotnet format whitespace . --folder --exclude spikes --verify-no-changes && f=0 && for p in tests/*.Tests; do dotnet "$p/bin/Debug/net11.0/${p#tests/}.dll" -noColor -trait- Category=Host || f=1; done && { node --test scripts/__tests__/privacy-screening.test.mjs || f=1; } && [ "$f" = 0 ]
 # `ui` is the headless geometry check (feature 0026), which runs in Saffron's sandbox: it needs a Debug build first
 # (`build`), Xvfb, xvfb-run, dbus-run-session, xwd and ffmpeg, and ~/.dotnet among the toolchain folders in Saffron's
 # settings. It writes into a new folder in the sandbox's own /tmp. FRAMES and THEMES, when exported, narrow the runs.

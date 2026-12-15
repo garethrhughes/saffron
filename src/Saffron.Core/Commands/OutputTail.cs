@@ -14,6 +14,9 @@ public sealed class OutputTail
     private int _start;
     private int _count;
 
+    /// <summary>Feature 0028, round 2: whether more was printed than is kept, so the start of the output is gone.</summary>
+    public bool WasCut { get; private set; }
+
     public OutputTail(int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
@@ -32,6 +35,7 @@ public sealed class OutputTail
             else
             {
                 _start = (_start + 1) % _ring.Length;
+                WasCut = true;
             }
         }
     }
@@ -47,5 +51,21 @@ public sealed class OutputTail
 
         int from = _count > 0 && char.IsLowSurrogate(kept[0]) ? 1 : 0;
         return new string(kept, from, _count - from);
+    }
+
+    /// <summary>
+    /// The characters kept, without the first line when the output was cut (feature 0028, round 2): its start was not kept,
+    /// so it may be a part of a line. A cut tail with no line end has no whole line.
+    /// </summary>
+    public string WholeLines()
+    {
+        string kept = ToString();
+        if (!WasCut)
+        {
+            return kept;
+        }
+
+        int end = kept.IndexOf('\n', StringComparison.Ordinal);
+        return end < 0 ? string.Empty : kept[(end + 1)..];
     }
 }

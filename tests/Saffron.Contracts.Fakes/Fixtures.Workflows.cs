@@ -21,6 +21,12 @@ public static partial class Fixtures
     /// <summary>A loop that used its rounds and asks the user (feature 0016, section 4; WsRounds): the rounds card.</summary>
     public const string RoundsExhausted = "rounds-exhausted";
 
+    /// <summary>Feature 0028, round 2: a loop whose round changed nothing asks the user, its check failing the same way.</summary>
+    public const string RoundsUnchanged = "rounds-unchanged";
+
+    /// <summary>Feature 0028, round 2: an agent said it is blocked, and its words are the card's field.</summary>
+    public const string RoundsBlocked = "rounds-blocked";
+
     /// <summary>A gate that waits for the user's sign-off (feature 0016, section 5; ThreadCards, DQ-10): the sign-off card.</summary>
     public const string GateWaiting = "gate-waiting";
 
@@ -118,6 +124,23 @@ public static partial class Fixtures
         world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted), ProjectSaffron, 0));
         return world;
     }
+
+    private static FakeWorld WithRoundsEnded(TimeProvider? time, RoundsCard card)
+    {
+        FakeWorld world = ActiveThread(time);
+        ThreadHeader header = MainHeader(ThreadState.NeedsYou) with { Reason = ThreadStateReason.RoundsExhausted };
+        world.Threads.AddThread(header, RoundsItems, new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, rounds: card);
+        world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted), ProjectSaffron, 0));
+        return world;
+    }
+
+    private static RoundsCard UnchangedCard { get; } = new(10, 2, "reviewer") { Reason = LoopEndReason.Unchanged, Checks = true };
+
+    private static RoundsCard BlockedCard { get; } = new(10, 1, "developer")
+    {
+        Reason = LoopEndReason.Blocked,
+        Blocked = "The three failing tests are in the payments module, which this task does not touch.\nThey failed before the change too: see the baseline.",
+    };
 
     /// <summary>ThreadCards' gate: the architect handed off to the gate "design review", which shows its plan and file.</summary>
     private static FakeWorld WithGateWaiting(TimeProvider? time)

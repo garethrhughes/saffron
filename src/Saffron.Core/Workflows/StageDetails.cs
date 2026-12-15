@@ -197,6 +197,19 @@ public static class StageDetails
             : fold.Handoff is { } handoff && handoff.Seq > seq ? StagesFold.NameOf(fold.BlockAt([], handoff.To), handoff.To)
             : fold.NextAfter(condition.Path) is WorkflowBlock following ? StagesFold.NameOf(following, following.Id ?? string.Empty)
             : null;
+        if (!condition.Result && condition.Ended is string ended)
+        {
+            // Feature 0028, AC-6: the loop stopped without its condition met, and why. PLACEHOLDER words, DQ-235 and DQ-236.
+            int ran = condition.Round ?? 0;
+            string sentence = ended switch
+            {
+                "unchanged" => string.Create(CultureInfo.InvariantCulture, $"The loop stopped: round {ran} changed nothing."),
+                "blocked" => "The loop stopped: an agent said it is blocked.",
+                _ => string.Create(CultureInfo.InvariantCulture, $"The loop stopped: its rounds ran out after round {ran}."),
+            };
+            return new StageNext(loop.UntilText, Result: false, sentence, StageNextKind.LoopStopped, name, ran);
+        }
+
         if (!condition.Result)
         {
             int round = (condition.Round ?? 0) + 1;

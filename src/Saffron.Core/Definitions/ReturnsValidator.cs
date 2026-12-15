@@ -74,12 +74,37 @@ public static class ReturnsValidator
 
             // Infosec review of 3b, L-2: the cap holds for the form that is kept, its fields in declaration order and its
             // text escaped as the event store writes it, which can be larger than the reply.
-            JsonElement kept = ReturnedJson.Ordered(declaration, document.RootElement);
+            JsonElement kept = WithBlocked(ReturnedJson.Ordered(declaration, document.RootElement), document.RootElement);
             return Encoding.UTF8.GetByteCount(kept.GetRawText()) > MaxBytes ? Refused($"The JSON is larger than {MaxBytes / 1024} KiB.") : new ReturnsCheck(kept, []);
         }
     }
 
     private static ReturnsCheck Refused(string reason) => new(null, [reason]);
+
+    /// <summary>Feature 0028, AC-5: the kept object with the reply's <c>blocked</c>, cleaned and cut, after its declared fields; none when empty.</summary>
+    private static JsonElement WithBlocked(JsonElement kept, JsonElement reply)
+    {
+        if (BlockedField.Of(reply) is not string blocked)
+        {
+            return kept;
+        }
+
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (JsonProperty property in kept.EnumerateObject())
+            {
+                property.WriteTo(writer);
+            }
+
+            writer.WriteString(BlockedField.Name, blocked);
+            writer.WriteEndObject();
+        }
+
+        using JsonDocument document = JsonDocument.Parse(buffer.ToArray());
+        return document.RootElement.Clone();
+    }
 
     private static void CheckObject(JsonElement element, IReadOnlyList<ReturnField> fields, string prefix, List<string> problems)
     {
@@ -95,6 +120,17 @@ public static class ReturnsValidator
             if (!seen.Add(property.Name))
             {
                 problems.Add($"A field appears twice in {(prefix.Length == 0 ? "the reply" : prefix.TrimEnd('.'))}.");
+                continue;
+            }
+
+            if (prefix.Length == 0 && property.Name == BlockedField.Name)
+            {
+                // Feature 0028, AC-5: reserved for every agent; text, or null for none.
+                if (property.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null) || IsInvalidText(property.Value))
+                {
+                    problems.Add($"{BlockedField.Name} must be text.");
+                }
+
                 continue;
             }
 

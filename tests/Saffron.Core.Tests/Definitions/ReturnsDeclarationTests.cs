@@ -69,6 +69,24 @@ public sealed class ReturnsDeclarationTests
     }
 
     [Fact]
+    public void Every_schema_offers_blocked_as_optional_text()
+    {
+        // Feature 0028, AC-5: blocked is reserved for every agent, never declared and never required.
+        using JsonDocument schema = JsonDocument.Parse(ReturnsDeclaration.Default.ToJsonSchema());
+
+        JsonElement blocked = schema.RootElement.GetProperty("properties").GetProperty("blocked");
+        // Round 2: no maxLength is sent to the CLI; the engine cuts a longer one to BlockedField.MostCharacters.
+        (blocked.GetProperty("type").GetString(), blocked.TryGetProperty("maxLength", out _)).ShouldBe(("string", false));
+        schema.RootElement.GetProperty("required").EnumerateArray().Select(name => name.GetString()).ShouldNotContain("blocked");
+    }
+
+    [Fact]
+    public void A_declared_field_named_blocked_is_refused()
+    {
+        Should.Throw<DefinitionFormatException>(() => Returns("  blocked: { type: text }\n")).Message.ShouldContain("blocked is reserved");
+    }
+
+    [Fact]
     public void The_default_is_a_required_summary()
     {
         using JsonDocument schema = JsonDocument.Parse(ReturnsDeclaration.Default.ToJsonSchema());

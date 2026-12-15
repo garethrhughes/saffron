@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Workflow loops stop when stuck.** A round that changed nothing ends the loop and asks you. An agent can say it is blocked, which stops the loop with its reason. A check judged against the one before the change passes on failures that were already there. Failing tests are named.
 - **Commands reach package registries.** `npm ci`, `dotnet restore`, `pip install` and `cargo fetch` work in the sandbox with no approval, through Saffron's proxy, over HTTPS to npm, NuGet, PyPI and crates.io only. Edit the list or turn it off in Settings. A run's row shows the hosts it reached.
 - **A command can ask for the network.** An agent asks when it needs it (installing packages); you choose Allow with network, Run without network or Deny, every time. That run may act as you; the rest of the sandbox holds, and on Linux 6.12+ desktop sockets stay shut. Its row says network.
 - **Workflow rounds keep what they learned.** A step passed over in a round still gives its last answers to the next step, marked with their round. An agent gets a command's last 200 lines. An agent running a committed project command's exact line can be allowed for the thread.
@@ -71,6 +72,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A failing command is never read as passing.** A command's exit code now also comes from its shell, so a rare wrong exit 0 from the runtime no longer lets a failing check pass a workflow step.
 - **A card that waits for you comes into view.** An approval, sign-off or question card scrolls into view whole, once per request, even if you scrolled up; a row holding focus keeps it. Its buttons ignore a click in the first 400 ms. The transcript no longer stops short of its end.
 - **Host sockets stay out of reach.** Commands no longer see `/var/tmp`. A command is refused, and told why, while a socket on the machine that it could reach can't be covered safely; the next command checks again. Each thread keeps the project's command list it started with.
 - **Threads in one repository take turns at commands.** Two threads in different subfolders of one repository no longer run commands at once. A project folder too large to check for sockets refuses commands and says why; a socket refusal names the program holding it.

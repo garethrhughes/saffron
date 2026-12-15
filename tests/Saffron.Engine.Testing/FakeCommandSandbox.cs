@@ -43,6 +43,12 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         }
     }
 
+    /// <summary>
+    /// When set, every program the engine starts, the self-test aside, is reported to have exited 0 whatever its own status:
+    /// as .NET's <c>Process.ExitCode</c> once did for a shell that exited 1 (feature 0028, round 5).
+    /// </summary>
+    public bool ReportsExitZero { get; set; }
+
     /// <summary>When set, the next program the engine starts, the self-test aside, does not start: the sandbox throws with this reason; then it is cleared.</summary>
     public string? FailNextStart { get; set; }
 
@@ -124,7 +130,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
-        Running running = new(process);
+        Running running = new(process, !selfTest && ReportsExitZero);
         if (!selfTest && NextProgram is { } next)
         {
             NextProgram = null;
@@ -182,15 +188,15 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         return ToolchainRefusals.TryGetValue(folder, out ToolchainRefusal? refusal) ? refusal : null;
     }
 
-    private sealed class Running(Process process) : ISandboxProcess
+    private sealed class Running(Process process, bool reportsExitZero) : ISandboxProcess
     {
         /// <summary>The exit code once the process has ended and been reaped.</summary>
-        public Task<int> Exited { get; } = ExitOf(process);
+        public Task<int> Exited { get; } = ExitOf(process, reportsExitZero);
 
-        private static async Task<int> ExitOf(Process process)
+        private static async Task<int> ExitOf(Process process, bool reportsExitZero)
         {
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            return process.ExitCode;
+            return reportsExitZero ? 0 : process.ExitCode;
         }
 
         public Stream Output => process.StandardOutput.BaseStream;
@@ -200,7 +206,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         public async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
         {
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            return process.ExitCode;
+            return reportsExitZero ? 0 : process.ExitCode;
         }
 
         public void Kill()

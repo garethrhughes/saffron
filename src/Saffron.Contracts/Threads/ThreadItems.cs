@@ -123,7 +123,14 @@ public enum StepOutcome
 /// folds a loop's earlier rounds by it (third review of stream B, item 3).
 /// </param>
 public sealed record StepHeaderItem(
-    long Seq, int Number, string Step, string Agent, string Model, StepOutcome Outcome = StepOutcome.None, int? Round = null, string? Loop = null) : ThreadItem(Seq);
+    long Seq, int Number, string Step, string Agent, string Model, StepOutcome Outcome = StepOutcome.None, int? Round = null, string? Loop = null) : ThreadItem(Seq)
+{
+    /// <summary>
+    /// Feature 0028, AC-6: why the loop this step ran in ended after it without its condition met (its rounds were used, a round
+    /// changed nothing, or an agent is blocked); null when it did not.
+    /// </summary>
+    public LoopEndReason? LoopEnd { get; init; }
+}
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
@@ -222,13 +229,44 @@ public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny, AllowWithNetwork }
 public enum RoundsAnswer { OneMoreRound, Accept, Stop }
 
 /// <summary>
+/// Why a workflow's loop ended without its condition met (feature 0028, AC-1 and AC-5; ADR 0069): its rounds were used, a
+/// round changed nothing, or an agent said it is blocked.
+/// </summary>
+public enum LoopEndReason { Rounds, Unchanged, Blocked }
+
+/// <summary>
 /// What the rounds card shows while a workflow's loop has used its rounds and asks the user (feature 0016, section 4;
 /// WsRounds). A projection of the thread's state, not an item.
 /// </summary>
 /// <param name="RequestSeq">The loop's <c>request</c> event's seq; passed back with the answer, so an answer is to this question only.</param>
 /// <param name="Rounds">How many rounds the loop has run.</param>
-/// <param name="Agent">The agent of the step the loop's condition names first, for the title; null when it names no agent step.</param>
-public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent);
+/// <param name="Agent">
+/// The agent of the step whose part of the loop's condition is not met (feature 0028, round 2; before it, the step the
+/// condition names first), for the title; null when that is no agent step.
+/// </param>
+public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent)
+{
+    /// <summary>Why the loop ended (feature 0028, AC-6): its rounds were used, a round changed nothing, or an agent is blocked.</summary>
+    public LoopEndReason Reason { get; init; }
+
+    /// <summary>
+    /// What the blocked agent said (<see cref="LoopEndReason.Blocked"/>), cleaned of hidden characters and at most 2,000
+    /// characters; shown as data, never as Saffron's words. Null for any other reason.
+    /// </summary>
+    public string? Blocked { get; init; }
+
+    /// <summary>
+    /// The blocked step is outside any loop (feature 0028, AC-5): One more round runs that step again, and Accept as it is goes
+    /// on past it.
+    /// </summary>
+    public bool OutsideLoop { get; init; }
+
+    /// <summary>The loop runs a <c>run</c> step (feature 0028, round 2): only then does a round that changed nothing say the same checks failed.</summary>
+    public bool Checks { get; init; }
+
+    /// <summary>The gate whose answer is the part of the loop's condition not met (feature 0028, round 2; infosec I-1); null for none.</summary>
+    public string? Gate { get; init; }
+}
 
 /// <summary>The words a gate's answer is written with (feature 0016, section 5; ADR 0058, point 4). A gate may list others.</summary>
 public static class GateAnswers

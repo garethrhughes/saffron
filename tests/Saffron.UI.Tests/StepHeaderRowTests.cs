@@ -62,6 +62,17 @@ public sealed class StepHeaderRowTests : IDisposable
     private static Label LabelOf(View view, string text) => All<Label>(view).Single(label => label.Text == text);
 
     [Fact]
+    public void A_header_whose_loop_stopped_says_why_after_its_outcome()
+    {
+        // Feature 0028, AC-6: placeholder words, DQ-236.
+        StepHeaderRow row = new(Plan with { Outcome = StepOutcome.Done });
+
+        row.Update(Plan with { Outcome = StepOutcome.Done, LoopEnd = LoopEndReason.Unchanged }).ShouldBeTrue();
+
+        row.OutcomeText.ShouldBe("Done · loop stopped: no change");
+    }
+
+    [Fact]
     public void A_steps_header_is_drawn_before_its_message_with_its_number_agent_and_model()
     {
         ThreadViewModel thread = Shown(

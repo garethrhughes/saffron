@@ -50,15 +50,19 @@ public sealed partial class CommandRunner
     /// <summary>What the last-directory line starts with on the control stream.</summary>
     public const string DirectoryMarker = "SAFFRON-CWD:";
 
+    /// <summary>What the shell's own exit status line starts with on the control stream (feature 0028, round 5).</summary>
+    public const string ExitMarker = "SAFFRON-EXIT:";
+
     /// <summary>
     /// The wrapper (feature 0006, section 3.4): <c>$1</c> the folder to start in, <c>$2</c> the working folder to fall back
     /// to, <c>$3</c> the command. Passed as arguments, never pasted into the script, so no folder name or command text can
     /// change it. Fd 3 is the control stream; the command runs with it closed, which stops a stray write, not a command
-    /// that sets out to forge the line (infosec F-6): the line is only a hint of where the next command starts.
+    /// that sets out to forge the line (infosec F-6): the line is only a hint of where the next command starts. The trap also
+    /// writes the shell's own exit status first (feature 0028, round 5), read by <see cref="ExitOf"/>.
     /// </summary>
     public const string Wrapper =
         "exec 3>&2 2>&1\n"
-        + "trap 'printf \"\\n" + DirectoryMarker + "%s\\n\" \"$PWD\" >&3' EXIT\n"
+        + "trap 's=$?; printf \"\\n" + ExitMarker + "%s\\n" + DirectoryMarker + "%s\\n\" \"$s\" \"$PWD\" >&3' EXIT\n"
         + "cd -- \"$1\" 2>/dev/null || cd -- \"$2\" || exit 125\n"
         + "{ eval \"$3\"; } 3>&-\n";
 
@@ -399,6 +403,7 @@ public sealed partial class CommandRunner
             return Refused(failure, heldBy);
         }
 
+        exit = ExitOf(exit, control);
         string? directory = LastDirectory(control);
         if (exit is not null && directory is null)
         {
@@ -494,6 +499,33 @@ public sealed partial class CommandRunner
     /// <summary>A refusal: what the agent is told is plain; the program holding a host socket is kept apart, for the user's row.</summary>
     private static CommandResult Refused(string reason, string? heldBy = null) =>
         new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason) { HeldBy = heldBy };
+
+    /// <summary>
+    /// The command's exit code (feature 0028, round 5): the process's, unless it is 0 and the shell's own status line (the last
+    /// one on the control stream) says otherwise. .NET's <c>Process.ExitCode</c> once read 0 for a shell whose EXIT trap saw 1;
+    /// a non-zero from either is taken, so neither that nor a status line a command forged turns a failure into a pass. No exit
+    /// code (a timeout) stays none.
+    /// </summary>
+    public static int? ExitOf(int? process, string control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (process is not 0)
+        {
+            return process;
+        }
+
+        int? shell = null;
+        foreach (string line in control.Split('\n'))
+        {
+            if (line.StartsWith(ExitMarker, StringComparison.Ordinal)
+                && int.TryParse(line.AsSpan(ExitMarker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int status))
+            {
+                shell = status;
+            }
+        }
+
+        return shell is int said && said != 0 ? said : process;
+    }
 
     /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>
     public static string? LastDirectory(string control)
