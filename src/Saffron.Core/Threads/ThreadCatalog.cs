@@ -161,8 +161,12 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     public void Dispose() => stop.Dispose();
 }
 
-/// <summary>A thread's title call (feature 0029): how to stop it, and its task, which completes once the call is over and tidied.</summary>
-internal sealed record TitleCall(CancellationTokenSource Stop, Task Done);
+/// <summary>
+/// A thread's title call (feature 0029): how to stop it, and its task, which completes once the call is over and tidied.
+/// <see cref="Ended"/> is set under the thread's lock just before <see cref="Stop"/> is disposed, so a stop made under that lock
+/// never touches a disposed source.
+/// </summary>
+internal sealed record TitleCall(CancellationTokenSource Stop, Task Done, bool Ended = false);
 
 /// <summary>One thread while the app runs. Its fields change only under <see cref="Gate"/>.</summary>
 internal sealed class ThreadEntry(string id, string title, DateTimeOffset createdAt)
@@ -496,25 +500,31 @@ internal sealed class ThreadCatalog
 
     /// <summary>
     /// A thread's title changed (feature 0029): its row is sent where it is. A title is not activity, so nothing moves; a thread
-    /// already removed is not sent again.
+    /// already removed is not sent again. The row is read as the thread is now, under this lock, as in <see cref="RowChanged"/>:
+    /// a state change published meanwhile is not undone.
     /// </summary>
-    public void TitleChanged(ThreadEntry entry, ThreadRow row)
+    public void TitleChanged(ThreadEntry entry)
     {
         lock (Gate)
         {
             int index = _ordered.Where(listed => listed.ProjectId == entry.ProjectId).ToList().IndexOf(entry);
             if (index >= 0)
             {
-                Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(row, entry.ProjectId, index)]));
+                Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(entry.Row, entry.ProjectId, index)]));
             }
         }
     }
 
-    /// <summary>A Scratchpad thread whose row changed has had activity, so it moves to the top of its list (DQ-19).</summary>
-    public void RowChanged(ThreadEntry entry, ThreadRow row)
+    /// <summary>
+    /// A Scratchpad thread whose row changed has had activity, so it moves to the top of its list (DQ-19). The row is read as the
+    /// thread is now, under this lock, as <see cref="AddAndSelect"/> does: a change is published after the thread's own lock is let
+    /// go, so a row taken earlier could undo a title or a state published meanwhile (feature 0029, review item 2).
+    /// </summary>
+    public void RowChanged(ThreadEntry entry)
     {
         lock (Gate)
         {
+            ThreadRow row = entry.Row;
             if (entry.ProjectId is null && _ordered.Remove(entry))
             {
                 _ordered.Insert(0, entry);

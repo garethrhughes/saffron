@@ -721,7 +721,8 @@ internal sealed partial class ThreadEngine(
         }
         else
         {
-            // Feature 0029: its title is asked for now, in the background; the turn never waits on it.
+            // Feature 0029: its title is asked for now, in the background; the turn never waits on it. Before the turn is queued
+            // below: deletion and quit wait for the call through the thread, so it is recorded before either can reach the turn.
             StartNaming(entry, text, approval);
         }
 
@@ -847,7 +848,6 @@ internal sealed partial class ThreadEngine(
     /// <summary>Stop the thread (D-11): Failed to Stopped with reason none. The card goes; the error row stays.</summary>
     private async Task StopCoreAsync(ThreadEntry entry)
     {
-        ThreadRow row;
         ValueTask written;
         using (entry.Enter())
         {
@@ -866,11 +866,10 @@ internal sealed partial class ThreadEngine(
             ClearFailure(entry);
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
-            row = entry.Row;
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
-        catalog.RowChanged(entry, row);
+        catalog.RowChanged(entry);
         await written.ConfigureAwait(false);
     }
 
@@ -893,7 +892,6 @@ internal sealed partial class ThreadEngine(
         List<WriteOp> ops = [];
         string stepExecutionId;
         RunId runId;
-        ThreadRow row;
         ValueTask written;
         bool needsProvider = false;
         while (true)
@@ -962,7 +960,6 @@ internal sealed partial class ThreadEngine(
 
                 Post(entry, new HeaderChanged(Header(entry)));
                 Post(entry, new ComposerChanged(Composer(entry)));
-                row = entry.Row;
                 written = Queue(new WriteCommand(ops, Flush: true));
                 if (!lifecycle.IsReady)
                 {
@@ -973,7 +970,7 @@ internal sealed partial class ThreadEngine(
             break;
         }
 
-        catalog.RowChanged(entry, row);
+        catalog.RowChanged(entry);
         _ = Task.Run(
             async () =>
             {
@@ -1767,7 +1764,6 @@ internal sealed partial class ThreadEngine(
         ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null, IReadOnlyList<WriteOp>? carried = null)
     {
         List<WriteOp> ops = [.. carried ?? []];
-        ThreadRow row;
         ValueTask written;
         bool asks;
         using (entry.Enter())
@@ -1931,12 +1927,11 @@ internal sealed partial class ThreadEngine(
             entry.QuestionUnsaved = asks;
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
-            row = entry.Row;
             TurnEnded(logger, outcome, characters);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
-        catalog.RowChanged(entry, row);
+        catalog.RowChanged(entry);
         try
         {
             await written.ConfigureAwait(false);

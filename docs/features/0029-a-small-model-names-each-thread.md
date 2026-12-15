@@ -1,6 +1,6 @@
 # Feature 0029: a small model names each thread
 
-**Status:** Built (2026-12-15); reviewer and infosec to come. **Decision:** [ADR 0070](../decisions/0070-a-small-model-names-each-thread.md).
+**Status:** Built (2026-12-15); reviewer and infosec blocked, their items fixed the same day, to be re-checked. **Decision:** [ADR 0070](../decisions/0070-a-small-model-names-each-thread.md).
 **Asked for by the owner:** "Do a small model call to name the threads instead of just taking the first line".
 
 ## What changes
@@ -34,13 +34,13 @@ smallest model for a title of a few words, and replaces the first-line title wit
 
 | # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | The title is derived from the user's own task text and stored where the first-line title is stored now; nothing about the title is logged |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | The title is derived from the user's task text, which may hold personal data, and stored where the first-line title is stored now; nothing about the title is logged |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The task text already goes to the same provider and account when the thread runs |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The title replaces the stored title and is deleted with the thread |
-| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | One extra request carries the task text to the same provider and account that already receive it; the owner asked for it (ADR 0070) |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | A new call carries up to 4,000 characters of the task to the provider's small model, under the account that already receives it; the owner asked for it (ADR 0070) |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | A title summarises the task, not the person |
 
-**Result:** No PIA: the task text goes only to the provider that already receives it, and the title is stored like today's title.
+**Result:** PIA: [docs/privacy/0003-thread-titles-from-a-small-model.md](../privacy/0003-thread-titles-from-a-small-model.md)
 
 ## As built
 
@@ -54,8 +54,8 @@ in the same folder. The store has a new write, `SetThreadTitle`, which leaves `u
 **How each criterion is met.**
 
 - **AC-1.** `CreateThreadAsync` starts the title call after the thread is stored and listed, beside the turn, which never waits on
-  it. Scratchpad, project and workflow threads all start through this one method. The engine tests cover a Scratchpad thread;
-  project and workflow threads take the same path but have no test of their own.
+  it, and before the turn is queued: deletion and quit find the call through the thread, so it is recorded before either can
+  reach the turn. Scratchpad, project and workflow threads all start through this one method; the engine tests cover each.
 - **AC-2.** The call runs once, from thread creation only. A later message, a retry or a restart never asks again. A usable
   answer goes through these steps, in order:
   1. It is written with `SetThreadTitle`.
@@ -89,7 +89,18 @@ in the same folder. The store has a new write, `SetThreadTitle`, which leaves `u
   - an empty answer.
 
   Delete and quit (`PauseAllAsync`) cancel the call and wait for it, so its folders are gone before the rows or the store go. An
-  answer that arrives after a stop or the timeout is not used. `ApplyTitleAsync` also refuses a thread marked deleted.
+  answer that arrives after a stop or the timeout is not used. `ApplyTitleAsync` also refuses a thread marked deleted: an answer
+  can arrive after deletion has marked the thread and before it stops the call, while it waits for the turn to end. Each of the
+  two checks alone fails a test when it is made always false.
+
+  `StartNaming` reads whether the engine is still running under the thread's lock, after it has recorded the call (infosec L-1).
+  Quit marks the engine stopped first and then stops each call under that lock, so either quit finds the call or the call sees
+  quit and never runs. No test drives that interleaving: it would need a pause inside thread creation. The call's stop source is
+  disposed when the call ends; it is marked ended under the thread's lock first, and a stop is only made under that lock on a
+  call not yet ended.
+
+  The catalog reads a thread's row when it publishes it, under its own lock (`TitleChanged` and `RowChanged`), as `AddAndSelect`
+  does, so a title and a state change published in either order never undo each other.
 - **AC-6.** Saffron has no rename, so no title a user set exists. The only title a call replaces is the first-line one. A future
   rename needs a "set by the user" flag that this path checks.
 - **AC-7.** One log event, 1249: "Thread title call ended: {Outcome}, code {Code}, {Milliseconds} ms, thread {ThreadId}". The
@@ -106,9 +117,12 @@ in the same folder. The store has a new write, `SetThreadTitle`, which leaves `u
   the log files.
 - **AC-8.** The tests:
   - `tests/Saffron.Core.Tests/Threads/ThreadTitlesTests.cs`: cleaning and the message, 34 cases.
-  - `tests/Saffron.Engine.Tests/ThreadTitleTests.cs`: 22 tests against the fake provider. They cover success, each failure kind,
-    a throw, the timeout, cleaning, a provider without the operation, delete with a late answer, quit, once per thread,
-    a restart, clean-up and the log.
+  - `tests/Saffron.Engine.Tests/ThreadTitleTests.cs`: 27 tests against the fake provider. They cover success, each failure kind,
+    a throw, the timeout, an answer after the timeout, cleaning, a provider without the operation, delete with a late answer, an
+    answer while deletion waits for the turn, quit, once per thread, a title that does not move its thread, a project thread, a
+    workflow thread, a restart, clean-up and the log. The delete and timeout tests read every row and header sent until the
+    thread is removed.
+  - `tests/Saffron.Core.Tests/Threads/ThreadCatalogRowTests.cs`: a title and a state change published in either order.
   - `tests/Saffron.Providers.ClaudeCode.Tests/TitleCallTests.cs`: 11 tests. The spawn arguments, environment, folder and refusals
     are checked as data against a fake process.
   - A storage test for `SetThreadTitle`, and a UI test for the row and the window title.
@@ -122,7 +136,8 @@ in the same folder. The store has a new write, `SetThreadTitle`, which leaves `u
 
 **Open.**
 
-- No live call was made. The owner's live run should confirm two things on the pinned CLI: that `--no-session-persistence` with
-  `--session-id` still reports that id in `init`, since the init check requires it, and that a thread gets a Haiku title.
-- Reviewer and infosec have not reviewed this yet.
+- No live call was made by the build. In review (2026-12-15) the reviewer confirmed on CLI 2.1.347 that `--no-session-persistence`
+  with `--session-id` still reports that id in `init`, which the init check requires. The owner's live run should confirm that a
+  thread gets a Haiku title.
+- The PIA is [0003](../privacy/0003-thread-titles-from-a-small-model.md); its regimes field is the owner's.
 

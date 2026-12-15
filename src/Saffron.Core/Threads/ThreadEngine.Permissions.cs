@@ -111,9 +111,9 @@ internal sealed partial class ThreadEngine
             written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
         }
 
-        if (row is ThreadRow changed)
+        if (row is not null)
         {
-            catalog.RowChanged(entry, changed);
+            catalog.RowChanged(entry);
         }
 
         try
@@ -242,9 +242,9 @@ internal sealed partial class ThreadEngine
             written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
         }
 
-        if (row is ThreadRow changed)
+        if (row is not null)
         {
-            catalog.RowChanged(entry, changed);
+            catalog.RowChanged(entry);
         }
 
         await written.ConfigureAwait(false);
@@ -455,9 +455,9 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        if (row is ThreadRow changed)
+        if (row is not null)
         {
-            catalog.RowChanged(entry, changed);
+            catalog.RowChanged(entry);
         }
 
         await written.ConfigureAwait(false);

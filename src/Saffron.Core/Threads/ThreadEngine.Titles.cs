@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
-using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
@@ -23,44 +22,71 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Starts the thread's title call, once, as the thread is made (AC-1, AC-2). The call is recorded on the thread before it
-    /// runs, so deletion and quit always find it.
+    /// runs, so deletion and quit always find it. The caller runs this before it queues the thread's first turn: deletion and
+    /// quit find a thread's call through the thread, so it must be recorded by the time either can reach the thread.
     /// </summary>
     /// <param name="approval">The check the thread was started on: the call runs the same pin, with the same allowance.</param>
     private void StartNaming(ThreadEntry entry, string task, RuntimeApproval approval)
     {
         CancellationTokenSource stop = new();
-        TaskCompletionSource recorded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> recorded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task done = Task.Run(
             async () =>
             {
-                await recorded.Task.ConfigureAwait(false);
-                await NameAsync(entry, task, approval, stop.Token).ConfigureAwait(false);
+                try
+                {
+                    if (await recorded.Task.ConfigureAwait(false))
+                    {
+                        await NameAsync(entry, task, approval, stop.Token).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    // Marked ended under the thread's lock, where it is stopped, so nothing cancels the source once it is disposed.
+                    using (entry.Enter())
+                    {
+                        entry.Naming = entry.Naming! with { Ended = true };
+                    }
+
+                    stop.Dispose();
+                }
             },
             CancellationToken.None);
+        bool ready;
         using (entry.Enter())
         {
             entry.Naming = new TitleCall(stop, done);
+
+            // Infosec L-1: quit marks the engine stopped and then stops each thread's call under this lock. Read here, after the
+            // call is recorded, either quit's stop finds the call or the call sees quit and never runs.
+            ready = lifecycle.IsReady;
         }
 
-        recorded.SetResult();
+        recorded.SetResult(ready);
     }
 
     /// <summary>Stops the thread's title call, if it has one, and waits until it is over and its folders are gone (AC-5).</summary>
     private static async Task StopNamingAsync(ThreadEntry entry)
     {
-        TitleCall? call;
+        Task done;
+        Task cancelling = Task.CompletedTask;
         using (entry.Enter())
         {
-            call = entry.Naming;
+            if (entry.Naming is not TitleCall call)
+            {
+                return;
+            }
+
+            done = call.Done;
+            if (!call.Ended)
+            {
+                // Its callbacks run on another thread, not under this lock.
+                cancelling = call.Stop.CancelAsync();
+            }
         }
 
-        if (call is null)
-        {
-            return;
-        }
-
-        await call.Stop.CancelAsync().ConfigureAwait(false);
-        await call.Done.ConfigureAwait(false);
+        await cancelling.ConfigureAwait(false);
+        await done.ConfigureAwait(false);
     }
 
     /// <summary>The call, its outcome and the clean-up. Never throws: whatever goes wrong leaves the first-line title.</summary>
@@ -155,7 +181,6 @@ internal sealed partial class ThreadEngine
     /// <summary>The title, stored and shown at once (AC-2); false, changing nothing, for a thread already deleted (AC-5).</summary>
     private async Task<bool> ApplyTitleAsync(ThreadEntry entry, string title)
     {
-        ThreadRow row;
         ValueTask written;
         using (entry.Enter())
         {
@@ -167,11 +192,10 @@ internal sealed partial class ThreadEngine
 
             entry.Title = title;
             Post(entry, new HeaderChanged(Header(entry)));
-            row = entry.Row;
             written = Queue(new WriteCommand([new SetThreadTitle(entry.Id, title)], Flush: true));
         }
 
-        catalog.TitleChanged(entry, row);
+        catalog.TitleChanged(entry);
         await written.ConfigureAwait(false);
         return true;
     }

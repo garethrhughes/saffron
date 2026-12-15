@@ -195,7 +195,7 @@ internal sealed partial class ThreadEngine
         }
 
         // Shown once stored, in one batch; an observer that subscribed after the seqs were given out read the rows from the store.
-        ThreadRow row = ShowAnswered(entry, undo, shown, firstSeq, turn);
+        ShowAnswered(entry, undo, shown, firstSeq, turn);
         bool failed;
         string failedCode;
         using (entry.Enter())
@@ -215,7 +215,7 @@ internal sealed partial class ThreadEngine
             LogTurnFailed(logger, RunErrorKind.RoundsExhausted, failedCode);
         }
 
-        catalog.RowChanged(entry, row);
+        catalog.RowChanged(entry);
         if (turn is not null)
         {
             ActiveTurn running = turn;

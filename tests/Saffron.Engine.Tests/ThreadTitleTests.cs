@@ -1,6 +1,7 @@
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Providers;
+using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -283,6 +284,44 @@ public sealed class ThreadTitleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_answer_that_comes_back_after_the_time_is_up_is_not_used()
+    {
+        // Review item 1: a runtime that ignores its cancellation and answers anyway once the twenty seconds are up.
+        ManualTimeProvider time = new();
+        TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using EngineFixture fixture = new(time);
+        fixture.Signals.TitleSettled = () => settled.TrySetResult();
+        await fixture.StartAsync();
+        TaskCompletionSource<CancellationToken> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Provider.Titles = async (_, _, cancellationToken) =>
+        {
+            asked.TrySetResult(cancellationToken);
+            await Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => { }, TaskScheduler.Default);
+            return new TitleReply(Named);
+        };
+        ThreadId thread = await fixture.StartThreadAsync(TaskText);
+        await using Recorder rows = await Recorder.StartAsync(fixture);
+        CancellationToken call = await asked.Task.WaitAsync(Patience.Limit, Token);
+
+        time.Advance(ThreadEngine.TitlePatience);
+        await settled.Task.WaitAsync(Patience.Limit, Token);
+
+        call.IsCancellationRequested.ShouldBeTrue();
+        fixture.Column($"SELECT title FROM thread WHERE id = '{thread.Value}'").ShouldBe([FirstLine]);
+        RowTitle(await WorkspaceTests.SnapshotAsync(fixture), thread).ShouldBe(FirstLine);
+
+        // On this clock a view's later batches wait for a timer that is not moved, but its first shows the header as it is now.
+        await using (ThreadView view = fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Header is not null);
+            view.Header!.Title.ShouldBe(FirstLine);
+        }
+
+        await fixture.Engine.Threads.DeleteAsync(thread, Token);
+        (await rows.TitlesUntilRemovedAsync(thread)).ShouldNotContain(Named);
+    }
+
+    [Fact]
     public async Task Deleting_the_thread_cancels_the_call_and_a_late_answer_changes_nothing()
     {
         await _fixture.StartAsync();
@@ -296,16 +335,128 @@ public sealed class ThreadTitleTests : IAsyncDisposable
             return new TitleReply(Named);
         };
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
+        await using ThreadView view = _fixture.Observe(thread);
+        await using Recorder rows = await Recorder.StartAsync(_fixture);
         CancellationToken call = await asked.Task.WaitAsync(Patience.Limit, Token);
 
         await _fixture.Engine.Threads.DeleteAsync(thread, Token);
 
         call.IsCancellationRequested.ShouldBeTrue();
         _settled.Task.IsCompleted.ShouldBeTrue();
+        (await rows.TitlesUntilRemovedAsync(thread)).ShouldNotContain(Named);
+        await view.WaitForAsync(seen => seen.Removed);
+        HeaderTitles(view).ShouldNotContain(Named);
         _fixture.Column($"SELECT count(*) FROM thread WHERE id = '{thread.Value}'").ShouldBe(["0"]);
         (await WorkspaceTests.SnapshotAsync(_fixture)).Scratchpad.ShouldNotContain(row => row.Id == thread);
         TitleRequest request = _fixture.Provider.TitleRequests.ShouldHaveSingleItem();
         Directory.Exists(request.WorkingDirectory).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task An_answer_that_comes_back_once_the_thread_is_being_deleted_changes_nothing()
+    {
+        // Review item 1: the answer arrives after deletion has marked the thread, while it still waits for the turn to stop and
+        // before it has stopped the title call; only the check that the thread is still there keeps the title out.
+        await _fixture.StartAsync();
+        TaskCompletionSource stopHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource turnEndAwaited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<TitleReply?> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.StopHold = stopHold.Task;
+        _fixture.Signals.TurnEndAwaited = () => turnEndAwaited.TrySetResult();
+        TurnGate working = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(working).Emit(new TurnCompleted()));
+        _fixture.Provider.Titles = (_, _, _) =>
+        {
+            asked.TrySetResult();
+            return answer.Task;
+        };
+        ThreadId thread = await _fixture.StartThreadAsync(TaskText);
+        await using ThreadView view = _fixture.Observe(thread);
+        await using Recorder rows = await Recorder.StartAsync(_fixture);
+        await working.Reached.WaitAsync(Patience.Limit, Token);
+        await asked.Task.WaitAsync(Patience.Limit, Token);
+
+        Task deleting = _fixture.Engine.Threads.DeleteAsync(thread, Token);
+        await turnEndAwaited.Task.WaitAsync(Patience.Limit, Token);
+        answer.SetResult(new TitleReply(Named));
+        await SettledAsync();
+        stopHold.SetResult();
+        await deleting.WaitAsync(Patience.Limit, Token);
+
+        (await rows.TitlesUntilRemovedAsync(thread)).ShouldNotContain(Named);
+        await view.WaitForAsync(seen => seen.Removed);
+        HeaderTitles(view).ShouldNotContain(Named);
+        _fixture.Column($"SELECT count(*) FROM thread WHERE id = '{thread.Value}'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_title_does_not_move_its_thread_in_the_scratchpad()
+    {
+        // Review item 3: a title is not activity. The older thread keeps its place under the newer one.
+        await _fixture.StartAsync();
+        TaskCompletionSource<TitleReply?> older = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Titles = (request, _, _) =>
+            request.Message.Contains("The older task", StringComparison.Ordinal) ? older.Task : Task.FromResult<TitleReply?>(null);
+        TaskCompletionSource both = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int settled = 0;
+        _fixture.Signals.TitleSettled = () =>
+        {
+            if (Interlocked.Increment(ref settled) == 2)
+            {
+                both.TrySetResult();
+            }
+        };
+        ThreadId first = await _fixture.RunThreadAsync("The older task");
+        ThreadId second = await _fixture.RunThreadAsync("The newer task");
+        await using Recorder rows = await Recorder.StartAsync(_fixture);
+
+        older.SetResult(new TitleReply(Named));
+        await both.Task.WaitAsync(Patience.Limit, Token);
+
+        ThreadRowChanged changed = await rows.NextAsync(row => row.Row.Title == Named);
+        changed.Row.Id.ShouldBe(first);
+        changed.Index.ShouldBe(1);
+        (await WorkspaceTests.SnapshotAsync(_fixture)).Scratchpad.Select(row => row.Id).ShouldBe([second, first]);
+    }
+
+    [Fact]
+    public async Task A_project_thread_is_named_too()
+    {
+        // Review item 4, AC-1.
+        await _fixture.StartAsync();
+        Answer(Named);
+        string folder = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(folder);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+
+        ThreadId thread = (await _fixture.Engine.Threads.StartAsync(new ProjectSource(projectId), TaskText, Token)).ShouldBeOfType<ThreadStarted>().Id;
+        await SettledAsync();
+
+        _fixture.Provider.TitleRequests.ShouldHaveSingleItem().Message.ShouldContain(TaskText);
+        StoredTitle(thread).ShouldBe(Named);
+        (await WorkspaceTests.SnapshotAsync(_fixture)).Projects.Single(project => project.Id == projectId).Threads.Single(row => row.Id == thread).Title.ShouldBe(Named);
+    }
+
+    [Fact]
+    public async Task A_workflow_thread_is_named_too()
+    {
+        // Review item 4, AC-1.
+        string home = Path.Combine(_fixture.Root, "home");
+        _fixture.HomeDirectory = home;
+        string root = Path.Combine(home, Saffron.Contracts.Hosting.AppIdentity.GlobalFolderName);
+        WorkflowFiles.Agent(root, "developer");
+        WorkflowFiles.Workflow(root, "build", "Build", "developer");
+        await _fixture.StartAsync();
+        Answer(Named);
+
+        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), TaskText, new Placement(WorkspaceKind.Scratchpad, null), "workflow:build", Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await SettledAsync();
+
+        _fixture.Provider.TitleRequests.ShouldHaveSingleItem().Message.ShouldContain(TaskText);
+        StoredTitle(thread).ShouldBe(Named);
+        RowTitle(await WorkspaceTests.SnapshotAsync(_fixture), thread).ShouldBe(Named);
     }
 
     [Fact]
@@ -359,6 +510,74 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         logs.ShouldContain("\"Outcome\":\"named\"");
         EngineFixture.FilesContaining(_fixture.LogDirectory, TaskCanary).ShouldBeEmpty();
         EngineFixture.FilesContaining(_fixture.LogDirectory, TitleCanary).ShouldBeEmpty();
+    }
+
+    private static IEnumerable<string> HeaderTitles(ThreadView view) =>
+        view.Batches.SelectMany(batch => batch.Deltas).OfType<HeaderChanged>().Select(changed => changed.Header.Title);
+
+    /// <summary>The side panel's stream from the moment it is started: every row it is sent, in order.</summary>
+    private sealed class Recorder : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource _bounded;
+        private readonly IAsyncEnumerator<WorkspaceDeltaBatch> _deltas;
+
+        private Recorder(CancellationTokenSource bounded, IAsyncEnumerator<WorkspaceDeltaBatch> deltas)
+        {
+            _bounded = bounded;
+            _deltas = deltas;
+        }
+
+        public static async Task<Recorder> StartAsync(EngineFixture fixture)
+        {
+            CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            bounded.CancelAfter(Patience.Limit);
+            IAsyncEnumerator<WorkspaceDeltaBatch> deltas = fixture.Engine.Workspace.ObserveAsync(bounded.Token).GetAsyncEnumerator(bounded.Token);
+
+            // The first batch is the workspace as it is; everything after it is a change.
+            (await deltas.MoveNextAsync()).ShouldBeTrue();
+            return new Recorder(bounded, deltas);
+        }
+
+        /// <summary>The titles of every row sent for the thread until it is removed: removal comes after anything a title call did.</summary>
+        public async Task<List<string>> TitlesUntilRemovedAsync(ThreadId thread)
+        {
+            List<string> titles = [];
+            while (await _deltas.MoveNextAsync())
+            {
+                foreach (WorkspaceDelta delta in _deltas.Current.Deltas)
+                {
+                    switch (delta)
+                    {
+                        case ThreadRowChanged changed when changed.Row.Id == thread:
+                            titles.Add(changed.Row.Title);
+                            break;
+                        case ThreadRowRemoved removed when removed.Id == thread:
+                            return titles;
+                    }
+                }
+            }
+
+            throw new ShouldAssertException("The workspace stream ended before the thread was removed.");
+        }
+
+        public async Task<ThreadRowChanged> NextAsync(Func<ThreadRowChanged, bool> match)
+        {
+            while (await _deltas.MoveNextAsync())
+            {
+                if (_deltas.Current.Deltas.OfType<ThreadRowChanged>().FirstOrDefault(match) is { } changed)
+                {
+                    return changed;
+                }
+            }
+
+            throw new ShouldAssertException("The workspace stream ended before the row was sent.");
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _deltas.DisposeAsync();
+            _bounded.Dispose();
+        }
     }
 
     private static async Task<ThreadRowChanged> NextRowChangeAsync(IAsyncEnumerator<WorkspaceDeltaBatch> deltas)
