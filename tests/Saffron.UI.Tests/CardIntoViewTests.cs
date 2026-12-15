@@ -336,6 +336,25 @@ public sealed class CardIntoViewTests : IDisposable
     }
 
     [Fact]
+    public void A_removal_ending_just_before_the_kept_row_moves_it()
+    {
+        // Round 5, reviewer Minor: the edge of the removed span; the kept row is not in it.
+        Opened();
+        (VirtualRows<string> lines, ContentButton focused) = KeptLine(5);
+
+        _harness.Ui.Run(() =>
+        {
+            lines.RemoveRange(0, 5);
+            Run();
+            ((IView)_list.Content).Measure(400, double.PositiveInfinity);
+            ((IView)_list.Content).Arrange(new Rect(0, 0, 400, _list.Extent));
+            return true;
+        });
+
+        (focused.IsVisible, focused.BindingContext, focused.Frame.Y).ShouldBe((true, "line 5", 0d));
+    }
+
+    [Fact]
     public void A_kept_row_moves_with_its_row_when_rows_above_are_removed()
     {
         Opened();

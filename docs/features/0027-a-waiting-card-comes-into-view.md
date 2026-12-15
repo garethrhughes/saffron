@@ -171,7 +171,8 @@ true. A card that replaces another, at the bottom, follows like any other row.
   - the kept row's index not moved on an insert: 1;
   - the index not moved on a removal above: 1;
   - a kept row not let go when its row is removed: 1;
-  - a kept row kept after focus leaves: 1.
+  - a kept row kept after focus leaves: 1;
+  - the removed span's end taken as inclusive (`<=`): 1, by a removal ending just before the kept row (reviewer Minor).
 
   Tracking focus inside the insert and removal handlers as well was tried and removed: its mutant survived, because the
   refresh that follows reads each row through the rows as they are.
