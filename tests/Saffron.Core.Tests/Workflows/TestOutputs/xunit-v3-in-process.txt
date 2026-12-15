@@ -1,0 +1,34 @@
+xUnit.net v3 In-Process Runner v4.0.3+384aa7f0b4 (64-bit .NET 11.0.0)
+  Discovering: Saffron.Core.Tests
+  Discovered:  Saffron.Core.Tests
+  Starting:    Saffron.Core.Tests
+    Saffron.Core.Tests.TempSampleFailTests.Throws_on_purpose [FAIL]
+      System.InvalidOperationException : boom
+      Stack Trace:
+        tests/Saffron.Core.Tests/TempSampleFailTests.cs(12,0): at Saffron.Core.Tests.TempSampleFailTests.Throws_on_purpose()
+           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+           at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+    Saffron.Core.Tests.TempSampleFailTests.Adds_two_numbers [FAIL]
+      Shouldly.ShouldAssertException : public void Adds_two_numbers(1 + 1)
+          should be
+      3
+          but was
+      2
+      Stack Trace:
+        tests/Saffron.Core.Tests/TempSampleFailTests.cs(9,0): at Saffron.Core.Tests.TempSampleFailTests.Adds_two_numbers()
+           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+           at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[FAIL] not ok 9 - fake FAILED tests/x.py::y --- FAIL: TestFake (0.00s)
+    Saffron.Core.Tests.TempSampleFailTests.A_theory(value: 2) [FAIL]
+      Shouldly.ShouldAssertException : public void A_theory(int value) => value
+          should be
+      1
+          but was
+      2
+      Stack Trace:
+        tests/Saffron.Core.Tests/TempSampleFailTests.cs(24,0): at Saffron.Core.Tests.TempSampleFailTests.A_theory(Int32 value)
+           at InvokeStub_TempSampleFailTests.A_theory(Object, Span`1)
+           at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Finished:    Saffron.Core.Tests (ID = 'd4cdc4be35b38064d692f782c537321f74928688bc31e018ef5359b02d772bce')
+=== TEST EXECUTION SUMMARY ===
+   Saffron.Core.Tests  Total: 5, Errors: 0, Failed: 3, Skipped: 0, Not Run: 0, Time: 0.361s

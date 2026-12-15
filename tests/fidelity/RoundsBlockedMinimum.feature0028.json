@@ -1,0 +1,34 @@
+{
+  "frame": "A rounds card for a blocked agent at the minimum window (no frame)",
+  "note": "Feature 0028, review round 2, item 9, on the rounds-blocked fixture: a REGRESSION GUARD written from the build, the blocked card at 960 by 640, where the blocked field's words wrap to two lines (DQ-236 provisional); not a designer frame. Every y is judged from the title's top (anchor), as the transcript above sets the card's own y; the title's y is left out for the same reason.",
+  "elements": [
+    {
+      "id": "span:question-title",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:question-body",
+      "anchor": "span:question-title"
+    },
+    {
+      "id": "div:question-fields",
+      "anchor": "span:question-title"
+    },
+    {
+      "id": "button:One more round",
+      "anchor": "span:question-title"
+    },
+    {
+      "id": "button:Accept as it is",
+      "anchor": "span:question-title"
+    },
+    {
+      "id": "button:Stop",
+      "anchor": "span:question-title"
+    }
+  ]
+}

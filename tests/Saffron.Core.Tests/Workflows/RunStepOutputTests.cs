@@ -40,14 +40,18 @@ public sealed class RunStepOutputTests
 
     // --- Feature 0028, AC-2 and AC-3: failures, and a check judged against a baseline
 
-    private const string TwoFail = "--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\n";
+    private const string TwoFail = "--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\tdemo\t0.01s\n";
+
+    private const string FailB = "--- FAIL: TestB (0.00s)\nFAIL\tdemo\t0.01s\n";
+
+    private const string FailA = "--- FAIL: TestA (0.00s)\nFAIL\tdemo\t0.01s\n";
 
     [Fact]
     public void A_run_step_names_the_failing_tests_its_output_gives()
     {
         JsonElement output = RunStepOutput.Of(1, "Exited 1.", TwoFail);
 
-        Names(output, "failures").ShouldBe(["TestA", "TestB"]);
+        Names(output, "failures").ShouldBe(["demo TestA", "demo TestB"]);
         output.GetProperty("failures_known").GetBoolean().ShouldBeTrue();
     }
 
@@ -64,21 +68,21 @@ public sealed class RunStepOutputTests
     public void Failures_that_were_all_in_the_baseline_pass_as_new_exit_code_0()
     {
         JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", TwoFail);
-        JsonElement output = RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", "--- FAIL: TestB (0.00s)\n"), baseline);
+        JsonElement output = RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", FailB), baseline);
 
         output.GetProperty("new_exit_code").GetInt32().ShouldBe(0);
-        Names(output, "baseline_failures").ShouldBe(["TestA", "TestB"]);
+        Names(output, "baseline_failures").ShouldBe(["demo TestA", "demo TestB"]);
         Names(output, "new_failures").ShouldBeEmpty();
     }
 
     [Fact]
     public void A_failure_not_in_the_baseline_keeps_the_commands_own_exit_code()
     {
-        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", "--- FAIL: TestA (0.00s)\n");
+        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", FailA);
         JsonElement output = RunStepOutput.WithBaseline(RunStepOutput.Of(2, "Exited 2.", TwoFail), baseline);
 
         output.GetProperty("new_exit_code").GetInt32().ShouldBe(2);
-        Names(output, "new_failures").ShouldBe(["TestB"]);
+        Names(output, "new_failures").ShouldBe(["demo TestB"]);
     }
 
     [Fact]
@@ -98,7 +102,7 @@ public sealed class RunStepOutputTests
 
         output.GetProperty("new_exit_code").GetInt32().ShouldBe(1);
         Names(output, "baseline_failures").ShouldBeEmpty();
-        Names(output, "new_failures").ShouldBe(["TestA", "TestB"]);
+        Names(output, "new_failures").ShouldBe(["demo TestA", "demo TestB"]);
     }
 
     [Fact]
@@ -130,9 +134,43 @@ public sealed class RunStepOutputTests
     [Fact]
     public void A_stored_run_output_from_before_failures_reads_as_failures_unknown()
     {
-        JsonElement old = JsonElement.Parse("""{"exit_code":1,"summary":"Exited 1.","output":"--- FAIL: TestA (0.00s)\n"}""");
+        JsonElement old = JsonElement.Parse("""{"exit_code":1,"summary":"Exited 1.","output":"--- FAIL: TestA (0.00s)\nFAIL\tdemo\t0.01s\n"}""");
 
-        RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", "--- FAIL: TestA (0.00s)\n"), old).GetProperty("new_exit_code").GetInt32().ShouldBe(1);
+        RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", FailA), old).GetProperty("new_exit_code").GetInt32().ShouldBe(1);
+    }
+
+    // --- Feature 0028, round 2: a pass is never guessed from partial output
+
+    [Fact]
+    public void Output_that_was_cut_has_failures_unknown()
+    {
+        RunStepOutput.Of(1, "Exited 1.", TwoFail, cut: true).GetProperty("failures_known").GetBoolean().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_cut_check_whose_kept_failures_were_all_in_the_baseline_does_not_pass()
+    {
+        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", TwoFail);
+
+        RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", FailB, cut: true), baseline).GetProperty("new_exit_code").GetInt32().ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_check_that_reported_fewer_suites_than_its_baseline_does_not_pass()
+    {
+        // The reviewer's reproduction: a check that stops at its first failing test app reports one of two.
+        string bothApps = TwoFail + "ok  \tother\t0.01s\n";
+        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", bothApps);
+
+        RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", FailB), baseline).GetProperty("new_exit_code").GetInt32().ShouldBe(1);
+    }
+
+    [Fact]
+    public void Same_failures_with_a_different_exit_code_keep_that_exit_code_when_one_is_new()
+    {
+        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", FailA);
+
+        RunStepOutput.WithBaseline(RunStepOutput.Of(3, "Exited 3.", TwoFail), baseline).GetProperty("new_exit_code").GetInt32().ShouldBe(3);
     }
 
     private static List<string> Names(JsonElement output, string field) => [.. output.GetProperty(field).EnumerateArray().Select(item => item.GetString()!)];

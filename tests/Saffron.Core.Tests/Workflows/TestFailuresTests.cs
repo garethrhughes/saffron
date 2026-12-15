@@ -5,111 +5,257 @@ using Xunit;
 namespace Saffron.Core.Tests.Workflows;
 
 /// <summary>
-/// Feature 0028, AC-2: the failing test names Saffron recognises in a check's output, one recogniser per runner format, each
-/// against output as the runner prints it. A name printed in more than one place is counted once.
+/// Feature 0028, AC-2 (round 2; ADR 0069, point 2): the failing tests Saffron recognises in a check's output, and when it
+/// knows that is all of them. Saffron never guesses a pass: the names are known only when the runner's own summary accounts
+/// for every failure, nothing aborted, and the output was not cut. The samples in <c>TestOutputs</c> are real output, each
+/// captured from its runner (xUnit v3's in-process runner and the testing platform, pytest, node --test, go test, cargo test
+/// and Jest), with paths shortened.
 /// </summary>
 public sealed class TestFailuresTests
 {
-    /// <summary>xUnit v3 on VSTest: the runner's own [FAIL] line, then dotnet test's "Failed ... [12 ms]" for the same test.</summary>
-    private const string XunitOnVsTest = """
-          Determining projects to restore...
-          All projects are up-to-date for restore.
-          Saffron.Core.Tests -> /src/tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll
-        Test run for /src/tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (.NETCoreApp,Version=v11.0)
-        A total of 1 test files matched the specified pattern.
-        [xUnit.net 00:00:00.41]     Saffron.Core.Tests.Workflows.ParserTests.Refuses_a_bad_value [FAIL]
-        [xUnit.net 00:00:00.42]     Saffron.Core.Tests.Workflows.ParserTests.Reads_a_loop(rounds: 3) [FAIL]
-          Failed Saffron.Core.Tests.Workflows.ParserTests.Refuses_a_bad_value [12 ms]
-          Error Message:
-           Shouldly.ShouldAssertException : value
-            should be
-        2
-            but was
-        3
-          Failed Saffron.Core.Tests.Workflows.ParserTests.Reads_a_loop(rounds: 3) [3 ms]
+    private static string Sample(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Workflows", "TestOutputs", name + ".txt"));
 
-        Failed!  - Failed:     2, Passed:   148, Skipped:     0, Total:   150, Duration: 1 s - Saffron.Core.Tests.dll (net11.0)
-        """;
+    private static TestFailures Known(params string[] names) => new(names, Known: true);
 
-    /// <summary>xUnit v3 on Microsoft.Testing.Platform (<c>dotnet test --solution</c>): "failed name (12ms)", and its summary.</summary>
-    private const string XunitOnMtp = """
-        Running tests from /src/tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64)
-        failed Saffron.Core.Tests.Workflows.ParserTests.Refuses_a_bad_value (12ms)
-          Shouldly.ShouldAssertException : value
-              should be
-          2
-              but was
-          3
-          Stack Trace:
-             at Saffron.Core.Tests.Workflows.ParserTests.Refuses_a_bad_value() in /src/tests/ParserTests.cs:line 40
-        failed Saffron.Core.Tests.Workflows.WalkerTests.Ends_a_loop (1s 204ms)
-        /src/tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64) failed with 2 error(s) (1s 532ms)
-        Exit code: 2
-          Standard output:
-        Test run summary: Failed! - /src/tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64)
-          total: 150
-          failed: 2
-          succeeded: 148
-          skipped: 0
-          duration: 2s 001ms
-        """;
+    private static readonly TestFailures Unknown = new([], Known: false);
 
-    /// <summary>pytest -rf: the verbose line and the short summary name the same test.</summary>
-    private const string Pytest = """
-        ============================= test session starts ==============================
-        platform linux -- Python 3.12.3, pytest-8.3.3, pluggy-1.5.0
-        collected 3 items
+    // --- Real output that accounts for every failure
 
-        tests/test_parse.py::test_reads PASSED                                   [ 33%]
-        tests/test_parse.py::test_refuses FAILED                                 [ 66%]
-        tests/test_parse.py::test_cases[a-1] FAILED                              [100%]
+    [Fact]
+    public void XUnit_v3s_own_runner_names_every_failed_test_its_summary_counts()
+    {
+        // The passing test printed "[FAIL] not ok 9 - fake FAILED …" to the console; it is not a failure.
+        TestFailures.Of(1, Sample("xunit-v3-in-process")).ShouldBe(
+            Known(
+                "Saffron.Core.Tests.TempSampleFailTests.Throws_on_purpose",
+                "Saffron.Core.Tests.TempSampleFailTests.Adds_two_numbers",
+                "Saffron.Core.Tests.TempSampleFailTests.A_theory(value: 2)"),
+            Comparer.Instance);
+    }
 
-        =================================== FAILURES ===================================
-        _________________________________ test_refuses _________________________________
+    [Fact]
+    public void Dotnet_test_on_the_testing_platform_names_every_failed_test_its_summary_counts()
+    {
+        TestFailures.Of(2, Sample("xunit-v3-mtp")).ShouldBe(
+            Known(
+                "Saffron.Core.Tests.TempSampleFailTests.Throws_on_purpose",
+                "Saffron.Core.Tests.TempSampleFailTests.Adds_two_numbers",
+                "Saffron.Core.Tests.TempSampleFailTests.A_theory(value: 2)"),
+            Comparer.Instance);
+    }
 
-            def test_refuses():
-        >       assert parse("x") == 2
-        E       AssertionError: assert 3 == 2
+    [Fact]
+    public void Pytest_names_its_short_summary_and_not_a_passing_tests_printed_FAILED_line()
+    {
+        TestFailures.Of(1, Sample("pytest-failures")).ShouldBe(Known("tests/test_parse.py::test_refuses", "tests/test_parse.py::test_cases[2]"), Comparer.Instance);
+    }
 
-        tests/test_parse.py:9: AssertionError
-        =========================== short test summary info ============================
-        FAILED tests/test_parse.py::test_refuses - AssertionError: assert 3 == 2
-        FAILED tests/test_parse.py::test_cases[a-1] - assert False
-        ========================= 2 failed, 1 passed in 0.05s ==========================
-        """;
+    [Fact]
+    public void Pytest_verbose_names_the_same_tests()
+    {
+        TestFailures.Of(1, Sample("pytest-verbose")).ShouldBe(Known("tests/test_parse.py::test_refuses", "tests/test_parse.py::test_cases[2]"), Comparer.Instance);
+    }
 
-    /// <summary>Jest --verbose: the file, the ✕ line, then the ● heading of the same test with its suite.</summary>
-    private const string Jest = """
-        FAIL src/sum.test.js
-          sum
-            ✓ adds 1 + 1 (2 ms)
-            ✕ adds 1 + 2 to equal 3 (5 ms)
+    [Fact]
+    public void Node_tests_spec_reporter_names_its_failures_and_not_a_passing_tests_not_ok_line()
+    {
+        TestFailures.Of(1, Sample("node-spec")).ShouldBe(Known("refuses", "parse", "adds"), Comparer.Instance);
+    }
 
-          ● sum › adds 1 + 2 to equal 3
+    [Fact]
+    public void Node_tests_tap_reporter_names_the_same_failures_and_not_a_todo()
+    {
+        TestFailures.Of(1, Sample("node-tap")).ShouldBe(Known("refuses", "parse", "adds"), Comparer.Instance);
+    }
 
-            expect(received).toBe(expected) // Object.is equality
+    [Fact]
+    public void Go_names_each_failed_test_with_its_package_so_two_packages_do_not_collide()
+    {
+        // Go prints no count; a test that prints "--- FAIL:" itself is named too, which can only add a failure.
+        TestFailures.Of(1, Sample("go-two-packages")).ShouldBe(
+            Known(
+                "example.com/demo/alpha TestFake",
+                "example.com/demo/alpha TestParse",
+                "example.com/demo/alpha TestParse/empty",
+                "example.com/demo/beta TestParse"),
+            Comparer.Instance);
+    }
 
-            Expected: 3
-            Received: 4
+    [Fact]
+    public void Go_verbose_names_the_same_tests()
+    {
+        TestFailures.Of(1, Sample("go-verbose")).Names.ShouldBe(["example.com/demo/alpha TestFake", "example.com/demo/alpha TestParse", "example.com/demo/alpha TestParse/empty"]);
+    }
 
-          ● Console
+    [Fact]
+    public void Cargo_names_every_failed_test_its_results_count()
+    {
+        TestFailures.Of(101, Sample("cargo-no-fail-fast")).ShouldBe(Known("tests::refuses", "integrates"), Comparer.Instance);
+    }
 
-            console.log
-              hello
+    [Fact]
+    public void Jest_names_each_test_with_its_file_so_two_files_do_not_collide_and_not_a_console_heading()
+    {
+        TestFailures.Of(1, Sample("jest-two-files")).ShouldBe(
+            Known("./other.test.js › sum › adds 1 + 2", "./sum.test.js › sum › adds 1 + 2"), Comparer.Instance);
+    }
 
-        Test Suites: 1 failed, 1 total
-        Tests:       1 failed, 1 passed, 2 total
-        """;
+    [Fact]
+    public void Vitest_names_each_test_by_its_file_suite_and_title()
+    {
+        TestFailures.Of(1, Vitest).ShouldBe(Known("src/sum.test.ts > sum > adds 1 + 2"), Comparer.Instance);
+    }
 
-    /// <summary>Jest with no ● heading (a run cut short): the ✕ titles are what there is.</summary>
-    private const string JestTitlesOnly = """
-        FAIL src/sum.test.js
-          sum
-            ✕ adds 1 + 2 to equal 3 (5 ms)
-            ✕ subtracts (1 ms)
-        """;
+    // --- Output that does not account for its failures is unknown
 
-    /// <summary>Vitest's default reporter: the × lines under the file, then "FAIL file > suite > title" for the same tests.</summary>
+    [Theory]
+    [InlineData("pytest-fixture-error")]
+    [InlineData("pytest-collection-error")]
+    [InlineData("go-build-failed")]
+    [InlineData("go-panic")]
+    [InlineData("jest-suite-failed-to-run")]
+    public void A_run_that_aborted_or_errored_outside_a_test_is_unknown(string sample)
+    {
+        TestFailures.Of(1, Sample(sample)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("xunit-v3-in-process", "Failed: 3,", "Failed: 4,")]
+    [InlineData("xunit-v3-mtp", "  failed: 3", "  failed: 4")]
+    [InlineData("pytest-failures", "2 failed, 2 passed", "3 failed, 2 passed")]
+    [InlineData("node-spec", "ℹ fail 3", "ℹ fail 4")]
+    [InlineData("node-tap", "# fail 3", "# fail 4")]
+    [InlineData("cargo-no-fail-fast", "1 passed; 1 failed;", "1 passed; 2 failed;")]
+    [InlineData("jest-two-files", "Tests:       2 failed", "Tests:       3 failed")]
+    public void A_runner_whose_own_count_disagrees_with_the_names_is_unknown(string sample, string count, string other)
+    {
+        TestFailures.Of(1, Sample(sample).Replace(count, other, StringComparison.Ordinal)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("xunit-v3-in-process", "=== TEST EXECUTION SUMMARY ===")]
+    [InlineData("xunit-v3-mtp", "Test run summary: Failed!")]
+    [InlineData("node-spec", "ℹ fail 3")]
+    [InlineData("cargo-no-fail-fast", "test result: FAILED. 1 passed; 1 failed")]
+    public void Names_with_no_count_from_their_runner_are_unknown(string sample, string summary)
+    {
+        // A run that stopped before its summary: the names may not be all of them.
+        string output = Sample(sample);
+        TestFailures.Of(1, output[..output.IndexOf(summary, StringComparison.Ordinal)]).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("Catastrophic failure: System.InvalidOperationException: the runner stopped")]
+    [InlineData("[FATAL ERROR] System.InvalidOperationException")]
+    [InlineData("The active test run was aborted. Reason: Test host process crashed")]
+    [InlineData("Test host process crashed with exit code 134")]
+    public void A_dotnet_run_with_an_abort_marker_is_unknown(string marker)
+    {
+        TestFailures.Of(1, Sample("xunit-v3-in-process") + marker + "\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void An_xunit_summary_with_errors_outside_a_test_is_unknown()
+    {
+        TestFailures.Of(1, Sample("xunit-v3-in-process").Replace("Errors: 0,", "Errors: 1,", StringComparison.Ordinal)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_node_run_with_a_cancelled_test_is_unknown()
+    {
+        TestFailures.Of(1, Sample("node-spec").Replace("ℹ cancelled 0", "ℹ cancelled 1", StringComparison.Ordinal)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_vitest_suite_that_failed_to_load_is_unknown()
+    {
+        TestFailures.Of(1, VitestSuiteFailed).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void Unittests_summary_is_not_a_test_name()
+    {
+        TestFailures.Of(1, "Ran 3 tests in 0.001s\n\nFAILED (failures=3)\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void Output_that_was_cut_is_unknown()
+    {
+        TestFailures.Of(1, Sample("xunit-v3-in-process"), cut: true).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void More_failures_than_Saffron_keeps_are_unknown()
+    {
+        int count = TestFailures.MostNames + 1;
+        string many = string.Concat(Enumerable.Range(0, count).Select(index => $"test t{index} ... FAILED\n"))
+            + $"\ntest result: FAILED. 0 passed; {count} failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+
+        TestFailures.Of(101, many).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void Output_with_no_runner_it_knows_is_unknown()
+    {
+        TestFailures.Of(1, "error: build failed\nsomething went wrong\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_recogniser_that_runs_out_of_time_is_unknown()
+    {
+        // Infosec LOW-1: a pattern's time limit is never a crash, and never a guess.
+        TestFailures.UnknownOnTimeout(() => throw new System.Text.RegularExpressions.RegexMatchTimeoutException()).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    // --- Exit codes, cleaning and limits
+
+    [Fact]
+    public void An_exit_code_of_0_has_no_failures_and_knows_it_whatever_it_prints()
+    {
+        TestFailures.Of(0, "ok 1 - x\nnot ok 9 - fake\n    Fake.Name [FAIL]\nFAILED tests/x.py::y\n").ShouldBe(Known(), Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_command_that_timed_out_knows_nothing_about_its_failures()
+    {
+        TestFailures.Of(null, Sample("cargo-no-fail-fast")).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void Terminal_colours_are_not_part_of_a_name()
+    {
+        TestFailures.Of(101, Cargo("\u001b[31mtest tests::refuses ... FAILED\u001b[0m")).Names.ShouldBe(["tests::refuses"]);
+    }
+
+    [Fact]
+    public void A_hidden_character_in_a_name_is_drawn_not_kept()
+    {
+        TestFailures.Of(101, Cargo("test tests::re‮fuses ... FAILED")).Names.ShouldBe(["tests::re\\u{202E}fuses"]);
+    }
+
+    [Fact]
+    public void A_long_name_is_kept_to_its_limit_without_the_cut_lines_marker()
+    {
+        // A line over 2,000 characters is drawn cut, ending "…N more characters"; that is not the name.
+        string name = "tests/a.py::" + new string('x', 2100);
+        string output = "=== short test summary info ===\nFAILED " + name + "\n=== 1 failed in 0.01s ===\n";
+
+        string kept = TestFailures.Of(1, output).Names.ShouldHaveSingleItem();
+
+        (kept.Length, kept.Contains("more characters", StringComparison.Ordinal)).ShouldBe((TestFailures.MostNameCharacters, false));
+    }
+
+    [Fact]
+    public void The_suites_a_run_reports_are_counted_so_a_run_that_stopped_early_can_be_told()
+    {
+        (TestFailures.SuitesOf(Sample("cargo-no-fail-fast")), TestFailures.SuitesOf(Sample("cargo-stops-early"))).ShouldBe((3, 1));
+    }
+
+    /// <summary>One failed cargo test line, with its result.</summary>
+    private static string Cargo(string line) =>
+        "running 1 test\n" + line + "\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+
+    /// <summary>Vitest's default reporter (hand-written: Vitest is not installed where the samples were captured).</summary>
     private const string Vitest = """
          ❯ src/sum.test.ts (2 tests | 1 failed) 6ms
            × sum > adds 1 + 2 3ms
@@ -124,170 +270,22 @@ public sealed class TestFailuresTests
               Tests  1 failed | 1 passed (2)
         """;
 
-    private const string Go = """
-        === RUN   TestParse
-        === RUN   TestParse/empty
-            parse_test.go:12: got 3, want 2
-        --- FAIL: TestParse (0.00s)
-            --- FAIL: TestParse/empty (0.00s)
-        === RUN   TestWalk
-        --- PASS: TestWalk (0.00s)
-        FAIL
-        FAIL	example.com/saffron/parse	0.004s
-        FAIL
+    /// <summary>Vitest when a test file fails to load: no test in it ran.</summary>
+    private const string VitestSuiteFailed = """
+         ❯ src/broken.test.ts (0 test)
+
+        ⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+         FAIL  src/broken.test.ts [ src/broken.test.ts ]
+        Error: Cannot find module './missing'
+
+         Test Files  1 failed (1)
+              Tests  no tests
         """;
 
-    /// <summary>cargo test: the "... FAILED" line, then the failures section, which names the test twice more.</summary>
-    private const string Cargo = """
-        running 2 tests
-        test tests::adds ... ok
-        test tests::refuses ... FAILED
-
-        failures:
-
-        ---- tests::refuses stdout ----
-        thread 'tests::refuses' panicked at src/lib.rs:12:9:
-        assertion `left == right` failed
-
-        failures:
-            tests::refuses
-
-        test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-        """;
-
-    /// <summary>node --test with the TAP reporter: a subtest that failed, its parent, and a TODO, which is not a failure.</summary>
-    private const string NodeTap = """
-        TAP version 13
-        # Subtest: parse
-            # Subtest: refuses
-            not ok 1 - refuses
-              ---
-              duration_ms: 0.8
-              failureType: 'testCodeFailure'
-              ...
-            1..1
-        not ok 1 - parse
-          ---
-          duration_ms: 1.9
-          ...
-        # Subtest: later
-        not ok 2 - later # TODO
-        ok 3 - reads
-        1..3
-        # tests 3
-        # fail 2
-        """;
-
-    [Fact]
-    public void An_exit_code_of_0_has_no_failures_and_knows_it()
+    private sealed class Comparer : IEqualityComparer<TestFailures>
     {
-        TestFailures.Of(0, XunitOnVsTest).ShouldBe(new TestFailures([], Known: true), TestFailuresComparer.Instance);
-    }
-
-    [Fact]
-    public void XUnit_on_VSTest_names_each_test_once_from_its_FAIL_and_Failed_lines()
-    {
-        TestFailures.Of(1, XunitOnVsTest).Names.ShouldBe(
-            ["Saffron.Core.Tests.Workflows.ParserTests.Refuses_a_bad_value", "Saffron.Core.Tests.Workflows.ParserTests.Reads_a_loop(rounds: 3)"]);
-    }
-
-    [Fact]
-    public void Dotnet_test_on_the_testing_platform_names_each_failed_test_and_not_its_summary()
-    {
-        TestFailures.Of(2, XunitOnMtp).ShouldBe(
-            new TestFailures(["Saffron.Core.Tests.Workflows.ParserTests.Refuses_a_bad_value", "Saffron.Core.Tests.Workflows.WalkerTests.Ends_a_loop"], Known: true),
-            TestFailuresComparer.Instance);
-    }
-
-    [Fact]
-    public void Pytest_names_each_node_once_from_its_verbose_and_summary_lines()
-    {
-        TestFailures.Of(1, Pytest).Names.ShouldBe(["tests/test_parse.py::test_refuses", "tests/test_parse.py::test_cases[a-1]"]);
-    }
-
-    [Fact]
-    public void Jest_names_a_test_by_its_suite_and_title_once_and_not_its_console_heading()
-    {
-        TestFailures.Of(1, Jest).Names.ShouldBe(["sum › adds 1 + 2 to equal 3"]);
-    }
-
-    [Fact]
-    public void Jest_without_headings_names_its_crossed_titles()
-    {
-        TestFailures.Of(1, JestTitlesOnly).Names.ShouldBe(["adds 1 + 2 to equal 3", "subtracts"]);
-    }
-
-    [Fact]
-    public void Vitest_names_a_test_once_by_its_file_suite_and_title()
-    {
-        TestFailures.Of(1, Vitest).Names.ShouldBe(["src/sum.test.ts > sum > adds 1 + 2"]);
-    }
-
-    [Fact]
-    public void Go_names_each_failed_test_and_subtest_but_not_the_package()
-    {
-        TestFailures.Of(1, Go).Names.ShouldBe(["TestParse", "TestParse/empty"]);
-    }
-
-    [Fact]
-    public void Cargo_names_a_failed_test_once()
-    {
-        TestFailures.Of(101, Cargo).Names.ShouldBe(["tests::refuses"]);
-    }
-
-    [Fact]
-    public void Node_test_names_each_not_ok_test_but_not_a_todo()
-    {
-        TestFailures.Of(1, NodeTap).Names.ShouldBe(["refuses", "parse"]);
-    }
-
-    [Fact]
-    public void Output_with_no_test_it_knows_has_no_names_and_says_so()
-    {
-        TestFailures.Of(1, "error: build failed\nsomething went wrong\n").ShouldBe(new TestFailures([], Known: false), TestFailuresComparer.Instance);
-    }
-
-    [Fact]
-    public void A_command_that_timed_out_knows_nothing_about_its_failures()
-    {
-        TestFailures.Of(null, Go).Known.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Terminal_colours_are_not_part_of_a_name()
-    {
-        TestFailures.Of(1, "\u001b[31m--- FAIL: TestParse (0.00s)\u001b[0m\n").Names.ShouldBe(["TestParse"]);
-    }
-
-    [Fact]
-    public void A_hidden_character_in_a_name_is_drawn_not_kept()
-    {
-        TestFailures.Of(1, "--- FAIL: TestPa‮rse (0.00s)\n").Names.ShouldBe(["TestPa\\u{202E}rse"]);
-    }
-
-    [Fact]
-    public void Names_are_kept_to_their_limit_in_number_and_length()
-    {
-        string many = string.Concat(Enumerable.Range(0, TestFailures.MostNames + 5).Select(index => $"--- FAIL: Test{index} (0.00s)\n"));
-        string longName = "--- FAIL: Test" + new string('x', TestFailures.MostNameCharacters + 50) + " (0.00s)\n";
-
-        TestFailures.Of(1, many).Names.Count.ShouldBe(TestFailures.MostNames);
-        TestFailures.Of(1, longName).Names.ShouldHaveSingleItem().Length.ShouldBe(TestFailures.MostNameCharacters);
-    }
-
-    [Fact]
-    public void Only_the_end_of_a_very_long_output_is_read()
-    {
-        string early = "--- FAIL: TestEarly (0.00s)\n";
-        string filler = new('.', TestFailures.MostScannedCharacters);
-        string late = "\n--- FAIL: TestLate (0.00s)\n";
-
-        TestFailures.Of(1, early + filler + late).Names.ShouldBe(["TestLate"]);
-    }
-
-    private sealed class TestFailuresComparer : IEqualityComparer<TestFailures>
-    {
-        public static readonly TestFailuresComparer Instance = new();
+        public static readonly Comparer Instance = new();
 
         public bool Equals(TestFailures? x, TestFailures? y) => x is not null && y is not null && x.Known == y.Known && x.Names.SequenceEqual(y.Names);
 

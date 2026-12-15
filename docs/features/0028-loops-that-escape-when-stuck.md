@@ -1,6 +1,6 @@
 # Feature 0028: Loops that escape when they are stuck
 
-**Status:** Planned (2026-12-15).
+**Status:** Built (2026-12-15; review round 2 fixed).
 **Decision:** [ADR 0069](../decisions/0069-workflow-loops-escape-when-stuck.md).
 **Classification:** internal. Test names and command output stay local, are never logged and are not sent anywhere new.
 
@@ -100,8 +100,8 @@ A Feature cycle ran four build rounds on three failures that had already failed 
   `failures_known` false a hash of its output with every digit removed; a gate its decision and feedback. Only the
   64-character SHA-256 is stored, on the `condition` event (`fingerprint`, and `ended`: `rounds`, `unchanged` or
   `blocked`). A round is compared only with the round just before it.
-- **Order.** `blocked` ends the round at once; the loop's `until` is still evaluated first, and when it holds the loop
-  ends as it would have. Otherwise blocked, then unchanged, then rounds used.
+- **Order.** `blocked` ends the round at once and the loop's `until` is not read for it (round 2: it may hold on an
+  earlier round's outputs). Otherwise unchanged, then rounds used.
 - **Ending the loop.** All three go through `on_exhausted` and the existing `rounds_exhausted` question; the request
   carries `ended` and the blocked step, so the card is the same after a restart. `fail` fails retryably with the code
   `rounds_exhausted`, `loop_unchanged` or `agent_blocked`. One more round and Retry run another round, which is judged
@@ -111,9 +111,44 @@ A Feature cycle ran four build rounds on three failures that had already failed 
 - **Baseline (AC-3).** `baseline: baseline` names Saffron's own check before the change and is allowed only on
   `run: project.commands.check`. A baseline step that was skipped or never ran is unknown, so `new_exit_code` is the
   step's own exit code.
-- **`blocked` (AC-5).** Optional in every schema (`maxLength` 2000), never required; a declared field of that name is
+- **`blocked` (AC-5).** Optional in every schema (no `maxLength` since round 2: the engine cuts), never required; a declared field of that name is
   refused. Kept after the declared fields, cleaned of hidden characters, trimmed and cut to 2,000 characters; an
   empty or null value is left out; anything else is refused as "blocked must be text.". The preamble's sentence is
   given to workflow steps only.
 - **UI (AC-6).** The rounds card's title and body by reason, the blocked text as a field (DQ-235, DQ-236 placeholders);
   the step header adds "· loop stopped: …"; Stages' "What happened next" is `LoopStopped` with its sentence.
+
+## As built, round 2
+
+The reviewer blocked (1 Blocker, 5 Majors) and infosec blocked (1 High, 1 Medium). Fixed:
+
+- **A pass is never guessed (Blocker; infosec Medium; ADR 0069, point 2).** `failures_known` (and so `new_exit_code` 0)
+  needs the output to account for every failure: each runner seen printed its own count and it equals the names read for
+  it (xUnit v3's "Failed: N" per assembly, VSTest's and the testing platform's totals, pytest's "N failed", cargo's
+  "test result", Jest's "Tests:", Vitest's "Tests", node's "fail N"); no abort marker (xUnit "Catastrophic failure" or an
+  "Errors" count, a test host crash, pytest `ERROR` and "Interrupted", Jest "Test suite failed to run", Vitest "Failed
+  Suites", a Go `panic:` or `[build failed]`, node "cancelled"); the kept output not cut (the run step's 64 KiB tail;
+  its possibly partial first line is left out); no more than 200 names; and as many suites (assemblies, packages,
+  binaries, files) reported as the baseline did. Go prints no count: each failed test is tied to its package's
+  `FAIL\t<pkg>` line and named "<pkg> <test>", and a FAIL line with no test, or a test with no package line, is unknown.
+  A pattern that runs out of time is unknown (infosec LOW-1). pytest names need `::`; Jest names carry their file. The
+  recognisers are tested on real output captured from each runner (`tests/Saffron.Core.Tests/Workflows/TestOutputs/`),
+  including passing tests that print `[FAIL]`, `not ok`, `FAILED`, `✕` and `●` text. Residual: a test that prints a
+  line in Go's `--- FAIL:` shape is named too; that can only add a failure, never make a pass.
+- **This repository's `check`** runs every test app, then fails if any failed, so a baseline sees every failing app.
+- **`blocked` with stale outputs (Major; infosec High).** A round a `blocked` ended never reads `until`; it always asks,
+  or fails under `fail`, and never continues silently under `on_exhausted: continue` (Major). Tested in the walker and the
+  engine with the Feature cycle's nesting (outer round 2, the developer blocked after round 1's passing check and review).
+- **Gate loops (Major).** A round in which a gate was answered with anything but accept is never judged unchanged.
+  "the same checks failed" is said only for a loop with a `run` step; otherwise "Round N changed nothing.".
+- **Infosec I-1.** The rounds card names the part of the loop's condition not met: the agent that has not met it
+  (infosec, say) or "your sign-off" for a gate (`RoundsCard.Agent` is now that agent, `Gate` the gate; DQ-235 words).
+- **Mutants (Major).** Tests for the same feedback with a new decision and the same failures with another exit code.
+- **node's spec reporter (Major).** `✖ name (Nms)` lines are recognised; a passing test's printed `not ok` line is not a
+  failure, since node's own summary picks the reporter and its count must agree.
+- **Minors.** Status Built; `maxLength` dropped from the schema sent to the CLI; OutputText's "…N more characters" marker
+  is never part of a name; the gate path's "loop stopped" header shows live (posted once the store holds the answer);
+  geometry guards `RoundsUnchanged`, `RoundsBlocked` and `RoundsBlockedMinimum` (the cards and the blocked field row;
+  the card's title, sentence and fields now carry design ids).
+- **Known residual (infosec LOW-2), [R-081](../risk-register.md).** Each round's capture leaves unreferenced objects in
+  the thread's own snapshot store until the thread is deleted; pruning that store when a thread ends is the follow-up.

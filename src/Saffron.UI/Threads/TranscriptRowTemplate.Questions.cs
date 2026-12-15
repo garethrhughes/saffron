@@ -14,6 +14,11 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a question card's needs-you diamond.</summary>
     public const string QuestionNeedsYouId = "span:question-needs-you";
 
+    /// <summary>Feature 0028, round 2: the design ids of a question card's title, sentence and shown fields, for the geometry guards.</summary>
+    public const string QuestionTitleId = "span:question-title";
+    public const string QuestionBodyId = "span:question-body";
+    public const string QuestionFieldsId = "div:question-fields";
+
     /// <summary>
     /// The rounds card (WsRounds) and the sign-off card (ThreadCards, DQ-10), in the approval card's shape: an accent
     /// border, the diamond and title, the sentence, the shown fields as the returned block draws them, then the buttons
@@ -44,6 +49,7 @@ public sealed partial class TranscriptRowTemplate
             _title.SetDynamicResource(StyleProperty, TextStyles.FailureTitle);
             _title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
             _title.VerticalOptions = LayoutOptions.Center;
+            DesignId.SetId(_title, QuestionTitleId);
 
             // Review of stream B, Minor 5: the card is found by its title, a heading. A name on the card itself would be
             // drawn by the Linux head as a tooltip over the card's padding whenever it changes, as each gate's title does.
@@ -58,6 +64,7 @@ public sealed partial class TranscriptRowTemplate
 
             _body.SetDynamicResource(StyleProperty, TextStyles.ThreadText);
             _body.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            DesignId.SetId(_body, QuestionBodyId);
 
             _fieldsBox = new Border
             {
@@ -68,6 +75,7 @@ public sealed partial class TranscriptRowTemplate
             };
             _fieldsBox.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
             _fieldsBox.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceAlt");
+            DesignId.SetId(_fieldsBox, QuestionFieldsId);
 
             _problem.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
             _problem.SetDynamicResource(Label.TextColorProperty, "Color.Danger");

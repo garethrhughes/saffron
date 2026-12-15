@@ -8,6 +8,10 @@
     <PackageReference Include="Shouldly" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Feature 0028: real test runner output, captured from each runner, for the failure recognisers. -->
+    <None Include="Workflows/TestOutputs/*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Yaml\Saffron.Yaml.csproj" />
     <!-- Review of 4a16e1f, item 5: the provider settings tests run against a real SQLite file (AGENTS.md, ADR 0014). -->

@@ -1,0 +1,38 @@
+Running tests from tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64)
+failed Saffron.Core.Tests.TempSampleFailTests.Throws_on_purpose (11ms)
+  from tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64)
+  Xunit.MicrosoftTestingPlatform.XunitException: System.InvalidOperationException : boom
+    at Saffron.Core.Tests.TempSampleFailTests.Throws_on_purpose() in tests/Saffron.Core.Tests/TempSampleFailTests.cs:12
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Saffron.Core.Tests.TempSampleFailTests.Adds_two_numbers (29ms)
+  from tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64)
+  Shouldly.ShouldAssertException : public void Adds_two_numbers(1 + 1)
+      should be
+  3
+      but was
+  2
+    at Saffron.Core.Tests.TempSampleFailTests.Adds_two_numbers() in tests/Saffron.Core.Tests/TempSampleFailTests.cs:9
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed Saffron.Core.Tests.TempSampleFailTests.A_theory(value: 2) (0ms)
+  from tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64)
+  Shouldly.ShouldAssertException : public void A_theory(int value) => value
+      should be
+  1
+      but was
+  2
+    at Saffron.Core.Tests.TempSampleFailTests.A_theory(Int32 value) in tests/Saffron.Core.Tests/TempSampleFailTests.cs:24
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+[FAIL] not ok 9 - fake FAILED tests/x.py::y --- FAIL: TestFake (0.00s)
+tests/Saffron.Core.Tests/bin/Debug/net11.0/Saffron.Core.Tests.dll (net11.0|x64) failed with 3 error(s) [+2/x3/?0] (604ms)
+Exit code: 2
+
+Test run summary: Failed!
+  total: 5
+  failed: 3
+  succeeded: 2
+  skipped: 0
+  duration: 1s 002ms
+Test run completed with non-success exit code: 2. At least one test failed. See: https://aka.ms/testingplatform/exitcodes

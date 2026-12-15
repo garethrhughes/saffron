@@ -86,13 +86,14 @@ public static class RunStepOutput
 
     /// <summary>
     /// The step's output: its fields in the order of <see cref="Types"/>, <c>exit_code</c> null when the command ran past its
-    /// time, and the failing tests its output names (feature 0028, AC-2).
+    /// time, and the failing tests its output names (feature 0028, AC-2): unknown when the kept output was <paramref name="cut"/>
+    /// from a longer one.
     /// </summary>
-    public static JsonElement Of(int? exitCode, string summary, string output)
+    public static JsonElement Of(int? exitCode, string summary, string output, bool cut = false)
     {
         ArgumentNullException.ThrowIfNull(summary);
         ArgumentNullException.ThrowIfNull(output);
-        TestFailures failures = TestFailures.Of(exitCode, output);
+        TestFailures failures = TestFailures.Of(exitCode, output, cut);
         return Written(writer =>
         {
             WriteExit(writer, ExitCode, exitCode);
@@ -106,8 +107,10 @@ public static class RunStepOutput
     /// <summary>
     /// Feature 0028, AC-3: <paramref name="own"/> (what <see cref="Of"/> made) judged against <paramref name="baseline"/>, the
     /// named earlier run step's latest output, or null when it has none. <c>new_exit_code</c> is 0 when the command exited 0,
-    /// or exited non-zero with every failure it named already in the baseline, both sides' failures read; otherwise it is the
-    /// command's own exit code, so a timeout is never 0. Saffron never guesses a pass.
+    /// or exited non-zero with every failure it named already in the baseline, both sides' failures known (each accounted for
+    /// by its runner's own counts, nothing aborted, nothing cut) and as many suites reported as the baseline did, so a command
+    /// that stopped early is not judged; otherwise it is the command's own exit code, so a timeout is never 0. Saffron never
+    /// guesses a pass (ADR 0069, point 2).
     /// </summary>
     public static JsonElement WithBaseline(JsonElement own, JsonElement? baseline)
     {
@@ -119,7 +122,7 @@ public static class RunStepOutput
         int? judged = exitCode switch
         {
             0 => 0,
-            not null when ownKnown && beforeKnown && ownFailures.Count > 0 && added.Count == 0 => 0,
+            not null when ownKnown && beforeKnown && ownFailures.Count > 0 && added.Count == 0 && !FewerSuites(own, baseline) => 0,
             _ => exitCode,
         };
         return Written(writer =>
@@ -134,6 +137,15 @@ public static class RunStepOutput
             WriteExit(writer, NewExitCode, judged);
         });
     }
+
+    /// <summary>Whether <paramref name="own"/> reports results for fewer suites than <paramref name="baseline"/> did.</summary>
+    private static bool FewerSuites(JsonElement own, JsonElement? baseline) =>
+        baseline is not JsonElement ran || TestFailures.SuitesOf(OutputOf(own)) < TestFailures.SuitesOf(OutputOf(ran));
+
+    private static string OutputOf(JsonElement output) =>
+        output.ValueKind == JsonValueKind.Object && output.TryGetProperty(OutputField, out JsonElement text) && text.ValueKind == JsonValueKind.String
+            ? text.GetString()!
+            : string.Empty;
 
     /// <summary>A run output's failures and whether they were read; an output stored before feature 0028 has none it knows of.</summary>
     private static (List<string> Names, bool Known) FailuresOf(JsonElement output)

@@ -1,0 +1,25 @@
+   Compiling demo v0.1.0 (/src/cargo)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/lib.rs (/src/target/debug/deps/demo-b2515f1abe5038e1)
+
+running 2 tests
+test tests::adds ... ok
+test tests::refuses ... FAILED
+
+failures:
+
+---- tests::refuses stdout ----
+
+thread 'tests::refuses' (348779) panicked at src/lib.rs:6:28:
+assertion `left == right` failed
+  left: 3
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::refuses
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

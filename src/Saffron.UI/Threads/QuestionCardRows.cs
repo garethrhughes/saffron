@@ -141,14 +141,14 @@ public sealed class RoundsCardRow : QuestionCardRow
 
     public override string Title => Card.Reason switch
     {
-        LoopEndReason.Unchanged => RunSentences.UnchangedTitle(Card.Rounds),
+        LoopEndReason.Unchanged => RunSentences.UnchangedTitle(Card.Rounds, Card.Checks),
         LoopEndReason.Blocked => RunSentences.BlockedTitle(Card.Agent),
-        _ => RunSentences.RoundsTitle(Card.Rounds, Card.Agent),
+        _ => RunSentences.RoundsTitle(Card.Rounds, Card.Agent, Card.Gate),
     };
 
     public override string Body => Card.Reason switch
     {
-        LoopEndReason.Unchanged => RunSentences.UnchangedBody,
+        LoopEndReason.Unchanged => RunSentences.UnchangedBodyFor(Card.Agent, Card.Gate),
         LoopEndReason.Blocked => Card.OutsideLoop ? RunSentences.BlockedOutsideLoopBody : RunSentences.BlockedBody,
         _ => RunSentences.RoundsBody,
     };

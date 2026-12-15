@@ -240,7 +240,10 @@ public enum LoopEndReason { Rounds, Unchanged, Blocked }
 /// </summary>
 /// <param name="RequestSeq">The loop's <c>request</c> event's seq; passed back with the answer, so an answer is to this question only.</param>
 /// <param name="Rounds">How many rounds the loop has run.</param>
-/// <param name="Agent">The agent of the step the loop's condition names first, for the title; null when it names no agent step.</param>
+/// <param name="Agent">
+/// The agent of the step whose part of the loop's condition is not met (feature 0028, round 2; before it, the step the
+/// condition names first), for the title; null when that is no agent step.
+/// </param>
 public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent)
 {
     /// <summary>Why the loop ended (feature 0028, AC-6): its rounds were used, a round changed nothing, or an agent is blocked.</summary>
@@ -257,6 +260,12 @@ public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent)
     /// on past it.
     /// </summary>
     public bool OutsideLoop { get; init; }
+
+    /// <summary>The loop runs a <c>run</c> step (feature 0028, round 2): only then does a round that changed nothing say the same checks failed.</summary>
+    public bool Checks { get; init; }
+
+    /// <summary>The gate whose answer is the part of the loop's condition not met (feature 0028, round 2; infosec I-1); null for none.</summary>
+    public string? Gate { get; init; }
 }
 
 /// <summary>The words a gate's answer is written with (feature 0016, section 5; ADR 0058, point 4). A gate may list others.</summary>

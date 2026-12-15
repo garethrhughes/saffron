@@ -1,0 +1,11 @@
+=== RUN   TestParse
+--- FAIL: TestFake (0.00s)
+=== RUN   TestParse/empty
+    a_test.go:5: got 3, want 2
+--- FAIL: TestParse (0.00s)
+    --- FAIL: TestParse/empty (0.00s)
+=== RUN   TestWalk
+--- PASS: TestWalk (0.00s)
+FAIL
+FAIL	example.com/demo/alpha	0.002s
+FAIL

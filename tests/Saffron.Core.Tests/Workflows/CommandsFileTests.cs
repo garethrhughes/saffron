@@ -23,10 +23,11 @@ public sealed class CommandsFileTests
         // Infosec N-1 (review of streams A and B): the check restores from the lockfile, then builds with no restore of its own.
         // AC-15: shaped to pass in Saffron's sandbox (no build servers or nodes, no audit on the sandboxed restore, test apps
         // run directly without the Category=Host tests, whitespace by folder); CI keeps the audit and the full suite.
+        // Feature 0028, round 2: every test app runs, and the check fails after them if any failed, so a baseline sees them all.
         commands["check"].ShouldBe(
             "dotnet restore Saffron.slnx --locked-mode --disable-build-servers -m:1 -p:NuGetAudit=false"
             + " && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1"
-            + " && for p in tests/*.Tests; do dotnet \"$p/bin/Debug/net11.0/${p#tests/}.dll\" -noColor -trait- Category=Host || exit 1; done"
+            + " && f=0 && for p in tests/*.Tests; do dotnet \"$p/bin/Debug/net11.0/${p#tests/}.dll\" -noColor -trait- Category=Host || f=1; done && [ \"$f\" = 0 ]"
             + " && dotnet format whitespace . --folder --exclude spikes --verify-no-changes"
             + " && node --test scripts/__tests__/privacy-screening.test.mjs");
     }

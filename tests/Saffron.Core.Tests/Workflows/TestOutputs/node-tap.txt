@@ -1,0 +1,109 @@
+TAP version 13
+# not ok 9 - fake
+# Subtest: reads
+ok 1 - reads
+  ---
+  duration_ms: 0.943705
+  type: 'test'
+  ...
+# Subtest: parse
+    # Subtest: refuses
+    not ok 1 - refuses
+      ---
+      duration_ms: 0.588149
+      type: 'test'
+      location: '/src/node/a.test.mjs:5:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        3 !== 4
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 4
+      actual: 3
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///src/node/a.test.mjs:5:40)
+        Test.runInAsyncScope (node:async_hooks:226:14)
+        Test.run (node:internal/test_runner/test:1201:25)
+        Test.start (node:internal/test_runner/test:1096:17)
+        TestContext.test (node:internal/test_runner/test:377:20)
+        TestContext.<anonymous> (file:///src/node/a.test.mjs:5:11)
+        Test.runInAsyncScope (node:async_hooks:226:14)
+        Test.run (node:internal/test_runner/test:1201:25)
+        Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+        Test.postRun (node:internal/test_runner/test:1330:19)
+      ...
+    # Subtest: accepts
+    ok 2 - accepts
+      ---
+      duration_ms: 0.131972
+      type: 'test'
+      ...
+    1..2
+not ok 2 - parse
+  ---
+  duration_ms: 1.061557
+  type: 'test'
+  location: '/src/node/a.test.mjs:4:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: adds
+not ok 3 - adds
+  ---
+  duration_ms: 0.170023
+  type: 'test'
+  location: '/src/node/a.test.mjs:8:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    2 !== 3
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 3
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///src/node/a.test.mjs:8:27)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1201:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+    Test.postRun (node:internal/test_runner/test:1330:19)
+    Test.run (node:internal/test_runner/test:1258:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+  ...
+# Subtest: later
+not ok 4 - later # TODO
+  ---
+  duration_ms: 0.141142
+  type: 'test'
+  location: '/src/node/a.test.mjs:9:1'
+  failureType: 'testCodeFailure'
+  error: 'x'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (file:///src/node/a.test.mjs:9:44)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1201:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+    Test.postRun (node:internal/test_runner/test:1330:19)
+    Test.run (node:internal/test_runner/test:1258:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+  ...
+1..4
+# tests 6
+# suites 0
+# pass 2
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 1
+# duration_ms 48.090492

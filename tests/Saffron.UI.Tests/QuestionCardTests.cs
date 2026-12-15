@@ -63,9 +63,44 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void A_rounds_card_for_a_round_that_changed_nothing_says_so()
     {
-        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "developer") { Reason = LoopEndReason.Unchanged })));
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, null) { Reason = LoopEndReason.Unchanged, Checks = true })));
 
-        card.Title.ShouldBe("Round 2 changed nothing: the same checks failed.");
+        (card.Title, card.Body).ShouldBe(("Round 2 changed nothing: the same checks failed.", "Another round would likely do the same. Your choice applies to this thread only."));
+    }
+
+    [Fact]
+    public void A_rounds_card_for_a_loop_with_no_check_does_not_speak_of_checks()
+    {
+        // Round 2 review: "the same checks failed" only when the loop runs a check.
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, null) { Reason = LoopEndReason.Unchanged })));
+
+        card.Title.ShouldBe("Round 2 changed nothing.");
+    }
+
+    [Fact]
+    public void A_rounds_card_for_a_round_that_changed_nothing_names_the_agent_that_has_not_met_the_condition()
+    {
+        // Infosec I-1: the card says when infosec (or any agent) did not approve.
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "infosec") { Reason = LoopEndReason.Unchanged, Checks = true })));
+
+        card.Body.ShouldBe("The infosec still hasn't met the loop's condition. Another round would likely do the same. Your choice applies to this thread only.");
+    }
+
+    [Fact]
+    public void A_rounds_card_whose_condition_waits_on_a_sign_off_says_it_was_not_given()
+    {
+        // Infosec I-1: the card says when a gate was not answered with accept.
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, null) { Gate = "ok" })));
+
+        card.Title.ShouldBe("Two rounds used, and your sign-off still hasn't been given");
+    }
+
+    [Fact]
+    public void An_unchanged_card_whose_condition_waits_on_a_sign_off_says_it_was_not_given()
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, null) { Reason = LoopEndReason.Unchanged, Gate = "ok" })));
+
+        card.Body.ShouldBe("Your sign-off hasn't been given. Another round would likely do the same. Your choice applies to this thread only.");
     }
 
     [Fact]

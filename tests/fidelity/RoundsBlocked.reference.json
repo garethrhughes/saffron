@@ -1,0 +1,59 @@
+{
+ "frame": "A rounds card for a blocked agent (no frame)",
+ "title": "The blocked card's title, sentence, the blocked field row and buttons (DQ-236 provisional), at 1440 by 900, written from the build (feature 0028, review round 2, item 9).",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "span",
+   "label": "question-title",
+   "x": 364,
+   "y": 373,
+   "w": 1037,
+   "h": 20
+  },
+  {
+   "tag": "span",
+   "label": "question-body",
+   "x": 343,
+   "y": 403.3,
+   "w": 1058,
+   "h": 23
+  },
+  {
+   "tag": "div",
+   "label": "question-fields",
+   "x": 343,
+   "y": 436.3,
+   "w": 1058,
+   "h": 60
+  },
+  {
+   "tag": "button",
+   "label": "One more round",
+   "x": 343,
+   "y": 506.3,
+   "w": 123,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Accept as it is",
+   "x": 474,
+   "y": 506.3,
+   "w": 112,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Stop",
+   "x": 594,
+   "y": 506.3,
+   "w": 55,
+   "h": 32
+  }
+ ]
+}

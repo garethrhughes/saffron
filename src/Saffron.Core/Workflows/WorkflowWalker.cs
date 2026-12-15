@@ -435,26 +435,32 @@ public sealed class WorkflowWalker
                 }
 
                 int round = outer.Round!.Value;
-                bool until = ConditionEvaluator.Evaluate(loop.Until, this);
                 List<Frame> path = PathTo(depth - 1);
+                if (_blocked == depth - 1)
+                {
+                    // Feature 0028, AC-5 (round 2): a round an agent's blocked ended never reads the loop's condition, which may
+                    // read what a step of an earlier round left; the loop always ends Blocked, and asks (or fails under fail),
+                    // whatever its on_exhausted: a blocked agent never goes on silently. Recorded as not met.
+                    _blocked = null;
+                    _events.Add(new ConditionEvaluated(path, UntilKind, false, round) { Ended = LoopEndReason.Blocked });
+                    return Done(loop.OnExhausted == OnExhausted.Fail ? WalkStop.Fail : WalkStop.Ask);
+                }
+
+                bool until = ConditionEvaluator.Evaluate(loop.Until, this);
                 if (until)
                 {
-                    // A blocked agent whose loop's condition is met anyway: the loop ends as it would have.
-                    _blocked = _blocked == depth - 1 ? null : _blocked;
                     _events.Add(new ConditionEvaluated(path, UntilKind, until, round));
                     Pop();
                     continue;
                 }
 
-                // Feature 0028: a round an agent's blocked ended, the same as the round before it, or (as built) one in which no
-                // step ran, which is at its cap since the next would be the same round again, ends the loop as its cap does.
-                bool blocked = _blocked == depth - 1;
-                _blocked = null;
-                string? fingerprint = blocked || !loop.StopWhenUnchanged ? null : RoundFingerprint.Of(loop, this);
+                // Feature 0028: a round the same as the round before it, or (as built) one in which no step ran, which is at its
+                // cap since the next would be the same round again, ends the loop as its cap does.
+                string? fingerprint = loop.StopWhenUnchanged ? RoundFingerprint.Of(loop, this) : null;
                 bool unchanged = fingerprint is not null && LastRound(RoundFingerprint.Key(path)) is RoundMark last
                     && last.Round == round - 1 && string.Equals(last.Fingerprint, fingerprint, StringComparison.Ordinal);
                 bool roundsUsed = _begun.Contains(depth - 1) || (loop.MaxRounds is int max && round >= max);
-                LoopEndReason? ended = blocked ? LoopEndReason.Blocked : unchanged ? LoopEndReason.Unchanged : roundsUsed ? LoopEndReason.Rounds : null;
+                LoopEndReason? ended = unchanged ? LoopEndReason.Unchanged : roundsUsed ? LoopEndReason.Rounds : null;
                 _events.Add(new ConditionEvaluated(path, UntilKind, until, round) { Fingerprint = fingerprint, Ended = ended });
                 if (ended is null)
                 {

@@ -20,8 +20,8 @@ public sealed class LoopEscapeTests : IAsyncDisposable
     private const string Built = """{"summary":"Made it."}""";
     private const string Blocked = """{"summary":"Stuck.","blocked":"The three failing tests are outside this task."}""";
 
-    /// <summary>A check that fails the test TestA, as Go prints it.</summary>
-    private const string FailsA = "printf -- '--- FAIL: TestA (0.00s)\\n'; exit 1";
+    /// <summary>A check that fails the test TestA of the package demo, as Go prints it.</summary>
+    private const string FailsA = "printf -- '--- FAIL: TestA (0.00s)\\nFAIL\\tdemo\\t0.01s\\n'; exit 1";
 
     private readonly EngineFixture _fixture = new();
     private string _projectId = string.Empty;
@@ -57,7 +57,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2"]);
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
-        (view.Rounds!.Reason, view.Rounds.Rounds, view.Rounds.Blocked).ShouldBe((LoopEndReason.Unchanged, 2, (string?)null));
+        (view.Rounds!.Reason, view.Rounds.Rounds, view.Rounds.Blocked, view.Rounds.Checks).ShouldBe((LoopEndReason.Unchanged, 2, (string?)null, true));
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.ended'), '') FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(["", "unchanged"]);
         _fixture.Column("SELECT length(json_extract(payload_json, '$.fingerprint')) FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(["64", "64"]);
     }
@@ -148,14 +148,14 @@ public sealed class LoopEscapeTests : IAsyncDisposable
 
         Steps().ShouldBe([StartingCheck.StepId, StartingCheck.GateId, "developer", "touch", "check", "closer"]);
         OutputField("check", "new_exit_code").ShouldBe("0");
-        OutputField("check", "baseline_failures").ShouldBe("""["TestA"]""");
+        OutputField("check", "baseline_failures").ShouldBe("""["demo TestA"]""");
     }
 
     [Fact]
     public async Task A_new_failure_does_not_pass_and_is_named_to_the_developer()
     {
         // The marker is written by a step in the loop, so the check fails TestB too from the first round on.
-        string check = "if [ -f marker ]; then printf -- '--- FAIL: TestA (0.00s)\\n--- FAIL: TestB (0.00s)\\n'; else printf -- '--- FAIL: TestA (0.00s)\\n'; fi; exit 1";
+        string check = "if [ -f marker ]; then printf -- '--- FAIL: TestA (0.00s)\\n--- FAIL: TestB (0.00s)\\nFAIL\\tdemo\\t0.01s\\n'; else printf -- '--- FAIL: TestA (0.00s)\\nFAIL\\tdemo\\t0.01s\\n'; fi; exit 1";
         await StartProjectAsync(BaselineFlow(touch: true), check: check);
         EnqueueDevelopers(5);
         ThreadId thread = await StartAsync();
@@ -163,7 +163,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou, carryOn: true);
 
         OutputField("check", "new_exit_code").ShouldBe("1");
-        OutputField("check", "new_failures").ShouldBe("""["TestB"]""");
+        OutputField("check", "new_failures").ShouldBe("""["demo TestB"]""");
         _fixture.Provider.Requests[1].UserMessage.ShouldContain("TestB");
     }
 
@@ -226,6 +226,66 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         Steps().ShouldBe(["intake", "intake", "closer"]);
     }
 
+    [Fact]
+    public async Task A_blocked_developer_in_the_feature_cycles_second_outer_round_asks_and_never_reads_round_1s_check_and_review()
+    {
+        // Round 2 review (Blocker; infosec High): the inner loop's condition holds on round 1's passing check and review, so
+        // reading it after a blocked round would go on to infosec with stale outputs. A blocked round always asks.
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "infosec", "  verdict: { type: text }\n");
+        await StartProjectAsync(NestedFlow);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass"}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"requires_changes"}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou, after: 4);
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        (view.Header!.State, view.Rounds!.Reason, view.Rounds.Blocked).ShouldBe((ThreadState.NeedsYou, LoopEndReason.Blocked, "The three failing tests are outside this task."));
+        Steps().ShouldBe(["developer", "check", "reviewer", "infosec", "developer"]);
+    }
+
+    [Fact]
+    public async Task A_blocked_developer_in_a_loop_that_continues_when_exhausted_still_asks()
+    {
+        await StartProjectAsync(LoopFlow(FailsA, onExhausted: "continue"));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+
+        (view.Header!.State, view.Rounds!.Reason).ShouldBe((ThreadState.NeedsYou, LoopEndReason.Blocked));
+        Steps().ShouldBe(["developer"]);
+    }
+
+    private const string NestedFlow = """
+        name: Nested
+        steps:
+          - loop:
+              until: infosec.verdict == "approved"
+              max_rounds: 3
+              on_exhausted: ask
+              steps:
+                - loop:
+                    until:
+                      all:
+                        - check.exit_code == 0
+                        - reviewer.verdict == "pass"
+                    max_rounds: 4
+                    on_exhausted: ask
+                    steps:
+                      - agent: developer
+                      - id: check
+                        run: "exit 0"
+                      - agent: reviewer
+                - agent: infosec
+          - agent: closer
+        """;
+
     // --- AC-6: what the user sees
 
     [Fact]
@@ -242,6 +302,38 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         StageDetail detail = (await _fixture.Engine.Stages.ReadStageDetailAsync(thread, last.Key, Token))!;
 
         (detail.Next!.Kind, detail.Next.Sentence).ShouldBe((StageNextKind.LoopStopped, "The loop stopped: round 2 changed nothing."));
+    }
+
+    [Fact]
+    public async Task A_loop_that_stops_after_a_gate_marks_the_last_step_header_live()
+    {
+        // Review round 2, item 9: the gate path's "loop stopped" shows on the header at once, not only after a reload.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), $$"""
+            name: Gated
+            steps:
+              - loop:
+                  until: check.exit_code == 0
+                  max_rounds: 1
+                  steps:
+                    - agent: developer
+                    - id: check
+                      run: "exit 1"
+                    - id: ok
+                      gate: {}
+              - agent: closer
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartScratchpadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+
+        view.Items.OfType<StepHeaderItem>().Last().LoopEnd.ShouldBe(LoopEndReason.Rounds);
     }
 
     private static string LoopFlow(string command, string onExhausted = "ask", string unchanged = "") => $$"""

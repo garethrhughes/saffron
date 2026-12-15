@@ -183,16 +183,69 @@ public sealed class LoopEscapeWalkerTests
         walker.Advance([new Frame(1, Round: 1), new Frame(1)], values).Events.OfType<ConditionEvaluated>().Single().Fingerprint.ShouldBeNull();
     }
 
-    [Fact]
-    public void A_rejected_gate_with_new_feedback_changes_the_round()
+    [Theory]
+    [InlineData("Make it blue.", "Make it green.")]
+    [InlineData("Make it blue.", "Make it blue.")]
+    public void A_round_whose_gate_was_answered_with_anything_but_accept_is_never_unchanged(string before, string now)
     {
+        // Round 2 review: the user chose another round, so a revise is never "unchanged", even with the same feedback.
         WorkflowWalker walker = Walker(Gated, null);
         IReadOnlyList<Frame> gate = [new Frame(0, Round: 2), new Frame(1)];
-        _values.Set("ok", """{"decision":"revise","feedback":"Make it blue."}""");
+        _values.Set("ok", $$"""{"decision":"revise","feedback":"{{before}}"}""");
         _values.Remember(walker, gate, round: 1);
-        _values.Set("ok", """{"decision":"revise","feedback":"Make it green."}""");
+        _values.Set("ok", $$"""{"decision":"revise","feedback":"{{now}}"}""");
 
         walker.Advance(gate, _values).Stop.ShouldBe(WalkStop.Step);
+    }
+
+    private const string CheckedAndGated = """
+        name: Checked and gated
+        steps:
+          - loop:
+              until: check.exit_code == 0
+              max_rounds: 5
+              steps:
+                - agent: developer
+                - id: check
+                  run: make test
+                - id: ok
+                  gate: {}
+        """;
+
+    [Fact]
+    public void The_same_feedback_with_a_new_decision_is_a_new_round()
+    {
+        WorkflowWalker walker = Walker(CheckedAndGated, null);
+        IReadOnlyList<Frame> gate = [new Frame(0, Round: 2), new Frame(2)];
+        _values.Set("check", Failing);
+        _values.Set("ok", """{"decision":"accept","feedback":"Fine."}""");
+        _values.Remember(walker, gate, round: 1);
+        _values.Set("ok", """{"decision":"revise","feedback":"Fine."}""");
+
+        walker.Advance(gate, _values).Stop.ShouldBe(WalkStop.Step);
+    }
+
+    [Fact]
+    public void The_same_failures_with_a_different_exit_code_are_a_new_round()
+    {
+        WorkflowWalker walker = Walker(Checked, "ask");
+        _values.Set("check", Failing);
+        _values.Remember(walker, CheckRan, round: 1);
+        _values.Set("check", Failing.Replace("\"exit_code\":1", "\"exit_code\":2", StringComparison.Ordinal));
+
+        walker.Advance(CheckRan, _values).Stop.ShouldBe(WalkStop.Step);
+    }
+
+    [Fact]
+    public void Gate_answers_accepted_in_both_rounds_with_the_same_results_are_unchanged()
+    {
+        WorkflowWalker walker = Walker(CheckedAndGated, null);
+        IReadOnlyList<Frame> gate = [new Frame(0, Round: 2), new Frame(2)];
+        _values.Set("check", Failing);
+        _values.Set("ok", """{"decision":"accept","feedback":"Fine."}""");
+        _values.Remember(walker, gate, round: 1);
+
+        walker.Advance(gate, _values).Ended.ShouldBe(LoopEndReason.Unchanged);
     }
 
     [Fact]
@@ -223,14 +276,65 @@ public sealed class LoopEscapeWalkerTests
     }
 
     [Fact]
-    public void A_blocked_agent_whose_loop_condition_is_met_leaves_the_loop()
+    public void A_round_a_blocked_agent_ended_never_reads_its_loops_condition()
     {
+        // Round 2 review (Blocker): the condition may read outputs a step of an earlier round left; a blocked round asks.
         WorkflowWalker walker = Walker(Blocking, "ask");
-        _values.Set("reviewer", """{"verdict":"pass","blocked":"Nothing more I can do."}""");
+        _values.Set("reviewer", """{"verdict":"pass"}""");
+        _values.Set("developer", """{"summary":"No.","blocked":"The failing tests are outside this task."}""");
 
-        Walk walk = walker.Advance([new Frame(1, Round: 1), new Frame(1)], _values);
+        Walk walk = walker.Advance([new Frame(1, Round: 2), new Frame(0)], _values);
 
-        (walk.Stop, walk.Frames.Count).ShouldBe((WalkStop.Step, 1));
+        (walk.Stop, walk.Ended).ShouldBe((WalkStop.Ask, LoopEndReason.Blocked));
+    }
+
+    [Fact]
+    public void A_blocked_agent_in_a_loop_that_continues_when_exhausted_still_asks()
+    {
+        WorkflowWalker walker = Walker(Blocking, "continue");
+        _values.Set("developer", """{"summary":"No.","blocked":"I need the design."}""");
+
+        Walk walk = walker.Advance([new Frame(1, Round: 1), new Frame(0)], _values);
+
+        (walk.Stop, walk.Ended).ShouldBe((WalkStop.Ask, LoopEndReason.Blocked));
+    }
+
+    private const string Nested = """
+        name: Nested
+        steps:
+          - loop:
+              until: infosec.verdict == "approved"
+              max_rounds: 3
+              on_exhausted: ask
+              steps:
+                - loop:
+                    until:
+                      all:
+                        - check.exit_code == 0
+                        - reviewer.verdict == "pass"
+                    max_rounds: 4
+                    on_exhausted: ask
+                    steps:
+                      - agent: developer
+                      - id: check
+                        run: make test
+                      - agent: reviewer
+                - agent: infosec
+          - agent: closer
+        """;
+
+    [Fact]
+    public void A_blocked_developer_in_the_feature_cycles_inner_loop_asks_with_the_last_rounds_passes_unread()
+    {
+        WorkflowWalker walker = Walker(Nested, null);
+        _values.Set("check", """{"exit_code":0,"summary":"Exited 0.","output":"","failures":[],"failures_known":true}""");
+        _values.Set("reviewer", """{"verdict":"pass"}""");
+        _values.Set("infosec", """{"verdict":"requires_changes"}""");
+        _values.Set("developer", """{"summary":"No.","blocked":"I need the design."}""");
+
+        Walk walk = walker.Advance([new Frame(0, Round: 2), new Frame(0, Round: 1), new Frame(0)], _values);
+
+        (walk.Stop, walk.Ended, walk.Frames.Count).ShouldBe((WalkStop.Ask, LoopEndReason.Blocked, 3));
     }
 
     [Fact]

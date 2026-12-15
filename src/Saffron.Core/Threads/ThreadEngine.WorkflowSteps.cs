@@ -164,10 +164,11 @@ internal sealed partial class ThreadEngine
 
         await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, result.IsError ? ToolOutcome.Failed : ToolOutcome.Succeeded, result.ForModel, OmittedBlocks: 0, result.ExitCode))
             .ConfigureAwait(false);
-        string output = tail.ToString();
+        // Feature 0028, round 2: a cut tail's first line may be a part of one, and its failures are not all known.
+        string output = tail.WholeLines();
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
         // A timeout says the limit it ran into, not the moment the kill was seen.
-        JsonElement returned = RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output);
+        JsonElement returned = RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output, tail.WasCut);
         if (run.Baseline is string baseline)
         {
             // Feature 0028, AC-3: judged against the baseline step's latest output; one passed over, or not run, is unknown.

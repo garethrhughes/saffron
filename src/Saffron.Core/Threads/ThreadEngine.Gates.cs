@@ -66,6 +66,7 @@ internal sealed partial class ThreadEngine
         RoundsUndo undo;
         long firstSeq;
         string? withdrawn;
+        StepHeaderItem? loopStopped = null;
         List<ThreadItem> shown = [];
         using (entry.Enter())
         {
@@ -105,6 +106,14 @@ internal sealed partial class ThreadEngine
             entry.GateExecution = null;
             entry.QuestionNotification = null;
             workflow.ApplyGate(walk, output);
+
+            // Feature 0028, review round 2: a loop that ended after the gate says why on the last step's header, shown once
+            // the store holds the answer (below), as the end of a step marks it.
+            if (walk?.Ended is LoopEndReason ended && workflow.Header is StepHeaderItem last && last.LoopEnd != ended)
+            {
+                loopStopped = workflow.Header = last with { LoopEnd = ended };
+            }
+
             if (walk is null)
             {
                 // Stop: the gate's output is written and the thread stops at the gate; a later message goes to the step
@@ -160,6 +169,14 @@ internal sealed partial class ThreadEngine
         }
 
         ThreadRow row = ShowAnswered(entry, undo, shown, firstSeq, turn);
+        if (loopStopped is not null)
+        {
+            using (entry.Enter())
+            {
+                Post(entry, new ItemReplaced(loopStopped));
+            }
+        }
+
         Withdraw(withdrawn);
         NotifyQuestion(entry);
 
@@ -385,6 +402,8 @@ internal sealed partial class ThreadEngine
                 Reason = workflow.LoopEnd ?? LoopEndReason.Rounds,
                 Blocked = BlockedText(workflow),
                 OutsideLoop = workflow.Held,
+                Checks = workflow.ExhaustedLoopChecks(),
+                Gate = workflow.ExhaustedLoopGate(),
             }
             : null;
 

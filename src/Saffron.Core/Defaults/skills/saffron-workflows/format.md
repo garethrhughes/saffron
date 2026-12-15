@@ -108,16 +108,18 @@ steps:
   the user: one more round, accept it as it is and go on, or stop. `fail` fails the thread; Retry runs one more round.
   `continue` goes on after the loop.
 - `stop_when_unchanged`: `true` (the default) or `false`. When a round ends with `until` false and changed nothing
-  since the round before (the same thread diff, the same exit code and failing tests from each `run` step, the same
-  answer and feedback at each gate), the loop ends as if its rounds were used, and `on_exhausted` decides, saying the
-  round changed nothing. `false` turns this off, for a loop whose rounds are meant to repeat.
+  since the round before (the same thread diff, the same exit code and failing tests from each `run` step, each gate
+  accepted with the same feedback), the loop ends as if its rounds were used, and `on_exhausted` decides, saying the
+  round changed nothing. A round in which a gate was answered with anything but accept is never judged unchanged: the
+  user asked for another round. `false` turns this off, for a loop whose rounds are meant to repeat.
 - `steps`: the blocks of one round. Required.
 - `id`: optional.
 
 In each round a step's fields are those of its latest run. In round 2, `reviewer.findings` above is round 1's.
 
-An agent step in the loop that returns `blocked` (see Returns) ends the loop at once, unless `until` already holds,
-and `on_exhausted` decides, with the agent's words shown to the user.
+An agent step in the loop that returns `blocked` (see Returns) ends the loop at once, and `until` is not read for that
+round (it may still hold from an earlier round). The user is always asked, with the agent's words shown, whatever
+`on_exhausted` says, except that `fail` fails the thread: a blocked agent never goes on silently.
 
 ### `if`
 
@@ -223,7 +225,9 @@ steps:
 - `baseline`: optional; the `id` of an earlier `run` step, or `baseline` for Saffron's own check before the change
   (only on `run: project.commands.check`). The step then also returns `baseline_failures` and `new_failures` (lists)
   and `new_exit_code`, which is `0` when the only failing tests are ones that already failed in the baseline, and the
-  step's own `exit_code` otherwise. Loop on `<id>.new_exit_code == 0` so failures that were there before the change do
+  step's own `exit_code` otherwise. Saffron never guesses a pass: it is `0` only when the output names every failing
+  test (the test runner's own count agrees, nothing aborted, the output was not cut) and reports as many test suites as
+  the baseline did. A check command should run every test suite before it fails, not stop at the first that fails. Loop on `<id>.new_exit_code == 0` so failures that were there before the change do
   not keep the loop going.
 - It takes no `with`: the command is all it runs.
 
@@ -425,8 +429,8 @@ their sections name.
 
 Every agent may also return `blocked`, text, beside its declared fields: why the remaining problem is outside its task
 or cannot be fixed by it. It is never declared (a field of that name is refused) and is left out when there is nothing
-blocking. In a loop it ends the loop (see `loop`); outside one the thread asks the user whether to run the step again
-or go on.
+blocking. In a loop it ends the loop and asks the user (see `loop`); outside one the thread asks the user whether to
+run the step again or go on.
 
 ## Where files live
 

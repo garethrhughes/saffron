@@ -247,7 +247,6 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
         {
             writer.WriteStartObject(BlockedField.Name);
             writer.WriteString("type", "string");
-            writer.WriteNumber("maxLength", BlockedField.MostCharacters);
             writer.WriteString("description", BlockedField.Description);
             writer.WriteEndObject();
         }

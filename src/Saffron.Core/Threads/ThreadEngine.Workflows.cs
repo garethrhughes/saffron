@@ -237,9 +237,21 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
             return (Walker.StepAt(Frames) as AgentBlock)?.Agent;
         }
 
-        string? step = Walker.ExhaustedLoop(Frames) is LoopBlock loop ? FirstStep(loop.Until) : null;
-        return Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == step)?.Agent;
+        return Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == UnmetStep())?.Agent;
     }
+
+    /// <summary>Feature 0028, round 2 (infosec I-1): the gate whose answer is the part of the exhausted loop's condition not met.</summary>
+    public string? ExhaustedLoopGate() =>
+        Held ? null : Definition.AllBlocks().OfType<GateBlock>().FirstOrDefault(block => block.StepId == UnmetStep())?.StepId;
+
+    /// <summary>Feature 0028, round 2: the exhausted loop runs a <c>run</c> step.</summary>
+    public bool ExhaustedLoopChecks() =>
+        !Held && Walker.ExhaustedLoop(Frames) is LoopBlock loop
+        && new WorkflowDefinition(string.Empty, string.Empty, null, [], loop.Steps).AllBlocks().Any(block => block is RunBlock);
+
+    /// <summary>The step whose part of the exhausted loop's condition is not met; the one it names first when all are met.</summary>
+    private string? UnmetStep() =>
+        Walker.ExhaustedLoop(Frames) is LoopBlock loop ? LoopUnmet.StepOf(loop.Until, this) ?? FirstStep(loop.Until) : null;
 
     private static string? FirstStep(Condition condition) => condition switch
     {

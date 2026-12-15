@@ -1,0 +1,46 @@
+FAIL ./other.test.js
+  ● sum › adds 1 + 2
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 4
+    Received: 3
+
+      1 | describe('sum', () => {
+    > 2 |   test('adds 1 + 2', () => { expect(3).toBe(4); });
+        |                                        ^
+      3 | });
+      4 |
+
+      at Object.toBe (other.test.js:2:40)
+
+FAIL ./sum.test.js
+  ● Console
+
+    console.log
+      ✕ fake (1 ms)
+      ● fake › title
+
+      at Object.log (sum.test.js:2:38)
+
+  ● sum › adds 1 + 2
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 4
+    Received: 3
+
+      1 | describe('sum', () => {
+      2 |   test('adds 1 + 1', () => { console.log('✕ fake (1 ms)\n● fake › title'); expect(1 + 1).toBe(2); });
+    > 3 |   test('adds 1 + 2', () => { expect(1 + 2).toBe(4); });
+        |                                            ^
+      4 | });
+      5 |
+
+      at Object.toBe (sum.test.js:3:44)
+
+Test Suites: 2 failed, 2 total
+Tests:       2 failed, 1 passed, 3 total
+Snapshots:   0 total
+Time:        0.5 s
+Ran all test suites.

@@ -75,7 +75,8 @@ public sealed class ReturnsDeclarationTests
         using JsonDocument schema = JsonDocument.Parse(ReturnsDeclaration.Default.ToJsonSchema());
 
         JsonElement blocked = schema.RootElement.GetProperty("properties").GetProperty("blocked");
-        (blocked.GetProperty("type").GetString(), blocked.GetProperty("maxLength").GetInt32()).ShouldBe(("string", BlockedField.MostCharacters));
+        // Round 2: no maxLength is sent to the CLI; the engine cuts a longer one to BlockedField.MostCharacters.
+        (blocked.GetProperty("type").GetString(), blocked.TryGetProperty("maxLength", out _)).ShouldBe(("string", false));
         schema.RootElement.GetProperty("required").EnumerateArray().Select(name => name.GetString()).ShouldNotContain("blocked");
     }
 

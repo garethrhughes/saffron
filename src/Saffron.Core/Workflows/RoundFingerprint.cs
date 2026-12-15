@@ -16,6 +16,9 @@ public static class RoundFingerprint
     /// <summary>What stands for a step that has no output, or whose latest execution is a skip.</summary>
     private const string Skipped = "skipped";
 
+    /// <summary>A gate's accept, as its output's raw JSON.</summary>
+    private const string AcceptAnswer = "\"accept\"";
+
     /// <summary>
     /// The loop a condition event's <paramref name="path"/> names, as one key: each frame's index, round and branch. The loop's
     /// own frame has no round, so every round of one run of the loop has the same key, and the same loop in another round of a
@@ -29,7 +32,9 @@ public static class RoundFingerprint
 
     /// <summary>
     /// The round's fingerprint as <paramref name="values"/> hold it at the round's end, as 64 hex characters; null when it is not
-    /// judged: the diff is not known, or the thread has no diff and no run step or gate gave the round anything to compare.
+    /// judged: the diff is not known, a gate in the round was answered with anything but accept (the user chose another round,
+    /// so it is never unchanged; round 2 review), or the thread has no diff and no run step or gate gave the round anything to
+    /// compare.
     /// </summary>
     public static string? Of(LoopBlock loop, IWorkflowValues values)
     {
@@ -56,6 +61,11 @@ public static class RoundFingerprint
             {
                 parts.Append(Skipped).Append('\n');
                 continue;
+            }
+
+            if (block is GateBlock && Raw(ran, "decision") != AcceptAnswer)
+            {
+                return null;
             }
 
             anyRan = true;

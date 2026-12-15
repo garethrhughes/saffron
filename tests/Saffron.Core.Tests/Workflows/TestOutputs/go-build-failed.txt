@@ -1,0 +1,10 @@
+# example.com/demo/gamma [example.com/demo/gamma.test]
+gamma/c_test.go:3:33: undefined: undefinedThing
+--- FAIL: TestFake (0.00s)
+--- FAIL: TestParse (0.00s)
+    --- FAIL: TestParse/empty (0.00s)
+        a_test.go:5: got 3, want 2
+FAIL
+FAIL	example.com/demo/alpha	0.002s
+FAIL	example.com/demo/gamma [build failed]
+FAIL

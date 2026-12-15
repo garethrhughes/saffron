@@ -47,6 +47,45 @@ public sealed class OutputTailTests
         tail.ToString().ShouldBe("\U0001F600yz");
     }
 
+    // --- Feature 0028, round 2: a cut tail says so, and its first line may be a part of one
+
+    [Fact]
+    public void Output_within_the_capacity_was_not_cut()
+    {
+        OutputTail tail = new(8);
+        tail.Append("abcdefgh");
+
+        (tail.WasCut, tail.WholeLines()).ShouldBe((false, "abcdefgh"));
+    }
+
+    [Fact]
+    public void Output_over_the_capacity_was_cut()
+    {
+        OutputTail tail = new(8);
+        tail.Append("abcdefgh");
+        tail.Append("i");
+
+        tail.WasCut.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_cut_tails_whole_lines_leave_out_its_first_partial_line()
+    {
+        OutputTail tail = new(10);
+        tail.Append("one\ntwo\nthree\n");
+
+        tail.WholeLines().ShouldBe("three\n");
+    }
+
+    [Fact]
+    public void A_cut_tail_with_no_line_end_has_no_whole_lines()
+    {
+        OutputTail tail = new(4);
+        tail.Append("abcdef");
+
+        tail.WholeLines().ShouldBeEmpty();
+    }
+
     [Fact]
     public void The_capacity_a_run_step_keeps_is_64_ki_characters() => OutputTail.RunStepCharacters.ShouldBe(64 * 1024);
 }
