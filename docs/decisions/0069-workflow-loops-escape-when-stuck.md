@@ -52,3 +52,9 @@ The only escape was `max_rounds`, which spends every round first.
 - A failure that was already there before the work began no longer holds up the cycle, and it is still shown to the developer and reviewer.
 - Recognising test output is heuristic. An unrecognised runner falls back to the exit code, as today.
 - The workflow skill and its examples document the new option and fields.
+
+## Amendment (owner, 2026-12-15)
+
+Point 2 is narrowed. The reviewer found that a check which runs non-test stages (format, lint, type checks, a privacy guard) after its tests can pass on baseline test failures with those stages never run or never seen. Claude asked whether the owner accepts the narrower rule: only output from test runners Saffron reads is accounted for, and other stages must run before the tests. The owner answered: "Yes, accept".
+
+So `new_exit_code` is 0 only when the output from recognised runners fully accounts for the failures. A `baseline:` check must run its non-test stages before its tests (or only test runners). Saffron's own check and the shipped workflows follow that order. The residual is recorded in the risk register (R-082). Zero-wiring project commands (issue #28) should order detected stages this way.
