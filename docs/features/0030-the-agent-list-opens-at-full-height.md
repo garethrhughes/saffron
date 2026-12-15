@@ -1,4 +1,4 @@
-# 0029 — The agent list opens at full height
+# 0030 — The agent list opens at full height
 
 **Date:** 2026-12-15
 **Status:** Implemented
@@ -114,7 +114,7 @@ Accepted on record ([ADR 0042](../decisions/0042-what-comes-to-the-owner.md)):
   the list is taller than a 55 px strip and as tall as its rows (up to 360 px), against the stand-in layout, whose label
   wrapping is a fixed character width, not GTK's. It does not assert that the "assistant" row's first line is visible.
 - **AC-5 is covered by the `AgentMenu` and `AgentMenuMinimum` frames** of `scripts/fidelity/check-geometry.sh` (fixture
-  `agent-menu`, expectations `tests/fidelity/AgentMenu*.feature0029.json`, references measured at the fix). The real GTK
+  `agent-menu`, expectations `tests/fidelity/AgentMenu*.feature0030.json`, references measured at the fix). The real GTK
   window opens the chip through the fixture's read; the check compares the rows' box (`div:popover-rows`, an id added to
   the popover's scroll view) and each row's width and height, at 1440×900 and 960×640, in all three themes. It passes at
   the fix, and fails when the scroll view is forced to 55 px (`div:popover-rows` 55 against 296). It was not run

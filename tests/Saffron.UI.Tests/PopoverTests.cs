@@ -92,7 +92,7 @@ public sealed class PopoverListTests
     }
 }
 
-/// <summary>The scroll view's height for the rows' measured height (feature 0029).</summary>
+/// <summary>The scroll view's height for the rows' measured height (feature 0030).</summary>
 public sealed class PopoverScrollHeightTests
 {
     [Fact]

@@ -166,19 +166,19 @@ public sealed partial class Popover : ContentView
     }
 
     // Filling N rows raises N child changes: one measure after them all, once the rows have been laid out.
-    private bool scrollHeightQueued;
+    private bool _scrollHeightQueued;
 
     private void QueueScrollHeight()
     {
-        if (scrollHeightQueued)
+        if (_scrollHeightQueued)
         {
             return;
         }
 
-        scrollHeightQueued = true;
+        _scrollHeightQueued = true;
         Dispatcher.Dispatch(() =>
         {
-            scrollHeightQueued = false;
+            _scrollHeightQueued = false;
             ApplyScrollHeight();
         });
     }

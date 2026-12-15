@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-/// <summary>Feature 0029: a popover's scroll view follows its rows' height once they are laid out, however the rows arrive.</summary>
+/// <summary>Feature 0030: a popover's scroll view follows its rows' height once they are laid out, however the rows arrive.</summary>
 public sealed class PopoverHeightTests
 {
     private const double HostWidth = 400;

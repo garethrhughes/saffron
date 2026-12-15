@@ -17,7 +17,7 @@
 #     only, as the frame is an answer sheet whose rows sit at 760, not in the transcript's column (DQ-150); for
 #     WorkflowMenu tests/fidelity/WorkflowMenu.slice4a.json on the workflow-menu fixture, the agent chip's list drawn open,
 #     against reference/WorkflowRows.geometry.json: each Workflows row's width and height (DQ-124, AC-8); for
-#     AgentMenu and AgentMenuMinimum (feature 0029) tests/fidelity/AgentMenu*.feature0029.json on the agent-menu fixture, the
+#     AgentMenu and AgentMenuMinimum (feature 0030) tests/fidelity/AgentMenu*.feature0030.json on the agent-menu fixture, the
 #     agent chip's list drawn open with rows whose descriptions wrap, by rule (no frame): the rows' box and each row's width and
 #     height as measured at the fix, so a list the height of a strip fails; for
 #     WorkflowRefused tests/fidelity/WorkflowRefused.slice4a.json on the workflow-refused fixture, a chosen workflow's start
@@ -149,7 +149,7 @@ expectations_of() {
     RegistryRow|RegistryRowMinimum|RegistryCard|RegistryCardMinimum) echo "$REPO/tests/fidelity/$1.feature0025.json" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.feature0028.json" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "$REPO/tests/fidelity/$1.feature0027.json" ;;
-    AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.feature0029.json" ;;
+    AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.feature0030.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -192,7 +192,7 @@ judge_of() {
     RegistryCard|RegistryCardMinimum) echo " (REGRESSION GUARD: the Package registries card in Settings, DQ-234 provisional; not a designer frame)" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo " (REGRESSION GUARD: the unchanged and blocked rounds cards and the blocked field row, DQ-235 and DQ-236 provisional; not a designer frame)" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo " (REGRESSION GUARD: a card that waits for the user, wholly in view after a scroll up, feature 0027; not a designer frame)" ;;
-    AgentMenu|AgentMenuMinimum) echo " (REGRESSION GUARD: the agent chip's list as tall as its wrapping rows, not a strip, feature 0029; not a designer frame)" ;;
+    AgentMenu|AgentMenuMinimum) echo " (REGRESSION GUARD: the agent chip's list as tall as its wrapping rows, not a strip, feature 0030; not a designer frame)" ;;
     StagesHeadline|StagesHeadlineMinimum) echo " (REGRESSION GUARD: the Done row's headline line, provisional until the designer answers; not a designer frame)" ;;
     StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo " (REGRESSION GUARD written from RunView's body padding; not a designer frame)" ;;
     *) echo "" ;;

@@ -15,7 +15,7 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// Feature 0029, AC-4: the new thread's agent chip, opened through its command and the read it waits for, shows a list
+/// Feature 0030, AC-4: the new thread's agent chip, opened through its command and the read it waits for, shows a list
 /// as tall as its wrapping rows, not a strip. The popover is bound to the form as the new-thread view binds it.
 /// </summary>
 public sealed class AgentChipHeightTests : IDisposable

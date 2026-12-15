@@ -1,0 +1,41 @@
+{
+  "frame": "The agent chip's list opened on the new-thread composer (no frame)",
+  "note": "Feature 0030, on the agent-menu fixture: the new thread's agent chip opened after its read, its rows with a wrapping second line (the built-in assistant's words wrap, as in the report). A REGRESSION GUARD written from the decided behaviour (the list is as tall as its rows, up to 360 px; reported as a strip about 55 px tall with the agents out of view), not a designer frame, and the reference is a measured run at the fix. The list is anchored at the bottom over the composer, so only widths and heights are compared: a strip makes the rows' box (div:popover-rows) 55 px instead of the rows' total, and the rows below the fold then sit outside it.",
+  "elements": [
+    {
+      "id": "div:popover-rows",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-assistant",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-reviewer",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-triage",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-Import agents from a folder…",
+      "compare": [
+        "w",
+        "h"
+      ]
+    }
+  ]
+}
