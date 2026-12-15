@@ -61,24 +61,37 @@ public sealed partial class CommandRunner
     /// writes the shell's own exit status first (feature 0028, round 5), read by <see cref="ExitOf"/>.
     /// <para>
     /// A command can end the shell from inside the group that closes fd 3 (an <c>exit</c> in a function, a signal it sends
-    /// itself); the trap then runs with fd 3 still closed, and writes to <see cref="SavedControl"/> instead: bash's own copy of
-    /// fd 3, which it keeps while the group runs to restore it after. That copy is close-on-exec, so no program the command
-    /// starts has it; the shell's own code could already write to it (infosec F-6), so nothing new is reachable. A signal the
-    /// command sends itself is turned into an exit with its usual status, so the trap sees that status and not the last
-    /// command's 0. Review of round 5.
+    /// itself); the trap then runs inside the group. There fd 3 is closed, or is a file the command opened itself, and
+    /// <see cref="SavedControl"/> is bash's own copy of the control stream, kept to restore fd 3 after the group. So the trap
+    /// writes on fd 10 when it is open, and on fd 3 otherwise: after the group, fd 10 is closed and fd 3 is the control stream
+    /// again (review of the follow-up: on bash 5.2 and 5.3 the other order wrote Saffron's lines into a command's own fd 3).
+    /// The question is asked with <c>test -e /dev/fd/10</c>, which bash answers from its own descriptors, and with no
+    /// redirection around it: bash saves a redirected descriptor at the lowest free one from 10, so a <c>2&gt;/dev/null</c>
+    /// around the question would itself open fd 10 at top level. Each write redirects standard error first, so a write that
+    /// fails says nothing. The copy is close-on-exec, so no program the command starts has it; the shell's own code could
+    /// already write to it (infosec F-6), so nothing new is reachable. A signal the shell gets is turned into an exit with
+    /// its usual status (128 and the signal's number), so the trap sees that status and not the last command's 0; the
+    /// programs the command starts keep the actions they inherit, so a pipeline whose reader stops early ends as it always
+    /// did. SIGPIPE has no trap: .NET's runtime ignores it and the shell inherits it ignored, and bash cannot trap a signal
+    /// ignored when it starts.
+    /// Review of round 5 and of its follow-up.
     /// </para>
     /// </summary>
     public const string Wrapper =
         "exec 3>&2 2>&1\n"
-        + "trap 's=$?; { " + ControlLines + " >&3; } 2>/dev/null || { " + ControlLines + " >&" + SavedControl + "; } 2>/dev/null' EXIT\n"
-        + "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 143' TERM\n"
+        + "trap 's=$?; if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
+        + ControlLines + " 2>/dev/null >&3; fi' EXIT\n"
+        + "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 138' USR1; trap 'exit 140' USR2; "
+        + "trap 'exit 142' ALRM; trap 'exit 143' TERM\n"
         + "cd -- \"$1\" 2>/dev/null || cd -- \"$2\" || exit 125\n"
         + "{ eval \"$3\"; } 3>&-\n";
 
     /// <summary>
     /// Where bash keeps fd 3 while the command's group runs: it copies it to the lowest free descriptor from 10, close-on-exec,
-    /// and the wrapper holds none from 10 when the group starts. A command that takes fd 10 for itself has bash move its copy;
-    /// one that closes it loses only its own lines, and its process's exit code is used.
+    /// and the wrapper holds none from 10 when the group starts. So commands cannot use fd 10: a command's own
+    /// <c>exec 10&gt;file</c> silently does nothing, and what it writes on fd 10 goes to Saffron's control stream, never to its
+    /// file or its output. A command that closes fd 10 loses its own status and folder lines when it exits inside the group,
+    /// and its process's exit code is used.
     /// </summary>
     private const string SavedControl = "10";
 

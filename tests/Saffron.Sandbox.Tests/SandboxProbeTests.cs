@@ -591,6 +591,15 @@ public sealed class SandboxProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_command_s_own_fd_3_never_gets_saffrons_lines()
+    {
+        // Review of the follow-up: on an exit inside the group, the trap wrote to the fd 3 the command had opened.
+        CommandResult result = await _rig.ShAsync("exec 3>mine.txt; f() { exit 4; }; f");
+
+        (result.ExitCode, result.Directory, File.ReadAllText(Path.Combine(_rig.Work, "mine.txt"))).ShouldBe((4, _rig.Work, string.Empty));
+    }
+
+    [Fact]
     public async Task A_failing_command_says_its_exit_code_first()
     {
         CommandResult result = await _rig.ShAsync("echo out; echo err >&2; exit 3");

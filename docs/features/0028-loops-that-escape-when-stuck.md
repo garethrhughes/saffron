@@ -277,7 +277,9 @@ comments. This follow-up fixes those comments.
     by every program the command starts (checked: a `{c}>&2` copy at fd 10 showed up in a child), and closing it in the
     group would leave the trap without it again.
   - A command that takes fd 10 for itself has bash move its copy (the line still arrives; checked); one that closes it
-    loses only its own lines, and its process's exit code is used.
+    loses only its own lines, and its process's exit code is used. (Corrected after the follow-up: bash does not
+    move its copy. A command's own `exec 10>file` does nothing and its fd 10 writes reach the control stream; the
+    line arrived only because fd 10 was still bash's copy.)
   - Traps on HUP, INT, QUIT and TERM turn a signal the shell gets into `exit` with the usual 128+n status. Without them
     the EXIT trap saw `$?` 0 after `kill -TERM $$` (the `kill` builtin's own status), so with a wrong 0 from the runtime a
     killed command would have read as a pass. A command can still set its own traps, as before.
@@ -289,4 +291,38 @@ comments. This follow-up fixes those comments.
 - **Infosec Low.** `ExitOf` takes any non-zero status line, not only the last, so a forged `SAFFRON-EXIT:0` written after
   the shell's real line cannot hide it (test added).
 - **Reviewer Minor.** The `ExitOf` theory has a control stream with only a folder line: exit 0 stays 0.
+
+## As built, after the follow-up
+
+The follow-up merged on main (c148c11) with the reviewer passing it with comments and infosec approving it.
+
+- **Reviewer: the trap wrote to the command's own fd 3.** On an exit inside the group, `exec 3>mine.txt; f() { exit 1; }; f`
+  put Saffron's two lines in `mine.txt` (bash 5.3 here; the reviewer saw it on 5.2 too), because the trap tried fd 3
+  first. The trap now writes on fd 10 when it is open and on fd 3 otherwise. Inside the group, fd 10 is bash's copy of
+  the control stream. After the group, fd 10 is closed and fd 3 is the control stream again.
+  - The suggested `{ … >&10; } 2>/dev/null || { … >&3; }` does not work. Bash saves a redirected descriptor at the lowest
+    free one from 10, so the `2>/dev/null` itself opens fd 10 (a copy of standard error) at top level, and the lines went
+    into the command's output on every ordinary end. Checked in bash, and the tests fail that way when it is put back.
+  - So the trap asks with `[ -e /dev/fd/10 ]`, which bash answers from its own descriptors without `/proc`, with no
+    redirection around the question. Each write puts `2>/dev/null` before its target, so a write that fails says nothing.
+  - Checked in bash: a top-level `exit`, the ordinary end, `false`, an exit in a function, each signal, `exec 3>file`
+    with each kind of end, and a command that closes fd 10 itself.
+- **The `SavedControl` comment is corrected.** Bash keeps its copy at fd 10 and does not move it, so commands cannot use fd
+  10. A command's own `exec 10>file` silently does nothing, and what it writes on fd 10 goes to Saffron's control stream,
+  never to its file or its output (`A_command_cannot_take_fd_10_for_itself`). The earlier note that bash moves its copy
+  was wrong (corrected above).
+  - A command that closes fd 10 loses its own lines when it exits inside the group, and its process's code is used. If it
+    has also opened its own fd 3, the lines go to that file, a harm only to the command's own file.
+- **More signal traps.** USR1, USR2 and ALRM now exit with 138, 140 and 142, and HUP and QUIT are tested with the
+  rest.
+  - PIPE has no trap. .NET's runtime ignores SIGPIPE and its children inherit it ignored (checked: a child of a
+    `dotnet` started with SIGPIPE at its default shows it ignored), and bash cannot trap a signal ignored when it starts.
+    A `kill -PIPE $$` is ignored.
+  - Pipelines behave as before: `yes | head -1` exits 0 (test added).
+  - Found on the way, not changed here: because every command inherits SIGPIPE ignored, `yes | head -1` ends with
+    `yes: standard output: Broken pipe` and `PIPESTATUS` 1 instead of a silent end. This was so before feature 0028.
+- **Tests.**
+  - `CommandExitTests`: the command's own fd 3 stays empty while the status arrives (red with the old order); fd 10
+    cannot be taken; a pipeline exits 0; the HUP, QUIT, USR1, USR2 and ALRM signals (USR1, USR2 and ALRM red before).
+  - `SandboxProbeTests.A_command_s_own_fd_3_never_gets_saffrons_lines` covers the fd 3 case in the real sandbox.
 
