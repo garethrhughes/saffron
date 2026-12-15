@@ -35,7 +35,7 @@ Look for a loop whose `until` accepts `<review> is skipped`, around an `if` that
 builder says about its own change.
 
 This is unsafe. The reviewer asks for changes in round 1; in round 2 the developer says the change no longer touches
-security, the `if` passes over `infosec`, `infosec is skipped` holds, and the loop ends with the change never approved:
+security, the `if` passes over `reviewer`, `reviewer is skipped` holds, and the loop ends with the change never passed:
 
 ```yaml
 name: Unsafe review
@@ -43,15 +43,15 @@ steps:
   - loop:
       until:
         any:
-          - infosec is skipped
-          - infosec.verdict == "approved"
+          - reviewer is skipped
+          - reviewer.verdict == "pass"
       max_rounds: 3
       steps:
         - agent: developer
-          with: { findings: infosec.findings }
+          with: { findings: reviewer.findings }
         - if: developer.touches_security == true
           steps:
-            - agent: infosec
+            - agent: reviewer
               with: { diff: thread.diff }
 ```
 
@@ -64,18 +64,18 @@ steps:
   - loop:
       until:
         any:
-          - infosec is skipped
-          - infosec.verdict == "approved"
+          - reviewer is skipped
+          - reviewer.verdict == "pass"
       max_rounds: 3
       steps:
         - agent: developer
-          with: { findings: infosec.findings }
+          with: { findings: reviewer.findings }
         - if:
             any:
               - developer.touches_security == true
-              - infosec.verdict == "requires_changes"
+              - reviewer.verdict == "block"
           steps:
-            - agent: infosec
+            - agent: reviewer
               with: { diff: thread.diff }
 ```
 
@@ -83,9 +83,9 @@ The same holds for any condition that lets a check be passed over: it must not r
 being checked. Trace each round of such a loop by hand, the review's "asks for changes" round first.
 
 An old approval never counts either. A condition reads a step passed over in its latest round as null, so
-`infosec.verdict == "approved"` holds only in a round where infosec ran. Do not work around that: an agent given an
+`reviewer.verdict == "pass"` holds only in a round where the reviewer ran. Do not work around that: an agent given an
 old verdict through `with:` sees it under `(from round N of <loop>; passed over since)`, and no step may turn that line back
-into a pass (by returning "approved" because the old one said so, say). Look for a step that copies a check's old
+into a pass (by returning "pass" because the old one said so, say). Look for a step that copies a check's old
 verdict into its own field, and for an `until` that reads that field in place of the check's.
 
 ## 5. The user signs off before it counts

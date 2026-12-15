@@ -3,6 +3,9 @@
 This is the format as Saffron reads and runs it. Saffron refuses a file with any key, block or value not named here,
 and says which line.
 
+Saffron ships three agents: `developer`, `reviewer` and `workflow-author`. The snippets here use the first two; a
+workflow that names any other agent needs that agent's file in the project's or the home `.saffron/agents/`.
+
 ## The file
 
 A workflow is one YAML file. Its top keys are:
@@ -124,29 +127,29 @@ round (it may still hold from an earlier round). The user is always asked, with 
 ### `if`
 
 ```yaml
-name: Plan when needed
+name: Look again when it touches security
 steps:
-  - id: plan
-    agent: architect
+  - id: build
+    agent: developer
     with: { brief: thread.task }
-  - if: plan.needs_proposal == true
+  - if: build.touches_security == true
     steps:
       - loop:
-          until: proposal_ok.decision == "accept"
+          until: security_ok.decision == "accept"
           max_rounds: 5
           on_exhausted: ask
           steps:
-            - id: proposal
-              agent: architect
+            - id: security_review
+              agent: reviewer
               context: continue
-              with: { brief: thread.task, feedback: proposal_ok.feedback }
-            - id: proposal_ok
+              with: { request: thread.task, diff: thread.diff, focus: '"security"', feedback: security_ok.feedback }
+            - id: security_ok
               gate:
-                show: [proposal.summary, proposal.proposal]
+                show: [security_review.verdict, security_review.findings]
                 answers: [accept, revise, stop]
     else:
-      - agent: developer
-        with: { brief: thread.task }
+      - agent: reviewer
+        with: { request: thread.task, diff: thread.diff }
 ```
 
 - `if`: a condition. Required.
@@ -163,23 +166,23 @@ none). A `report` in that branch is not passed over; it just does not run.
 ### `gate`
 
 ```yaml
-name: Sign off the plan
+name: Sign off the change
 steps:
   - loop:
-      until: plan_ok.decision == "accept"
+      until: change_ok.decision == "accept"
       max_rounds: 5
       on_exhausted: ask
       steps:
-        - id: plan
-          agent: architect
+        - id: change
+          agent: developer
           context: continue
-          with: { brief: thread.task, feedback: plan_ok.feedback }
-        - id: plan_ok
+          with: { brief: thread.task, feedback: change_ok.feedback }
+        - id: change_ok
           gate:
-            show: [plan.summary, plan.proposal]
+            show: [change.summary, change.files_changed]
             answers: [accept, revise, stop]
-  - agent: developer
-    with: { proposal: plan.proposal }
+  - agent: reviewer
+    with: { request: thread.task, diff: thread.diff, developer_summary: change.summary }
 ```
 
 - `id`: required.
@@ -283,7 +286,7 @@ steps:
 - There is no `save_to`: a workflow that has one does not load. The report is kept in Saffron's own store, never in the
   project, so writing it does not change the files a review covered. The thread shows it (Open report).
 - `headline`: optional; a `title` and a `field`, a `one_of` or boolean field of an agent step, such as
-  `infosec.verdict`, or a gate's `decision`. The report's first line, and a line under the Done row in Stages, then
+  `reviewer.verdict`, or a gate's `decision`. The report's first line, and a line under the Done row in Stages, then
   say `<title>: <the field's last value>`, its underscores as spaces. When the loop holding that step ran out of rounds
   with the field's own part of its `until` false, it adds `, accepted at the round limit` (`on_exhausted: ask`) or
   `, rounds ran out` (`on_exhausted: continue`). It says `skipped` when an `if` passed the step over, `not run` when it
@@ -374,7 +377,7 @@ and refused. Give a step a condition reads an id that starts with a letter.
 
 A value that is missing, none, or from a step that has not run or was passed over in its latest execution is null,
 so an old pass can never end a loop. `== null` holds for it;
-every other test, `!=` included, does not. `is skipped` takes a step id with no field: `infosec is skipped`.
+every other test, `!=` included, does not. `is skipped` takes a step id with no field: `reviewer is skipped`.
 
 ```yaml
 name: Conditions

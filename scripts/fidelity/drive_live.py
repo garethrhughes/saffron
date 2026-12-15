@@ -23,8 +23,9 @@ data folder:
           section runs sower then reaper; both step header rows show their outcome, and reaper returns the word sower
           returned, which it was given only through with: (feature 0013, AC-1, AC-5, AC-6, AC-8)
   feature  slice 4's exit (feature 0018, AC-10; ADR 0061, point 8), on a third project with a HOME of its own: the
-          Feature cycle check-live.sh wrote into its .saffron (ADR 0071) runs from a task to "ready to commit", each gate approved as a person would, the project's
-          check command allowed once each time it runs; the strip and Stages are looked at on the way (S4c-1)
+          Feature cycle check-live.sh wrote into its .saffron (ADR 0071) runs from a task to "ready to commit", each
+          gate approved as a person would, the project's check command allowed once each time it runs; the strip and
+          Stages are looked at on the way (S4c-1)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.

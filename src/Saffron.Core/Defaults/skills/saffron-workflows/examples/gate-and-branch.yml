@@ -1,6 +1,8 @@
-# An if and else after a gate: the developer builds, you look at the change, and only a change you accept is reviewed.
+# An if and else after a gate: the developer builds and you look at the change. A change you accept goes to the reviewer;
+# otherwise the developer makes it again with your feedback, and the reviewer reviews that. Either way the change that is
+# left has been reviewed last.
 name: Build, sign off, review
-description: The developer builds the change and you look at it. A change you accept is reviewed; otherwise the developer makes it again with your feedback.
+description: The developer builds the change and you look at it. A change you accept is reviewed; otherwise the developer makes it again with your feedback and it is reviewed.
 steps:
   - id: build
     agent: developer
@@ -24,3 +26,9 @@ steps:
         with:
           brief: thread.task
           feedback: build_ok.feedback
+      - id: review_redo
+        agent: reviewer
+        with:
+          request: thread.task
+          diff: thread.diff
+          developer_summary: redo.summary
