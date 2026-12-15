@@ -200,6 +200,7 @@ public sealed class RegistrySettingsTests : IAsyncDisposable
     [Fact]
     public async Task The_self_test_of_a_command_with_registries_is_given_the_list()
     {
+        _fixture.RegistrySocketFolder = Path.Combine(_fixture.Root, "run");
         await _fixture.StartAsync();
 
         await RunAgentCommandAsync();

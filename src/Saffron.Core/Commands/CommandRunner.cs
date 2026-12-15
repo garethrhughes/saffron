@@ -180,7 +180,8 @@ public sealed partial class CommandRunner
     public async Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe, bool network = false, bool registries = false)
     {
         ArgumentNullException.ThrowIfNull(probe);
-        registries = registries && !network;
+        // Without routes no run gets a proxy, so a self-test "with registries" would be the ordinary one under another key.
+        registries = registries && !network && Registries is not null;
         if (!registries)
         {
             return await CachedCheckAsync(probe, network ? NetworkCheck : OrdinaryCheck).ConfigureAwait(false);
@@ -189,8 +190,14 @@ public sealed partial class CommandRunner
         // Review round 1, item 4: a forwarder that fails its own self-test takes registry access away, never commands. The ordinary
         // self-test is then the gate, and every run goes without registries (WithRegistry reads this check's result).
         SandboxCheck withRegistries = await CachedCheckAsync(probe, RegistriesCheck).ConfigureAwait(false);
-        return withRegistries.Reason is null ? withRegistries : await CachedCheckAsync(probe, OrdinaryCheck).ConfigureAwait(false);
+        return IsForwarderFailure(withRegistries.Reason) ? await CachedCheckAsync(probe, OrdinaryCheck).ConfigureAwait(false) : withRegistries;
     }
+
+    /// <summary>
+    /// A self-test with registries that the forwarder may have failed: its probe failed, or the sandbox read a start failure (the
+    /// forwarder's refusal). Any other reason (a host socket, the platform) is the sandbox's own, and refuses commands as ever.
+    /// </summary>
+    private static bool IsForwarderFailure(string? reason) => reason is SandboxReasons.SelfTestFailed or SandboxReasons.StartFailed;
 
     private const int OrdinaryCheck = 0;
     private const int NetworkCheck = 1;
@@ -201,7 +208,7 @@ public sealed partial class CommandRunner
     {
         lock (_gate)
         {
-            return _checks[RegistriesCheck] is { IsCompletedSuccessfully: true, Result.Reason: not null };
+            return _checks[RegistriesCheck] is { IsCompletedSuccessfully: true } done && IsForwarderFailure(done.Result.Reason);
         }
     }
 
@@ -239,7 +246,7 @@ public sealed partial class CommandRunner
         {
             SelfTestPassed(_logger, milliseconds);
         }
-        else if (probe.RegistrySocket is not null || (probe.Registries.Count > 0 && !probe.Network))
+        else if (probe.Registries.Count > 0 && !probe.Network && IsForwarderFailure(reason))
         {
             // Review round 1, item 4: not a refusal of commands; the ordinary self-test decides that.
             RegistriesOff(_logger, RegistryRefusals.ForwarderFailed);
