@@ -26,11 +26,15 @@ internal sealed partial class ThreadEngine
     private Task<SandboxCheck> SelfTestFor(SandboxPolicy policy) =>
         commands.CheckedAsync(() => (SelfTestPolicy() with { Registries = policy.Registries }, SelfTestHidden()), registries: policy.Registries.Count > 0);
 
+    /// <summary><paramref name="policy"/> with the registry list read now (review round 1, item 8): the turn's policy was built when it began.</summary>
+    private SandboxPolicy? WithCurrentRegistries(SandboxPolicy? policy) =>
+        policy is null || Registries is null ? policy : policy with { Registries = Registries.Current };
+
     private async ValueTask<CommandReply> RunCommandAsync(
         ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, double? timeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        SandboxPolicy? policy = turn.CommandPolicy;
+        SandboxPolicy? policy = WithCurrentRegistries(turn.CommandPolicy);
         SandboxCheck check = policy is null
             ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
             : await SelfTestFor(policy).WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -86,7 +90,8 @@ internal sealed partial class ThreadEngine
 
         // Issue #2: the runtime's stubs still empty now are kept out of this command's git.
         // Feature 0025, AC-9: a network run has no proxy, so no list.
-        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : policy!.Registries };
+        // Review round 1, item 8: the list as it is now, so access turned off or a host removed while this waited applies to it.
+        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries };
 
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
         CommandResult result;

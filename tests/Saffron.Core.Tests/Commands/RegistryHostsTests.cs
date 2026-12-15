@@ -12,11 +12,11 @@ namespace Saffron.Core.Tests.Commands;
 public sealed class RegistryHostsTests
 {
     [Fact]
-    public void The_defaults_are_the_public_npm_nuget_pypi_and_crates_hosts()
+    public void The_defaults_are_the_public_npm_nuget_pypi_and_crates_download_hosts_without_the_publishing_api()
     {
         RegistryHosts.Defaults.ShouldBe(
         [
-            "registry.npmjs.org", "api.nuget.org", "globalcdn.nuget.org", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io",
+            "registry.npmjs.org", "api.nuget.org", "globalcdn.nuget.org", "pypi.org", "files.pythonhosted.org", "index.crates.io",
             "static.crates.io",
         ]);
     }
@@ -67,6 +67,42 @@ public sealed class RegistryHostsTests
     public void An_entry_that_is_not_a_host_name_is_refused_with_its_reason(string typed, string reason)
     {
         RegistryHosts.Check(typed).ShouldBe(new RegistryEntryCheck(null, reason));
+    }
+
+    // Infosec L-1: a *. entry over a suffix many unrelated sites share would let commands reach any of them.
+    [Theory]
+    [InlineData("*.co.uk")]
+    [InlineData("*.org.uk")]
+    [InlineData("*.com.au")]
+    [InlineData("*.co.jp")]
+    [InlineData("*.ne.jp")]
+    [InlineData("*.co.nz")]
+    [InlineData("*.github.io")]
+    [InlineData("*.GitLab.io")]
+    [InlineData("*.s3.amazonaws.com")]
+    [InlineData("*.cloudfront.net")]
+    [InlineData("*.workers.dev")]
+    [InlineData("*.pages.dev")]
+    [InlineData("*.vercel.app")]
+    [InlineData("*.netlify.app")]
+    [InlineData("*.herokuapp.com")]
+    [InlineData("*.azurewebsites.net")]
+    [InlineData("*.appspot.com")]
+    [InlineData("*.web.app")]
+    [InlineData("*.firebaseapp.com")]
+    [InlineData("*.blob.core.windows.net")]
+    public void A_star_entry_over_a_shared_suffix_is_refused_with_its_reason(string typed)
+    {
+        RegistryHosts.Check(typed).ShouldBe(new RegistryEntryCheck(null, RegistryHosts.SharedSuffixRefusal));
+    }
+
+    [Theory]
+    [InlineData("example.github.io", "example.github.io")]
+    [InlineData("*.example.co.uk", "*.example.co.uk")]
+    [InlineData("*.mirror.example.com", "*.mirror.example.com")]
+    public void A_site_under_a_shared_suffix_may_be_listed(string typed, string kept)
+    {
+        RegistryHosts.Check(typed).ShouldBe(new RegistryEntryCheck(kept, null));
     }
 
     [Fact]

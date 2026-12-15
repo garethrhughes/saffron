@@ -72,6 +72,9 @@ public static class RegistryRefusals
 
     /// <summary>The run's socket could not be made in Saffron's run folder.</summary>
     public const string SocketFailed = "socket_failed";
+
+    /// <summary>The self-test with registry access failed: the forwarder cannot serve here (review round 1, item 4).</summary>
+    public const string ForwarderFailed = "forwarder_failed";
 }
 
 /// <summary>
@@ -84,6 +87,30 @@ public sealed class RegistryRoutes(string socketFolder, IRegistryNetwork network
     private const int LongestSocketPath = 107;
 
     public string SocketFolder { get; } = socketFolder;
+
+    /// <summary>
+    /// Infosec I-4: removes the proxy sockets a previous run of Saffron left behind (a crash, a kill). Called at start, once the
+    /// data folder's lock is held, so no other Saffron of this install is serving them. Anything else in the folder is left.
+    /// </summary>
+    public void SweepStale()
+    {
+        if (!Directory.Exists(SocketFolder))
+        {
+            return;
+        }
+
+        foreach (string stale in Directory.EnumerateFiles(SocketFolder, "registry-*.sock"))
+        {
+            try
+            {
+                File.Delete(stale);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                // Left for the next start.
+            }
+        }
+    }
 
     /// <summary>A proxy for one run on a new socket in <see cref="SocketFolder"/>; throws when it cannot be made.</summary>
     internal RegistryProxy Open(IReadOnlyList<string> registries, ILogger logger)

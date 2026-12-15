@@ -187,12 +187,13 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     }
 
     [Fact]
-    public void The_sandbox_paragraph_says_the_users_registries_are_reachable_through_the_proxy_already_set()
+    public void The_sandbox_paragraph_says_the_users_registries_are_usually_reachable_through_the_proxy_already_set()
     {
-        // Feature 0025, AC-13.
+        // Feature 0025, AC-13; infosec I-2: never a promise, since the user can turn access off and a run can go without it.
         SaffronPreamble.For(null).ShouldContain(
-            "Package registries on the user's list (npm, NuGet, PyPI and crates.io unless they changed it) are reachable over HTTPS through a "
-            + "proxy the environment already sets, while the user allows it, so a restore or install from them needs nothing more.");
+            "Package registries on the user's list (npm, NuGet, PyPI and Rust's crates unless they changed it) are usually reachable over HTTPS "
+            + "through a proxy the environment already sets, so a restore or install from them needs nothing more. The user can turn this "
+            + "off, and a run can go without it: if one cannot reach a registry, say so rather than retrying.");
     }
 
     [Fact]

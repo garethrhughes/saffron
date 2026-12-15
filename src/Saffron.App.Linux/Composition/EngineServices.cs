@@ -131,7 +131,7 @@ public static class EngineServices
                 CommandSandbox = new Saffron.Sandbox.LinuxCommandSandbox(
                     loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>(),
                     Saffron.Sandbox.ScopeWrapper.ForThisProcess(Environment.ProcessPath, entryAssembly, Environment.GetEnvironmentVariable, runtimeDirectory),
-                    Saffron.Sandbox.RegistryForwarder.ForThisProcess(Environment.ProcessPath, entryAssembly, runtimeDirectory)),
+                    Saffron.Sandbox.RegistryForwarder.ForThisProcess(Environment.ProcessPath, entryAssembly, runtimeDirectory, Saffron.Sandbox.RegistryForwarder.AppFilesOf(entryAssembly))),
 
                 // Feature 0025, AC-2: each command run's registry proxy socket is made in the hub's own private folder.
                 RegistrySocketFolder = (hub as Saffron.Core.Bridge.BridgeHub)?.Endpoint.Directory,

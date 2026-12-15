@@ -180,6 +180,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly MachineNotices _notices;
     private readonly Commands.ToolchainSettingsService _toolchains;
     private readonly Commands.Registry.RegistrySettingsService _registries;
+
+    /// <summary>Where runs get their proxy sockets; null without a socket folder (feature 0025).</summary>
+    private readonly Commands.Registry.RegistryRoutes? _registryRoutes;
     private readonly Commits.ReviewRuleService _reviewRules;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
@@ -224,7 +227,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
             new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>(), options.Signals)
             {
-                Registries = options.RegistrySocketFolder is string socketFolder ? new Commands.Registry.RegistryRoutes(socketFolder, options.RegistryNetwork, time) : null,
+                Registries = _registryRoutes = options.RegistrySocketFolder is string socketFolder ? new Commands.Registry.RegistryRoutes(socketFolder, options.RegistryNetwork, time) : null,
             },
             options.HomeDirectory, _notices,
             yaml, loggers.CreateLogger<ThreadEngine>())
@@ -357,6 +360,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _notices.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _toolchains.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _registries.LoadAsync(cancellationToken).ConfigureAwait(false);
+        _registryRoutes?.SweepStale();
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         // The projects before the selection that may name one.

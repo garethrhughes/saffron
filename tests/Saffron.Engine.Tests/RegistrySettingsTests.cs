@@ -125,10 +125,10 @@ public sealed class RegistrySettingsTests : IAsyncDisposable
         WriteFlow("exit 0");
         await _fixture.StartAsync();
 
-        RegistrySettingsList list = await Settings.RemoveAsync("crates.io", Token);
+        RegistrySettingsList list = await Settings.RemoveAsync("pypi.org", Token);
         await RunFlowAsync(new ScratchpadSource(), new Placement(WorkspaceKind.Scratchpad, null));
 
-        (list.Entries.Contains("crates.io"), RunPolicy().Registries.Contains("crates.io")).ShouldBe((false, false));
+        (list.Entries.Contains("pypi.org"), RunPolicy().Registries.Contains("pypi.org")).ShouldBe((false, false));
     }
 
     [Fact]
@@ -218,13 +218,48 @@ public sealed class RegistrySettingsTests : IAsyncDisposable
         _fixture.CommandSandbox.Started.First(IsSelfTest).Registries.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Access_turned_off_while_a_command_waits_applies_to_that_command()
+    {
+        await _fixture.StartAsync();
+
+        await RunAgentCommandAsync(async () => await Settings.SetOnAsync(false, Token));
+
+        RunPolicy().Registries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_host_removed_while_a_command_waits_is_not_given_to_it()
+    {
+        await _fixture.StartAsync();
+
+        await RunAgentCommandAsync(async () => await Settings.RemoveAsync("pypi.org", Token));
+
+        RunPolicy().Registries.ShouldNotContain("pypi.org");
+    }
+
+    [Fact]
+    public async Task A_command_still_runs_without_registries_when_their_self_test_fails()
+    {
+        _fixture.CommandSandbox.SelfTestOutputWithRegistry = "broken";
+        _fixture.RegistrySocketFolder = Path.Combine(_fixture.Root, "run");
+        await _fixture.StartAsync();
+
+        CommandReply reply = await RunAgentCommandAsync();
+
+        (reply.IsError, RunPolicy().RegistrySocket).ShouldBe((false, (string?)null));
+    }
+
     private static bool IsSelfTest(SandboxPolicy policy) => policy.WorkingDirectory.EndsWith("sandbox-check", StringComparison.Ordinal);
 
     /// <summary>The run step's command, not the self-test's.</summary>
     private SandboxPolicy RunPolicy() => _fixture.CommandSandbox.Started.Last(policy => !IsSelfTest(policy));
 
-    /// <summary>One agent turn that runs <c>true</c> through the run tool, allowed once; the self-test runs before it.</summary>
-    private async Task RunAgentCommandAsync()
+    /// <summary>
+    /// One agent turn that runs <c>true</c> through the run tool, allowed once; the self-test runs before it. <paramref name="whileWaiting"/>
+    /// runs while the command waits on its card, after the turn began.
+    /// </summary>
+    private async Task<CommandReply> RunAgentCommandAsync(Func<Task>? whileWaiting = null)
     {
         TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
         PermissionRequest request = FakeAsk.Command("c1", "true").Request;
@@ -238,10 +273,17 @@ public sealed class RegistrySettingsTests : IAsyncDisposable
         await using (ThreadView view = _fixture.Observe(thread))
         {
             await view.WaitForAsync(seen => seen.Approval is not null);
+            if (whileWaiting is not null)
+            {
+                await whileWaiting();
+            }
+
             (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
             await reply.Task.WaitAsync(Token);
             await view.WaitForStateAsync(ThreadState.Done);
         }
+
+        return await reply.Task;
     }
 
     private async Task RunFlowAsync(ThreadSource source, Placement placement)

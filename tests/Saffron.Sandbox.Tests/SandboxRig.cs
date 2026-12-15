@@ -73,7 +73,7 @@ internal sealed class SandboxRig : IDisposable
     /// then has no registry access (<see cref="RegistryRefusals.ForwarderMissing"/>).
     /// </summary>
     public static readonly Lazy<RegistryForwarder?> BuiltAppForwarder = new(() =>
-        BuiltApp() is string app ? RegistryForwarder.ForThisProcess(app, app + ".dll", System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory()) : null);
+        BuiltApp() is string app ? RegistryForwarder.ForThisProcess(app, app + ".dll", System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), RegistryForwarder.AppFilesOf(app + ".dll")) : null);
 
     private static string? BuiltApp()
     {

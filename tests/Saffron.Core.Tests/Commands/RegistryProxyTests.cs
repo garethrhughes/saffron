@@ -30,7 +30,22 @@ public sealed class RegistryProxyTests : IAsyncLifetime
         _network.Answers["registry.npmjs.org"] = [Public];
     }
 
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    /// <summary>
+    /// How long any one test may wait on a signal before it fails (review round 1, item 6): a bound that turns a missing signal
+    /// into a failure, never a wait that decides the result.
+    /// </summary>
+    private static readonly TimeSpan WaitBound = TimeSpan.FromSeconds(30);
+
+    private readonly CancellationTokenSource _bound = Bounded();
+
+    private static CancellationTokenSource Bounded()
+    {
+        CancellationTokenSource bound = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        bound.CancelAfter(WaitBound);
+        return bound;
+    }
+
+    private CancellationToken Token => _bound.Token;
 
     private string SocketPath => Path.Combine(_folder, "registry.sock");
 
@@ -49,12 +64,15 @@ public sealed class RegistryProxyTests : IAsyncLifetime
         }
 
         _network.Dispose();
+        _bound.Dispose();
         Directory.Delete(_folder, recursive: true);
     }
 
-    private RegistryProxy Start(params string[] list)
+    private RegistryProxy Start(params string[] list) => StartLogging(NullLogger.Instance, list);
+
+    private RegistryProxy StartLogging(Microsoft.Extensions.Logging.ILogger logger, params string[] list)
     {
-        _proxy = RegistryProxy.Listen(SocketPath, new RegistryList(list.Length == 0 ? ["registry.npmjs.org"] : list), _network, _time, NullLogger.Instance);
+        _proxy = RegistryProxy.Listen(SocketPath, new RegistryList(list.Length == 0 ? ["registry.npmjs.org"] : list), _network, _time, logger);
         return _proxy;
     }
 
@@ -74,7 +92,7 @@ public sealed class RegistryProxyTests : IAsyncLifetime
     }
 
     /// <summary>The reply's head, up to its empty line.</summary>
-    private static async Task<string> ReplyAsync(Socket client)
+    private async Task<string> ReplyAsync(Socket client)
     {
         StringBuilder reply = new();
         byte[] one = new byte[1];
@@ -112,7 +130,7 @@ public sealed class RegistryProxyTests : IAsyncLifetime
     }
 
     /// <summary>The socket's far end has closed: a read returns nothing (or the connection is reset).</summary>
-    private static async Task<bool> EndedAsync(Socket socket)
+    private async Task<bool> EndedAsync(Socket socket)
     {
         try
         {
@@ -304,6 +322,8 @@ public sealed class RegistryProxyTests : IAsyncLifetime
 
         tunnels[0].Client.Dispose();
         (await EndedAsync(tunnels[0].Upstream)).ShouldBeTrue();
+        // The upstream closes its side once the client's has ended, as a server does: then the tunnel has ended both ways.
+        tunnels[0].Upstream.Dispose();
         await _proxy!.ConnectionsAtMostAsync(RegistryLimits.Default.MostConnections - 1, Token);
 
         StatusOf((await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n")).Reply).ShouldBe("HTTP/1.1 200 Connection established");
@@ -446,6 +466,97 @@ public sealed class RegistryProxyTests : IAsyncLifetime
         _proxy!.Tally().Refused[0].Length.ShouldBe(RegistryHosts.LongestName);
     }
 
+    // --- review round 1: half-close, unexpected failures, the resolver's name, the log
+
+    [Fact]
+    public async Task A_client_that_ends_its_sending_side_still_gets_the_upstream_reply()
+    {
+        Start();
+        (Socket client, Socket upstream) = await TunnelAsync();
+        await client.SendAsync("REQ"u8.ToArray(), Token);
+        client.Shutdown(SocketShutdown.Send);
+        (await ReadToEndAsync(upstream)).ShouldBe("REQ");
+
+        await upstream.SendAsync("RESPONSE"u8.ToArray(), Token);
+        upstream.Shutdown(SocketShutdown.Send);
+
+        (await ReadToEndAsync(client)).ShouldBe("RESPONSE");
+    }
+
+    [Fact]
+    public async Task A_tunnel_closes_once_both_sides_have_ended()
+    {
+        Start();
+        (Socket client, Socket upstream) = await TunnelAsync();
+        client.Shutdown(SocketShutdown.Send);
+        await ReadToEndAsync(upstream);
+
+        upstream.Shutdown(SocketShutdown.Send);
+
+        await _proxy!.ConnectionsAtMostAsync(0, Token);
+    }
+
+    [Fact]
+    public async Task A_resolver_that_throws_anything_counts_as_failed_and_the_run_still_closes()
+    {
+        _network.Throw = new InvalidOperationException("resolver broke");
+        Start();
+
+        (_, string reply) = await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n");
+        await _proxy!.DisposeAsync();
+
+        (reply, _proxy.Tally().Failed, File.Exists(SocketPath)).ShouldBe((string.Empty, 1, false));
+    }
+
+    [Fact]
+    public async Task An_upstream_that_throws_anything_counts_as_failed_and_the_run_still_closes()
+    {
+        _network.ThrowOnConnect = new InvalidOperationException("upstream broke");
+        Start();
+
+        (_, string reply) = await AskAsync("CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n");
+        await _proxy!.DisposeAsync();
+
+        (reply, _proxy.Tally().Failed, File.Exists(SocketPath)).ShouldBe((string.Empty, 1, false));
+    }
+
+    [Fact]
+    public async Task A_name_is_resolved_as_a_full_name_so_no_search_domain_is_added()
+    {
+        Start();
+
+        await TunnelAsync();
+
+        _network.Resolved.ShouldBe(["registry.npmjs.org."]);
+    }
+
+    [Fact]
+    public async Task The_closing_line_has_the_counts_and_never_a_host()
+    {
+        RecordingLogger logger = new();
+        StartLogging(logger);
+        await TunnelAsync();
+        await AskAsync("CONNECT secret-host.example:443 HTTP/1.1\r\n\r\n");
+
+        await _proxy!.DisposeAsync();
+
+        logger.Entries.Where(entry => entry.Id == 1130).Select(entry => entry.Text).ShouldBe(
+            ["Registry proxy for a command closed: 1 tunnels opened, 1 refused, 0 failed, 0 bytes out, 0 bytes in"]);
+    }
+
+    private async Task<string> ReadToEndAsync(Socket socket)
+    {
+        StringBuilder read = new();
+        byte[] buffer = new byte[64];
+        int got;
+        while ((got = await socket.ReceiveAsync(buffer, Token)) > 0)
+        {
+            read.Append(Encoding.ASCII.GetString(buffer, 0, got));
+        }
+
+        return read.ToString();
+    }
+
     /// <summary>A resolver with fixed answers, and an upstream that is a Unix socket the test accepts from.</summary>
     private sealed class FakeRegistryNetwork : IRegistryNetwork, IDisposable
     {
@@ -467,21 +578,35 @@ public sealed class RegistryProxyTests : IAsyncLifetime
 
         public bool HangConnect { get; set; }
 
+        public Exception? Throw { get; set; }
+
+        public Exception? ThrowOnConnect { get; set; }
+
         public TaskCompletionSource ConnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken)
         {
+            if (Throw is not null)
+            {
+                throw Throw;
+            }
+
             lock (Resolved)
             {
                 Resolved.Add(host);
             }
 
-            return Task.FromResult<IReadOnlyList<IPAddress>>(Answers.TryGetValue(host, out IPAddress[]? answer) ? answer : []);
+            return Task.FromResult<IReadOnlyList<IPAddress>>(Answers.TryGetValue(host.TrimEnd('.'), out IPAddress[]? answer) ? answer : []);
         }
 
         public async Task<Socket> ConnectAsync(IPAddress address, int port, CancellationToken cancellationToken)
         {
             ConnectStarted.TrySetResult();
+            if (ThrowOnConnect is not null)
+            {
+                throw ThrowOnConnect;
+            }
+
             if (HangConnect)
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken);

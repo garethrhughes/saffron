@@ -57,6 +57,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     public string SelfTestScript => "echo " + (SelfTestOutput ?? "saffron-sandbox-ok");
 
+    /// <summary>When set, a self-test with registry access (its first argument <c>--registry</c>) prints this in place of passing (feature 0025).</summary>
+    public string? SelfTestOutputWithRegistry { get; set; }
+
     public string? Unavailable() => Missing;
 
     public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments)
@@ -77,6 +80,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             string? heldBy = FailNextSelfTestHeldBy;
             FailNextSelfTestHeldBy = null;
             throw new SandboxStartException(selfTestReason) { HeldBy = heldBy };
+        }
+
+        if (selfTest && arguments.Count > 3 && arguments[3] == "--registry" && SelfTestOutputWithRegistry is string registryOutput)
+        {
+            arguments = [arguments[0], "echo " + registryOutput, .. arguments.Skip(2)];
         }
 
         lock (_gate)

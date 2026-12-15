@@ -177,11 +177,38 @@ public sealed partial class CommandRunner
     /// Feature 0025, AC-12: the self-test of a run with registry access, its probe's policy carrying the list; kept apart from the
     /// others. Never with <paramref name="network"/>, which has no proxy (AC-9).
     /// </param>
-    public Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe, bool network = false, bool registries = false)
+    public async Task<SandboxCheck> CheckedAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe, bool network = false, bool registries = false)
     {
         ArgumentNullException.ThrowIfNull(probe);
         registries = registries && !network;
-        int key = network ? 1 : registries ? 2 : 0;
+        if (!registries)
+        {
+            return await CachedCheckAsync(probe, network ? NetworkCheck : OrdinaryCheck).ConfigureAwait(false);
+        }
+
+        // Review round 1, item 4: a forwarder that fails its own self-test takes registry access away, never commands. The ordinary
+        // self-test is then the gate, and every run goes without registries (WithRegistry reads this check's result).
+        SandboxCheck withRegistries = await CachedCheckAsync(probe, RegistriesCheck).ConfigureAwait(false);
+        return withRegistries.Reason is null ? withRegistries : await CachedCheckAsync(probe, OrdinaryCheck).ConfigureAwait(false);
+    }
+
+    private const int OrdinaryCheck = 0;
+    private const int NetworkCheck = 1;
+    private const int RegistriesCheck = 2;
+
+    /// <summary>Whether the self-test with registry access ran and failed: its forwarder cannot serve, so no run is given one.</summary>
+    private bool RegistriesFailed()
+    {
+        lock (_gate)
+        {
+            return _checks[RegistriesCheck] is { IsCompletedSuccessfully: true, Result.Reason: not null };
+        }
+    }
+
+    private Task<SandboxCheck> CachedCheckAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe, int key)
+    {
+        bool network = key == NetworkCheck;
+        bool registries = key == RegistriesCheck;
         lock (_gate)
         {
             if (_checks[key] is { IsCompletedSuccessfully: true, Result.Reason: SandboxReasons.HostSocketUnsafe })
@@ -211,6 +238,11 @@ public sealed partial class CommandRunner
         if (reason is null)
         {
             SelfTestPassed(_logger, milliseconds);
+        }
+        else if (probe.RegistrySocket is not null || (probe.Registries.Count > 0 && !probe.Network))
+        {
+            // Review round 1, item 4: not a refusal of commands; the ordinary self-test decides that.
+            RegistriesOff(_logger, RegistryRefusals.ForwarderFailed);
         }
         else
         {
@@ -401,6 +433,12 @@ public sealed partial class CommandRunner
     {
         if (policy.Registries.Count == 0 || policy.Network || Registries is null || _sandbox is null)
         {
+            return (policy, null);
+        }
+
+        if (RegistriesFailed())
+        {
+            RegistriesOff(_logger, RegistryRefusals.ForwarderFailed);
             return (policy, null);
         }
 

@@ -25,7 +25,8 @@ public sealed class RegistryRowTests
     }
 
     private static List<Label> Lines(View view) =>
-        [.. ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>().Where(label => DesignId.GetId(label) == TranscriptRowTemplate.ToolRegistryId)];
+        [.. ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>()
+            .Where(label => DesignId.GetId(label) is TranscriptRowTemplate.ToolReachedId or TranscriptRowTemplate.ToolRefusedId)];
 
     private static readonly RegistryUse Both = new(["registry.npmjs.org", "pypi.org"], 3, ["example.com"], 0);
 

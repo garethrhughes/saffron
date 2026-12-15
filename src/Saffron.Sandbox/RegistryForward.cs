@@ -89,6 +89,20 @@ public static class RegistryForward
     /// </summary>
     public static int Run(IReadOnlyList<string> args)
     {
+        try
+        {
+            return Serve(args);
+        }
+#pragma warning disable CA1031 // Review round 1, item 4: whatever fails at run time, the sandbox is told it was the forwarder, never the command.
+        catch (Exception failed)
+        {
+            return Failed("failed at run time (" + failed.GetType().Name + ")");
+        }
+#pragma warning restore CA1031
+    }
+
+    private static int Serve(IReadOnlyList<string> args)
+    {
         if (Parse(args) is not ForwardRequest request)
         {
             return Failed("only " + CommandRunner.Shell + " may be started, with plain variables");
@@ -162,9 +176,9 @@ public static class RegistryForward
             try
             {
                 await proxy.ConnectAsync(new UnixDomainSocketEndPoint(RegistrySandbox.SocketInSandbox)).ConfigureAwait(false);
-                Task up = CopyAsync(accepted, proxy);
-                Task down = CopyAsync(proxy, accepted);
-                await Task.WhenAny(up, down).ConfigureAwait(false);
+                // Review round 1, item 3: one side's end is passed on as a half-close; the connection ends when both ways have.
+                // The proxy's idle timeout and the run's end close it from the other side.
+                await Task.WhenAll(CopyAsync(accepted, proxy), CopyAsync(proxy, accepted)).ConfigureAwait(false);
             }
             catch (Exception ended) when (ended is SocketException or ObjectDisposedException or IOException)
             {
@@ -188,7 +202,9 @@ public static class RegistryForward
         }
         catch (Exception ended) when (ended is SocketException or ObjectDisposedException)
         {
-            // The other copy closes both.
+            // A side failed: both close, so the other copy ends too.
+            from.Dispose();
+            to.Dispose();
         }
     }
 
@@ -229,19 +245,14 @@ public sealed record RegistryForwarder(string Program, IReadOnlyList<string> Lea
 
     /// <summary>
     /// The forwarder for the process at <paramref name="processPath"/> whose entry assembly is <paramref name="entryAssembly"/>, on
-    /// the runtime in <paramref name="runtimeDirectory"/>; null without a process path, or under the host without an assembly.
+    /// the runtime in <paramref name="runtimeDirectory"/>, shown with <paramref name="appFiles"/> (<see cref="AppFilesOf"/>) and
+    /// never its whole folder (infosec L-3); null without a process path, without those files, or under the host without an assembly.
     /// </summary>
-    public static RegistryForwarder? ForThisProcess(string? processPath, string? entryAssembly, string? runtimeDirectory)
+    public static RegistryForwarder? ForThisProcess(string? processPath, string? entryAssembly, string? runtimeDirectory, IReadOnlyList<string>? appFiles)
     {
-        if (string.IsNullOrEmpty(processPath))
+        if (string.IsNullOrEmpty(processPath) || string.IsNullOrEmpty(entryAssembly) || appFiles is null || appFiles.Count == 0)
         {
             return null;
-        }
-
-        bool underHost = Path.GetFileNameWithoutExtension(processPath) == Host;
-        if (string.IsNullOrEmpty(entryAssembly))
-        {
-            return underHost ? null : new RegistryForwarder(processPath, [], [Folder(processPath)]);
         }
 
         string runtime = (runtimeDirectory ?? string.Empty).TrimEnd('/');
@@ -251,14 +262,91 @@ public sealed record RegistryForwarder(string Program, IReadOnlyList<string> Lea
             string root = string.Join('/', steps[..^3]);
             return new RegistryForwarder(
                 Path.Combine(root, Host), [entryAssembly],
-                [.. new[] { Folder(entryAssembly), Path.Combine(root, Host), Path.Combine(root, HostFolder), runtime }.Distinct(StringComparer.Ordinal)]);
+                [.. appFiles.Concat([Path.Combine(root, Host), Path.Combine(root, HostFolder), runtime]).Distinct(StringComparer.Ordinal)]);
         }
 
-        // Self-contained: the app's own program loads its runtime from its own folder.
-        return underHost ? null : new RegistryForwarder(processPath, [], [.. new[] { Folder(processPath), Folder(entryAssembly) }.Distinct(StringComparer.Ordinal)]);
+        // Self-contained: the app's own program loads its runtime from its own folder, whose files its manifest lists.
+        return Path.GetFileNameWithoutExtension(processPath) == Host
+            ? null
+            : new RegistryForwarder(processPath, [], [.. new[] { processPath }.Concat(appFiles).Distinct(StringComparer.Ordinal)]);
     }
 
-    private static string Folder(string path) => Path.GetDirectoryName(path) ?? "/";
+    /// <summary>
+    /// Infosec L-3: the files the app at <paramref name="entryAssembly"/> loads, and nothing else of its folder: the assembly, its
+    /// <c>.deps.json</c> and <c>.runtimeconfig.json</c>, and every asset its manifest lists (runtime, native, resource and
+    /// runtime-specific) that is there. Null when the manifest is missing or cannot be read, and the forwarder is then not offered.
+    /// </summary>
+    public static IReadOnlyList<string>? AppFilesOf(string? entryAssembly)
+    {
+        if (string.IsNullOrEmpty(entryAssembly) || Path.GetDirectoryName(entryAssembly) is not string folder)
+        {
+            return null;
+        }
+
+        string stem = Path.Combine(folder, Path.GetFileNameWithoutExtension(entryAssembly));
+        string manifest = stem + ".deps.json";
+        List<string> assets;
+        try
+        {
+            using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(manifest));
+            if (!document.RootElement.TryGetProperty("targets", out System.Text.Json.JsonElement targets) || targets.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            assets = [.. targets.EnumerateObject().SelectMany(target => target.Value.ValueKind == System.Text.Json.JsonValueKind.Object ? target.Value.EnumerateObject() : [])
+                .SelectMany(library => AssetsOf(library.Value))];
+        }
+        catch (Exception unreadable) when (unreadable is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+
+        return [.. new[] { entryAssembly, manifest, stem + ".runtimeconfig.json" }.Concat(assets.Select(asset => Path.Combine(folder, asset)))
+            .Distinct(StringComparer.Ordinal).Where(File.Exists)];
+    }
+
+    /// <summary>Where each asset of one library of the manifest lies in the app's folder, as the SDK copies it there.</summary>
+    private static IEnumerable<string> AssetsOf(System.Text.Json.JsonElement library)
+    {
+        if (library.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            yield break;
+        }
+
+        foreach (string kind in (string[])["runtime", "native"])
+        {
+            if (library.TryGetProperty(kind, out System.Text.Json.JsonElement listed) && listed.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                foreach (System.Text.Json.JsonProperty asset in listed.EnumerateObject())
+                {
+                    yield return Path.GetFileName(asset.Name);
+                }
+            }
+        }
+
+        if (library.TryGetProperty("resources", out System.Text.Json.JsonElement resources) && resources.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            foreach (System.Text.Json.JsonProperty asset in resources.EnumerateObject())
+            {
+                if (asset.Value.ValueKind == System.Text.Json.JsonValueKind.Object && asset.Value.TryGetProperty("locale", out System.Text.Json.JsonElement locale)
+                    && locale.ValueKind == System.Text.Json.JsonValueKind.String)
+                {
+                    yield return Path.Combine(locale.GetString()!, Path.GetFileName(asset.Name));
+                }
+            }
+        }
+
+        // A build for no one runtime keeps runtime-specific assets at the path the manifest gives.
+        if (library.TryGetProperty("runtimeTargets", out System.Text.Json.JsonElement targeted) && targeted.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            foreach (System.Text.Json.JsonProperty asset in targeted.EnumerateObject())
+            {
+                yield return asset.Name;
+            }
+        }
+    }
+
 }
 
 /// <summary>A run's registry proxy as the sandbox mounts it (feature 0025, AC-6): its socket on the host, and the forwarder that reaches it.</summary>

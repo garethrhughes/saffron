@@ -408,10 +408,10 @@
                          the designer answers DQ-234: the label, one sentence, the switch as a state line and a Turn off or
                          Turn on button, each entry in Geist Mono with Remove, then a field and Add, and the reason one is refused. -->
                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.ToolsGap}" IsVisible="{Binding HasRegistries}">
-                        <Label Text="{Binding Registries.Title}"
+                        <Label d:DesignId.Id="h3:registries" Text="{Binding Registries.Title}"
                                Style="{StaticResource Text.GroupLabel}" TextColor="{DynamicResource Color.TextSecondary}"
                                Margin="{x:Static d:Metrics+Providers.ToolsLabelMargin}" HorizontalOptions="Start" />
-                        <Border StrokeThickness="{x:Static d:Metrics+Providers.CardBorder}"
+                        <Border d:DesignId.Id="section:registries" StrokeThickness="{x:Static d:Metrics+Providers.CardBorder}"
                                 Stroke="{DynamicResource Color.BorderColor}"
                                 BindingContext="{Binding Registries}" x:DataType="s:SettingsViewModel"
                                 SemanticProperties.Description="Package registries commands can reach">
@@ -428,7 +428,7 @@
                                         <Label Text="{Binding StateText}" Style="{StaticResource Text.CaptionLoose}"
                                                TextColor="{DynamicResource Color.TextSecondary}" />
                                     </VerticalStackLayout>
-                                    <Button Grid.Column="1" Text="{Binding ToggleText}" Style="{StaticResource Control.TextButton}"
+                                    <Button Grid.Column="1" d:DesignId.Id="button:registry-access" Text="{Binding ToggleText}" Style="{StaticResource Control.TextButton}"
                                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                                             Command="{Binding ToggleCommand}" VerticalOptions="Center"
                                             SemanticProperties.Description="{Binding ToggleDescription}" />
@@ -457,7 +457,7 @@
                                 </VerticalStackLayout>
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.EntryGap}">
                                     <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
-                                    <Grid Grid.Column="0" HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}" VerticalOptions="Center">
+                                    <Grid Grid.Column="0" d:DesignId.Id="input:registry" HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}" VerticalOptions="Center">
                                         <Entry Text="{Binding NewEntry, Mode=TwoWay}" Placeholder="{Binding FieldHint}"
                                                ReturnCommand="{Binding AddCommand}"
                                                Style="{StaticResource Control.Field}"
@@ -465,7 +465,7 @@
                                                c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
                                                SemanticProperties.Description="Registry to add" />
                                     </Grid>
-                                    <Button Grid.Column="1" Text="Add" Style="{StaticResource Control.TextButton}"
+                                    <Button Grid.Column="1" d:DesignId.Id="button:Add registry" Text="Add" Style="{StaticResource Control.TextButton}"
                                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                                             Command="{Binding AddCommand}" VerticalOptions="Center" />
                                 </Grid>

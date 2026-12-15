@@ -273,6 +273,12 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             {
                 // The run ended, or either side went away: the connection closes.
             }
+#pragma warning disable CA1031 // Infosec L-5: whatever the resolver or the upstream throws, the connection is counted as failed and closes, so the run's close always completes.
+            catch (Exception)
+            {
+                Count(ref _failed);
+            }
+#pragma warning restore CA1031
             finally
             {
                 Left();
@@ -293,9 +299,11 @@ public sealed partial class RegistryProxy : IAsyncDisposable
         {
             byte[] buffer = new byte[RegistryRequest.MostHeadBytes];
             int filled = 0;
+            int searched = 0;
             int head;
-            while ((head = RegistryRequest.HeadLength(buffer.AsSpan(0, filled))) < 0)
+            while ((head = RegistryRequest.HeadLength(buffer.AsSpan(0, filled), searched)) < 0)
             {
+                searched = filled;
                 if (filled == buffer.Length)
                 {
                     return await RefusedAsync(client, 431, shown: null).ConfigureAwait(false);
@@ -320,7 +328,8 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             IReadOnlyList<IPAddress> addresses;
             try
             {
-                addresses = await _network.ResolveAsync(host, either.Token).ConfigureAwait(false);
+                // Infosec L-2: as a full name, so the resolver never tries it under a search domain.
+                addresses = await _network.ResolveAsync(IPAddress.TryParse(host, out _) ? host : host + ".", either.Token).ConfigureAwait(false);
             }
             catch (SocketException)
             {
@@ -400,17 +409,23 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             Interlocked.Add(ref _bytesOut, early.Length);
         }
 
+        // Review round 1, item 3: one side's end is passed on as a half-close and the other way keeps flowing; the tunnel ends
+        // when both ways have ended, when a copy fails (which closes both), when it idles, or when the run ends.
         Task up = CopyAsync(client, upstream, idle, outward: true, tunnel.Token);
         Task down = CopyAsync(upstream, client, idle, outward: false, tunnel.Token);
-        await Task.WhenAny(up, down).ConfigureAwait(false);
-        Cancel(tunnel);
+        Task first = await Task.WhenAny(up, down).ConfigureAwait(false);
+        if (!first.IsCompletedSuccessfully)
+        {
+            Cancel(tunnel);
+        }
+
         try
         {
             await Task.WhenAll(up, down).ConfigureAwait(false);
         }
         catch (Exception ended) when (ended is OperationCanceledException or SocketException or IOException or ObjectDisposedException)
         {
-            // One side ended, the tunnel idled or the run ended: both close.
+            // A side failed, the tunnel idled or the run ended: both close.
         }
     }
 
@@ -423,7 +438,15 @@ public sealed partial class RegistryProxy : IAsyncDisposable
             int read = await from.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
-                to.Shutdown(SocketShutdown.Send);
+                try
+                {
+                    to.Shutdown(SocketShutdown.Send);
+                }
+                catch (SocketException)
+                {
+                    // The other side has gone already.
+                }
+
                 return;
             }
 

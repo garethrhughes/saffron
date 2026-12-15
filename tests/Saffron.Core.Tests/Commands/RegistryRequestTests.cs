@@ -92,6 +92,22 @@ public sealed class RegistryRequestTests
     }
 
     [Fact]
+    public void An_empty_line_split_across_reads_is_found_when_only_the_newest_read_is_searched()
+    {
+        byte[] bytes = Encoding.ASCII.GetBytes("CONNECT a:443 HTTP/1.1\r\nX: y\r\n\r\n");
+
+        RegistryRequest.HeadLength(bytes, newFrom: bytes.Length - 1).ShouldBe(bytes.Length);
+    }
+
+    [Fact]
+    public void Bytes_already_searched_are_not_searched_again()
+    {
+        byte[] bytes = Encoding.ASCII.GetBytes("\r\n\r\nCONNECT a:443 HTTP/1.1\r\n");
+
+        RegistryRequest.HeadLength(bytes, newFrom: 10).ShouldBe(-1);
+    }
+
+    [Fact]
     public void A_head_without_its_empty_line_has_no_length_yet()
     {
         RegistryRequest.HeadLength(Encoding.ASCII.GetBytes("CONNECT a:443 HTTP/1.1\r\nX: y\r\n")).ShouldBe(-1);

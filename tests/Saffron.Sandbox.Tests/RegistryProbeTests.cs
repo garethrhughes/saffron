@@ -205,6 +205,48 @@ public sealed class RegistryProbeTests : IDisposable
         result.Registry!.Reached.ShouldContain("api.nuget.org");
     }
 
+    /// <summary>
+    /// Infosec round 1, item 12: cargo's sparse index and its downloads need only index.crates.io and static.crates.io, so
+    /// crates.io itself (the publishing API) is not on the default list.
+    /// </summary>
+    [Fact]
+    public async Task Cargo_fetch_of_a_tiny_crate_succeeds_without_crates_io_itself()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string? cargo = RustupCargo(home);
+        Assert.SkipWhen(cargo is null, "cargo is not installed by rustup under ~/.rustup/toolchains.");
+        await HostReachesAsync("index.crates.io");
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "src"));
+        File.WriteAllText(Path.Combine(_rig.Work, "src", "lib.rs"), string.Empty);
+        File.WriteAllText(Path.Combine(_rig.Work, "Cargo.toml"), """
+            [package]
+            name = "tiny"
+            version = "0.1.0"
+            edition = "2021"
+
+            [dependencies]
+            itoa = "=1.0.11"
+            """);
+        SandboxPolicy policy = WithRegistries("index.crates.io", "static.crates.io") with
+        {
+            Toolchains = new ToolchainRequest(home, _rig.Data, [Path.Combine(home, ".rustup")]),
+        };
+
+        CommandResult result = await RunAsync(
+            policy, $"PATH={Path.GetDirectoryName(cargo)}:$PATH CARGO_HOME=/tmp/cargo {cargo} fetch -q >/dev/null 2>&1 && ls /tmp/cargo/registry/cache/*/ | grep -x itoa-1.0.11.crate", seconds: 300);
+
+        (result.ExitCode, result.Kept, result.Registry!.Reached.Contains("crates.io")).ShouldBe((0, "itoa-1.0.11.crate\n", false), result.ForModel);
+    }
+
+    /// <summary>The stable toolchain's own cargo (not rustup's proxy, which writes to its home); null for none.</summary>
+    private static string? RustupCargo(string home)
+    {
+        string toolchains = Path.Combine(home, ".rustup", "toolchains");
+        return Directory.Exists(toolchains)
+            ? Directory.EnumerateDirectories(toolchains, "stable-*").Select(folder => Path.Combine(folder, "bin", "cargo")).FirstOrDefault(File.Exists)
+            : null;
+    }
+
     [Fact]
     public async Task Npm_ci_of_a_tiny_package_succeeds()
     {

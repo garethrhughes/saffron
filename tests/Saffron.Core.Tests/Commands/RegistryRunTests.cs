@@ -188,6 +188,65 @@ public sealed class RegistryRunTests : IDisposable
         _ = client.Receive(reply);
     }
 
+    // --- review round 1: the log line's code, and a forwarder that fails its self-test
+
+    [Fact]
+    public async Task A_run_without_registry_access_logs_the_code_only()
+    {
+        RecordingLogger logger = new();
+        _sandbox.RegistryRefusalAnswer = RegistryRefusals.ForwarderMissing;
+        CommandRunner runner = Logging(logger);
+
+        await runner.RunAsync(Policy("secret-host.example"), "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        logger.Entries.Where(entry => entry.Id == 1131).Select(entry => (entry.Text, entry.Values)).ShouldBe(
+            [("A command ran without registry access: forwarder_missing", "Reason=forwarder_missing;{OriginalFormat}=A command ran without registry access: {Reason}")]);
+    }
+
+    [Fact]
+    public async Task A_failed_registries_self_test_leaves_the_ordinary_self_test_as_the_gate()
+    {
+        _sandbox.SelfTestOutputWithRegistry = "broken";
+
+        SandboxCheck check = await _runner.CheckedAsync(() => (Policy("pypi.org"), []), registries: true);
+
+        (check.Reason, _sandbox.SelfTests).ShouldBe((null, 2));
+    }
+
+    [Fact]
+    public async Task After_a_failed_registries_self_test_a_command_runs_without_a_proxy_and_says_why_in_the_log()
+    {
+        RecordingLogger logger = new();
+        _sandbox.SelfTestOutputWithRegistry = "broken";
+        CommandRunner runner = Logging(logger);
+        await runner.CheckedAsync(() => (Policy("pypi.org"), []), registries: true);
+        int before = logger.Entries.Count;
+
+        CommandResult result = await runner.RunAsync(Policy("pypi.org"), "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        (result.ExitCode, Started.RegistrySocket, Started.Environment.Any(pair => pair.Key == "HTTPS_PROXY"), logger.Entries.Skip(before).Count(entry => entry.Text == "A command ran without registry access: forwarder_failed"))
+            .ShouldBe((0, (string?)null, false, 1));
+    }
+
+    [Fact]
+    public void Stale_proxy_sockets_are_swept_and_nothing_else_is()
+    {
+        string folder = Path.Combine(_root, "run");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "registry-0011223344556677.sock"), string.Empty);
+        File.WriteAllText(Path.Combine(folder, "bridge.sock"), string.Empty);
+        File.WriteAllText(Path.Combine(folder, "registry-notes.txt"), string.Empty);
+
+        new RegistryRoutes(folder, new NoNetwork(), TimeProvider.System).SweepStale();
+
+        Directory.EnumerateFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal).ShouldBe(["bridge.sock", "registry-notes.txt"]);
+    }
+
+    private CommandRunner Logging(RecordingLogger logger) => new(_sandbox, logger)
+    {
+        Registries = new RegistryRoutes(Path.Combine(_root, "run"), new NoNetwork(), TimeProvider.System),
+    };
+
     private sealed class NoNetwork : IRegistryNetwork
     {
         public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<IPAddress>>([]);

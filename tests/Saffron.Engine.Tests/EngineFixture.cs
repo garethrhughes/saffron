@@ -101,6 +101,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>What the head says of AppArmor's user-namespace restriction when the sandbox reports namespaces off (R-056).</summary>
     public bool AppArmorRestricts { get; set; }
 
+    /// <summary>Where runs with registry access get their proxy socket (feature 0025); null, the default, gives no run a proxy.</summary>
+    public string? RegistrySocketFolder { get; set; }
+
     /// <summary>Where the head says this build's AppArmor profile is (R-056).</summary>
     public const string ProfileFile = "/opt/saffron/apparmor/saffron-bwrap";
 
@@ -147,6 +150,7 @@ public sealed class EngineFixture : IAsyncDisposable
             AppArmorProfileFile = ProfileFile,
             Signals = Signals,
             RunStepTimeout = RunStepTimeout,
+            RegistrySocketFolder = RegistrySocketFolder,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

@@ -1,0 +1,27 @@
+{
+ "frame": "A command row with its registry lines (no frame)",
+ "title": "A command row's Reached and Refused lines at 1440 by 900, written from the build (feature 0025, review round 1, item 5).",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "span",
+   "label": "tool-reached",
+   "x": 395,
+   "y": 283.375,
+   "w": 1006,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "tool-refused",
+   "x": 395,
+   "y": 300.625,
+   "w": 1006,
+   "h": 17
+  }
+ ]
+}

@@ -18,7 +18,7 @@ public static class RegistryHosts
     /// <summary>The public npm, NuGet, PyPI and crates.io hosts: the list until the user changes it (AC-1).</summary>
     public static IReadOnlyList<string> Defaults { get; } =
     [
-        "registry.npmjs.org", "api.nuget.org", "globalcdn.nuget.org", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io",
+        "registry.npmjs.org", "api.nuget.org", "globalcdn.nuget.org", "pypi.org", "files.pythonhosted.org", "index.crates.io",
         "static.crates.io",
     ];
 
@@ -37,6 +37,7 @@ public static class RegistryHosts
     public const string StarRefusal = "A * may only begin an entry, as in *.example.com.";
     public const string SingleLabelRefusal = "Type a full host name with a dot, such as registry.npmjs.org; *. must be followed by one too.";
     public const string OwnNameRefusal = "That name is this computer's own, or reserved, and can't be listed.";
+    public const string SharedSuffixRefusal = "*. can't be followed by a name many unrelated sites share, such as co.uk or github.io. List the registry's own host name.";
     public const string NotANameRefusal = "That isn't a host name. Use letters, digits, hyphens and dots, such as registry.npmjs.org.";
 
     /// <summary>Names that are this computer's own or never resolve publicly: never an entry, so the self-test's host is never listed.</summary>
@@ -96,9 +97,42 @@ public static class RegistryHosts
             return Refused(OwnNameRefusal);
         }
 
-        return canonical.Contains('.', StringComparison.Ordinal)
-            ? new RegistryEntryCheck(wildcard ? Star + canonical : canonical, null)
-            : Refused(SingleLabelRefusal);
+        if (!canonical.Contains('.', StringComparison.Ordinal))
+        {
+            return Refused(SingleLabelRefusal);
+        }
+
+        return wildcard && IsSharedSuffix(canonical) ? Refused(SharedSuffixRefusal) : new RegistryEntryCheck(wildcard ? Star + canonical : canonical, null);
+    }
+
+    /// <summary>
+    /// Infosec L-1: suffixes under which unrelated people's sites live, so a <c>*.</c> entry over one would reach all of them. A
+    /// built-in list, not the whole public suffix list: the common second-level forms of a country's domain (<c>co.uk</c>,
+    /// <c>com.au</c>, <c>ne.jp</c> and the like) and the shared hosting names below.
+    /// </summary>
+    private static readonly HashSet<string> SharedHosting = new(StringComparer.Ordinal)
+    {
+        "github.io", "gitlab.io", "s3.amazonaws.com", "cloudfront.net", "workers.dev", "pages.dev", "vercel.app", "netlify.app",
+        "herokuapp.com", "azurewebsites.net", "appspot.com", "web.app", "firebaseapp.com", "blob.core.windows.net",
+    };
+
+    /// <summary>The second-level labels countries commonly register under (as in co.uk, com.au, ne.jp).</summary>
+    private static readonly HashSet<string> CountrySecondLevels = new(StringComparer.Ordinal)
+    {
+        "co", "com", "net", "org", "ac", "gov", "edu", "ne", "or", "go", "ltd", "plc", "me", "gob", "mil", "nom", "sch",
+    };
+
+    private const int CountryCodeLength = 2;
+
+    private static bool IsSharedSuffix(string name)
+    {
+        if (SharedHosting.Contains(name))
+        {
+            return true;
+        }
+
+        string[] labels = name.Split('.');
+        return labels.Length == 2 && labels[1].Length == CountryCodeLength && CountrySecondLevels.Contains(labels[0]);
     }
 
     /// <summary>

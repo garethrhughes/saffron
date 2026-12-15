@@ -27,7 +27,10 @@ public sealed partial class TranscriptRowTemplate
     public const string ToolNetworkId = "span:tool-network";
 
     /// <summary>Feature 0025, AC-10 (DQ-233): each "Reached" and "Refused" line under a command row.</summary>
-    public const string ToolRegistryId = "span:tool-registry";
+    public const string ToolReachedId = "span:tool-reached";
+
+    /// <summary>The design id of a command row's line naming the hosts its proxy refused (feature 0025, AC-10).</summary>
+    public const string ToolRefusedId = "span:tool-refused";
 
     private static Label ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
@@ -139,9 +142,10 @@ public sealed partial class TranscriptRowTemplate
             _lines.Add(new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, Children = { _workingDot, _waitingDiamond, _status } }, 2, 0);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
+            DesignId.SetId(_reached, ToolReachedId);
+            DesignId.SetId(_refused, ToolRefusedId);
             foreach (Label line in (Label[])[_reached, _refused])
             {
-                DesignId.SetId(line, ToolRegistryId);
                 line.IsVisible = false;
             }
 

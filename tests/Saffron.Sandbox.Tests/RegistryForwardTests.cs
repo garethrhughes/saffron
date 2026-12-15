@@ -73,43 +73,48 @@ public sealed class RegistryForwardTests
 
     // --- how the app starts it
 
+    /// <summary>The files an app at /opt/app loads, as its manifest lists them (infosec L-3: only these are shown, never its folder).</summary>
+    private static readonly string[] OptApp = ["/opt/app/Saffron.dll", "/opt/app/Saffron.deps.json", "/opt/app/Saffron.runtimeconfig.json", "/opt/app/Saffron.Sandbox.dll"];
+
     [Fact]
     public void A_framework_dependent_app_is_started_by_its_runtimes_host_with_its_assembly()
     {
-        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess("/opt/app/Saffron", "/opt/app/Saffron.dll", "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1/")!;
+        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess("/opt/app/Saffron", "/opt/app/Saffron.dll", "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1/", OptApp)!;
 
         (forwarder.Program, string.Join("|", forwarder.LeadingArguments), string.Join("|", forwarder.Shown)).ShouldBe((
             "/usr/lib/dotnet/dotnet", "/opt/app/Saffron.dll",
-            "/opt/app|/usr/lib/dotnet/dotnet|/usr/lib/dotnet/host|/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1"));
+            string.Join("|", OptApp) + "|/usr/lib/dotnet/dotnet|/usr/lib/dotnet/host|/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1"));
     }
 
     [Fact]
     public void An_app_run_under_the_host_is_started_the_same_way()
     {
-        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess("/home/u/.dotnet/dotnet", "/home/u/src/bin/Saffron.dll", "/home/u/.dotnet/shared/Microsoft.NETCore.App/11.0.0")!;
+        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess(
+            "/home/u/.dotnet/dotnet", "/home/u/src/bin/Saffron.dll", "/home/u/.dotnet/shared/Microsoft.NETCore.App/11.0.0", ["/home/u/src/bin/Saffron.dll"])!;
 
-        (forwarder.Program, string.Join("|", forwarder.LeadingArguments), forwarder.Shown[0]).ShouldBe(("/home/u/.dotnet/dotnet", "/home/u/src/bin/Saffron.dll", "/home/u/src/bin"));
+        (forwarder.Program, string.Join("|", forwarder.LeadingArguments), forwarder.Shown[0]).ShouldBe(("/home/u/.dotnet/dotnet", "/home/u/src/bin/Saffron.dll", "/home/u/src/bin/Saffron.dll"));
     }
 
     [Fact]
-    public void A_self_contained_app_is_started_by_its_own_program_from_its_own_folder()
+    public void A_self_contained_app_is_started_by_its_own_program_shown_with_the_files_it_loads()
     {
-        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess("/opt/saffron/Saffron", "/opt/saffron/Saffron.dll", "/opt/saffron/")!;
+        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess("/opt/saffron/Saffron", "/opt/saffron/Saffron.dll", "/opt/saffron/", ["/opt/saffron/Saffron.dll", "/opt/saffron/libhostfxr.so"])!;
 
-        (forwarder.Program, forwarder.LeadingArguments.Count, string.Join("|", forwarder.Shown)).ShouldBe(("/opt/saffron/Saffron", 0, "/opt/saffron"));
+        (forwarder.Program, forwarder.LeadingArguments.Count, string.Join("|", forwarder.Shown)).ShouldBe(("/opt/saffron/Saffron", 0, "/opt/saffron/Saffron|/opt/saffron/Saffron.dll|/opt/saffron/libhostfxr.so"));
     }
 
     [Fact]
-    public void Without_a_program_or_under_the_host_without_an_assembly_there_is_none()
+    public void Without_a_program_an_assembly_or_the_files_it_loads_there_is_none()
     {
-        (RegistryForwarder.ForThisProcess(null, "/a/S.dll", "/opt/s/"), RegistryForwarder.ForThisProcess("/usr/lib/dotnet/dotnet", null, "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.0"))
-            .ShouldBe((null, null));
+        (RegistryForwarder.ForThisProcess(null, "/a/S.dll", "/opt/s/", OptApp), RegistryForwarder.ForThisProcess("/usr/lib/dotnet/dotnet", null, "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.0", OptApp),
+            RegistryForwarder.ForThisProcess("/opt/app/Saffron", "/opt/app/Saffron.dll", "/opt/app/", null))
+            .ShouldBe((null, null, null));
     }
 
     [Fact]
     public void Its_environment_is_no_diagnostics_and_nothing_else()
     {
-        RegistryForwarder.ForThisProcess("/opt/saffron/Saffron", "/opt/saffron/Saffron.dll", "/opt/saffron/")!.Environment
+        RegistryForwarder.ForThisProcess("/opt/saffron/Saffron", "/opt/saffron/Saffron.dll", "/opt/saffron/", OptApp)!.Environment
             .ShouldBe(new Dictionary<string, string> { ["DOTNET_EnableDiagnostics"] = "0" });
     }
 
@@ -119,11 +124,66 @@ public sealed class RegistryForwardTests
     [InlineData("/opt/app/sub", false)]
     [InlineData("/usr/lib/dotnet/shared", true)]
     [InlineData("/srv/project", false)]
-    public void It_loads_from_a_folder_a_command_may_write_when_any_shown_folder_is_or_lies_in_it(string writable, bool loads)
+    public void It_loads_from_a_folder_a_command_may_write_when_any_shown_path_is_or_lies_in_it(string writable, bool loads)
     {
-        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess("/opt/app/Saffron", "/opt/app/Saffron.dll", "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1")!;
+        RegistryForwarder forwarder = RegistryForwarder.ForThisProcess("/opt/app/Saffron", "/opt/app/Saffron.dll", "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1", OptApp)!;
 
         forwarder.LoadsFromAny([writable]).ShouldBe(loads);
+    }
+
+    // --- the files it loads (infosec L-3)
+
+    [Fact]
+    public void The_files_an_app_loads_are_its_manifests_assets_that_exist_with_the_manifests_and_its_assembly()
+    {
+        string folder = Directory.CreateTempSubdirectory("saffron-fwd-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "Saffron.deps.json"), """
+                {"targets":{".NETCoreApp,Version=v11.0":{
+                  "Saffron/1.0.0":{"runtime":{"Saffron.dll":{}}},
+                  "Lib/1.0.0":{"runtime":{"lib/net11.0/Lib.dll":{}},"native":{"runtimes/linux-x64/native/libz.so":{}},
+                    "resources":{"lib/net11.0/fr/Lib.resources.dll":{"locale":"fr"}},
+                    "runtimeTargets":{"runtimes/linux-x64/native/libq.so":{"rid":"linux-x64","assetType":"native"},"runtimes/win-x64/native/q.dll":{"rid":"win-x64","assetType":"native"}}}}}}
+                """);
+            foreach (string file in (string[])["Saffron.dll", "Saffron.runtimeconfig.json", "Lib.dll", "libz.so", "fr/Lib.resources.dll", "runtimes/linux-x64/native/libq.so", "notes.txt", "secrets/key"])
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, file))!);
+                File.WriteAllText(Path.Combine(folder, file), "x");
+            }
+
+            IReadOnlyList<string> loaded = RegistryForwarder.AppFilesOf(Path.Combine(folder, "Saffron.dll"))!;
+
+            loaded.Select(path => Path.GetRelativePath(folder, path)).Order(StringComparer.Ordinal).ShouldBe(
+                ["Lib.dll", "Saffron.deps.json", "Saffron.dll", "Saffron.runtimeconfig.json", "fr/Lib.resources.dll", "libz.so", "runtimes/linux-x64/native/libq.so"]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not json")]
+    [InlineData("""{"targets":[]}""")]
+    public void An_app_whose_manifest_is_missing_or_unreadable_has_no_forwarder_files(string? manifest)
+    {
+        string folder = Directory.CreateTempSubdirectory("saffron-fwd-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "Saffron.dll"), "x");
+            if (manifest is not null)
+            {
+                File.WriteAllText(Path.Combine(folder, "Saffron.deps.json"), manifest);
+            }
+
+            RegistryForwarder.AppFilesOf(Path.Combine(folder, "Saffron.dll")).ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     // --- the arguments (AC-6)
@@ -131,7 +191,7 @@ public sealed class RegistryForwardTests
     private static readonly SandboxPolicy Work = new(
         "/srv/w", [], ["/home/u"], new Dictionary<string, string>(StringComparer.Ordinal) { ["PATH"] = "/usr/bin", ["HOME"] = "/home/u" });
 
-    private static readonly RegistryForwarder Forwarder = RegistryForwarder.ForThisProcess("/opt/app/Saffron", "/opt/app/Saffron.dll", "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1")!;
+    private static readonly RegistryForwarder Forwarder = RegistryForwarder.ForThisProcess("/opt/app/Saffron", "/opt/app/Saffron.dll", "/usr/lib/dotnet/shared/Microsoft.NETCore.App/11.0.1", OptApp)!;
 
     [Fact]
     public void A_registry_runs_arguments_are_exactly_these()

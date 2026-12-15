@@ -24,11 +24,15 @@ public sealed record RegistryRequest(int Status, string? Host, string? Shown)
 
     private static readonly byte[] EndOfHead = "\r\n\r\n"u8.ToArray();
 
-    /// <summary>The length of the head in <paramref name="bytes"/>, its empty line included; -1 while it has not ended.</summary>
-    public static int HeadLength(ReadOnlySpan<byte> bytes)
+    /// <summary>
+    /// The length of the head in <paramref name="bytes"/>, its empty line included; -1 while it has not ended. Only bytes from
+    /// three before <paramref name="newFrom"/> are searched (infosec L-4): those before were searched when they arrived.
+    /// </summary>
+    public static int HeadLength(ReadOnlySpan<byte> bytes, int newFrom = 0)
     {
-        int at = bytes.IndexOf(EndOfHead);
-        return at < 0 ? -1 : at + EndOfHead.Length;
+        int from = Math.Clamp(newFrom - (EndOfHead.Length - 1), 0, bytes.Length);
+        int at = bytes[from..].IndexOf(EndOfHead);
+        return at < 0 ? -1 : from + at + EndOfHead.Length;
     }
 
     /// <summary>What the proxy makes of <paramref name="head"/>, the request's head up to and with its empty line.</summary>

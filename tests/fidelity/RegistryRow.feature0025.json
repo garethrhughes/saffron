@@ -1,0 +1,18 @@
+{
+  "frame": "A command row with its registry lines (no frame)",
+  "note": "Feature 0025, review round 1, item 5, on the registry-row fixture (one command whose proxy reached registries and refused hosts, each line with more names than it shows, under a failed command's tail): a REGRESSION GUARD written from the build as DQ-233 stands provisionally, not a designer frame. Each line sits under the tail at the tail's indent, Reached first, in the tail's style (Geist Mono 11.5). Every y is judged from the Reached line's top (anchor), as the transcript above sets the row's own y; that line's y is left out for the same reason.",
+  "elements": [
+    {
+      "id": "span:tool-reached",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:tool-refused",
+      "anchor": "span:tool-reached"
+    }
+  ]
+}
