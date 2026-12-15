@@ -53,6 +53,31 @@ public sealed class CommandExitTests : IDisposable
     }
 
     [Theory]
+    [InlineData("f() { exit 1; }; f", 1)]
+    [InlineData("kill -TERM $$", 143)]
+    [InlineData("kill -INT $$", 130)]
+    public async Task A_command_that_exits_from_inside_its_own_shell_still_says_its_status(string command, int status)
+    {
+        // Review of round 5: an exit inside the wrapper's group ran the trap with the control stream closed.
+        _sandbox.ReportsExitZero = true;
+
+        CommandResult result = await RunAsync(command);
+
+        result.ExitCode.ShouldBe(status);
+    }
+
+    [Theory]
+    [InlineData("f() { exit 1; }; f")]
+    [InlineData("kill -TERM $$")]
+    public async Task A_command_that_exits_from_inside_its_own_shell_leaves_its_folder_and_no_error_text(string command)
+    {
+        CommandResult result = await RunAsync("cd /usr; " + command);
+
+        (result.Directory, result.Kept.Contains("Bad file descriptor", StringComparison.Ordinal)).ShouldBe(("/usr", false));
+    }
+
+    [Theory]
+    [InlineData(0, "\nSAFFRON-CWD:/w\n", 0)]
     [InlineData(0, "\nSAFFRON-EXIT:1\nSAFFRON-CWD:/w\n", 1)]
     [InlineData(3, "\nSAFFRON-EXIT:0\nSAFFRON-CWD:/w\n", 3)]
     [InlineData(3, "\nSAFFRON-EXIT:5\n", 3)]
@@ -60,6 +85,7 @@ public sealed class CommandExitTests : IDisposable
     [InlineData(0, "", 0)]
     [InlineData(0, "\nSAFFRON-EXIT:x\n", 0)]
     [InlineData(0, "\nSAFFRON-EXIT:0\nSAFFRON-EXIT:2\n", 2)]
+    [InlineData(0, "\nSAFFRON-EXIT:1\nSAFFRON-CWD:/w\nSAFFRON-EXIT:0\n", 1)]
     public void The_exit_code_is_the_process_s_unless_it_is_0_and_the_shell_said_otherwise(int process, string control, int expected)
     {
         CommandRunner.ExitOf(process, control).ShouldBe(expected);
