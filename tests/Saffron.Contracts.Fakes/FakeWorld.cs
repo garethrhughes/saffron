@@ -53,6 +53,9 @@ public sealed class FakeWorld
     /// <summary>The folders commands can read (ADR 0059): one allowed and one refused, for the Providers page's placeholder card.</summary>
     public FakeToolchainSettings Toolchains { get; } = new();
 
+    /// <summary>The package registries commands can reach (feature 0025), for the Providers page's placeholder card.</summary>
+    public FakeRegistrySettings Registries { get; } = new();
+
     /// <summary>A thread's commit (feature 0020). Not joined to the others: a fixture or a test sets each thread's state.</summary>
     public FakeCommitService Commits { get; } = new();
 

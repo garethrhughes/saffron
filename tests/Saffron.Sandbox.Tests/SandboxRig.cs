@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
+using Saffron.Core.Commands.Registry;
 using Saffron.Testing;
 using Xunit;
 
@@ -42,8 +43,11 @@ internal sealed class SandboxRig : IDisposable
         Git(Snapshots, "init", "-q", "--bare");
         HostSocketSources sources = hideSharedFolders ? HostSocketSources.System : HostSocketSources.System with { SharedFolderCandidates = [] };
         Sandbox = new LinuxCommandSandbox(
-            NullLogger<LinuxCommandSandbox>.Instance, sources, landlockAbi ?? Landlock.Abi, landlockAbi is null && wrapper is null ? BuiltAppWrapper.Value : wrapper);
-        Runner = new CommandRunner(Sandbox, NullLogger.Instance);
+            NullLogger<LinuxCommandSandbox>.Instance, sources, landlockAbi ?? Landlock.Abi, landlockAbi is null && wrapper is null ? BuiltAppWrapper.Value : wrapper,
+            BuiltAppForwarder.Value);
+
+        // Feature 0025: a run with registry access gets its own proxy socket here, beside the rig; none is made for any other run.
+        Runner = new CommandRunner(Sandbox, NullLogger.Instance) { Registries = new RegistryRoutes(Path.Combine(Root, "run"), new SystemRegistryNetwork(), TimeProvider.System) };
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         Policy = CommandPolicy.For(Work, [Path.Combine(Work, ".git")], home, Data, Path.Combine(Work, ".git"), Work);
     }
@@ -63,6 +67,25 @@ internal sealed class SandboxRig : IDisposable
         string? app = folder is null ? null : Path.Combine(folder, "src", "Saffron.App.Linux", "bin", "Debug", "net11.0", "Saffron");
         return app is not null && File.Exists(app) ? ScopeWrapper.ForThisProcess(app, app + ".dll", Environment.GetEnvironmentVariable, System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory()) : null;
     });
+
+    /// <summary>
+    /// Feature 0025: the app head's own build as the registry forwarder, as the app starts it; null when it is not built, and a run
+    /// then has no registry access (<see cref="RegistryRefusals.ForwarderMissing"/>).
+    /// </summary>
+    public static readonly Lazy<RegistryForwarder?> BuiltAppForwarder = new(() =>
+        BuiltApp() is string app ? RegistryForwarder.ForThisProcess(app, app + ".dll", System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), RegistryForwarder.AppFilesOf(app + ".dll")) : null);
+
+    private static string? BuiltApp()
+    {
+        string? folder = AppContext.BaseDirectory;
+        while (folder is not null && !File.Exists(Path.Combine(folder, "Saffron.slnx")))
+        {
+            folder = Path.GetDirectoryName(folder.TrimEnd('/'));
+        }
+
+        string? app = folder is null ? null : Path.Combine(folder, "src", "Saffron.App.Linux", "bin", "Debug", "net11.0", "Saffron");
+        return app is not null && File.Exists(app) ? app : null;
+    }
 
     public string Root { get; }
 

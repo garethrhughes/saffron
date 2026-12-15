@@ -19,14 +19,25 @@ internal sealed partial class ThreadEngine
     /// <summary>The toolchain folders from the user's own settings, bound read-only into every command (ADR 0059); none when unset.</summary>
     public Commands.ToolchainSettingsService? Toolchains { get; init; }
 
+    /// <summary>The package registries from the user's own settings, given to every command while the switch is on (feature 0025).</summary>
+    public Commands.Registry.RegistrySettingsService? Registries { get; init; }
+
+    /// <summary>The self-test for a command under <paramref name="policy"/>: with the policy's registries, its own (feature 0025, AC-12).</summary>
+    private Task<SandboxCheck> SelfTestFor(SandboxPolicy policy) =>
+        commands.CheckedAsync(() => (SelfTestPolicy() with { Registries = policy.Registries }, SelfTestHidden()), registries: policy.Registries.Count > 0);
+
+    /// <summary><paramref name="policy"/> with the registry list read now (review round 1, item 8): the turn's policy was built when it began.</summary>
+    private SandboxPolicy? WithCurrentRegistries(SandboxPolicy? policy) =>
+        policy is null || Registries is null ? policy : policy with { Registries = Registries.Current };
+
     private async ValueTask<CommandReply> RunCommandAsync(
         ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, double? timeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        SandboxPolicy? policy = turn.CommandPolicy;
+        SandboxPolicy? policy = WithCurrentRegistries(turn.CommandPolicy);
         SandboxCheck check = policy is null
             ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
-            : await commands.CheckedAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(cancellationToken).ConfigureAwait(false);
+            : await SelfTestFor(policy).WaitAsync(cancellationToken).ConfigureAwait(false);
         string? unavailable = check.Reason;
         string? refusal = check.Message;
         if (unavailable is not null)
@@ -78,7 +89,22 @@ internal sealed partial class ThreadEngine
         }
 
         // Issue #2: the runtime's stubs still empty now are kept out of this command's git.
-        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network };
+        // Feature 0025, AC-9: a network run has no proxy, so no list.
+        // Review round 1, item 8: the list as it is now, so access turned off or a host removed while this waited applies to it.
+        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs) with { Network = network, Registries = network ? [] : WithCurrentRegistries(policy)!.Registries };
+
+        // Review round 2, item 3: a list turned on while this waited has its own self-test before any run is given a proxy
+        // (the runner gives one only once that self-test has passed). It is cached, so it runs once a session.
+        if (policy.Registries.Count > 0)
+        {
+            SandboxCheck proven = await SelfTestFor(policy).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (proven.Reason is string refused)
+            {
+                notices.SandboxRefused(refused);
+                KeepSandboxTail(entry, request.CallId, proven.HeldBy is null ? null : proven.ForUser);
+                return new CommandReply(proven.Message!, IsError: true, Allowed: true);
+            }
+        }
 
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
         CommandResult result;
@@ -194,7 +220,11 @@ internal sealed partial class ThreadEngine
         IReadOnlyList<string> runtimeFolders = Toolchains?.RuntimeFolders ?? [];
         SandboxPolicy policy = Commands.CommandPolicy.For(
             workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree, Toolchains?.Current ?? [], runtimeFolders, Toolchains?.WritableFolders,
-            commands.NeverShownAround(homeDirectory, runtimeFolders), commands.NotInsideAround(homeDirectory));
+            commands.NeverShownAround(homeDirectory, runtimeFolders), commands.NotInsideAround(homeDirectory)) with
+        {
+            // Feature 0025, AC-1 and AC-8: only from the user's settings; none while the switch is off.
+            Registries = Registries?.Current ?? [],
+        };
 
         // R-054 option (b): a worktree's commands read the main repository's config only as the settings git needs.
         return kind == FolderKind.Worktree && commonDirectory is not null ? Commands.CommandPolicy.HidingRepositoryConfig(policy, commonDirectory) : policy;

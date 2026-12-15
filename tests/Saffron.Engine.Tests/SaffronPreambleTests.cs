@@ -180,10 +180,20 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     [Fact]
     public void The_sandbox_paragraph_says_how_to_ask_for_the_network_and_to_use_it_once()
     {
-        // Feature 0024, AC-8.
+        // Feature 0024, AC-8, as feature 0025 leaves it: the rest of the network is still asked for, once.
         SaffronPreamble.For(null).ShouldContain(
-            "Commands have no network. When one needs it (installing packages, for example), pass network: true to run, with your reason in "
-            + "description; the user approves each time. Prefer one restore with the network, then build and test without it.");
+            "Commands have no other network. When one needs it (installing from anywhere else, for example), pass network: true to run, with your "
+            + "reason in description; the user approves each time. Prefer one restore with the network, then build and test without it.");
+    }
+
+    [Fact]
+    public void The_sandbox_paragraph_says_the_users_registries_are_usually_reachable_through_the_proxy_already_set()
+    {
+        // Feature 0025, AC-13; infosec I-2: never a promise, since the user can turn access off and a run can go without it.
+        SaffronPreamble.For(null).ShouldContain(
+            "Package registries on the user's list (npm, NuGet, PyPI and Rust's crates unless they changed it) are usually reachable over HTTPS "
+            + "through a proxy the environment already sets, so a restore or install from them needs nothing more. The user can turn this "
+            + "off, and a run can go without it: if one cannot reach a registry, say so rather than retrying.");
     }
 
     [Fact]

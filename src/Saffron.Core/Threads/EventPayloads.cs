@@ -151,9 +151,13 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 /// <param name="ExitCode">Null from an adapter that reports no exit codes.</param>
 /// <param name="Decision">One of <see cref="ToolDecisions"/> when the user decided the call, or a rule they made allowed it; else null (DQ-41).</param>
 /// <param name="Network">Feature 0024, AC-6: true when the run had the network, which the user allowed; else left out.</param>
+/// <param name="Reached">Feature 0025, AC-10: the first registries the run's proxy reached, for the user's row; else left out.</param>
+/// <param name="ReachedMore">How many more it reached; left out when none.</param>
+/// <param name="Refused">The first hosts it refused; else left out.</param>
+/// <param name="RefusedMore">How many more it refused; left out when none.</param>
 public sealed record ToolResultPayload(
     string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null, string? Decision = null,
-    bool? Network = null);
+    bool? Network = null, string[]? Reached = null, int? ReachedMore = null, string[]? Refused = null, int? RefusedMore = null);
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>

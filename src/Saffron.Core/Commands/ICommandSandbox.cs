@@ -46,6 +46,19 @@ public sealed record SandboxPolicy(
     /// Every mount, mask, socket cover and the filter are as for any other run. Never set but by the user's answer.
     /// </summary>
     public bool Network { get; init; }
+
+    /// <summary>
+    /// Feature 0025, AC-1 (ADR 0068, point 4): the registry list from the user's own settings, empty when registry access is off.
+    /// Never from a project's file. A run with entries, and without <see cref="Network"/>, gets its own proxy (<see cref="RegistrySocket"/>).
+    /// </summary>
+    public IReadOnlyList<string> Registries { get; init; } = [];
+
+    /// <summary>
+    /// Feature 0025, AC-2 and AC-6: this run's proxy socket on the host, in Saffron's own run folder, which the sandbox binds
+    /// read-only at <see cref="Registry.RegistrySandbox.SocketInSandbox"/> and reaches through its forwarder. Set only by the
+    /// command runner, with the proxy variables (<see cref="Registry.RegistrySandbox.WithProxy"/>); null for none.
+    /// </summary>
+    public string? RegistrySocket { get; init; }
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
@@ -89,6 +102,13 @@ public interface ICommandSandbox
     /// control stream, or null when the text does not say. Reads only the sandbox's own fixed messages.
     /// </summary>
     string? ReasonFor(string controlText);
+
+    /// <summary>
+    /// Feature 0025, AC-6: why a run under <paramref name="policy"/> cannot reach registries through the forwarder (one of
+    /// <see cref="Registry.RegistryRefusals"/>), or null when it can. The run then goes on as without registry access: no
+    /// socket, forwarder or variable. None by default.
+    /// </summary>
+    string? RegistryRefusal(SandboxPolicy policy) => Registry.RegistryRefusals.Unsupported;
 
     /// <summary>
     /// Whether <paramref name="folder"/> may be bound read-only into commands (ADR 0059, point 3): null when it may, else

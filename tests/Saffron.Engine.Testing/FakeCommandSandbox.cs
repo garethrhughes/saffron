@@ -57,6 +57,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     public string SelfTestScript => "echo " + (SelfTestOutput ?? "saffron-sandbox-ok");
 
+    /// <summary>When set, a self-test with registry access (its first argument <c>--registry</c>) prints this in place of passing (feature 0025).</summary>
+    public string? SelfTestOutputWithRegistry { get; set; }
+
     public string? Unavailable() => Missing;
 
     public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments)
@@ -77,6 +80,16 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             string? heldBy = FailNextSelfTestHeldBy;
             FailNextSelfTestHeldBy = null;
             throw new SandboxStartException(selfTestReason) { HeldBy = heldBy };
+        }
+
+        if (selfTest && arguments.Count > 3 && arguments[3] == "--registry" && FailRegistrySelfTest is string registryReason)
+        {
+            throw new SandboxStartException(registryReason);
+        }
+
+        if (selfTest && arguments.Count > 3 && arguments[3] == "--registry" && SelfTestOutputWithRegistry is string registryOutput)
+        {
+            arguments = [arguments[0], "echo " + registryOutput, .. arguments.Skip(2)];
         }
 
         lock (_gate)
@@ -108,6 +121,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             info.Environment[name] = value;
         }
 
+        OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
         Running running = new(process);
@@ -120,7 +134,21 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         return running;
     }
 
-    public string? ReasonFor(string controlText) => null;
+    public string? ReasonFor(string controlText) => ControlReason;
+
+    /// <summary>What <see cref="ReasonFor"/> reads from a run's control stream: none, unless a test plays the real sandbox's reading.</summary>
+    public string? ControlReason { get; set; }
+
+    /// <summary>When set, every self-test with registry access (first argument <c>--registry</c>) does not start: it throws with this reason.</summary>
+    public string? FailRegistrySelfTest { get; set; }
+
+    /// <summary>What <see cref="RegistryRefusal"/> answers: null, the stand-in forwards (feature 0025).</summary>
+    public string? RegistryRefusalAnswer { get; set; }
+
+    public string? RegistryRefusal(SandboxPolicy policy) => RegistryRefusalAnswer;
+
+    /// <summary>Called with each program's policy as it starts, before the program runs (feature 0025: a test plays the command's tool).</summary>
+    public Action<SandboxPolicy>? OnStart { get; set; }
 
     /// <summary>What <see cref="SelfTestMasked"/> answers: none.</summary>
     public IReadOnlyList<string> SelfTestMasked(SandboxPolicy policy) => [];

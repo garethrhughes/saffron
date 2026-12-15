@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Commands;
+using Saffron.Core.Commands.Registry;
 using Saffron.Core.Diagnostics;
 
 namespace Saffron.Sandbox;
@@ -43,6 +44,17 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         _wrapper = wrapper;
     }
 
+    /// <summary>
+    /// The app's sandbox: network runs are started through <paramref name="wrapper"/>, scoped (ADR 0068, point 10), and a run with
+    /// registry access through <paramref name="forwarder"/> (feature 0025); either may be null where this process cannot give one.
+    /// </summary>
+    public LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger, ScopeWrapper? wrapper, RegistryForwarder? forwarder)
+        : this(logger)
+    {
+        _wrapper = wrapper;
+        _forwarder = forwarder;
+    }
+
     /// <summary>For tests: as above, with the Landlock ABI the kernel is taken to offer (an older kernel's, say), and the wrapper.</summary>
     internal LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger, HostSocketSources sources, int landlockAbi, ScopeWrapper? wrapper)
         : this(logger, sources)
@@ -51,7 +63,17 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         _wrapper = wrapper;
     }
 
+    /// <summary>For tests: as above, with the registry forwarder (feature 0025).</summary>
+    internal LinuxCommandSandbox(ILogger<LinuxCommandSandbox> logger, HostSocketSources sources, int landlockAbi, ScopeWrapper? wrapper, RegistryForwarder? forwarder)
+        : this(logger, sources, landlockAbi, wrapper)
+    {
+        _forwarder = forwarder;
+    }
+
     private readonly ScopeWrapper? _wrapper;
+
+    /// <summary>Feature 0025, AC-6: how a run with registry access starts its forwarder; null where this process cannot give one.</summary>
+    private readonly RegistryForwarder? _forwarder;
 
     /// <summary>
     /// Where the kernel can scope abstract sockets, every network run is scoped or refused (infosec R2-1): without the
@@ -86,7 +108,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "network=0; if [ \"${1-}\" = " + CommandRunner.SelfTestNetworkMark + " ]; then network=1; shift; fi\n"
         + "if bwrap --ro-bind / / true 2>/dev/null; then echo FAIL:nested; fi\n"
         + "if command -v unshare >/dev/null && unshare -U true 2>/dev/null; then echo FAIL:unshare; fi\n"
+        + "registry=0; if [ \"${1-}\" = " + CommandRunner.SelfTestRegistryMark + " ]; then registry=1; shift; fi\n"
         + "if [ $network = 0 ] && timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
+        + RegistryProbe
         + "mode=hidden; targets=()\n"
         + "for path in \"$@\"; do\n"
         + "  if [ \"$path\" = " + CommandRunner.SelfTestUnreachableMark + " ]; then mode=unreachable; continue; fi\n"
@@ -100,6 +124,18 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "if command -v python3 >/dev/null; then python3 -c " + PythonSocketProbe + " \"${targets[@]}\" || echo FAIL:own-socket\n"
         + "elif command -v perl >/dev/null; then perl -e " + PerlSocketProbe + " -- \"${targets[@]}\" || echo FAIL:own-socket\n"
         + "else echo FAIL:socket-probe-not-run; fi\n";
+
+    /// <summary>
+    /// Feature 0025, AC-12, for the self-test of a run with registry access: through the forwarder, a host not on the list and a
+    /// literal private address are each answered 403. A name under <c>.invalid</c> is never an entry (<see cref="RegistryHosts.Check"/>).
+    /// Needs no internet: neither is resolved or connected to. Each reply is read with a bound, never waited out.
+    /// </summary>
+    internal static readonly string RegistryProbe =
+        "if [ $registry = 1 ]; then for target in saffron-self-test.invalid 10.0.0.1; do\n"
+        + "  reply=$(exec 4<>/dev/tcp/127.0.0.1/" + RegistrySandbox.Port.ToString(CultureInfo.InvariantCulture)
+        + " && printf 'CONNECT %s:443 HTTP/1.1\\r\\n\\r\\n' \"$target\" >&4 && IFS= read -r -t 10 line <&4 && printf '%s' \"$line\")\n"
+        + "  case \"$reply\" in 'HTTP/1.1 403 '*) ;; *) echo " + RegistrySandbox.SelfTestRefusalFailed + ";; esac\n"
+        + "done; fi\n";
 
     /// <summary>
     /// ADR 0067, points 1 and 2, for the self-test, in python3: a socket pair and a listening socket in the working folder,
@@ -298,6 +334,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.ScopeUnavailable);
         }
 
+        // Feature 0025, AC-6 and AC-9: a run's proxy socket is reached only through the forwarder, and never by a network run.
+        if (policy.RegistrySocket is not null && (policy.Network || RegistryRefusal(policy) is not null))
+        {
+            throw new SandboxStartException(SandboxReasons.StartFailed);
+        }
+
         // Feature 0024, AC-5: a network run's resolver file, laid in the sandbox's own /run with the policy's files.
         policy = ResolvConf.WithResolver(policy);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
@@ -349,6 +391,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             {
                 MaskedFiles = [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
                 CoveredSockets = [.. sockets.Select((path, index) => new MaskedFile(path, (int)masks[maskedFiles.Count + index].DangerousGetHandle()))],
+
+                // Feature 0025, AC-6: the run's own socket, bound after everything the cover was worked out from.
+                Registry = resolved.RegistrySocket is string socket ? new RegistryMount(socket, _forwarder!) : null,
             };
             // ADR 0068, point 10: a network run's bwrap is started through the app's scoped mode where the kernel can scope
             // abstract sockets; elsewhere as any run, and the card has said they are reachable.
@@ -369,7 +414,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// mounts are built), and every mask: the toolchain folders' own, and the deny list and the masks over every other folder
     /// shown (the working folder, the rest of the work tree, the read-only folders).
     /// </summary>
-    private static (SandboxPolicy Resolved, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles, int OutsideHidden) Planned(SandboxPolicy policy)
+    private (SandboxPolicy Resolved, ToolchainPlan Toolchains, List<string> MaskedFolders, List<string> MaskedFiles, int OutsideHidden) Planned(SandboxPolicy policy)
     {
         SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
         if (ToolchainFolders.LinkedInWorkingFolder(resolved, AccountHomeFolder.Value) is not null)
@@ -379,6 +424,13 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         ToolchainPlan toolchains = ToolchainFolders.Plan(policy.Toolchains, AccountHomeFolder.Value);
+        if (policy.RegistrySocket is not null && _forwarder is not null)
+        {
+            // Feature 0025, AC-6: what the forwarder loads, read-only at its own path, shown as a toolchain folder is (and so
+            // covered for sockets like one), with no search path or variable of its own.
+            toolchains = toolchains with { Binds = [.. toolchains.Binds, .. _forwarder.Shown.Select(path => new ToolchainBind(path, path))] };
+        }
+
         ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
         List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         List<string> maskedFiles = [.. toolchains.MaskedFiles.Concat(overlays.Files).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
@@ -601,6 +653,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(controlText);
         foreach (string line in controlText.Split('\n'))
         {
+            // Feature 0025: the forwarder's own line (it exits 126 with it): the shell never started.
+            if (line.StartsWith(RegistryForward.Line, StringComparison.Ordinal))
+            {
+                return SandboxReasons.StartFailed;
+            }
+
             // Infosec R2-2: the scoped mode's own line (it exits 126): the network run was never started scoped.
             if (line.StartsWith(ScopedExecLine, StringComparison.Ordinal))
             {
@@ -625,6 +683,45 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Feature 0025, AC-6: a run under <paramref name="policy"/> can reach registries when this process has a forwarder whose files
+    /// are all there, none lies in a folder a command may write (the run's working folder, as given and resolved, or another the
+    /// toolchain request names; as the scoped mode, <c>scope_wrapper_writable</c>), and none is, holds or lies in a folder no
+    /// command may see (the deny list, the key stores, Saffron's data folders, a runtime's own folder). A policy that cannot be
+    /// resolved is left to <see cref="Start"/>, which refuses it with its own reason.
+    /// </summary>
+    public string? RegistryRefusal(SandboxPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if (_forwarder is null || !File.Exists(_forwarder.Program) || !_forwarder.Shown.All(path => File.Exists(path) || Directory.Exists(path)))
+        {
+            return RegistryRefusals.ForwarderMissing;
+        }
+
+        SandboxPolicy resolved;
+        try
+        {
+            resolved = Resolve(policy, AccountHomeFolder.Value);
+        }
+        catch (SandboxStartException)
+        {
+            return null;
+        }
+
+        if (_forwarder.LoadsFromAny([resolved.WorkingDirectory, policy.WorkingDirectory, .. policy.Toolchains?.WritableFolders ?? []]))
+        {
+            return RegistryRefusals.ForwarderWritable;
+        }
+
+        List<string> homes = ToolchainFolders.HomesOf(policy, AccountHomeFolder.Value);
+        List<string> never = [.. ToolchainFolders.AllForms(ToolchainFolders.NeverShown(homes, ToolchainFolders.RuntimeFoldersOf(policy))
+            .Concat(ToolchainFolders.MaskedIn(homes))
+            .Concat(ToolchainFolders.SaffronData(homes, ToolchainFolders.DataDirectoryOf(policy))))];
+        return _forwarder.Shown.SelectMany(ScopeWrapper.Forms).Any(shown => never.Any(folder => BwrapArguments.IsInside(shown, folder) || BwrapArguments.IsInside(folder, shown)))
+            ? RegistryRefusals.ForwarderDenied
+            : null;
     }
 
     public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => ToolchainFolders.Check(folder, around, AccountHomeFolder.Value);

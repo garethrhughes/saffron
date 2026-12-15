@@ -129,7 +129,8 @@ public sealed record ScopeWrapper(string Program, IReadOnlyList<string> LeadingA
         return LoadedFrom.SelectMany(Forms).Any(loaded => folders.Any(folder => BwrapArguments.IsInside(loaded, folder)));
     }
 
-    private static IEnumerable<string> Forms(string folder)
+    /// <summary>The folder as given, without a trailing slash, and as it resolves through its links when that differs.</summary>
+    internal static IEnumerable<string> Forms(string folder)
     {
         string trimmed = folder.Length > 1 ? folder.TrimEnd('/') : folder;
         yield return trimmed;

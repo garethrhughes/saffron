@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Commands reach package registries.** `npm ci`, `dotnet restore`, `pip install` and `cargo fetch` work in the sandbox with no approval, through Saffron's proxy, over HTTPS to npm, NuGet, PyPI and crates.io only. Edit the list or turn it off in Settings. A run's row shows the hosts it reached.
 - **A command can ask for the network.** An agent asks when it needs it (installing packages); you choose Allow with network, Run without network or Deny, every time. That run may act as you; the rest of the sandbox holds, and on Linux 6.12+ desktop sockets stay shut. Its row says network.
 - **Workflow rounds keep what they learned.** A step passed over in a round still gives its last answers to the next step, marked with their round. An agent gets a command's last 200 lines. An agent running a committed project command's exact line can be allowed for the thread.
 - **Builds and tests work in the sandbox.** Commands may use their own Unix sockets, so `dotnet build` and `dotnet test` run. A workflow runs the project's check before any change and asks if it already fails. Allow a project's command for the thread once. Failed steps show a cross, not a tick.

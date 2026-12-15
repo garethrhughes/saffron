@@ -106,6 +106,8 @@ public static class EngineServices
             }
 #endif
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
+            string entryAssembly = Path.Combine(AppContext.BaseDirectory, typeof(EngineServices).Assembly.GetName().Name + ".dll");
+            string runtimeDirectory = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
             EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths))
             {
                 // The Providers card shows paths with the home folder as ~ (feature 0002, section 2.6); Core reads no environment.
@@ -125,11 +127,14 @@ public static class EngineServices
 
                 // Every agent command runs in Saffron's own sandbox: bwrap and libseccomp (feature 0006; ADR 0038). A network
                 // run is started through this binary's scoped mode, which keeps it from abstract sockets (ADR 0068, point 10).
-                CommandSandbox = Saffron.Sandbox.ScopeWrapper.ForThisProcess(
-                        Environment.ProcessPath, Path.Combine(AppContext.BaseDirectory, typeof(EngineServices).Assembly.GetName().Name + ".dll"), Environment.GetEnvironmentVariable,
-                        System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory()) is { } wrapper
-                    ? new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>(), wrapper)
-                    : new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>()),
+                // A run with registry access starts this binary again, as its forwarder, inside the sandbox (feature 0025, AC-6).
+                CommandSandbox = new Saffron.Sandbox.LinuxCommandSandbox(
+                    loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>(),
+                    Saffron.Sandbox.ScopeWrapper.ForThisProcess(Environment.ProcessPath, entryAssembly, Environment.GetEnvironmentVariable, runtimeDirectory),
+                    Saffron.Sandbox.RegistryForwarder.ForThisProcess(Environment.ProcessPath, entryAssembly, runtimeDirectory, Saffron.Sandbox.RegistryForwarder.AppFilesOf(entryAssembly))),
+
+                // Feature 0025, AC-2: each command run's registry proxy socket is made in the hub's own private folder.
+                RegistrySocketFolder = (hub as Saffron.Core.Bridge.BridgeHub)?.Endpoint.Directory,
 
                 // R-056 (ADR 0046): AppArmor's user-namespace restriction, and the profile beside the app, for the one-time notice.
                 AppArmorRestrictsUserNamespaces = Saffron.Platform.Linux.Sandbox.AppArmorUserNamespaces.Restricted,
@@ -145,6 +150,7 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Stages);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Files);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Toolchains);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Registries);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Commits);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ReviewRules);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);

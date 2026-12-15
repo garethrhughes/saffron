@@ -1,0 +1,30 @@
+{
+  "frame": "The Package registries card (no frame)",
+  "note": "Feature 0025, review round 1, item 5, on the Providers fixture: a REGRESSION GUARD written from the build as DQ-234 stands provisionally, not a designer frame. The Package registries card after the toolchain card: its label, the card, the switch's button, the field and Add. Every y is judged from the card's top (anchor), as the screen's scroll and the cards above set its own y; the card's y is left out for the same reason.",
+  "elements": [
+    {
+      "id": "section:registries",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "h3:registries",
+      "anchor": "section:registries"
+    },
+    {
+      "id": "button:registry-access",
+      "anchor": "section:registries"
+    },
+    {
+      "id": "input:registry",
+      "anchor": "section:registries"
+    },
+    {
+      "id": "button:Add registry",
+      "anchor": "section:registries"
+    }
+  ]
+}

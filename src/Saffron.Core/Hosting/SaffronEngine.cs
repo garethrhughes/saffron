@@ -88,6 +88,15 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// keep the default; a test of the timeout sets it short.
     /// </summary>
     public TimeSpan RunStepTimeout { get; init; } = Commands.CommandRunner.LongestTimeout;
+
+    /// <summary>
+    /// Feature 0025, AC-2: the private folder each command run's registry proxy socket is made in, the hub's own (0700, never shown
+    /// to a command). Given by the head; null: no command can reach a registry.
+    /// </summary>
+    public string? RegistrySocketFolder { get; init; }
+
+    /// <summary>How the registry proxy resolves names and connects (feature 0025, AC-4). The system's, unless a test gives another.</summary>
+    public Commands.Registry.IRegistryNetwork RegistryNetwork { get; init; } = new Commands.Registry.SystemRegistryNetwork();
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -170,6 +179,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Changes.ChangesService _changes;
     private readonly MachineNotices _notices;
     private readonly Commands.ToolchainSettingsService _toolchains;
+    private readonly Commands.Registry.RegistrySettingsService _registries;
+
+    /// <summary>Where runs get their proxy sockets; null without a socket folder (feature 0025).</summary>
+    private readonly Commands.Registry.RegistryRoutes? _registryRoutes;
     private readonly Commits.ReviewRuleService _reviewRules;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
@@ -206,12 +219,17 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _toolchains = new Commands.ToolchainSettingsService(
             store, options.CommandSandbox, options.HomeDirectory, options.Paths.DataDirectory, options.RuntimeFolders,
             () => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot], time);
+        _registries = new Commands.Registry.RegistrySettingsService(store, time);
         Definitions.IYamlReader yaml = options.Yaml ?? new NoYamlReader();
         _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileCheck, time);
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
-            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>(), options.Signals), options.HomeDirectory, _notices,
+            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>(), options.Signals)
+            {
+                Registries = _registryRoutes = options.RegistrySocketFolder is string socketFolder ? new Commands.Registry.RegistryRoutes(socketFolder, options.RegistryNetwork, time) : null,
+            },
+            options.HomeDirectory, _notices,
             yaml, loggers.CreateLogger<ThreadEngine>())
         {
             ReviewRules = _reviewRules,
@@ -219,6 +237,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Signals = options.Signals,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
+            Registries = _registries,
             SaffronRoot = options.SaffronRoot,
         };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
@@ -239,6 +258,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>The toolchain folders agent commands may read, from the user's own settings (ADR 0059).</summary>
     public Contracts.Sandbox.IToolchainSettings Toolchains => _toolchains;
+
+    /// <summary>The package registries agent commands may reach, and the switch, from the user's own settings (feature 0025).</summary>
+    public Contracts.Sandbox.IRegistrySettings Registries => _registries;
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
@@ -337,6 +359,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _settings.ResolveGitAsync(cancellationToken).ConfigureAwait(false);
         await _notices.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _toolchains.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _registries.LoadAsync(cancellationToken).ConfigureAwait(false);
+        _registryRoutes?.SweepStale();
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         // The projects before the selection that may name one.

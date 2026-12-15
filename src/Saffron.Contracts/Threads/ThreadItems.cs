@@ -146,7 +146,16 @@ public enum ToolKind { File, Command, Other }
 /// <param name="Tail">Only for Failed and Denied: up to two lines that say why.</param>
 /// <param name="Decision">Who decided the call, when the user was asked or a thread rule the user made allowed it (DQ-41).</param>
 /// <param name="Network">Feature 0024, AC-6: the run had the network, which the user allowed for it.</param>
-public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail, ToolCallDecision Decision = ToolCallDecision.None, bool Network = false) : ThreadItem(Seq);
+/// <param name="Registries">Feature 0025, AC-10: the package registries the run's proxy reached and refused; null when it had none.</param>
+public sealed record ToolCallItem(
+    long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail, ToolCallDecision Decision = ToolCallDecision.None, bool Network = false,
+    RegistryUse? Registries = null) : ThreadItem(Seq);
+
+/// <summary>
+/// Feature 0025, AC-10: the hosts a command's registry proxy reached and refused, for its row: each distinct, cleaned of hidden
+/// characters, its first names and a count of the rest.
+/// </summary>
+public sealed record RegistryUse(IReadOnlyList<string> Reached, int ReachedMore, IReadOnlyList<string> Refused, int RefusedMore);
 
 /// <summary>A finished command's kept output, as its opened row draws it (feature 0022, AC-3): cleaned, one string per line.</summary>
 /// <param name="Truncated">More was written than the record keeps (4 MiB): the opened output says it was cut.</param>

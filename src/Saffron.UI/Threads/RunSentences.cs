@@ -359,6 +359,19 @@ public static class RunSentences
     /// <summary>Feature 0024, AC-6: what a row that had the network adds to its name.</summary>
     public const string WithTheNetwork = "with the network";
 
+    /// <summary>Feature 0025, AC-10 (PLACEHOLDER, DQ-233): the line under a command naming the registries its proxy reached.</summary>
+    public const string RegistriesReached = "Reached: ";
+
+    /// <summary>Feature 0025, AC-10 (PLACEHOLDER, DQ-233): the line naming the hosts its proxy refused.</summary>
+    public const string RegistriesRefused = "Refused: ";
+
+    /// <summary>Feature 0025, AC-10: a registry line, "Reached: a, b and 3 more".</summary>
+    public static string RegistryLine(string lead, IReadOnlyList<string> names, int more)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        return lead + string.Join(", ", names) + (more > 0 ? " and " + more.ToString(System.Globalization.CultureInfo.InvariantCulture) + " more" : string.Empty);
+    }
+
     /// <summary>The filler at the end of the card's buttons (the frame's "The developer is paused").</summary>
     public const string AgentPaused = "The agent is paused";
 

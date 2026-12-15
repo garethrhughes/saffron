@@ -56,6 +56,9 @@ public static partial class Fixtures
 
     /// <summary>Feature 0024 (review round 1, m4): a command that had the network, then one that asks for it, waiting on its card.</summary>
     public const string WaitingNetwork = "waiting-network";
+
+    /// <summary>Feature 0025 (review round 1, item 5): a command whose proxy reached one registry and refused another host.</summary>
+    public const string RegistryRow = "registry-row";
     public const string NewThreadProject = "new-thread-project";
     public const string NewThreadNotARepo = "new-thread-not-a-repo";
     public const string ThreadInWorktree = "thread-in-worktree";
@@ -109,7 +112,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, RegistryRow,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
@@ -156,6 +159,7 @@ public static partial class Fixtures
             TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact), new WaitingCommand("echo b", ApprovalOfferKind.Exact)]),
             WaitingRunStep => Waiting(time, [new WaitingCommand("dotnet test", ApprovalOfferKind.None, "Build with review", new RunCommandSource("check", AgentOrigin.Project))]),
             WaitingNetwork => Waiting(time, [new WaitingCommand("npm ci", ApprovalOfferKind.Network)], networked: "dotnet restore"),
+            RegistryRow => WithRegistryUse(time),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),
             ThreadInWorktree => InWorktree(time),
@@ -513,6 +517,32 @@ public static partial class Fixtures
             ],
             new ComposerState(SendBlock.None, ReplyChips),
             ExampleEvents);
+        return world;
+    }
+
+    // No frame (feature 0025, DQ-233 provisional): one command whose proxy reached registries and refused hosts, each line
+    // with more names than it shows, under a failed command's tail; the agent says what happened.
+    private static FakeWorld WithRegistryUse(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Restore the packages";
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
+            [
+                new UserMessageItem(1, "Restore the packages and run the tests."),
+                ToolCall(2, "Read", ToolKind.File, "package.json"),
+                ToolCall(3, "Bash", ToolKind.Command, "npm ci"),
+                new ToolCallItem(4, "Bash", ToolKind.Command, "pip install -r requirements.txt", ToolCallStatus.Failed, "exit 1", ToolCallDecision.AllowedOnce)
+                {
+                    Registries = new RegistryUse(["pypi.org", "files.pythonhosted.org"], 3, ["download.pytorch.org", "a-very-long-mirror-name.internal.example.org"], 7),
+                },
+                new AgentMessageItem(5, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("npm restored. pip could not reach two of its hosts, which are not on your registry list.")])], IsStreaming: false, WasInterrupted: false),
+            ],
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.Done, ThreadStateReason.None), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
         return world;
     }
 

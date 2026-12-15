@@ -1,0 +1,51 @@
+{
+ "frame": "The Package registries card (no frame)",
+ "title": "The Package registries card at 960 by 640, written from the build (feature 0025, review round 1, item 5).",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "section",
+   "label": "registries",
+   "x": 328,
+   "y": 901.95,
+   "w": 608,
+   "h": 270
+  },
+  {
+   "tag": "h3",
+   "label": "registries",
+   "x": 328,
+   "y": 878,
+   "w": 281,
+   "h": 15
+  },
+  {
+   "tag": "button",
+   "label": "registry-access",
+   "x": 846,
+   "y": 917.45,
+   "w": 73,
+   "h": 33
+  },
+  {
+   "tag": "input",
+   "label": "registry",
+   "x": 345,
+   "y": 1124.95,
+   "w": 515,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "Add registry",
+   "x": 868,
+   "y": 1125.45,
+   "w": 51,
+   "h": 33
+  }
+ ]
+}

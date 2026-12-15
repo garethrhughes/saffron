@@ -83,6 +83,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Tail = item.Tail;
         Decision = item.Decision;
         Network = item.Network;
+        Registries = item.Registries;
         Position = position;
     }
 
@@ -103,6 +104,24 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// </summary>
     public double NetworkWidth => !Network ? 0
         : Metrics.ToolBox.ColumnGap + Math.Ceiling(RunSentences.NetworkLabel.Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1;
+
+    /// <summary>Feature 0025, AC-10: the registries the run's proxy reached and refused; null when it had none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RegistryLines), nameof(RegistryHeight), nameof(Height), nameof(AccessibleName))]
+    public partial RegistryUse? Registries { get; private set; }
+
+    /// <summary>
+    /// Feature 0025, AC-10 (DQ-233, PLACEHOLDER look): "Reached: …" and "Refused: …" under the row, each only when it names a host.
+    /// </summary>
+    public IReadOnlyList<string> RegistryLines => Registries is not RegistryUse use ? []
+        : [.. new[]
+        {
+            use.Reached.Count == 0 ? null : RunSentences.RegistryLine(RunSentences.RegistriesReached, use.Reached, use.ReachedMore),
+            use.Refused.Count == 0 ? null : RunSentences.RegistryLine(RunSentences.RegistriesRefused, use.Refused, use.RefusedMore),
+        }.OfType<string>()];
+
+    /// <summary>The registry lines' block under the line: the gap between lines, then a tail line each; none without them.</summary>
+    public double RegistryHeight => RegistryLines.Count == 0 ? 0 : Metrics.ToolBox.Gap + (RegistryLines.Count * Metrics.ToolBox.TailLineHeight);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusMark), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(FollowsOutputEnd))]
@@ -235,11 +254,12 @@ public sealed partial class ToolCallRow : TranscriptRow
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
     /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
-    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + OutputHeight + Bottom;
+    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + RegistryHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4).</summary>
     public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
+        + string.Concat(RegistryLines.Select(line => ", " + line))
         + (IsOpen ? ", " + RunSentences.OutputShown : string.Empty);
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
@@ -252,6 +272,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Tail = item.Tail;
         Decision = item.Decision;
         Network = item.Network;
+        Registries = item.Registries;
         if (Status != ToolCallStatus.Running)
         {
             // AC-2: the live text goes when the call ends.
