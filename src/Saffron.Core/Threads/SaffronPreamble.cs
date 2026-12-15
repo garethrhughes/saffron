@@ -36,10 +36,11 @@ public static class SaffronPreamble
         "Saffron, the app running you, owns git here. Do not create a branch, commit, push or open a pull request, even where "
         + "other instructions say to: leave your changes in the working folder. Saffron commits them only after the user approves.";
 
-    /// <summary>A workflow step (feature 0028, AC-5): how to say the rest is not its to fix, which ends its loop.</summary>
+    /// <summary>A workflow step (feature 0028, AC-5; ADR 0069, amendment 2): when to say it is stuck, which ends its loop.</summary>
     public const string Blocked =
-        "If what remains is outside your task or you cannot fix it, add a field \"blocked\" to your returned JSON saying why, "
-        + "instead of trying again: Saffron stops the loop and asks the user. Leave it out otherwise.";
+        "Only when nothing more can be done and another round would repeat the same result, add a field \"blocked\" to your "
+        + "returned JSON saying why: Saffron stops the loop and asks the user. Findings you chose not to do, or that need a "
+        + "decision, go in your summary, not in \"blocked\". Leave it out otherwise.";
 
     /// <summary>Every agent: what to do when a command is not run.</summary>
     public const string Commands =

@@ -27,6 +27,15 @@ public interface IWorkflowValues
 
     /// <summary>Feature 0028, AC-1: the last round the loop <paramref name="loopKey"/> (<see cref="RoundFingerprint.Key"/>) recorded; null for none.</summary>
     RoundMark? LastRound(string loopKey) => null;
+
+    /// <summary>
+    /// ADR 0069, amendment 2: the step that just ran said it is blocked, and its round has changed the working tree so far, so
+    /// the rest of the round still runs. False when the round changed nothing, or that is not known (the round then ends at once).
+    /// </summary>
+    bool BlockedRoundChanged => false;
+
+    /// <summary>The round of the innermost loop the step's latest execution ran in; null for none, or outside every loop.</summary>
+    int? RoundOf(string stepId) => null;
 }
 
 /// <summary>A loop's round and its fingerprint, as its <c>condition</c> event recorded them (feature 0028, AC-1).</summary>

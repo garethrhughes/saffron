@@ -184,6 +184,144 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         view.Items.OfType<ReturnedItem>().Last().Fields.Select(field => field.Name).ShouldContain("blocked");
     }
 
+    // --- ADR 0069, amendment 2: a round that changed the working tree goes on to review
+
+    [Fact]
+    public async Task A_blocked_developer_whose_round_changed_the_tree_is_still_reviewed_then_the_loop_asks_with_its_reason()
+    {
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        await StartProjectAsync(ChangedFlow);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"requires_changes"}"""));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        Steps().ShouldBe(["change", "developer", "check", "reviewer"]);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        (view.Rounds!.Reason, view.Rounds.Agent, view.Rounds.Blocked, view.Rounds.RoundRan).ShouldBe(
+            (LoopEndReason.Blocked, "developer", "The three failing tests are outside this task.", true));
+    }
+
+    [Fact]
+    public async Task A_blocked_developer_whose_round_changed_nothing_stops_the_round_at_once()
+    {
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        await StartProjectAsync(ChangedFlow.Replace("printf x >> grow.txt", "true", StringComparison.Ordinal));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        Steps().ShouldBe(["change", "developer"]);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        (view.Rounds!.Reason, view.Rounds.RoundRan).ShouldBe((LoopEndReason.Blocked, false));
+    }
+
+    [Fact]
+    public async Task A_blocked_developer_whose_changed_round_then_passes_still_asks_and_says_the_round_passed()
+    {
+        // ADR 0069, amendment 2 (owner): the loop asks after review whenever an agent said blocked, its condition met or not.
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        await StartProjectAsync(ChangedFlow);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass"}"""));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        Steps().ShouldBe(["change", "developer", "check", "reviewer"]);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        (view.Rounds!.Reason, view.Rounds.Blocked, view.Rounds.RoundRan, view.Rounds.Met).ShouldBe(
+            (LoopEndReason.Blocked, "The three failing tests are outside this task.", true, true));
+    }
+
+    [Fact]
+    public async Task Accept_after_a_blocked_round_that_passed_goes_on_past_the_loop()
+    {
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        await StartProjectAsync(ChangedFlow);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass"}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.None);
+        await AnswerEveryApprovalAsync(thread, ThreadState.Done);
+
+        Steps().ShouldBe(["change", "developer", "check", "reviewer", "closer"]);
+    }
+
+    [Fact]
+    public async Task A_changed_blocked_round_asks_the_same_way_after_a_restart()
+    {
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        await StartProjectAsync(ChangedFlow);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass"}"""));
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        await _fixture.RestartAsync();
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        (view.Rounds!.Reason, view.Rounds.Agent, view.Rounds.RoundRan, view.Rounds.Met).ShouldBe((LoopEndReason.Blocked, "developer", true, true));
+    }
+
+    [Fact]
+    public async Task A_changed_blocked_round_in_a_loop_that_fails_fails_after_its_review()
+    {
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        await StartProjectAsync(ChangedFlow.Replace("max_rounds: 3", "max_rounds: 3\n      on_exhausted: fail", StringComparison.Ordinal));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"requires_changes"}"""));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.Failed);
+
+        (string.Join(' ', Steps()), string.Join(' ', _fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'")))
+            .ShouldBe(("change developer check reviewer", "agent_blocked"));
+    }
+
+    [Fact]
+    public async Task An_outer_loops_agent_after_an_inner_loop_sees_the_inner_loops_change_as_its_rounds()
+    {
+        // Review of amendment 2, Minor 3: each loop keeps its own round's start, so the outer round starts before the inner loop.
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "infosec", "  verdict: { type: text }\n");
+        await StartProjectAsync("""
+            name: Outer
+            steps:
+              - loop:
+                  until: infosec.verdict == "approved"
+                  max_rounds: 3
+                  steps:
+                    - loop:
+                        until: reviewer.verdict == "pass"
+                        max_rounds: 3
+                        steps:
+                          - id: change
+                            run: "printf x >> grow.txt"
+                          - agent: reviewer
+                    - agent: infosec
+                    - id: after
+                      run: "true"
+              - agent: closer
+            """);
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass"}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"no","blocked":"Needs a decision on the key store."}"""));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        Steps().ShouldBe(["change", "reviewer", "infosec", "after"]);
+    }
+
     [Fact]
     public async Task A_blocked_step_outside_a_loop_asks_and_Accept_goes_on_past_it()
     {
@@ -290,6 +428,23 @@ public sealed class LoopEscapeTests : IAsyncDisposable
 
         (view.Rounds!.Reason, view.Rounds.Agent, view.Rounds.Gate).ShouldBe((LoopEndReason.Blocked, "developer", (string?)null));
     }
+
+    /// <summary>A round whose first step changes the tree (amendment 2), then the developer, a check and the reviewer.</summary>
+    private const string ChangedFlow = """
+        name: Changed
+        steps:
+          - loop:
+              until: reviewer.verdict == "pass"
+              max_rounds: 3
+              steps:
+                - id: change
+                  run: "printf x >> grow.txt"
+                - agent: developer
+                - id: check
+                  run: "exit 0"
+                - agent: reviewer
+          - agent: closer
+        """;
 
     private const string NestedFlow = """
         name: Nested

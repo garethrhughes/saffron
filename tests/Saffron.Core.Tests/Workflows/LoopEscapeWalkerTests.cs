@@ -370,6 +370,75 @@ public sealed class LoopEscapeWalkerTests
         walker.Advance([new Frame(0)], _values, heedBlocked: false).Frames.ShouldBe([new Frame(1, Round: 1), new Frame(0)]);
     }
 
+    // --- ADR 0069, amendment 2: a blocked agent's changed round ends at the loop's end
+
+    private const string BranchBlocking = """
+        name: Branch blocking
+        steps:
+          - agent: intake
+          - loop:
+              until: reviewer.verdict == "pass"
+              max_rounds: 5
+              steps:
+                - if: intake.go == true
+                  steps:
+                    - agent: developer
+                - agent: reviewer
+        """;
+
+    private const string BlockedOutput = """{"summary":"Stuck.","blocked":"Needs a decision."}""";
+
+    [Fact]
+    public void A_blocked_agents_changed_round_asks_at_its_end_even_when_its_condition_is_met()
+    {
+        WorkflowWalker walker = Walker(Blocking, "ask");
+        _values.Set("developer", BlockedOutput);
+        _values.RanIn["developer"] = 2;
+        _values.Set("reviewer", """{"verdict":"pass"}""");
+
+        Walk walk = walker.Advance([new Frame(1, Round: 2), new Frame(1)], _values);
+
+        ConditionEvaluated until = walk.Events.OfType<ConditionEvaluated>().Single();
+        (walk.Stop, until.Ended, until.BlockedStep, until.Met).ShouldBe((WalkStop.Ask, LoopEndReason.Blocked, "developer", true));
+    }
+
+    [Fact]
+    public void A_blocked_output_left_from_an_earlier_round_does_not_end_this_one()
+    {
+        WorkflowWalker walker = Walker(Blocking, "ask");
+        _values.Set("developer", BlockedOutput);
+        _values.RanIn["developer"] = 1;
+        _values.Set("reviewer", """{"verdict":"block"}""");
+
+        Walk walk = walker.Advance([new Frame(1, Round: 2), new Frame(1)], _values);
+
+        (walk.Stop, walk.Ended).ShouldBe((WalkStop.Step, (LoopEndReason?)null));
+    }
+
+    [Fact]
+    public void A_blocked_agent_in_a_branch_passed_over_this_round_does_not_end_it()
+    {
+        WorkflowWalker walker = Walker(BranchBlocking, null);
+        _values.Set("developer", BlockedOutput);
+        _values.RanIn["developer"] = 2;
+        _values.Skipped.Add("developer");
+        _values.Set("reviewer", """{"verdict":"block"}""");
+
+        Walk walk = walker.Advance([new Frame(1, Round: 2), new Frame(1)], _values);
+
+        (walk.Stop, walk.Ended).ShouldBe((WalkStop.Step, (LoopEndReason?)null));
+    }
+
+    [Fact]
+    public void A_blocked_agent_whose_round_changed_lets_the_round_go_on()
+    {
+        WorkflowWalker walker = Walker(Blocking, "ask");
+        Values values = new() { RoundDiff = "tree-1", BlockedRoundChanged = true };
+        values.Set("developer", BlockedOutput);
+
+        walker.Advance([new Frame(1, Round: 1), new Frame(0)], values).Frames.ShouldBe([new Frame(1, Round: 1), new Frame(1)]);
+    }
+
     private static WorkflowWalker Walker(string yaml, string? onExhausted, string unchanged = "") =>
         new(WorkflowParser.Parse(Yaml, "flow.yml", yaml.Replace("ON", onExhausted ?? "ask", StringComparison.Ordinal).Replace("UNCHANGED", unchanged, StringComparison.Ordinal)));
 
@@ -393,8 +462,17 @@ public sealed class LoopEscapeWalkerTests
         public JsonElement? Resolve(Reference reference) =>
             reference.Kind == ReferenceKind.Step && _outputs.TryGetValue(reference.Name, out JsonElement output) ? StepMessage.Field(output, reference.Fields) : null;
 
-        public bool IsSkipped(string stepId) => false;
+        public HashSet<string> Skipped { get; } = new(StringComparer.Ordinal);
+
+        public bool IsSkipped(string stepId) => Skipped.Contains(stepId);
 
         public RoundMark? LastRound(string loopKey) => _rounds.GetValueOrDefault(loopKey);
+
+        public bool BlockedRoundChanged { get; set; }
+
+        /// <summary>The round each step's latest output was returned in.</summary>
+        public Dictionary<string, int> RanIn { get; } = new(StringComparer.Ordinal);
+
+        public int? RoundOf(string stepId) => RanIn.TryGetValue(stepId, out int round) ? round : null;
     }
 }

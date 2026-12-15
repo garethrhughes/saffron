@@ -53,6 +53,15 @@ public sealed record ConditionEvaluated(IReadOnlyList<Frame> Path, string Kind, 
 
     /// <summary>Feature 0028: an <c>until</c> that was false and ended its loop, why; null when the loop goes round again.</summary>
     public LoopEndReason? Ended { get; init; }
+
+    /// <summary>
+    /// ADR 0069, amendment 2: the agent step whose <c>blocked</c> ended the loop once the rest of its round ran; null when the
+    /// round stopped at the agent (the step is then the one that ran last) or no agent is blocked.
+    /// </summary>
+    public string? BlockedStep { get; init; }
+
+    /// <summary>ADR 0069, amendment 2: the loop's condition was met in the round <see cref="BlockedStep"/> ended; the loop still asks.</summary>
+    public bool Met { get; init; }
 }
 
 /// <summary>
@@ -272,8 +281,14 @@ public sealed class WorkflowWalker
                 return new Walk([.. at], [], WalkStop.Held);
             }
 
-            walking.EndRoundBlocked(depth);
-            return walking.Settle();
+            if (!values.BlockedRoundChanged)
+            {
+                walking.EndRoundBlocked(depth);
+                return walking.Settle();
+            }
+
+            // ADR 0069, amendment 2: the round changed the working tree, so its checks and review still run; the loop ends
+            // and asks at the round's end (BlockedInRound).
         }
 
         walking.Next();
@@ -287,6 +302,32 @@ public sealed class WorkflowWalker
         ArgumentNullException.ThrowIfNull(values);
         return values.Resolve(new Reference(ReferenceKind.Step, step.StepId, [Definitions.BlockedField.Name])) is { ValueKind: JsonValueKind.String } blocked
             && !string.IsNullOrWhiteSpace(blocked.GetString());
+    }
+
+    /// <summary>
+    /// ADR 0069, amendment 2: names the round of the innermost loop the cursor's block is in (the loop's path with the round of
+    /// every loop around it), so two rounds never share a name; null outside every loop.
+    /// </summary>
+    public string? RoundKey(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        return LoopDepth(at) is int depth ? RoundFingerprint.Key([.. at.Take(depth + 1)]) : null;
+    }
+
+    /// <summary>The <see cref="RoundKey"/> of the round of every loop the cursor's block is in, outermost first.</summary>
+    public IReadOnlyList<string> RoundKeys(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        List<string> keys = [];
+        for (int depth = 0; depth < at.Count - 1; depth++)
+        {
+            if (ListAt(at, depth)[at[depth].Index] is LoopBlock)
+            {
+                keys.Add(RoundFingerprint.Key([.. at.Take(depth + 1)]));
+            }
+        }
+
+        return keys;
     }
 
     /// <summary>The depth of the frame of the innermost loop the cursor's block is in, or null outside every loop.</summary>
@@ -360,6 +401,10 @@ public sealed class WorkflowWalker
         public string? RoundDiff => values.RoundDiff;
 
         public RoundMark? LastRound(string loopKey) => values.LastRound(loopKey);
+
+        public bool BlockedRoundChanged => values.BlockedRoundChanged;
+
+        public int? RoundOf(string stepId) => _skipped.Contains(stepId) ? null : values.RoundOf(stepId);
 
         /// <summary>To the end of the loop at <paramref name="depth"/>, whose round ends there because an agent is blocked.</summary>
         public void EndRoundBlocked(int depth)
@@ -447,6 +492,15 @@ public sealed class WorkflowWalker
                 }
 
                 bool until = ConditionEvaluator.Evaluate(loop.Until, this);
+                if (BlockedInRound(walker.ListAt(frames, depth), round) is string blockedStep)
+                {
+                    // ADR 0069, amendment 2 (owner): an agent said blocked in a round that changed the tree; the rest of the
+                    // round ran, and now the loop ends Blocked and asks (or fails under fail), whatever its on_exhausted, as
+                    // at once, and even when its condition is met (Met). Recorded as not met, as a blocked round always is.
+                    _events.Add(new ConditionEvaluated(path, UntilKind, false, round) { Ended = LoopEndReason.Blocked, BlockedStep = blockedStep, Met = until });
+                    return Done(loop.OnExhausted == OnExhausted.Fail ? WalkStop.Fail : WalkStop.Ask);
+                }
+
                 if (until)
                 {
                     _events.Add(new ConditionEvaluated(path, UntilKind, until, round));
@@ -479,6 +533,29 @@ public sealed class WorkflowWalker
                         return Done(WalkStop.Ask);
                 }
             }
+        }
+
+        /// <summary>
+        /// ADR 0069, amendment 2: the first agent step of the loop's round <paramref name="round"/> (its own list and the
+        /// branches of its ifs, not an inner loop's) whose execution in that round said it is blocked; null for none.
+        /// </summary>
+        private string? BlockedInRound(IReadOnlyList<WorkflowBlock> blocks, int round)
+        {
+            foreach (WorkflowBlock block in blocks)
+            {
+                string? found = block switch
+                {
+                    AgentBlock agent when RoundOf(agent.StepId) == round && !IsSkipped(agent.StepId) && IsBlocked(agent, this) => agent.StepId,
+                    IfBlock branch => BlockedInRound(branch.Steps, round) ?? BlockedInRound(branch.Else, round),
+                    _ => null,
+                };
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>Evaluates the if at <paramref name="depth"/>, passes over every step of the branch not taken, and enters the one taken.</summary>

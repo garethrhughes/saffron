@@ -1049,6 +1049,9 @@ internal sealed partial class ThreadEngine(
 
                 if (run.End is Completed { Returned: JsonElement measured })
                 {
+                    // ADR 0069, amendment 2: a blocked agent whose round changed the folder is still checked and reviewed.
+                    await MeasureBlockedRoundAsync(entry, measured, CancellationToken.None).ConfigureAwait(false);
+
                     // Feature 0028, AC-1: a step that ends a round of a loop is judged with the diff it left.
                     await MeasureRoundAsync(entry, workflow => workflow.Current is null ? null : workflow.AfterStep(measured), CancellationToken.None).ConfigureAwait(false);
                 }
@@ -1197,6 +1200,11 @@ internal sealed partial class ThreadEngine(
                 lock (entry.Gate)
                 {
                     own = entry.Workflow is { Current: WorkflowBlock current, Running: null } ? current : null;
+                    if (before is SnapshotResult.Written or SnapshotResult.NotNeeded && entry.Workflow is ThreadWorkflow workflow && entry.Snapshots.Count > 0)
+                    {
+                        // ADR 0069, amendment 2: the newest snapshot is the folder as this step begins; the first in a round is its start.
+                        workflow.NoteRoundStart(entry.Snapshots[^1].TreeId);
+                    }
                 }
 
                 if (own is not null)

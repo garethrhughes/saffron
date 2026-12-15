@@ -71,6 +71,14 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_steps_preamble_keeps_blocked_for_when_another_round_would_repeat_the_same_result()
+    {
+        // ADR 0069, amendment 2: findings the agent chose not to do, or that need a decision, go in its summary.
+        (SaffronPreamble.Blocked.Contains("another round would repeat the same result", StringComparison.Ordinal),
+            SaffronPreamble.Blocked.Contains("in your summary, not in \"blocked\"", StringComparison.Ordinal)).ShouldBe((true, true));
+    }
+
+    [Fact]
     public async Task Every_later_message_of_a_one_agent_thread_is_sent_the_preamble_again()
     {
         await _fixture.StartAsync();

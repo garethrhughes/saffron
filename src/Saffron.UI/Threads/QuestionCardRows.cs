@@ -178,7 +178,9 @@ public sealed class RoundsCardRow : QuestionCardRow
     public override string Body => Card.Reason switch
     {
         LoopEndReason.Unchanged => RunSentences.UnchangedBodyFor(Card.Agent, Card.Gate),
-        LoopEndReason.Blocked => Card.OutsideLoop ? RunSentences.BlockedOutsideLoopBody : RunSentences.BlockedBody,
+        LoopEndReason.Blocked => Card.OutsideLoop ? RunSentences.BlockedOutsideLoopBody
+            : Card.RoundRan ? Card.Met ? RunSentences.BlockedRoundMetBody : RunSentences.BlockedRoundRanBody
+            : RunSentences.BlockedBody,
         _ => RunSentences.RoundsBody,
     };
 
