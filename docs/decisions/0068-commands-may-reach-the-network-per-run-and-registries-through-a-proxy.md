@@ -10,7 +10,12 @@ accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)). **Re-confirmed
 after infosec's review of feature 0024 (M-2), Claude asked whether network runs should go ahead now that a network
 run could act as the user (the X display's abstract socket where X admits by uid; host loopback services such as an
 unauthenticated Docker API or a browser's debug port; cloud metadata), with abstract sockets blocked by Landlock scoping
-on kernels 6.12 and later. The owner answered "Confirm". See point 10.
+on kernels 6.12 and later. The owner answered "Confirm". See point 10. **Point 4 re-confirmed by the owner, 2026-12-15:** after infosec's review of feature 0025 (M-1), Claude
+corrected its earlier claim that registry access could not publish: a malicious install script or a prompt-injected
+command can publish with the attacker's own token (npm to registry.npmjs.org), so any file a command can read can leave
+through a listed registry (R-080). Asked whether registry access should be on by default, ask once per thread, or be off
+by default, the owner answered "on by default". `crates.io` is dropped from the default list (cargo fetches from
+`index.crates.io` and `static.crates.io`).
 **Related:** [ADR 0038](0038-saffron-runs-commands-in-its-own-sandbox.md) and proposal 0002 (P-6),
 [ADR 0008](0008-process-boundaries.md) (no listening port), [ADR 0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md)
 (the user's settings, never a project file), [ADR 0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md)
