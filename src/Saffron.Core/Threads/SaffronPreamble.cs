@@ -47,10 +47,13 @@ public static class SaffronPreamble
 
     /// <summary>
     /// Every agent (ADR 0067, point 4): what the sandbox allows, and that output is already cut; and (feature 0024, AC-8) how a
-    /// command asks for the network, and to use it once.
+    /// command asks for the network, and to use it once; and (feature 0025, AC-13) that the user's package registries are reachable
+    /// through the proxy the environment already sets.
     /// </summary>
     public const string Sandbox =
-        "Commands run in Saffron's sandbox. Commands have no network. When one needs it (installing packages, for example), pass "
+        "Commands run in Saffron's sandbox. Package registries on the user's list (npm, NuGet, PyPI and crates.io unless they changed "
+        + "it) are reachable over HTTPS through a proxy the environment already sets, while the user allows it, so a restore or install "
+        + "from them needs nothing more. Commands have no other network. When one needs it (installing from anywhere else, for example), pass "
         + "network: true to run, with your reason in description; the user approves each time. Prefer one restore with the network, "
         + "then build and test without it. Only the working folder can be written; the rest of the machine "
         + "is read-only, and the home folder and the machine's services are hidden. Command output is already cut to fit, so do not "

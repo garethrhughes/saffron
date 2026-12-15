@@ -85,6 +85,7 @@ public static partial class MauiProgram
         services.AddSingleton<IThreadStages>(world.Stages);
         services.AddSingleton<IThreadFiles>(world.Files);
         services.AddSingleton<Saffron.Contracts.Sandbox.IToolchainSettings>(world.Toolchains);
+        services.AddSingleton<Saffron.Contracts.Sandbox.IRegistrySettings>(world.Registries);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);
@@ -137,6 +138,7 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Stages);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Files);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Toolchains);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Registries);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Commits);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ReviewRules);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);

@@ -43,6 +43,13 @@ public sealed class Program : GtkMauiApplication
             return Saffron.Sandbox.ScopedExec.Run(args);
         }
 
+        // Feature 0025, AC-6: Saffron started inside a run's sandbox as its registry forwarder, in place of the shell. As
+        // above: before anything else, with a strict and pure argument check; it starts nothing but Saffron's shell.
+        if (Saffron.Sandbox.RegistryForward.IsAsked(args))
+        {
+            return Saffron.Sandbox.RegistryForward.Run(args);
+        }
+
         if (LaunchOptions.Parse(args, out string? error) is not { } options)
         {
             // The one place a console write is right: the process is refusing to start and there is no window.

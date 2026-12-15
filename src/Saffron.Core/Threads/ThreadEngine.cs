@@ -1635,15 +1635,19 @@ internal sealed partial class ThreadEngine(
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
         int length = ran is null ? result.Text.Length : (int)Math.Min(ran.TotalCharacters, int.MaxValue);
         bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? false);
+        // Feature 0025, AC-10: the hosts the run's proxy saw, for the user's row only.
+        RegistryUse? registries = Commands.Registry.RegistryShown.From(ran?.Registry);
         ToolResultPayload payload = new(
-            result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision), network ? true : null);
+            result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision), network ? true : null,
+            registries is null ? null : [.. registries.Reached], registries?.ReachedMore is > 0 ? registries.ReachedMore : null,
+            registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null);
         ValueTask written;
         using (entry.Enter())
         {
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries)));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 

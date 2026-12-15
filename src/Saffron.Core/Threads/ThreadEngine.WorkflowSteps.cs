@@ -100,7 +100,7 @@ internal sealed partial class ThreadEngine
         turn.CommandPolicy = policy;
         SandboxCheck check = policy is null
             ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
-            : await commands.CheckedAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(turn.Token).ConfigureAwait(false);
+            : await SelfTestFor(policy).WaitAsync(turn.Token).ConfigureAwait(false);
         string? unavailable = check.Reason;
         if (unavailable is not null)
         {

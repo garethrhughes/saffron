@@ -29,6 +29,13 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     /// <c>/tmp</c> is, so no shown folder is left for a host process and a command to share.
     /// </summary>
     public IReadOnlyList<string> SharedHidden { get; init; } = [];
+
+    /// <summary>
+    /// Feature 0025, AC-6: the run's registry proxy socket, bound read-only at <see cref="Core.Commands.Registry.RegistrySandbox.SocketInSandbox"/>
+    /// after every other mount, and the forwarder started in place of the program; null for none. The socket cover is worked out
+    /// from the mounts without it: the socket is Saffron's own (its folders, the forwarder's, are among <see cref="Binds"/>).
+    /// </summary>
+    public RegistryMount? Registry { get; init; }
 }
 
 /// <summary>
@@ -171,13 +178,32 @@ public static class BwrapArguments
             list.AddRange(["--ro-bind-data", socket.Fd.ToString(CultureInfo.InvariantCulture), socket.Path]);
         }
 
+        // Feature 0025, AC-6: the run's own proxy socket, after every mount and cover, so none lays anything over it.
+        RegistryMount? registry = mounts.Registry;
+        if (registry is not null)
+        {
+            list.AddRange(["--ro-bind", registry.Socket, Core.Commands.Registry.RegistrySandbox.SocketInSandbox]);
+        }
+
+        // With a forwarder, it is started with its own environment alone, and gives the command the policy's, as its arguments.
+        IEnumerable<KeyValuePair<string, string>> environment = registry?.Forwarder.Environment ?? policy.Environment;
         list.AddRange(["--chdir", work, "--clearenv"]);
-        foreach ((string name, string value) in policy.Environment.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach ((string name, string value) in environment.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             list.AddRange(["--setenv", name, value]);
         }
 
-        list.AddRange(["--seccomp", seccompFd.ToString(CultureInfo.InvariantCulture), "--", program]);
+        list.AddRange(["--seccomp", seccompFd.ToString(CultureInfo.InvariantCulture), "--"]);
+        if (registry is not null)
+        {
+            list.Add(registry.Forwarder.Program);
+            list.AddRange(registry.Forwarder.LeadingArguments);
+            list.Add(RegistryForward.Mark);
+            list.AddRange(policy.Environment.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value));
+            list.Add("--");
+        }
+
+        list.Add(program);
         list.AddRange(arguments);
         return list;
     }

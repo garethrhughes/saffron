@@ -26,6 +26,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a command row's network label (feature 0024, AC-6; DQ-231).</summary>
     public const string ToolNetworkId = "span:tool-network";
 
+    /// <summary>Feature 0025, AC-10 (DQ-233): each "Reached" and "Refused" line under a command row.</summary>
+    public const string ToolRegistryId = "span:tool-registry";
+
     private static Label ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
         Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Center };
@@ -73,6 +76,17 @@ public sealed partial class TranscriptRowTemplate
         private readonly BoxView _waitingDiamond = StatusShape(Metrics.ToolBox.WaitingDiamond, Metrics.ToolBox.WaitingDiamondRadius, 45);
         private readonly Label _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
         private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+
+        // Feature 0025, AC-10 (DQ-233, PLACEHOLDER look): the registry lines, in the tail's style, after the tail.
+        private readonly Label _reached = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+        private readonly Label _refused = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+        private readonly Grid _registryBlock = new()
+        {
+            RowSpacing = 0,
+            Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap, 0, 0),
+            RowDefinitions = [new RowDefinition(Metrics.ToolBox.TailLineHeight), new RowDefinition(Metrics.ToolBox.TailLineHeight)],
+            IsVisible = false,
+        };
         private ToolCallRow? _row;
 
         public ToolRowView(bool opens)
@@ -110,6 +124,7 @@ public sealed partial class TranscriptRowTemplate
                 [
                     new RowDefinition(Metrics.ToolBox.LineHeight),
                     new RowDefinition(0),
+                    new RowDefinition(0),
                 ],
             };
             _lines.Add(_name, 0, 0);
@@ -124,6 +139,16 @@ public sealed partial class TranscriptRowTemplate
             _lines.Add(new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, Children = { _workingDot, _waitingDiamond, _status } }, 2, 0);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
+            foreach (Label line in (Label[])[_reached, _refused])
+            {
+                DesignId.SetId(line, ToolRegistryId);
+                line.IsVisible = false;
+            }
+
+            _registryBlock.Add(_reached, 0, 0);
+            _registryBlock.Add(_refused, 0, 1);
+            _lines.Add(_registryBlock, 0, 2);
+            Grid.SetColumnSpan(_registryBlock, 3);
             _target.SizeChanged += (_, _) => ShowTarget();
 
             // AC-4: the opened output is one text region in the accessible tree, named for its command.
@@ -253,7 +278,8 @@ public sealed partial class TranscriptRowTemplate
 
             switch (args.PropertyName)
             {
-                case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines) or nameof(ToolCallRow.Network):
+                case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines) or nameof(ToolCallRow.Network)
+                    or nameof(ToolCallRow.Registries):
                     ShowStatus(_row);
                     ShowOutput(_row);
                     ShowPosition(_row);
@@ -296,7 +322,20 @@ public sealed partial class TranscriptRowTemplate
 
             _tailBlock.IsVisible = tail.Count > 0;
             _lines.RowDefinitions[1].Height = row.TailHeight;
-            _body.RowDefinitions[0].Height = Metrics.ToolBox.LineHeight + row.TailHeight;
+
+            IReadOnlyList<string> registries = row.RegistryLines;
+            Label[] registryLabels = [_reached, _refused];
+            for (int index = 0; index < registryLabels.Length; index++)
+            {
+                bool shown = index < registries.Count;
+                registryLabels[index].Text = shown ? registries[index] : string.Empty;
+                registryLabels[index].IsVisible = shown;
+                _registryBlock.RowDefinitions[index].Height = shown ? Metrics.ToolBox.TailLineHeight : 0;
+            }
+
+            _registryBlock.IsVisible = registries.Count > 0;
+            _lines.RowDefinitions[2].Height = row.RegistryHeight;
+            _body.RowDefinitions[0].Height = Metrics.ToolBox.LineHeight + row.TailHeight + row.RegistryHeight;
             SemanticProperties.SetDescription(this, row.AccessibleName);
             if (_button is not null)
             {

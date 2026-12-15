@@ -1,0 +1,265 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Saffron.Core.Commands;
+using Saffron.Core.Commands.Registry;
+
+namespace Saffron.Sandbox;
+
+/// <summary>What the forwarder starts: the command's environment, Saffron's shell and its arguments.</summary>
+public sealed record ForwardRequest(IReadOnlyList<KeyValuePair<string, string>> Environment, string Program, IReadOnlyList<string> Arguments);
+
+/// <summary>
+/// Feature 0025, AC-6 (ADR 0068, point 5): the second small mode of Saffron's own binary, beside <see cref="ScopedExec"/>. The
+/// sandbox starts it first, inside the command's own namespaces, in place of the shell. It listens on
+/// <c>127.0.0.1:</c><see cref="RegistrySandbox.Port"/> in the command's own network (bwrap brings loopback up), starts Saffron's
+/// shell with the command's environment, forwards each connection to the run's proxy socket at
+/// <see cref="RegistrySandbox.SocketInSandbox"/>, and exits with the shell's exit code. It is checked at the very top of the
+/// head's <c>Main</c>; its argument check is strict and pure (<see cref="Parse"/>); it runs no other code of the app, holds
+/// nothing the command does not, and starts nothing but <see cref="CommandRunner.Shell"/>. Bytes pass through unread.
+/// </summary>
+public static class RegistryForward
+{
+    /// <summary>The first argument that asks for this mode.</summary>
+    public const string Mark = "--saffron-forward";
+
+    /// <summary>The exit code when the mode refuses or cannot start: a shell's "found but could not run".</summary>
+    public const int Refused = 126;
+
+    /// <summary>How every line the mode writes begins: the sandbox reads it as its own failure, never the command's.</summary>
+    public const string Line = "saffron: forward: ";
+
+    /// <summary>The most variables the command's environment may carry.</summary>
+    private const int MostVariables = 4096;
+
+    private const string Separator = "--";
+
+    /// <summary>Whether <paramref name="args"/> ask for this mode: <see cref="Mark"/> first. The app's <c>Main</c> asks before anything else.</summary>
+    public static bool IsAsked(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return args.Count > 0 && args[0] == Mark;
+    }
+
+    /// <summary>
+    /// The request in <paramref name="args"/>, or null for anything but: <see cref="Mark"/>; each variable once, as
+    /// <c>NAME=VALUE</c> with a plain name; <c>--</c>; <see cref="CommandRunner.Shell"/> exactly; its arguments.
+    /// </summary>
+    public static ForwardRequest? Parse(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!IsAsked(args))
+        {
+            return null;
+        }
+
+        List<KeyValuePair<string, string>> environment = [];
+        HashSet<string> names = new(StringComparer.Ordinal);
+        int index = 1;
+        for (; index < args.Count && args[index] != Separator; index++)
+        {
+            string entry = args[index];
+            int equals = entry.IndexOf('=', StringComparison.Ordinal);
+            if (equals <= 0 || !IsName(entry.AsSpan(0, equals)) || !names.Add(entry[..equals]) || names.Count > MostVariables)
+            {
+                return null;
+            }
+
+            environment.Add(new KeyValuePair<string, string>(entry[..equals], entry[(equals + 1)..]));
+        }
+
+        if (index + 1 >= args.Count || !string.Equals(args[index + 1], CommandRunner.Shell, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return new ForwardRequest(environment, CommandRunner.Shell, [.. args.Skip(index + 2)]);
+    }
+
+    private static bool IsName(ReadOnlySpan<char> name) =>
+        name.Length > 0 && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name[1..].IndexOfAnyExcept(NameCharacters) < 0;
+
+    private static readonly System.Buffers.SearchValues<char> NameCharacters =
+        System.Buffers.SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_");
+
+    /// <summary>
+    /// Listens, starts the shell, forwards until it ends, and returns its exit code; returns <see cref="Refused"/> without starting
+    /// anything, having written one line to standard error, when the arguments are refused or it cannot listen.
+    /// </summary>
+    public static int Run(IReadOnlyList<string> args)
+    {
+        if (Parse(args) is not ForwardRequest request)
+        {
+            return Failed("only " + CommandRunner.Shell + " may be started, with plain variables");
+        }
+
+        Socket listener = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            listener.Bind(new IPEndPoint(IPAddress.Loopback, RegistrySandbox.Port));
+            listener.Listen(RegistryLimits.Default.MostConnections);
+        }
+        catch (SocketException refused)
+        {
+            listener.Dispose();
+            return Failed("could not listen (" + refused.SocketErrorCode + ")");
+        }
+
+        ProcessStartInfo info = new(request.Program) { UseShellExecute = false };
+        foreach (string argument in request.Arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        info.Environment.Clear();
+        foreach ((string name, string value) in request.Environment)
+        {
+            info.Environment[name] = value;
+        }
+
+        Process command;
+        try
+        {
+            command = Process.Start(info)!;
+        }
+        catch (Exception failure) when (failure is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            listener.Dispose();
+            return Failed("the shell could not be started");
+        }
+
+        // The listener and every connection end with this process; nothing is waited for once the shell has ended.
+        _ = AcceptAsync(listener);
+        command.WaitForExit();
+        return command.ExitCode;
+    }
+
+    private static async Task AcceptAsync(Socket listener)
+    {
+        while (true)
+        {
+            Socket accepted;
+            try
+            {
+                accepted = await listener.AcceptAsync().ConfigureAwait(false);
+            }
+            catch (Exception ended) when (ended is SocketException or ObjectDisposedException)
+            {
+                return;
+            }
+
+            _ = ForwardAsync(accepted);
+        }
+    }
+
+    /// <summary>One connection to the run's proxy socket, bytes copied both ways until either side ends.</summary>
+    private static async Task ForwardAsync(Socket accepted)
+    {
+        using (accepted)
+        using (Socket proxy = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
+        {
+            try
+            {
+                await proxy.ConnectAsync(new UnixDomainSocketEndPoint(RegistrySandbox.SocketInSandbox)).ConfigureAwait(false);
+                Task up = CopyAsync(accepted, proxy);
+                Task down = CopyAsync(proxy, accepted);
+                await Task.WhenAny(up, down).ConfigureAwait(false);
+            }
+            catch (Exception ended) when (ended is SocketException or ObjectDisposedException or IOException)
+            {
+                // Either side went away: both close.
+            }
+        }
+    }
+
+    private static async Task CopyAsync(Socket from, Socket to)
+    {
+        byte[] buffer = new byte[16 * 1024];
+        try
+        {
+            int read;
+            while ((read = await from.ReceiveAsync(buffer).ConfigureAwait(false)) > 0)
+            {
+                await to.SendAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+            }
+
+            to.Shutdown(SocketShutdown.Send);
+        }
+        catch (Exception ended) when (ended is SocketException or ObjectDisposedException)
+        {
+            // The other copy closes both.
+        }
+    }
+
+    private static int Failed(string why)
+    {
+        // The one place this mode writes: there is no log, and the run's standard error is where the sandbox looks.
+        using Stream error = Console.OpenStandardError();
+        error.Write(Encoding.UTF8.GetBytes(Line + why + "\n"));
+        return Refused;
+    }
+}
+
+/// <summary>
+/// How the sandbox starts Saffron's own binary in <see cref="RegistryForward"/>'s mode (feature 0025, AC-6): the program (the
+/// runtime's host for a framework-dependent build, so no <c>DOTNET_ROOT</c> reaches the command; a self-contained build's own),
+/// what goes before the mark (the app's assembly), the folders and files it loads, which are shown read-only at their own paths,
+/// and its own environment (diagnostics off; the command's environment is passed as arguments). Built once, by the composition
+/// root, from this process.
+/// </summary>
+public sealed record RegistryForwarder(string Program, IReadOnlyList<string> LeadingArguments, IReadOnlyList<string> Shown)
+{
+    private const string Host = "dotnet";
+    private const string HostFolder = "host";
+
+    /// <summary>No diagnostics port, dump or trace in the forwarder (as in the scoped mode, reviewer R2-4).</summary>
+    public IReadOnlyDictionary<string, string> Environment { get; } = new Dictionary<string, string>(StringComparer.Ordinal) { ["DOTNET_EnableDiagnostics"] = "0" };
+
+    /// <summary>
+    /// Whether any of <see cref="Shown"/> is, or lies inside, one of <paramref name="writable"/> (as given, or through its links):
+    /// the forwarder is then not started, as the scoped mode is not (<c>scope_wrapper_writable</c>).
+    /// </summary>
+    public bool LoadsFromAny(IReadOnlyList<string> writable)
+    {
+        ArgumentNullException.ThrowIfNull(writable);
+        List<string> folders = [.. writable.SelectMany(ScopeWrapper.Forms)];
+        return Shown.SelectMany(ScopeWrapper.Forms).Any(loaded => folders.Any(folder => BwrapArguments.IsInside(loaded, folder)));
+    }
+
+    /// <summary>
+    /// The forwarder for the process at <paramref name="processPath"/> whose entry assembly is <paramref name="entryAssembly"/>, on
+    /// the runtime in <paramref name="runtimeDirectory"/>; null without a process path, or under the host without an assembly.
+    /// </summary>
+    public static RegistryForwarder? ForThisProcess(string? processPath, string? entryAssembly, string? runtimeDirectory)
+    {
+        if (string.IsNullOrEmpty(processPath))
+        {
+            return null;
+        }
+
+        bool underHost = Path.GetFileNameWithoutExtension(processPath) == Host;
+        if (string.IsNullOrEmpty(entryAssembly))
+        {
+            return underHost ? null : new RegistryForwarder(processPath, [], [Folder(processPath)]);
+        }
+
+        string runtime = (runtimeDirectory ?? string.Empty).TrimEnd('/');
+        string[] steps = runtime.Split('/');
+        if (steps.Length > 3 && steps[^3] == "shared" && steps[^2] == "Microsoft.NETCore.App")
+        {
+            string root = string.Join('/', steps[..^3]);
+            return new RegistryForwarder(
+                Path.Combine(root, Host), [entryAssembly],
+                [.. new[] { Folder(entryAssembly), Path.Combine(root, Host), Path.Combine(root, HostFolder), runtime }.Distinct(StringComparer.Ordinal)]);
+        }
+
+        // Self-contained: the app's own program loads its runtime from its own folder.
+        return underHost ? null : new RegistryForwarder(processPath, [], [.. new[] { Folder(processPath), Folder(entryAssembly) }.Distinct(StringComparer.Ordinal)]);
+    }
+
+    private static string Folder(string path) => Path.GetDirectoryName(path) ?? "/";
+}
+
+/// <summary>A run's registry proxy as the sandbox mounts it (feature 0025, AC-6): its socket on the host, and the forwarder that reaches it.</summary>
+public sealed record RegistryMount(string Socket, RegistryForwarder Forwarder);

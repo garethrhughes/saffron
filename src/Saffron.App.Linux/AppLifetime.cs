@@ -130,7 +130,8 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             new SettingsViewModel(
                 providers,
                 new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui, TimeProvider.System),
-                services.GetService<Saffron.Contracts.Sandbox.IToolchainSettings>() is { } toolchains ? new ToolchainFoldersViewModel(toolchains, ui) : null));
+                services.GetService<Saffron.Contracts.Sandbox.IToolchainSettings>() is { } toolchains ? new ToolchainFoldersViewModel(toolchains, ui) : null,
+                services.GetService<Saffron.Contracts.Sandbox.IRegistrySettings>() is { } registries ? new RegistryAccessViewModel(registries, ui) : null));
     }
 
     [LoggerMessage(EventId = 2100, Level = LogLevel.Error, Message = "No engine is registered in this build; showing the start-up error")]

@@ -404,6 +404,76 @@
                             </VerticalStackLayout>
                         </Border>
                     </VerticalStackLayout>
+                    <!-- Feature 0025, AC-1: the package registries commands may reach. A placeholder from existing controls until
+                         the designer answers DQ-234: the label, one sentence, the switch as a state line and a Turn off or
+                         Turn on button, each entry in Geist Mono with Remove, then a field and Add, and the reason one is refused. -->
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.ToolsGap}" IsVisible="{Binding HasRegistries}">
+                        <Label Text="{Binding Registries.Title}"
+                               Style="{StaticResource Text.GroupLabel}" TextColor="{DynamicResource Color.TextSecondary}"
+                               Margin="{x:Static d:Metrics+Providers.ToolsLabelMargin}" HorizontalOptions="Start" />
+                        <Border StrokeThickness="{x:Static d:Metrics+Providers.CardBorder}"
+                                Stroke="{DynamicResource Color.BorderColor}"
+                                BindingContext="{Binding Registries}" x:DataType="s:SettingsViewModel"
+                                SemanticProperties.Description="Package registries commands can reach">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Providers.CardRadius}" />
+                            </Border.StrokeShape>
+                            <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                                                 Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
+                                                 x:DataType="s:RegistryAccessViewModel">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                                    <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}" VerticalOptions="Center">
+                                        <Label Text="{Binding SwitchName}" Style="{StaticResource Text.CaptionLoose}"
+                                               TextColor="{DynamicResource Color.TitleInk}" />
+                                        <Label Text="{Binding StateText}" Style="{StaticResource Text.CaptionLoose}"
+                                               TextColor="{DynamicResource Color.TextSecondary}" />
+                                    </VerticalStackLayout>
+                                    <Button Grid.Column="1" Text="{Binding ToggleText}" Style="{StaticResource Control.TextButton}"
+                                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                            Command="{Binding ToggleCommand}" VerticalOptions="Center"
+                                            SemanticProperties.Description="{Binding ToggleDescription}" />
+                                </Grid>
+                                <Label Text="{Binding Sentence}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                                <Label Text="{Binding DefaultsText}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsDefaults}" />
+                                <Label Text="{Binding EmptyText}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsEmpty}" />
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}"
+                                                     BindableLayout.ItemsSource="{Binding Entries}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="s:RegistryEntryItem">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                                                <Label Grid.Column="0" Text="{Binding Entry}" Style="{StaticResource Text.Mono12}"
+                                                       TextColor="{DynamicResource Color.TitleInk}" LineBreakMode="TailTruncation"
+                                                       VerticalOptions="Center" />
+                                                <Button Grid.Column="1" Text="Remove" Style="{StaticResource Control.TextButton}"
+                                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                                                        Command="{Binding RemoveCommand}" VerticalOptions="Center"
+                                                        SemanticProperties.Description="{Binding Entry, StringFormat='Remove {0}'}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.EntryGap}">
+                                    <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                                    <Grid Grid.Column="0" HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}" VerticalOptions="Center">
+                                        <Entry Text="{Binding NewEntry, Mode=TwoWay}" Placeholder="{Binding FieldHint}"
+                                               ReturnCommand="{Binding AddCommand}"
+                                               Style="{StaticResource Control.Field}"
+                                               TextColor="{DynamicResource Color.TitleInk}"
+                                               c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                               SemanticProperties.Description="Registry to add" />
+                                    </Grid>
+                                    <Button Grid.Column="1" Text="Add" Style="{StaticResource Control.TextButton}"
+                                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                            Command="{Binding AddCommand}" VerticalOptions="Center" />
+                                </Grid>
+                                <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasProblem}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
                 </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>

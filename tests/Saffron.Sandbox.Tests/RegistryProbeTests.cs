@@ -1,0 +1,213 @@
+using System.Net;
+using System.Net.Sockets;
+using Saffron.Core.Commands;
+using Saffron.Core.Commands.Registry;
+using Saffron.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Sandbox.Tests;
+
+/// <summary>
+/// Feature 0025, AC-6, AC-7, AC-9 and AC-12, against the real bwrap and the app's own built binary as the forwarder: loopback is
+/// up in a run's own network and the forwarder listens there; the command's exit code and environment come through it; the
+/// self-test with registry access passes, with no internet; a run's proxy socket is covered like any other host socket at its
+/// own path and reached only at <see cref="RegistrySandbox.SocketInSandbox"/>; a network run has none of it. With the internet,
+/// a listed registry is reached through the proxy and a host not on the list is refused, and a restore of a small project
+/// succeeds; each skips, with the reason, when the host itself cannot reach the registry (a definite answer, before any sandbox
+/// runs).
+/// </summary>
+[HostOnly(HostNeed.BwrapAndNetwork)]
+[Collection(nameof(HostSocketMaking))]
+public sealed class RegistryProbeTests : IDisposable
+{
+    private const string Npm = "registry.npmjs.org";
+
+    private static readonly string[] NpmPlaces = ["/usr/bin/npm", "/usr/local/bin/npm"];
+
+    /// <summary>Only turns a connection that never answers into a skip; nothing is timed against the sandbox.</summary>
+    private static readonly TimeSpan HostGuard = TimeSpan.FromSeconds(15);
+
+    private readonly SandboxRig _rig = new(hideSharedFolders: false);
+
+    public RegistryProbeTests()
+    {
+        Assert.SkipWhen(SandboxRig.BuiltAppForwarder.Value is null, "The app head is not built, so there is no forwarder: build Saffron.slnx first.");
+    }
+
+    public void Dispose() => _rig.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private SandboxPolicy WithRegistries(params string[] entries) => _rig.Policy with { Registries = entries.Length == 0 ? [Npm] : entries };
+
+    private Task<CommandResult> RunAsync(SandboxPolicy policy, string command, int seconds = 60) =>
+        _rig.Runner.RunAsync(policy, command, _rig.Work, TimeSpan.FromSeconds(seconds), live: null, Token);
+
+    [Fact]
+    public void The_sandbox_has_the_built_apps_forwarder_for_a_run_in_the_rig()
+    {
+        _rig.Sandbox.RegistryRefusal(WithRegistries()).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Loopback_is_up_and_the_forwarder_listens_on_its_port_in_the_runs_own_network()
+    {
+        CommandResult result = await RunAsync(WithRegistries(), $"bash -c 'exec 3<>/dev/tcp/127.0.0.1/{RegistrySandbox.Port}' && echo LISTENING");
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "LISTENING\n"), result.ForModel);
+    }
+
+    [Fact]
+    public async Task The_commands_exit_code_comes_through_the_forwarder()
+    {
+        CommandResult result = await RunAsync(WithRegistries(), "echo out; exit 7");
+
+        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 7, "out\n"), result.ForModel);
+    }
+
+    [Fact]
+    public async Task The_command_has_the_proxy_variables_and_its_own_and_the_forwarder_none_of_its_own()
+    {
+        CommandResult result = await RunAsync(WithRegistries(), "echo \"$HTTPS_PROXY|$no_proxy|$npm_config_https_proxy|$HOME|${DOTNET_EnableDiagnostics-unset}\"");
+
+        result.Kept.ShouldBe($"{RegistrySandbox.ProxyAddress}|{RegistrySandbox.NoProxy}|{RegistrySandbox.ProxyAddress}|{_rig.Policy.Environment["HOME"]}|unset\n", result.ForModel);
+    }
+
+    [Fact]
+    public async Task A_host_not_on_the_list_and_a_private_address_are_refused_through_the_forwarder_without_the_internet()
+    {
+        string ask(string target) =>
+            $"exec 4<>/dev/tcp/127.0.0.1/{RegistrySandbox.Port}; printf 'CONNECT {target}:443 HTTP/1.1\\r\\n\\r\\n' >&4; IFS= read -r -t 10 line <&4; printf '%s\\n' \"${{line%$'\\r'}}\"";
+
+        CommandResult result = await RunAsync(WithRegistries(), $"({ask("saffron-self-test.invalid")}); ({ask("10.0.0.1")})");
+
+        result.Kept.ShouldBe("HTTP/1.1 403 Forbidden\nHTTP/1.1 403 Forbidden\n", result.ForModel);
+        (string.Join(",", result.Registry!.Refused), result.Registry.Opened).ShouldBe(("saffron-self-test.invalid,10.0.0.1", 0));
+    }
+
+    [Fact]
+    public async Task The_self_test_with_registry_access_passes()
+    {
+        SandboxCheck check = await _rig.Runner.CheckedAsync(() => (WithRegistries(), [_rig.Database]), registries: true);
+
+        (check.Reason, check.Message).ShouldBe((null, null));
+    }
+
+    [Fact]
+    public async Task A_run_without_registries_has_no_forwarder_and_no_variable()
+    {
+        CommandResult result = await RunAsync(_rig.Policy, $"echo \"${{HTTPS_PROXY-none}}\"; bash -c 'exec 3<>/dev/tcp/127.0.0.1/{RegistrySandbox.Port}' 2>/dev/null || echo CLOSED; test -e {RegistrySandbox.SocketInSandbox} || echo NO-SOCKET");
+
+        (result.Kept, result.Registry).ShouldBe(("none\nCLOSED\nNO-SOCKET\n", null), result.ForModel);
+    }
+
+    [Fact]
+    public async Task The_runs_socket_is_covered_at_its_own_path_and_reached_only_in_run()
+    {
+        string socketFolder = Path.Combine(_rig.Root, "run");
+
+        CommandResult result = await RunAsync(WithRegistries(), $"for s in {socketFolder}/*.sock; do test -S \"$s\" && echo SOCKET-SEEN; done; test -S {RegistrySandbox.SocketInSandbox} && echo PROXY");
+
+        result.Kept.ShouldBe("PROXY\n", result.ForModel);
+    }
+
+    [Fact]
+    public async Task The_runs_socket_is_gone_when_the_run_ends()
+    {
+        await RunAsync(WithRegistries(), "true");
+
+        Directory.EnumerateFileSystemEntries(Path.Combine(_rig.Root, "run")).ShouldBeEmpty();
+    }
+
+    // --- with the internet
+
+    /// <summary>The host's own answer: it resolves and connects to the registry itself; else the test skips, saying why.</summary>
+    private static async Task HostReachesAsync(string host)
+    {
+        IPAddress[] addresses;
+        try
+        {
+            addresses = await Dns.GetHostAddressesAsync(host, Token).WaitAsync(HostGuard, Token);
+        }
+        catch (Exception failure) when (failure is SocketException or TimeoutException)
+        {
+            Assert.Skip("This machine cannot resolve " + host + " itself (" + failure.GetType().Name + "): no network to test with.");
+            throw;
+        }
+
+        Assert.SkipWhen(addresses.Length == 0, "This machine has no address for " + host + ": no network to test with.");
+        using Socket probe = new(SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await probe.ConnectAsync(addresses, 443, Token).AsTask().WaitAsync(HostGuard, Token);
+        }
+        catch (Exception failure) when (failure is SocketException or TimeoutException)
+        {
+            Assert.Skip("This machine cannot connect to " + host + " itself (" + failure.GetType().Name + "): no network to test with.");
+        }
+    }
+
+    [Fact]
+    public async Task Curl_reaches_a_listed_registry_and_is_refused_a_host_not_on_the_list()
+    {
+        Assert.SkipUnless(File.Exists("/usr/bin/curl"), "curl is not installed at /usr/bin/curl.");
+        await HostReachesAsync(Npm);
+
+        CommandResult result = await RunAsync(
+            WithRegistries(),
+            $"curl -sS -o /dev/null -w '%{{http_code}}\\n' --max-time 30 https://{Npm}/ ; curl -sS -o /dev/null --max-time 30 https://example.com/ 2>/dev/null || echo REFUSED");
+
+        result.Kept.ShouldBe("200\nREFUSED\n", result.ForModel);
+        (string.Join(",", result.Registry!.Reached), string.Join(",", result.Registry.Refused)).ShouldBe((Npm, "example.com"));
+    }
+
+    [Fact]
+    public async Task A_restore_of_a_small_project_with_an_empty_package_folder_succeeds()
+    {
+        string dotnet = Path.Combine(Path.GetDirectoryName(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory().TrimEnd('/'))!, "..", "..", "dotnet");
+        dotnet = Path.GetFullPath(dotnet);
+        Assert.SkipUnless(File.Exists(dotnet), "No dotnet host beside this runtime.");
+        await HostReachesAsync("api.nuget.org");
+        string root = Path.GetDirectoryName(dotnet)!;
+        File.WriteAllText(Path.Combine(_rig.Work, "tiny.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>netstandard2.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(_rig.Work, "nuget.config"), """
+            <configuration><packageSources><clear /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+            """);
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        SandboxPolicy policy = WithRegistries("api.nuget.org", "globalcdn.nuget.org") with
+        {
+            // A runtime in the home folder is listed as the user would list it; one elsewhere is seen as the rest of / is.
+            Toolchains = root.StartsWith(home + "/", StringComparison.Ordinal) ? new ToolchainRequest(home, _rig.Data, [root]) : null,
+        };
+        policy = policy with { Environment = new Dictionary<string, string>(policy.Environment, StringComparer.Ordinal) { ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1", ["DOTNET_NOLOGO"] = "1" } };
+
+        CommandResult result = await RunAsync(
+            policy, $"NUGET_PACKAGES=/tmp/packages DOTNET_CLI_HOME=/tmp/cli {dotnet} restore tiny.csproj -v q >/dev/null && ls /tmp/packages | grep -x newtonsoft.json", seconds: 300);
+
+        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 0, "newtonsoft.json\n"), result.ForModel);
+        result.Registry!.Reached.ShouldContain("api.nuget.org");
+    }
+
+    [Fact]
+    public async Task Npm_ci_of_a_tiny_package_succeeds()
+    {
+        string? npm = NpmPlaces.FirstOrDefault(File.Exists);
+        Assert.SkipWhen(npm is null, "npm is not installed at /usr/bin/npm or /usr/local/bin/npm.");
+        await HostReachesAsync(Npm);
+        File.WriteAllText(Path.Combine(_rig.Work, "package.json"), """{"name":"tiny","version":"1.0.0","dependencies":{"is-number":"7.0.0"}}""");
+        File.WriteAllText(Path.Combine(_rig.Work, "package-lock.json"), """
+            {"name":"tiny","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"tiny","version":"1.0.0","dependencies":{"is-number":"7.0.0"}},
+            "node_modules/is-number":{"version":"7.0.0","resolved":"https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz","integrity":"sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng=="}}}
+            """);
+
+        CommandResult result = await RunAsync(WithRegistries(), $"HOME=/tmp npm_config_cache=/tmp/npm {npm} ci --ignore-scripts --no-audit --no-fund >/dev/null && ls node_modules", seconds: 300);
+
+        (result.ExitCode, result.Kept).ShouldBe((0, "is-number\n"), result.ForModel);
+    }
+}
