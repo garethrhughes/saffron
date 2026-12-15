@@ -194,6 +194,9 @@ public sealed record RequestPayload(
 
     /// <summary>ADR 0069, amendment 2: a loop's request, true when the blocked agent's round changed the folder and ran to its end.</summary>
     public bool? RoundRan { get; init; }
+
+    /// <summary>ADR 0069, amendment 2: a loop's request, true when that round also met the loop's condition.</summary>
+    public bool? Met { get; init; }
 }
 
 /// <summary>

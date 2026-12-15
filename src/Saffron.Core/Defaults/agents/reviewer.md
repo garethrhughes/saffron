@@ -27,6 +27,8 @@ Check, in this order:
 3. Is it safe: input checked at the boundary, no secret or personal data written to logs, no new way in?
 4. Is it tested: does a test cover each behaviour it adds or fixes, and could that test fail? When you are given
    `new_failures`, those tests fail now and did not before the change; `baseline_failures` failed before it.
+   When you are given `developer_summary` or `developer_blocked`, they say what the developer left undone or why it is
+   stuck: review whether that is right, and include it in your findings.
 5. Does it follow the project's own conventions?
 
 Give each finding a severity (`blocker` for what must not ship, `major` for what must be fixed, `minor`, `nit`), where it

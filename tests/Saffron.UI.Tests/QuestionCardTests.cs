@@ -126,6 +126,16 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
+    public void A_blocked_card_whose_round_passed_says_so()
+    {
+        // ADR 0069, amendment 2: the loop asks even when the round met its condition, and the card says it did.
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", RoundRan = true, Met = true };
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
+
+        card.Body.ShouldBe("The rest of this round ran and passed, but the agent says it is blocked. What the agent said is below. Your choice applies to this thread only.");
+    }
+
+    [Fact]
     public void A_blocked_step_outside_a_loop_offers_to_try_it_again()
     {
         RoundsCard held = new(40, 0, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", OutsideLoop = true };

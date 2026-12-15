@@ -272,6 +272,12 @@ public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent)
     /// stopped (ADR 0069, amendment 2). False when the round stopped at the agent.
     /// </summary>
     public bool RoundRan { get; init; }
+
+    /// <summary>
+    /// ADR 0069, amendment 2: the round a blocked agent was in ran to its end and met the loop's condition; the loop still
+    /// asks, because the agent said it is blocked.
+    /// </summary>
+    public bool Met { get; init; }
 }
 
 /// <summary>The words a gate's answer is written with (feature 0016, section 5; ADR 0058, point 4). A gate may list others.</summary>

@@ -72,7 +72,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **A blocked agent's work is still reviewed.** If an agent says it is blocked after changing files, the round's check and review still run, then the loop asks you with its reason. Agents are told to say blocked only when another round would repeat the same result.
+- **A blocked agent's work is still reviewed.** If an agent says it is blocked after changing files, the round's check and review still run, then the loop asks you with its reason, even if they passed. Agents say blocked only when another round would repeat the same result.
 - **A failing command is never read as passing.** A command's exit code now also comes from its shell, so a rare wrong exit 0 from the runtime no longer lets a failing check pass a workflow step.
 - **A card that waits for you comes into view.** An approval, sign-off or question card scrolls into view whole, once per request, even if you scrolled up; a row holding focus keeps it. Its buttons ignore a click in the first 400 ms. The transcript no longer stops short of its end.
 - **Host sockets stay out of reach.** Commands no longer see `/var/tmp`. A command is refused, and told why, while a socket on the machine that it could reach can't be covered safely; the next command checks again. Each thread keeps the project's command list it started with.

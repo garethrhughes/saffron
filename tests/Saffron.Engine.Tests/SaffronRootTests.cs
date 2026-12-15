@@ -563,7 +563,8 @@ public sealed class SaffronRootTests : IAsyncDisposable
                 case AgentBlock agent:
                     string path = Path.Combine(Shipped, "agents", agent.Agent + ".md");
                     AgentDefinition definition = AgentParser.Parse(yaml, Path.GetFileName(path), File.ReadAllText(path));
-                    returned[agent.StepId] = [.. definition.Returns.Fields.Select(field => field.Name)];
+                    // Feature 0028, AC-5: every agent may return blocked, never declared.
+                    returned[agent.StepId] = [.. definition.Returns.Fields.Select(field => field.Name), BlockedField.Name];
                     break;
                 case GateBlock gate:
                     returned[gate.StepId] = ["decision", "feedback"];
@@ -717,6 +718,21 @@ public sealed class SaffronRootTests : IAsyncDisposable
         reviewer.With.Where(entry => entry.Value is WithReference)
             .Select(entry => (entry.Name, ((WithReference)entry.Value).Reference.ToString()))
             .ShouldContain(("check_output", "check.output"));
+    }
+
+    [Theory]
+    [InlineData("build-with-review")]
+    [InlineData("feature-cycle")]
+    public void The_shipped_reviewer_is_given_the_developers_summary_and_blocked(string file)
+    {
+        // ADR 0069, amendment 2: the developer is told findings it leaves go in its summary; the reviewer must see it.
+        WorkflowDefinition workflow = WorkflowParser.Parse(new YamlDotNetReader(), file + ".yml", File.ReadAllText(Path.Combine(Shipped, "workflows", file + ".yml")));
+        AgentBlock reviewer = workflow.AllBlocks().OfType<AgentBlock>().Single(step => step.StepId == "reviewer");
+
+        reviewer.With.Where(entry => entry.Value is WithReference)
+            .Select(entry => (entry.Name, ((WithReference)entry.Value).Reference.ToString()))
+            .Where(entry => entry.Name.StartsWith("developer_", StringComparison.Ordinal))
+            .ShouldBe([("developer_summary", "developer.summary"), ("developer_blocked", "developer.blocked")], ignoreOrder: true);
     }
 
     private static WorkflowDefinition ShippedFeatureCycle() =>

@@ -406,6 +406,7 @@ internal sealed partial class ThreadEngine
                 Blocked = BlockedText(workflow),
                 OutsideLoop = workflow.Held,
                 RoundRan = workflow.LoopEnd == LoopEndReason.Blocked && workflow.BlockedRoundRan,
+                Met = workflow.LoopEnd == LoopEndReason.Blocked && workflow.BlockedRoundMet,
                 Checks = workflow.ExhaustedLoopChecks(),
                 Gate = workflow.LoopEnd == LoopEndReason.Blocked ? null : workflow.ExhaustedLoopGate(),
             }
@@ -425,6 +426,7 @@ internal sealed partial class ThreadEngine
         {
             Held = workflow?.Held == true ? true : null,
             RoundRan = workflow?.BlockedRoundRan == true ? true : null,
+            Met = workflow?.BlockedRoundMet == true ? true : null,
         };
         StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(asked, EventJson.Default.RequestPayload), stepExecutionId);
         ops.Add(new AppendEvent(request));
@@ -449,6 +451,7 @@ internal sealed partial class ThreadEngine
             workflow.LoopEnd = EndedOf(request.Ended) ?? LoopEndReason.Rounds;
             workflow.BlockedBy = workflow.LoopEnd == LoopEndReason.Blocked ? request.Step : null;
             workflow.BlockedRoundRan = workflow.LoopEnd == LoopEndReason.Blocked && request.RoundRan == true;
+            workflow.BlockedRoundMet = workflow.BlockedRoundRan && request.Met == true;
         }
         return true;
     }

@@ -38,4 +38,7 @@ steps:
                 new_failures: check.new_failures
                 baseline_failures: check.baseline_failures
                 check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
+                # ADR 0069, amendment 2: what the developer left undone is in its summary, and why it is stuck in blocked.
+                developer_summary: developer.summary
+                developer_blocked: developer.blocked
   - report: { from: all }

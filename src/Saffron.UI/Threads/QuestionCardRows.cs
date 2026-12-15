@@ -179,7 +179,7 @@ public sealed class RoundsCardRow : QuestionCardRow
     {
         LoopEndReason.Unchanged => RunSentences.UnchangedBodyFor(Card.Agent, Card.Gate),
         LoopEndReason.Blocked => Card.OutsideLoop ? RunSentences.BlockedOutsideLoopBody
-            : Card.RoundRan ? RunSentences.BlockedRoundRanBody
+            : Card.RoundRan ? Card.Met ? RunSentences.BlockedRoundMetBody : RunSentences.BlockedRoundRanBody
             : RunSentences.BlockedBody,
         _ => RunSentences.RoundsBody,
     };

@@ -338,22 +338,33 @@ returned `blocked` over two review findings it left. The loop stopped before the
   tree (the same capture as the round fingerprint) and compares it with the tree at the round's start. The round's start
   is the newest snapshot as the round's first step begins, kept in memory as `ThreadWorkflow.RoundStart`.
   - Changed: the walker goes on (`IWorkflowValues.BlockedRoundChanged`), so the check and the reviewer run. At the round's
-    end, if `until` is not met, the loop ends Blocked and asks (or fails under `on_exhausted: fail`), whatever its
-    `on_exhausted`, with the agent's reason on the card. The card says the rest of the round ran (`RoundsCard.RoundRan`,
-    kept in the `request` event so a restart asks the same way).
+    end the loop ends Blocked and asks (or fails under `on_exhausted: fail`), whatever its `on_exhausted`, with the
+    agent's reason on the card. The card says the rest of the round ran (`RoundsCard.RoundRan`), and when the loop's
+    condition was met it says the round passed (`RoundsCard.Met`). Both are kept in the `request` event, so a restart
+    asks the same way. Accept as it is goes on past the loop.
   - Not changed, or not known: `blocked` ends the round at once, as before. Not known covers the Scratchpad (no folder),
     a capture that failed, and a round whose start was not seen. A restart in the middle of a round forgets its start, and
     a blocked agent then stops the round at once.
-- **`until` met in a blocked but changed round: the loop ends normally (decided on record).** The round did what the loop
-  waits for, so the agent's word does not override the reviewer's pass. The agent's reason stays on its returned block.
-  This was the coordinator's suggestion.
-- **Tests (engine, fake provider).** In `LoopEscapeTests`:
+- **`until` met in a blocked but changed round: the loop still asks** (review round 2). The owner's amendment says the loop
+  asks after review. The first build ended such a loop as passed, a carve-out decided on record that changed what the
+  amendment said; it is removed (corrections log, row 131).
+- **Each loop keeps its own round's start.** The start is noted for every loop around the step, so an outer loop's round
+  starts before its inner loop runs, and an outer agent after the inner loop sees the inner loop's changes.
+- **Two blocked agents in one round.** The card names the first in the loop's order, and shows its reason. The second's
+  reason is on its own returned block.
+- **The reviewer sees what the developer left.** Both shipped workflows give the reviewer `developer_summary` and
+  `developer_blocked`, and the shipped reviewer is told to review them. The wording tells the developer that findings it
+  leaves go in its summary, so the reviewer must be given it.- **Tests (engine, fake provider).** In `LoopEscapeTests`:
   - a changed round reaches the check and the reviewer, then asks with the reason (red before the change);
   - a round that changed nothing stops at the developer (a guard, shown to fail when the change test is forced on);
-  - a changed round that then passes ends the loop and runs the next step, with `blocked` still on the developer's output
-    (red before the change).
+  - a changed round that then passes still asks, and the card says it passed; Accept then goes on past the loop;
+  - the question is the same after a restart; under `on_exhausted: fail` a changed round fails with `agent_blocked` after
+    its review; an outer loop's agent after an inner loop sees the inner loop's change.
+  - In `LoopEscapeWalkerTests`: a blocked output from an earlier round, and one from a branch passed over this round, do
+    not end the round. Each of these guards was broken on purpose and its test failed.
+  - `SaffronRootTests.The_shipped_reviewer_is_given_the_developers_summary_and_blocked`, red first.
   - Wording tests are in `SaffronPreambleTests` and `ReturnsDeclarationTests`, and the card's sentence is in
     `QuestionCardTests`; each was red first.
-- **Placeholder.** The card's new sentence, "The rest of this round ran, then the loop stopped.", waits on the designer
-  with the other blocked sentences (DQ-236).
+- **Placeholders.** The card's new sentences, "The rest of this round ran, then the loop stopped." and "The rest of this
+  round ran and passed, but the agent says it is blocked.", wait on the designer with the other blocked sentences (DQ-236).
 

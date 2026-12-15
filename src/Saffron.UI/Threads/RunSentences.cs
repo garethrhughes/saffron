@@ -124,6 +124,9 @@ public static class RunSentences
     /// <summary>ADR 0069, amendment 2: under <see cref="BlockedTitle"/> when the round changed the folder and ran to its end. PLACEHOLDER (DQ-236).</summary>
     public const string BlockedRoundRanBody = "The rest of this round ran, then the loop stopped. What the agent said is below. Your choice applies to this thread only.";
 
+    /// <summary>ADR 0069, amendment 2: under <see cref="BlockedTitle"/> when that round also met the loop's condition. PLACEHOLDER (DQ-236).</summary>
+    public const string BlockedRoundMetBody = "The rest of this round ran and passed, but the agent says it is blocked. What the agent said is below. Your choice applies to this thread only.";
+
     /// <summary>Feature 0028: under <see cref="BlockedTitle"/> for a step outside a loop. PLACEHOLDER (DQ-236).</summary>
     public const string BlockedOutsideLoopBody = "The workflow paused at this step. What the agent said is below. Your choice applies to this thread only.";
 

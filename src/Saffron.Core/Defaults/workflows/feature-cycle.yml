@@ -93,6 +93,9 @@ steps:
                       baseline_failures: check.baseline_failures
                       check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
                       pr_draft: developer.pr_draft
+                      # ADR 0069, amendment 2: what the developer left undone is in its summary, and why it is stuck in blocked.
+                      developer_summary: developer.summary
+                      developer_blocked: developer.blocked
         # What the developer and the intake said about security and privacy is context for infosec, never a reason to skip it.
         - id: infosec
           agent: infosec
