@@ -58,3 +58,16 @@ The only escape was `max_rounds`, which spends every round first.
 Point 2 is narrowed. The reviewer found that a check which runs non-test stages (format, lint, type checks, a privacy guard) after its tests can pass on baseline test failures with those stages never run or never seen. Claude asked whether the owner accepts the narrower rule: only output from test runners Saffron reads is accounted for, and other stages must run before the tests. The owner answered: "Yes, accept".
 
 So `new_exit_code` is 0 only when the output from recognised runners fully accounts for the failures. A `baseline:` check must run its non-test stages before its tests (or only test runners). Saffron's own check and the shipped workflows follow that order. The residual is recorded in the risk register (R-082). Zero-wiring project commands (issue #28) should order detected stages this way.
+
+## Amendment 2 (owner, 2026-12-15): `blocked` is for being stuck, and a changed round is still reviewed
+
+A Feature cycle developer did a round's main work, then returned `blocked` because two review findings needed new test
+tooling. The loop stopped before the reviewer saw the change. Claude asked whether to narrow `blocked`; the owner
+answered "Yes".
+
+1. **The wording agents are given** (the preamble and the field's schema description): say `blocked` only when nothing
+   more can be done and another round would repeat the same result. Findings the agent chose not to do, or that need a
+   decision, go in its summary for the reviewer and the user, not in `blocked`.
+2. **A round that changed the working tree goes on to review.** When an agent returns `blocked` but the round changed
+   the thread's tree, the rest of the round (its checks and review) still runs, and the loop ends and asks only after
+   that, with the agent's reason on the card. `blocked` ends a round at once only when the round changed nothing.
