@@ -49,7 +49,7 @@ public static class WorkflowParser
         ["loop"] = ["loop", "id"],
         ["if"] = ["if", "id", "steps", "else"],
         ["gate"] = ["gate", "id"],
-        ["run"] = ["run", "id", "with", "optional"],
+        ["run"] = ["run", "id", "with", "optional", "baseline"],
         ["report"] = ["report", "id"],
         ["publish"] = ["publish", "id"],
         ["call"] = ["call", "id", "with"],
@@ -58,7 +58,7 @@ public static class WorkflowParser
     /// <summary>The keys inside a block's own value (<c>loop:</c>, <c>gate:</c>, ...), and inside an agent step's <c>limits:</c>, a publish's <c>pull_request:</c> and a report's <c>headline:</c>.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> InnerKeys { get; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
     {
-        ["loop"] = ["until", "max_rounds", "on_exhausted", "steps"],
+        ["loop"] = ["until", "max_rounds", "on_exhausted", "stop_when_unchanged", "steps"],
         ["gate"] = ["show", "answers"],
         ["report"] = ["from", "save_to", "headline"],
         ["headline"] = ["title", "field"],
@@ -123,6 +123,7 @@ public static class WorkflowParser
         state.GenerateIds();
         IReadOnlyList<WorkflowBlock> steps = Build(raw, state);
         state.CheckReferences();
+        CheckBaselines(steps, state);
         return new WorkflowDefinition(file, name, description, inputs, steps);
     }
 
@@ -141,6 +142,9 @@ public static class WorkflowParser
         public List<(Reference Reference, int Line)> Uses { get; } = [];
 
         public List<(string Id, int Line)> Skips { get; } = [];
+
+        /// <summary>Each run step's <c>baseline:</c> line (feature 0028), for its problem's line.</summary>
+        public Dictionary<RunBlock, int> BaselineLines { get; } = new(ReferenceEqualityComparer.Instance);
 
         public int Count { get; set; }
 
@@ -405,7 +409,14 @@ public static class WorkflowParser
                             _ => throw new DefinitionFormatException(o.Line, "on_exhausted is ask, fail or continue."),
                         }
                         : OnExhausted.Ask;
-                    return new LoopBlock(block.Id, line, until, rounds, exhausted, Build(block.Steps, state)) { UntilText = ConditionText(untilNode) };
+
+                    // Feature 0028, AC-1: on unless the file turns it off.
+                    bool stopWhenUnchanged = loop.Find("stop_when_unchanged") is not { } unchanged || Boolean(unchanged, "stop_when_unchanged");
+                    return new LoopBlock(block.Id, line, until, rounds, exhausted, Build(block.Steps, state))
+                    {
+                        UntilText = ConditionText(untilNode),
+                        StopWhenUnchanged = stopWhenUnchanged,
+                    };
                 }
 
             case "if":
@@ -475,6 +486,13 @@ public static class WorkflowParser
                         run = run with { Optional = Boolean(optional, "optional") };
                     }
 
+                    if (map.Find("baseline") is { } baseline)
+                    {
+                        // Feature 0028, AC-3: checked once every step is built (CheckBaselines), against the file's order.
+                        run = run with { Baseline = Text(baseline, "baseline", 64) };
+                        state.BaselineLines[run] = baseline.Line;
+                    }
+
                     return run;
                 }
             case "report":
@@ -522,6 +540,31 @@ public static class WorkflowParser
 
                     return new CallBlock(block.Id, line, workflow, With(map, state));
                 }
+        }
+    }
+
+    /// <summary>
+    /// Feature 0028, AC-3: a run step's <c>baseline:</c> names a run step before it in file order, or, for a step that runs the
+    /// project's check, Saffron's own check before the change, which runs first whenever the project has one.
+    /// </summary>
+    private static void CheckBaselines(IReadOnlyList<WorkflowBlock> steps, State state)
+    {
+        HashSet<string> earlier = new(StringComparer.Ordinal);
+        foreach (WorkflowBlock block in new WorkflowDefinition(string.Empty, string.Empty, null, [], steps).AllBlocks())
+        {
+            if (block is not RunBlock run)
+            {
+                continue;
+            }
+
+            if (run.Baseline is string named
+                && !earlier.Contains(named)
+                && !(named == StartingCheck.StepId && run.ProjectCommand == StartingCheck.Command))
+            {
+                throw new DefinitionFormatException(state.BaselineLines.GetValueOrDefault(run, run.Line), $"baseline names {named}, which is not an earlier run step.");
+            }
+
+            earlier.Add(run.StepId);
         }
     }
 

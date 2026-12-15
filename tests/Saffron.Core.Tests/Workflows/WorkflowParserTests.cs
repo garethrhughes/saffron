@@ -279,6 +279,57 @@ public sealed class WorkflowParserTests
         (problem.Line, problem.Message.Contains(reason, StringComparison.Ordinal)).ShouldBe((line, true), problem.Message);
     }
 
+    // --- Feature 0028, AC-1 and AC-3: stop_when_unchanged, and a run step's baseline
+
+    private const string LoopWith = "name: A\nsteps:\n  - loop:\n      until: d.ok == true\nLINE      steps:\n        - id: d\n          agent: developer\n";
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("      stop_when_unchanged: true\n", true)]
+    [InlineData("      stop_when_unchanged: false\n", false)]
+    public void A_loop_stops_when_unchanged_unless_it_says_not_to(string line, bool stops) =>
+        Parse(LoopWith.Replace("LINE", line, StringComparison.Ordinal)).Steps[0].ShouldBeOfType<LoopBlock>().StopWhenUnchanged.ShouldBe(stops);
+
+    [Theory]
+    [InlineData("      stop_when_unchanged: sometimes\n")]
+    [InlineData("      stop_when_unchanged: [true]\n")]
+    public void A_stop_when_unchanged_that_is_not_true_or_false_is_refused_at_its_line(string line)
+    {
+        DefinitionFormatException problem = Problem(LoopWith.Replace("LINE", line, StringComparison.Ordinal));
+
+        (problem.Line, problem.Message.Contains("stop_when_unchanged", StringComparison.Ordinal)).ShouldBe((5, true), problem.Message);
+    }
+
+    [Fact]
+    public void A_run_step_may_name_an_earlier_run_step_as_its_baseline()
+    {
+        WorkflowDefinition workflow = Parse("name: A\nsteps:\n  - id: before\n    run: make test\n  - agent: developer\n  - id: after\n    run: make test\n    baseline: before\n");
+
+        workflow.Steps[2].ShouldBeOfType<RunBlock>().Baseline.ShouldBe("before");
+    }
+
+    [Fact]
+    public void A_check_may_name_Saffrons_own_check_before_the_change_as_its_baseline()
+    {
+        WorkflowDefinition workflow = Parse("name: A\nsteps:\n  - agent: developer\n  - id: check\n    run: project.commands.check\n    optional: true\n    baseline: baseline\n");
+
+        workflow.Steps[1].ShouldBeOfType<RunBlock>().Baseline.ShouldBe(StartingCheck.StepId);
+    }
+
+    [Theory]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n  - id: after\n    run: make test\n    baseline: nowhere\n", 6, "baseline names nowhere, which is not an earlier run step")]
+    [InlineData("name: A\nsteps:\n  - id: dev\n    agent: developer\n  - id: after\n    run: make test\n    baseline: dev\n", 7, "baseline names dev, which is not an earlier run step")]
+    [InlineData("name: A\nsteps:\n  - id: after\n    run: make test\n    baseline: later\n  - id: later\n    run: make test\n", 5, "baseline names later, which is not an earlier run step")]
+    [InlineData("name: A\nsteps:\n  - id: after\n    run: make test\n    baseline: after\n", 5, "baseline names after, which is not an earlier run step")]
+    [InlineData("name: A\nsteps:\n  - id: after\n    run: make test\n    baseline: baseline\n", 5, "baseline names baseline, which is not an earlier run step")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    baseline: x\n", 4, "Unknown key baseline.")]
+    public void A_baseline_that_is_not_an_earlier_run_step_is_refused_at_its_line(string text, int line, string reason)
+    {
+        DefinitionFormatException problem = Problem(text);
+
+        (problem.Line, problem.Message.Contains(reason, StringComparison.Ordinal)).ShouldBe((line, true), problem.Message);
+    }
+
     [Theory]
     [InlineData("name: A\nsteps:\n  - id: c\n    run: npm ci\n    network: true\n", 5)]
     [InlineData("name: A\nsteps:\n  - id: c\n    run: project.commands.check\n    network: false\n", 5)]

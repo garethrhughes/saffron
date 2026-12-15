@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Threads;
 
 namespace Saffron.Core.Workflows;
 
@@ -33,13 +34,26 @@ public enum WalkStop
 
     /// <summary>At a gate, which the user answers (feature 0016, section 5).</summary>
     Gate,
+
+    /// <summary>
+    /// At the step that ran, outside any loop, which returned <c>blocked</c> (feature 0028, AC-5): the cursor stays on it and
+    /// the user is asked, as at a loop whose rounds ran out.
+    /// </summary>
+    Held,
 }
 
 /// <summary>Something a walk wrote: a condition evaluated, or a step passed over.</summary>
 public abstract record WalkEvent;
 
 /// <summary>A condition evaluated: the block's path, <c>if</c> or <c>until</c>, its result, and for <c>until</c> the round that ended. Never a value.</summary>
-public sealed record ConditionEvaluated(IReadOnlyList<Frame> Path, string Kind, bool Result, int? Round) : WalkEvent;
+public sealed record ConditionEvaluated(IReadOnlyList<Frame> Path, string Kind, bool Result, int? Round) : WalkEvent
+{
+    /// <summary>Feature 0028, AC-1: an <c>until</c> that was false, the round's fingerprint (<see cref="RoundFingerprint"/>); null when not judged.</summary>
+    public string? Fingerprint { get; init; }
+
+    /// <summary>Feature 0028: an <c>until</c> that was false and ended its loop, why; null when the loop goes round again.</summary>
+    public LoopEndReason? Ended { get; init; }
+}
 
 /// <summary>
 /// A step in an if's branch not taken, or an optional run step whose command the project lacks (ADR 0058, point 2: a skip is
@@ -49,7 +63,14 @@ public sealed record ConditionEvaluated(IReadOnlyList<Frame> Path, string Kind, 
 public sealed record StepSkipped(string Step, IReadOnlyList<Frame> Path, string? Reason = null) : WalkEvent;
 
 /// <summary>A walk's result: where the cursor is now, what was written on the way, and why it stopped.</summary>
-public sealed record Walk(IReadOnlyList<Frame> Frames, IReadOnlyList<WalkEvent> Events, WalkStop Stop);
+public sealed record Walk(IReadOnlyList<Frame> Frames, IReadOnlyList<WalkEvent> Events, WalkStop Stop)
+{
+    /// <summary>
+    /// Feature 0028: why the last loop the walk ended without its condition met ended (its rounds, unchanged, blocked), or
+    /// blocked for a step held outside a loop; null when none did.
+    /// </summary>
+    public LoopEndReason? Ended => Stop == WalkStop.Held ? LoopEndReason.Blocked : Events.OfType<ConditionEvaluated>().LastOrDefault(condition => condition.Ended is not null)?.Ended;
+}
 
 /// <summary>What a cursor points at.</summary>
 public enum PlaceKind
@@ -236,11 +257,50 @@ public sealed class WorkflowWalker
     public Walk Start(IWorkflowValues values) => new Walking(this, [new Frame(0)], values).Settle();
 
     /// <summary>After the step or gate at <paramref name="at"/> ended: on to the next step to run, through any if or loop's end.</summary>
-    public Walk Advance(IReadOnlyList<Frame> at, IWorkflowValues values)
+    /// <param name="heedBlocked">
+    /// Feature 0028, AC-5: an agent step that returned <c>blocked</c> ends its loop at once, or outside a loop is
+    /// <see cref="WalkStop.Held"/>. False to go on past a held step the user accepted.
+    /// </param>
+    public Walk Advance(IReadOnlyList<Frame> at, IWorkflowValues values, bool heedBlocked = true)
     {
         Walking walking = new(this, Place(at)?.Kind == PlaceKind.Gate ? Resolved(at, PlaceKind.Gate) : Resolved(at, PlaceKind.Step), values);
+        if (heedBlocked && StepAt(at) is AgentBlock step && IsBlocked(step, values))
+        {
+            int? loop = LoopDepth(at);
+            if (loop is not int depth)
+            {
+                return new Walk([.. at], [], WalkStop.Held);
+            }
+
+            walking.EndRoundBlocked(depth);
+            return walking.Settle();
+        }
+
         walking.Next();
         return walking.Settle();
+    }
+
+    /// <summary>Feature 0028, AC-5: the step's latest output has a <c>blocked</c> that is not empty.</summary>
+    public static bool IsBlocked(AgentBlock step, IWorkflowValues values)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(values);
+        return values.Resolve(new Reference(ReferenceKind.Step, step.StepId, [Definitions.BlockedField.Name])) is { ValueKind: JsonValueKind.String } blocked
+            && !string.IsNullOrWhiteSpace(blocked.GetString());
+    }
+
+    /// <summary>The depth of the frame of the innermost loop the cursor's block is in, or null outside every loop.</summary>
+    private int? LoopDepth(IReadOnlyList<Frame> at)
+    {
+        for (int depth = at.Count - 2; depth >= 0; depth--)
+        {
+            if (ListAt(at, depth)[at[depth].Index] is LoopBlock)
+            {
+                return depth;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>At an exhausted loop's end: one more round, from its first step (One more round; Retry after <c>fail</c>).</summary>
@@ -288,11 +348,27 @@ public sealed class WorkflowWalker
         /// <summary>The depths of the loops whose current round began in this walk: one that ends here ran no step.</summary>
         private readonly HashSet<int> _begun = [];
 
+        /// <summary>The depth of the loop an agent's <c>blocked</c> ended (feature 0028, AC-5); null for none.</summary>
+        private int? _blocked;
+
         /// <summary>A step this walk passed over reads as null, as one passed over in an earlier walk does (feature 0026, round 2).</summary>
         public JsonElement? Resolve(Reference reference) =>
             reference.Kind == ReferenceKind.Step && _skipped.Contains(reference.Name) ? null : values.Resolve(reference);
 
         public bool IsSkipped(string stepId) => _skipped.Contains(stepId) || values.IsSkipped(stepId);
+
+        public string? RoundDiff => values.RoundDiff;
+
+        public RoundMark? LastRound(string loopKey) => values.LastRound(loopKey);
+
+        /// <summary>To the end of the loop at <paramref name="depth"/>, whose round ends there because an agent is blocked.</summary>
+        public void EndRoundBlocked(int depth)
+        {
+            int steps = walker.ListAt(frames, depth + 1).Count;
+            frames.RemoveRange(depth + 1, frames.Count - depth - 1);
+            frames.Add(new Frame(steps));
+            _blocked = depth;
+        }
 
         /// <summary>Past the innermost frame's block.</summary>
         public void Next() => frames[^1] = new Frame(frames[^1].Index + 1);
@@ -360,16 +436,27 @@ public sealed class WorkflowWalker
 
                 int round = outer.Round!.Value;
                 bool until = ConditionEvaluator.Evaluate(loop.Until, this);
-                _events.Add(new ConditionEvaluated(PathTo(depth - 1), UntilKind, until, round));
+                List<Frame> path = PathTo(depth - 1);
                 if (until)
                 {
+                    // A blocked agent whose loop's condition is met anyway: the loop ends as it would have.
+                    _blocked = _blocked == depth - 1 ? null : _blocked;
+                    _events.Add(new ConditionEvaluated(path, UntilKind, until, round));
                     Pop();
                     continue;
                 }
 
-                // As built: a round in which no step ran is at its cap, since the next would be the same round again.
-                bool exhausted = _begun.Contains(depth - 1) || (loop.MaxRounds is int max && round >= max);
-                if (!exhausted)
+                // Feature 0028: a round an agent's blocked ended, the same as the round before it, or (as built) one in which no
+                // step ran, which is at its cap since the next would be the same round again, ends the loop as its cap does.
+                bool blocked = _blocked == depth - 1;
+                _blocked = null;
+                string? fingerprint = blocked || !loop.StopWhenUnchanged ? null : RoundFingerprint.Of(loop, this);
+                bool unchanged = fingerprint is not null && LastRound(RoundFingerprint.Key(path)) is RoundMark last
+                    && last.Round == round - 1 && string.Equals(last.Fingerprint, fingerprint, StringComparison.Ordinal);
+                bool roundsUsed = _begun.Contains(depth - 1) || (loop.MaxRounds is int max && round >= max);
+                LoopEndReason? ended = blocked ? LoopEndReason.Blocked : unchanged ? LoopEndReason.Unchanged : roundsUsed ? LoopEndReason.Rounds : null;
+                _events.Add(new ConditionEvaluated(path, UntilKind, until, round) { Fingerprint = fingerprint, Ended = ended });
+                if (ended is null)
                 {
                     NextRound();
                     continue;

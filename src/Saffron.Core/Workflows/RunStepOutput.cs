@@ -4,7 +4,9 @@ using System.Text.Json;
 namespace Saffron.Core.Workflows;
 
 /// <summary>
-/// What a <c>run</c> step returns (feature 0016, section 6; ADR 0058, point 5): <c>{ exit_code, summary, output }</c>, kept on its
+/// What a <c>run</c> step returns (feature 0016, section 6; ADR 0058, point 5): <c>{ exit_code, summary, output }</c>, and since
+/// feature 0028 <c>failures</c> and <c>failures_known</c> (with a <c>baseline:</c>, also <c>baseline_failures</c>,
+/// <c>new_failures</c> and <c>new_exit_code</c>), kept on its
 /// <c>step_finished</c> like an agent's returned JSON. <c>summary</c> is Saffron's own sentence (DQ-169, a placeholder);
 /// <c>output</c> is the command's, confidential: never logged.
 /// </summary>
@@ -14,9 +16,32 @@ public static class RunStepOutput
     public const string SummaryField = "summary";
     public const string OutputField = "output";
 
-    /// <summary>Each field's type, for the thread's returned block and a gate's shown field.</summary>
-    public static IReadOnlyDictionary<string, string> Types { get; } =
+    /// <summary>Feature 0028, AC-2: the failing tests the output names (<see cref="TestFailures"/>).</summary>
+    public const string Failures = "failures";
+
+    /// <summary>Feature 0028, AC-2: whether <see cref="Failures"/> was read from the output, or the exit code was 0.</summary>
+    public const string FailuresKnown = "failures_known";
+
+    /// <summary>Feature 0028, AC-3: the baseline step's <see cref="Failures"/>.</summary>
+    public const string BaselineFailures = "baseline_failures";
+
+    /// <summary>Feature 0028, AC-3: the failures not in the baseline.</summary>
+    public const string NewFailures = "new_failures";
+
+    /// <summary>Feature 0028, AC-3: 0 when every failure was already in the baseline, otherwise the command's own exit code.</summary>
+    public const string NewExitCode = "new_exit_code";
+
+    /// <summary>The three fields every run step returned before feature 0028: a stored step's output is recognised by them.</summary>
+    public static IReadOnlyDictionary<string, string> FirstTypes { get; } =
         new Dictionary<string, string>(StringComparer.Ordinal) { [ExitCode] = "number", [SummaryField] = "text", [OutputField] = "text" };
+
+    /// <summary>Each field's type, in order, for the thread's returned block and a gate's shown field.</summary>
+    public static IReadOnlyDictionary<string, string> Types { get; } =
+        new Dictionary<string, string>(FirstTypes, StringComparer.Ordinal) { [Failures] = "list", [FailuresKnown] = "boolean" };
+
+    /// <summary>As <see cref="Types"/>, for a step with a <c>baseline:</c> (feature 0028, AC-3).</summary>
+    public static IReadOnlyDictionary<string, string> BaselineTypes { get; } =
+        new Dictionary<string, string>(Types, StringComparer.Ordinal) { [BaselineFailures] = "list", [NewFailures] = "list", [NewExitCode] = "number" };
 
     /// <summary>
     /// PLACEHOLDER (DQ-169): "Exited N." under a second, "Exited N after S s." from one second, in whole seconds; a command
@@ -59,26 +84,100 @@ public static class RunStepOutput
         return string.Create(CultureInfo.InvariantCulture, $"({leftOut} earlier lines left out)\n") + output[start..];
     }
 
-    /// <summary>The step's output: the three fields in this order, <c>exit_code</c> null when the command ran past its time.</summary>
+    /// <summary>
+    /// The step's output: its fields in the order of <see cref="Types"/>, <c>exit_code</c> null when the command ran past its
+    /// time, and the failing tests its output names (feature 0028, AC-2).
+    /// </summary>
     public static JsonElement Of(int? exitCode, string summary, string output)
     {
         ArgumentNullException.ThrowIfNull(summary);
         ArgumentNullException.ThrowIfNull(output);
+        TestFailures failures = TestFailures.Of(exitCode, output);
+        return Written(writer =>
+        {
+            WriteExit(writer, ExitCode, exitCode);
+            writer.WriteString(SummaryField, summary);
+            writer.WriteString(OutputField, output);
+            WriteNames(writer, Failures, failures.Names);
+            writer.WriteBoolean(FailuresKnown, failures.Known);
+        });
+    }
+
+    /// <summary>
+    /// Feature 0028, AC-3: <paramref name="own"/> (what <see cref="Of"/> made) judged against <paramref name="baseline"/>, the
+    /// named earlier run step's latest output, or null when it has none. <c>new_exit_code</c> is 0 when the command exited 0,
+    /// or exited non-zero with every failure it named already in the baseline, both sides' failures read; otherwise it is the
+    /// command's own exit code, so a timeout is never 0. Saffron never guesses a pass.
+    /// </summary>
+    public static JsonElement WithBaseline(JsonElement own, JsonElement? baseline)
+    {
+        int? exitCode = own.TryGetProperty(ExitCode, out JsonElement code) && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out int exit) ? exit : null;
+        (List<string> ownFailures, bool ownKnown) = FailuresOf(own);
+        (List<string> before, bool beforeKnown) = baseline is JsonElement ran ? FailuresOf(ran) : ([], false);
+        HashSet<string> earlier = new(before, StringComparer.Ordinal);
+        List<string> added = [.. ownFailures.Where(name => !earlier.Contains(name))];
+        int? judged = exitCode switch
+        {
+            0 => 0,
+            not null when ownKnown && beforeKnown && ownFailures.Count > 0 && added.Count == 0 => 0,
+            _ => exitCode,
+        };
+        return Written(writer =>
+        {
+            foreach (JsonProperty property in own.EnumerateObject())
+            {
+                property.WriteTo(writer);
+            }
+
+            WriteNames(writer, BaselineFailures, before);
+            WriteNames(writer, NewFailures, added);
+            WriteExit(writer, NewExitCode, judged);
+        });
+    }
+
+    /// <summary>A run output's failures and whether they were read; an output stored before feature 0028 has none it knows of.</summary>
+    private static (List<string> Names, bool Known) FailuresOf(JsonElement output)
+    {
+        if (output.ValueKind != JsonValueKind.Object
+            || !output.TryGetProperty(FailuresKnown, out JsonElement known) || known.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+            || !output.TryGetProperty(Failures, out JsonElement names) || names.ValueKind != JsonValueKind.Array)
+        {
+            return ([], false);
+        }
+
+        return ([.. names.EnumerateArray().Where(name => name.ValueKind == JsonValueKind.String).Select(name => name.GetString()!)], known.GetBoolean());
+    }
+
+    private static void WriteExit(Utf8JsonWriter writer, string name, int? exitCode)
+    {
+        if (exitCode is int code)
+        {
+            writer.WriteNumber(name, code);
+        }
+        else
+        {
+            writer.WriteNull(name);
+        }
+    }
+
+    private static void WriteNames(Utf8JsonWriter writer, string name, IEnumerable<string> names)
+    {
+        writer.WriteStartArray(name);
+        foreach (string each in names)
+        {
+            writer.WriteStringValue(each);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static JsonElement Written(Action<Utf8JsonWriter> write)
+    {
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();
-            if (exitCode is int code)
-            {
-                writer.WriteNumber(ExitCode, code);
-            }
-            else
-            {
-                writer.WriteNull(ExitCode);
-            }
-
-            writer.WriteString(SummaryField, summary);
-            writer.WriteString(OutputField, output);
+            write(writer);
             writer.WriteEndObject();
         }
 
