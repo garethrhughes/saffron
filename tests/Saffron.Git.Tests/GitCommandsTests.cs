@@ -38,6 +38,7 @@ public sealed class GitCommandsTests
         // Feature 0020: the user's commit. Nothing overrides their identity, hooks or signing; no --no-verify.
         { "current branch", [.. GitCommands.CurrentBranch(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "symbolic-ref", "-q", "HEAD"] },
         // Feature 0026, round 3: a file as the last commit holds it, never through a filter.
+        { "head commit", [.. GitCommands.HeadCommit(Admin)], ["--no-pager", "--git-dir=" + Admin, "rev-parse", "--verify", "-q", "--end-of-options", "HEAD^{commit}"] },
         { "committed file", [.. GitCommands.CommittedFile(Admin, "sub/.saffron/commands.yml")], ["--no-pager", "--git-dir=" + Admin, "cat-file", "blob", "--end-of-options", "HEAD:sub/.saffron/commands.yml"] },
         {
             "staged names", [.. GitCommands.StagedNames(Admin, Worktree)],

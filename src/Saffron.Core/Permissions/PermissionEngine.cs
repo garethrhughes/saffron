@@ -114,6 +114,9 @@ public static class PermissionRules
     /// </summary>
     public const string NotInLastCommitNote = "This line is not in the last commit's commands.yml.";
 
+    /// <summary>Feature 0026, round 4: added instead when there is no repository or commit, or it could not be read.</summary>
+    public const string NoCommitNote = "This project has no commit to check this line against.";
+
     /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
     public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule switch
     {

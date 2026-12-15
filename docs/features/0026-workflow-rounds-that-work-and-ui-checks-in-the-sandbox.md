@@ -1,7 +1,7 @@
 # 0026 — Workflow rounds that work, and UI checks in the sandbox
 
 **Date:** 2026-12-15
-**Status:** Built, 2026-12-15 ([As built](#as-built-2026-12-15), [round 3](#as-built-round-3-2026-12-15)); round 2 reviewed (infosec approved with comments; the reviewer's block is the owner's question on ADR 0067 point 6)
+**Status:** Built (2026-12-15): reviewer passed with comments, infosec approved with comments, after four rounds ([As built](#as-built-2026-12-15), [round 3](#as-built-round-3-2026-12-15), [round 4](#as-built-round-4-2026-12-15))
 **Source:** Manual. Gareth Hughes, 2026-12-15: "check the ongoing thread in saffron, two reviews failed on a simple change
 evaluate it". Claude found the causes, and the owner answered "Yes do that" and asked "is it possible to do the UI checks
 in the sandbox?". All decisions are accepted on record ([ADR 0042](../decisions/0042-what-comes-to-the-owner.md)). None
@@ -48,7 +48,7 @@ the user's own file, edited by Claude with the owner's yes.
   - Test it.
   - Note it in `format.md` beside `output`.
 - **AC-4 Project commands by name.** The preamble's list of the project's commands (feature 0023) gains one sentence:
-  "To run one of these, run its line exactly as written; it can then be allowed for this thread."
+  "To run one of these, run its line exactly as written; if it is in the last commit, it can then be allowed for this thread." (as built, round 4)
   - The ForThread rule already matches the exact line.
   - Test the sentence, and test that an agent's call with that exact line is allowed by a thread rule.
 - **AC-5 The headless check runs in the sandbox.** `scripts/fidelity/run-headless.sh`:
@@ -159,6 +159,26 @@ left as it is until then).
   in `ListedLineTests`, since only the run tool counts. Tests that leaned on Allow for this thread in a folder with no
   commit now answer each card (`ToolchainSettingsTests`) or give the fake repository the committed file (`RunStepTests`,
   `StartingCheckTests`' AC-11 tests); their own claims are unchanged.
+
+## As built, round 4, 2026-12-15
+
+After the reviews of e60b33f (the merge of feature 0024): the reviewer passed with comments, infosec approved with comments.
+
+- **Paths git never sees.** `ReadCommittedFileAsync` refuses a path with a `.`, `..` or empty part, a leading `:`, a
+  backslash or NUL without starting git (git would resolve `./` against its folder). Tests read the runner's log for each;
+  accepting any path turns all eight red.
+- **A name with a hidden character.** The card and the stored rule name a project command by its cleaned name, so a raw
+  name with a hidden character would never match its rule. Such a name is never offered Allow for this thread
+  (`ThreadEngine.OffersThreadRule`); the commands file's names cannot hold one today, and the guard keeps it so.
+- **One sentence per case.** The read now says whether the last commit was read (`CommittedFile.HeadRead`; on a failed
+  read, `git rev-parse --verify HEAD^{commit}` asks). A line the read commit does not list ends the card with "This line
+  is not in the last commit's commands.yml."; no repository, no commit or an unreadable one, with "This project has no
+  commit to check this line against."
+- **The preamble** says "…exactly as written; if it is in the last commit, it can then be allowed for this thread."
+- **Risk R-079** (infosec F3-1): a cloned repository's committed command can be allowed for a thread with one approval;
+  accepted on record, pending issue #28 (trust on first use). The reviewer's outer-round suggestion and infosec's F3-2
+  (the Commit panel calling out `commands.yml` changes) are in issue #28, not built here.
+- `GitCommands.CurrentBranch`'s summary is back above it.
 
 ## Privacy screening
 

@@ -227,7 +227,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     public void The_list_of_the_projects_commands_is_followed_by_how_to_run_one_so_it_can_be_allowed_for_the_thread()
     {
         // Feature 0026, AC-4: the agent runs a listed command by its exact line, which a thread rule can then match.
-        SaffronPreamble.ProjectCommandsRunExactly.ShouldBe("To run one of these, run its line exactly as written; it can then be allowed for this thread.");
+        SaffronPreamble.ProjectCommandsRunExactly.ShouldBe("To run one of these, run its line exactly as written; if it is in the last commit, it can then be allowed for this thread.");
         SaffronPreamble.For(null, new PreambleContext([new("check", "make test")], null)).ShouldEndWith("```\ncheck: make test\n```\n\n" + SaffronPreamble.ProjectCommandsRunExactly);
     }
 

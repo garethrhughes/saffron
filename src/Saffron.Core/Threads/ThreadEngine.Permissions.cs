@@ -169,7 +169,10 @@ internal sealed partial class ThreadEngine
 
         // Feature 0026, round 3 (infosec R2-1): the project's command earns a thread rule only while the last commit lists it.
         string? named = runStep is null ? ListedCommandOf(entry, request, folders) : runStep.Source.ProjectCommand;
-        bool committed = named is not null && request.Command is string line && await CommittedAsync(entry, named, line, cancellationToken).ConfigureAwait(false);
+        LastCommit? lastCommit = named is not null && request.Command is string line
+            ? await LastCommitOfAsync(entry, named, line, cancellationToken).ConfigureAwait(false)
+            : null;
+        bool committed = lastCommit is LastCommit answer && OffersThreadRule(named, answer);
         PendingApproval? pending = null;
         PermissionEvaluation evaluation;
         ThreadRow? row = null;
@@ -201,7 +204,7 @@ internal sealed partial class ThreadEngine
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
-                    CardSentence(evaluation, listedLine: runStep is null && committed, notCommitted: named is not null && !committed),
+                    CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                     evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
@@ -331,11 +334,11 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Feature 0026, round 3 (infosec R2-1): whether the last commit of the thread's work tree lists <paramref name="name"/> as
-    /// exactly <paramref name="line"/> in its <c>.saffron/commands.yml</c>, read through git. False when the thread has no
-    /// repository, HEAD or the file cannot be read, or the file does not parse. Neither the file nor the line is logged.
+    /// Feature 0026, rounds 3 and 4 (infosec R2-1): whether the last commit of the thread's work tree lists
+    /// <paramref name="name"/> as exactly <paramref name="line"/> in its <c>.saffron/commands.yml</c>, read through git.
+    /// Neither the file nor the line is logged.
     /// </summary>
-    private async Task<bool> CommittedAsync(ThreadEntry entry, string name, string line, CancellationToken cancellationToken)
+    private async Task<LastCommit> LastCommitOfAsync(ThreadEntry entry, string name, string line, CancellationToken cancellationToken)
     {
         SnapshotPlace? place;
         lock (entry.Gate)
@@ -345,33 +348,60 @@ internal sealed partial class ThreadEngine
 
         if (place is null)
         {
-            return false;
+            return LastCommit.None;
         }
 
         string path = (place.Scope.Length == 0 ? string.Empty : place.Scope + "/") + AppIdentity.ProjectFolderName + "/" + CommandsFile.FileName;
-        byte[]? bytes = await git.ReadCommittedFileAsync(place, path, CommandsFile.MaxBytes, cancellationToken).ConfigureAwait(false);
-        if (bytes is null)
+        CommittedFile file = await git.ReadCommittedFileAsync(place, path, CommandsFile.MaxBytes, cancellationToken).ConfigureAwait(false);
+        if (file.Bytes is not byte[] bytes)
         {
-            return false;
+            return file.HeadRead ? LastCommit.DoesNotList : LastCommit.None;
         }
 
         try
         {
-            return CommandsFile.Parse(yaml, DefinitionStore.Decode(bytes)).TryGetValue(name, out string? held) && string.Equals(held, line, StringComparison.Ordinal);
+            return CommandsFile.Parse(yaml, DefinitionStore.Decode(bytes)).TryGetValue(name, out string? held) && string.Equals(held, line, StringComparison.Ordinal)
+                ? LastCommit.Lists
+                : LastCommit.DoesNotList;
         }
         catch (DefinitionFormatException)
         {
-            return false;
+            return LastCommit.DoesNotList;
         }
     }
 
+    /// <summary>What the last commit says of a project command's line (feature 0026, rounds 3 and 4).</summary>
+    internal enum LastCommit
+    {
+        /// <summary>It lists the same name with the same line.</summary>
+        Lists,
+
+        /// <summary>It was read and does not (no file, another line, or a file that does not parse).</summary>
+        DoesNotList,
+
+        /// <summary>There is no repository or commit, or it could not be read.</summary>
+        None,
+    }
+
+    /// <summary>
+    /// Whether a project command's line can be offered Allow for this thread (feature 0026, round 4): only when the last commit
+    /// lists it and its name is clean, as the card and the stored rule name it (a hidden character would part them).
+    /// </summary>
+    internal static bool OffersThreadRule(string? named, LastCommit lastCommit) =>
+        lastCommit == LastCommit.Lists && named is not null && string.Equals(Text.HiddenCharacters.Replace(named), named, StringComparison.Ordinal);
+
     /// <summary>The card's rule line: an agent's listed line's own (infosec R2-3), and the note when the last commit does not list it.</summary>
-    private string CardSentence(PermissionEvaluation evaluation, bool listedLine, bool notCommitted)
+    private string CardSentence(PermissionEvaluation evaluation, bool listedLine, LastCommit? lastCommit)
     {
         string sentence = listedLine && evaluation.Rule == PermissionRules.ProjectCommand
             ? PermissionRules.ListedLineSentence
             : RuleSentence(evaluation);
-        return notCommitted ? sentence + " " + PermissionRules.NotInLastCommitNote : sentence;
+        return lastCommit switch
+        {
+            LastCommit.DoesNotList => sentence + " " + PermissionRules.NotInLastCommitNote,
+            LastCommit.None => sentence + " " + PermissionRules.NoCommitNote,
+            _ => sentence,
+        };
     }
 
     /// <summary>The run tool's field that asks for the network (feature 0024, AC-1).</summary>

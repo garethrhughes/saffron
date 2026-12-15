@@ -49,9 +49,9 @@ public sealed class GitToolTests : IDisposable
         File.WriteAllText(Path.Combine(repository, ".saffron", "commands.yml"), "check: rm -rf x\n");
         GitTool tool = await _sandbox.ToolAsync();
 
-        byte[]? read = await tool.ReadCommittedFileAsync(Place(repository), ".saffron/commands.yml", 1024, Token);
+        CommittedFile read = await tool.ReadCommittedFileAsync(Place(repository), ".saffron/commands.yml", 1024, Token);
 
-        System.Text.Encoding.UTF8.GetString(read.ShouldNotBeNull()).ShouldBe("check: make\n");
+        System.Text.Encoding.UTF8.GetString(read.Bytes.ShouldNotBeNull()).ShouldBe("check: make\n");
     }
 
     [Fact]
@@ -62,7 +62,8 @@ public sealed class GitToolTests : IDisposable
         File.WriteAllText(Path.Combine(repository, ".saffron", "commands.yml"), "check: make\n");
         GitTool tool = await _sandbox.ToolAsync();
 
-        (await tool.ReadCommittedFileAsync(Place(repository), ".saffron/commands.yml", 1024, Token)).ShouldBeNull();
+        // Round 4: the last commit was read, and it does not hold the file.
+        (await tool.ReadCommittedFileAsync(Place(repository), ".saffron/commands.yml", 1024, Token)).ShouldBe(new CommittedFile(HeadRead: true, Bytes: null));
     }
 
     [Fact]
@@ -71,7 +72,7 @@ public sealed class GitToolTests : IDisposable
         string repository = _sandbox.Repository();
         GitTool tool = await _sandbox.ToolAsync();
 
-        (await tool.ReadCommittedFileAsync(Place(repository), "README.md", 3, Token)).ShouldBeNull();
+        (await tool.ReadCommittedFileAsync(Place(repository), "README.md", 3, Token)).Bytes.ShouldBeNull();
     }
 
     [Fact]
@@ -83,7 +84,39 @@ public sealed class GitToolTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "README.md"), "hello\n");
         GitTool tool = await _sandbox.ToolAsync();
 
-        (await tool.ReadCommittedFileAsync(Place(folder), "README.md", 1024, Token)).ShouldBeNull();
+        (await tool.ReadCommittedFileAsync(Place(folder), "README.md", 1024, Token)).ShouldBe(CommittedFile.NoCommit);
+    }
+
+    [Theory]
+    [InlineData("./README.md")]
+    [InlineData("sub/../README.md")]
+    [InlineData("..")]
+    [InlineData("sub//README.md")]
+    [InlineData("")]
+    [InlineData(":README.md")]
+    [InlineData("sub\\README.md")]
+    [InlineData("README.md\0")]
+    public async Task A_committed_file_path_that_is_not_plain_reads_as_none_without_running_git(string path)
+    {
+        // Feature 0026, round 4 (infosec): git would resolve some of these (./ against its folder), so none is handed to it.
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+
+        CommittedFile read = await tool.ReadCommittedFileAsync(Place(repository), path, 1024, Token);
+
+        (read.Bytes, _sandbox.Logger.Lines.Count(line => line.Text.StartsWith("Git committed_file", StringComparison.Ordinal))).ShouldBe((null, 0));
+    }
+
+    [Fact]
+    public async Task A_plain_committed_file_path_runs_git_once()
+    {
+        // The other side of the test above: a plain path is read, and the read is seen in the log.
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+
+        await tool.ReadCommittedFileAsync(Place(repository), "README.md", 1024, Token);
+
+        _sandbox.Logger.Lines.Count(line => line.Text.StartsWith("Git committed_file", StringComparison.Ordinal)).ShouldBe(1);
     }
 
     private static SnapshotPlace Place(string repository) =>

@@ -4,6 +4,7 @@ using Saffron.Contracts.Workspace;
 using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
+using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -196,25 +197,41 @@ public sealed class ListedLineTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_listed_line_whose_last_commit_cannot_be_read_is_asked_as_an_ordinary_command_with_a_note()
+    public async Task A_listed_line_whose_last_commit_cannot_be_read_is_asked_as_an_ordinary_command_saying_there_is_no_commit()
     {
+        // Round 4: one sentence per case; here HEAD could not be read.
         _fixture.Git.HeadUnreadable = true;
         (_, ThreadView view) = await AskedAsync([Run("c1", Check)]);
         await using (view)
         {
-            view.Approval!.Offer.ShouldNotBe(ApprovalOfferKind.ForThread);
-            view.Approval.RuleSentence.ShouldEndWith(PermissionRules.NotInLastCommitNote);
+            (view.Approval!.Offer != ApprovalOfferKind.ForThread, view.Approval.RuleSentence.EndsWith(PermissionRules.NoCommitNote, StringComparison.Ordinal)).ShouldBe((true, true));
         }
     }
 
     [Fact]
-    public async Task A_listed_line_in_a_folder_that_is_no_repository_is_asked_as_an_ordinary_command()
+    public async Task A_listed_line_in_a_folder_that_is_no_repository_is_asked_as_an_ordinary_command_saying_there_is_no_commit()
     {
         (_, ThreadView view) = await AskedAsync([Run("c1", Check)], repository: false);
         await using (view)
         {
-            view.Approval!.Offer.ShouldNotBe(ApprovalOfferKind.ForThread);
+            (view.Approval!.Offer != ApprovalOfferKind.ForThread, view.Approval.RuleSentence.EndsWith(PermissionRules.NoCommitNote, StringComparison.Ordinal)).ShouldBe((true, true));
         }
+    }
+
+    [Fact]
+    public void A_project_command_whose_name_has_a_hidden_character_is_never_offered_a_thread_rule()
+    {
+        // Round 4 (reviewer): the card names the cleaned name, so a rule stored by it would never match the raw one. The
+        // commands file's names cannot hold one today; the guard keeps it so.
+        (ThreadEngine.OffersThreadRule("check\u200B", ThreadEngine.LastCommit.Lists), ThreadEngine.OffersThreadRule("check", ThreadEngine.LastCommit.Lists))
+            .ShouldBe((false, true));
+    }
+
+    [Fact]
+    public void A_project_command_the_last_commit_does_not_list_or_with_no_commit_is_never_offered_a_thread_rule()
+    {
+        (ThreadEngine.OffersThreadRule("check", ThreadEngine.LastCommit.DoesNotList), ThreadEngine.OffersThreadRule("check", ThreadEngine.LastCommit.None))
+            .ShouldBe((false, false));
     }
 
     [Fact]
