@@ -48,6 +48,10 @@ public sealed class VirtualList : ScrollView
     private RowRange _range = RowRange.Empty;
     private double _measuredWidth = -1;
     private double _lastScrollY;
+
+    // A card's reveal held back by keyboard focus on a row (feature 0027, round 3), run when that focus ends.
+    private bool _revealOwed;
+
     private bool _refreshing;
     private bool _scrollPosted;
     private RowAnchor? _restore;
@@ -251,6 +255,8 @@ public sealed class VirtualList : ScrollView
             old.EndRevealed -= OnEndRevealed;
         }
 
+        DropOwedReveal();
+
         if (now is not null)
         {
             now.WasReset += OnReset;
@@ -312,24 +318,72 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>
     /// The last row waits for the user (feature 0027): the view goes to the end, where that row is whole and at the bottom,
-    /// and follows it again. Only this once: a user who then scrolls up is left where they go. Skipped while keyboard focus
-    /// is on a row of this list (round 2, reviewer item 6): scrolling that row away would let it go and GTK would drop the
-    /// focus; the card is still announced, and the user reaches it from the keyboard.
+    /// and follows it again. Only this once: a user who then scrolls up is left where they go. Held back while the keyboard
+    /// has put focus on a row of this list (round 2, reviewer item 6): scrolling that row away would let it go and GTK would
+    /// drop the focus. Held back, not dropped (round 3): it runs once that focus leaves the rows or stops being shown.
     /// </summary>
     private void OnEndRevealed()
     {
         if (HasKeyboardFocusOnARow())
         {
+            OweReveal();
             return;
         }
 
+        RevealEnd();
+    }
+
+    private void RevealEnd()
+    {
         _layout.StickToBottom = true;
         _restore = null;
         Refresh();
     }
 
-    /// <summary>True while a shown row of this list holds keyboard focus: a button in it, or a keyboard stop in it.</summary>
-    private bool HasKeyboardFocusOnARow() => IsShownRowPart(ContentButton.KeyboardFocused) || IsShownRowPart(KeyboardStop.Focused);
+    // Round 3 (reviewer Major): a reveal held back by keyboard focus is owed, never dropped; it runs when that focus ends.
+    private void OweReveal()
+    {
+        if (_revealOwed)
+        {
+            return;
+        }
+
+        _revealOwed = true;
+        ContentButton.KeyboardFocusMoved += OnFocusMoved;
+        KeyboardStop.FocusedChanged += OnFocusMoved;
+    }
+
+    private void DropOwedReveal()
+    {
+        if (!_revealOwed)
+        {
+            return;
+        }
+
+        _revealOwed = false;
+        ContentButton.KeyboardFocusMoved -= OnFocusMoved;
+        KeyboardStop.FocusedChanged -= OnFocusMoved;
+    }
+
+    private void OnFocusMoved()
+    {
+        if (!_revealOwed || HasKeyboardFocusOnARow())
+        {
+            return;
+        }
+
+        DropOwedReveal();
+        RevealEnd();
+    }
+
+    /// <summary>
+    /// True while a shown row of this list holds keyboard focus that the keyboard put there (focus-visible): a button in it,
+    /// or a keyboard stop in it. GTK also focuses a button that is clicked, without showing it (round 3, reviewer Major), and
+    /// that focus does not hold a reveal back.
+    /// </summary>
+    private bool HasKeyboardFocusOnARow() =>
+        IsShownRowPart(ContentButton.KeyboardFocused is { KeyboardFocusVisible: true } button ? button : null)
+        || IsShownRowPart(KeyboardStop.FocusedAndShown);
 
     // A row's view the list let go is hidden, and a focus the platform has not yet taken back from it does not count.
     private bool IsShownRowPart(Element? element)

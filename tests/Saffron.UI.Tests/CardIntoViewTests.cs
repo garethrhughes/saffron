@@ -39,6 +39,7 @@ public sealed class CardIntoViewTests : IDisposable
     public void Dispose()
     {
         ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
+        KeyboardStop.Reset();
         _thread.Dispose();
         _harness.Dispose();
     }
@@ -219,10 +220,217 @@ public sealed class CardIntoViewTests : IDisposable
         _asked.ShouldBeEmpty();
     }
 
-    private ContentButton FocusFirstRow() => _harness.Ui.Run(() =>
+    [Fact]
+    public void A_card_arriving_while_a_row_has_focus_from_a_click_is_brought_into_view()
     {
-        ContentButton button = ((Layout)_list.Content).Children.OfType<ContentButton>().First(view => view.IsVisible && view.BindingContext is not null);
+        // Round 3, reviewer Major: GTK gives a clicked button focus, but not focus-visible; that is no reason to hold back.
+        Opened();
+        ScrolledToTop();
+        FocusFirstRow(shown: false);
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void A_card_held_back_by_keyboard_focus_on_a_row_comes_into_view_once_focus_leaves_the_transcript()
+    {
+        // Round 3, reviewer Major: a reveal that was skipped is owed, never dropped.
+        Opened();
+        ScrolledToTop();
+        ContentButton focused = FocusFirstRow();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _harness.Ui.Run(() =>
+        {
+            // In GTK's order: focus leaves, then it stops being shown (ContentButtonHandler.OnStateFlagsChanged).
+            focused.SetKeyboardFocus(false);
+            focused.KeyboardFocusVisible = false;
+            Run();
+            return true;
+        });
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void A_card_held_back_by_keyboard_focus_comes_into_view_once_the_focus_is_no_longer_shown()
+    {
+        Opened();
+        ScrolledToTop();
+        ContentButton focused = FocusFirstRow();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _harness.Ui.Run(() =>
+        {
+            focused.KeyboardFocusVisible = false;
+            Run();
+            return true;
+        });
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void A_card_held_back_comes_into_view_only_once()
+    {
+        Opened();
+        ScrolledToTop();
+        ContentButton focused = FocusFirstRow();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        _harness.Ui.Run(() =>
+        {
+            focused.KeyboardFocusVisible = false;
+            Run();
+            return true;
+        });
+        ScrolledToTop();
+
+        _harness.Ui.Run(() =>
+        {
+            focused.KeyboardFocusVisible = true;
+            focused.KeyboardFocusVisible = false;
+            Run();
+            return true;
+        });
+
+        _asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_card_held_back_in_rows_the_list_no_longer_shows_does_not_move_it_when_focus_leaves()
+    {
+        Opened();
+        ScrolledToTop();
+        ContentButton focused = FocusFirstRow();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        VirtualRows<string> other = new();
+        _harness.Ui.Run(() =>
+        {
+            other.Reset(Enumerable.Range(0, Messages).Select(number => "line " + number));
+            _list.Source = other;
+            Run();
+            ((IScrollViewController)_list).SetScrolledPosition(0, Bottom);
+            ((IScrollViewController)_list).SetScrolledPosition(0, 0);
+            Run();
+            _asked.Clear();
+            return true;
+        });
+
+        _harness.Ui.Run(() =>
+        {
+            focused.KeyboardFocusVisible = false;
+            Run();
+            return true;
+        });
+
+        _asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_card_arriving_while_a_keyboard_stop_in_a_row_has_shown_focus_leaves_the_view_where_it_is()
+    {
+        Opened();
+        ScrolledToTop();
+        _harness.Ui.Run(() =>
+        {
+            View stop = FirstRow();
+            KeyboardStop.SetKeys(stop, _ => false);
+            KeyboardStop.SetFocused(stop, true);
+            KeyboardStop.SetFocusVisible(stop, true);
+            return true;
+        });
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_card_arriving_while_a_keyboard_stop_in_a_row_has_focus_from_a_click_is_brought_into_view()
+    {
+        Opened();
+        ScrolledToTop();
+        _harness.Ui.Run(() =>
+        {
+            View stop = FirstRow();
+            KeyboardStop.SetKeys(stop, _ => false);
+            KeyboardStop.SetFocused(stop, true);
+            return true;
+        });
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void After_a_reset_a_request_revealed_before_it_is_brought_into_view_again()
+    {
+        // Round 3, reviewer item 4: a reset forgets which requests were revealed. A reset alone goes to the list's end (its
+        // layout starts again), so the request comes back after the reset, when only the memo decides.
+        Opened();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        Reset(approval: null);
+        ScrolledToTop();
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void After_a_reset_a_question_revealed_before_it_is_brought_into_view_again()
+    {
+        Opened();
+        Apply(new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept])));
+        Apply(new GateCardChanged(null));
+        Reset(approval: null);
+        ScrolledToTop();
+
+        Apply(new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept])));
+
+        _asked.ShouldBe([Bottom]);
+    }
+
+    [Fact]
+    public void A_more_waiting_update_for_the_same_request_does_not_restart_the_pointer_guard()
+    {
+        // Round 3, reviewer Minor and infosec I-1: the card did not move, so a press is not held back again.
+        Opened();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        View card = _harness.Ui.Run(() => Bound(_thread.Rows.Rows.OfType<ApprovalCardRow>().Single()));
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50, moreWaiting: 1)));
+        ApprovalCardRow updated = _harness.Ui.Run(() =>
+        {
+            ApprovalCardRow row = _thread.Rows.Rows.OfType<ApprovalCardRow>().Single();
+            card.BindingContext = row;
+            ((IVisualTreeElement)card).GetVisualTreeDescendants().OfType<ContentButton>()
+                .Single(button => SemanticProperties.GetDescription(button) == "Allow once").Activate();
+            return row;
+        });
+
+        updated.IsPending.ShouldBeFalse();
+    }
+
+    private static View Bound(TranscriptRow row)
+    {
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+        view.BindingContext = row;
+        return view;
+    }
+
+    private View FirstRow() => ((Layout)_list.Content).Children.OfType<ContentButton>().First(view => view.IsVisible && view.BindingContext is not null);
+
+    // Keyboard focus as GTK reports it: focused, and shown (focus-visible) when it came from the keyboard.
+    private ContentButton FocusFirstRow(bool shown = true) => _harness.Ui.Run(() =>
+    {
+        ContentButton button = (ContentButton)FirstRow();
         button.SetKeyboardFocus(true);
+        button.KeyboardFocusVisible = shown;
         return button;
     });
 
@@ -253,6 +461,14 @@ public sealed class CardIntoViewTests : IDisposable
             ((IView)_list).Arrange(new Rect(0, 0, 400, ListHeight));
             return true;
         });
+        Apply(new ThreadReset(new ThreadSnapshot(header, items, 1, HasOlder: false, composer, Approval: approval)));
+    }
+
+    private void Reset(ApprovalCard? approval)
+    {
+        ThreadHeader header = new(Id, "Long thread", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true);
+        ComposerState composer = new(SendBlock.ThreadBusy, []);
+        ThreadItem[] items = [.. Enumerable.Range(1, Messages).Select(seq => new UserMessageItem(seq, "Message " + seq))];
         Apply(new ThreadReset(new ThreadSnapshot(header, items, 1, HasOlder: false, composer, Approval: approval)));
     }
 

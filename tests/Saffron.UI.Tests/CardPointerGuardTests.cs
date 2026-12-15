@@ -59,54 +59,54 @@ public sealed class CardPointerGuardTests
     }
 
     [Fact]
-    public void Binding_the_card_again_starts_the_guard_again()
+    public void Binding_the_same_request_again_does_not_restart_the_guard()
     {
+        // Round 3 (reviewer Minor, infosec I-1): only a new request moves a card under the pointer.
         ApprovalCardRow row = Approval();
         View view = Bound(row);
         _time.Advance(CardPointerGuard.Length);
         view.BindingContext = null;
         view.BindingContext = row;
-        _time.Advance(JustUnder);
 
         Button(view, "Allow once").Activate();
 
-        row.IsPending.ShouldBeTrue();
+        row.Pressed.ShouldBe(ApprovalAnswer.AllowOnce);
     }
 
     [Fact]
-    public void Arming_the_card_starts_the_guard_again()
+    public void A_guard_armed_for_a_new_request_starts_again()
     {
-        ApprovalCardRow row = Approval();
-        View view = Bound(row);
+        CardPointerGuard guard = new(_time);
+        guard.Arm(1);
         _time.Advance(CardPointerGuard.Length);
 
-        row.Arm();
+        guard.Arm(2);
         _time.Advance(JustUnder);
-        Button(view, "Allow once").Activate();
 
-        row.IsPending.ShouldBeTrue();
+        guard.AcceptsPointerPress().ShouldBeFalse();
     }
+
+    [Fact]
+    public void A_guard_armed_again_for_the_same_request_keeps_its_start()
+    {
+        CardPointerGuard guard = new(_time);
+        guard.Arm(1);
+        _time.Advance(CardPointerGuard.Length);
+
+        guard.Arm(1);
+
+        guard.AcceptsPointerPress().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_card_never_shown_takes_no_pointer_press() =>
+        new CardPointerGuard(_time).AcceptsPointerPress().ShouldBeFalse();
 
     [Fact]
     public void A_pointer_press_on_a_sign_off_card_just_shown_is_ignored()
     {
         GateCardRow row = new(new GateCard(9, "brief_ok", [], [GateAnswers.Accept]), (_, _) => Task.CompletedTask, time: _time);
         View view = Bound(row);
-        _time.Advance(JustUnder);
-
-        Button(view, "Approve").Activate();
-
-        row.IsPending.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Binding_a_sign_off_card_again_starts_the_guard_again()
-    {
-        GateCardRow row = new(new GateCard(9, "brief_ok", [], [GateAnswers.Accept]), (_, _) => Task.CompletedTask, time: _time);
-        View view = Bound(row);
-        _time.Advance(CardPointerGuard.Length);
-        view.BindingContext = null;
-        view.BindingContext = row;
         _time.Advance(JustUnder);
 
         Button(view, "Approve").Activate();

@@ -15,11 +15,24 @@ public sealed class CardPointerGuard(TimeProvider time)
     /// </summary>
     public static readonly TimeSpan Length = TimeSpan.FromMilliseconds(400);
 
-    private DateTimeOffset _armedAt = time.GetUtcNow();
+    private DateTimeOffset _armedAt;
+    private long? _armedFor;
 
-    /// <summary>The card was bound or brought into view: the guard starts again.</summary>
-    public void Arm() => _armedAt = time.GetUtcNow();
+    /// <summary>
+    /// The card's view was bound for <paramref name="request"/>: the guard starts, unless it already started for that request
+    /// (round 3: a rebind, or a "more waiting" update of the same request, does not move the card under the pointer).
+    /// </summary>
+    public void Arm(long request)
+    {
+        if (_armedFor == request)
+        {
+            return;
+        }
 
-    /// <summary>True once the guard has passed since the card last moved under the pointer.</summary>
-    public bool AcceptsPointerPress() => time.GetUtcNow() - _armedAt >= Length;
+        _armedFor = request;
+        _armedAt = time.GetUtcNow();
+    }
+
+    /// <summary>True once the guard has passed since the card was first bound for its request; false before it was bound.</summary>
+    public bool AcceptsPointerPress() => _armedFor is not null && time.GetUtcNow() - _armedAt >= Length;
 }

@@ -59,8 +59,9 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     private bool _focused;
     private bool _focusVisible;
 
-    // GTK's button emits activate for Space, Enter and the accessible activate action, then clicked; a pointer emits clicked only.
-    private bool _activatedByKey;
+    // Whether a click came from the keyboard (round 3, infosec L-4); a pointer press seen in the capture phase clears it.
+    private readonly ClickOrigin _origin = new();
+    private Gtk.GestureClick? _pointer;
 
     public ContentButtonHandler(ContentButtonAdapter<TButton> adapter)
         : base(CreateMapper(adapter))
@@ -103,14 +104,31 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         base.ConnectHandler(platformView);
         platformView.OnClicked += OnClicked;
         platformView.OnActivate += OnActivate;
+        platformView.OnUnrealize += OnUnrealize;
         platformView.OnStateFlagsChanged += OnStateFlagsChanged;
+
+        // Watches presses only: it claims nothing, so the button's own gesture still handles the click.
+        _pointer = Gtk.GestureClick.New();
+        _pointer.SetButton(0);
+        _pointer.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        _pointer.OnPressed += OnPointerPressed;
+        platformView.AddController(_pointer);
     }
 
     protected override void DisconnectHandler(Gtk.Button platformView)
     {
         platformView.OnClicked -= OnClicked;
         platformView.OnActivate -= OnActivate;
+        platformView.OnUnrealize -= OnUnrealize;
         platformView.OnStateFlagsChanged -= OnStateFlagsChanged;
+        if (_pointer is not null)
+        {
+            _pointer.OnPressed -= OnPointerPressed;
+            platformView.RemoveController(_pointer);
+            _pointer = null;
+        }
+
+        _origin.Forget();
         base.DisconnectHandler(platformView);
     }
 
@@ -212,12 +230,15 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         }
     }
 
-    private void OnActivate(Gtk.Button sender, EventArgs args) => _activatedByKey = true;
+    private void OnActivate(Gtk.Button sender, EventArgs args) => _origin.Activated();
+
+    private void OnPointerPressed(Gtk.GestureClick sender, Gtk.GestureClick.PressedSignalArgs args) => _origin.PointerPressed();
+
+    private void OnUnrealize(Gtk.Widget sender, EventArgs args) => _origin.Forget();
 
     private void OnClicked(Gtk.Button sender, EventArgs args)
     {
-        bool byKey = _activatedByKey;
-        _activatedByKey = false;
+        bool byKey = _origin.Clicked();
         if (VirtualView is not { } view)
         {
             return;

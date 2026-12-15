@@ -32,7 +32,7 @@ public sealed record QuestionButton(string Word, string Label, QuestionButtonLoo
 public abstract partial class QuestionCardRow : TranscriptRow
 {
     private readonly Func<QuestionCardRow, string, Task> _answer;
-    private readonly CardPointerGuard _guard;
+    private CardPointerGuard _guard;
 
     /// <param name="answer">What a button does: the thread reads the composer, calls the engine, and says what it refused.</param>
     /// <param name="time">The clock the pointer guard reads (round 2, infosec L-1); the system's when none is given.</param>
@@ -81,8 +81,20 @@ public abstract partial class QuestionCardRow : TranscriptRow
 
     public bool HasProblem => Problem is not null;
 
-    /// <summary>The card was bound or brought into view: a pointer press is ignored for a while (infosec L-1).</summary>
-    public void Arm() => _guard.Arm();
+    /// <summary>The card's view was bound: a pointer press is ignored for a while, once per request (infosec L-1).</summary>
+    public void Arm() => _guard.Arm(RequestSeq);
+
+    /// <summary>
+    /// This row replaces <paramref name="previous"/>: for the same request the card did not move, so its pointer guard
+    /// carries on rather than starting again (round 3).
+    /// </summary>
+    public void KeepGuardOf(QuestionCardRow previous)
+    {
+        if (previous.GetType() == GetType() && previous.RequestSeq == RequestSeq)
+        {
+            _guard = previous._guard;
+        }
+    }
 
     /// <summary>False while the card has only just moved under the pointer.</summary>
     public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();

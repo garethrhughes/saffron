@@ -37,5 +37,4 @@ public sealed class ShortScrollMarkTests
 
         xaml[start..end].ShouldContain("FinishesClampedScrolls=\"True\"");
     }
-
 }

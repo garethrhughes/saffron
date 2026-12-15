@@ -176,7 +176,22 @@ public sealed class ContentButton : ContentView
     }
 
     public static readonly BindableProperty KeyboardFocusVisibleProperty =
-        BindableProperty.Create(nameof(KeyboardFocusVisible), typeof(bool), typeof(ContentButton), false);
+        BindableProperty.Create(nameof(KeyboardFocusVisible), typeof(bool), typeof(ContentButton), false,
+            propertyChanged: static (view, _, _) => OnFocusMoved((ContentButton)view));
+
+    /// <summary>
+    /// Raised when the button with keyboard focus changes, or whether its focus is shown changes (feature 0027, round 3: a
+    /// card held back by focus on a transcript row comes into view when that ends). UI thread only.
+    /// </summary>
+    public static event Action? KeyboardFocusMoved;
+
+    private static void OnFocusMoved(ContentButton button)
+    {
+        if (ReferenceEquals(_keyboardFocused, button))
+        {
+            KeyboardFocusMoved?.Invoke();
+        }
+    }
 
     /// <summary>
     /// Keyboard focus is on this button and shown, as the platform reports it (GTK's focus-visible: reached with the
@@ -197,6 +212,7 @@ public sealed class ContentButton : ContentView
     /// <summary>Called by the platform when keyboard focus enters or leaves this button's native widget. UI thread only.</summary>
     public void SetKeyboardFocus(bool focused)
     {
+        ContentButton? before = _keyboardFocused;
         if (focused)
         {
             _keyboardFocused = this;
@@ -204,6 +220,11 @@ public sealed class ContentButton : ContentView
         else if (ReferenceEquals(_keyboardFocused, this))
         {
             _keyboardFocused = null;
+        }
+
+        if (!ReferenceEquals(before, _keyboardFocused))
+        {
+            KeyboardFocusMoved?.Invoke();
         }
     }
 

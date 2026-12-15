@@ -217,7 +217,9 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         {
             if (element is View view && KeyboardStop.GetKeys(view) is not null && view.Handler?.PlatformView is Gtk.Widget widget)
             {
-                ContainersAreNotKeyboardStops.Attach(widget, focused => KeyboardStop.SetFocused(view, focused), KeyboardStop.GetRingOutside(view));
+                ContainersAreNotKeyboardStops.Attach(
+                    widget, focused => KeyboardStop.SetFocused(view, focused), KeyboardStop.GetRingOutside(view),
+                    shown => KeyboardStop.SetFocusVisible(view, shown));
             }
         }
 
