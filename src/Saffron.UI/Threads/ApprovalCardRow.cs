@@ -13,11 +13,14 @@ namespace Saffron.UI.Threads;
 public sealed partial class ApprovalCardRow : TranscriptRow
 {
     private readonly Func<ApprovalCardRow, ApprovalAnswer, Task> _answer;
+    private CardPointerGuard _guard;
 
     /// <param name="answer">What a button does: the thread reads the composer for a Deny's note and calls the engine.</param>
-    public ApprovalCardRow(ApprovalCard card, Func<ApprovalCardRow, ApprovalAnswer, Task> answer)
+    /// <param name="time">The clock the pointer guard reads (round 2, infosec L-1); the system's when none is given.</param>
+    public ApprovalCardRow(ApprovalCard card, Func<ApprovalCardRow, ApprovalAnswer, Task> answer, TimeProvider? time = null)
         : base(long.MaxValue)
     {
+        _guard = new CardPointerGuard(time ?? TimeProvider.System);
         Card = card;
         Title = card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow) : RunSentences.ApprovalTitle;
         _answer = answer;
@@ -107,6 +110,27 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>Feature 0024, AC-3: "Allow with network", on a network card only. "Run without network" is <see cref="AllowOnceCommand"/>.</summary>
     public IAsyncRelayCommand AllowWithNetworkCommand { get; }
+
+    /// <summary>The card's view was bound: a pointer press is ignored for a while, once per request (infosec L-1).</summary>
+    public void Arm() => _guard.Arm(Card.RequestSeq);
+
+    /// <summary>The card was brought into view, moving it under the pointer: the guard starts again (round 4, infosec R3-1).</summary>
+    public void Restart() => _guard.Restart();
+
+    /// <summary>
+    /// This row replaces <paramref name="previous"/>: for the same request (its "more waiting" count changed) the card did not
+    /// move, so its pointer guard carries on rather than starting again (round 3).
+    /// </summary>
+    public void KeepGuardOf(ApprovalCardRow previous)
+    {
+        if (previous.Card.RequestSeq == Card.RequestSeq)
+        {
+            _guard = previous._guard;
+        }
+    }
+
+    /// <summary>False while the card has only just moved under the pointer.</summary>
+    public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer was already sent.</summary>
     public bool TryTakeAnswer(ApprovalAnswer answer)

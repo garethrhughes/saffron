@@ -16,13 +16,15 @@ namespace Saffron.Platform.Linux;
 /// <param name="EditorNaturalHeight">Given an editor and the height all its text needs; applies it and returns true when all the text then fits.</param>
 /// <param name="EditorGutter">The line gutter an editor shows (numbers, changed lines, a refused line), or null for none.</param>
 /// <param name="EditorFrontMatter">The colours of an editor's front matter (fences and keys), or null for an editor not coloured.</param>
+/// <param name="FinishesShortScrolls">True for the scroll views whose clamped programmatic scrolls are finished (feature 0027: the transcript); null registers none.</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
     Func<BindableObject, KeyChord, bool> EditorKey,
     Func<BindableObject, double, bool> EditorNaturalHeight,
     Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null,
-    Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null);
+    Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null,
+    Func<BindableObject, bool>? FinishesShortScrolls = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -68,6 +70,11 @@ public static class Gtk4Backend
         if (controls.EditorFrontMatter is { } frontMatter)
         {
             EditorHasNoSyntaxColour.Register(frontMatter); // AgentsMarkdown: the front matter's fences and keys are coloured
+        }
+
+        if (controls.FinishesShortScrolls is { } marked)
+        {
+            ScrollIsClampedBeforeTheExtentArrives.Register(marked); // feature 0027: a scroll asked for before GTK has the new extent stops short
         }
         return builder;
     }

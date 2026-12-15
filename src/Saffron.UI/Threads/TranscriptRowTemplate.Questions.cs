@@ -119,6 +119,9 @@ public sealed partial class TranscriptRowTemplate
             }
 
             row.PropertyChanged += OnRowChanged;
+
+            // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
+            row.Arm();
             _title.Text = row.Title;
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
             _hint.Text = (row as GateCardRow)?.Hint ?? string.Empty;
@@ -141,6 +144,7 @@ public sealed partial class TranscriptRowTemplate
             foreach (QuestionButton button in row.Buttons)
             {
                 (View view, ActivityIndicator spinner) = Draw(button);
+                ((ContentButton)view).AcceptsPointerPress = row.AcceptsPointerPress;
                 _drawn.Add((button, view, spinner));
                 _buttons.Children.Add(view);
             }

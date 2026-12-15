@@ -1088,6 +1088,8 @@ Enter inserts a line and Ctrl+Enter starts (DQ-21). Tab leaves the composer.
 5. **Stick to the bottom is a flag on the list**, cleared when the user scrolls up and set again
    at the bottom. It is applied after the layout pass that follows a batch (S2: a scroll requested
    before GTK has the new extent lands one update short). There is no scroll call per token.
+   Exception (feature 0027): a card that waits for the user (approval, sign-off, rounds) sets the flag
+   again once per request, so it comes into view even after a scroll up.
 6. **The panel measures dirty rows only**, keeps a prefix sum of heights with an estimate for rows
    not yet measured, pools row views, and holds a window of the thread: opening reads the newest
    200 items, scrolling to the top pages 200 older ones and keeps the view anchored on the row it

@@ -228,6 +228,14 @@ public sealed partial class TranscriptRowTemplate
             }
 
             row.PropertyChanged += OnRowChanged;
+
+            // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
+            row.Arm();
+            foreach (ContentButton button in new[] { _allowOnce, _alwaysAllow, _forThread, _withNetwork, _withoutNetwork, _deny })
+            {
+                button.AcceptsPointerPress = row.AcceptsPointerPress;
+            }
+
             _title.Text = row.Title;
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _command.Text = row.Command;

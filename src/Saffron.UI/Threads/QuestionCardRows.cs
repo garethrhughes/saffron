@@ -32,16 +32,22 @@ public sealed record QuestionButton(string Word, string Label, QuestionButtonLoo
 public abstract partial class QuestionCardRow : TranscriptRow
 {
     private readonly Func<QuestionCardRow, string, Task> _answer;
+    private CardPointerGuard _guard;
 
     /// <param name="answer">What a button does: the thread reads the composer, calls the engine, and says what it refused.</param>
-    protected QuestionCardRow(Func<QuestionCardRow, string, Task> answer)
+    /// <param name="time">The clock the pointer guard reads (round 2, infosec L-1); the system's when none is given.</param>
+    protected QuestionCardRow(Func<QuestionCardRow, string, Task> answer, TimeProvider? time = null)
         : base(long.MaxValue)
     {
+        _guard = new CardPointerGuard(time ?? TimeProvider.System);
         _answer = answer;
         IsPending = true;
     }
 
     public abstract string Title { get; }
+
+    /// <summary>The engine's request this card answers: a new one is brought into view once (feature 0027).</summary>
+    public abstract long RequestSeq { get; }
 
     /// <summary>The card is a group named by its title.</summary>
     public string AccessibleName => Title;
@@ -74,6 +80,27 @@ public abstract partial class QuestionCardRow : TranscriptRow
     public partial string? Problem { get; private set; }
 
     public bool HasProblem => Problem is not null;
+
+    /// <summary>The card's view was bound: a pointer press is ignored for a while, once per request (infosec L-1).</summary>
+    public void Arm() => _guard.Arm(RequestSeq);
+
+    /// <summary>The card was brought into view, moving it under the pointer: the guard starts again (round 4, infosec R3-1).</summary>
+    public void Restart() => _guard.Restart();
+
+    /// <summary>
+    /// This row replaces <paramref name="previous"/>: for the same request the card did not move, so its pointer guard
+    /// carries on rather than starting again (round 3).
+    /// </summary>
+    public void KeepGuardOf(QuestionCardRow previous)
+    {
+        if (previous.GetType() == GetType() && previous.RequestSeq == RequestSeq)
+        {
+            _guard = previous._guard;
+        }
+    }
+
+    /// <summary>False while the card has only just moved under the pointer.</summary>
+    public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer is already on its way.</summary>
     public bool TryTakeAnswer(string word)
@@ -117,8 +144,8 @@ public abstract partial class QuestionCardRow : TranscriptRow
 /// <summary>The rounds card (feature 0016, section 4; WsRounds): One more round, Accept as it is, Stop.</summary>
 public sealed class RoundsCardRow : QuestionCardRow
 {
-    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer)
-        : base(answer)
+    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, TimeProvider? time = null)
+        : base(answer, time)
     {
         Card = card;
 
@@ -138,6 +165,8 @@ public sealed class RoundsCardRow : QuestionCardRow
 
     /// <summary>The name the blocked agent's words are drawn under: the field it returned them in.</summary>
     public const string BlockedFieldName = "blocked";
+
+    public override long RequestSeq => Card.RequestSeq;
 
     public override string Title => Card.Reason switch
     {
@@ -166,8 +195,8 @@ public sealed class RoundsCardRow : QuestionCardRow
 public sealed class GateCardRow : QuestionCardRow
 {
     /// <param name="openPath">Opens a shown path in the file view (AC-7).</param>
-    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, Action<string>? openPath = null)
-        : base(answer)
+    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, Action<string>? openPath = null, TimeProvider? time = null)
+        : base(answer, time)
     {
         Card = card;
         Fields = [.. card.Shown.Select(field => new ReturnedFieldRow(field, openPath))];
@@ -192,6 +221,8 @@ public sealed class GateCardRow : QuestionCardRow
     }
 
     public GateCard Card { get; }
+
+    public override long RequestSeq => Card.RequestSeq;
 
     public override string Title => Card.Kind == GateCardKind.CheckFailsBefore ? RunSentences.CheckFailsBefore : RunSentences.GateTitle(Card.Step);
 
