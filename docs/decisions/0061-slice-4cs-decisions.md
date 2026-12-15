@@ -43,7 +43,7 @@ project folder from brief to "ready to commit".
    shape without the design loop (`call: design-direction` waits for `call`, ADR 0051), and four more basic agents,
    `feature-intake`, `architect`, `infosec` and `decision-log`, with the interfaces of proposal 0001 §14's role table. The
    shipped agents carry no skill (the owner's `engineering-rules` is his own); each is told to read the project's
-   `AGENTS.md` or `README.md`. Like the other shipped files, a project or home file of the same name takes their place.
+   `AGENTS.md` or `README.md`. Like the other shipped files, a project or home file of the same name takes their place. (Amended by [ADR 0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md): no longer shipped; the files are the tests' fixture.)
 7. **The workflow needs `project.commands.check`.** Without it in the project's `.saffron/commands.yml` the
    workflow is listed with 4b's problem on the run step's line (the reason names `check`) and cannot be chosen; Feature
    cycle's description says it needs one. No new refusal. (Amended by [ADR 0064](0064-a-workflows-check-command-is-optional.md):
@@ -141,7 +141,7 @@ owner's.
 
 **Feature cycle (points 6 to 8)**
 
-- **The security review always runs** in the shipped Feature cycle, every round (Gareth Hughes, 2026-12-14, "Always", answering infosec's final review, M-1). Its verdict is named in the report and on the Done row.
+- **The security review always runs** in the shipped Feature cycle, every round (Gareth Hughes, 2026-12-14, "Always", answering infosec's final review, M-1). Its verdict is named in the report and on the Done row. (Amended by [ADR 0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md): no longer shipped; the files are the tests' fixture.)
 
 - The run step's id is `check`, so `check.exit_code` and the other steps' references read as the workflow means.
 - Infosec runs when the latest developer says it touches security, when the intake flags a privacy assessment, when the

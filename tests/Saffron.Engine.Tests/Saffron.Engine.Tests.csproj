@@ -26,4 +26,9 @@
     <!-- Stream A's proof of "byte for byte" (section 3.7), shared as source so that it stays one file. -->
     <Compile Include="..\Saffron.Git.Tests\RepositoryState.cs" Link="Integrated\RepositoryState.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- ADR 0071: the Feature cycle Saffron shipped until then, and its four agents, kept as the tests' own workflow so the
+         engine features built for it stay tested. check-live.sh's S4c-1 copies the same files into its scratch project. -->
+    <None Include="FeatureCycle\**\*" Link="feature-cycle\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
