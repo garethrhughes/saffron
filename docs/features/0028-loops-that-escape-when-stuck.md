@@ -354,7 +354,8 @@ returned `blocked` over two review findings it left. The loop stopped before the
   reason is on its own returned block.
 - **The reviewer sees what the developer left.** Both shipped workflows give the reviewer `developer_summary` and
   `developer_blocked`, and the shipped reviewer is told to review them. The wording tells the developer that findings it
-  leaves go in its summary, so the reviewer must be given it.- **Tests (engine, fake provider).** In `LoopEscapeTests`:
+  leaves go in its summary, so the reviewer must be given it.
+- **Tests (engine, fake provider).** In `LoopEscapeTests`:
   - a changed round reaches the check and the reviewer, then asks with the reason (red before the change);
   - a round that changed nothing stops at the developer (a guard, shown to fail when the change test is forced on);
   - a changed round that then passes still asks, and the card says it passed; Accept then goes on past the loop;
