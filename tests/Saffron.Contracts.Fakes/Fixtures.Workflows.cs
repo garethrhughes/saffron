@@ -12,6 +12,9 @@ public static partial class Fixtures
     public const string WorkflowSteps = "workflow-steps";
     public const string WorkflowMenu = "workflow-menu";
 
+    /// <summary>Feature 0029: the agent chip's list drawn open with wrapping descriptions, to check it is not a strip.</summary>
+    public const string AgentMenu = "agent-menu";
+
     /// <summary>The agent list of <see cref="WorkflowMenu"/>, where a start with a workflow is refused (WorkflowRows, DQ-148, DQ-151).</summary>
     public const string WorkflowRefused = "workflow-refused";
 
@@ -170,7 +173,18 @@ public static partial class Fixtures
         return world;
     }
 
-    private static FakeWorld WithWorkflowMenu(TimeProvider? time)
+    /// <summary>
+    /// Feature 0029: the new thread's agent chip with rows whose descriptions wrap to a second line, as the built-in
+    /// assistant's does, over three sections that together stay under the list's 360 px cap. Drawn open, after the read.
+    /// </summary>
+    private static IReadOnlyList<AgentChoice> AgentMenuChoices { get; } =
+    [
+        new("assistant", "Saffron's own assistant: no instructions of its own, every tool.", AgentOrigin.BuiltIn, null),
+        new("reviewer", "Reviews a change against the project's rules, and says what it would fix first.", AgentOrigin.Project, null, "sonnet"),
+        new("triage", "Reads a new issue, finds the code it points at, and says whether it is a bug.", AgentOrigin.EveryProject, null, "sonnet"),
+    ];
+
+    private static FakeWorld WithWorkflowMenu(TimeProvider? time, IReadOnlyList<AgentChoice>? choices = null)
     {
         FakeWorld world = Connected(time, FixtureScreen.Workspace);
         ProjectSource source = new(ProjectSaffron);
@@ -181,7 +195,7 @@ public static partial class Fixtures
             string.Empty,
             new ComposerState(SendBlock.None, [new ComposerChip(ComposerChipIds.Agent, "assistant", IsLiteral: false, HasMenu: true), Chip(ComposerChipIds.Model, "sonnet", isLiteral: true)]),
             OtherWorkingThreads: 0));
-        world.Threads.Agents = WorkflowMenuChoices;
+        world.Threads.Agents = choices ?? WorkflowMenuChoices;
         return world;
     }
 }

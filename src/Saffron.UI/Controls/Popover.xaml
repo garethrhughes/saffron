@@ -178,7 +178,7 @@
                         </Grid>
                     </Grid>
                 </Border>
-                <ScrollView x:Name="Scroll" Grid.Row="1" Orientation="Vertical">
+                <ScrollView x:Name="Scroll" Grid.Row="1" Orientation="Vertical" d:DesignId.Id="div:popover-rows">
                     <VerticalStackLayout x:Name="Rows" Spacing="{x:Static d:Metrics+Popover.RowGap}"
                                          BindableLayout.ItemsSource="{Binding Shown}"
                                          BindableLayout.ItemTemplateSelector="{StaticResource Rows}" />

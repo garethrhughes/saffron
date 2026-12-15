@@ -92,6 +92,35 @@ public sealed class PopoverListTests
     }
 }
 
+/// <summary>The scroll view's height for the rows' measured height (feature 0029).</summary>
+public sealed class PopoverScrollHeightTests
+{
+    [Fact]
+    public void Rows_shorter_than_the_cap_get_their_own_height()
+    {
+        Popover.ScrollHeight(120, showsFilter: false).ShouldBe(120);
+    }
+
+    [Fact]
+    public void Rows_taller_than_the_cap_are_capped_and_scroll()
+    {
+        Popover.ScrollHeight(5000, showsFilter: false).ShouldBe(Saffron.UI.Design.Metrics.Popover.ListMaxHeight);
+    }
+
+    [Fact]
+    public void A_filter_takes_its_block_off_the_cap()
+    {
+        Popover.ScrollHeight(5000, showsFilter: true)
+            .ShouldBe(Saffron.UI.Design.Metrics.Popover.ListMaxHeight - Saffron.UI.Design.Metrics.Popover.FilterBlockHeight);
+    }
+
+    [Fact]
+    public void No_rows_leave_the_height_at_its_default()
+    {
+        Popover.ScrollHeight(0, showsFilter: false).ShouldBe(-1);
+    }
+}
+
 /// <summary>Where the popover's surface sits beside its anchor (DQ-61): it never moves what is under it.</summary>
 public sealed class PopoverPlacementTests
 {
