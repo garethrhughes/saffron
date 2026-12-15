@@ -65,6 +65,18 @@ A Feature cycle ran four build rounds on three failures that had already failed 
 - The workflow skill and its examples document `stop_when_unchanged`, `baseline:` and `blocked`.
 - A CHANGELOG entry and an As built section.
 
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | Failing test names are drawn from a check's output, which is already stored and given to the thread's agents; a round fingerprint is a hash |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The developer and reviewer already see the check's output |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | It is kept in the thread's events, like a step's other output |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Nothing leaves the machine that did not before |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It concerns tests and workflow rounds only |
+
+**Result:** No PIA: the workflow's existing data is summarised for the loop, and nothing new leaves the machine or is logged.
+
 ## Tests
 
 - Test first.
