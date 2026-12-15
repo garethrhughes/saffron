@@ -1,4 +1,5 @@
 using Saffron.Core.Definitions;
+using Saffron.Core.Permissions;
 using Saffron.Core.Workflows;
 using Saffron.Yaml;
 using Shouldly;
@@ -32,7 +33,10 @@ public sealed class CommandsFileTests
             + " && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1"
             + " && dotnet format whitespace . --folder --exclude spikes --verify-no-changes"
             + " && f=0 && for p in tests/*.Tests; do dotnet \"$p/bin/Debug/net11.0/${p#tests/}.dll\" -noColor -trait- Category=Host || f=1; done"
-            + " && { node --test scripts/__tests__/privacy-screening.test.mjs || f=1; } && [ \"$f\" = 0 ]");
+            + " && node --test scripts/__tests__/privacy-screening.test.mjs || f=1 && test \"$f\" = 0");
+
+        // The owner's Feature cycle was refused with `[ ]` and `{ }` in this line (2026-12-15): the git guard must read it.
+        GitGuard.Check(commands["check"]).ShouldBe(GitGuardVerdict.None);
     }
 
     [Fact]
