@@ -4,7 +4,7 @@ steps:
   - loop:
       until:
         all:
-          - any: [check.exit_code == 0, check is skipped]
+          - any: [check.new_exit_code == 0, check is skipped]
           - reviewer.verdict in ["pass", "pass_with_comments"]
       max_rounds: 3
       on_exhausted: ask
@@ -15,13 +15,17 @@ steps:
           with:
             check: check.summary
             check_output: check.output
+            baseline_failures: check.baseline_failures
+            new_failures: check.new_failures
             check_note: '"check is (none) before the first check runs, and always when the project has no check command: then no tests run, so test what you can yourself and say how."'
             findings: reviewer.findings
         - id: check
           run: project.commands.check
           optional: true
+          # Judged against Saffron's own check before the change: failures already there do not keep the loop going.
+          baseline: baseline
         - if:
-            any: [check.exit_code == 0, check is skipped]
+            any: [check.new_exit_code == 0, check is skipped]
           steps:
             - id: reviewer
               agent: reviewer
@@ -30,5 +34,7 @@ steps:
                 request: thread.task
                 diff: thread.diff
                 check: check.summary
+                new_failures: check.new_failures
+                baseline_failures: check.baseline_failures
                 check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'
   - report: { from: all }

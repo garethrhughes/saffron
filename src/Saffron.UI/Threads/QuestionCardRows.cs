@@ -121,9 +121,14 @@ public sealed class RoundsCardRow : QuestionCardRow
         : base(answer)
     {
         Card = card;
+
+        // Feature 0028, AC-6: a blocked agent's own words are a field, drawn as data, never as Saffron's sentence.
+        Fields = card.Blocked is string blocked
+            ? [new ReturnedFieldRow(new ReturnedField(BlockedFieldName, ReturnedValueKind.Text, blocked.Split('\n')))]
+            : [];
         SetButtons(
         [
-            (nameof(RoundsAnswer.OneMoreRound), RunSentences.OneMoreRound, QuestionButtonLook.Primary),
+            (nameof(RoundsAnswer.OneMoreRound), card.OutsideLoop ? RunSentences.TryAgain : RunSentences.OneMoreRound, QuestionButtonLook.Primary),
             (nameof(RoundsAnswer.Accept), RunSentences.AcceptAsItIs, QuestionButtonLook.Raised),
             (nameof(RoundsAnswer.Stop), RunSentences.Stop, QuestionButtonLook.Raised),
         ]);
@@ -131,9 +136,24 @@ public sealed class RoundsCardRow : QuestionCardRow
 
     public RoundsCard Card { get; }
 
-    public override string Title => RunSentences.RoundsTitle(Card.Rounds, Card.Agent);
+    /// <summary>The name the blocked agent's words are drawn under: the field it returned them in.</summary>
+    public const string BlockedFieldName = "blocked";
 
-    public override string Body => RunSentences.RoundsBody;
+    public override string Title => Card.Reason switch
+    {
+        LoopEndReason.Unchanged => RunSentences.UnchangedTitle(Card.Rounds),
+        LoopEndReason.Blocked => RunSentences.BlockedTitle(Card.Agent),
+        _ => RunSentences.RoundsTitle(Card.Rounds, Card.Agent),
+    };
+
+    public override string Body => Card.Reason switch
+    {
+        LoopEndReason.Unchanged => RunSentences.UnchangedBody,
+        LoopEndReason.Blocked => Card.OutsideLoop ? RunSentences.BlockedOutsideLoopBody : RunSentences.BlockedBody,
+        _ => RunSentences.RoundsBody,
+    };
+
+    public override IReadOnlyList<ReturnedFieldRow> Fields { get; }
 
     /// <summary>The answer a button's word stands for.</summary>
     public static RoundsAnswer AnswerOf(string word) => Enum.Parse<RoundsAnswer>(word);

@@ -36,6 +36,11 @@ public static class SaffronPreamble
         "Saffron, the app running you, owns git here. Do not create a branch, commit, push or open a pull request, even where "
         + "other instructions say to: leave your changes in the working folder. Saffron commits them only after the user approves.";
 
+    /// <summary>A workflow step (feature 0028, AC-5): how to say the rest is not its to fix, which ends its loop.</summary>
+    public const string Blocked =
+        "If what remains is outside your task or you cannot fix it, add a field \"blocked\" to your returned JSON saying why, "
+        + "instead of trying again: Saffron stops the loop and asks the user. Leave it out otherwise.";
+
     /// <summary>Every agent: what to do when a command is not run.</summary>
     public const string Commands =
         "Saffron may ask the user before a command runs, and a command may be refused. When one is refused, do not try to "
@@ -125,6 +130,8 @@ public static class SaffronPreamble
             {
                 text.Append(' ').Append(AskInFields);
             }
+
+            text.Append(' ').Append(Blocked);
         }
 
         text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(Sandbox);

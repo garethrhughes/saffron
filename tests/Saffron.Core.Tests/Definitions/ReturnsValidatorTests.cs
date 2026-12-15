@@ -35,6 +35,43 @@ public sealed class ReturnsValidatorTests
         check.Output!.Value.GetProperty("tests").GetString().ShouldBe("passed");
     }
 
+    // --- Feature 0028, AC-5: the reserved field blocked
+
+    [Fact]
+    public void Blocked_is_never_refused_as_an_extra_field_and_is_kept_after_the_declared_ones()
+    {
+        ReturnsCheck check = ReturnsValidator.Check(ReturnsDeclaration.Default, """{"blocked":"The failures are outside this task.","summary":"Stuck."}""");
+
+        check.Problems.ShouldBeEmpty();
+        check.Output!.Value.GetRawText().ShouldBe("""{"summary":"Stuck.","blocked":"The failures are outside this task."}""");
+    }
+
+    [Fact]
+    public void Blocked_is_cleaned_of_hidden_characters_and_cut_to_its_limit()
+    {
+        string text = "Out\u202Eside " + new string('x', BlockedField.MostCharacters);
+        JsonElement kept = ReturnsValidator.Check(ReturnsDeclaration.Default, $$"""{"summary":"Stuck.","blocked":"{{text}}"}""").Output!.Value;
+
+        string blocked = kept.GetProperty("blocked").GetString()!;
+        blocked.ShouldStartWith("Out" + Saffron.Core.Text.HiddenCharacters.Replacement + "side ");
+        blocked.Length.ShouldBe(BlockedField.MostCharacters);
+    }
+
+    [Theory]
+    [InlineData("\"\"")]
+    [InlineData("\"   \"")]
+    [InlineData("null")]
+    public void An_empty_blocked_is_left_out(string value)
+    {
+        ReturnsValidator.Check(ReturnsDeclaration.Default, $$"""{"summary":"Done.","blocked":{{value}}}""").Output!.Value.GetRawText().ShouldBe("""{"summary":"Done."}""");
+    }
+
+    [Fact]
+    public void A_blocked_that_is_not_text_is_refused()
+    {
+        ReturnsValidator.Check(ReturnsDeclaration.Default, """{"summary":"Done.","blocked":3}""").Problems.ShouldBe(["blocked must be text."]);
+    }
+
     [Fact]
     public void The_default_declaration_wants_a_summary()
     {

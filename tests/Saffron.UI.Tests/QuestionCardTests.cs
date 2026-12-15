@@ -58,6 +58,34 @@ public sealed class QuestionCardTests : IDisposable
         card.Body.ShouldBe("The workflow is set to ask you when rounds run out. Your choice applies to this thread only.");
     }
 
+    // --- Feature 0028, AC-6: why the loop ended (placeholder words, DQ-235 and DQ-236)
+
+    [Fact]
+    public void A_rounds_card_for_a_round_that_changed_nothing_says_so()
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "developer") { Reason = LoopEndReason.Unchanged })));
+
+        card.Title.ShouldBe("Round 2 changed nothing: the same checks failed.");
+    }
+
+    [Fact]
+    public void A_rounds_card_for_a_blocked_agent_shows_its_words_as_a_field()
+    {
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = "The failing tests are outside this task." };
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
+
+        (card.Title, card.Fields.Single().Name).ShouldBe(("The developer says it is blocked", "blocked"));
+    }
+
+    [Fact]
+    public void A_blocked_step_outside_a_loop_offers_to_try_it_again()
+    {
+        RoundsCard held = new(40, 0, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", OutsideLoop = true };
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: held)));
+
+        card.Buttons.Select(button => button.Label).ShouldBe(["Try again", "Accept as it is", "Stop"]);
+    }
+
     [Fact]
     public void A_rounds_card_with_no_agent_names_only_the_condition()
     {

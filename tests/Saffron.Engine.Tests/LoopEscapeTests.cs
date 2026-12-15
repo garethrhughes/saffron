@@ -1,0 +1,358 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Workflows;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0028 (ADR 0069): a loop whose round changed nothing ends as if its rounds were used, with the reason
+/// <c>unchanged</c>; an agent that returns <c>blocked</c> ends its loop, or outside a loop holds the thread; and a check judged
+/// against a baseline passes on failures that were already there. Against a real SQLite file, the fake provider, the fake git
+/// (which hashes the real files of the thread's folder) and the stand-in sandbox, which runs each command as a child process.
+/// </summary>
+public sealed class LoopEscapeTests : IAsyncDisposable
+{
+    private const string Task = "Make the tests pass";
+    private const string Built = """{"summary":"Made it."}""";
+    private const string Blocked = """{"summary":"Stuck.","blocked":"The three failing tests are outside this task."}""";
+
+    /// <summary>A check that fails the test TestA, as Go prints it.</summary>
+    private const string FailsA = "printf -- '--- FAIL: TestA (0.00s)\\n'; exit 1";
+
+    private readonly EngineFixture _fixture = new();
+    private string _projectId = string.Empty;
+    private string _project = string.Empty;
+
+    public LoopEscapeTests()
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "intake", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "closer", "  summary: { type: text }\n");
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string HomeRoot => Path.Combine(_fixture.HomeDirectory!, AppIdentity.GlobalFolderName);
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    // --- AC-1: unchanged rounds stop the loop
+
+    [Fact]
+    public async Task A_loop_whose_developer_changes_nothing_with_a_failing_check_stops_after_round_2_as_unchanged()
+    {
+        await StartProjectAsync(LoopFlow(FailsA));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2"]);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        (view.Rounds!.Reason, view.Rounds.Rounds, view.Rounds.Blocked).ShouldBe((LoopEndReason.Unchanged, 2, (string?)null));
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.ended'), '') FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(["", "unchanged"]);
+        _fixture.Column("SELECT length(json_extract(payload_json, '$.fingerprint')) FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(["64", "64"]);
+    }
+
+    [Fact]
+    public async Task The_unchanged_question_and_the_header_say_why_across_a_restart()
+    {
+        await StartProjectAsync(LoopFlow(FailsA));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        await _fixture.RestartAsync();
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        view.Rounds!.Reason.ShouldBe(LoopEndReason.Unchanged);
+        view.Items.OfType<StepHeaderItem>().Last().LoopEnd.ShouldBe(LoopEndReason.Unchanged);
+    }
+
+    [Fact]
+    public async Task One_more_round_after_unchanged_runs_another_round()
+    {
+        await StartProjectAsync(LoopFlow(FailsA));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.OneMoreRound, Token)).ShouldBe(SendBlock.None);
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou, after: 4);
+
+        Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "developer:3", "check:3"]);
+    }
+
+    [Fact]
+    public async Task Fail_fails_an_unchanged_loop_retryably_and_Retry_runs_another_round()
+    {
+        await StartProjectAsync(LoopFlow(FailsA, onExhausted: "fail"));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.Failed);
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe(["loop_unchanged"]);
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await AnswerEveryApprovalAsync(thread, ThreadState.Failed, after: 4);
+
+        Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "developer:3", "check:3"]);
+    }
+
+    [Fact]
+    public async Task A_round_that_changes_the_diff_goes_round_again_until_its_rounds_are_used()
+    {
+        await StartProjectAsync(LoopFlow("printf x >> grow.txt; exit 1"));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "developer:3", "check:3"]);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+        view.Rounds!.Reason.ShouldBe(LoopEndReason.Rounds);
+    }
+
+    [Fact]
+    public async Task A_loop_that_says_stop_when_unchanged_false_uses_its_rounds()
+    {
+        await StartProjectAsync(LoopFlow(FailsA, unchanged: "stop_when_unchanged: false"));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        Rounds().Count.ShouldBe(6);
+    }
+
+    // --- AC-3: checks judged against a baseline
+
+    [Fact]
+    public async Task Failures_that_were_already_in_the_baseline_pass_the_loops_check()
+    {
+        await StartProjectAsync(BaselineFlow(), check: FailsA);
+        EnqueueDevelopers(1);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.Done, carryOn: true);
+
+        Steps().ShouldBe([StartingCheck.StepId, StartingCheck.GateId, "developer", "touch", "check", "closer"]);
+        OutputField("check", "new_exit_code").ShouldBe("0");
+        OutputField("check", "baseline_failures").ShouldBe("""["TestA"]""");
+    }
+
+    [Fact]
+    public async Task A_new_failure_does_not_pass_and_is_named_to_the_developer()
+    {
+        // The marker is written by a step in the loop, so the check fails TestB too from the first round on.
+        string check = "if [ -f marker ]; then printf -- '--- FAIL: TestA (0.00s)\\n--- FAIL: TestB (0.00s)\\n'; else printf -- '--- FAIL: TestA (0.00s)\\n'; fi; exit 1";
+        await StartProjectAsync(BaselineFlow(touch: true), check: check);
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou, carryOn: true);
+
+        OutputField("check", "new_exit_code").ShouldBe("1");
+        OutputField("check", "new_failures").ShouldBe("""["TestB"]""");
+        _fixture.Provider.Requests[1].UserMessage.ShouldContain("TestB");
+    }
+
+    // --- AC-5: an agent can say it is blocked
+
+    [Fact]
+    public async Task A_blocked_developer_ends_the_loop_in_round_1_and_the_question_shows_why()
+    {
+        await StartProjectAsync(LoopFlow(FailsA));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+
+        Rounds().ShouldBe(["developer:1"]);
+        (view.Rounds!.Reason, view.Rounds.Blocked, view.Rounds.OutsideLoop).ShouldBe((LoopEndReason.Blocked, "The three failing tests are outside this task.", false));
+        view.Items.OfType<ReturnedItem>().Last().Fields.Select(field => field.Name).ShouldContain("blocked");
+    }
+
+    [Fact]
+    public async Task A_blocked_step_outside_a_loop_asks_and_Accept_goes_on_past_it()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Held\nsteps:\n  - agent: intake\n  - agent: closer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartScratchpadAsync();
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Rounds is not null);
+            (view.Header!.State, view.Rounds!.Reason, view.Rounds.OutsideLoop).ShouldBe((ThreadState.NeedsYou, LoopEndReason.Blocked, true));
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Rounds is not null);
+        again.Rounds!.Blocked.ShouldBe("The three failing tests are outside this task.");
+
+        (await Threads.AnswerRoundsAsync(thread, again.Rounds.RequestSeq, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.None);
+        await again.WaitForStateAsync(ThreadState.Done);
+        Steps().ShouldBe(["intake", "closer"]);
+    }
+
+    [Fact]
+    public async Task One_more_round_at_a_blocked_step_outside_a_loop_runs_that_step_again()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Held\nsteps:\n  - agent: intake\n  - agent: closer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartScratchpadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+
+        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Steps().ShouldBe(["intake", "intake", "closer"]);
+    }
+
+    // --- AC-6: what the user sees
+
+    [Fact]
+    public async Task Stages_says_the_loop_stopped_because_a_round_changed_nothing()
+    {
+        await StartProjectAsync(LoopFlow(FailsA));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        StageRow last = views.Current.Sections.SelectMany(section => section.Rows).Last(row => row.Name == "check");
+        StageDetail detail = (await _fixture.Engine.Stages.ReadStageDetailAsync(thread, last.Key, Token))!;
+
+        (detail.Next!.Kind, detail.Next.Sentence).ShouldBe((StageNextKind.LoopStopped, "The loop stopped: round 2 changed nothing."));
+    }
+
+    private static string LoopFlow(string command, string onExhausted = "ask", string unchanged = "") => $$"""
+        name: Looped
+        steps:
+          - loop:
+              until: check.exit_code == 0
+              max_rounds: 3
+              on_exhausted: {{onExhausted}}
+              {{unchanged}}
+              steps:
+                - agent: developer
+                - id: check
+                  run: "{{command.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}}"
+          - agent: closer
+        """;
+
+    private static string BaselineFlow(bool touch = false) => $$"""
+        name: Baselined
+        steps:
+          - loop:
+              until: check.new_exit_code == 0
+              max_rounds: 3
+              steps:
+                - agent: developer
+                  with:
+                    new_failures: check.new_failures
+                - id: touch
+                  run: "{{(touch ? "touch marker" : "true")}}"
+                - id: check
+                  run: project.commands.check
+                  baseline: baseline
+          - agent: closer
+        """;
+
+    private async System.Threading.Tasks.Task StartProjectAsync(string flow, string? check = null)
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), flow);
+        await _fixture.StartAsync();
+        _project = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(_project);
+
+        // A git repository, so the thread has a diff Saffron can measure.
+        string common = Path.Combine(_project, ".git");
+        _fixture.Git.AddRepository(_project, new Core.Git.RepositoryFacts(_project, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+        if (check is not null)
+        {
+            WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: \"" + check.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"\n");
+        }
+
+        _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_project, Token)).ProjectId;
+    }
+
+    private void EnqueueDevelopers(int count)
+    {
+        for (int index = 0; index < count; index++)
+        {
+            _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        }
+    }
+
+    private async Task<ThreadId> StartAsync()
+    {
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token);
+        return result.ShouldBeOfType<ThreadStarted>().Id;
+    }
+
+    private async Task<ThreadId> StartScratchpadAsync()
+    {
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
+        return result.ShouldBeOfType<ThreadStarted>().Id;
+    }
+
+    /// <summary>
+    /// Answers each approval as it is asked, and with <paramref name="carryOn"/> the question when the check fails before the
+    /// change, until the thread rests at <paramref name="state"/> with more than <paramref name="after"/> steps begun.
+    /// </summary>
+    private async System.Threading.Tasks.Task AnswerEveryApprovalAsync(ThreadId thread, ThreadState state, bool carryOn = false, int after = 0)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        while (true)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null || (carryOn && seen.Gate is not null)
+                || (seen.Header?.State == state && seen.Approval is null && seen.Gate is null && Steps().Count > after));
+            if (view.Approval is ApprovalCard card)
+            {
+                (await Threads.AnswerAsync(thread, card.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+                await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq);
+                continue;
+            }
+
+            if (carryOn && view.Gate is GateCard gate)
+            {
+                (await Threads.AnswerGateAsync(thread, gate.RequestSeq, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
+                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != gate.RequestSeq);
+                continue;
+            }
+
+            return;
+        }
+    }
+
+    private long AskedSeq() =>
+        long.Parse(_fixture.Column("SELECT seq FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.kind') = 'rounds_exhausted' ORDER BY seq DESC LIMIT 1").Single(), System.Globalization.CultureInfo.InvariantCulture);
+
+    private IReadOnlyList<string> Steps() =>
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq");
+
+    private IReadOnlyList<string> Rounds() =>
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.step') IN ('developer', 'check') ORDER BY seq");
+
+    private string OutputField(string step, string field) =>
+        _fixture.Column($"SELECT json_extract(payload_json, '$.output.{field}') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = '{step}' ORDER BY seq DESC LIMIT 1").Single();
+}

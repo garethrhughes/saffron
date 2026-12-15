@@ -52,6 +52,12 @@ internal sealed partial class ThreadEngine
         // Stop runs nothing, so the provider is not checked for it.
         (RuntimeApproval? approval, SendBlock block) = stops ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
         string? feedback = string.IsNullOrWhiteSpace(answer.Feedback) ? null : answer.Feedback;
+        if (!stops)
+        {
+            // Feature 0028, AC-1: a gate that ends a round of a loop is judged with the diff the round left.
+            await MeasureRoundAsync(entry, workflow => workflow.Gate is null ? null : workflow.AfterGate(GateOutput(answer.Decision, feedback)), cancellationToken).ConfigureAwait(false);
+        }
+
         ActiveTurn? turn = null;
         string sent = string.Empty;
         string stepExecutionId = string.Empty;
@@ -213,7 +219,7 @@ internal sealed partial class ThreadEngine
             case WalkStop.Fail:
                 shown.Add(FailRoundsExhausted(entry, stepExecutionId, ops));
                 return (ThreadState.Failed, ThreadStateReason.None);
-            case WalkStop.Ask:
+            case WalkStop.Ask or WalkStop.Held:
                 AskRounds(entry, stepExecutionId, ops);
                 return (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted);
             case WalkStop.Gate:
@@ -372,8 +378,14 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The rounds card while the thread waits for a loop's answer (section 4; WsRounds), or null; it names its request.</summary>
     private static RoundsCard? RoundsCardOf(ThreadEntry entry) =>
-        entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { Exhausted: true } workflow, RoundsRequestSeq: long asked }
-            ? new RoundsCard(asked, workflow.Place.Round ?? 0, workflow.ExhaustedLoopAgent())
+        entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { AwaitsRounds: true } workflow, RoundsRequestSeq: long asked }
+            ? new RoundsCard(asked, workflow.Held ? 0 : workflow.Place.Round ?? 0, workflow.ExhaustedLoopAgent())
+            {
+                // Feature 0028, AC-6: why the loop ended, and a blocked agent's own words, as data.
+                Reason = workflow.LoopEnd ?? LoopEndReason.Rounds,
+                Blocked = BlockedText(workflow),
+                OutsideLoop = workflow.Held,
+            }
             : null;
 
     /// <summary>
@@ -383,7 +395,14 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private void AskRounds(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
     {
-        StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(RequestPayload.ForRoundsExhausted(), EventJson.Default.RequestPayload), stepExecutionId);
+        // Feature 0028: why the loop ended and the blocked step, so the question is the same after a restart.
+        ThreadWorkflow? workflow = entry.Workflow;
+        RequestPayload asked = RequestPayload.ForRoundsExhausted(
+            workflow?.LoopEnd is LoopEndReason ended and not LoopEndReason.Rounds ? EndedWord(ended) : null, workflow?.BlockedBy) with
+        {
+            Held = workflow?.Held == true ? true : null,
+        };
+        StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(asked, EventJson.Default.RequestPayload), stepExecutionId);
         ops.Add(new AppendEvent(request));
         entry.RoundsRequestSeq = request.Seq;
     }
@@ -395,12 +414,17 @@ internal sealed partial class ThreadEngine
     private async Task<bool> LoadRoundsAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredEvent> asked = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.Request], cancellationToken).ConfigureAwait(false);
-        if (asked.Count == 0 || ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload) is not { Kind: WorkflowDecisions.RoundsExhausted })
+        if (asked.Count == 0 || ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload) is not { Kind: WorkflowDecisions.RoundsExhausted } request)
         {
             return false;
         }
 
         entry.RoundsRequestSeq = asked[0].Seq;
+        if (entry.Workflow is ThreadWorkflow workflow)
+        {
+            workflow.LoopEnd = EndedOf(request.Ended) ?? LoopEndReason.Rounds;
+            workflow.BlockedBy = workflow.LoopEnd == LoopEndReason.Blocked ? request.Step : null;
+        }
         return true;
     }
 

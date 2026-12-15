@@ -92,6 +92,25 @@ public static class RunSentences
     /// <summary>The rounds card's sentence (WsRounds).</summary>
     public const string RoundsBody = "The workflow is set to ask you when rounds run out. Your choice applies to this thread only.";
 
+    /// <summary>Feature 0028: the rounds card when a round changed nothing. PLACEHOLDER (DQ-235).</summary>
+    public static string UnchangedTitle(int round) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Round {round} changed nothing: the same checks failed.");
+
+    /// <summary>Feature 0028: under <see cref="UnchangedTitle"/>. PLACEHOLDER (DQ-235).</summary>
+    public const string UnchangedBody = "Another round would likely do the same. Your choice applies to this thread only.";
+
+    /// <summary>Feature 0028: the rounds card when an agent said it is blocked. PLACEHOLDER (DQ-236).</summary>
+    public static string BlockedTitle(string? agent) => agent is null ? "An agent says it is blocked" : $"The {agent} says it is blocked";
+
+    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> in a loop. PLACEHOLDER (DQ-236).</summary>
+    public const string BlockedBody = "The loop stopped. What the agent said is below. Your choice applies to this thread only.";
+
+    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> for a step outside a loop. PLACEHOLDER (DQ-236).</summary>
+    public const string BlockedOutsideLoopBody = "The workflow paused at this step. What the agent said is below. Your choice applies to this thread only.";
+
+    /// <summary>Feature 0028: One more round's label for a blocked step outside a loop, which runs that step again. PLACEHOLDER (DQ-236).</summary>
+    public const string TryAgain = "Try again";
+
     private static readonly string[] CountWords = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
     /// <summary>

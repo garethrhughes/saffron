@@ -468,8 +468,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
     {
         string text = File.ReadAllText(Path.Combine(Shipped, "workflows", file + ".yml"));
 
-        (text.Contains("check.exit_code == 0", StringComparison.Ordinal), text.Split('\n').Where(line => line.Contains("check.exit_code == 0", StringComparison.Ordinal))
-            .All(line => line.Contains("any: [check.exit_code == 0, check is skipped]", StringComparison.Ordinal))).ShouldBe((true, true));
+        // Feature 0028, AC-4: the check is judged against the one before the change, so the loops read new_exit_code.
+        (text.Contains("check.new_exit_code == 0", StringComparison.Ordinal), text.Split('\n').Where(line => line.Contains("exit_code == 0", StringComparison.Ordinal))
+            .All(line => line.Contains("any: [check.new_exit_code == 0, check is skipped]", StringComparison.Ordinal))).ShouldBe((true, true));
     }
 
     [Fact]
@@ -568,7 +569,8 @@ public sealed class SaffronRootTests : IAsyncDisposable
                     returned[gate.StepId] = ["decision", "feedback"];
                     break;
                 case RunBlock run:
-                    returned[run.StepId] = ["exit_code", "summary", "output"];
+                    // Feature 0028: a run step's fields, and with a baseline the fields judged against it.
+                    returned[run.StepId] = [.. (run.Baseline is null ? RunStepOutput.Types : RunStepOutput.BaselineTypes).Keys];
                     break;
                 case ReportBlock report:
                     returned[report.Id!] = ["path"];

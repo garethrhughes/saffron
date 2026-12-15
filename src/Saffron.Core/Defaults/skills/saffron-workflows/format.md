@@ -107,10 +107,17 @@ steps:
 - `on_exhausted`: what happens when `max_rounds` rounds ran and `until` still does not hold. `ask` (the default) asks
   the user: one more round, accept it as it is and go on, or stop. `fail` fails the thread; Retry runs one more round.
   `continue` goes on after the loop.
+- `stop_when_unchanged`: `true` (the default) or `false`. When a round ends with `until` false and changed nothing
+  since the round before (the same thread diff, the same exit code and failing tests from each `run` step, the same
+  answer and feedback at each gate), the loop ends as if its rounds were used, and `on_exhausted` decides, saying the
+  round changed nothing. `false` turns this off, for a loop whose rounds are meant to repeat.
 - `steps`: the blocks of one round. Required.
 - `id`: optional.
 
 In each round a step's fields are those of its latest run. In round 2, `reviewer.findings` above is round 1's.
+
+An agent step in the loop that returns `blocked` (see Returns) ends the loop at once, unless `until` already holds,
+and `on_exhausted` decides, with the agent's words shown to the user.
 
 ### `if`
 
@@ -213,6 +220,11 @@ steps:
   name "No <name> command; it did not run.", and the report's headline adds ", no tests ran" (", no <name> command"
   for another name). A `commands.yml` that is there and cannot be used (a folder, a link, unreadable) is still a
   problem, and with no project at all (the Scratchpad) a project command cannot be used, optional or not.
+- `baseline`: optional; the `id` of an earlier `run` step, or `baseline` for Saffron's own check before the change
+  (only on `run: project.commands.check`). The step then also returns `baseline_failures` and `new_failures` (lists)
+  and `new_exit_code`, which is `0` when the only failing tests are ones that already failed in the baseline, and the
+  step's own `exit_code` otherwise. Loop on `<id>.new_exit_code == 0` so failures that were there before the change do
+  not keep the loop going.
 - It takes no `with`: the command is all it runs.
 
 A condition that asks for an optional check to pass should accept it skipped too, or the loop can never end in a
@@ -242,7 +254,9 @@ The user is asked before the command runs, each time it runs. It runs in the thr
 On macOS and Windows commands are paused for now: there a `run` step fails when it is reached, and the thread can
 be retried.
 It returns `exit_code` (a number, or none when it ran out of time), `summary` (Saffron's one line, such as
-`Exited 1.`) and `output` (what it printed). A non-zero exit is a result, not a failure: test it with a condition.
+`Exited 1.`), `output` (what it printed), `failures` (the failing tests' names Saffron recognised in the output, for
+xUnit, dotnet test, pytest, Jest, Vitest, Go, cargo and node --test) and `failures_known` (`false` when it recognised
+none in a run that failed). A non-zero exit is a result, not a failure: test it with a condition.
 An agent step given `output` through `with:` is sent its last 200 lines, after a first line "(N earlier lines left out)"
 when there were more; the run's own record, the stage list and the report keep it whole.
 
@@ -408,6 +422,11 @@ Check the change you are given, and return pass or fail with each problem.
 
 A workflow reads `checker.verdict`, `checker.summary` and `checker.problems`; a gate and a `run` step return the fields
 their sections name.
+
+Every agent may also return `blocked`, text, beside its declared fields: why the remaining problem is outside its task
+or cannot be fixed by it. It is never declared (a field of that name is refused) and is left out when there is nothing
+blocking. In a loop it ends the loop (see `loop`); outside one the thread asks the user whether to run the step again
+or go on.
 
 ## Where files live
 

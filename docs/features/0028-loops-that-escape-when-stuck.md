@@ -87,3 +87,33 @@ A Feature cycle ran four build rounds on three failures that had already failed 
   - baseline failures alone pass the check condition;
   - a new failure doesn't.
 - No timing in tests (ADR 0056).
+
+## As built
+
+- **The round's diff (AC-1).** Measured just before the walk that ends a round with `until` false: Saffron captures the
+  thread's tree into its own snapshot store (the capture the commit draft uses, under the snapshot lock, within the
+  after-turn budget) and keeps only the tree id. The diff from the fixed baseline is a function of that tree, so no diff
+  text is read or stored. The Scratchpad has no diff (an empty diff); a project folder Saffron cannot snapshot (no git),
+  or a capture that fails or runs out of time, leaves the round unjudged, so it never ends a loop as unchanged.
+- **What is judged.** A round with no diff and no `run` step or gate output in the loop is not judged: a Scratchpad
+  writer and critic loop is never stopped as unchanged. A `run` step counts its exit code and sorted failures, or with
+  `failures_known` false a hash of its output with every digit removed; a gate its decision and feedback. Only the
+  64-character SHA-256 is stored, on the `condition` event (`fingerprint`, and `ended`: `rounds`, `unchanged` or
+  `blocked`). A round is compared only with the round just before it.
+- **Order.** `blocked` ends the round at once; the loop's `until` is still evaluated first, and when it holds the loop
+  ends as it would have. Otherwise blocked, then unchanged, then rounds used.
+- **Ending the loop.** All three go through `on_exhausted` and the existing `rounds_exhausted` question; the request
+  carries `ended` and the blocked step, so the card is the same after a restart. `fail` fails retryably with the code
+  `rounds_exhausted`, `loop_unchanged` or `agent_blocked`. One more round and Retry run another round, which is judged
+  against the one before it.
+- **Blocked outside a loop.** The walk stops `Held` at the step; the cursor keeps it (`held: true`). The thread needs you
+  with the same question: One more round (labelled Try again) runs the step again, Accept as it is goes on past it.
+- **Baseline (AC-3).** `baseline: baseline` names Saffron's own check before the change and is allowed only on
+  `run: project.commands.check`. A baseline step that was skipped or never ran is unknown, so `new_exit_code` is the
+  step's own exit code.
+- **`blocked` (AC-5).** Optional in every schema (`maxLength` 2000), never required; a declared field of that name is
+  refused. Kept after the declared fields, cleaned of hidden characters, trimmed and cut to 2,000 characters; an
+  empty or null value is left out; anything else is refused as "blocked must be text.". The preamble's sentence is
+  given to workflow steps only.
+- **UI (AC-6).** The rounds card's title and body by reason, the blocked text as a field (DQ-235, DQ-236 placeholders);
+  the step header adds "· loop stopped: …"; Stages' "What happened next" is `LoopStopped` with its sentence.

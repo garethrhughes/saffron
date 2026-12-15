@@ -124,7 +124,7 @@ internal sealed partial class ThreadEngine(
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
             // Infosec L-1 of streams A and B: its card is rebuilt only from the request an answer names, as a gate's is.
-            bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { Exhausted: true } && cutOff.Count == 0
+            bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { AwaitsRounds: true } && cutOff.Count == 0
                 && await LoadRoundsAsync(entry, cancellationToken).ConfigureAwait(false);
 
             // Section 5: a gate waits for its answer across a restart too, with its card again.
@@ -1047,6 +1047,12 @@ internal sealed partial class ThreadEngine(
                     scopes.Add(Scope(entry.Id, run.RunId, executionId));
                 }
 
+                if (run.End is Completed { Returned: JsonElement measured })
+                {
+                    // Feature 0028, AC-1: a step that ends a round of a loop is judged with the diff it left.
+                    await MeasureRoundAsync(entry, workflow => workflow.Current is null ? null : workflow.AfterStep(measured), CancellationToken.None).ConfigureAwait(false);
+                }
+
                 if (run.End is Completed { Returned: JsonElement returned } && HasNextStep(entry, returned))
                 {
                     // Infosec, review of 4a, I-3: the next step is checked as a turn's start is, before it begins.
@@ -1797,7 +1803,7 @@ internal sealed partial class ThreadEngine(
             (to, reason) = walk?.Stop switch
             {
                 // Feature 0016, section 4: on_exhausted ask waits for the user's answer; fail fails the thread, retryably.
-                Workflows.WalkStop.Ask => (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted),
+                Workflows.WalkStop.Ask or Workflows.WalkStop.Held => (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted),
                 Workflows.WalkStop.Fail => (ThreadState.Failed, ThreadStateReason.None),
                 Workflows.WalkStop.Gate => (ThreadState.NeedsYou, ThreadStateReason.Gate),
                 _ => asksAgain ? (ThreadState.NeedsYou, ThreadStateReason.Gate) : (to, reason),
@@ -1863,6 +1869,7 @@ internal sealed partial class ThreadEngine(
                         // Feature 0016: the walk's conditions and skips and the cursor, in the same command as the step's end.
                         workflow.Apply(walk, output);
                         AppendWalk(entry, walk, stepExecutionId, ops);
+                        MarkLoopEnd(entry, walk.Ended);
                         if (toGate)
                         {
                             HandoffPayload handoff = new(running.Id!, workflow.Gate!.StepId);
@@ -1875,7 +1882,7 @@ internal sealed partial class ThreadEngine(
                             EnterGate(entry, workflow, ops);
                         }
 
-                        if (walk.Stop == Workflows.WalkStop.Ask)
+                        if (walk.Stop is Workflows.WalkStop.Ask or Workflows.WalkStop.Held)
                         {
                             // Infosec L-1 of streams A and B: the question is stored with the state, so an answer names it.
                             AskRounds(entry, stepExecutionId, ops);
@@ -1884,7 +1891,7 @@ internal sealed partial class ThreadEngine(
                         if (walk.Stop == Workflows.WalkStop.Fail)
                         {
                             Post(entry, new ItemsAppended([FailRoundsExhausted(entry, stepExecutionId, ops)]));
-                            LogTurnFailed(logger, RunErrorKind.RoundsExhausted, RoundsExhaustedCode);
+                            LogTurnFailed(logger, RunErrorKind.RoundsExhausted, FailedLoopCode(workflow));
                             Post(entry, new FailureChanged(entry.Failure));
                         }
                     }
@@ -1994,9 +2001,11 @@ internal sealed partial class ThreadEngine(
     /// </summary>
     private RunErrorItem FailRoundsExhausted(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
     {
-        StoredEvent error = NewEvent(entry, EventKinds.Error, Error(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, RoundsExhaustedCode), stepExecutionId);
+        // Feature 0028: the code says why the loop ended.
+        string code = FailedLoopCode(entry.Workflow);
+        StoredEvent error = NewEvent(entry, EventKinds.Error, Error(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, code), stepExecutionId);
         ops.Add(new AppendEvent(error));
-        entry.Failure = Card(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, entry.FinishedCalls, entry.Agent, RoundsExhaustedCode);
+        entry.Failure = Card(RunErrorKind.RoundsExhausted, retryable: true, retryAfter: null, entry.FinishedCalls, entry.Agent, code);
         return new RunErrorItem(error.Seq, RunErrorKind.RoundsExhausted, Retryable: true, RetryAfter: null);
     }
 

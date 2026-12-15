@@ -16,6 +16,10 @@ public static class BlockedField
     /// <summary>The most characters kept.</summary>
     public const int MostCharacters = 2000;
 
+    /// <summary>The schema's description of the field: agent-facing, as the preamble's words are.</summary>
+    public const string Description =
+        "Only when you cannot finish: why the remaining problem is outside your task or cannot be fixed by you. Leave it out otherwise.";
+
     /// <summary>What a <c>blocked</c> value is kept as: its text cleaned, trimmed and cut; null for one that is empty or not text.</summary>
     public static string? Clean(JsonElement value)
     {

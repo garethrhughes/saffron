@@ -77,13 +77,16 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
         return declaration;
     }
 
-    /// <summary>The JSON Schema: an object with every field required and no others (section 1.2).</summary>
+    /// <summary>
+    /// The JSON Schema: an object with every field required and no others (section 1.2), but the reserved <c>blocked</c>,
+    /// which any agent may add (feature 0028, AC-5).
+    /// </summary>
     public string ToJsonSchema()
     {
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
         {
-            WriteObject(writer, Fields);
+            WriteObject(writer, Fields, blocked: true);
         }
 
         return Encoding.UTF8.GetString(buffer.ToArray());
@@ -108,6 +111,12 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
             if (!FieldNamePattern().IsMatch(name))
             {
                 throw new DefinitionFormatException(FrontMatter.FileLine(keyNode), $"The field name {name} is not lower-case letters, digits and underscores.");
+            }
+
+            if (!nested && name == BlockedField.Name)
+            {
+                // Feature 0028, AC-5: every agent may return it, so none declares it.
+                throw new DefinitionFormatException(FrontMatter.FileLine(keyNode), "The field name blocked is reserved: every agent may return it to say it is stuck.");
             }
 
             fields.Add(ParseField(name, valueNode, nested));
@@ -223,7 +232,7 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
         return values;
     }
 
-    private static void WriteObject(Utf8JsonWriter writer, IReadOnlyList<ReturnField> fields)
+    private static void WriteObject(Utf8JsonWriter writer, IReadOnlyList<ReturnField> fields, bool blocked = false)
     {
         writer.WriteStartObject();
         writer.WriteString("type", "object");
@@ -232,6 +241,15 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
         {
             writer.WritePropertyName(field.Name);
             WriteField(writer, field);
+        }
+
+        if (blocked)
+        {
+            writer.WriteStartObject(BlockedField.Name);
+            writer.WriteString("type", "string");
+            writer.WriteNumber("maxLength", BlockedField.MostCharacters);
+            writer.WriteString("description", BlockedField.Description);
+            writer.WriteEndObject();
         }
 
         writer.WriteEndObject();

@@ -56,7 +56,7 @@ internal sealed partial class ThreadEngine
     /// <c>request</c> is <paramref name="requestSeq"/> (infosec L-1 of streams A and B). Under the thread's lock.
     /// </summary>
     private static bool CanResumeRounds(ThreadEntry entry, RoundsCaller caller, long? requestSeq) =>
-        !entry.Deleted && entry is { Turn: null, Workflow.Exhausted: true } && caller switch
+        !entry.Deleted && entry is { Turn: null, Workflow.AwaitsRounds: true } && caller switch
         {
             RoundsCaller.Answer => entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted }
                 && requestSeq is long asked && entry.RoundsRequestSeq == asked,
@@ -103,10 +103,13 @@ internal sealed partial class ThreadEngine
             }
 
             ThreadState from = entry.State;
-            Walk? walk = answer switch
+            // Feature 0028, AC-5: at a step held because it is blocked, One more round runs it again and Accept goes on past it.
+            Walk? walk = (answer, workflow.Held) switch
             {
-                RoundsAnswer.OneMoreRound => workflow.Walker.NextRound(workflow.Frames, workflow),
-                RoundsAnswer.Accept => workflow.Walker.LeaveLoop(workflow.Frames, workflow),
+                (RoundsAnswer.OneMoreRound, true) => new Walk(workflow.Frames, [], WalkStop.Step),
+                (RoundsAnswer.Accept, true) => workflow.Walker.Advance(workflow.Frames, workflow, heedBlocked: false),
+                (RoundsAnswer.OneMoreRound, _) => workflow.Walker.NextRound(workflow.Frames, workflow),
+                (RoundsAnswer.Accept, _) => workflow.Walker.LeaveLoop(workflow.Frames, workflow),
                 _ => null,
             };
             if (walk is { Stop: WalkStop.Step } && block != SendBlock.None)
@@ -194,9 +197,11 @@ internal sealed partial class ThreadEngine
         // Shown once stored, in one batch; an observer that subscribed after the seqs were given out read the rows from the store.
         ThreadRow row = ShowAnswered(entry, undo, shown, firstSeq, turn);
         bool failed;
+        string failedCode;
         using (entry.Enter())
         {
             failed = entry.Failure is not null;
+            failedCode = FailedLoopCode(entry.Workflow);
         }
 
         Withdraw(withdrawn);
@@ -207,7 +212,7 @@ internal sealed partial class ThreadEngine
         RoundsAnswered(logger, word, caller == RoundsCaller.Answer);
         if (failed)
         {
-            LogTurnFailed(logger, RunErrorKind.RoundsExhausted, RoundsExhaustedCode);
+            LogTurnFailed(logger, RunErrorKind.RoundsExhausted, failedCode);
         }
 
         catalog.RowChanged(entry, row);

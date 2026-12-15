@@ -7,6 +7,8 @@ steps:
       until: test.exit_code == 0
       max_rounds: 4
       on_exhausted: ask
+      # The default: a round that changed nothing (same diff, same failing tests) ends the loop and asks.
+      stop_when_unchanged: true
       steps:
         - agent: developer
           context: continue
