@@ -265,6 +265,32 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         Steps().ShouldBe(["developer"]);
     }
 
+    [Fact]
+    public async Task A_blocked_card_never_names_the_sign_off_its_loop_waits_on()
+    {
+        // Reviewer round 4, item 4: the gate after the blocked agent did not run this round, so it is not named.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Signed
+            steps:
+              - loop:
+                  until: ok.decision == "accept"
+                  max_rounds: 3
+                  steps:
+                    - agent: developer
+                    - id: ok
+                      gate: {}
+              - agent: closer
+            """);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        ThreadId thread = await StartScratchpadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+
+        (view.Rounds!.Reason, view.Rounds.Agent, view.Rounds.Gate).ShouldBe((LoopEndReason.Blocked, "developer", (string?)null));
+    }
+
     private const string NestedFlow = """
         name: Nested
         steps:
@@ -430,8 +456,11 @@ public sealed class LoopEscapeTests : IAsyncDisposable
 
             if (carryOn && view.Gate is GateCard gate)
             {
+                // The card goes before the next step begins: wait for that step, so the thread is not read as resting at the
+                // state the gate left it in.
+                int begun = Steps().Count;
                 (await Threads.AnswerGateAsync(thread, gate.RequestSeq, new GateAnswer(StartingCheck.CarryOn), Token)).ShouldBe(SendBlock.None);
-                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != gate.RequestSeq);
+                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != gate.RequestSeq && Steps().Count > begun);
                 continue;
             }
 

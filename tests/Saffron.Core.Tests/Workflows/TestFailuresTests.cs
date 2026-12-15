@@ -287,22 +287,63 @@ public sealed class TestFailuresTests
     }
 
     [Fact]
-    public void An_xunit_summary_a_test_printed_is_not_read()
+    public void An_xunit_summary_a_test_printed_is_not_counted_and_makes_the_run_unknown()
     {
-        // Reviewer round 3, item 4: a test printed a summary line for an assembly that never ran.
+        // Reviewer round 3, item 4: a test printed a summary line for an assembly that never ran. Infosec round 3, C-1: a
+        // summary-shaped line before the heading is something Saffron cannot account for.
         string output = Sample("xunit-v3-in-process").Replace(
             "  Finished:", "   Other.Tests  Total: 9, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.100s\n  Finished:", StringComparison.Ordinal);
 
-        (TestFailures.SuitesOf(output), TestFailures.Of(1, output).Known).ShouldBe((1, true));
+        (TestFailures.SuitesOf(output), TestFailures.Of(1, output).Known).ShouldBe((1, false));
     }
 
     [Fact]
-    public void An_xunit_fail_line_a_test_printed_at_another_indent_is_not_read()
+    public void An_xunit_fail_line_xunit_did_not_write_makes_the_run_unknown()
     {
+        // Infosec round 3, C-1: a line ending " [FAIL]" that is not at xUnit's indent may be a real one drawn after a test's
+        // unterminated output.
         string output = Sample("xunit-v3-in-process").Replace(
             "[FAIL] not ok 9", "      Fake.Printed.Name [FAIL]\n[FAIL] not ok 9", StringComparison.Ordinal);
 
-        TestFailures.Of(1, output).Known.ShouldBeTrue();
+        TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_go_fail_line_after_a_tests_unterminated_output_is_unknown()
+    {
+        // Infosec round 3, C-1: Go wrote its fail line onto the end of a test's own output, so the line patterns miss it.
+        string output = "--- FAIL: TestA (0.00s)\nprinted without a line end--- FAIL: TestB (0.00s)\nFAIL\texample.com/a\t0.01s\nFAIL\n";
+
+        TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void Go_fail_text_inside_another_runners_output_is_not_read()
+    {
+        // The xUnit sample's passing test prints "--- FAIL: TestFake (0.00s)" mid-line; with no Go package line it is text.
+        TestFailures.Of(1, Sample("xunit-v3-in-process")).Known.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_passing_unittest_stage_beside_pytest_failures_stays_known()
+    {
+        // Reviewer round 4, item 2: unittest's "Ran N tests" is printed by a passing run too.
+        string output = Sample("pytest-failures") + "..\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK\n";
+
+        TestFailures.Of(1, output).ShouldBe(Known("tests/test_parse.py::test_refuses", "tests/test_parse.py::test_cases[2]"), Comparer.Instance);
+    }
+
+    [Fact]
+    public void Each_xunit_test_app_reads_only_its_own_summary()
+    {
+        // Reviewer round 4, item 3: a check runs each test app in turn; a line the second app's test printed before its
+        // own heading is not read as a summary of the first.
+        string first = "xUnit.net v3 In-Process Runner v4.0.3+384aa7f0b4 (64-bit .NET 11.0.0)\n  Starting:    A.Tests\n  Finished:    A.Tests\n"
+            + "=== TEST EXECUTION SUMMARY ===\n   A.Tests  Total: 2, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.100s\n";
+        string second = Sample("xunit-v3-in-process").Replace(
+            "  Finished:", "   Other.Tests  Total: 9, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.100s\n  Finished:", StringComparison.Ordinal);
+
+        TestFailures.SuitesOf(first + second).ShouldBe(2);
     }
 
     /// <summary>A failing summary from a runner Saffron does not read, as each prints it.</summary>

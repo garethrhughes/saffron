@@ -36,8 +36,10 @@ The only escape was `max_rounds`, which spends every round first.
      The failures are known only when each runner's own count agrees with the names, nothing aborted or stopped early
      (cargo's default fail-fast, pytest `-x`, a crash, a collection error), the output was not cut, and as many suites
      ran as in the baseline. The failing summary of a runner Saffron does not read (unittest, mocha, rspec, Maven,
-     Gradle) makes the run unknown. A check judged against a baseline must run every suite: an early stop in both runs
-     looks the same. Known residuals are R-082.
+     Gradle) makes the run unknown. A check judged against a baseline must run every suite (an early stop in both runs
+     looks the same), and its non-test stages (format, lint, type checks) before its tests: a failure after the tests
+     hides behind the baseline's test failures. This is point 2 as narrowed by the owner's [amendment](#amendment-owner-2026-12-15).
+     Known residuals are R-082.
    - The shipped Feature cycle and Build with review, and the owner's own `~/.saffron` Feature cycle, judge their checks by `new_exit_code` against the accepted baseline. The developer and reviewer are told which failures were there before.
 3. **An agent can say it is stuck.**
    - Every agent may return the reserved field `blocked` (text) in addition to its declared fields. Saffron's hidden preamble tells agents when to use it: when the remaining problem is outside their task or cannot be fixed by them.

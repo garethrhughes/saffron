@@ -34,6 +34,7 @@ steps:
                 request: thread.task
                 diff: thread.diff
                 check: check.summary
+                check_output: check.output
                 new_failures: check.new_failures
                 baseline_failures: check.baseline_failures
                 check_note: '"When check is (none), the project has no check command and no tests ran: review without a test result, and say so."'

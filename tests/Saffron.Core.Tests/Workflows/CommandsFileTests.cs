@@ -24,12 +24,15 @@ public sealed class CommandsFileTests
         // AC-15: shaped to pass in Saffron's sandbox (no build servers or nodes, no audit on the sandboxed restore, test apps
         // run directly without the Category=Host tests, whitespace by folder); CI keeps the audit and the full suite.
         // Feature 0028, round 2: every test app runs, and the check fails after them if any failed, so a baseline sees them all.
+        // Round 4: the stages that are not tests (restore, build, whitespace) run first, so their failure stops the check
+        // with no test named and reads as unknown; the privacy guard (node --test, a runner Saffron reads) is collected
+        // with the test apps.
         commands["check"].ShouldBe(
             "dotnet restore Saffron.slnx --locked-mode --disable-build-servers -m:1 -p:NuGetAudit=false"
             + " && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1"
-            + " && f=0 && for p in tests/*.Tests; do dotnet \"$p/bin/Debug/net11.0/${p#tests/}.dll\" -noColor -trait- Category=Host || f=1; done && [ \"$f\" = 0 ]"
             + " && dotnet format whitespace . --folder --exclude spikes --verify-no-changes"
-            + " && node --test scripts/__tests__/privacy-screening.test.mjs");
+            + " && f=0 && for p in tests/*.Tests; do dotnet \"$p/bin/Debug/net11.0/${p#tests/}.dll\" -noColor -trait- Category=Host || f=1; done"
+            + " && { node --test scripts/__tests__/privacy-screening.test.mjs || f=1; } && [ \"$f\" = 0 ]");
     }
 
     [Fact]

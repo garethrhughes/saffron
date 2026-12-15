@@ -103,6 +103,9 @@ verdict into its own field, and for an `until` that reads that field in place of
   (`any: [check.exit_code == 0, check is skipped]`), so a project without the command can still finish.
 - A `run` line written in full does one clear thing the user can judge when asked. Prefer a named command.
 - A `run` step's result is tested with `exit_code`; it does not stop the workflow on its own.
+- A `run` step with a `baseline:` runs a command that runs every test suite (no fail-fast) and runs its stages that
+  are not tests (format, lint, type checks) before its tests, or only test runners. Saffron accounts only for output
+  from test runners it reads, so a stage that fails after the tests is hidden behind the baseline's failing tests.
 
 ## 7. No secrets
 

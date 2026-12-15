@@ -231,7 +231,9 @@ steps:
   Vitest, Go, cargo test and `node --test`); another runner's failing summary (unittest, mocha, rspec, Maven, Gradle)
   makes the step's failures unknown. A check with a `baseline:` must run every test suite, with no fail-fast (for
   example `cargo test --no-fail-fast`, no `pytest -x`, and every test project run before the command fails): when
-  both runs stop at the same first failure, a new failure after it cannot be seen. Loop on `<id>.new_exit_code == 0` so failures that were there before the change do
+  both runs stop at the same first failure, a new failure after it cannot be seen. It must also run its stages that
+  are not tests (format, lint, type checks) before its tests, or be only test runners: a stage that fails after the
+  tests is not a test Saffron can name, so behind the baseline's failing tests it would not be seen. Loop on `<id>.new_exit_code == 0` so failures that were there before the change do
   not keep the loop going.
 - It takes no `with`: the command is all it runs.
 

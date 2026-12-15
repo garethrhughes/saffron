@@ -150,6 +150,8 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         private bool _inXunitSummary;
         private bool _cargoRerun;
         private bool _cargoTargetsFailed;
+        private bool _strayGoFail;
+        private bool _goSeen;
         private string? _jestFile;
 
         public int Suites { get; private set; }
@@ -183,6 +185,10 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             // Reviewer round 3, item 1: cargo's default fail-fast stops at the first test binary that failed, and says so
             // with no "N targets failed" at the end, which only --no-fail-fast prints.
             _aborted |= _cargoRerun && !_cargoTargetsFailed;
+
+            // Infosec round 3, C-1: Go fail text the line pattern did not read, in a Go run, may be a real fail line written
+            // onto the end of a test's unterminated output. Outside a Go run it is another runner's text.
+            _aborted |= _strayGoFail && _goSeen;
         }
 
         public TestFailures Failures()
@@ -205,6 +211,20 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
 
         private void TakeDotnet(int at, string line)
         {
+            // Infosec round 3, C-1: a "[FAIL]" line or a summary line that is not where xUnit writes it may be a real one
+            // drawn after a test's unterminated output, or a test's own print; either way it is not accounted for.
+            if ((line.EndsWith(" [FAIL]", StringComparison.Ordinal) && !XunitFail().IsMatch(line))
+                || (!_inXunitSummary && XunitSummaryShaped().IsMatch(line)))
+            {
+                _aborted = true;
+            }
+
+            // Reviewer round 4, item 3: each test app's run begins again; only its own heading opens its summaries.
+            if (line.StartsWith("xUnit.net v3 In-Process Runner", StringComparison.Ordinal) || line.StartsWith("  Starting:", StringComparison.Ordinal))
+            {
+                _inXunitSummary = false;
+            }
+
             if (Match(XunitFail(), line) is Match fail)
             {
                 _dotnet.Add(at, fail.Groups["name"].Value);
@@ -333,12 +353,17 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             {
                 _goPending.Add((at, fail.Groups["name"].Value));
             }
+            else if (line.Contains("--- FAIL: ", StringComparison.Ordinal))
+            {
+                _strayGoFail = true;
+            }
             else if (GoPanic().IsMatch(line) || GoBuildFailed().IsMatch(line))
             {
                 _aborted = true;
             }
             else if (Match(GoPackageFailed(), line) is Match package)
             {
+                _goSeen = true;
                 // Each failed package names at least one failed test; its tests are the ones printed since the last package.
                 _goUnaccounted |= _goPending.Count == 0;
                 _go.AddRange(_goPending.Select(entry => (entry.Line, Capped(package.Groups["package"].Value + " " + entry.Test))));
@@ -347,6 +372,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             }
             else if (GoPackagePassed().IsMatch(line))
             {
+                _goSeen = true;
                 _goUnaccounted |= _goPending.Count > 0;
                 _goPending.Clear();
                 Suites++;
@@ -419,8 +445,12 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     [GeneratedRegex(@"(?:\r(?!\n)|\u001b)[^\n]*--- FAIL: ", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex HiddenGoFail();
 
+    // Anything shaped like one of xUnit's per-assembly summaries, at any indent.
+    [GeneratedRegex(@"Total: \d+, Errors: \d+, Failed: \d+", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex XunitSummaryShaped();
+
     // Runners Saffron does not read, by their failing summaries: unittest, mocha, rspec, Maven and Gradle.
-    [GeneratedRegex(@"^FAILED \(|^Ran \d+ tests? in |^\s*\d+ failing\s*$|^\d+ examples?, [1-9]\d* failures?|BUILD FAILURE|BUILD FAILED|Tests run: \d+, Failures: (?:[1-9]|\d+, Errors: [1-9])|^\d+ tests completed, \d+ failed", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    [GeneratedRegex(@"^FAILED \(|^\s*\d+ failing\s*$|^\d+ examples?, [1-9]\d* failures?|BUILD FAILURE|^BUILD FAILED|Tests run: \d+, Failures: (?:[1-9]|\d+, Errors: [1-9])|^\d+ tests completed, \d+ failed", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex UnreadRunner();
 
     // pytest -x or --maxfail: "!!!! stopping after 1 failures !!!!".
