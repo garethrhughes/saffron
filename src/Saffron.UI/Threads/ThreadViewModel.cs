@@ -1623,6 +1623,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Rows.Add(row);
         if (RevealWaiting(ref _revealedQuestion, row.RequestSeq))
         {
+            // Defensive (infosec R3-1): a reveal always comes with a new row, whose guard starts at its first bind, so no test
+            // can fail through this call; it holds if a reveal ever moves a card already shown.
             row.Restart();
         }
 
@@ -1689,6 +1691,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Rows.Add(_approval);
         if (RevealWaiting(ref _revealedApproval, card.RequestSeq))
         {
+            // Defensive, as in ShowQuestion: no test can fail through this call.
             _approval.Restart();
         }
 

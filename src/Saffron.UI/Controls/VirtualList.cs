@@ -49,8 +49,10 @@ public sealed class VirtualList : ScrollView
     private double _measuredWidth = -1;
     private double _lastScrollY;
 
-    // The realised row that holds keyboard focus, kept while the view is away from it (feature 0027, round 4).
+    // The realised row that holds keyboard focus, kept while the view is away from it (feature 0027, round 4), and its index,
+    // moved with the rows inserted and removed above it (round 5).
     private object? _pinned;
+    private int _pinnedIndex;
 
     private bool _refreshing;
     private bool _scrollPosted;
@@ -285,6 +287,11 @@ public sealed class VirtualList : ScrollView
 
     private void OnInserted(int index, int count)
     {
+        if (_pinned is not null && index <= _pinnedIndex)
+        {
+            _pinnedIndex += count;
+        }
+
         // A page prepended above the view must not move what the view shows.
         RowAnchor? anchor = _layout.StickToBottom ? null : Place().After(index, count);
         _layout.Insert(index, count);
@@ -294,6 +301,20 @@ public sealed class VirtualList : ScrollView
 
     private void OnRemoved(int index, int count)
     {
+        if (_pinned is { } pinned && _pinnedIndex >= index)
+        {
+            if (_pinnedIndex < index + count)
+            {
+                // The kept row has left the rows (a card answered or rebuilt): its view goes now, and GTK moves the focus on.
+                _pinned = null;
+                Release(pinned);
+            }
+            else
+            {
+                _pinnedIndex -= count;
+            }
+        }
+
         // Rows removed above the view (a live output's window sliding) must not move what it shows either (re-check of
         // 476eff0, n2).
         RowAnchor? anchor = _layout.StickToBottom ? null : Place().AfterRemoving(index, count);
@@ -317,7 +338,7 @@ public sealed class VirtualList : ScrollView
     /// <summary>
     /// The last row waits for the user (feature 0027): the view goes to the end, where that row is whole and at the bottom,
     /// and follows it again. Only this once: a user who then scrolls up is left where they go. A row holding keyboard focus
-    /// is kept while the view moves away from it (round 4: see <see cref="FocusedRow"/>), so the focus is not lost.
+    /// is kept while the view moves away from it (round 4: see <see cref="TrackFocus"/>), so the focus is not lost.
     /// </summary>
     private void OnEndRevealed()
     {
@@ -354,6 +375,7 @@ public sealed class VirtualList : ScrollView
         _refreshing = true;
         try
         {
+            TrackFocus();
             if (_measuredWidth != CanvasWidth)
             {
                 // Wrapping depends on the width: every height is stale.
@@ -446,7 +468,6 @@ public sealed class VirtualList : ScrollView
             _keep.Add(source.RowAt(index));
         }
 
-        _pinned = FocusedRow();
         if (_pinned is not null)
         {
             _keep.Add(_pinned);
@@ -459,22 +480,39 @@ public sealed class VirtualList : ScrollView
     }
 
     /// <summary>
-    /// The realised row whose view holds keyboard focus (a button, or a keyboard stop, in it), or null. GTK drops the focus
-    /// of a widget that is hidden, so a row the view moves away from (a card brought into view, feature 0027) is kept, shown
-    /// and placed where its row is, until the focus leaves it; the list's next change then lets it go.
+    /// Keeps <see cref="_pinned"/> on the realised row whose view holds keyboard focus (a button, or a keyboard stop, in it).
+    /// GTK drops the focus of a widget that is hidden, so a row the view moves away from (a card brought into view, feature
+    /// 0027) is kept, shown and placed where its row is, until the focus leaves it or the row leaves the rows. Called at the
+    /// start of each refresh. Every realised row but the kept one lies in <see cref="_range"/>; each is read through the rows
+    /// as they are now, so a row an insert or removal moved is found at its new index, or not found and kept in range by the
+    /// view's anchor.
     /// </summary>
-    private object? FocusedRow()
+    private void TrackFocus()
     {
-        foreach ((object row, View view) in _realised)
+        if (_pinned is { } kept && _realised.TryGetValue(kept, out View? keptView) && HoldsFocus(keptView))
         {
-            if (Holds(view, ContentButton.KeyboardFocused) || Holds(view, KeyboardStop.Focused))
-            {
-                return row;
-            }
+            return;
         }
 
-        return null;
+        _pinned = null;
+        if (Source is not { } source)
+        {
+            return;
+        }
+
+        for (int index = _range.First; index <= _range.Last && index < source.Count; index++)
+        {
+            object row = source.RowAt(index);
+            if (_realised.TryGetValue(row, out View? view) && HoldsFocus(view))
+            {
+                _pinned = row;
+                _pinnedIndex = index;
+                return;
+            }
+        }
     }
+
+    private static bool HoldsFocus(View view) => Holds(view, ContentButton.KeyboardFocused) || Holds(view, KeyboardStop.Focused);
 
     private static bool Holds(View view, Element? focus)
     {
@@ -487,20 +525,6 @@ public sealed class VirtualList : ScrollView
         }
 
         return false;
-    }
-
-    /// <summary>The index of <paramref name="row"/> in <paramref name="source"/>, or -1.</summary>
-    private static int RowIndexOf(IVirtualListSource source, object row)
-    {
-        for (int index = 0; index < source.Count; index++)
-        {
-            if (Equals(source.RowAt(index), row))
-            {
-                return index;
-            }
-        }
-
-        return -1;
     }
 
     private View Rent(object row)
@@ -668,9 +692,9 @@ public sealed class VirtualList : ScrollView
                     }
 
                     // The row kept for its focus, when the view is away from it, is placed where its row is.
-                    if (list._pinned is { } pinned && RowIndexOf(source, pinned) is int at && at >= 0 && (at < range.First || at > range.Last))
+                    if (list._pinned is { } pinned && (list._pinnedIndex < range.First || list._pinnedIndex > range.Last))
                     {
-                        Place(list, pinned, at, rowWidth);
+                        Place(list, pinned, list._pinnedIndex, rowWidth);
                     }
                 }
 

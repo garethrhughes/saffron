@@ -294,6 +294,66 @@ public sealed class CardIntoViewTests : IDisposable
     }
 
     [Fact]
+    public void A_focused_card_that_is_answered_leaves_no_view_behind()
+    {
+        // Round 5, reviewer probe 1: a click focuses the card's button, and the answer removes the card.
+        Opened();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        FocusCard();
+
+        Apply(new ApprovalChanged(null));
+
+        ShownViewsOf<ApprovalCardRow>().ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_focused_card_rebuilt_for_more_waiting_is_drawn_once()
+    {
+        // Round 5, reviewer probe 2.
+        Opened();
+        Apply(new ApprovalChanged(Approval(requestSeq: 50)));
+        FocusCard();
+
+        Apply(new ApprovalChanged(Approval(requestSeq: 50, moreWaiting: 1)));
+
+        ShownViewsOf<ApprovalCardRow>().ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_kept_row_that_is_removed_is_let_go()
+    {
+        Opened();
+        (VirtualRows<string> lines, ContentButton focused) = KeptLine(0);
+
+        _harness.Ui.Run(() =>
+        {
+            lines.RemoveRange(0, 1);
+            Run();
+            return true;
+        });
+
+        (focused.IsVisible, focused.BindingContext).ShouldBe((false, null));
+    }
+
+    [Fact]
+    public void A_kept_row_moves_with_its_row_when_rows_above_are_removed()
+    {
+        Opened();
+        (VirtualRows<string> lines, ContentButton focused) = KeptLine(5);
+
+        _harness.Ui.Run(() =>
+        {
+            lines.RemoveRange(0, 2);
+            Run();
+            ((IView)_list.Content).Measure(400, double.PositiveInfinity);
+            ((IView)_list.Content).Arrange(new Rect(0, 0, 400, _list.Extent));
+            return true;
+        });
+
+        (focused.BindingContext, focused.Frame.Y).ShouldBe(("line 5", 3 * RowHeight));
+    }
+
+    [Fact]
     public void Moving_focus_from_row_to_row_does_not_scroll()
     {
         // The reviewer's round 3 probes: focus events no longer scroll anything. In GTK's order: out, then in, then shown.
@@ -412,6 +472,34 @@ public sealed class CardIntoViewTests : IDisposable
 
         updated.IsPending.ShouldBeFalse();
     }
+
+    private void FocusCard() => _harness.Ui.Run(() =>
+    {
+        ((Layout)_list.Content).Children.OfType<ContentButton>().Single(view => view.IsVisible && view.BindingContext is ApprovalCardRow)
+            .SetKeyboardFocus(true);
+        return true;
+    });
+
+    private int ShownViewsOf<TRow>() => _harness.Ui.Run(() =>
+        ((Layout)_list.Content).Children.OfType<View>().Count(view => view.IsVisible && view.BindingContext is TRow));
+
+    // The list shows plain lines; line <paramref name="number"/> has focus and the view is scrolled to the end, away from it.
+    private (VirtualRows<string> Lines, ContentButton Focused) KeptLine(int number) => _harness.Ui.Run(() =>
+    {
+        VirtualRows<string> lines = new();
+        lines.Reset(Enumerable.Range(0, Messages).Select(line => "line " + line));
+        _list.Source = lines;
+        Run();
+        ((IScrollViewController)_list).SetScrolledPosition(0, Bottom);
+        ((IScrollViewController)_list).SetScrolledPosition(0, 0);
+        Run();
+        ContentButton focused = ((Layout)_list.Content).Children.OfType<ContentButton>()
+            .Single(view => view.IsVisible && Equals(view.BindingContext, "line " + number));
+        focused.SetKeyboardFocus(true);
+        ((IScrollViewController)_list).SetScrolledPosition(0, Bottom);
+        Run();
+        return (lines, focused);
+    });
 
     private static View Bound(TranscriptRow row)
     {

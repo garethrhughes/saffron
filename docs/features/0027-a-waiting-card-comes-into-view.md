@@ -101,13 +101,18 @@ true. A card that replaces another, at the bottom, follows like any other row.
   - When focus leaves it, the list's next change releases it.
   - Focus from a click is kept the same way, so the focus-visible distinction and its plumbing from round 3 are gone.
   - Focus events never scroll anything.
-  - Cost: finding the kept row's index is a scan of the rows, run only in a layout pass while a kept row is outside the view.
+  - Round 5 (reviewer Major): the kept row's index is tracked through inserts and removals (no scan of the rows). A kept
+    row that leaves the rows is let go at once: a card answered or rebuilt for "more waiting" after a click focused its
+    button left its view drawn, bound to the dead row, under new rows, or two card views on top of each other. GTK then
+    moves the focus on, as before round 4. When the card is rebuilt for the same request, focus is not moved to the new
+    card's matching button; a keyboard user on the card loses it then, as before round 4.
 - **The pointer guard (round 2, infosec L-1)**: `CardPointerGuard`. A card's buttons ignore a pointer press for 400 ms
   after the card's view is first bound for its request. Round 3: a rebind, or a "more waiting" update of the same request
   (a new row that keeps the old row's guard), does not start it again. Round 4 (infosec R3-1, R3-2): a reveal restarts
   it (`Restart`), and it measures with `TimeProvider.GetTimestamp` and `GetElapsedTime`, so a system clock set back cannot
-  hold presses back. With no deferral, a reveal always comes with a new row whose guard starts at its first bind, so no
-  thread-level test can fail through `Restart`; `CardPointerGuardTests` tests it directly. Why 400 ms: the reveal lands within a frame or
+  hold presses back. With no deferral, a reveal always comes with a new row whose guard starts at its first bind, so the
+  thread's two `Restart` calls are defensive: equivalent mutants, not tested behaviour. `CardPointerGuardTests` tests
+  `Restart` itself. Why 400 ms: the reveal lands within a frame or
   two, but a click already on its way when the card moved arrives up to a reaction time later (about 250 ms), plus the
   press itself (about 100 ms). Reading a card and deciding takes well over a second, so a deliberate press is never held
   back. The keyboard is not guarded: GTK emits `activate` for Space, Enter and the accessible activate action before
@@ -127,6 +132,8 @@ true. A card that replaces another, at the bottom, follows like any other row.
   - With focus on a row (from the keyboard, a click, or a keyboard stop): the card comes into view, and the row is kept
     shown and bound with the focus on it. The kept row moves with its row when rows come in above. Once focus leaves, the
     next change lets it go. Moving focus from row to row scrolls nothing. Focus outside the transcript: a scroll.
+  - A kept row that leaves the rows is let go, and a kept row moves with rows removed above it. The reviewer's probes: a
+    focused card that is answered leaves no view behind, and a focused card rebuilt for "more waiting" is drawn once.
   - The pointer guard: kept when a sign-off card is rebuilt for the same request; a card a reset brings back takes no
     press at once.
   - After `Source` changes, the old rows' card does not scroll the list.
@@ -160,6 +167,14 @@ true. A card that replaces another, at the bottom, follows like any other row.
   but the wiring does not; a pointer click in the live app is the check still owed. Likewise, that the GTK mapper calls
   `Corrects` before acting is covered only by the `CardAfterScroll` geometry guards (an unmarked list would still land),
   not by a unit test (round 3, item 5).
+- **Mutants run in round 5.** Each was broken on its own, and each time a test failed:
+  - the kept row's index not moved on an insert: 1;
+  - the index not moved on a removal above: 1;
+  - a kept row not let go when its row is removed: 1;
+  - a kept row kept after focus leaves: 1.
+
+  Tracking focus inside the insert and removal handlers as well was tried and removed: its mutant survived, because the
+  refresh that follows reads each row through the rows as they are.
 - **Mutants run in round 4.** Each was broken on its own, and each time a test failed:
   - no pin: 4 tests failed;
   - a focused stop not pinned: 1;
@@ -169,7 +184,7 @@ true. A card that replaces another, at the bottom, follows like any other row.
   - `Restart` doing nothing: 1;
   - the wall clock read in place of the timestamp: 1.
 
-  Not killed: the thread not calling `Restart` on a reveal (see the pointer guard, above).
+  Not killed: the thread not calling `Restart` on a reveal, an equivalent mutant (see the pointer guard, above).
 - **Mutants run in round 3**, on the round 3 code; the deferral they covered is deleted in round 4. Each was broken on its
   own, and each time a test failed:
   - focus counted without focus-visible, button: 3 tests failed;
