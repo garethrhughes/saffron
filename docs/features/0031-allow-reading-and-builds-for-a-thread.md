@@ -179,6 +179,10 @@ Round 2 (the coordinator's decisions on the reviewer's BLOCK and infosec's comme
 - D-19 (reviewer R6) Giving an allowance settles the thread's other waiting commands it now covers: each is decided
   `by: thread_allowance` with the allowance's rule, as if it had come after the allowance. A waiting command it does not cover
   keeps its card.
+- D-20 (the coordinator, 2026-12-18, accepted on record) dotnet build and test may name their one path as `--solution <path>`
+  or `--project <path>`: relative, no `..` segment, no glob, and the same value rules as the path operand (no leading `-`, `/`
+  or `@`, no `;`, `,` or space); dotnet restore may have `--locked-mode`. `dotnet test --solution Saffron.slnx --no-build` and
+  `dotnet restore Saffron.slnx --locked-mode` are covered again.
 
 ## As built
 
@@ -234,8 +238,7 @@ The brief's grep row said "keep a test that `--help` lists none"; it is not kept
 machine's grep (GNU grep, ugrep, busybox) and version, so the test would pass or fail by machine and not by Saffron's code.
 The option table was checked against GNU grep 3.12's `--help` and manual instead (reviewer Minor 3).
 
-Not covered any more, which round 1 covered: `dotnet test --solution X` and `dotnet restore --locked-mode` (neither is on
-D-10's list); `npm test -- …`; `cargo check --all-targets`; grep, egrep and fgrep with a glob anywhere (`grep -n X src/*.cs`);
+Not covered any more, which round 1 covered: `npm test -- …`; `cargo check --all-targets`; grep, egrep and fgrep with a glob anywhere (`grep -n X src/*.cs`);
 diff with a glob; `cat scripts/../dev/x`-style climbs to a `dev` folder. Each asks as before.
 
 **Tests.** Round 2 adds: in `CommandAllowancesTests` the D-10 forms (covered and not, one case per refused option the coordinator

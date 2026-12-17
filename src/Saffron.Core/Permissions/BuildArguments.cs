@@ -45,7 +45,9 @@ internal static partial class BuildArguments
 
     /// <summary>
     /// dotnet build, test, restore: one project or solution path, <c>-c</c>, <c>-f</c>, <c>-v</c> with a plain name,
-    /// <c>--no-restore</c>, <c>--nologo</c>, <c>-tl</c>, and for test <c>--no-build</c> and <c>--filter</c>. A value is passed
+    /// <c>--no-restore</c>, <c>--nologo</c>, <c>-tl</c>, and for test <c>--no-build</c> and <c>--filter</c>. D-20: for build and
+    /// test the path may be given as <c>--solution</c> or <c>--project</c> (relative, no <c>..</c> segment); restore may have
+    /// <c>--locked-mode</c>. A value is passed
     /// on to MSBuild as a property, where <c>;</c> and <c>,</c> start another, so values hold neither.
     /// </summary>
     private static bool Dotnet(string verb, string[] words)
@@ -54,8 +56,20 @@ internal static partial class BuildArguments
         for (int index = 0; index < words.Length; index++)
         {
             string word = words[index];
-            if (DotnetSwitches.Contains(word) || (word == "--no-build" && verb == "test"))
+            if (DotnetSwitches.Contains(word) || (word == "--no-build" && verb == "test") || (word == "--locked-mode" && verb == "restore"))
             {
+                continue;
+            }
+
+            // D-20: --solution and --project name the one path, relative and with no ".." segment.
+            if (word is "--solution" or "--project" && verb is "build" or "test")
+            {
+                if (operand || ++index >= words.Length || !PathOperand().IsMatch(words[index]) || words[index].Split('/').Contains(".."))
+                {
+                    return false;
+                }
+
+                operand = true;
                 continue;
             }
 
