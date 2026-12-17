@@ -243,6 +243,27 @@ public sealed partial class SqliteThreadStore : IThreadStore
         },
         cancellationToken);
 
+    public Task<IReadOnlyList<Saffron.Contracts.Threads.ThreadAllowance>> ReadAllowancesAsync(string threadId, CancellationToken cancellationToken) =>
+        Read<IReadOnlyList<Saffron.Contracts.Threads.ThreadAllowance>>(
+            connection =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "SELECT allowance FROM thread_allowance WHERE thread_id = $thread ORDER BY decision_seq, allowance";
+                command.Parameters.AddWithValue("$thread", threadId);
+                using SqliteDataReader reader = command.ExecuteReader();
+                List<Saffron.Contracts.Threads.ThreadAllowance> held = [];
+                while (reader.Read())
+                {
+                    if (PermissionRules.AllowanceNamed(reader.GetString(0)) is Saffron.Contracts.Threads.ThreadAllowance allowance)
+                    {
+                        held.Add(allowance);
+                    }
+                }
+
+                return held;
+            },
+            cancellationToken);
+
     public Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken) => Read<IReadOnlyList<LiveProcessRecord>>(
         connection =>
         {
@@ -972,6 +993,14 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     rule.Id, added.ThreadId, rule.Tool, rule.Kind == CommandMatchKind.Prefix ? MatchPrefix : MatchExact,
                     rule.Kind == CommandMatchKind.Prefix ? JsonList(rule.Words ?? []) : null, rule.Kind == CommandMatchKind.Exact ? rule.ExactText : null,
                     added.CreatedAt.ToUnixTimeMilliseconds(), added.DecisionSeq);
+                break;
+            case GiveThreadAllowance given:
+                Execute(
+                    transaction, "INSERT INTO thread_allowance (thread_id, allowance, given_at, decision_seq) VALUES ($a, $b, $c, $d) ON CONFLICT (thread_id, allowance) DO NOTHING",
+                    given.ThreadId, PermissionRules.AllowanceName(given.Allowance), given.At.ToUnixTimeMilliseconds(), given.DecisionSeq);
+                break;
+            case WithdrawThreadAllowance withdrawn:
+                Execute(transaction, "DELETE FROM thread_allowance WHERE thread_id = $a AND allowance = $b", withdrawn.ThreadId, PermissionRules.AllowanceName(withdrawn.Allowance));
                 break;
             case NoteLiveProcess { Process: var mark }:
                 Execute(

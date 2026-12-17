@@ -62,6 +62,12 @@ public static class EventKinds
     /// <summary>The user chose "Commit without review" (feature 0020, AC-5): the tree it was for. Written only with its <c>commit_made</c>.</summary>
     public const string ReviewWaived = "review_waived";
 
+    /// <summary>The user gave the thread an allowance on a command's card (feature 0031, AC-7): its name only.</summary>
+    public const string AllowanceGiven = "allowance_given";
+
+    /// <summary>The user withdrew a thread allowance (feature 0031, AC-7): its name only.</summary>
+    public const string AllowanceWithdrawn = "allowance_withdrawn";
+
     /// <summary>The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7).</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade];
 }
@@ -88,11 +94,15 @@ public static class ToolDecisions
     /// <summary>Feature 0023, AC-11: a project's named command allowed for the thread.</summary>
     public const string AllowedForThread = "allowed_for_thread";
 
+    /// <summary>Feature 0031, AC-4: a command a thread allowance covered, or the user gave one for.</summary>
+    public const string AllowedByThreadAllowance = "allowed_by_thread_allowance";
+
     public static string? Of(ToolCallDecision decision) => decision switch
     {
         ToolCallDecision.AllowedOnce => AllowedOnce,
         ToolCallDecision.AlwaysAllowed => AlwaysAllowed,
         ToolCallDecision.AllowedForThread => AllowedForThread,
+        ToolCallDecision.AllowedByThreadAllowance => AllowedByThreadAllowance,
         ToolCallDecision.DeniedByYou => DeniedByYou,
         _ => null,
     };
@@ -103,6 +113,7 @@ public static class ToolDecisions
         AllowedOnce => ToolCallDecision.AllowedOnce,
         AlwaysAllowed => ToolCallDecision.AlwaysAllowed,
         AllowedForThread => ToolCallDecision.AllowedForThread,
+        AllowedByThreadAllowance => ToolCallDecision.AllowedByThreadAllowance,
         DeniedByYou => ToolCallDecision.DeniedByYou,
         _ => ToolCallDecision.None,
     };
@@ -197,7 +208,13 @@ public sealed record RequestPayload(
 
     /// <summary>ADR 0069, amendment 2: a loop's request, true when that round also met the loop's condition.</summary>
     public bool? Met { get; init; }
+
+    /// <summary>Feature 0031, AC-3: the thread allowance the card offers (<c>reading</c>, <c>builds_and_tests</c>); null for none.</summary>
+    public string? Allowance { get; init; }
 }
+
+/// <summary>An <c>allowance_given</c> or <c>allowance_withdrawn</c> (feature 0031, AC-7): the allowance's name and nothing else.</summary>
+public sealed record AllowancePayload(string Allowance);
 
 /// <summary>
 /// A <c>decision</c> (section 5.2): every answer the hub returns; its event's <c>ref_seq</c> is the call's seq. A workflow's
@@ -415,6 +432,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(ToolCallPayload))]
 [JsonSerializable(typeof(ToolResultPayload))]
 [JsonSerializable(typeof(RequestPayload))]
+[JsonSerializable(typeof(AllowancePayload))]
 [JsonSerializable(typeof(DecisionPayload))]
 [JsonSerializable(typeof(WorkspacePayload))]
 [JsonSerializable(typeof(SnapshotPayload))]

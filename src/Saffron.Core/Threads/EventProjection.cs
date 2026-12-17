@@ -570,6 +570,17 @@ public static class EventProjection
                     fields.Add(new EventLogField("tool", request.Tool));
                     fields.Add(new EventLogField("rule", request.Rule));
                     fields.Add(new EventLogField("offer", request.Offer));
+                    if (request.Allowance is string offered)
+                    {
+                        // Feature 0031, AC-3: which allowance the card offered, by name.
+                        fields.Add(new EventLogField("allowance", offered));
+                    }
+
+                    break;
+                case EventKinds.AllowanceGiven or EventKinds.AllowanceWithdrawn:
+                    // Feature 0031, AC-7: the allowance's name only.
+                    AllowancePayload allowance = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.AllowancePayload)!;
+                    fields.Add(new EventLogField("allowance", allowance.Allowance));
                     break;
                 case EventKinds.Decision:
                     // Never the note or a rule's words.

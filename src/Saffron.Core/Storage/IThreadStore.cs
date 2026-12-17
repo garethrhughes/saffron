@@ -63,6 +63,16 @@ public sealed record LiveProcessRecord(string RunId, string ThreadId, int Pid, i
 /// <summary>Adds a thread rule. Rules are only ever added; they go with their thread (cascade).</summary>
 public sealed record AddPermissionRule(PermissionRuleRecord Rule) : WriteOp;
 
+/// <summary>
+/// Feature 0031, AC-4 and AC-6: the thread holds <paramref name="Allowance"/> from now on; given again, it is kept once. Only
+/// the user's answer on a command's card writes it.
+/// </summary>
+/// <param name="DecisionSeq">The seq of the <c>decision</c> event that gave it.</param>
+public sealed record GiveThreadAllowance(string ThreadId, Contracts.Threads.ThreadAllowance Allowance, DateTimeOffset At, long DecisionSeq) : WriteOp;
+
+/// <summary>Feature 0031, AC-6: the user withdrew <paramref name="Allowance"/>; nothing happens when the thread did not hold it.</summary>
+public sealed record WithdrawThreadAllowance(string ThreadId, Contracts.Threads.ThreadAllowance Allowance) : WriteOp;
+
 /// <summary>Records a runtime's process tree, before anything is sent to it.</summary>
 public sealed record NoteLiveProcess(LiveProcessRecord Process) : WriteOp;
 
@@ -295,6 +305,9 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>A thread's Always-allow rules, in the order they were added (feature 0003, section 5.3).</summary>
     Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>The allowances a thread holds (feature 0031, AC-6), in the order they were given; a name this build does not know is left out.</summary>
+    Task<IReadOnlyList<Contracts.Threads.ThreadAllowance>> ReadAllowancesAsync(string threadId, CancellationToken cancellationToken);
 
     /// <summary>Every recorded runtime process tree, for the start-up sweep and for deletion (section 7.4).</summary>
     Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken);

@@ -26,6 +26,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>Feature 0024, infosec M-1: the agent's words on the card.</summary>
     public const string CardReasonId = "span:card-reason";
 
+    /// <summary>Feature 0031, AC-3: the line saying which thread allowance "Allow for this thread" gives.</summary>
+    public const string CardAllowanceId = "span:card-allowance";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
@@ -93,6 +96,11 @@ public sealed partial class TranscriptRowTemplate
         private readonly ActivityIndicator _forThreadSpinner = Spinner();
         private readonly ContentButton _forThread;
         private readonly ContentButton _deny;
+
+        // Feature 0031, AC-3 (PLACEHOLDER placement): a thread allowance, in the look of Always allow, with the line naming it.
+        private readonly ActivityIndicator _allowanceSpinner = Spinner();
+        private readonly ContentButton _allowance;
+        private readonly Label _allowanceNote = new();
 
         // Feature 0024, AC-3 (DQ-232): a network card's choices. "Allow with network" in the raised look, so it does not read as
         // the default; "Run without network" in the primary look, as Allow once; each answers as its words say.
@@ -164,6 +172,13 @@ public sealed partial class TranscriptRowTemplate
             _allowOnce = PrimaryButton(RunSentences.AllowOnce, _allowOnceSpinner);
             _alwaysAllow = RaisedButton(RunSentences.AlwaysAllowExact, _alwaysAllowSpinner);
             _forThread = RaisedButton(RunSentences.AllowForThread, _forThreadSpinner);
+            _allowance = RaisedButton(RunSentences.AllowForThread, _allowanceSpinner);
+
+            // Feature 0031, AC-3: in the rule line's caption style, under it.
+            _allowanceNote.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            _allowanceNote.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _allowanceNote.IsVisible = false;
+            DesignId.SetId(_allowanceNote, CardAllowanceId);
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
             _withNetwork = RaisedButton(RunSentences.AllowWithNetwork, _withNetworkSpinner);
             _withoutNetwork = PrimaryButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
@@ -174,7 +189,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 Spacing = Metrics.ApprovalCard.ButtonGap,
                 FillerMinWidth = Metrics.ApprovalCard.PausedMinWidth,
-                Children = { _withNetwork, _allowOnce, _withoutNetwork, _alwaysAllow, _forThread, _deny, _filler },
+                Children = { _withNetwork, _allowOnce, _withoutNetwork, _alwaysAllow, _forThread, _allowance, _deny, _filler },
             };
 
             _card = new Border
@@ -182,7 +197,7 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _source, _lead, _body, ruleLine, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -231,7 +246,7 @@ public sealed partial class TranscriptRowTemplate
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
-            foreach (ContentButton button in new[] { _allowOnce, _alwaysAllow, _forThread, _withNetwork, _withoutNetwork, _deny })
+            foreach (ContentButton button in new[] { _allowOnce, _alwaysAllow, _forThread, _allowance, _withNetwork, _withoutNetwork, _deny })
             {
                 button.AcceptsPointerPress = row.AcceptsPointerPress;
             }
@@ -250,6 +265,11 @@ public sealed partial class TranscriptRowTemplate
             _alwaysAllow.IsVisible = row.OffersAlwaysAllow && !row.OffersForThread;
             _forThread.IsVisible = row.OffersForThread;
             _forThread.Command = row.AlwaysAllowCommand;
+            _allowance.IsVisible = row.OffersAllowance;
+            _allowance.Command = row.AllowForThreadCommand;
+            SemanticProperties.SetHint(_allowance, row.AllowanceSentence);
+            _allowanceNote.Text = row.AllowanceSentence;
+            _allowanceNote.IsVisible = row.OffersAllowance;
             _allowOnce.IsVisible = !row.OffersNetwork;
             _withNetwork.IsVisible = row.OffersNetwork;
             _withoutNetwork.IsVisible = row.OffersNetwork;
@@ -267,6 +287,7 @@ public sealed partial class TranscriptRowTemplate
             _allowOnce.IsEnabled = row.IsPending && !row.OffersNetwork;
             _alwaysAllow.IsEnabled = row.IsPending && row.OffersAlwaysAllow;
             _forThread.IsEnabled = row.IsPending && row.OffersForThread;
+            _allowance.IsEnabled = row.IsPending && row.OffersAllowance;
             _withNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
             _withoutNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
             _deny.IsEnabled = row.IsPending;
@@ -275,6 +296,7 @@ public sealed partial class TranscriptRowTemplate
             Spin(_withNetworkSpinner, row.Pressed == ApprovalAnswer.AllowWithNetwork);
             Spin(_alwaysAllowSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && !row.OffersForThread);
             Spin(_forThreadSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && row.OffersForThread);
+            Spin(_allowanceSpinner, row.Pressed == ApprovalAnswer.AllowForThread);
             Spin(_denySpinner, row.Pressed == ApprovalAnswer.Deny);
         }
 

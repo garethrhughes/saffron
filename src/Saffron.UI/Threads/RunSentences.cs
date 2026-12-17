@@ -351,6 +351,9 @@ public static class RunSentences
 
         // Feature 0023, AC-11, by DQ-41's words: a project command allowed for the thread.
         ToolCallDecision.AllowedForThread => "allowed · " + ToolStatus(status),
+
+        // Feature 0031, AC-4: a command a thread allowance covered (PLACEHOLDER, a designer question).
+        ToolCallDecision.AllowedByThreadAllowance => "allowed for this thread · " + ToolStatus(status),
         _ => ToolStatus(status),
     };
 
@@ -387,6 +390,33 @@ public static class RunSentences
 
     /// <summary>Feature 0023, AC-11 (DQ-230; the button looks as Always allow does): a project's named command, for this thread.</summary>
     public const string AllowForThread = "Allow for this thread";
+
+    /// <summary>Feature 0031, AC-3: what "Allow for this thread" gives, on the card under the rule line.</summary>
+    public static string AllowanceGives(ThreadAllowance allowance) => allowance switch
+    {
+        ThreadAllowance.BuildsAndTests => "Allows builds, tests and reading for the rest of this thread",
+        _ => "Allows reading commands for the rest of this thread",
+    };
+
+    /// <summary>Feature 0031, AC-6 (PLACEHOLDER, a designer question): an allowance's name in the permission chip's list.</summary>
+    public static string AllowanceName(ThreadAllowance allowance) => allowance switch
+    {
+        ThreadAllowance.BuildsAndTests => "Builds and tests",
+        _ => "Reading",
+    };
+
+    /// <summary>Feature 0031, AC-6 (PLACEHOLDER): the permission chip's list's heading over the thread's allowances.</summary>
+    public const string AllowedForThisThread = "Allowed for this thread";
+
+    /// <summary>Feature 0031, AC-6 (PLACEHOLDER): what each allowance's row offers.</summary>
+    public const string RemoveAllowance = "Remove";
+
+    /// <summary>Feature 0031, AC-6: the thread's allowances in one line, "Allowed for this thread: Reading · Builds and tests".</summary>
+    public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances)
+    {
+        ArgumentNullException.ThrowIfNull(allowances);
+        return AllowedForThisThread + ": " + string.Join(" \u00B7 ", allowances.Select(AllowanceName));
+    }
 
     /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's first choice: this one run, with the network.</summary>
     public const string AllowWithNetwork = "Allow with network";

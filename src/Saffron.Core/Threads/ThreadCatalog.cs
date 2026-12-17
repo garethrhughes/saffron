@@ -246,6 +246,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The thread's Always-allow rules, loaded when its first turn starts and only appended to (section 5.3); null before.</summary>
     public List<Permissions.CommandRule>? Rules { get; set; }
 
+    /// <summary>
+    /// The thread allowances the user gave and has not withdrawn (feature 0031, AC-4 and AC-6): read at load, empty for a new
+    /// thread. Only <c>AnswerAsync</c> adds to it and <c>WithdrawAllowanceAsync</c> takes from it.
+    /// </summary>
+    public HashSet<ThreadAllowance> Allowances { get; } = [];
+
     /// <summary>The tail a denied call's row shows, by call id, set when the hub denied it (section 6.4).</summary>
     public Dictionary<string, string> DeniedTails { get; } = new(StringComparer.Ordinal);
 

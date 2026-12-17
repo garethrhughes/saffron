@@ -26,6 +26,12 @@ public static class PermissionModes
 public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> Chips)
 {
     public bool CanSend => Block == SendBlock.None;
+
+    /// <summary>
+    /// Feature 0031, AC-6: the thread allowances the thread holds, in a fixed order (Reading, then Builds and tests); empty for
+    /// none. Shown under the permission chip's list, each with a way to withdraw it.
+    /// </summary>
+    public IReadOnlyList<ThreadAllowance> Allowances { get; init; } = [];
 }
 
 public enum ThreadLocationKind { Scratchpad, Project }

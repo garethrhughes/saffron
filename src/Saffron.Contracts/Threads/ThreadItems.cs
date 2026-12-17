@@ -142,7 +142,8 @@ public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted, Wa
 
 /// <summary>Who decided a call that was asked about, for the row's status word (delta 2026-12-01, DQ-41). None: no one was asked, or it is not known.</summary>
 /// <remarks><see cref="AllowedForThread"/>: a project's named command the user allowed for the thread (feature 0023, AC-11).</remarks>
-public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, AllowedForThread }
+/// <remarks><see cref="AllowedByThreadAllowance"/>: a command a thread allowance covered, or the user gave one for (feature 0031, AC-4).</remarks>
+public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, AllowedForThread, AllowedByThreadAllowance }
 
 /// <summary>Decides the name's colour: the frames draw reads and writes in ok, commands in warn. The UI never matches a tool name (D-15).</summary>
 public enum ToolKind { File, Command, Other }
@@ -187,6 +188,12 @@ public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffse
 /// <remarks><see cref="Network"/> (feature 0024, AC-3): a command that asks for the network: Allow with network, Run without network, Deny; nothing is kept.</remarks>
 public enum ApprovalOfferKind { None, Prefix, Exact, ForThread, Network }
 
+/// <summary>
+/// What a thread can allow for the rest of the thread from a command's card (feature 0031; ADR 0072, point 1): commands that
+/// only read, and builds and tests of a known toolchain, which include reading. Given only by the user's answer on a card.
+/// </summary>
+public enum ThreadAllowance { Reading, BuildsAndTests }
+
 /// <summary>What the approval card shows while a call waits for the user (feature 0003, section 6.2). A projection, not an item (D-18).</summary>
 /// <param name="RequestSeq">The request event's seq; passed back with the answer.</param>
 /// <param name="CallSeq">The tool_call's seq: the row that shows "waiting for you".</param>
@@ -200,9 +207,14 @@ public enum ApprovalOfferKind { None, Prefix, Exact, ForThread, Network }
 /// title names; null for an agent's call.
 /// </param>
 /// <param name="Source">For a workflow's <c>run</c> step: where its command came from (infosec L-1, DQ-187); null for an agent's call.</param>
+/// <param name="Allowance">
+/// Feature 0031, AC-3: the thread allowance "Allow for this thread" gives (<see cref="ApprovalAnswer.AllowForThread"/>);
+/// null when the card offers none.
+/// </param>
 public sealed record ApprovalCard(
     long RequestSeq, long CallSeq, string Tool, ToolKind Kind, string Input, string? Reason,
-    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting, string? Workflow = null, RunCommandSource? Source = null);
+    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting, string? Workflow = null, RunCommandSource? Source = null,
+    ThreadAllowance? Allowance = null);
 
 /// <summary>
 /// Where a workflow's <c>run</c> step's command came from (feature 0016, section 6; infosec L-1, final review): the project's
@@ -219,8 +231,10 @@ public sealed record RunCommandSource(string? ProjectCommand, AgentOrigin Workfl
 /// <remarks>
 /// <see cref="AllowWithNetwork"/> (feature 0024, AC-3): that one run has the network, on a card that offers it; on any other card
 /// it is <see cref="AllowOnce"/>. On a network card, <see cref="AllowOnce"/> is "Run without network".
+/// <see cref="AllowForThread"/> (feature 0031, AC-4): runs it and gives the thread the card's allowance; on a card that offers
+/// none it is <see cref="AllowOnce"/>.
 /// </remarks>
-public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny, AllowWithNetwork }
+public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny, AllowWithNetwork, AllowForThread }
 
 /// <summary>
 /// The answers to a loop whose rounds ran out with <c>on_exhausted: ask</c> (feature 0016, section 4; WsRounds): One more

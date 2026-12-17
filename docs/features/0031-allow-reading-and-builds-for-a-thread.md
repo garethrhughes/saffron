@@ -1,7 +1,7 @@
 # 0031 — A thread can allow reading, and builds and tests, without asking each time
 
 **Date:** 2026-12-17
-**Status:** Planned
+**Status:** Built (2026-12-17), awaiting review and infosec
 **Source:** Issue #42; postmortem 0002, recommendation 8; the owner, 2026-12-17: "Allow for this thread (Recommended)", then
 "yes lets implement with create-feature".
 **Decision:** [ADR 0072](../decisions/0072-allow-reading-and-builds-for-a-thread.md) (a security exception: the owner accepts
@@ -123,3 +123,63 @@ that pass the structure rules. Later parts may only be reading programs (for exa
 - D-1 Git stays out of Reading: its configuration and attributes can run programs (accepted on record, ADR 0072 point 2).
 - D-2 Builds and tests implies Reading, so a build piped into `tail` is one allowance (accepted on record).
 - D-3 A glob only in a glob-safe program's operands: a file named like an option is an injection (accepted on record).
+
+Decisions taken while building (accepted on record, ADR 0042; each also in "As built"):
+
+- D-4 `tail` is not glob-safe: a glob can expand to a file named `-f` or `--follow`, which never ends.
+- D-5 `file` also refuses `-p`/`--preserve-date` (it sets a file's times) and `-S`/`--no-sandbox` (it turns off its own
+  system-call filter), beside `-C`/`--compile`.
+- D-6 A long option is refused by any abbreviation of a refused name (GNU getopt accepts unique prefixes: `sort --comp=`,
+  `tail --fol`); a refused short option is refused anywhere in a cluster before an option that takes an argument.
+- D-7 A build or test is not covered when an option names a program for it to run: go's `-exec`, `-toolexec`, `-vettool`;
+  cargo's `--config`; npm's `--script-shell`. `dotnet`'s `-p:` properties are not refused (R-083).
+- D-8 "Allow for this thread" for an allowance is its own answer (`AllowForThread`); on a card that offers none it is Allow
+  once. Giving Builds and tests stores that one allowance, which covers reading; the list shows what was given.
+- D-9 A workflow's own `run` step and a skill that asks before its scripts are asked about as before; an allowance neither
+  covers them nor is offered on their cards. A withdrawal leaves the thread's set before its write, so it fails towards asking.
+
+## As built
+
+**Where it is.** The classifier is `CommandAllowances.Classify` (`src/Saffron.Core/Permissions/CommandAllowances.cs`), with its
+reader `ShellWords`, the option rules `ProgramOptions`/`Options` and the sed script check `SedScript`. `PermissionEngine.Evaluate`
+takes the thread's allowances and decides after the thread's exact rules, so every fixed rule, the network, a skill's scripts
+and a workflow's own run come first. Allowances are the table `thread_allowance` (migration 0012), read at load into
+`ThreadEntry.Allowances`, given by `AnswerAsync(..., AllowForThread)` and withdrawn by `IThreadService.WithdrawAllowanceAsync`.
+Events: `allowance_given` and `allowance_withdrawn` (`{"allowance":"reading"}`); the user's decision is `scope: thread`,
+`rule: allowance:reading`; a command run under one is decided `by: thread_allowance`, `rule: allowance:<name>`; the
+`request` names the offered allowance. The row reads "allowed for this thread · done" (`ToolCallDecision.AllowedByThreadAllowance`;
+a project command's row is unchanged). The card draws "Allow for this thread" in Always allow's look, beside it for a plain
+command and in its place otherwise, with the sentence under the rule line. While the thread holds one, the permission chip
+becomes a button whose list (provisional placement) reads "Allowed for this thread", then each allowance with Remove.
+
+**Options checked** against the local GNU manuals and `--help` (GNU grep 3.12, GNU sed 4.9, GNU findutils 4.10, file 5.46,
+ripgrep 15.1, GNU diffutils 3.12, uutils coreutils 0.10 for `sort`, `uniq`, `cut`, `tr`, `head`, `tail`, `wc`, `ls`, `stat`,
+`cat`). Changes to the table, with the reason:
+
+| Program | Change | Why |
+|---|---|---|
+| `tail` | not glob-safe | a glob can expand to a file named `-f`, which follows for ever |
+| `tail` | the old `+N…` form refused | `tail +5f` follows |
+| `file` | also `-p`/`--preserve-date`, `-S`/`--no-sandbox` refused | the first writes a file's times; the second turns off file's own syscall filter |
+| `rg` | also `--hostname-bin` refused | it runs the program it names (ripgrep 14+) |
+| `grep` | ugrep's `--filter`, `--pager`, `--view`, `--config`, `--save-config`, `--format-open` refused | on a system whose `grep` is ugrep these run a program or write a file; GNU grep has none |
+| every program | a refused long option is refused by any prefix | GNU getopt takes unique abbreviations |
+| `sed` | long options refused; only `-n -E -r -s -z -u -e`; addresses `N`, `$`, `/re/` with `I`/`M`, a range's end also `+N`; a trailing `;` allowed | positive list; `-f` (a script file) and `--debug` are not listed |
+| `find` | leading `-H`, `-L`, `-P`; `(`, `)` and `!` only quoted (unquoted they are refused by the structure rules), `,` either way; every listed test with its argument count | positive list |
+| `which` | only `-a` and `-s` | Debian's `which` has no others |
+| `cd` | no option (`-P`, `-L` refused) | "one literal folder" |
+| builds | go `-exec`, `-toolexec`, `-vettool`; cargo `--config`; npm `--script-shell` refused | each names a program to run in place of the build's own |
+
+**Structure, as read.** A trailing line break or white space is allowed; any other line break, a carriage return, a control,
+bidirectional or zero-width character is not. Outside quotes a character above `~` is refused; inside quotes only letters,
+digits, punctuation and symbols (no tab). A `~` is refused where the shell expands it (a word's start, after `=` or `:`); in a
+word's middle it is literal (`FullyQualifiedName~X`). A `#` at a word's start (a comment) is refused. The four redirects must
+each be a word of their own (`2> /dev/null` with a space is not covered). A `timeout <duration>` may lead any part, not only
+the first; `timeout` with an option, or twice, is not covered.
+
+**Tests.** `CommandAllowancesTests` (a case per table row and per refused construct and option; the owner's shapes; a property
+test of 20,000 random texts with a fixed seed), `AllowancePermissionTests` (the order of rules, AC-5, AC-8, AC-9),
+`ThreadAllowanceMigrationTests`, `ThreadAllowanceTests` (engine: AC-3 to AC-8, restart, the event log, no command text in the
+logs), `ThreadAllowanceCardTests` (UI: AC-3, AC-4's row, AC-6's list and Remove). The permission tests before this feature
+pass unchanged; `MigrationTests`' list of tables gains `thread_allowance`.
+
