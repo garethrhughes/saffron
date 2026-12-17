@@ -301,6 +301,7 @@ public sealed class CommandAllowancesTests
     [InlineData("grep -rn --exclude-dir=bin X src")]
     [InlineData("grep -rn --exclude-dir bin X src")]
     [InlineData("grep -- -foo f")]
+    [InlineData("grep -r x src/..")]
     [InlineData("grep -e -foo f")]
     [InlineData("rg -g '*.cs' -n x src")]
     [InlineData("rg --color never --max-depth=2 x")]
@@ -366,6 +367,17 @@ public sealed class CommandAllowancesTests
     [InlineData("rg x /")]
     [InlineData("dotnet build ../outside/x.csproj")]
     [InlineData("dotnet build a/../../x.csproj")]
+    [InlineData("grep -n -e ---x.cfg src")]
+    [InlineData("grep -f ---x.cfg y")]
+    [InlineData("grep -n -e --configXy src")]
+    [InlineData("grep -Q x .")]
+    [InlineData("grep --query x .")]
+    [InlineData("grep -r x /../")]
+    [InlineData("grep -r x /usr/..")]
+    [InlineData("rg x /usr/..")]
+    [InlineData("grep -r x ../../../../../..")]
+    [InlineData("grep -r x src/../..")]
+    [InlineData("grep -r x ../sibling")]
     public void An_option_or_path_outside_the_lists_is_not_covered(string command)
     {
         CommandAllowances.Classify(command).ShouldBeNull();

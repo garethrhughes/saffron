@@ -25,12 +25,13 @@ internal enum Arity
 /// <param name="Long">The long options (with their dashes) and what each takes.</param>
 /// <param name="RefusedShort">The short options that make the part not covered wherever they stand.</param>
 /// <param name="RefusedLong">The long options that make the part not covered wherever they stand, by any prefix.</param>
+/// <param name="RefusesConfigFile">ugrep's <c>---FILE</c>, a config file read from any argument: a word starting <c>---</c> is refused.</param>
 /// <param name="Numeric">head's and tail's <c>-N</c>: a dash and digits, alone, is a count.</param>
 /// <param name="MostOperands">The most operands: <c>uniq</c>'s second would be a file it writes.</param>
 /// <param name="RefusesPlusOperand">An operand starting <c>+</c> is refused: <c>tail</c>'s obsolete <c>+N[bcl][f]</c> form, which can follow.</param>
 internal sealed record ProgramOptions(
     bool GlobSafe, IReadOnlyDictionary<char, Arity> Short, IReadOnlyDictionary<string, Arity> Long, string RefusedShort = "",
-    IReadOnlyList<string>? RefusedLong = null, bool Numeric = false, int MostOperands = int.MaxValue, bool RefusesPlusOperand = false)
+    IReadOnlyList<string>? RefusedLong = null, bool RefusesConfigFile = false, bool Numeric = false, int MostOperands = int.MaxValue, bool RefusesPlusOperand = false)
 {
     /// <summary>Whether the arguments are covered.</summary>
     /// <param name="patternOptions">grep's: the short options whose value is a pattern, where a glob is never allowed.</param>
@@ -148,7 +149,11 @@ internal sealed record ProgramOptions(
         return operands;
     }
 
-    /// <summary>The second check: a word that starts with a dash and names a refused option, wherever it stands.</summary>
+    /// <summary>
+    /// The second check: a word that starts with a dash and names a refused option, wherever it stands. Round 4 (infosec
+    /// M-1, D-28): a long name is refused when it is a prefix of a refused one (an abbreviation) or a refused one is a prefix
+    /// of it (ugrep reads <c>--configFILE</c>); and, where the program refuses it, any word starting <c>---</c>.
+    /// </summary>
     private bool Refused(string word)
     {
         if (word.Length < 2 || word[0] != '-' || word == "--")
@@ -156,11 +161,16 @@ internal sealed record ProgramOptions(
             return false;
         }
 
+        if (RefusesConfigFile && word.StartsWith("---", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         if (word[1] == '-')
         {
             int equals = word.IndexOf('=', StringComparison.Ordinal);
             string name = equals < 0 ? word : word[..equals];
-            return (RefusedLong ?? []).Any(refused => refused.StartsWith(name, StringComparison.Ordinal));
+            return (RefusedLong ?? []).Any(refused => refused.StartsWith(name, StringComparison.Ordinal) || name.StartsWith(refused, StringComparison.Ordinal));
         }
 
         return word.AsSpan(1).IndexOfAny(RefusedShort) >= 0;
@@ -214,7 +224,8 @@ internal static class Options
     /// <summary>
     /// GNU grep 3.12. No <c>-d</c>/<c>--directories</c> or <c>-D</c>/<c>--devices</c> (B3), no <c>--group-separator</c>,
     /// whose value is optional in ugrep and required in GNU grep (B2), no <c>--label</c> or <c>--binary-files</c>. ugrep's
-    /// options that run a program, read a config or write one stay refused wherever they stand. Not glob-safe.
+    /// options that run a program, read a config or write one stay refused wherever they stand, with its <c>---FILE</c> and
+    /// <c>-Q</c>/<c>--query</c> (round 4, D-28). Not glob-safe.
     /// </summary>
     public static readonly ProgramOptions Grep = new(
         GlobSafe: false,
@@ -227,7 +238,9 @@ internal static class Options
             required: ["--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context", "--include", "--exclude",
                 "--exclude-dir"],
             optional: ["--color", "--colour"]),
-        RefusedLong: ["--filter", "--filter-magic-label", "--pager", "--view", "--config", "--save-config", "--format-open"]);
+        RefusedShort: "Q",
+        RefusedLong: ["--filter", "--filter-magic-label", "--pager", "--view", "--config", "--save-config", "--format-open", "--query"],
+        RefusesConfigFile: true);
 
     /// <summary>
     /// ripgrep: no <c>--pre</c>, <c>--pre-glob</c>, <c>-z</c>/<c>--search-zip</c> or <c>--hostname-bin</c> (refused wherever

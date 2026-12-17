@@ -227,8 +227,32 @@ public static partial class CommandAllowances
     private static bool Grep(IReadOnlyList<ShellWord> arguments) =>
         Options.Grep.Operands(arguments, patternOptions: "ef", patternLongOptions: ["--regexp", "--file"]) is { } operands && !operands.Any(IsTheRoot);
 
-    /// <summary>Round 3 (B3): an operand that is the root, however written (<c>/</c>, <c>//</c>, <c>/.</c>).</summary>
-    private static bool IsTheRoot(ShellWord operand) => Tidy(operand.Text).TrimEnd('.').Trim('/').Length == 0 && operand.Text.StartsWith('/');
+    /// <summary>
+    /// Round 3 (B3): an operand that is the root, however written (<c>/</c>, <c>//</c>, <c>/.</c>). Round 4 (reviewer, D-29):
+    /// or that may reach it: a path from the root with a <c>..</c> segment (<c>/usr/..</c>), or a relative path that climbs
+    /// above the working folder (<c>../x</c>), whose depth the classifier cannot know.
+    /// </summary>
+    private static bool IsTheRoot(ShellWord operand)
+    {
+        string path = Tidy(operand.Text);
+        string[] segments = path.Split('/');
+        if (path.StartsWith('/'))
+        {
+            return path.TrimEnd('.').Trim('/').Length == 0 || segments.Contains("..");
+        }
+
+        int depth = 0;
+        foreach (string segment in segments)
+        {
+            depth += segment switch { ".." => -1, "" or "." => 0, _ => 1 };
+            if (depth < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// GNU find, positive: paths, then only the tests, options, operators and actions listed here, each with the arguments it

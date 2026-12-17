@@ -53,19 +53,19 @@ the background, `!`, `[[ ]]`, `[ ]`, any other redirect or file descriptor, a pr
 option not listed for a program makes the part not covered.
 | Program | Allowed | Notably refused | Glob-safe |
 |---|---|---|---|
-| `grep`, `egrep`, `fgrep` | any option but those refused | none known to write or run; keep a test that `--help` lists none | yes |
-| `rg` | any option but those refused | `--pre`, `--pre-glob`, `--search-zip`/`-z` | no |
-| `cat`, `head`, `tail`, `wc`, `ls`, `stat`, `pwd`, `true`, `echo` | any option | `tail -f`/`-F`/`--follow` (never ends) | yes |
-| `file` | any option but those refused | `-C`/`--compile` (writes a magic file) | no |
+| `grep`, `egrep`, `fgrep` | the options listed in As built, Round 3 (D-21) | ugrep's options that run a program or read or write a config, `---FILE`, `-Q` (round 4) | no |
+| `rg` | the options listed in As built, Round 3 (D-21) | `--pre`, `--pre-glob`, `--search-zip`/`-z` | no |
+| `cat`, `head`, `tail`, `wc`, `ls`, `stat`, `pwd`, `true` | the options listed in As built, Round 3 (D-21); `echo` any word | `tail -f`/`-F`/`--follow` (never ends) | yes (not `tail`, `pwd`, `true`) |
+| `file` | the options listed in As built, Round 3 (D-21) | `-C`/`--compile` (writes a magic file) | no |
 | `find` | paths, tests, `-print`, `-print0`, `-printf`, `-ls`, `-prune`, operators | `-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fprint`, `-fprint0`, `-fprintf`, `-fls` | no |
 | `sed` | `-n`, `-E`, `-r`, `-e`, `-s`, `-z`, `-u`; a script of only `p` commands with line, `$`, range or `/re/` addresses, separated by `;` | `-i` (any form), any command but `p` (`w`, `W`, `e`, `r`, `R`, `s///w`, `s///e`) | no |
-| `sort` | any option but those refused | `-o`, `--output`, `--compress-program`, `-T` | no |
-| `uniq` | options, at most one operand (a second is an output file) | a second operand | no |
-| `cut`, `tr`, `diff`, `which` | any option | `diff --to-file` is fine; `which` only names | yes (`cut`, `diff`), `tr` takes no files |
+| `sort` | the options listed in As built, Round 3 (D-21) | `-o`, `--output`, `--compress-program`, `-T` | no |
+| `uniq` | the options listed in As built, Round 3 (D-21), at most one operand (a second is an output file) | a second operand | no |
+| `cut`, `tr`, `diff`, `which` | the options listed in As built, Round 3 (D-21); `which` only `-a`, `-s` | `diff -l`/`--paginate`; `which` only names | yes (`cut` only), `tr` takes no files |
 | `cd` | one literal folder | `-`, no operand, anything with a glob | no |
 
-Round 3 (D-21): every row is now a positive list of options with their arity; the lists as built are under
-[As built](#as-built), "Round 3".
+Round 3 (D-21) replaced this table's "any option" entries: every row is now a positive list of options with their arity; the
+lists as built are under [As built](#as-built), "Round 3".
 
 A **glob** (`*`, `?`, `[`) outside quotes is allowed only in an operand of a glob-safe program, and never in its first
 operand position for `grep` (the pattern). Developer: confirm each listed program's options against its GNU manual and say
@@ -204,6 +204,12 @@ Round 2 (the coordinator's decisions on the reviewer's BLOCK and infosec's comme
 - D-25 (infosec N-4(c)) `CommandAllowances.Classify(string)`, which counts every program as found, is internal, for tests only.
 - D-26 (reviewer B6) The engine's options carry `Programs` (`SystemPrograms`), passed to `ThreadEngine`; the engine tests'
   fixture gives a fixed set of `/usr/bin` programs, so they do not depend on what the host has installed.
+- D-28 (infosec round 3, M-1) ugrep reads `---FILE` (a config file) and `--config…` in any argument, an option's value
+  included. A refused long option is refused when its name is a prefix of the word's name (an abbreviation) or the word's
+  name extends it (`--configXy`); for grep any word starting `---` is refused; ugrep's `-Q`/`--query` join grep's refused lists.
+- D-29 (reviewer round 3) grep and rg refuse an operand that may reach the root: a path from the root with a `..` segment
+  (`/usr/..`, `/../`), or a relative path that climbs above the working folder at any point (`../x`, `src/../..`), whose depth
+  the classifier cannot know. `src/..` stays covered.
 - D-27 (reviewer B2, infosec N-1) grep's `--group-separator` is not listed: its value is required in GNU grep and optional in
   ugrep, so the next word would be read differently.
 
@@ -281,7 +287,7 @@ The option lists (short options as one string; `=` marks a value; `[=]` a value 
 
 | Program | Short, none | Short, value | Long, none | Long, value | Refused wherever they stand | Glob-safe |
 |---|---|---|---|---|---|---|
-| `grep`, `egrep`, `fgrep` | `rRnilLcvwxEFGPHhoqsaI` | `efmABC` | `--recursive --dereference-recursive --line-number --ignore-case --no-ignore-case --files-with-matches --files-without-match --count --invert-match --word-regexp --line-regexp --extended-regexp --fixed-strings --basic-regexp --perl-regexp --with-filename --no-filename --only-matching --quiet --silent --no-messages --text` | `--regexp= --file= --max-count= --after-context= --before-context= --context= --include= --exclude= --exclude-dir=`; `--color[=] --colour[=]` | `--filter --filter-magic-label --pager --view --config --save-config --format-open` (ugrep) | no |
+| `grep`, `egrep`, `fgrep` | `rRnilLcvwxEFGPHhoqsaI` | `efmABC` | `--recursive --dereference-recursive --line-number --ignore-case --no-ignore-case --files-with-matches --files-without-match --count --invert-match --word-regexp --line-regexp --extended-regexp --fixed-strings --basic-regexp --perl-regexp --with-filename --no-filename --only-matching --quiet --silent --no-messages --text` | `--regexp= --file= --max-count= --after-context= --before-context= --context= --include= --exclude= --exclude-dir=`; `--color[=] --colour[=]` | `--filter --filter-magic-label --pager --view --config --save-config --format-open`, and from round 4 `-Q --query` and any word starting `---` (ugrep) | no |
 | `rg` | `nNiSslcvwxFHIoquaL` | `efmABCgtTMdj` | `--line-number --no-line-number --ignore-case --case-sensitive --smart-case --files-with-matches --files-without-match --count --count-matches --invert-match --word-regexp --line-regexp --fixed-strings --with-filename --no-filename --only-matching --quiet --hidden --no-ignore --follow --text --files --heading --no-heading --column --vimgrep --json --no-messages` | `--regexp= --file= --max-count= --after-context= --before-context= --context= --glob= --iglob= --type= --type-not= --max-columns= --max-depth= --threads= --color= --sort= --sortr=` | `-z --pre --pre-glob --search-zip --hostname-bin` | no |
 | `cat` | `AbeEnstTuv` | | `--show-all --number-nonblank --show-ends --number --squeeze-blank --show-tabs --show-nonprinting` | | | yes |
 | `head` | `qv`, and `-N` | `cn` | `--quiet --silent` | `--bytes= --lines=` | | yes |
@@ -313,6 +319,16 @@ and unlisted ones unless they are the value of the option before. `ThreadAllowan
 and `Giving_an_allowance_leaves_a_covered_card_in_another_thread` (B5; the first fails with `Covers` taken out of
 `SettleCoveredAsync`), `A_reading_program_the_system_folders_do_not_hold_is_offered_no_allowance` (B6; fails with the
 engine not passing `Programs` on).
+
+**Round 4, as built.** `ProgramOptions.RefusesConfigFile` (grep) and the two-way prefix check (D-28); `IsTheRoot` counts a
+rooted path with `..` and a relative path that climbs out (D-29). The option tables were checked against GNU's manuals and
+uutils coreutils 0.10; the reviewer probed uutils' `head`, `tail`, `cat`, `wc`, `ls`, `stat`, `sort`, `uniq`, `cut` and
+`tr` in round 3 and found the arities match and no way past the lists. Another implementation or version is R-083's trigger.
+A symbolic link committed in the work tree reaches what the text checks refuse (`ln -s /dev/zero z; cat z`): no text check
+can see it. Its effect is limited to a command that runs until its timeout (R-083).
+Tests: `grep -n -e ---x.cfg src`, `grep -f ---x.cfg y`, `grep -n -e --configXy src`, `grep -Q x .`, `grep --query x .`,
+`grep -r x /../`, `grep -r x /usr/..`, `rg x /usr/..`, `grep -r x ../../../../../..`, `grep -r x src/../..`,
+`grep -r x ../sibling` not covered; `grep -r x src/..` covered.
 
 `CommandAllowancesTests` (a case per table row and per refused construct and option; the owner's shapes; a property
 test of 20,000 random texts with a fixed seed), `AllowancePermissionTests` (the order of rules, AC-5, AC-8, AC-9),
