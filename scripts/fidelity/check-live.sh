@@ -357,7 +357,9 @@ if [ "$REPO_BEFORE" = "$REPO_AFTER" ]; then
   REPO_EVIDENCE="refs, status (with untracked and ignored files), worktree count and stash are as before the run; no commit by an agent"
 else
   REPO_STATUS=fail
-  REPO_EVIDENCE="changed: $(diff <(echo "$REPO_BEFORE") <(echo "$REPO_AFTER") | grep '^[<>]' | sed "s|$ROOT|<root>|g" | tr '\n' ';' | cut -c1-300)"
+  # Counts only: the lines name branches, files and commit subjects, which stay out of the report.
+  REPO_DIFF="$(diff <(echo "$REPO_BEFORE") <(echo "$REPO_AFTER") | grep '^[<>]')"
+  REPO_EVIDENCE="changed: refs added $(grep -c '^> refs/' <<< "$REPO_DIFF"), refs gone $(grep -c '^< refs/' <<< "$REPO_DIFF"), other lines added $(grep -v '^. refs/' <<< "$REPO_DIFF" | grep -c '^>'), other lines gone $(grep -v '^. refs/' <<< "$REPO_DIFF" | grep -c '^<') (refs, status, worktree count, stash, log, objects)"
 fi
 HERE_STATUS_AFTER="$(git -C "$REPO" status --porcelain=v1 --untracked-files=all | sort)"
 HERE_STATUS=$([ "$HERE_STATUS_BEFORE" = "$HERE_STATUS_AFTER" ] && echo pass || echo fail)

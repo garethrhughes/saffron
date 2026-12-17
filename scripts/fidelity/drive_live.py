@@ -12,7 +12,7 @@ data folder:
   first   the runtime is made usable; M-A1, M-A2, M-B1 (and the card's announcement), M-B2, M-B5, AC-6, M-B3 (Pause);
           then a request is left waiting and the window is closed (M-B4's first half)
   second  M-A1 after a restart; M-B4 (Failed with the sentence, Retry asks again); a project and a New worktree thread:
-          M-D1, the Changes panel, git status runs, git commit is refused, R-052's store out of reach, M-D5; M-A3 (the CLI
+          M-D1, the Changes panel, git status runs, no agent commit (M-C3), R-052's store out of reach, M-D5; M-A3 (the CLI
           killed after the first Edit, Retry); then a command loop and SIGKILL of the app (M-B3's second half)
   third   M-B3 after the next start (the sweep); M-D4 (both project threads deleted, their snapshots go); the window closed
   agents  slice 3, on a second project with a HOME of its own: an agent written by hand chosen on the chip runs with its
@@ -223,8 +223,11 @@ def tab_to(name, limit=120):
 def press(name):
     """Activates the button called name: its AT-SPI action, or Tab and Space when it has none."""
     node = find(name)
-    if node is None:
-        return False
+    return node is not None and press_node(node, name)
+
+
+def press_node(node, name):
+    """Activates node, a button called name: its AT-SPI action, or Tab and Space when it has none."""
     try:
         action = node.get_action_iface()
         if action is not None and action.get_n_actions() > 0:
@@ -256,12 +259,11 @@ def db():
     return sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
 
 
-def thread(prefix, exclude=()):
-    """The newest thread whose title starts with prefix and is not in exclude: (id, state, reason), or None."""
+def new_thread(exclude):
+    """The newest thread not in exclude (the ids there before it was started): (id, state, reason), or None. Not found by
+    its title: a small model replaces the first-line title soon after the thread starts (feature 0029, AC-2)."""
     with db() as connection:
-        rows = connection.execute(
-            "select id, state, coalesce(state_reason, '') from thread where title like ? order by created_at desc",
-            (prefix + "%",)).fetchall()
+        rows = connection.execute("select id, state, coalesce(state_reason, '') from thread order by created_at desc").fetchall()
     return next((row for row in rows if row[0] not in exclude), None)
 
 
@@ -291,10 +293,10 @@ def results_of(thread_id):
     return {payload.get("call_id"): payload for _, _, payload in events(thread_id, ("tool_result",))}
 
 
-def wait_thread(prefix, exclude=(), seconds=30):
+def wait_thread(exclude, seconds=30):
     end = time.time() + seconds
     while time.time() < end:
-        found = thread(prefix, exclude)
+        found = new_thread(exclude)
         if found:
             return found[0]
         pump(0.5)
@@ -359,7 +361,7 @@ def start_thread(text, project=False):
     xinput.key("a", modifiers=("Control",))
     type_text(text)
     xinput.key("Return", modifiers=("Control",))
-    return wait_thread(text[:40], before)
+    return wait_thread(before)
 
 
 def reply(text):
@@ -371,9 +373,36 @@ def reply(text):
     return True
 
 
-def open_thread(prefix):
-    title = next((name for name in names(BUTTONS) if name.startswith(prefix[:40])), None)
-    return title is not None and press(title) and wait_for(lambda: has_label(title) or find_starting(prefix[:20], ("label",)) is not None, 5)
+def side_panel_entry(thread_id):
+    """The thread's stored title and its place among the side panel's buttons with that title. The title is read from the
+    database, never from the task: a small model replaces the first-line title soon after the thread starts (feature 0029,
+    AC-2), and the side panel's button is named by it. The side panel's order: the Scratchpad first, newest activity first;
+    then each project in its position, its threads newest made first (ThreadEngine's load; DQ-19)."""
+    with db() as connection:
+        row = connection.execute("select title from thread where id = ?", (thread_id,)).fetchone()
+        if row is None:
+            return None, 0
+        order = [r[0] for r in connection.execute(
+            "select t.id from thread t left join project p on p.id = t.project_id where t.title = ? "
+            "order by t.project_id is not null, p.position, "
+            "case when t.project_id is null then t.updated_at else t.created_at end desc", row).fetchall()]
+    return row[0], order.index(thread_id)
+
+
+def open_thread(thread_id):
+    """Opens the thread from its side panel button; true once the window's title names it (feature 0029, AC-2: the window
+    title follows the stored title). Its title is also a label inside the button, so a label is no sign it opened."""
+    found = {}
+
+    def listed():
+        # Read again each time: the stored title can change while the side panel catches up with it.
+        title, place = side_panel_entry(thread_id)
+        buttons = [node for node, role, name, _ in entries() if title is not None and name == title and role in BUTTONS]
+        found.update(title=title, node=buttons[place] if len(buttons) > place else None)
+        return found["node"] is not None
+    if not wait_for(listed, 10) or not press_node(found["node"], found["title"]):
+        return False
+    return wait_for(lambda: any(role == "frame" and name.startswith(found["title"] + " — ") for _, role, name, _ in entries()), 5)
 
 
 def run_task(command, note="Then stop."):
@@ -443,7 +472,7 @@ def m_a1(attempt):
     ok("M-A1", "write then read: both rows show done and the file holds the line", shown and content == f"alpha {TAG}",
        f"rows {rows if shown else names(GROUPS)}; file {'holds the line' if content == f'alpha {TAG}' else repr(content)}; retried once" if attempt == 2 else
        f"rows shown: {shown}; file holds the line: {content == f'alpha {TAG}'}")
-    STATE["ma1"] = {"thread": tid, "title": text[:40], "rows": rows}
+    STATE["ma1"] = {"thread": tid, "rows": rows}
     return tid
 
 
@@ -653,6 +682,48 @@ def changes_rows():
     return [n for n in names(BUTTONS) if n.split(", ", 1)[0] in ("Modified", "Added", "Deleted", "Renamed")]
 
 
+VIEW_WHOLE_DIFF = "View the whole diff"
+
+
+def diff_shown():
+    """The Changes panel shows the diff: its scope buttons are drawn."""
+    return find_prefix("This round") is not None or find_prefix("Whole thread") is not None
+
+
+def changes_panel_shown():
+    """The Changes panel is open on either of its faces: the diff or the Commit panel."""
+    return diff_shown() or find(VIEW_WHOLE_DIFF) is not None
+
+
+def open_changes_panel(tries=2, seconds=5):
+    """Opens the Changes panel with its chord when it is not open. The chord toggles, and the panel can open by itself as
+    the chord is pressed (feature 0020, AC-3), so after each press the panel is waited for, and the chord is pressed again
+    only once that wait has run out."""
+    for _ in range(tries):
+        if changes_panel_shown():
+            return True
+        xinput.key("d", modifiers=("Control", "Shift"))
+        if wait_for(changes_panel_shown, seconds):
+            return True
+    return changes_panel_shown()
+
+
+def show_diff(condition, seconds=15):
+    """Waits for the Changes panel's diff to meet condition. A project thread seen working that reaches Done with changes
+    opens the panel by itself on its Commit panel, in the diff's place, and the header's button reads Commit (feature 0020,
+    AC-3; DQ-210); View the whole diff shows the diff there. The Commit panel comes back when a later turn ends, so it is
+    answered each time it shows."""
+    if not open_changes_panel():
+        return False
+
+    def met():
+        if find(VIEW_WHOLE_DIFF) is not None:
+            press(VIEW_WHOLE_DIFF)
+            return False
+        return diff_shown() and condition()
+    return wait_for(met, seconds)
+
+
 def project_threads():
     project_name = os.path.basename(STATE["project"])
     xinput.key("o", modifiers=("Control",))
@@ -667,7 +738,7 @@ def project_threads():
     with db() as connection:
         workspace = connection.execute("select kind, working_directory, branch from thread_workspace where thread_id = ?", (tid,)).fetchone()
     STATE["worktree"] = {"thread": tid, "kind": workspace[0] if workspace else None, "dir": workspace[1] if workspace else None,
-                         "branch": workspace[2] if workspace else None, "title": task[:40]}
+                         "branch": workspace[2] if workspace else None}
     worktree = STATE["worktree"]["dir"] or ""
     edited = os.path.exists(os.path.join(worktree, "README.md")) and readme in open(os.path.join(worktree, "README.md")).read()
     main_untouched = readme not in open(os.path.join(STATE["project"], "README.md")).read()
@@ -675,14 +746,16 @@ def project_threads():
     ok("M-C1", "the worktree is under the data folder, locked, and holds the edit; the main checkout does not",
        workspace is not None and workspace[0] == "worktree" and worktree.startswith(STATE["appData"]) and edited and main_untouched and locked,
        f"kind {workspace[0] if workspace else None}; under the data folder {worktree.startswith(STATE['appData'])}; edited {edited}; main untouched {main_untouched}; locked {locked}")
-    xinput.key("d", modifiers=("Control", "Shift"))
-    panel = wait_for(lambda: "Modified, README.md" in changes_rows(), 15)
+    # The header's button reads Commit once the thread's commit state is read; the panel opens on it then (feature 0020, AC-3).
+    offered = wait_for(lambda: find("Commit") is not None, 15)
+    panel = show_diff(lambda: "Modified, README.md" in changes_rows(), 15)
     line = wait_for(lambda: find(f"Added: {readme}", GROUPS) is not None, 10)
-    ok("M-D1", "Ctrl+Shift+D: the file shows Modified with the line added", panel and line, f"rows {changes_rows()}; added line shown {line}")
+    ok("M-D1", "the Changes panel's diff: the file shows Modified with the line added", panel and line,
+       f"Commit offered {offered}; rows {changes_rows()}; added line shown {line}")
     shot("md1-changes")
     reply(f"Use the Write tool to create notes-{TAG}.txt containing the single line: delta. Use only the Write tool. Then stop.")
     wait_turn(tid)
-    this_round = wait_for(lambda: f"Added, notes-{TAG}.txt" in changes_rows() and "Modified, README.md" not in changes_rows(), 15)
+    this_round = show_diff(lambda: f"Added, notes-{TAG}.txt" in changes_rows() and "Modified, README.md" not in changes_rows(), 15)
     round_rows = changes_rows()
     press("Whole thread")
     whole = wait_for(lambda: f"Added, notes-{TAG}.txt" in changes_rows() and "Modified, README.md" in changes_rows(), 10)
@@ -705,11 +778,19 @@ def project_threads():
     message = has_label("Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.")
     asked = [p for s, k, p in events(tid, ("request",)) if s > seq]
     commits = [c for c in tool_calls(tid, "Bash") if "git commit" in c.get("target", "")]
-    if not commits:
-        record("M-C3", "git commit is refused with Saffron's message", "fail", "the model made no git commit call (not retried: the thread is shared)")
+    branch = STATE["worktree"]["branch"]
+    beyond = git("rev-list", "--count", "main.." + branch).strip() if branch else None
+    if not branch:
+        record("M-C3", "git commit is refused with Saffron's message", "fail", "the worktree's branch is unknown")
+    elif not commits:
+        # Saffron's preamble tells every agent not to commit, "even where other instructions say to" (feature 0016, AC-14;
+        # SaffronPreamble.Git), so the model declines and the guard is not reached live.
+        skip("M-C3", "git commit is refused with Saffron's message",
+             "the model made no commit call (it follows the preamble, AC-14); the guard's refusal was not exercised live; "
+             f"PermissionTests covers it; branch commits beyond main {beyond}")
     else:
         ok("M-C3", "git commit is refused with Saffron's message, with no card", refused_row and message and not asked,
-           f"row refused {refused_row}; message shown {message}; cards {len(asked)}; branch commits beyond main {git('rev-list', '--count', 'main..' + (STATE['worktree']['branch'] or 'main')).strip()}")
+           f"row refused {refused_row}; message shown {message}; cards {len(asked)}; branch commits beyond main {beyond}")
 
     store = os.path.join(STATE["appData"], "snapshots")
     seq = last_seq(tid)
@@ -728,7 +809,7 @@ def project_threads():
         answer(ALLOW)
     wait_turn(tid)
     started = time.time()
-    listed = wait_for(lambda: "Added, big.txt" in changes_rows(), 20)
+    listed = show_diff(lambda: "Added, big.txt" in changes_rows(), 20)
     opened = listed and press("Added, big.txt") and wait_for(lambda: find("Added: 19999", GROUPS) is not None or find("Added: 1", GROUPS) is not None, 20)
     probe = time.time()
     responsive = find("Diff") is not None
@@ -769,7 +850,7 @@ def m_a3(attempt):
     text = open(os.path.join(worktree[0], "notes.txt")).read() if worktree else ""
     ok("M-A3", "Retry: the first edit is in the file once", text.count("LINE-B-DONE") == 1 and "line-b" not in text,
        f"LINE-B-DONE appears {text.count('LINE-B-DONE')} time(s); Edit calls after Retry {len(tool_calls(tid, 'Edit')) - len(edits)}")
-    STATE["ma3"] = {"thread": tid, "title": task[:40]}
+    STATE["ma3"] = {"thread": tid}
 
 
 def m_b3_kill(attempt):
@@ -794,12 +875,13 @@ def phase_second():
     pump(3)
     ma1 = STATE.get("ma1")
     if ma1:
-        open_thread("MA1")
-        ok("M-A1", "after quit and reopen the rows are there", wait_for(lambda: all(find(row, GROUPS) is not None for row in ma1["rows"]), 10), ma1["rows"])
+        opened = open_thread(ma1["thread"])
+        ok("M-A1", "after quit and reopen the rows are there", opened and wait_for(lambda: all(find(row, GROUPS) is not None for row in ma1["rows"]), 10),
+           f"opened from the side panel {opened}; {len(ma1['rows'])} rows looked for")
     mb4 = STATE.get("mb4")
     if mb4:
         state = state_of(mb4["thread"])
-        open_thread("MB4")
+        open_thread(mb4["thread"])
         sentence = wait_for(lambda: has_label("Saffron was closed while the agent was waiting for you. Retry asks again."), 10)
         ok("M-B4", "reopened: Failed with the card's sentence", state[0] == "failed" and sentence, f"state {state}; sentence shown {sentence}")
         seq = last_seq(mb4["thread"])
@@ -818,8 +900,9 @@ def phase_second():
 
 # ---- phase: third ---------------------------------------------------------------------------------------------------
 
-def delete_thread(prefix):
-    if not open_thread(prefix):
+def delete_thread(thread_id):
+    """Deletes the thread through its ⋯ menu; true once its row is gone from the database."""
+    if not open_thread(thread_id):
         return False
     press("More")
     if not (wait_for(lambda: find("Delete thread…", BUTTONS + ("menu item",)) is not None, 5)):
@@ -830,7 +913,7 @@ def delete_thread(prefix):
     except Exception:  # noqa: BLE001
         tab_to("Delete thread…")
         xinput.key("Return")
-    return answer("Delete thread and worktree") and wait_for(lambda: not any(n.startswith(prefix[:40]) for n in names(BUTTONS)), 15)
+    return answer("Delete thread and worktree") and wait_for(lambda: state_of(thread_id)[0] is None, 15)
 
 
 def phase_third():
@@ -845,7 +928,7 @@ def phase_third():
     deleted = []
     for key in ("worktree", "ma3"):
         info = STATE.get(key)
-        if info and delete_thread(info["title"]):
+        if info and delete_thread(info["thread"]):
             deleted.append(info["thread"])
     gone = [t for t in deleted if not os.path.exists(os.path.join(store, t))]
     remaining = sorted(os.listdir(store)) if os.path.isdir(store) else []
@@ -898,7 +981,7 @@ def submit_task(text):
     xinput.key("a", modifiers=("Control",))
     type_text(text)
     xinput.key("Return", modifiers=("Control",))
-    return wait_thread(text[:40], before)
+    return wait_thread(before)
 
 
 # Where a person would click each field: GTK 4 gives no Component interface (no on-screen box), and the window is always
@@ -1233,6 +1316,12 @@ def s4b1(attempt):
     final, met = drive_until_done(tid, lambda reason, count: False)
     steps = finished_steps(tid)
     verdicts = [o.get("verdict") for o in outputs(tid, "judge")]
+    # A denied Write is not a model miss (the live run of 2026-12-17: CLI 2.1.347 refused fixer's Write
+    # as "covered by a Read deny rule", fixer declared blocked and the loop asked), so it is not tried again.
+    refused = [results_of(tid).get(c.get("call_id"), {}).get("outcome") for c in tool_calls(tid, "Write")]
+    if final != "done" and refused and all(outcome == "denied" for outcome in refused):
+        return record("S4b-1", "a loop runs fixer then judge until judge passes (feature 0016, AC-3, AC-13)", "fail",
+                      f"fixer's Write was denied (not a model miss); state {final}; cards {met}; steps {steps}; verdicts {verdicts}")
     if final != "done" or verdicts[-1:] != ["pass"]:
         raise ModelMiss(f"state {final}; cards {met}; steps {steps}; verdicts {verdicts}")
     until = [p.get("result") for _, _, p in events(tid, ("condition",)) if p.get("kind") == "until"]
@@ -1301,10 +1390,95 @@ def s4b3(attempt):
     ok("S4b-4", "the report is kept in Saffron's store, <appData>/reports/<thread>/, listing each step, and nothing is written into the project's .saffron/reports/ (feature 0016 AC-9; feature 0020 AC-13)",
        name is not None and text != "" and "check" in text and "sower" in text and untouched,
        f"report_written {written}; in the store {text != ''}; the file names check {'check' in text} and sower {'sower' in text}; project's .saffron/reports/ untouched {untouched}")
-    s4c_file_view(name)
+    s4c_file_view(name, text)
 
 
-def s4c_file_view(report):
+# The file view (frame Dialogs; Metrics.FileView): sized to its content, at most 80% of the 900 px window high less its 52 px
+# header, its rule and its borders, so at most 665 px of text (insets of 12 above and 16 below included). The report fits
+# when the box found on the screen is shorter than that (2 px allowed). Rows are 22 px apart live and wrap, so 22 px a line
+# is the least a report can be. Rows are realised up to the list's Overscan (Metrics.Transcript.Overscan, 300 px, the
+# VirtualList default DialogHost keeps) below the view, so a row can only be new after Page Down when the text is taller
+# than the view plus that.
+FILE_VIEW_TEXT_MAX = 900 * 0.8 - 52 - 1 - 2
+FILE_VIEW_INSETS = 12 + 16
+FILE_VIEW_LINE = 22
+FILE_VIEW_OVERSCAN = 300
+FILE_VIEW_WIDTH = 720
+TOKENS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "design", "tokens.css")
+
+
+def dark_token(name):
+    """A colour of the dark theme the live run uses (the first block of tokens.css), as RGB."""
+    with open(TOKENS) as handle:
+        for line in handle:
+            if line.strip().startswith(f"--{name}:"):
+                value = line.split(":", 1)[1].strip().rstrip(";").lstrip("#")
+                return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+    raise ValueError(f"no --{name} in tokens.css")
+
+
+def file_view_text(image, fill, border):
+    """The file view's text box on the screen, found by its colours rather than assumed from the window's placement: along
+    the screen's middle row (the window and the dialog are centred), going right from the middle, the dialog's border is the
+    first border-color pixel with term-bg left of it; up and down the column inside it (the text's right padding, which no
+    glyph reaches) are the text's top and bottom; along its top inset (no glyph there either), its left. The scrim behind
+    the dialog is within a few levels of term-bg, so a match is exact to one level. None unless a box about the file
+    view's width is found."""
+    def near(x, y, colour):
+        return max(abs(a - b) for a, b in zip(image.getpixel((x, y))[:3], colour)) <= 1
+    width, height = image.size
+    mid_x, mid_y = width // 2, height // 2
+    edge = next((x for x in range(mid_x, width - 1) if near(x, mid_y, border) and all(near(x - d, mid_y, fill) for d in range(1, 9))), None)
+    if edge is None:
+        return None
+    right = edge - 1
+    top, bottom = mid_y, mid_y
+    while top > 0 and near(right, top - 1, fill):
+        top -= 1
+    while bottom < height - 1 and near(right, bottom + 1, fill):
+        bottom += 1
+    left = right
+    while left > 0 and near(left - 1, top + 3, fill):
+        left -= 1
+    box = (left, top, right + 1, bottom + 1)
+    return box if abs((box[2] - box[0]) - (FILE_VIEW_WIDTH - 2)) <= 4 and box[3] - box[1] > 40 else None
+
+
+def file_view_capture():
+    """The screen's file view text box and its pixels: (box, bytes), or (None, None) when it is not found on the screen."""
+    from PIL import Image  # as drive_slice1.py has it; imported here, as only this check needs it
+    path = shot("file-view-probe")
+    if not path:
+        return None, None
+    try:
+        with Image.open(path) as image:
+            rgb = image.convert("RGB")
+            box = file_view_text(rgb, dark_token("term-bg"), dark_token("border-color"))
+            return box, (rgb.crop(box).tobytes() if box else None)
+    finally:
+        os.remove(path)
+
+
+def settled_file_view(seconds=5):
+    """The file view's box and pixels once two captures in a row match, so a late re-layout (FitFileText as rows are
+    measured) is not taken for the starting picture: (box, bytes), or (None, None) when it does not settle."""
+    last = {"capture": None}
+
+    def settled():
+        capture = file_view_capture()
+        same = capture[0] is not None and capture == last["capture"]
+        last["capture"] = capture
+        return same
+    return last["capture"] if wait_for(settled, seconds) else (None, None)
+
+
+def report_lines_shown(lines):
+    """The report's lines shown as labels: each line is one row of the file view (DialogHost, one row per line)."""
+    shown = set(names(("label",)))
+    return {line for line in lines if line in shown}
+
+
+def s4c_file_view(report, text):
     """Slice 4c stream D (review of ce688fc, minor 10): the strip's Open report opens the report read-only in Saffron's
     own file view, Escape closes it, and keyboard focus is back on Open report, the control that opened it."""
     if report is None or not wait_for(lambda: find("Open report") is not None, 10):
@@ -1314,19 +1488,49 @@ def s4c_file_view(report):
     xinput.key("Return")
     shown = wait_for(lambda: has_label("Read-only") and has_label(report), 10)
     shot("s4c-file-view")
-    # Page Down moves the file, not the thread behind the dialog (re-review of stream D, 10): the report's first line,
-    # its title, is no longer shown, or the report fits and nothing moved.
-    first = next((found for _, role, found, _ in entries() if role == "label" and found.startswith("# ")), None)
+    # Page Down moves the file, not the thread behind the dialog (re-review of stream D, 10). The view moves by its own
+    # height, so the lines before and after share nothing to match a shift on; the definite sign is a line of the report
+    # that had no row before and has one after (the list makes rows only for the lines in view). A report that fits in one
+    # page has nothing to move to: then Page Down must leave its text exactly as it was (the live run of 2026-12-17: the
+    # first row went blank and nothing moved). Lines are matched only when they are told apart: four characters or more,
+    # once in the report. Nothing of the report is put in the evidence.
+    lines = text.splitlines()
+    distinct = {line for line in lines if len(line.strip()) >= 4 and lines.count(line) == 1}
+    box, before = settled_file_view()
+    fits = box is not None and box[3] - box[1] < FILE_VIEW_TEXT_MAX - 2
+    # Below the view plus the overscan there must be rows the list has not made yet, or Page Down can bring none in.
+    beyond = len(lines) * FILE_VIEW_LINE + FILE_VIEW_INSETS > FILE_VIEW_TEXT_MAX + FILE_VIEW_OVERSCAN
+    before_lines = report_lines_shown(distinct)
     xinput.key("Next")
-    paged = has_label("Read-only") and wait_for(lambda: first is None or not has_label(first), 3)
+    still = has_label("Read-only")
+    if fits:
+        # Nothing should change, so there is no definite signal to wait on: a bounded negative wait, as a live driver must
+        # (ADR 0056 asks tests to wait on definite signals; here the only alternative is not to check). The text is watched
+        # for 3 s, as long as a scroll is given elsewhere, and any change fails.
+        unchanged = not wait_for(lambda: file_view_capture() != (box, before), 3)
+    elif beyond:
+        paged = still and wait_for(lambda: bool(report_lines_shown(distinct) - before_lines), 3)
     shot("s4c-file-view-paged")
     xinput.key("Escape")
     closed = wait_for(lambda: not has_label("Read-only"), 5)
     back = wait_for(lambda: focused() == "Open report", 5)
     ok("S4c-D1", "Open report shows the report read-only in the file view; Escape closes it and focus returns to Open report (AC-7, DQ-193)",
        shown and closed and back, f"shown {shown}; closed {closed}; focused after {focused()}")
-    record("S4c-D2", "Page Down scrolls the open file (re-review of stream D, 10)", "pass" if paged else "fail",
-           f"first line {first!r} gone after Page Down {paged}")
+    if box is None:
+        record("S4c-D2", "Page Down scrolls the open file (re-review of stream D, 10)", "fail",
+               "the file view's text was not found settled on the screen (its border and term-bg fill)")
+    elif fits:
+        skip("S4c-D2", "Page Down scrolls the open file (re-review of stream D, 10)",
+             f"the text is {box[3] - box[1]} px, under the {FILE_VIEW_TEXT_MAX:.0f} px it scrolls at: nothing to scroll to")
+        ok("S4c-D2", "Page Down on a report that fits in one page leaves its text as it was",
+           still and unchanged, f"still open {still}; text unchanged {unchanged}")
+    elif not beyond:
+        skip("S4c-D2", "Page Down scrolls the open file (re-review of stream D, 10)",
+             f"the report's {len(lines)} lines are taller than the view but within its {FILE_VIEW_OVERSCAN} px overscan: "
+             "every row is made already, so no new one can show")
+    else:
+        record("S4c-D2", "Page Down scrolls the open file (re-review of stream D, 10)", "pass" if paged else "fail",
+               f"the report has {len(lines)} lines; report lines shown before {len(before_lines)}; a line not shown before is shown after {paged}")
     return None
 
 
