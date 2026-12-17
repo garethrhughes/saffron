@@ -26,6 +26,22 @@ internal sealed partial class ThreadEngine
     private const string Deny = "deny";
     private const string ScopeOnce = "once";
     private const string ScopeAlways = "always";
+
+    /// <summary>Feature 0031, AC-7: the user's allow that gave the thread an allowance.</summary>
+    private const string ScopeThread = "thread";
+
+    /// <summary>Feature 0031, round 2 (infosec L-6): a withdrawal's write is tried this many times before the user is told.</summary>
+    private const int WithdrawalAttempts = 2;
+
+    private Permissions.SystemPrograms? _programs;
+
+    /// <summary>
+    /// Feature 0031, round 2 (infosec L-3): where the sandbox's search path finds a reading program; by default the user's
+    /// toolchain folders as they are listed now, ahead of the system's own.
+    /// </summary>
+    public Permissions.SystemPrograms? Programs { get; init; }
+
+    private Permissions.SystemPrograms ProgramLookup => _programs ??= Programs ?? new Permissions.SystemPrograms(() => Toolchains?.Current ?? []);
     private const string NotificationPrefix = "saffron-approval-";
 
     /// <summary>The <c>request</c>'s reason, as the state's: the thread needs the user's approval.</summary>
@@ -48,6 +64,7 @@ internal sealed partial class ThreadEngine
         ThreadRow? row = null;
         ValueTask written;
         CommandRule? added = null;
+        ThreadAllowance? given;
         string scope;
         using (entry.Enter())
         {
@@ -72,7 +89,10 @@ internal sealed partial class ThreadEngine
                 added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), CommandRules.ProjectCommandTool(name), text);
             }
 
-            scope = !allowed ? string.Empty : added is not null ? ScopeAlways : ScopeOnce;
+            // Feature 0031, AC-4: "Allow for this thread" on a card that offers an allowance gives it to the thread; on any other
+            // card it is Allow once.
+            given = answer == ApprovalAnswer.AllowForThread && added is null ? pending.Offer.Allowance : null;
+            scope = !allowed ? string.Empty : added is not null ? ScopeAlways : given is not null ? ScopeThread : ScopeOnce;
 
             // Feature 0024, AC-3: only "Allow with network" on a card that offers it gives that one run the network; any other
             // allow on it runs without (nothing is kept: no rule is made for a network card above). The decision says which.
@@ -81,13 +101,22 @@ internal sealed partial class ThreadEngine
             List<WriteOp> ops = [];
             StoredEvent decided = NewEvent(
                 entry, EventKinds.Decision,
-                Decision(pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id, allowed ? scope : null, kept, asksNetwork ? network : null),
+                Decision(
+                    pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id ?? (given is ThreadAllowance named ? PermissionRules.Allowance(named) : null),
+                    allowed ? scope : null, kept, asksNetwork ? network : null),
                 stepExecutionId: null, refSeq: pending.CallSeq);
             ops.Add(new AppendEvent(decided));
             if (added is not null)
             {
                 // Infosec N3: the rule joins the thread's set only once its write has succeeded (below).
                 ops.Add(new AddPermissionRule(new PermissionRuleRecord(entry.Id, added, time.GetUtcNow(), decided.Seq)));
+            }
+
+            if (given is ThreadAllowance giving)
+            {
+                // Feature 0031, AC-7: the event names the allowance only; it joins the thread's set once written (below).
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.AllowanceGiven, AllowanceEvent(giving), stepExecutionId: null)));
+                ops.Add(new GiveThreadAllowance(entry.Id, giving, time.GetUtcNow(), decided.Seq));
             }
 
             decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(PermissionMessages.UserDenied(kept));
@@ -103,6 +132,7 @@ internal sealed partial class ThreadEngine
 
             ToolCallDecision decidedBy = !allowed ? ToolCallDecision.DeniedByYou
                 : added is not null ? (pending.Offer.Kind == ApprovalOfferKind.ForThread ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed)
+                : given is not null ? ToolCallDecision.AllowedByThreadAllowance
                 : ToolCallDecision.AllowedOnce;
             entry.Decisions[pending.CallId] = decidedBy;
             PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId], decidedBy, network);
@@ -137,6 +167,20 @@ internal sealed partial class ThreadEngine
             }
         }
 
+        if (given is ThreadAllowance held)
+        {
+            using (entry.Enter())
+            {
+                bool wasNotSaved = entry.AllowancesNotSaved.Remove(held);
+                if (entry.Allowances.Add(held) || wasNotSaved)
+                {
+                    Post(entry, new ComposerChanged(Composer(entry)));
+                }
+            }
+
+            AllowanceGiven(logger, held);
+        }
+
         notifier.Withdraw(pending.NotificationId);
         long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
         bool noted = !string.IsNullOrWhiteSpace(note) && answer == ApprovalAnswer.Deny;
@@ -147,8 +191,175 @@ internal sealed partial class ThreadEngine
         }
 
         pending.Answer.TrySetResult(decision);
+        if (given is not null)
+        {
+            await SettleCoveredAsync(entry).ConfigureAwait(false);
+        }
+
         return AnswerResult.Accepted;
     }
+
+    /// <summary>
+    /// Feature 0031, round 2 (reviewer R6): once an allowance is given, the thread's other waiting commands it now covers are
+    /// decided by it, as they would have been had they come after it: each was offered an allowance, so every rule before
+    /// the allowances had already let it through. Nothing is given to an agent before its decision is written.
+    /// </summary>
+    private async Task SettleCoveredAsync(ThreadEntry entry)
+    {
+        List<PendingApproval> settled;
+        ThreadRow? row;
+        ValueTask written;
+        using (entry.Enter())
+        {
+            settled = entry.Deleted ? [] : [.. entry.Pending.Where(waiting => waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed))];
+            if (settled.Count == 0)
+            {
+                return;
+            }
+
+            List<WriteOp> ops = [];
+            foreach (PendingApproval waiting in settled)
+            {
+                entry.Pending.Remove(waiting);
+                string rule = PermissionRules.Allowance(waiting.Offer.Allowance!.Value);
+                ops.Add(new AppendEvent(NewEvent(
+                    entry, EventKinds.Decision, Decision(waiting.CallId, waiting.RequestSeq, Allow, PermissionBy.ThreadAllowance, rule, null, null), stepExecutionId: null, refSeq: waiting.CallSeq)));
+                entry.Decisions[waiting.CallId] = ToolCallDecision.AllowedByThreadAllowance;
+                PostWaitingRow(entry, waiting.CallSeq, ToolCallStatus.Running, tail: null, ToolCallDecision.AllowedByThreadAllowance);
+            }
+
+            row = BackToWorkingIfNoneWait(entry, ops);
+            PostCard(entry);
+            written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+        }
+
+        if (row is not null)
+        {
+            catalog.RowChanged(entry);
+        }
+
+        PermissionDecision answer = new PermissionAllowed();
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or System.Threading.Channels.ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            answer = new PermissionDenied(PermissionMessages.NotRecorded);
+        }
+
+        foreach (PendingApproval waiting in settled)
+        {
+            notifier.Withdraw(waiting.NotificationId);
+            string loggedTool = ToolNames.ForLog(waiting.Card.Tool, provider.KnownToolNames);
+            string rule = PermissionRules.Allowance(waiting.Offer.Allowance!.Value);
+            PermissionDecidedByRule(logger, loggedTool, ToolEffect.Runs, rule, answer is PermissionAllowed ? Allow : Deny);
+
+            waiting.Answer.TrySetResult(answer);
+        }
+    }
+
+    /// <summary>
+    /// Feature 0031, AC-6 and AC-7: withdraws a thread allowance. It is taken from the thread's set at once, so the next command
+    /// is decided without it; the event naming it and the store's row follow in one write. Round 2 (infosec L-6): a write that
+    /// fails is tried again at once; if it still fails, the allowance stays withdrawn in memory, the thread's composer state
+    /// lists it as not saved, and false is returned; withdrawing it again tries the write again.
+    /// </summary>
+    public async Task<bool> WithdrawAllowanceAsync(ThreadId thread, ThreadAllowance allowance, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return false;
+        }
+
+        using (entry.Enter())
+        {
+            if (entry.Deleted || (!entry.Allowances.Remove(allowance) && !entry.AllowancesNotSaved.Contains(allowance)))
+            {
+                return false;
+            }
+
+            Post(entry, new ComposerChanged(Composer(entry)));
+        }
+
+        for (int attempt = 0; attempt < WithdrawalAttempts; attempt++)
+        {
+            if (await WriteWithdrawalAsync(entry, allowance).ConfigureAwait(false))
+            {
+                using (entry.Enter())
+                {
+                    if (entry.AllowancesNotSaved.Remove(allowance))
+                    {
+                        Post(entry, new ComposerChanged(Composer(entry)));
+                    }
+                }
+
+                AllowanceWithdrawn(logger, allowance);
+                return true;
+            }
+        }
+
+        using (entry.Enter())
+        {
+            if (!entry.Allowances.Contains(allowance) && entry.AllowancesNotSaved.Add(allowance))
+            {
+                Post(entry, new ComposerChanged(Composer(entry)));
+            }
+        }
+
+        AllowanceWithdrawalNotSaved(logger, allowance);
+        return false;
+    }
+
+    /// <summary>One try at writing a withdrawal: its event and the row's removal. False when the store did not take it.</summary>
+    private async Task<bool> WriteWithdrawalAsync(ThreadEntry entry, ThreadAllowance allowance)
+    {
+        ValueTask written;
+        using (entry.Enter())
+        {
+            if (entry.Deleted)
+            {
+                // The thread's rows go with it.
+                return true;
+            }
+
+            written = Queue(new WriteCommand(
+                [new AppendEvent(NewEvent(entry, EventKinds.AllowanceWithdrawn, AllowanceEvent(allowance), stepExecutionId: null)), new WithdrawThreadAllowance(entry.Id, allowance)],
+                Flush: true, entry.Id));
+        }
+
+        try
+        {
+            await written.ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or System.Threading.Channels.ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Feature 0031, round 2 (infosec L-4): the folder a command starts in, for its card, when an earlier <c>cd</c> left it
+    /// somewhere other than the working folder: relative to the working folder when inside it, drawn safe; null otherwise.
+    /// </summary>
+    private static string? StartFolderOf(CommandFolders? folders)
+    {
+        if (folders is null || string.Equals(folders.Start, folders.Working, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string relative = Path.GetRelativePath(folders.Working, folders.Start);
+        bool inside = !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith("../", StringComparison.Ordinal);
+        return CommandRules.ForDisplay(inside ? relative : folders.Start);
+    }
+
+    private static string AllowanceEvent(ThreadAllowance allowance) =>
+        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.AllowanceName(allowance)), EventJson.Default.AllowancePayload);
 
     /// <summary>Section 5.1: the call's row is found or made, the call decided by rule or the user asked, and the answer returned once durable.</summary>
     /// <param name="runStep">For a workflow's <c>run</c> step (feature 0016, section 6): what its card names; null for an agent's call.</param>
@@ -192,20 +403,24 @@ internal sealed partial class ThreadEngine
             // only while the last commit lists it, or it is asked as an ordinary command (a run step's, every time).
             RunCommandSource? source = runStep?.Source ?? (committed ? new RunCommandSource(Text.HiddenCharacters.Replace(named!), AgentOrigin.Project) : null);
             evaluation = PermissionEngine.Evaluate(
-                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named : null);
+                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named : null,
+                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves);
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(
                     entry, EventKinds.Request,
                     JsonSerializer.Serialize(
-                        new RequestPayload(request.CallId, request.Tool, ApprovalReason, evaluation.Rule, Snake(evaluation.Offer!.Kind.ToString()), evaluation.Offer.Words),
+                        new RequestPayload(request.CallId, request.Tool, ApprovalReason, evaluation.Rule, Snake(evaluation.Offer!.Kind.ToString()), evaluation.Offer.Words)
+                        {
+                            Allowance = evaluation.Offer.Allowance is ThreadAllowance offered ? PermissionRules.AllowanceName(offered) : null,
+                        },
                         EventJson.Default.RequestPayload),
                     stepExecutionId, refSeq: call.Seq);
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
                     CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
-                    evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source);
+                    evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders));
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)
@@ -231,6 +446,11 @@ internal sealed partial class ThreadEngine
                     // DQ-58: every no that is not the user's is a fixed rule's, and its row says refused.
                     entry.DeniedTails[request.CallId] = PermissionRules.RowTailFor(evaluation);
                     entry.Refused.Add(request.CallId);
+                }
+                else if (evaluation.By == PermissionBy.ThreadAllowance)
+                {
+                    // Feature 0031, AC-4: its row reads "allowed for this thread".
+                    entry.Decisions[request.CallId] = ToolCallDecision.AllowedByThreadAllowance;
                 }
                 else if (evaluation.By == PermissionBy.ThreadRule)
                 {
@@ -661,6 +881,15 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1049, Level = LogLevel.Information, Message = "Thread rule added: {MatchKind}, {WordCount} words")]
     private static partial void RuleAdded(ILogger logger, string matchKind, int wordCount);
+
+    [LoggerMessage(EventId = 1250, Level = LogLevel.Information, Message = "Thread allowance given: {Allowance}")]
+    private static partial void AllowanceGiven(ILogger logger, ThreadAllowance allowance);
+
+    [LoggerMessage(EventId = 1252, Level = LogLevel.Warning, Message = "Thread allowance withdrawal not saved: {Allowance}")]
+    private static partial void AllowanceWithdrawalNotSaved(ILogger logger, ThreadAllowance allowance);
+
+    [LoggerMessage(EventId = 1251, Level = LogLevel.Information, Message = "Thread allowance withdrawn: {Allowance}")]
+    private static partial void AllowanceWithdrawn(ILogger logger, ThreadAllowance allowance);
 
     [LoggerMessage(EventId = 1054, Level = LogLevel.Warning, Message = "Permission request expired by the runtime after {Milliseconds} ms")]
     private static partial void RequestExpired(ILogger logger, long milliseconds);

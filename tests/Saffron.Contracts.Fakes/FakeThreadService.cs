@@ -694,6 +694,22 @@ public sealed class FakeThreadService : IThreadService
     /// "Denied by you" or the note's first line; the card moves to the next waiting request, and when none is left the
     /// thread is working again.
     /// </summary>
+    private readonly List<(ThreadId Thread, ThreadAllowance Allowance)> _withdrawn = [];
+
+    /// <summary>Every thread allowance withdrawn, in order (feature 0031, AC-6).</summary>
+    public IReadOnlyList<(ThreadId Thread, ThreadAllowance Allowance)> Withdrawn => Snapshot(_withdrawn);
+
+    /// <summary>Records the withdrawal; true. The fake keeps no allowances of its own: a test sets them through the composer.</summary>
+    public Task<bool> WithdrawAllowanceAsync(ThreadId thread, ThreadAllowance allowance, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _withdrawn.Add((thread, allowance));
+        }
+
+        return Task.FromResult(true);
+    }
+
     public Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken)
     {
         List<ThreadDelta> deltas = [];

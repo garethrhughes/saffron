@@ -35,6 +35,7 @@ public sealed partial class ThreadView : ContentView
         base.OnBindingContextChanged();
         if (_thread is not null)
         {
+            _thread.Composer.PropertyChanged -= OnComposerChanged;
             _thread.PropertyChanged -= OnThreadChanged;
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
@@ -47,6 +48,7 @@ public sealed partial class ThreadView : ContentView
         _focusBeforePanel = null;
         if (_thread is not null)
         {
+            _thread.Composer.PropertyChanged += OnComposerChanged;
             _thread.PropertyChanged += OnThreadChanged;
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
@@ -60,6 +62,16 @@ public sealed partial class ThreadView : ContentView
         _commitClose.BindingContext = _thread;
         ShowPanel();
         QueueFit();
+    }
+
+    // Feature 0031, AC-6: the allowance list opens upward from the permission chip.
+    private void OnComposerChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ComposerViewModel.IsAllowanceListOpen) && _thread?.Composer.IsAllowanceListOpen == true
+            && Composer.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions) is { } chip)
+        {
+            AllowancePopover.Anchor = chip;
+        }
     }
 
     protected override void OnSizeAllocated(double width, double height)

@@ -28,6 +28,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         AlwaysAllowCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AlwaysAllow), () => IsPending && OffersAlwaysAllow);
         DenyCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.Deny), () => IsPending);
         AllowWithNetworkCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowWithNetwork), () => IsPending && OffersNetwork);
+        AllowForThreadCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowForThread), () => IsPending && OffersAllowance);
         IsPending = true;
     }
 
@@ -85,17 +86,28 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>The Always allow button's name, as drawn: the exact command (DQ-37/47), or for this thread (DQ-230).</summary>
     public string AlwaysAllowLabel => Card.Offer == ApprovalOfferKind.ForThread ? RunSentences.AllowForThread : RunSentences.AlwaysAllowExact;
 
+    /// <summary>
+    /// Feature 0031, AC-3: the card offers a thread allowance as "Allow for this thread": in place of Always allow for a command
+    /// that is not plain, beside it for a plain one. Never on a project command's or a network card (Core offers none there).
+    /// </summary>
+    public bool OffersAllowance => Card.Allowance is not null;
+
+    /// <summary>Feature 0031, round 2 (infosec L-4): the folder the command starts in, when it is not the working folder; empty otherwise.</summary>
+    public string StartFolderLine => Card.StartFolder is string folder ? RunSentences.StartsIn(folder) : string.Empty;
+
+    /// <summary>Feature 0031, AC-3: which allowance "Allow for this thread" gives, as a sentence; empty when none is offered.</summary>
+    public string AllowanceSentence => Card.Allowance is ThreadAllowance allowance ? RunSentences.AllowanceGives(allowance) : string.Empty;
+
     /// <summary>The buttons the card draws, in order.</summary>
     public IReadOnlyList<string> ButtonLabels => OffersNetwork ? [RunSentences.AllowWithNetwork, RunSentences.RunWithoutNetwork, RunSentences.Deny]
-        : OffersAlwaysAllow ? [RunSentences.AllowOnce, AlwaysAllowLabel, RunSentences.Deny]
-        : [RunSentences.AllowOnce, RunSentences.Deny];
+        : [RunSentences.AllowOnce, .. OffersAlwaysAllow ? [AlwaysAllowLabel] : Array.Empty<string>(), .. OffersAllowance ? [RunSentences.AllowForThread] : Array.Empty<string>(), RunSentences.Deny];
 
     /// <summary>At the right of the buttons: "1 more waiting" when requests wait behind this one, else "The agent is paused" (DQ-38).</summary>
     public string FillerText => Card.MoreWaiting > 0 ? RunSentences.MoreWaiting(Card.MoreWaiting) : RunSentences.AgentPaused;
 
     /// <summary>True until one answer has been sent for this request.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(AllowOnceCommand), nameof(AlwaysAllowCommand), nameof(DenyCommand), nameof(AllowWithNetworkCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AllowOnceCommand), nameof(AlwaysAllowCommand), nameof(DenyCommand), nameof(AllowWithNetworkCommand), nameof(AllowForThreadCommand))]
     public partial bool IsPending { get; private set; }
 
     /// <summary>The answer sent, whose button shows a spinner before its label until the card goes (DQ-46); null before.</summary>
@@ -110,6 +122,9 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>Feature 0024, AC-3: "Allow with network", on a network card only. "Run without network" is <see cref="AllowOnceCommand"/>.</summary>
     public IAsyncRelayCommand AllowWithNetworkCommand { get; }
+
+    /// <summary>Feature 0031, AC-4: "Allow for this thread" when the card offers a thread allowance.</summary>
+    public IAsyncRelayCommand AllowForThreadCommand { get; }
 
     /// <summary>The card's view was bound: a pointer press is ignored for a while, once per request (infosec L-1).</summary>
     public void Arm() => _guard.Arm(Card.RequestSeq);

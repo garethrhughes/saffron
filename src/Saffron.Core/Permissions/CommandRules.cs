@@ -21,7 +21,14 @@ public sealed record CommandRule(string Id, string Tool, CommandMatchKind Kind, 
 }
 
 /// <summary>What Always allow would store for a command: the exact text, or nothing (the button is not drawn).</summary>
-public sealed record CommandOffer(ApprovalOfferKind Kind, IReadOnlyList<string>? Words);
+public sealed record CommandOffer(ApprovalOfferKind Kind, IReadOnlyList<string>? Words)
+{
+    /// <summary>
+    /// Feature 0031, AC-3: the thread allowance "Allow for this thread" gives for this command, beside what Always allow
+    /// stores; null when no allowance covers it, or the thread already holds the one that would.
+    /// </summary>
+    public ThreadAllowance? Allowance { get; init; }
+}
 
 /// <summary>
 /// Saffron's own matcher for a thread's Always-allow rules, and the offer the card makes (feature 0003, section 4.3, as
@@ -162,7 +169,7 @@ public static partial class CommandRules
     /// What makes a command not plain: C0 and C1 controls, DEL, the line and paragraph separators, the bidirectional
     /// controls and marks, and the zero-width characters. What the card draws as an escape is the wider rule above.
     /// </summary>
-    private static bool IsControl(char c) => c switch
+    internal static bool IsControl(char c) => c switch
     {
         <= (char)0x1F or (char)0x7F => true,
         >= (char)0x80 and <= (char)0x9F => true,

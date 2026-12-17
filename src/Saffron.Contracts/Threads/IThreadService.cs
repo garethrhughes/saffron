@@ -158,6 +158,12 @@ public interface IThreadService
     Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Feature 0031, AC-6: withdraws a thread allowance the user gave. It no longer covers the thread's next command. False when
+    /// the thread does not hold it, or the thread is gone.
+    /// </summary>
+    Task<bool> WithdrawAllowanceAsync(ThreadId thread, ThreadAllowance allowance, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Answers the question whose <c>request</c> is <paramref name="requestSeq"/>, asked because a loop's rounds ran out
     /// (feature 0016, section 4): One more round runs the loop again from its first step, Accept goes on after the loop, Stop
     /// stops the thread. The answer is a <c>decision</c> event. Refused with ThreadBusy when the thread is not waiting for

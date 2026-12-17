@@ -10,6 +10,9 @@ public static class PermissionBy
 {
     public const string Fixed = "fixed";
     public const string ThreadRule = "thread_rule";
+
+    /// <summary>Feature 0031, AC-7: a thread allowance the user gave decided it; the rule names the allowance.</summary>
+    public const string ThreadAllowance = "thread_allowance";
     public const string User = "user";
     public const string Stopped = "stopped";
     public const string Expired = "expired";
@@ -26,6 +29,25 @@ public static class PermissionRules
     public const string Background = "fixed:background";
     public const string Folder = "fixed:folder";
     public const string EveryCommand = "ask:every_command";
+
+    /// <summary>Feature 0031, AC-7: the rule a command run under a thread allowance is decided by, named for the allowance only.</summary>
+    public static string Allowance(Contracts.Threads.ThreadAllowance allowance) => "allowance:" + AllowanceName(allowance);
+
+    /// <summary>An allowance's name in the thread's log and store (feature 0031, AC-7): <c>reading</c> or <c>builds_and_tests</c>.</summary>
+    public static string AllowanceName(Contracts.Threads.ThreadAllowance allowance) => allowance switch
+    {
+        Contracts.Threads.ThreadAllowance.Reading => "reading",
+        Contracts.Threads.ThreadAllowance.BuildsAndTests => "builds_and_tests",
+        _ => throw new ArgumentOutOfRangeException(nameof(allowance)),
+    };
+
+    /// <summary>The allowance named <paramref name="name"/> (<see cref="AllowanceName"/>), or null for a name this build does not know.</summary>
+    public static Contracts.Threads.ThreadAllowance? AllowanceNamed(string? name) => name switch
+    {
+        "reading" => Contracts.Threads.ThreadAllowance.Reading,
+        "builds_and_tests" => Contracts.Threads.ThreadAllowance.BuildsAndTests,
+        _ => null,
+    };
 
     /// <summary>A command that commits, pushes or opens a pull request (feature 0004, section 6.2, step 3). No Allow is offered.</summary>
     public const string GitPublish = "fixed:git_publish";
@@ -209,9 +231,12 @@ public static class PermissionEngine
     /// <param name="workflowRun">The command is a workflow's <c>run</c> step's, not an agent's (feature 0016, section 6).</param>
     /// <param name="folders">The folders the command's text is checked against (feature 0022, AC-9); none: it is not checked.</param>
     /// <param name="projectCommand">For a run of the project's named command, its name: a workflow's run step's (feature 0023, AC-11), or an agent's call of its exact line (feature 0026, AC-4); null otherwise.</param>
+    /// <param name="allowances">The thread allowances the thread holds (feature 0031, AC-4); none when null.</param>
+    /// <param name="systemProgram">Whether the sandbox's search path finds a program in the system's own folders (<see cref="SystemPrograms"/>); none when null.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
-        bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null)
+        bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null, IReadOnlyCollection<ThreadAllowance>? allowances = null,
+        Func<string, bool>? systemProgram = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -321,7 +346,17 @@ public static class PermissionEngine
             }
         }
 
-        return PermissionEvaluation.Ask(CommandRules.Offer(command));
+        // Feature 0031 (ADR 0072): after every fixed rule, the network, a skill's scripts and a workflow's own run, a command a
+        // thread allowance covers runs; one it would cover is offered "Allow for this thread" on its card. Round 2: only for
+        // Saffron's own run tool, whose calls come with their folders (infosec I-1), and a reading program only where the
+        // sandbox's search path finds the system's own (infosec L-3); with no lookup, none is.
+        ThreadAllowance? needed = folders is null ? null : CommandAllowances.Classify(command, systemProgram ?? (static _ => false));
+        if (needed is ThreadAllowance kind && allowances is not null && CommandAllowances.Covers(allowances, kind))
+        {
+            return PermissionEvaluation.Allow(PermissionBy.ThreadAllowance, PermissionRules.Allowance(kind));
+        }
+
+        return PermissionEvaluation.Ask(CommandRules.Offer(command) with { Allowance = needed });
     }
 
     /// <summary>Whether <paramref name="command"/> holds <paramref name="folder"/> as a path: followed by its end, a separator or a character no name has.</summary>

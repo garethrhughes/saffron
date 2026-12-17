@@ -231,12 +231,97 @@ public sealed partial class ComposerViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(state);
         Block = state.Block;
         _chips = state.Chips;
+        Allowances = state.Allowances;
+        AllowancesNotSaved = state.AllowancesNotSaved;
+        if (Allowances.Count == 0 && AllowancesNotSaved.Count == 0)
+        {
+            CloseAllowanceList();
+        }
+        else if (IsAllowanceListOpen)
+        {
+            ShowAllowanceList();
+        }
+
         RefreshChips();
     }
 
     /// <summary>Draws the chips again from the engine's last state, through <see cref="ChipShaper"/>.</summary>
     public void RefreshChips() =>
-        Chips = [.. _chips.Select(ComposerChipView.Of).Select(chip => ChipShaper?.Invoke(chip) ?? chip)];
+        Chips = [.. _chips.Select(ComposerChipView.Of).Select(WithAllowances).Select(chip => ChipShaper?.Invoke(chip) ?? chip)];
+
+    /// <summary>Feature 0031, AC-6: the thread allowances the thread holds; empty for none.</summary>
+    public IReadOnlyList<ThreadAllowance> Allowances { get; private set; } = [];
+
+    /// <summary>Feature 0031, round 2 (infosec L-6): allowances withdrawn whose withdrawal was not saved; empty for none.</summary>
+    public IReadOnlyList<ThreadAllowance> AllowancesNotSaved { get; private set; } = [];
+
+    /// <summary>Feature 0031, AC-6: the thread's allowances in one line, for the list's accessible name and its tooltip.</summary>
+    public string AllowanceSummary => RunSentences.AllowanceSummary(Allowances);
+
+    /// <summary>
+    /// Feature 0031, AC-6 (placement PLACEHOLDER, a designer question): the permission chip's list while the thread holds an
+    /// allowance: "Allowed for this thread", then each allowance with Remove.
+    /// </summary>
+    public Saffron.UI.Controls.PopoverList AllowanceList { get; } = new();
+
+    [ObservableProperty]
+    public partial bool IsAllowanceListOpen { get; private set; }
+
+    /// <summary>What Remove does: the thread withdraws the allowance through the engine. Set by the thread.</summary>
+    public Func<ThreadAllowance, Task>? WithdrawAllowance { get; set; }
+
+    /// <summary>The permission chip, while the thread holds an allowance, is a button that opens its list (feature 0031, AC-6).</summary>
+    private ComposerChipView WithAllowances(ComposerChipView chip) =>
+        chip.Id == ComposerChipIds.Permissions && (Allowances.Count > 0 || AllowancesNotSaved.Count > 0)
+            ? chip with { HasMenu = true, Command = ToggleAllowanceListCommand, Tooltip = Allowances.Count > 0 ? AllowanceSummary : RunSentences.RemovalNotSaved }
+            : chip;
+
+    [RelayCommand]
+    private void ToggleAllowanceList()
+    {
+        if (IsAllowanceListOpen || (Allowances.Count == 0 && AllowancesNotSaved.Count == 0))
+        {
+            CloseAllowanceList();
+            return;
+        }
+
+        ShowAllowanceList();
+        IsAllowanceListOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseAllowanceList()
+    {
+        IsAllowanceListOpen = false;
+        AllowanceList.Clear();
+    }
+
+    private void ShowAllowanceList()
+    {
+        List<Saffron.UI.Controls.PopoverItem> items = [];
+        if (Allowances.Count > 0)
+        {
+            items.Add(Saffron.UI.Controls.PopoverItem.Section(RunSentences.AllowedForThisThread));
+            items.AddRange(Allowances.Select(allowance => Saffron.UI.Controls.PopoverItem.Option(
+                RunSentences.AllowanceName(allowance), new AsyncRelayCommand(() => RemoveAsync(allowance)), trailing: RunSentences.RemoveAllowance)));
+        }
+
+        if (AllowancesNotSaved.Count > 0)
+        {
+            // Round 2 (infosec L-6): withdrawn, but the store did not take it; it would come back after a restart.
+            items.Add(Saffron.UI.Controls.PopoverItem.Section(RunSentences.RemovalNotSaved));
+            items.AddRange(AllowancesNotSaved.Select(allowance => Saffron.UI.Controls.PopoverItem.Option(
+                RunSentences.AllowanceName(allowance), new AsyncRelayCommand(() => RemoveAsync(allowance)), trailing: RunSentences.TryRemovalAgain)));
+        }
+
+        AllowanceList.Show(ChipWords.AskBeforeCommands, items);
+    }
+
+    private Task RemoveAsync(ThreadAllowance allowance)
+    {
+        CloseAllowanceList();
+        return WithdrawAllowance?.Invoke(allowance) ?? Task.CompletedTask;
+    }
 
     /// <summary>
     /// A key pressed in the input. Returns true when the composer used it, so the input must not also type it.

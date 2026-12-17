@@ -229,6 +229,12 @@
         <t:StagesPane Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="StagesPane" BindingContext="{Binding Stages}"
                       IsVisible="False" />
 
+        <!-- Feature 0031, AC-6 (placement PLACEHOLDER, a designer question): the permission chip's list while the thread holds
+             an allowance, upward from the chip as the new thread's chip lists open (DQ-61); each allowance with Remove. -->
+        <c:Popover x:Name="AllowancePopover" Grid.Row="0" Grid.RowSpan="4" Side="Above"
+                   List="{Binding Composer.AllowanceList}" IsOpen="{Binding Composer.IsAllowanceListOpen}"
+                   DismissCommand="{Binding Composer.CloseAllowanceListCommand}" />
+
         <!-- The ⋯ menu, over everything; a click anywhere else closes it. -->
         <Grid Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="2" IsVisible="{Binding IsMoreMenuOpen}">
             <Grid.GestureRecognizers>

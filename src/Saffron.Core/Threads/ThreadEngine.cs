@@ -116,6 +116,9 @@ internal sealed partial class ThreadEngine(
                 ApplyCopy(entry, copy);
             }
 
+            // Feature 0031, AC-6: the allowances the user gave it and has not withdrawn.
+            entry.Allowances.UnionWith(await store.ReadAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false));
+
             // Feature 0023 (infosec L-3): the commands it took when it started, never the project's file as it is now.
             entry.ProjectCommands = entry.Workflow is { Commands.Count: > 0 } loadedWorkflow
                 ? loadedWorkflow.Commands
@@ -432,7 +435,12 @@ internal sealed partial class ThreadEngine(
             _ when OwnStepBlock(entry) is var own && own != SendBlock.None => WorkspaceBlock(entry) is var workspace && workspace != SendBlock.None ? workspace : own,
             _ => settings.Block != SendBlock.None ? settings.Block : WorkspaceBlock(entry),
         },
-        Chips(entry.Workflow?.Definition.Name ?? AgentNameOf(entry), entry.ModelAlias, agentMenu: false));
+        Chips(entry.Workflow?.Definition.Name ?? AgentNameOf(entry), entry.ModelAlias, agentMenu: false))
+    {
+        // Feature 0031, AC-6: what the thread allows, in a fixed order.
+        Allowances = [.. Enum.GetValues<ThreadAllowance>().Where(entry.Allowances.Contains)],
+        AllowancesNotSaved = [.. Enum.GetValues<ThreadAllowance>().Where(entry.AllowancesNotSaved.Contains)],
+    };
 
     /// <summary>The failure card; a reply that missed its declared fields twice names the agent, for Open the agent (DQ-86).</summary>
     /// <param name="code">The error's code: a first miss with no session was not asked again (review 0001, 3b n6).</param>
