@@ -1,4 +1,6 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
@@ -225,6 +227,28 @@ public sealed class FileViewTests : IDisposable
             && _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyboardStop.Home)));
 
         asked.ShouldBe([ListKey.PageDown, ListKey.Home]);
+    }
+
+    [Fact]
+    public async Task Once_every_line_is_measured_the_text_is_as_tall_as_its_lines()
+    {
+        // Feature 0033, AC-3: the list is sized from the extent after the last line's height is in, not before it.
+        Files.Set(Id, "report.md", new FileViewText(string.Join('\n', Enumerable.Range(0, 10).Select(number => "line " + number)), IsMarkdown: true));
+        DialogHost host = _harness.Ui.Run(() => new DialogHost { Presenter = _harness.Dialogs });
+        await OpenedAsync("report.md");
+
+        (double asked, double extent) = _harness.Ui.Run(() =>
+        {
+            VirtualList list = host.FileList!;
+            list.RowTemplate = new MeasuredLines();
+            ((IView)host).Arrange(new Rect(0, 0, 1440, 900));
+            LaidOut.Attach(list);
+            ((IView)list).Measure(720, list.HeightRequest);
+            ((IView)list).Arrange(new Rect(0, 0, 720, list.HeightRequest));
+            return (list.HeightRequest, list.Extent);
+        });
+
+        asked.ShouldBe(extent);
     }
 
     [Fact]
@@ -474,5 +498,18 @@ public sealed class FileViewTests : IDisposable
 
         (harness.Ui.Run(() => harness.Dialogs.Current!.Title), harness.World.Files.Reads.Single().Path).ShouldBe(
             (".saffron/reports/provider-interface.md", ".saffron/reports/provider-interface.md"));
+    }
+
+    /// <summary>Lines that measure to a height other than the file view's estimate, as the platform's labels do.</summary>
+    private sealed class MeasuredLines : IVirtualRowTemplate
+    {
+        public object KeyOf(object row) => "line";
+
+        public View Create(object key) => new Line();
+
+        private sealed class Line : ContentView
+        {
+            protected override Size MeasureOverride(double widthConstraint, double heightConstraint) => new(widthConstraint, 22);
+        }
     }
 }
