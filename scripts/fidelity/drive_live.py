@@ -1382,15 +1382,21 @@ def in_group(group, name):
     return False
 
 
+# The Feature cycle fixture's intake agent (tests/Saffron.Engine.Tests/FeatureCycle/agents/feature-intake.md), whose step is "intake".
+INTAKE_AGENT = "feature-intake"
+
+
 def strip_and_stages(tid):
     """S4c-1's look on the way (feature 0018, AC-4, AC-5): the strip under the header, the group "Workflow", names its steps,
     and Ctrl+Shift+G opens Stages, with a row for the intake, and Escape goes back to the conversation. Stream C's semantic
-    names: the strip "Workflow"; the "Thread view" group holding "Conversation" and "Stages", the open one ", selected"."""
+    names: the strip "Workflow"; the "Thread view" group holding "Conversation" and "Stages", the open one ", selected".
+    A Stages row is named by the agent for an agent step, then its step number (StageSentences.RowName: "feature-intake,
+    step 1, round 1, done"); the intake's pill is "feature-intake, done", with no step, so the row is told apart from it."""
     strip = wait_for(lambda: find("Workflow", GROUPS) is not None and in_group("Thread view", "Conversation, selected"), 10)
     pills = [step for step in ("intake", "brief_ok", "developer", "check", "reviewer") if any(step in found for found in names(BUTTONS))]
     shot("s4c-strip")
     xinput.key("g", modifiers=("Control", "Shift"))
-    stages = wait_for(lambda: in_group("Thread view", "Stages, selected") and find_prefix("intake", BUTTONS + GROUPS + ("list item",)) is not None, 10)
+    stages = wait_for(lambda: in_group("Thread view", "Stages, selected") and find_prefix(f"{INTAKE_AGENT}, step ", BUTTONS + GROUPS + ("list item",)) is not None, 10)
     shot("s4c-stages")
     xinput.key("Escape")
     back = wait_for(lambda: find(REPLY, ("text", "entry")) is not None or find("Approve") is not None, 10)
@@ -1489,10 +1495,19 @@ def s4c1(attempt):
     done_label = lambda: next((found for _, _, found, _ in entries()
                                if found.startswith("Done, done, ready to commit, Security review: ") or found.startswith("Security review: ")), None)
     name, text, untouched = stored_report(tid, written)
-    ok("S4c-1", "the report is kept in Saffron's store, <appData>/reports/<thread>/, nothing is written into the project's .saffron/reports/, and the thread ends ready to commit, naming the security review (feature 0018, AC-1, AC-10; feature 0020, AC-13)",
-       name is not None and text != "" and untouched and wait_for(lambda: done_label() is not None, 10),
-       f"report_written {written}; in the store {text != ''}; project's .saffron/reports/ untouched {untouched}; Done label shown {done_label()}")
+    # The Done row is the last row of Stages' Finish section (feature 0018, AC-1; RunView), not a pill of the strip (AC-4: a
+    # pill per agent, gate and run step) nor a line of the conversation, so Stages is opened to read it, then closed.
+    xinput.key("g", modifiers=("Control", "Shift"))
+    opened = wait_for(lambda: in_group("Thread view", "Stages, selected"), 10)
+    shown = opened and wait_for(lambda: done_label() is not None, 10)
+    label = done_label()
     shot("s4c-done")
+    xinput.key("Escape")
+    back = wait_for(lambda: in_group("Thread view", "Conversation, selected"), 10)
+    ok("S4c-1", "the report is kept in Saffron's store, <appData>/reports/<thread>/, nothing is written into the project's .saffron/reports/, and the thread ends ready to commit, naming the security review (feature 0018, AC-1, AC-10; feature 0020, AC-13)",
+       name is not None and text != "" and untouched and shown and back,
+       f"report_written {written}; in the store {text != ''}; project's .saffron/reports/ untouched {untouched}; Stages opened {opened}; "
+       f"Done label shown {label}; back to the conversation {back}")
     STATE["s4c"] = {"thread": tid}
 
 
