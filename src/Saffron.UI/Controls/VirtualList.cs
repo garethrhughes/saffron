@@ -47,9 +47,9 @@ public sealed class VirtualList : ScrollView
     private VirtualListLayout _layout;
     private RowRange _range = RowRange.Empty;
 
-    // The rows at the offset the platform last reported, while the view waits for a scroll to land there from _range's rows
-    // (feature 0033): a scroll the platform clamps and never reports must not leave the rows still on screen let go. Empty
-    // when it lies within _range.
+    // The rows at the offset the platform last reported, while a scroll it has not shown is outstanding (feature 0033): a
+    // scroll the platform clamps and never reports must not leave the rows still on screen let go. Empty when no scroll is
+    // outstanding or it lies within _range.
     private RowRange _reached = RowRange.Empty;
     private double _measuredWidth = -1;
     private double _lastScrollY;
@@ -168,7 +168,11 @@ public sealed class VirtualList : ScrollView
     public int RealisedCount => _realised.Count;
 
     /// <summary>True while the row at <paramref name="index"/> has a view, shown: for the tests that a row in view is never let go.</summary>
-    public bool IsRealised(int index) => Source is { } source && index >= 0 && index < source.Count && _realised.ContainsKey(source.RowAt(index));
+    internal bool IsRealised(int index) => RealisedViewAt(index) is not null;
+
+    /// <summary>The view of the row at <paramref name="index"/> while it has one: for the tests that a row in view is placed.</summary>
+    internal View? RealisedViewAt(int index) =>
+        Source is { } source && index >= 0 && index < source.Count && _realised.TryGetValue(source.RowAt(index), out View? view) ? view : null;
 
     public int PooledViews => _pool.Values.Sum(stack => stack.Count) + _realised.Count;
 
@@ -191,6 +195,12 @@ public sealed class VirtualList : ScrollView
         if (!IsVisible || Height <= 0)
         {
             return false;
+        }
+
+        if (Extent - Height <= VirtualListLayout.BottomTolerance)
+        {
+            // Its rows fit, to within the pixel of rounding: there is nowhere to go, and a scroll of a fraction of a pixel is not asked for.
+            return true;
         }
 
         // The scroll offset and the extent's end are both in the scroll view's space, insets included; a page is the height
@@ -416,7 +426,7 @@ public sealed class VirtualList : ScrollView
             {
                 double at = _layout.StickToBottom ? _layout.BottomOffset(Viewport) : _layout.OffsetOf(anchor);
                 RowRange range = _layout.Range(at, Height);
-                RowRange reached = _layout.Range(offset, Height);
+                RowRange reached = IsScrollOutstanding() ? _layout.Range(offset, Height) : RowRange.Empty;
                 reached = range.First <= reached.First && reached.Last <= range.Last ? RowRange.Empty : reached;
                 bool measured = Realise(source, range) | Realise(source, reached);
                 _range = range;
@@ -637,6 +647,15 @@ public sealed class VirtualList : ScrollView
         }
     }
 
+    /// <summary>Where the view is to be scrolled to, in the scroll view's space: its end while it sticks there, else its anchor's place; null when it stays.</summary>
+    private double? ScrollTarget() =>
+        _layout.StickToBottom ? Math.Max(0, Extent - Height)
+        : _restore is { } anchor ? Math.Min(_layout.OffsetOf(anchor) + TopInset, Math.Max(0, Extent - Height))
+        : null;
+
+    /// <summary>True while the platform has not yet shown the view where it is to be scrolled to.</summary>
+    private bool IsScrollOutstanding() => ScrollTarget() is { } y && Math.Abs(ScrollY - y) > ScrollTolerance;
+
     private void ApplyScroll()
     {
         if (Height <= 0)
@@ -644,10 +663,7 @@ public sealed class VirtualList : ScrollView
             return;
         }
 
-        double? target = _layout.StickToBottom ? Math.Max(0, Extent - Height)
-            : _restore is { } anchor ? Math.Min(_layout.OffsetOf(anchor) + TopInset, Math.Max(0, Extent - Height))
-            : null;
-        if (target is not { } y)
+        if (ScrollTarget() is not { } y)
         {
             return;
         }

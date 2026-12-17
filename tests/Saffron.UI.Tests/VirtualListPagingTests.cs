@@ -92,6 +92,52 @@ public sealed class VirtualListPagingTests
         InView(list).Where(index => !list.IsRealised(index)).ShouldBeEmpty();
     }
 
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void A_key_the_platform_clamps_without_a_word_leaves_every_row_in_view_shown_where_it_was(ListKey key)
+    {
+        VirtualList list = Long(lines: 100, height: 300);
+        Press(list, ListKey.PageDown, Platform.Moves);
+        Press(list, ListKey.PageDown, Platform.Moves);
+
+        Press(list, key, Platform.StaysSilent);
+        _rows.Invalidate(20);
+        Settle(list, Platform.StaysSilent);
+        LaidOutAgain(list);
+
+        InView(list).Where(index => list.RealisedViewAt(index) is not { IsVisible: true } view || view.Frame.Y != Top + (index * LineHeight)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void A_key_asks_no_scroll_of_a_list_sized_a_fraction_of_a_pixel_short_of_its_rows(ListKey key)
+    {
+        // The file view's old sizing left the list 0.75 px shorter than its extent: a key then scrolled it by that much.
+        VirtualList list = Fitting(lines: 10, slack: -0.75);
+        List<double> asked = [];
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+
+        Press(list, key, Platform.Moves);
+
+        asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_list_that_follows_its_tail_keeps_only_its_range_realised_at_its_bottom()
+    {
+        // Review of 2bad7b9, item 1. 202 rows of 22 px, 300 high, 12 and 16 px insets: the bottom is at 4172 in the rows' space
+        // (4444 less the 272 px viewport), so with the 300 px overscan rows 176 to 201 are realised, 26 of them; none kept for
+        // where the view was, since it is there.
+        VirtualList list = Long(lines: 200, height: 300, estimate: LineHeight, followsTail: true);
+        Press(list, ListKey.PageUp, Platform.Moves);
+        Press(list, ListKey.End, Platform.Moves);
+
+        _rows.AddRange(["one more", "and another"]);
+        Settle(list, Platform.Moves);
+
+        list.RealisedCount.ShouldBe(26);
+    }
+
     [Fact]
     public void A_list_that_follows_its_tail_still_follows_rows_added_after_End()
     {
@@ -177,11 +223,11 @@ public sealed class VirtualListPagingTests
         return list;
     }
 
-    private VirtualList Fitting(int lines)
+    private VirtualList Fitting(int lines, double slack = 0)
     {
         VirtualList list = Built(lines);
         ((IView)list).Arrange(new Rect(0, 0, Width, 400));
-        ((IView)list).Arrange(new Rect(0, 0, Width, list.Extent));
+        ((IView)list).Arrange(new Rect(0, 0, Width, list.Extent + slack));
         Settle(list, Platform.Moves);
         return list;
     }
@@ -201,6 +247,14 @@ public sealed class VirtualListPagingTests
         };
         ((IScrollViewController)list).ScrollToRequested += (_, args) => _asked.Add(args.ScrollY);
         return list;
+    }
+
+    /// <summary>Gives the list and its canvas stand-in handlers and lays them out, so the rows are placed.</summary>
+    private static void LaidOutAgain(VirtualList list)
+    {
+        LaidOut.Attach(list);
+        ((IView)list).Measure(Width, list.Height);
+        ((IView)list).Arrange(new Rect(0, 0, Width, list.Height));
     }
 
     private void Press(VirtualList list, ListKey key, Platform platform)

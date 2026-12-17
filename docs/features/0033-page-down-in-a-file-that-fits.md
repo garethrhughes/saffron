@@ -57,7 +57,10 @@ None.
 
 ## Decisions
 
-None yet.
+- **D-1** A paging key pages by the height the rows are seen through (`Viewport`, the list's height less its insets), not the
+  list's whole height: paging by the whole height passed over 28 px of rows in the file view. Accepted on record.
+- **D-2** The transcript's paging changes too, since it shares `HandleKey`: a page is 28 px less, and Home and Page Up reach the
+  very top of its inset. Accepted on record.
 
 ## As built
 
@@ -69,7 +72,7 @@ None yet.
 | `HandleKey` pages with `Height` against `BottomOffset(Height)`, mixing the scroll view's space (insets in) with the rows' space | **Yes**, on a file longer than the view: Page Up and Home stopped at 12 px (the top inset), not 0; End stopped 28 px (both insets) short of the end; Page Down paged by the whole height, passing over the rows under the insets | `VirtualListPagingTests`: `Page_Down_then_Page_Up_returns_a_long_list_to_its_top`, `Home_returns_a_long_list_to_its_top`, `End_shows_the_last_row_and_the_space_under_it`, `Page_Down_moves_a_long_list_by_the_height_its_rows_are_seen_through` |
 | `StickToBottom` set on a list that does not follow its tail | **No.** `VirtualListLayout.StickToBottom` already reads false whenever `FollowsTail` is false; every key on a list that fits leaves it false | `A_key_never_sets_a_list_whose_rows_fit_to_stick_to_its_bottom` (green before the fix; kept as a guard) |
 | `Refresh` takes its range from the layout (the anchor still to be scrolled to), not from the `ScrollY` the platform reached | **Yes**, when the platform clamps a scroll and reports nothing (GTK raises no change for a value it leaves as it was): the next refresh realised the rows at the target and let go the 11 to 14 rows still on screen after Home and End. A platform that reports its old offset was already handled | `A_key_the_platform_clamps_without_a_word_leaves_every_row_in_view_realised_when_the_list_next_refreshes` (red for Home and End); `A_key_the_platform_clamps_leaves_every_row_in_view_realised` (green before; a guard) |
-| `ReleaseOutside` lets go an on-screen row | **Yes**, as the consequence of the lead above, not on its own | the same tests |
+| `ReleaseOutside` lets go an on-screen row | **Yes**, as the consequence of the lead above, not on its own; it cannot happen on a list that fits, whose rows all lie within the range at any offset it can reach | the same tests |
 
 **What changed** (`src/Saffron.UI/Controls/VirtualList.cs` only; `DialogHost` is unchanged, it now reads the right extent):
 
@@ -77,29 +80,39 @@ None yet.
 - `HandleKey` computes the target in the scroll view's space against `BottomOffset(Viewport)`, which is `Extent - Height`, and pages
   by `Viewport`, the height the rows are seen through, so the row under the bottom edge comes to the top and none is passed over in
   the insets. Above the first row the anchor keeps how far into the top inset it is (`AnchorAtScroll`), so Home and Page Up reach 0.
-- `Refresh` also realises the rows at the offset the platform last reported (`_reached`) while they lie outside the range it is
-  scrolling to; they are kept, placed and searched for focus like the range's rows, and go once a scroll lands and the range is taken
-  again from there.
-- `IsRealised(int)` is new, for the tests.
+- `HandleKey` asks no scroll of a list whose extent is within a pixel of its height (`VirtualListLayout.BottomTolerance`): its rows fit.
+- `Refresh` also realises the rows at the offset the platform last reported (`_reached`) while a scroll it has not shown is
+  outstanding (`IsScrollOutstanding`, from the same `ScrollTarget` that `ApplyScroll` scrolls to) and those rows lie outside the range
+  it is scrolling to; they are kept, placed and searched for focus like the range's rows, and go once the scroll lands. A list at its
+  target, such as the transcript at its bottom, keeps only its range (review of 2bad7b9, item 1).
+- `IsRealised(int)` and `RealisedViewAt(int)` are new and internal, for the tests.
 
 **How each criterion is met** (`tests/Saffron.UI.Tests/VirtualListPagingTests.cs`; the stand-in platform moves the view as far as the
 extent allows, reports the offset it had, or says nothing):
 
 - **AC-1.** `A_key_leaves_a_list_whose_rows_fit_at_its_top`, `A_key_leaves_every_row_of_a_list_whose_rows_fit_realised` and
-  `A_key_never_sets_a_list_whose_rows_fit_to_stick_to_its_bottom`, each for all six keys. These were green before the fix with a list
-  laid out at its extent: the live symptom needs the scroll range that AC-3's defect left, and AC-3's fix removes it.
-- **AC-2.** The two clamped-platform theories above, all six keys, on a 100-line list paged twice first.
+  `A_key_never_sets_a_list_whose_rows_fit_to_stick_to_its_bottom`, each for all six keys; green before the fix with a list laid out
+  at its extent. `A_key_asks_no_scroll_of_a_list_sized_a_fraction_of_a_pixel_short_of_its_rows` sizes the list as the old file view
+  did, 0.75 px short, and was red for Page Down, Line Down and End: the old code asked `ScrollToAsync(0, 0.75)` of a file that fits.
+- **AC-2.** The two clamped-platform theories above, all six keys, on a 100-line list paged twice first, and
+  `A_key_the_platform_clamps_without_a_word_leaves_every_row_in_view_shown_where_it_was`, which lays the list out and checks each
+  row in view is visible at the top inset plus its top (red for Home and End with the placing of `_reached` rows taken out).
 - **AC-3.** `FileViewTests.Once_every_line_is_measured_the_text_is_as_tall_as_its_lines`, through the real `DialogHost`.
 - **AC-4.** `Page_Down_moves_a_long_list_by_the_height_its_rows_are_seen_through`, `Page_Down_shows_the_rows_under_the_view`,
   `Page_Down_then_Page_Up_returns_a_long_list_to_its_top`, `Home_returns_a_long_list_to_its_top`,
   `End_shows_the_last_row_and_the_space_under_it`; the existing `FileViewTests` scroll-key tests pass. "The view's height" is read as
   the height the rows are seen through (`Viewport`), not the list's whole height: paging by the whole height skipped 28 px of rows.
-- **AC-5.** `A_list_that_follows_its_tail_still_follows_rows_added_after_End`, and every existing transcript test
+- **AC-5.** `A_list_that_follows_its_tail_still_follows_rows_added_after_End`,
+  `A_list_that_follows_its_tail_keeps_only_its_range_realised_at_its_bottom` (26 rows, not 27; red before item 1's fix), and every
+  existing transcript test
   (`CardIntoViewTests`, `VirtualListPlaceTests`, `VirtualListLayoutTests`) passes unchanged.
 
 **Left as it is.** End on a long file whose rows below the view are still estimates lands where the estimates put the end; the rows
 it then measures can leave the end a few pixels under the fold until End is pressed again (a list read from its top does not follow
 its end). Not in this brief's criteria. `BringIntoView` keeps its own arithmetic; no file view key uses it.
 
-**Not proven live.** The tests stand in for GTK; the owner's S4c-D2 check in `scripts/fidelity/check-live.sh` is the proof on the
-platform.
+**The blank row's exact GTK mechanism is unknown.** No test made the old code let go row 0 of a list that fits. What is known: the old
+sizing left the file view 0.75 px (in the live run about 2 px) short of its rows, and a paging key then sent `ScrollToAsync(0, 0.75)`
+to a file that fits; the fix sizes the list to its true extent and asks no scroll of a list within a pixel of fitting.
+
+**Not proven live** until the owner's S4c-D2 check in `scripts/fidelity/check-live.sh` passes; the tests stand in for GTK.
