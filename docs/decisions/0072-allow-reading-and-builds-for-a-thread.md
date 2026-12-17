@@ -2,7 +2,7 @@
 
 **Status:** Accepted, by the owner (Gareth Hughes), 2026-12-17, as a security exception: answering postmortem 0002's
 recommendation 8, "Allow for this thread (Recommended)", then of issue #42, "yes lets implement with create-feature". The
-residual risk this leaves is to be accepted by the owner once infosec has reviewed the build (feature 0031).
+residual risk this leaves (R-083) was accepted by the owner on 2026-12-18, after infosec reviewed the build (feature 0031).
 **Amends:** feature 0003 section 4.3 (Always allow stores the exact text of a plain command only; prefix rules deferred
 "until a positive allowlist of safe forms is designed"), and feature 0023 AC-11 (Allow for this thread, which covers the
 project's named commands only).
