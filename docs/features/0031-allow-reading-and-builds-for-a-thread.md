@@ -1,7 +1,7 @@
 # 0031 — A thread can allow reading, and builds and tests, without asking each time
 
 **Date:** 2026-12-17
-**Status:** Built (2026-12-17), awaiting review and infosec
+**Status:** Built (2026-12-17); reviewer PASS WITH COMMENTS and infosec APPROVED WITH COMMENTS after four rounds, fixed; R-083 accepted by the owner, 2026-12-18; merged
 **Source:** Issue #42; postmortem 0002, recommendation 8; the owner, 2026-12-17: "Allow for this thread (Recommended)", then
 "yes lets implement with create-feature".
 **Decision:** [ADR 0072](../decisions/0072-allow-reading-and-builds-for-a-thread.md) (a security exception: the owner accepts
