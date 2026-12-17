@@ -28,10 +28,11 @@
 # chip lists Saffron's own Build with review under the heading Saffron (S4b-0). The sixth, feature, is slice 4's exit
 # (feature 0018, AC-10; ADR 0061, point 8): with a HOME of its own, on a third throwaway project that has a check command
 # and, in its .saffron, the Feature cycle and its four agents that Saffron shipped until ADR 0071 (copied from the tests'
-# fixture, tests/Saffron.Engine.Tests/FeatureCycle), Feature cycle runs from a task to "ready to commit"; the driver
-# approves each gate as a person would and allows the check each time it runs (S4c-1). Its developer and reviewer are
-# Saffron's shipped ones, not ones written for the check, so it costs the most of the six launches. It runs only when
-# PHASES names it.
+# fixture, tests/Saffron.Engine.Tests/FeatureCycle), Feature cycle runs from a task to "ready to commit"; Saffron's own
+# check before the change fails first (tests.sh needs greet.sh) and the driver answers it Carry on (feature 0023, AC-8,
+# AC-9), then approves each workflow gate as a person would and allows the check each time it runs (S4c-1). Its
+# developer and reviewer are Saffron's shipped ones, not ones written for the check, so it costs the most of the six
+# launches. It runs only when PHASES names it.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)

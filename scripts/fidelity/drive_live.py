@@ -23,9 +23,10 @@ data folder:
           section runs sower then reaper; both step header rows show their outcome, and reaper returns the word sower
           returned, which it was given only through with: (feature 0013, AC-1, AC-5, AC-6, AC-8)
   feature  slice 4's exit (feature 0018, AC-10; ADR 0061, point 8), on a third project with a HOME of its own: the
-          Feature cycle check-live.sh wrote into its .saffron (ADR 0071) runs from a task to "ready to commit", each
-          gate approved as a person would, the project's check command allowed once each time it runs; the strip and
-          Stages are looked at on the way (S4c-1)
+          Feature cycle check-live.sh wrote into its .saffron (ADR 0071) runs from a task to "ready to commit": Saffron's
+          own check before the change runs first and fails (tests.sh needs the greet.sh still to build), its question is
+          answered Carry on (feature 0023, AC-8, AC-9), then each workflow gate is approved as a person would, the
+          project's check command allowed once each time it runs; the strip and Stages are looked at on the way (S4c-1)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
@@ -1356,6 +1357,20 @@ def shipped_listed():
 
 FEATURE_TASK = ("S4C1 Add greet.sh to this project: a POSIX sh script that prints Hello, then its first argument (so "
                 "sh greet.sh World prints Hello, World). tests.sh already checks it; keep the change that small.")
+# Saffron's own check before the change (feature 0023, AC-8 to AC-10; src/Saffron.Core/Workflows/StartingCheck.cs): a
+# workflow that runs project.commands.check, other than as its first block, runs it once on the starting tree as the run
+# step "baseline" and, when it fails, asks with the gate "baseline-gate", whose card says Carry on where a sign-off says
+# Approve (RunSentences.CarryOn). Neither is a Feature cycle step.
+BASELINE = "baseline"
+BASELINE_GATE = "baseline-gate"
+OWN_STEPS = (BASELINE, BASELINE_GATE)
+CARRY_ON = "Carry on"
+
+
+def gate_requests(tid):
+    """The step each gate's request names, in order: the request event's payload is RequestPayload.ForGate(step), kind
+    "gate" and step the gate's id (ThreadEngine.Gates.cs)."""
+    return [p.get("step") for _, _, p in events(tid, ("request",)) if p.get("kind") == "gate"]
 
 
 def in_group(group, name):
@@ -1386,17 +1401,44 @@ def strip_and_stages(tid):
 
 def s4c1(attempt):
     looked = {"done": False}
+    carried = {"done": False}
+    # The gate the driver could not answer (its button not shown, or pressed and no answer written): not the model's doing.
+    unanswered = {"step": None}
+
+    def answered(step, button):
+        """Presses button on step's card; true only once the engine wrote that gate's step_finished, so a refused answer
+        ends the drive at once (ThreadEngine.Gates.cs writes the decision and the gate's step_finished together)."""
+        before = len(outputs(tid, step))
+        unanswered["step"] = step
+        if not answer(button) or not wait_for(lambda: len(outputs(tid, step)) > before, 20):
+            return False
+        unanswered["step"] = None
+        return True
 
     def approve(reason, count):
-        if reason != "gate" or not wait_for(lambda: find("Approve") is not None, 10):
+        if reason != "gate":
+            return False
+        step = (gate_requests(tid)[-1:] or [None])[0]
+        # The project's tests.sh fails until greet.sh exists, so Saffron's own check before the change always asks first. A
+        # person carries on: the failure is the feature still to build. Told apart by the request's step, not by order.
+        if step == BASELINE_GATE:
+            if not wait_for(lambda: find(CARRY_ON) is not None, 10):
+                unanswered["step"] = step
+                return False
+            shot("s4c-baseline-gate")
+            carried["done"] = answered(step, CARRY_ON)
+            return carried["done"]
+        if not wait_for(lambda: find("Approve") is not None, 10):
+            unanswered["step"] = step
             return False
         if not looked["done"]:
             looked["done"] = True
             strip_and_stages(tid)
             if not wait_for(lambda: find("Approve") is not None, 10):
+                unanswered["step"] = step
                 return False
         shot(f"s4c-gate-{count}")
-        return answer("Approve")
+        return answered(step, "Approve")
     tid = start_workflow("S4c-1", "Feature cycle", FEATURE_TASK, project="featureProject")
     if tid is None:
         return None
@@ -1404,9 +1446,28 @@ def s4c1(attempt):
     steps = finished_steps(tid)
     ran = [step for step, _, outcome in steps if outcome == "completed"]
     skipped = [p.get("step") for _, _, p in events(tid, ("skipped",))]
+    gates = gate_requests(tid)
+    # Not the model's doing: the driver could not answer a gate, so the scenario is not tried again.
+    if BASELINE_GATE in gates and (not carried["done"] or outputs(tid, BASELINE_GATE) == []):
+        return record("S4c-1", "Saffron's own check before the change fails and is answered Carry on (feature 0023, AC-8, AC-9)", "fail",
+                      f"state {final}; cards {met}; gate requests {gates}; {CARRY_ON} shown {find(CARRY_ON) is not None}; "
+                      f"answer written {outputs(tid, BASELINE_GATE) != []}")
+    if unanswered["step"] is not None:
+        return record("S4c-1", f"the workflow gate {unanswered['step']} is answered Approve and its answer is written", "fail",
+                      f"state {final}; cards {met}; gate requests {gates}; Approve shown {find('Approve') is not None}; "
+                      f"answers written for it {len(outputs(tid, unanswered['step']))}")
     if final != "done" or "rounds_exhausted" in met:
         shot(f"s4c-end-{tid[-6:]}")
         raise ModelMiss(f"state {final}; cards {met}; steps {steps}")
+    # The check before the change ran first and failed (tests.sh fails until greet.sh exists: expected here), and its
+    # question was answered Carry on, written as the gate's decision accept (StartingCheck.CarryOn).
+    baseline_exits = [o.get("exit_code") for o in outputs(tid, BASELINE)]
+    baseline_answers = [o.get("decision") for o in outputs(tid, BASELINE_GATE)]
+    baseline_met = (steps[:1] == [(BASELINE, None, "completed")] and len(baseline_exits) == 1 and baseline_exits[0] not in (0, None)
+                    and gates[:1] == [BASELINE_GATE] and baseline_answers == ["accept"] and carried["done"])
+    # The Feature cycle's own steps and gates, without Saffron's check before the change.
+    flow = [step for step in ran if step not in OWN_STEPS]
+    workflow_gates = [step for step in gates if step not in OWN_STEPS]
     checks = [o.get("exit_code") for o in outputs(tid, "check")]
     verdicts = [o.get("verdict") for o in outputs(tid, "reviewer")]
     written = [p.get("path") for _, _, p in events(tid, ("report_written",))]
@@ -1417,10 +1478,12 @@ def s4c1(attempt):
     # The closing review of the tree as it will be committed runs last, after the decision log (ADR 0063).
     needed = ["intake", "brief_ok", "developer", "check", "reviewer", "infosec", "decisions", "final_review"] + ([] if trivial else ["architect", "proposal_ok"])
     accounted = all(step in ran for step in needed) and "infosec" not in skipped and "final_review" not in skipped
+    ok("S4c-1", "Saffron's own check before the change runs first, fails (tests.sh needs greet.sh: expected here) and is answered Carry on (feature 0023, AC-8, AC-9)",
+       baseline_met, f"first finished {steps[:1]}; exit {baseline_exits}; gate requests {gates}; answered {baseline_answers}; {CARRY_ON} pressed {carried['done']}")
     ok("S4c-1", "Feature cycle runs from the task to its report: intake, sign-off, (architect, sign-off), developer, check, reviewer, infosec, decision-log, final review, report (feature 0018, AC-9, AC-10)",
-       accounted and ran[:2] == ["intake", "brief_ok"] and [step for step in ran if step != "report"][-2:] == ["decisions", "final_review"]
-       and checks[-1:] == [0] and verdicts[-1:] in (["pass"], ["pass_with_comments"]) and met.count("gate") >= 1 and greet != "",
-       f"completed {ran}; skipped {skipped}; check exits {checks}; verdicts {verdicts}; cards {met}; greet.sh written {greet != ''}")
+       accounted and flow[:2] == ["intake", "brief_ok"] and [step for step in flow if step != "report"][-2:] == ["decisions", "final_review"]
+       and checks[-1:] == [0] and verdicts[-1:] in (["pass"], ["pass_with_comments"]) and len(workflow_gates) >= 1 and greet != "",
+       f"completed {flow}; skipped {skipped}; check exits {checks}; verdicts {verdicts}; cards {met}; workflow gates {workflow_gates}; greet.sh written {greet != ''}")
     # Infosec's final review of 4c, M-1; review of 3206997, Major 2: the Done row keeps "ready to commit" at its right and
     # names the security review's last verdict on a line under its name, which its accessible name reads after the label.
     done_label = lambda: next((found for _, _, found, _ in entries()
