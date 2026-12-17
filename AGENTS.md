@@ -133,6 +133,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   ([0055](docs/decisions/0055-slice-4as-decisions.md); R-063 accepted by the owner).
 - A workflow's `run` of a project command can be `optional: true`; the shipped workflows run without a check command and say no tests ran; the Scratchpad is unchanged ([0064](docs/decisions/0064-a-workflows-check-command-is-optional.md), owner, 2026-12-14).
 - Saffron's own root ships only the `developer`, `reviewer` and `workflow-author` agents, the `saffron-workflows` skill and Build with review; Feature cycle and its four agents are the user's to write, and the engine features built for it are tested on a fixture ([0071](docs/decisions/0071-saffron-ships-only-developer-reviewer-and-workflow-author.md), owner, 2026-12-15).
+- A thread can allow reading commands, and known builds and tests, from the approval card: a positive allowlist of parsed forms, failing closed, never git, never the network, shown on the thread and withdrawable ([0072](docs/decisions/0072-allow-reading-and-builds-for-a-thread.md), owner, security exception; feature 0031).
 - A stray file in the CLI preflight canary is named and, if only plain files were added, can be allowed per pin and
   exact file set, not Blocked; amends 0020 ([0060](docs/decisions/0060-a-stray-file-in-the-canary-is-not-blocked.md),
   [feature 0017](docs/features/0017-the-canary-names-a-stray-file.md); R-068 accepted by the owner, 2026-12-10).

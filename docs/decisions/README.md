@@ -73,5 +73,6 @@
 | [0069](0069-workflow-loops-escape-when-stuck.md) | A loop ends and asks when a round changes nothing or an agent returns `blocked`; a `run` step reports failing tests and can be judged against a baseline; amends 0010 and 0058; amended: `blocked` only when stuck, and a changed round is still reviewed | Accepted (owner) | 2026-12-15 |
 | [0070](0070-a-small-model-names-each-thread.md) | After a thread starts, the provider's smallest model names it from its task, with no tools, project or session; the first line stays on any failure | Accepted (owner) | 2026-12-15 |
 | [0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md) | Saffron's own root ships only the developer, reviewer and workflow-author agents, the saffron-workflows skill and Build with review; Feature cycle and its four agents are dropped (amends 0061 point 6) | Accepted (owner) | 2026-12-15 |
+| [0072](0072-allow-reading-and-builds-for-a-thread.md) | A thread can allow reading commands, and known builds and tests, from the approval card, parsed against a positive allowlist and failing closed; shown and withdrawable; amends feature 0003 section 4.3 and feature 0023 AC-11 | Accepted (owner, security exception) | 2026-12-17 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
