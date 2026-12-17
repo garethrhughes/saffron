@@ -1,7 +1,7 @@
 # 0018 — Slice 4c: the workflow strip, the Stages view and Feature cycle
 
 **Date:** 2026-12-14
-**Status:** Built (2026-12-14). All four streams are merged: A 575adf4, B b63d517, C c29da28, D c724466. Each had a reviewer pass and the file read had two infosec rounds; R-069 and R-070 accepted by the owner. As built in [ADR 0061](../decisions/0061-slice-4cs-decisions.md)'s amendment. Infosec over the whole part is running; the owner's live S4c-1 is slice 4's exit.
+**Status:** Built (2026-12-14). All four streams are merged: A 575adf4, B b63d517, C c29da28, D c724466. Each had a reviewer pass and the file read had two infosec rounds; R-069 and R-070 accepted by the owner. As built in [ADR 0061](../decisions/0061-slice-4cs-decisions.md)'s amendment. Infosec over the whole part is running. Slice 4's exit is met: the owner's live S4c-1 passed every check on 2026-12-17 (`PHASES=feature check-live.sh`; Feature cycle from the tests' fixture since ADR 0071).
 **Source:** Manual: Gareth Hughes, 2026-12-14, "Start 4c". Scope from [ADR 0051](../decisions/0051-slice-4-in-three-parts.md);
 decisions in [ADR 0061](../decisions/0061-slice-4cs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
 **Related proposal:** [0001](../proposals/0001-architecture-plan.md) §11, §14 (role table), §16
