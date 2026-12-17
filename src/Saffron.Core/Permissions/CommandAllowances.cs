@@ -22,19 +22,22 @@ public static partial class CommandAllowances
         return held.Contains(needed) || (needed == ThreadAllowance.Reading && held.Contains(ThreadAllowance.BuildsAndTests));
     }
 
-    /// <summary>The allowance that covers <paramref name="command"/>, or null when none does or it cannot be read.</summary>
     /// <summary>
     /// The shell's own commands, which no program on the search path can stand in for (round 2, infosec L-3).
     /// </summary>
     private static readonly HashSet<string> Builtins = new(StringComparer.Ordinal) { "cd", "echo", "pwd", "true" };
 
-    /// <summary>The allowance that covers <paramref name="command"/> by its text alone, or null when none does or it cannot be read.</summary>
-    public static ThreadAllowance? Classify(string command) => Classify(command, static _ => true);
+    /// <summary>
+    /// The allowance that covers <paramref name="command"/> by its text alone, or null when none does or it cannot be read.
+    /// For tests only (round 3, infosec N-4): every program counts as found.
+    /// </summary>
+    internal static ThreadAllowance? Classify(string command) => Classify(command, static _ => true);
 
     /// <summary>
     /// The allowance that covers <paramref name="command"/>, or null when none does or it cannot be read. Round 2 (infosec
     /// L-3): every reading program, and <c>timeout</c>, must be one <paramref name="systemProgram"/> finds in the system's own
-    /// folders; a shell builtin needs no lookup; a build's program is found wherever the toolchains put it.
+    /// folders; a shell builtin needs no lookup, except under <c>timeout</c>, which runs a program by that name (round 3,
+    /// infosec N-2); a build's program is found wherever the toolchains put it.
     /// </summary>
     public static ThreadAllowance? Classify(string command, Func<string, bool> systemProgram)
     {
@@ -53,14 +56,15 @@ public static partial class CommandAllowances
                 return null;
             }
 
-            if (words.Count != parts[index].Count && !systemProgram(Timeout))
+            bool underTimeout = words.Count != parts[index].Count;
+            if (underTimeout && !systemProgram(Timeout))
             {
                 return null;
             }
 
             string program = words[0].Text;
             IReadOnlyList<ShellWord> arguments = [.. words.Skip(1)];
-            if (arguments.Any(argument => NamesADevice(argument.Text)))
+            if (arguments.Any(argument => ReachesOutside(argument) || NamesADevice(Tidy(argument.Text)) || NamesAProcessRoot(Tidy(argument.Text))))
             {
                 return null;
             }
@@ -72,7 +76,7 @@ public static partial class CommandAllowances
             }
 
             if (!ReadingPrograms.TryGetValue(program, out Func<IReadOnlyList<ShellWord>, bool>? accepts) || !accepts(arguments)
-                || (!Builtins.Contains(program) && !systemProgram(program)))
+                || ((underTimeout || !Builtins.Contains(program)) && !systemProgram(program)))
             {
                 return null;
             }
@@ -105,6 +109,63 @@ public static partial class CommandAllowances
 
     // Builds and tests (feature 0031): the first part only, with the arguments BuildArguments lists (round 2, infosec M-1).
 
+    /// <summary>Round 3 (B3): the word with every <c>//</c> made one slash and every <c>/./</c> taken out, as the system reads a path.</summary>
+    private static string Tidy(string word)
+    {
+        string tidied = word;
+        string previous;
+        do
+        {
+            previous = tidied;
+            tidied = tidied.Replace("//", "/", StringComparison.Ordinal).Replace("/./", "/", StringComparison.Ordinal);
+        }
+        while (tidied != previous);
+
+        return tidied;
+    }
+
+    /// <summary>
+    /// Round 3 (B3): a glob in a word that names a place outside the folder: a path from the root, after an option's
+    /// <c>=</c> or <c>:</c> or a short option, or one that climbs with <c>..</c>. What it expands to cannot be checked.
+    /// </summary>
+    private static bool ReachesOutside(ShellWord word) =>
+        word.HasGlob && (Rooted(word.Text) || word.Text.Split('/').Contains(".."));
+
+    /// <summary>Whether a <c>/</c> in the word starts a path from the root.</summary>
+    private static bool Rooted(string word)
+    {
+        for (int at = word.IndexOf('/', StringComparison.Ordinal); at >= 0; at = word.IndexOf('/', at + 1))
+        {
+            if (RootedAt(word[..at]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a path that follows <paramref name="before"/> in a word starts from the root (or climbs to it).</summary>
+    private static bool RootedAt(string before) =>
+        before.Length == 0 || before[^1] is '=' or ':' || before.EndsWith("..", StringComparison.Ordinal) || ShortOption().IsMatch(before);
+
+    /// <summary>
+    /// Round 3 (B3): a word that reaches another process's view of the system through <c>/proc</c>: its <c>root</c>,
+    /// <c>cwd</c>, <c>fd</c> or <c>map_files</c> (<c>/proc/self/root/dev/zero</c>, <c>/proc/self/fd/0</c>).
+    /// </summary>
+    private static bool NamesAProcessRoot(string word)
+    {
+        for (int at = word.IndexOf("/proc/", StringComparison.Ordinal); at >= 0; at = word.IndexOf("/proc/", at + 1, StringComparison.Ordinal))
+        {
+            if (RootedAt(word[..at]) && word[(at + 6)..].Split('/').Skip(1).Any(segment => segment is "root" or "cwd" or "fd" or "map_files" or "task"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Round 2 (infosec L-5): a word that names a device other than <c>/dev/null</c> (<c>/dev/zero</c>, <c>/dev/tty</c>, the
     /// folder itself), alone, after an option's <c>=</c> or <c>:</c>, after a short option, or reached by climbing with
@@ -115,9 +176,7 @@ public static partial class CommandAllowances
         for (int at = word.IndexOf("/dev", StringComparison.Ordinal); at >= 0; at = word.IndexOf("/dev", at + 1, StringComparison.Ordinal))
         {
             bool whole = at + 4 == word.Length || word[at + 4] == '/';
-            string before = word[..at];
-            bool rooted = before.Length == 0 || before[^1] is '=' or ':' || before.EndsWith("..", StringComparison.Ordinal) || ShortOption().IsMatch(before);
-            if (whole && rooted && !string.Equals(word[at..], "/dev/null", StringComparison.Ordinal))
+            if (whole && RootedAt(word[..at]) && !string.Equals(word[at..], "/dev/null", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -138,7 +197,7 @@ public static partial class CommandAllowances
         ["grep"] = Grep,
         ["egrep"] = Grep,
         ["fgrep"] = Grep,
-        ["rg"] = arguments => Options.Rg.Accepts(arguments),
+        ["rg"] = arguments => Options.Rg.Operands(arguments) is { } operands && !operands.Any(IsTheRoot),
         ["cat"] = arguments => Options.Cat.Accepts(arguments),
         ["head"] = arguments => Options.Head.Accepts(arguments),
         ["tail"] = arguments => Options.Tail.Accepts(arguments),
@@ -162,9 +221,14 @@ public static partial class CommandAllowances
 
     /// <summary>
     /// grep's operands (D-3): a glob is allowed in a file operand, never in the pattern: the first operand when no
-    /// <c>-e</c> or <c>-f</c> gives one, nor an argument of those options.
+    /// <c>-e</c> or <c>-f</c> gives one, nor an argument of those options. Round 3 (B3): and no operand is the root, whose
+    /// search would reach <c>/dev</c>.
     /// </summary>
-    private static bool Grep(IReadOnlyList<ShellWord> arguments) => Options.Grep.Accepts(arguments, patternOptions: "ef", patternLongOptions: ["--regexp", "--file"]);
+    private static bool Grep(IReadOnlyList<ShellWord> arguments) =>
+        Options.Grep.Operands(arguments, patternOptions: "ef", patternLongOptions: ["--regexp", "--file"]) is { } operands && !operands.Any(IsTheRoot);
+
+    /// <summary>Round 3 (B3): an operand that is the root, however written (<c>/</c>, <c>//</c>, <c>/.</c>).</summary>
+    private static bool IsTheRoot(ShellWord operand) => Tidy(operand.Text).TrimEnd('.').Trim('/').Length == 0 && operand.Text.StartsWith('/');
 
     /// <summary>
     /// GNU find, positive: paths, then only the tests, options, operators and actions listed here, each with the arguments it

@@ -387,6 +387,73 @@ public sealed class ThreadAllowanceTests : IAsyncDisposable
             .ShouldBe(["c1/user/allowance:reading", "c2/thread_allowance/allowance:reading"]);
     }
 
+    // Round 3 (reviewer B5): giving Reading leaves a waiting build's card, which Reading does not cover.
+    [Fact]
+    public async Task Giving_reading_leaves_a_waiting_builds_card()
+    {
+        RunCall first = Run("c1", Reading);
+        RunCall build = Run("c2", Build);
+        TaskCompletionSource firstShown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = new FakeTurn().Session().Emit(first.Started).Emit(build.Started)
+            .Host(async (host, cancellationToken) =>
+            {
+                Task running = first.RunAsync(host, cancellationToken);
+                await firstShown.Task.WaitAsync(cancellationToken);
+                await Task.WhenAll(running, build.RunAsync(host, cancellationToken));
+            })
+            .Emit(first.Result).Emit(build.Result)
+            .Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted());
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(turn);
+        ThreadId thread = await _fixture.StartThreadAsync("Look around");
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        long firstRequest = view.Approval!.RequestSeq;
+        firstShown.SetResult();
+        await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 1 });
+
+        (await _fixture.Engine.Threads.AnswerAsync(thread, firstRequest, ApprovalAnswer.AllowForThread, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+
+        (await first.Replied.WaitAsync(Token)).Allowed.ShouldBeTrue();
+        await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 0, Input: Build });
+        build.Replied.IsCompleted.ShouldBeFalse();
+    }
+
+    // Round 3 (reviewer B5): giving an allowance settles only its own thread's waiting commands.
+    [Fact]
+    public async Task Giving_an_allowance_leaves_a_covered_card_in_another_thread()
+    {
+        RunCall first = Run("c1", Reading);
+        (ThreadId thread, ThreadView view) = await WaitingAsync(first);
+        await using (view)
+        {
+            RunCall other = Run("c2", Reading);
+            _fixture.Provider.Enqueue(Running(other));
+            ThreadId second = await _fixture.StartThreadAsync("Another");
+            await using ThreadView otherView = _fixture.Observe(second);
+            await otherView.WaitForAsync(seen => seen.Approval is not null);
+
+            (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowForThread, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+
+            (await first.Replied.WaitAsync(Token)).Allowed.ShouldBeTrue();
+            other.Replied.IsCompleted.ShouldBeFalse();
+            otherView.Approval.ShouldNotBeNull();
+        }
+    }
+
+    // Round 3 (reviewer B6): the engine asks the fixture's fixed set of system programs, not the host's folders.
+    [Fact]
+    public async Task A_reading_program_the_system_folders_do_not_hold_is_offered_no_allowance()
+    {
+        _fixture.Programs = new SystemPrograms(() => [], path => path is "/usr/bin/head");
+
+        (_, ThreadView view) = await WaitingAsync(Run("c1", "cat notes.txt | head"));
+        await using (view)
+        {
+            view.Approval!.Allowance.ShouldBeNull();
+        }
+    }
+
     // Round 2 (infosec L-4): the card names the folder a command starts in when it is not the working folder.
     [Fact]
     public async Task A_card_names_the_folder_the_command_starts_in_when_it_is_not_the_working_folder()

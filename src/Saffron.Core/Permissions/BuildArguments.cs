@@ -83,7 +83,8 @@ internal static partial class BuildArguments
                 continue;
             }
 
-            if (operand || !PathOperand().IsMatch(word))
+            // Round 3 (B4): the bare path, like --solution's, has no ".." segment.
+            if (operand || !PathOperand().IsMatch(word) || word.Split('/').Contains(".."))
             {
                 return false;
             }

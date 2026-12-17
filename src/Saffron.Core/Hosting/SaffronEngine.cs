@@ -97,6 +97,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 
     /// <summary>How the registry proxy resolves names and connects (feature 0025, AC-4). The system's, unless a test gives another.</summary>
     public Commands.Registry.IRegistryNetwork RegistryNetwork { get; init; } = new Commands.Registry.SystemRegistryNetwork();
+
+    /// <summary>
+    /// Feature 0031, round 3 (B6): which programs the system's own folders hold, for the thread allowances. The host's
+    /// (<see cref="Permissions.SystemPrograms"/> over the user's toolchain folders) unless a test gives a fixed set.
+    /// </summary>
+    public Permissions.SystemPrograms? Programs { get; init; }
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -239,6 +245,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Toolchains = _toolchains,
             Registries = _registries,
             SaffronRoot = options.SaffronRoot,
+            Programs = options.Programs,
         };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());

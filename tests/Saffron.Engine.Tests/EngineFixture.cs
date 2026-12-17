@@ -86,6 +86,22 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>How long a workflow's run step may run (feature 0016, section 6); a test of the timeout sets it short before the engine is made.</summary>
     public TimeSpan RunStepTimeout { get; set; } = Saffron.Core.Commands.CommandRunner.LongestTimeout;
 
+    /// <summary>
+    /// Feature 0031, round 3 (B6): the programs the system's own folders hold, a fixed set so that no engine test depends on
+    /// what the host has installed. A test that needs another sets it before the engine is made.
+    /// </summary>
+    public Saffron.Core.Permissions.SystemPrograms Programs { get; set; } =
+        new(() => [], path => FixedSystemPrograms.Contains(path, StringComparer.Ordinal));
+
+    private static readonly string[] FixedSystemPrograms =
+    [
+        .. new[]
+        {
+            "grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "ls", "stat", "pwd", "true", "echo", "file", "find", "sed", "sort", "uniq",
+            "cut", "tr", "diff", "which", "timeout",
+        }.Select(program => "/usr/bin/" + program),
+    ];
+
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
 
@@ -151,6 +167,7 @@ public sealed class EngineFixture : IAsyncDisposable
             Signals = Signals,
             RunStepTimeout = RunStepTimeout,
             RegistrySocketFolder = RegistrySocketFolder,
+            Programs = Programs,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

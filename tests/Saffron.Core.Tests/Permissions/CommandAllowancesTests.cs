@@ -295,6 +295,82 @@ public sealed class CommandAllowancesTests
         CommandAllowances.Classify(command).ShouldBeNull();
     }
 
+    // Round 3, D-21: each reading program's options are a positive list, with each option's arity, matched exactly.
+    [Theory]
+    [InlineData("grep --line-number --ignore-case x f")]
+    [InlineData("grep -rn --exclude-dir=bin X src")]
+    [InlineData("grep -rn --exclude-dir bin X src")]
+    [InlineData("grep -- -foo f")]
+    [InlineData("grep -e -foo f")]
+    [InlineData("rg -g '*.cs' -n x src")]
+    [InlineData("rg --color never --max-depth=2 x")]
+    [InlineData("head --lines=5 a")]
+    [InlineData("tail --lines 5 a")]
+    [InlineData("wc --lines a")]
+    [InlineData("cat -n a")]
+    [InlineData("cat /proc/cpuinfo")]
+    [InlineData("ls -1 --color=never")]
+    [InlineData("file --mime-type a")]
+    [InlineData("stat --format=%s a")]
+    [InlineData("cut --fields=1 a")]
+    [InlineData("tr -d x")]
+    [InlineData("uniq --count")]
+    [InlineData("sort --key=2 --numeric-sort in")]
+    [InlineData("diff --unified=3 a b")]
+    [InlineData("diff --brief -r a b")]
+    public void A_listed_option_with_its_arity_is_reading(string command)
+    {
+        CommandAllowances.Classify(command).ShouldBe(ThreadAllowance.Reading);
+    }
+
+    // Round 3: D-21 (an option not on its program's list), B1 (a "--" taken as a value), B2 (an option whose value is
+    // optional in one implementation), the second check (a refused option as a value or after "--"), B3 (devices reached
+    // another way) and B4 (a build's path that climbs out).
+    [Theory]
+    [InlineData("grep --line-n x f")]
+    [InlineData("grep --count=3 x f")]
+    [InlineData("grep --binary-files=text x f")]
+    [InlineData("cat --unknown a")]
+    [InlineData("head -n")]
+    [InlineData("sort --random-source=x in")]
+    [InlineData("ls --hide=x")]
+    [InlineData("diff --label x a b")]
+    [InlineData("rg --replace -- --pre=sh x .")]
+    [InlineData("rg --type-add -- --pre=sh")]
+    [InlineData("sort --random-source -- -o out in")]
+    [InlineData("sort --random-source -- --compress-program=sh")]
+    [InlineData("file --separator -- -z g.gz")]
+    [InlineData("diff --label -- --paginate a b")]
+    [InlineData("diff -L -- -l a b")]
+    [InlineData("tail --pid -- -f")]
+    [InlineData("grep --group-separator --filter=sh x .")]
+    [InlineData("grep -e --filter=sh x .")]
+    [InlineData("grep -- --pager=less x")]
+    [InlineData("sort -k -o in")]
+    [InlineData("tail -n -f log")]
+    [InlineData("diff -x -l a b")]
+    [InlineData("cat //dev/zero")]
+    [InlineData("cat /./dev/zero")]
+    [InlineData("cat /.//./dev/zero")]
+    [InlineData("cat /proc/self/root/dev/zero")]
+    [InlineData("cat /proc/self/fd/0")]
+    [InlineData("cat /proc/1/cwd/x")]
+    [InlineData("wc /d?v/zero")]
+    [InlineData("ls /e*")]
+    [InlineData("head -5 ../*.conf")]
+    [InlineData("grep -r -D read x /")]
+    [InlineData("grep -D read x f")]
+    [InlineData("grep --devices=read x f")]
+    [InlineData("grep -r x /")]
+    [InlineData("grep -rn x //")]
+    [InlineData("rg x /")]
+    [InlineData("dotnet build ../outside/x.csproj")]
+    [InlineData("dotnet build a/../../x.csproj")]
+    public void An_option_or_path_outside_the_lists_is_not_covered(string command)
+    {
+        CommandAllowances.Classify(command).ShouldBeNull();
+    }
+
     // AC-2 and D-3: a glob only in a glob-safe program's operands, and never in grep's pattern.
     [Theory]
     [InlineData("rg x src/*.cs")]
@@ -466,6 +542,8 @@ public sealed class CommandAllowancesTests
     [InlineData("grep -rn X src | head", "other", ThreadAllowance.Reading)]
     [InlineData("timeout 5 cat a", "timeout", null)]
     [InlineData("cd src && echo here && pwd && true", "cd echo pwd true", ThreadAllowance.Reading)]
+    [InlineData("timeout 5 echo hi", "echo", null)]
+    [InlineData("timeout 5 true", "true", null)]
     [InlineData("dotnet build 2>&1 | tail -5", "dotnet", ThreadAllowance.BuildsAndTests)]
     [InlineData("dotnet build 2>&1 | tail -5", "tail", null)]
     public void A_reading_program_counts_only_where_the_lookup_finds_it(string command, string notFound, ThreadAllowance? expected)
@@ -486,7 +564,8 @@ public sealed class CommandAllowancesTests
             "curl", "python", "-m", "pytest", "timeout", "5", "-n", "-f", "-i", "-o", "-exec", "-delete", "--pre", "-z", "out",
             "--color", "--filter=sh", "--pager=less", "--save-config", "--follow", "--no-sandbox", "--preserve-date", "-Z", "-l",
             "--paginate", "npm", "--script-sh=x", "go", "cargo", "file", "diff", "-p:X=y", "/p:X=y", "-bl", "@args.rsp",
-            "-ldflags=x", "--basetemp=x", "-p", "/dev/zero", "/dev/null",
+            "-ldflags=x", "--basetemp=x", "-p", "/dev/zero", "/dev/null", "--", "--label", "--replace", "--random-source", "--separator",
+            "--pre=sh", "--compress-program=sh", "//dev/zero", "/./dev/zero", "/proc/self/root/x", "/d?v/zero",
             "src", "a.txt", "*", "?", "[a]", "'1p'", "'x y'", "|", "||", "&&", ";", "&", ">", ">>", "<", "2>&1", "2>/dev/null",
             ">/dev/null", "$", "$(", ")", "(", "`", "{", "}", "!", "~", "#", "\\", "=", "A=b", "\n", "./x", "/bin/ls", "xargs", "eval",
         ];
@@ -516,12 +595,12 @@ public sealed class CommandAllowancesTests
 
     private static readonly string[] Allowed = ["2>&1", "2>/dev/null", "&>/dev/null", ">/dev/null"];
 
-    /// <summary>Whether a refused piece stands as an option, not as the argument of the option before it (grep's <c>-m</c>, <c>-f</c>).</summary>
-    private static bool RefusedStands(string[] words, int first, string[] refused)
+    /// <summary>Whether a piece not on the program's list stands as an option, not as the argument of the option before it (grep's <c>-m</c>, <c>-f</c>).</summary>
+    private static bool UnlistedStands(string[] words, int first, string[] unlisted)
     {
         for (int index = first + 1; index < words.Length; index++)
         {
-            if (refused.Contains(words[index]) && !(index > first + 1 && TakesArgument.Contains(words[index - 1])))
+            if (unlisted.Contains(words[index]) && !(index > first + 1 && TakesArgument.Contains(words[index - 1])))
             {
                 return true;
             }
@@ -534,16 +613,26 @@ public sealed class CommandAllowancesTests
 
     private static readonly string[] GrepRefused = ["--filter=sh", "--pager=less", "--save-config"];
 
-    /// <summary>The pieces above that each program's rule refuses wherever they stand in its part.</summary>
+    /// <summary>Round 3: the options above that no reading program lists (D-21); each may still be another option's value.</summary>
+    private static readonly string[] Unlisted = ["--label", "--replace", "--random-source", "--separator", "--pre=sh", "--compress-program=sh"];
+
+    /// <summary>The devices above, however written (round 3, B3).</summary>
+    private static readonly string[] Devices = ["/dev/zero", "//dev/zero", "/./dev/zero", "/proc/self/root/x", "/d?v/zero"];
+
+    /// <summary>
+    /// The pieces above that each program's rule refuses wherever they stand in its part: round 3 (D-21) checks every word
+    /// that starts with a dash, an option's value and a word after <c>--</c> as well.
+    /// </summary>
     private static readonly Dictionary<string, string[]> Refused = new(StringComparer.Ordinal)
     {
         ["grep"] = GrepRefused,
         ["egrep"] = GrepRefused,
         ["fgrep"] = GrepRefused,
-        ["tail"] = ["--follow"],
-        ["file"] = ["-z", "-Z", "--no-sandbox", "--preserve-date"],
-        ["sort"] = ["-o"],
-        ["diff"] = ["-l", "--paginate"],
+        ["rg"] = ["--pre", "--pre=sh", "-z"],
+        ["tail"] = ["--follow", "-f"],
+        ["file"] = ["-z", "-Z", "-p", "--no-sandbox", "--preserve-date"],
+        ["sort"] = ["-o", "--compress-program=sh"],
+        ["diff"] = ["-l", "-bl", "--paginate"],
         ["dotnet"] = ["-p:X=y", "/p:X=y", "-bl", "@args.rsp", "-o", "-p"],
         ["npm"] = ["--script-sh=x"],
         ["go"] = ["-ldflags=x", "-o"],
@@ -586,7 +675,12 @@ public sealed class CommandAllowancesTests
             }
 
             // Reviewer Minor 2: an option the program's rule refuses, or a device other than /dev/null, anywhere in its part.
-            if (words.Contains("/dev/zero") || (Refused.TryGetValue(words[first], out string[]? refused) && RefusedStands(words, first, refused)))
+            if (words.Any(Devices.Contains) || (Refused.TryGetValue(words[first], out string[]? refused) && words.Skip(first + 1).Any(refused.Contains)))
+            {
+                return false;
+            }
+
+            if (words[first] != "echo" && UnlistedStands(words, first, Unlisted))
             {
                 return false;
             }

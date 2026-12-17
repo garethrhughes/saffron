@@ -64,6 +64,9 @@ option not listed for a program makes the part not covered.
 | `cut`, `tr`, `diff`, `which` | any option | `diff --to-file` is fine; `which` only names | yes (`cut`, `diff`), `tr` takes no files |
 | `cd` | one literal folder | `-`, no operand, anything with a glob | no |
 
+Round 3 (D-21): every row is now a positive list of options with their arity; the lists as built are under
+[As built](#as-built), "Round 3".
+
 A **glob** (`*`, `?`, `[`) outside quotes is allowed only in an operand of a glob-safe program, and never in its first
 operand position for `grep` (the pattern). Developer: confirm each listed program's options against its GNU manual and say
 in the PR where the table changed.
@@ -183,6 +186,26 @@ Round 2 (the coordinator's decisions on the reviewer's BLOCK and infosec's comme
   or `--project <path>`: relative, no `..` segment, no glob, and the same value rules as the path operand (no leading `-`, `/`
   or `@`, no `;`, `,` or space); dotnet restore may have `--locked-mode`. `dotnet test --solution Saffron.slnx --no-build` and
   `dotnet restore Saffron.slnx --locked-mode` are covered again.
+- D-21 (the coordinator, 2026-12-18, accepted on record; reviewer B1) A reading program's options are a positive list, not
+  "any option but those refused": each option short and long, with its arity (none; required, the next word or `=value`;
+  optional, only after `=`), matched exactly. A GNU abbreviation of a listed long option is not covered, nor `--opt=value` for
+  an option that takes nothing. An option not on the list is not covered. The refused lists stay as a second check: every word
+  that starts with a dash, before or after `--` and an option's value included, is checked against the program's refused
+  options (a refused long option by any prefix) and fails closed. This closes `--` taken as a value (`rg --replace -- --pre=sh`,
+  `diff -L -- -l a b`, `tail --pid -- -f`). The lists come from each program's GNU manual and the forms agents use, kept small.
+- D-22 (reviewer B3, infosec N-3) A word is tidied before the device check: `//` becomes `/` and `/./` is taken out, as the
+  system reads it (`cat //dev/zero`, `cat /./dev/zero`). A word reaching `/proc/<anything>/` then `root`, `cwd`, `fd`,
+  `map_files` or `task` is not covered (`/proc/self/root/dev/zero`, `/proc/self/fd/0`). grep and rg with the root as an operand
+  (`/`, `//`, `/.`) are not covered; grep's `-d`/`--directories` and `-D`/`--devices` are not listed. A glob in a path from
+  the root, after an option's `=` or `:` or a short option, or with a `..` segment is not covered (`wc /d?v/zero`, `ls /e*`).
+- D-23 (reviewer B4) dotnet's bare path operand, like `--solution`'s, has no `..` segment.
+- D-24 (infosec N-2) Under `timeout`, the shell's builtins (`cd`, `echo`, `pwd`, `true`) are looked up like any program:
+  `timeout` runs a program by that name, not the builtin.
+- D-25 (infosec N-4(c)) `CommandAllowances.Classify(string)`, which counts every program as found, is internal, for tests only.
+- D-26 (reviewer B6) The engine's options carry `Programs` (`SystemPrograms`), passed to `ThreadEngine`; the engine tests'
+  fixture gives a fixed set of `/usr/bin` programs, so they do not depend on what the host has installed.
+- D-27 (reviewer B2, infosec N-1) grep's `--group-separator` is not listed: its value is required in GNU grep and optional in
+  ugrep, so the next word would be read differently.
 
 ## As built
 
@@ -247,6 +270,49 @@ oracle's pieces (per program, unless the piece is the argument of the option bef
 `AllowancePermissionTests` for D-14 and D-18; in `ThreadAllowanceTests`, which now runs every command through the run tool,
 `Giving_an_allowance_settles_the_other_waiting_commands_it_covers`, `A_card_names_the_folder_the_command_starts_in_when_it_is_not_the_working_folder`
 and the three withdrawal tests; in `ThreadAllowanceCardTests` the start-folder line and "Removal not saved" with Try again.
+
+**Round 3, as built.** `ProgramOptions` is a positive list per program (`Arity`: `None`, `Required`, `Optional`; D-21), with
+`Operands` returning the operands so grep and rg can refuse the root (D-22). `CommandAllowances` tidies each word
+(`Tidy`), refuses `/proc/…/root|cwd|fd|map_files|task` (`NamesAProcessRoot`) and a glob that reaches outside (`ReachesOutside`),
+looks builtins up under `timeout` (D-24), and its text-only `Classify` is internal (D-25). `BuildArguments` refuses a `..`
+segment in dotnet's bare path (D-23). `EngineOptions.Programs` reaches `ThreadEngine.Programs` (D-26).
+
+The option lists (short options as one string; `=` marks a value; `[=]` a value only after `=`):
+
+| Program | Short, none | Short, value | Long, none | Long, value | Refused wherever they stand | Glob-safe |
+|---|---|---|---|---|---|---|
+| `grep`, `egrep`, `fgrep` | `rRnilLcvwxEFGPHhoqsaI` | `efmABC` | `--recursive --dereference-recursive --line-number --ignore-case --no-ignore-case --files-with-matches --files-without-match --count --invert-match --word-regexp --line-regexp --extended-regexp --fixed-strings --basic-regexp --perl-regexp --with-filename --no-filename --only-matching --quiet --silent --no-messages --text` | `--regexp= --file= --max-count= --after-context= --before-context= --context= --include= --exclude= --exclude-dir=`; `--color[=] --colour[=]` | `--filter --filter-magic-label --pager --view --config --save-config --format-open` (ugrep) | no |
+| `rg` | `nNiSslcvwxFHIoquaL` | `efmABCgtTMdj` | `--line-number --no-line-number --ignore-case --case-sensitive --smart-case --files-with-matches --files-without-match --count --count-matches --invert-match --word-regexp --line-regexp --fixed-strings --with-filename --no-filename --only-matching --quiet --hidden --no-ignore --follow --text --files --heading --no-heading --column --vimgrep --json --no-messages` | `--regexp= --file= --max-count= --after-context= --before-context= --context= --glob= --iglob= --type= --type-not= --max-columns= --max-depth= --threads= --color= --sort= --sortr=` | `-z --pre --pre-glob --search-zip --hostname-bin` | no |
+| `cat` | `AbeEnstTuv` | | `--show-all --number-nonblank --show-ends --number --squeeze-blank --show-tabs --show-nonprinting` | | | yes |
+| `head` | `qv`, and `-N` | `cn` | `--quiet --silent` | `--bytes= --lines=` | | yes |
+| `tail` | `qv`, and `-N` | `cn` | `--quiet --silent` | `--bytes= --lines=` | `-f -F --follow`; an operand starting `+` | no |
+| `wc` | `clmwL` | | `--bytes --chars --lines --words --max-line-length` | | | yes |
+| `ls` | `aAlhdFRrtS1i` | | `--all --almost-all --human-readable --directory --recursive --reverse` | `--color[=]` | | yes |
+| `stat` | `Lt` | `c` | `--dereference --terse` | `--format=` | | yes |
+| `pwd` | `LP` | | | | | no |
+| `true` | | | | | | no |
+| `file` | `bLhiNkr` | `m` | `--brief --mime --mime-type --mime-encoding --dereference --no-dereference --keep-going --raw` | `--magic-file=` | `-C -p -S -z -Z --compile --preserve-date --no-sandbox --uncompress --uncompress-noreport` | no |
+| `sort` | `bdfgiMhnrsuVcC` | `kt` | `--ignore-leading-blanks --dictionary-order --ignore-case --general-numeric-sort --ignore-nonprinting --month-sort --human-numeric-sort --numeric-sort --reverse --stable --unique --version-sort` | `--key= --field-separator=`; `--check[=]` | `-o -T --output --temporary-directory --compress-program` | no |
+| `uniq` | `cdiu` | `fsw` | `--count --repeated --ignore-case --unique` | `--skip-fields= --skip-chars= --check-chars=` | a second operand | no |
+| `cut` | `s` | `bcdf` | `--only-delimited --complement` | `--bytes= --characters= --delimiter= --fields= --output-delimiter=` | | yes |
+| `tr` | `cCdst` | | `--complement --delete --squeeze-repeats --truncate-set1` | | | no |
+| `diff` | `uqsiEbwBaNrcyp` | `UCx` | `--brief --report-identical-files --ignore-case --ignore-tab-expansion --ignore-space-change --ignore-all-space --ignore-blank-lines --text --new-file --recursive --side-by-side --normal --strip-trailing-cr --minimal --show-c-function` | `--exclude= --to-file= --from-file=`; `--unified[=] --context[=] --color[=]` | `-l --paginate` | no |
+
+`echo`, `find`, `sed`, `which` and `cd` keep their own positive rules, unchanged. Not covered any more, which round 2 covered:
+any option not listed above, among them `grep -d`/`-D`/`--binary-files`/`--label`/`--group-separator`/`-NUM`, `rg -r`/`-E`/`--type-add`,
+`head`/`tail --verbose` (the architecture guard keeps that word to the CLI adapter; `-v` is listed), `tail -s`/`--pid`, `ls -I`/`-T`/`-w`, `file -F`/`-e`/`-f`, `sort -S`/`--random-source`, `diff -L`/`-X`/`-D`, `cut -O`; GNU
+abbreviations of listed long options (`grep --line-n`); grep and rg over the root; a glob in a path from the root
+(`ls /usr/*`); `dotnet build ../x.csproj`; `timeout 5 echo` where `echo` is not in the system's folders.
+
+**Tests, round 3.** `CommandAllowancesTests`: `A_listed_option_with_its_arity_is_reading` (D-21's covered forms) and
+`An_option_or_path_outside_the_lists_is_not_covered` (D-21; B1's eight cases; B2; the second check on a value and after `--`;
+B3's cases; B4); `A_reading_program_counts_only_where_the_lookup_finds_it` gains `timeout 5 echo hi` and `timeout 5 true` with
+the program not found (N-2); the random-text oracle gains the pieces `--`, `--label`, `--replace`, `--random-source`,
+`--separator`, `--pre=sh`, `--compress-program=sh` and four device spellings, refused pieces now count wherever they stand,
+and unlisted ones unless they are the value of the option before. `ThreadAllowanceTests`: `Giving_reading_leaves_a_waiting_builds_card`
+and `Giving_an_allowance_leaves_a_covered_card_in_another_thread` (B5; the first fails with `Covers` taken out of
+`SettleCoveredAsync`), `A_reading_program_the_system_folders_do_not_hold_is_offered_no_allowance` (B6; fails with the
+engine not passing `Programs` on).
 
 `CommandAllowancesTests` (a case per table row and per refused construct and option; the owner's shapes; a property
 test of 20,000 random texts with a fixed seed), `AllowancePermissionTests` (the order of rules, AC-5, AC-8, AC-9),
