@@ -1,8 +1,10 @@
 # 0073. An agent that can write or edit files must also be able to read them
 
 **Status:** Accepted, by the owner (Gareth Hughes), 2026-12-17: "Load problem (Recommended)", answering the decision
-"an agent with Write but no Read" left open since review 0001 (ADR 0054's list for the owner).
-**Amends:** feature 0007 (3a: an agent runs with exactly the tools it declares), alongside ADR 0054 point 1 (skills need Read).
+"an agent with Write but no Read" left open since review 0001 (ADR 0054's list for the owner). Point 3 withdrawn by the owner,
+2026-12-17: "Drop it (Recommended)".
+**Amends:** feature 0007 (3a: an agent runs with exactly the tools it declares) and feature 0009 AC-2 (what an import writes
+loads: an agent that writes without Read is written as it is and does not load), alongside ADR 0054 point 1 (skills need Read).
 
 ## Context
 
@@ -19,12 +21,10 @@ agent that writes blind cannot check what it wrote.
    chip, Agents and skills, workflow loading, a workflow step naming such an agent).
 2. Saffron never adds `Read` itself. The importer, given such an agent, shows the problem in its preview and writes the
    file as it is, as it does for skills without Read (ADR 0054 point 1).
-3. Withdrawn as built (2026-12-17): the CLI preflight runs without the token, so it cannot run a turn that writes. A CLI
-   version Saffron has not tested already stops at 'Use this version anyway' (ADR 0020); with point 1, no agent has the shape
-   that met the refusal.
+3. Withdrawn by the owner, 2026-12-17 ("Drop it (Recommended)"): the CLI preflight runs without the token, so it cannot run a turn that writes. A CLI version Saffron has not tested already stops at 'Use this version anyway' (ADR 0020); with point 1, no agent has the shape that met the refusal. The gap left: after 'Use this version anyway', nothing re-checks writes on that CLI version.
 4. No shipped, test-fixture or known user agent is affected; the live check's `fixer` gains `Read`.
 
 ## Consequences
 
 - An existing user agent with Write but no Read shows a load problem until `Read` is added; the message says so.
-- Whether a CLI version keeps honouring a narrower policy is not checked at preflight (point 3, withdrawn as built); an untested version stops at "Use this version anyway".
+- Whether a CLI version keeps honouring a narrower policy is not checked at preflight (point 3, withdrawn by the owner); an untested version stops at "Use this version anyway".

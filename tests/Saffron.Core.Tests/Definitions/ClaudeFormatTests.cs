@@ -286,7 +286,7 @@ public sealed class ClaudeFormatTests
 
     [Theory]
     [InlineData("tools: Grep, Glob, Bash")]
-    [InlineData("disallowedTools: Read")]
+    [InlineData("disallowedTools: Read, Write, Edit")]
     public void An_agent_without_read_is_written_without_the_shared_skill_and_what_is_written_loads(string line)
     {
         // Review of the 0001 fixes, item 1: a skill is read with Read, and Read is never added (that would widen a

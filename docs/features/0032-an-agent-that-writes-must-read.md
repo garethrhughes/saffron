@@ -11,13 +11,14 @@ answer the same day, "Load problem (Recommended)".
 ## Summary
 
 An agent file that lists `Write` or `Edit` without `Read` shows a load problem saying to add `Read`, and is not offered
-or run. The CLI preflight checks that Saffron's policy for a Read-and-Write agent still lets it write.
+or run. The importer writes such an agent as it is and its preview says so; Saffron never adds `Read`.
 
 ## Scope
 
-**In:** the load rule and its message; every listing and start path honours it; the importer's preview; the preflight
-canary step; the live check's `fixer` fixture gains `Read`.
-**Out:** changing how tools are hidden from the CLI (`SpawnContract` deny list); adding `Read` automatically.
+**In:** the load rule and its message; every listing and start path honours it; the importer's preview; the live check's
+`fixer` fixture gains `Read`.
+**Out:** changing how tools are hidden from the CLI (`SpawnContract` deny list); adding `Read` automatically; a preflight
+write check (AC-4, withdrawn by the owner).
 
 ## Acceptance Criteria
 
@@ -27,7 +28,7 @@ canary step; the live check's `fixer` fixture gains `Read`.
   and skills, and a workflow naming it in a step has a load problem on that step naming the agent (as an unloadable agent
   does today). Tests at each place.
 - **AC-3** The importer's preview of such an agent shows the problem; the file is written unchanged; `Read` is never added.
-- **AC-4** *Withdrawn on record, 2026-12-17: the preflight is token-free by design; an untested CLI version already stops at "Use this version anyway" (ADR 0020), and AC-1 removes the agent shape that met the refusal.* The preflight canary runs a turn with an agent granted `Read` and `Write` (the rest denied as usual) that writes
+- **AC-4** *Withdrawn by the owner, 2026-12-17 ("Drop it (Recommended)"): the CLI preflight runs without the token, so it cannot run a turn that writes. A CLI version Saffron has not tested already stops at "Use this version anyway" (ADR 0020); with point 1, no agent has the shape that met the refusal. The gap left: after "Use this version anyway", nothing re-checks writes on that CLI version.* The preflight canary runs a turn with an agent granted `Read` and `Write` (the rest denied as usual) that writes
   one file in the canary's folder, and fails the preflight, naming the reason, when the file is not written. Contract
   tests with the fake provider cover pass and fail.
 - **AC-5** `scripts/fidelity/check-live.sh`'s `fixer` declares `[Read, Write]`.
@@ -40,10 +41,10 @@ canary step; the live check's `fixer` fixture gains `Read`.
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | It adds a load check on an agent file's tool list |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | No agent gains a tool; one class of agent stops loading |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Nothing is kept |
-| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The canary's extra turn runs in the canary's own folder, as the preflight's turns already do |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | It adds no network call: a load rule and an import notice, on the user's machine |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It reads a tool list only |
 
-**Result:** No PIA: a load rule and a preflight check on the user's own machine.
+**Result:** No PIA: a load rule and an import notice on the user's own machine.
 
 ## Open Questions
 
@@ -80,7 +81,16 @@ them; the preview's "left out or changed" row says "N agent(s) won't load until 
   `disallowedTools: Read, Write, Edit`, and the `disallowedTools: Read` case is covered by the AC-3 test. The shipped agents and
   the Feature cycle fixture load (the `SaffronRootTests` and the 4c fixture tests pass).
 
-**AC-4, withdrawn on record (2026-12-17).** The preflight runs the CLI with no token and passes only when the CLI could not
-authenticate (feature 0002 section 2.5, ADR 0020), so it cannot run a turn that writes. An untested CLI version already stops at
-"Use this version anyway" (ADR 0020), and AC-1 removes the agent shape that met the refusal. No probe turn is built; ADR 0073
-point 3 is amended.
+**AC-4, withdrawn by the owner (2026-12-17, "Drop it (Recommended)").** The preflight runs the CLI with no token and passes
+only when the CLI could not authenticate (feature 0002 section 2.5, ADR 0020), so it cannot run a turn that writes. An untested CLI
+version already stops at "Use this version anyway" (ADR 0020), and AC-1 removes the agent shape that met the refusal. The gap
+left: after "Use this version anyway", nothing re-checks writes on that CLI version. ADR 0073 point 3 is amended.
+
+**Accepted on record.**
+
+- A thread started before this change resumes its own copy of its agent without the check, as with `CheckSkillsReadable`
+  (a thread copies its agents when it starts, ADR 0011).
+- The Markdown view's save does not run the rule (it checks only that the file parses), as for skills without Read; the saved
+  agent then shows the load problem in Agents and skills.
+- An agent with the command tool (`Bash`) and no `Read` can still read and write files through commands in Saffron's sandbox
+  (infosec, Info): the rule is about the file tools the CLI may refuse, not a boundary on what an agent can touch.

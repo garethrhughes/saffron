@@ -240,7 +240,8 @@ internal static partial class ClaudeFormat
         string plain = head + linked.TrimEnd('\n') + "\n";
         string rewritten = conflicts > 0 ? head + InSaffronNote + "\n\n" + RewriteRange(linked).TrimEnd('\n') + "\n" : plain;
 
-        // AC-2: what is written loads; a conversion Saffron's own parser refuses is a problem with the source.
+        // AC-2: what is written parses; an agent that writes without Read is written as it is (feature 0032). A conversion
+        // Saffron's own parser refuses is a problem with the source.
         AgentParser.CheckSkillsReadable(AgentParser.Parse(yaml, name + ".md", plain));
         AgentParser.CheckSkillsReadable(AgentParser.Parse(yaml, name + ".md", rewritten));
         return new ConvertedAgent(name, plain, rewritten, conflicts, notices);

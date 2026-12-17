@@ -60,6 +60,18 @@ public sealed class WritingAgentNeedsReadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Try_in_a_thread_does_not_start_it_from_the_folder_it_was_chosen_in()
+    {
+        // Try in a thread and the chip start through the overload that carries the origin (ADR 0054, point 3).
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await Threads.StartAsync(Place, "Fix it.", null, "fixer", AgentOrigin.EveryProject, Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldContain(Reason);
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Agents_and_skills_shows_it_with_its_problem()
     {
         await _fixture.StartAsync();
