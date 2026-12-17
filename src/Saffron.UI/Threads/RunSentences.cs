@@ -411,6 +411,15 @@ public static class RunSentences
     /// <summary>Feature 0031, AC-6 (PLACEHOLDER): what each allowance's row offers.</summary>
     public const string RemoveAllowance = "Remove";
 
+    /// <summary>Feature 0031, round 2 (infosec L-6; PLACEHOLDER, a designer question): the heading over withdrawals not saved.</summary>
+    public const string RemovalNotSaved = "Removal not saved";
+
+    /// <summary>Feature 0031, round 2 (infosec L-6; PLACEHOLDER): what a withdrawal not saved offers.</summary>
+    public const string TryRemovalAgain = "Try again";
+
+    /// <summary>Feature 0031, round 2 (infosec L-4; PLACEHOLDER, a designer question): the card's line naming where a command starts.</summary>
+    public static string StartsIn(string folder) => "Starts in " + folder;
+
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, "Allowed for this thread: Reading · Builds and tests".</summary>
     public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances)
     {

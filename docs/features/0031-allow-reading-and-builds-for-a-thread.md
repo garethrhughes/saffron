@@ -116,7 +116,9 @@ that pass the structure rules. Later parts may only be reading programs (for exa
 ## Open Questions
 
 - Placement of the thread's allowances and the withdraw control: a designer question (provisional: under the permission
-  chip's list, as "Allowed for this thread: Reading · Builds and tests", each with Remove).
+  chip's list, as "Allowed for this thread: Reading · Builds and tests", each with Remove). Round 2 adds to the same question:
+  the card's line naming the folder a command starts in ("Starts in tests/fixtures", under the command, Geist Mono 12,
+  secondary text; D-16), and the list's "Removal not saved" section with Try again (D-17).
 
 ## Decisions
 
@@ -131,12 +133,52 @@ Decisions taken while building (accepted on record, ADR 0042; each also in "As b
   system-call filter), beside `-C`/`--compile`.
 - D-6 A long option is refused by any abbreviation of a refused name (GNU getopt accepts unique prefixes: `sort --comp=`,
   `tail --fol`); a refused short option is refused anywhere in a cluster before an option that takes an argument.
-- D-7 A build or test is not covered when an option names a program for it to run: go's `-exec`, `-toolexec`, `-vettool`;
-  cargo's `--config`; npm's `--script-shell`. `dotnet`'s `-p:` properties are not refused (R-083).
+- D-7 (superseded by D-10 in round 2) A build or test is not covered when an option names a program for it to run: go's
+  `-exec`, `-toolexec`, `-vettool`; cargo's `--config`; npm's `--script-shell`. `dotnet`'s `-p:` properties are not refused
+  (R-083). Infosec showed these refusals gave no real guarantee while `-p:PreBuildEvent=…`, `-ldflags=-extld=…` and npm's
+  abbreviations stayed open.
 - D-8 "Allow for this thread" for an allowance is its own answer (`AllowForThread`); on a card that offers none it is Allow
   once. Giving Builds and tests stores that one allowance, which covers reading; the list shows what was given.
 - D-9 A workflow's own `run` step and a skill that asks before its scripts are asked about as before; an allowance neither
   covers them nor is offered on their cards. A withdrawal leaves the thread's set before its write, so it fails towards asking.
+
+Round 2 (the coordinator's decisions on the reviewer's BLOCK and infosec's comments, 2026-12-18; accepted on record):
+
+- D-10 (infosec M-1, M-2; reviewer Major 2) Builds and tests has a positive argument list per toolchain (`BuildArguments`),
+  every option matched exactly, so a case change, prefix or abbreviation is not covered:
+  - `dotnet build|test|restore`: one relative path (no leading `-`, `/` or `@`), `-c`/`--configuration`, `-f`/`--framework`,
+    `-v`/`--verbosity` with a plain name, `--no-restore`, `--nologo`, `-tl` (and `-tl:on|off|auto`); for test also
+    `--no-build` and `--filter`. A value goes on to MSBuild as a property, where `;` and `,` start another, so no value
+    holds them (nor `%`, `$`, `@`, a space). Everything else, `-p:`, `/p:`, `-property`, `-restoreProperty`, `-logger`,
+    `-dl`, `@file`, `-bl`, `-e`, `-s`, `--collect`, `--diag`, `-o` and `--results-directory` included, is not covered.
+  - `go build|test|vet`: `-v`, `-race`, `-short`, `-run`, `-count`, `-timeout` (one dash or two, value after `=` or as the
+    next word) and package paths; `-ldflags`, `-gccgoflags`, `-compiler`, `-o`, `-exec`, `-toolexec`, `-vettool`, `-args`
+    are not.
+  - `cargo build|test|check`: `-p`/`--package`, `--lib`, `--bins`, `--tests`, `--release`, `-q`, `--all`, `--workspace`;
+    for test one name filter, then after `--` plain words only (no test-harness option, so `--nocapture` and `--logfile`
+    are not covered).
+  - `npm test` alone, with no further word.
+  - `pytest` and `python -m pytest`: `-q`, `-v`, `-x` (alone or clustered), `-k`, `-m`, `--maxfail`, `--tb` and test paths or
+    node ids; `-p`, `--basetemp`, `-o`/`--override-ini`, `--junitxml`, `-c`, `--rootdir`, `--confcutdir` and `@file` are not.
+- D-11 (reviewer Major 1) grep's `--color`/`--colour` take their argument only after `=`; grep is not glob-safe.
+- D-12 (reviewer Minor 1) tail refuses `+` only as an operand (the obsolete `+N[bcl][f]` form): `tail -n +5 f` is covered.
+- D-13 (infosec L-1, L-2) diff refuses `-l` and every prefix of `--paginate`, and is not glob-safe; file refuses `-z`, `-Z`,
+  `--uncompress` and `--uncompress-noreport`.
+- D-14 (infosec L-3) A reading program, and `timeout`, are covered only when the sandbox's search path finds them in
+  `/usr/bin` or `/bin`: not in any listed toolchain folder (itself, `shims`, `bin`), even one the sandbox would refuse, nor in
+  `/usr/local/bin` (`SystemPrograms`). The shell's builtins (`cd`, `echo`, `pwd`, `true`) need no lookup; a build's program
+  is found wherever the toolchains put it, as before.
+- D-15 (infosec L-5) A word naming a device other than `/dev/null` is not covered: alone, after `=` or `:`, after a short
+  option, or reached with `..`. A folder named `dev` inside the project (`scripts/dev/x`) is not a device.
+- D-16 (infosec L-4) A card names the folder the command starts in, relative to the working folder, when an earlier `cd` left
+  it elsewhere ("Starts in tests/fixtures", provisional, PLACEHOLDER; added to the designer question).
+- D-17 (infosec L-6) A withdrawal's write is tried twice at once; if both fail, the allowance stays withdrawn in memory, the
+  composer state lists it under "Removal not saved" in the permission chip's list with "Try again" (provisional), and
+  withdrawing it again tries the write again. Giving it again clears the mark.
+- D-18 (infosec I-1) Allowances are consulted, and offered, only for Saffron's own run tool, whose calls come with their folders.
+- D-19 (reviewer R6) Giving an allowance settles the thread's other waiting commands it now covers: each is decided
+  `by: thread_allowance` with the allowance's rule, as if it had come after the allowance. A waiting command it does not cover
+  keeps its card.
 
 ## As built
 
@@ -159,8 +201,12 @@ ripgrep 15.1, GNU diffutils 3.12, uutils coreutils 0.10 for `sort`, `uniq`, `cut
 | Program | Change | Why |
 |---|---|---|
 | `tail` | not glob-safe | a glob can expand to a file named `-f`, which follows for ever |
-| `tail` | the old `+N…` form refused | `tail +5f` follows |
+| `tail` | the old `+N…` form refused as an operand only (round 2) | `tail +5f` follows; `tail -n +5` does not |
 | `file` | also `-p`/`--preserve-date`, `-S`/`--no-sandbox` refused | the first writes a file's times; the second turns off file's own syscall filter |
+| `file` | also `-z`, `-Z`, `--uncompress`, `--uncompress-noreport` refused (round 2) | libmagic can start an external decompressor |
+| `diff` | `-l` and `--paginate` (any prefix) refused; not glob-safe (round 2) | it starts `pr`; a glob could expand to a file named so |
+| `grep` | not glob-safe; `--color`/`--colour` take no next word (round 2) | on a ugrep system a glob can expand to a file named `--filter=…`; their argument is optional and given only with `=` |
+| every program | `/dev/…` other than `/dev/null` refused (round 2) | `/dev/zero` and the like tie up memory until the timeout |
 | `rg` | also `--hostname-bin` refused | it runs the program it names (ripgrep 14+) |
 | `grep` | ugrep's `--filter`, `--pager`, `--view`, `--config`, `--save-config`, `--format-open` refused | on a system whose `grep` is ugrep these run a program or write a file; GNU grep has none |
 | every program | a refused long option is refused by any prefix | GNU getopt takes unique abbreviations |
@@ -168,7 +214,7 @@ ripgrep 15.1, GNU diffutils 3.12, uutils coreutils 0.10 for `sort`, `uniq`, `cut
 | `find` | leading `-H`, `-L`, `-P`; `(`, `)` and `!` only quoted (unquoted they are refused by the structure rules), `,` either way; every listed test with its argument count | positive list |
 | `which` | only `-a` and `-s` | Debian's `which` has no others |
 | `cd` | no option (`-P`, `-L` refused) | "one literal folder" |
-| builds | go `-exec`, `-toolexec`, `-vettool`; cargo `--config`; npm `--script-shell` refused | each names a program to run in place of the build's own |
+| builds | a positive argument list per toolchain (round 2, D-10), in place of round 1's refusals | an option can run a program, load code or write a named file |
 
 **Structure, as read.** A trailing line break or white space is allowed; any other line break, a carriage return, a control,
 bidirectional or zero-width character is not. Outside quotes a character above `~` is refused; inside quotes only letters,
@@ -177,7 +223,29 @@ word's middle it is literal (`FullyQualifiedName~X`). A `#` at a word's start (a
 each be a word of their own (`2> /dev/null` with a space is not covered). A `timeout <duration>` may lead any part, not only
 the first; `timeout` with an option, or twice, is not covered.
 
-**Tests.** `CommandAllowancesTests` (a case per table row and per refused construct and option; the owner's shapes; a property
+**Round 2, as built.** `BuildArguments` holds D-10's lists; `SystemPrograms` D-14's lookup, which `ThreadEngine` builds from
+the user's toolchain folders as listed at each command (`ProgramLookup`) and `PermissionEngine.Evaluate` takes as
+`systemProgram` (with none, no reading program is covered). `Evaluate` consults allowances only when it is given the run
+tool's folders (D-18). The card's `StartFolder` (D-16) comes from the same folders the folder check reads. `SettleCoveredAsync`
+settles waiting commands after a give (D-19); `WithdrawAllowanceAsync` returns false when the withdrawal was not saved and the
+composer state's `AllowancesNotSaved` lists it (D-17; log 1252 names the allowance only).
+
+The brief's grep row said "keep a test that `--help` lists none"; it is not kept: what `grep --help` lists depends on the
+machine's grep (GNU grep, ugrep, busybox) and version, so the test would pass or fail by machine and not by Saffron's code.
+The option table was checked against GNU grep 3.12's `--help` and manual instead (reviewer Minor 3).
+
+Not covered any more, which round 1 covered: `dotnet test --solution X` and `dotnet restore --locked-mode` (neither is on
+D-10's list); `npm test -- …`; `cargo check --all-targets`; grep, egrep and fgrep with a glob anywhere (`grep -n X src/*.cs`);
+diff with a glob; `cat scripts/../dev/x`-style climbs to a `dev` folder. Each asks as before.
+
+**Tests.** Round 2 adds: in `CommandAllowancesTests` the D-10 forms (covered and not, one case per refused option the coordinator
+named), D-11 to D-15's cases, `A_reading_program_counts_only_where_the_lookup_finds_it`, and refused options in the random-text
+oracle's pieces (per program, unless the piece is the argument of the option before it); `SystemProgramsTests` (D-14);
+`AllowancePermissionTests` for D-14 and D-18; in `ThreadAllowanceTests`, which now runs every command through the run tool,
+`Giving_an_allowance_settles_the_other_waiting_commands_it_covers`, `A_card_names_the_folder_the_command_starts_in_when_it_is_not_the_working_folder`
+and the three withdrawal tests; in `ThreadAllowanceCardTests` the start-folder line and "Removal not saved" with Try again.
+
+`CommandAllowancesTests` (a case per table row and per refused construct and option; the owner's shapes; a property
 test of 20,000 random texts with a fixed seed), `AllowancePermissionTests` (the order of rules, AC-5, AC-8, AC-9),
 `ThreadAllowanceMigrationTests`, `ThreadAllowanceTests` (engine: AC-3 to AC-8, restart, the event log, no command text in the
 logs), `ThreadAllowanceCardTests` (UI: AC-3, AC-4's row, AC-6's list and Remove). The permission tests before this feature

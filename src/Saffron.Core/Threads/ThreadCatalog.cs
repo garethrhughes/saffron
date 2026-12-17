@@ -252,6 +252,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public HashSet<ThreadAllowance> Allowances { get; } = [];
 
+    /// <summary>Feature 0031, round 2 (infosec L-6): allowances withdrawn in memory whose withdrawal the store has not taken.</summary>
+    public HashSet<ThreadAllowance> AllowancesNotSaved { get; } = [];
+
     /// <summary>The tail a denied call's row shows, by call id, set when the hub denied it (section 6.4).</summary>
     public Dictionary<string, string> DeniedTails { get; } = new(StringComparer.Ordinal);
 

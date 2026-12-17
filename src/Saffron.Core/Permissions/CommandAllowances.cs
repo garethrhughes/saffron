@@ -23,9 +23,23 @@ public static partial class CommandAllowances
     }
 
     /// <summary>The allowance that covers <paramref name="command"/>, or null when none does or it cannot be read.</summary>
-    public static ThreadAllowance? Classify(string command)
+    /// <summary>
+    /// The shell's own commands, which no program on the search path can stand in for (round 2, infosec L-3).
+    /// </summary>
+    private static readonly HashSet<string> Builtins = new(StringComparer.Ordinal) { "cd", "echo", "pwd", "true" };
+
+    /// <summary>The allowance that covers <paramref name="command"/> by its text alone, or null when none does or it cannot be read.</summary>
+    public static ThreadAllowance? Classify(string command) => Classify(command, static _ => true);
+
+    /// <summary>
+    /// The allowance that covers <paramref name="command"/>, or null when none does or it cannot be read. Round 2 (infosec
+    /// L-3): every reading program, and <c>timeout</c>, must be one <paramref name="systemProgram"/> finds in the system's own
+    /// folders; a shell builtin needs no lookup; a build's program is found wherever the toolchains put it.
+    /// </summary>
+    public static ThreadAllowance? Classify(string command, Func<string, bool> systemProgram)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(systemProgram);
         if (ShellWords.Parts(command) is not { } parts)
         {
             return null;
@@ -39,15 +53,26 @@ public static partial class CommandAllowances
                 return null;
             }
 
+            if (words.Count != parts[index].Count && !systemProgram(Timeout))
+            {
+                return null;
+            }
+
             string program = words[0].Text;
             IReadOnlyList<ShellWord> arguments = [.. words.Skip(1)];
-            if (index == 0 && IsBuildOrTest(program, arguments))
+            if (arguments.Any(argument => NamesADevice(argument.Text)))
+            {
+                return null;
+            }
+
+            if (index == 0 && BuildArguments.Accepts(program, arguments))
             {
                 result = ThreadAllowance.BuildsAndTests;
                 continue;
             }
 
-            if (!ReadingPrograms.TryGetValue(program, out Func<IReadOnlyList<ShellWord>, bool>? accepts) || !accepts(arguments))
+            if (!ReadingPrograms.TryGetValue(program, out Func<IReadOnlyList<ShellWord>, bool>? accepts) || !accepts(arguments)
+                || (!Builtins.Contains(program) && !systemProgram(program)))
             {
                 return null;
             }
@@ -78,38 +103,31 @@ public static partial class CommandAllowances
     [GeneratedRegex(@"^[a-z0-9][a-z0-9._+-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex ProgramName();
 
-    // Builds and tests (feature 0031): the first part only, with any arguments that pass the structure rules and no glob.
-
-    private static readonly string[] DotnetVerbs = ["build", "test", "restore"];
-    private static readonly string[] CargoVerbs = ["build", "test", "check"];
-    private static readonly string[] GoVerbs = ["build", "test", "vet"];
+    // Builds and tests (feature 0031): the first part only, with the arguments BuildArguments lists (round 2, infosec M-1).
 
     /// <summary>
-    /// As built: options that name a program for the build to run in place of its own (go's <c>-exec</c>, <c>-toolexec</c>,
-    /// <c>-vettool</c>; cargo's <c>--config</c>, which can set a runner; npm's <c>--script-shell</c>) are not covered.
+    /// Round 2 (infosec L-5): a word that names a device other than <c>/dev/null</c> (<c>/dev/zero</c>, <c>/dev/tty</c>, the
+    /// folder itself), alone, after an option's <c>=</c> or <c>:</c>, after a short option, or reached by climbing with
+    /// <c>..</c>. A folder named <c>dev</c> inside the project (<c>scripts/dev/x</c>) is not one.
     /// </summary>
-    private static bool IsBuildOrTest(string program, IReadOnlyList<ShellWord> arguments)
+    private static bool NamesADevice(string word)
     {
-        if (arguments.Any(argument => argument.HasGlob))
+        for (int at = word.IndexOf("/dev", StringComparison.Ordinal); at >= 0; at = word.IndexOf("/dev", at + 1, StringComparison.Ordinal))
         {
-            return false;
+            bool whole = at + 4 == word.Length || word[at + 4] == '/';
+            string before = word[..at];
+            bool rooted = before.Length == 0 || before[^1] is '=' or ':' || before.EndsWith("..", StringComparison.Ordinal) || ShortOption().IsMatch(before);
+            if (whole && rooted && !string.Equals(word[at..], "/dev/null", StringComparison.Ordinal))
+            {
+                return true;
+            }
         }
 
-        string verb = arguments.Count > 0 ? arguments[0].Text : string.Empty;
-        return program switch
-        {
-            "dotnet" => DotnetVerbs.Contains(verb),
-            "cargo" => CargoVerbs.Contains(verb) && !arguments.Any(argument => argument.Text.StartsWith("--config", StringComparison.Ordinal)),
-            "go" => GoVerbs.Contains(verb) && !arguments.Any(argument => GoRunsAProgram().IsMatch(argument.Text)),
-            "npm" => verb == "test" && !arguments.Any(argument => argument.Text.StartsWith("--script-shell", StringComparison.Ordinal)),
-            "pytest" => true,
-            "python" or "python3" => arguments.Count >= 2 && verb == "-m" && arguments[1].Text == "pytest",
-            _ => false,
-        };
+        return false;
     }
 
-    [GeneratedRegex(@"^--?(exec|toolexec|vettool)(=|$)", RegexOptions.CultureInvariant)]
-    private static partial Regex GoRunsAProgram();
+    [GeneratedRegex("^-[A-Za-z]+$", RegexOptions.CultureInvariant)]
+    private static partial Regex ShortOption();
 
     // Reading programs (feature 0031, the table "Reading programs and forms"). Each is a positive rule.
 
@@ -123,7 +141,7 @@ public static partial class CommandAllowances
         ["rg"] = arguments => Options.Rg.Accepts(arguments),
         ["cat"] = arguments => Options.Cat.Accepts(arguments),
         ["head"] = arguments => Options.Head.Accepts(arguments),
-        ["tail"] = arguments => Options.Tail.Accepts(arguments) && !arguments.Any(argument => argument.Text.StartsWith('+')),
+        ["tail"] = arguments => Options.Tail.Accepts(arguments),
         ["wc"] = arguments => Options.Wc.Accepts(arguments),
         ["ls"] = arguments => Options.Ls.Accepts(arguments),
         ["stat"] = arguments => Options.Stat.Accepts(arguments),

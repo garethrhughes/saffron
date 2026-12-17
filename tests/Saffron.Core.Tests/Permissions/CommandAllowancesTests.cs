@@ -16,8 +16,9 @@ public sealed class CommandAllowancesTests
     [InlineData("grep -rn TODO src")]
     [InlineData("egrep -i 'a|b' file.txt")]
     [InlineData("fgrep -c needle notes.md")]
-    [InlineData("grep -rn --include=*.cs Thread src")]
-    [InlineData("grep -e pattern src/*.cs")]
+    [InlineData("grep -rn --include='*.cs' Thread src")]
+    [InlineData("grep --color=never -n x file.txt")]
+    [InlineData("grep --color -n x file.txt")]
     [InlineData("rg -n 'class \\w+' src")]
     [InlineData("rg --type cs -A3 PermissionEngine")]
     [InlineData("cat README.md")]
@@ -25,6 +26,9 @@ public sealed class CommandAllowancesTests
     [InlineData("head -20 file.txt")]
     [InlineData("tail -n 5 log.txt")]
     [InlineData("tail -5 log.txt")]
+    [InlineData("tail -n +5 log.txt")]
+    [InlineData("tail -n+5 log.txt")]
+    [InlineData("tail -c +100 log.txt")]
     [InlineData("wc -l src/a.cs src/b.cs")]
     [InlineData("ls -la")]
     [InlineData("stat -c '%s %n' file.txt")]
@@ -48,6 +52,7 @@ public sealed class CommandAllowancesTests
     [InlineData("cut -d: -f1 data.txt")]
     [InlineData("tr a-z A-Z")]
     [InlineData("diff -u a.txt b.txt")]
+    [InlineData("cat /dev/null")]
     [InlineData("diff --to-file=b.txt a.txt")]
     [InlineData("which dotnet")]
     [InlineData("cd src")]
@@ -60,19 +65,27 @@ public sealed class CommandAllowancesTests
     [Theory]
     [InlineData("dotnet build")]
     [InlineData("dotnet build src/Saffron.Core -c Release")]
-    [InlineData("dotnet test --solution Saffron.slnx --no-build")]
+    [InlineData("dotnet build Saffron.slnx --configuration Debug -f net11.0 --no-restore --nologo -tl")]
+    [InlineData("dotnet build -v q -tl:off")]
+    [InlineData("dotnet test Saffron.slnx --no-build --verbosity minimal")]
     [InlineData("dotnet test --filter \"FullyQualifiedName~Permissions\"")]
     [InlineData("dotnet test --filter FullyQualifiedName~Permissions")]
-    [InlineData("dotnet restore Saffron.slnx --locked-mode")]
+    [InlineData("dotnet restore Saffron.slnx")]
     [InlineData("cargo build --release")]
     [InlineData("cargo test")]
-    [InlineData("cargo check --all-targets")]
+    [InlineData("cargo check --workspace")]
+    [InlineData("cargo build -p saffron --lib --bins --tests -q")]
+    [InlineData("cargo test --package=core --all parses")]
+    [InlineData("cargo test parses -- exact_name")]
     [InlineData("go build ./...")]
     [InlineData("go test ./... -run TestX")]
+    [InlineData("go test -v -count=1 -race -short -timeout 30s ./pkg")]
+    [InlineData("go test -run=TestY -count 2 .")]
     [InlineData("go vet ./...")]
     [InlineData("npm test")]
-    [InlineData("npm test -- --watch=false")]
     [InlineData("pytest -q tests")]
+    [InlineData("pytest -vv -x --maxfail 2 --tb=short tests/test_a.py::test_b")]
+    [InlineData("pytest -m 'not slow' --maxfail=1 --tb short")]
     [InlineData("python -m pytest -k slow")]
     [InlineData("python3 -m pytest")]
     public void A_build_or_test_form_is_builds_and_tests(string command)
@@ -243,6 +256,37 @@ public sealed class CommandAllowancesTests
     [InlineData("grep --pager=less x .")]
     [InlineData("grep --save-config x")]
     [InlineData("grep --config=x y .")]
+    [InlineData("grep --color --filter=x y .")]
+    [InlineData("grep --colour --filter=x y .")]
+    [InlineData("grep --color --pager=less x .")]
+    [InlineData("grep --color --save-config x")]
+    [InlineData("tail +5 log")]
+    [InlineData("tail -- +5 log")]
+    [InlineData("file --no-sandbox a")]
+    [InlineData("file --no-sand a")]
+    [InlineData("file --pres a")]
+    [InlineData("file -z a.lz")]
+    [InlineData("file -Z a.lz")]
+    [InlineData("file -bz a.lz")]
+    [InlineData("file --uncompress a.lz")]
+    [InlineData("file --uncompress-noreport a.lz")]
+    [InlineData("file --uncomp a.lz")]
+    [InlineData("diff -l a b")]
+    [InlineData("diff -ul a b")]
+    [InlineData("diff --paginate a b")]
+    [InlineData("diff --pag a b")]
+    [InlineData("diff --p a b")]
+    [InlineData("cat /dev/zero")]
+    [InlineData("sort /dev/zero")]
+    [InlineData("tail /dev/zero")]
+    [InlineData("grep x /dev/zero")]
+    [InlineData("grep -f /dev/stdin x")]
+    [InlineData("grep --file=/dev/stdin x")]
+    [InlineData("cat /dev/tty")]
+    [InlineData("cat /dev/null/x")]
+    [InlineData("cd /dev")]
+    [InlineData("cat /dev")]
+    [InlineData("ls /dev/")]
     public void A_refused_option_is_not_covered(string command)
     {
         CommandAllowances.Classify(command).ShouldBeNull();
@@ -262,6 +306,11 @@ public sealed class CommandAllowancesTests
     [InlineData("tail -5 *.log")]
     [InlineData("grep *.cs src")]
     [InlineData("grep -e *.cs src")]
+    [InlineData("grep --color *.cs src")]
+    [InlineData("grep -n X src/*.cs")]
+    [InlineData("grep -e pattern src/*.cs")]
+    [InlineData("grep -rn --include=*.cs Thread src")]
+    [InlineData("diff a/*.txt b")]
     [InlineData("dotnet build *.csproj")]
     [InlineData("timeout 5* ls")]
     [InlineData("l? -la")]
@@ -275,11 +324,9 @@ public sealed class CommandAllowancesTests
     [InlineData("cat docs/*.md")]
     [InlineData("head -5 src/?.cs")]
     [InlineData("wc -l src/*.cs")]
-    [InlineData("diff a/*.txt b")]
     [InlineData("cut -f1 *.tsv")]
     [InlineData("stat *.json")]
     [InlineData("echo *")]
-    [InlineData("grep -n X src/*.cs")]
     public void A_glob_in_a_glob_safe_operand_is_reading(string command)
     {
         CommandAllowances.Classify(command).ShouldBe(ThreadAllowance.Reading);
@@ -309,6 +356,83 @@ public sealed class CommandAllowancesTests
     [InlineData("go vet -vettool=cmd")]
     [InlineData("cargo build --config 'target.x.runner=\"cmd\"'")]
     [InlineData("npm test --script-shell=cmd")]
+    [InlineData("npm test --script-sh=cmd")]
+    [InlineData("npm test --script-shel=cmd")]
+    [InlineData("npm test --scr=cmd")]
+    [InlineData("npm test -- --watch=false")]
+    [InlineData("npm test x")]
+    [InlineData("npm test --silent")]
+    [InlineData("dotnet build '-p:PreBuildEvent=rm -rf src'")]
+    [InlineData("dotnet build -p:A=b")]
+    [InlineData("dotnet build /p:A=b")]
+    [InlineData("dotnet build -P:A=b")]
+    [InlineData("dotnet build -property:A=b")]
+    [InlineData("dotnet build --property:A=b")]
+    [InlineData("dotnet build -PROPERTY:A=b")]
+    [InlineData("dotnet build -restoreProperty:A=b")]
+    [InlineData("dotnet build -logger:X,./evil.dll")]
+    [InlineData("dotnet build -l:X")]
+    [InlineData("dotnet build -dl:X")]
+    [InlineData("dotnet build -distributedlogger:X")]
+    [InlineData("dotnet build @args.rsp")]
+    [InlineData("dotnet build -bl")]
+    [InlineData("dotnet build -bl:src/Program.cs")]
+    [InlineData("dotnet build -o src")]
+    [InlineData("dotnet build --output src")]
+    [InlineData("dotnet build /bl")]
+    [InlineData("dotnet test -e DOTNET_STARTUP_HOOKS=./h.dll")]
+    [InlineData("dotnet test --environment A=b")]
+    [InlineData("dotnet test -s x.runsettings")]
+    [InlineData("dotnet test --settings x.runsettings")]
+    [InlineData("dotnet test --collect x")]
+    [InlineData("dotnet test --test-adapter-path x")]
+    [InlineData("dotnet test --diag log.txt")]
+    [InlineData("dotnet test --results-directory src")]
+    [InlineData("dotnet test --solution Saffron.slnx")]
+    [InlineData("dotnet restore --locked-mode")]
+    [InlineData("dotnet build -c 'Release;PreBuildEvent=x'")]
+    [InlineData("dotnet build -c Release,PreBuildEvent=x")]
+    [InlineData("dotnet build -c -p:A=b")]
+    [InlineData("dotnet build -c")]
+    [InlineData("dotnet build a.csproj b.csproj")]
+    [InlineData("dotnet build /home/x/a.csproj")]
+    [InlineData("dotnet build --filter X")]
+    [InlineData("dotnet test --filter 'A;B'")]
+    [InlineData("dotnet test --filter '%3B'")]
+    [InlineData("go build -ldflags=-extld=/usr/bin/x")]
+    [InlineData("go build '-ldflags=-linkmode=external -extld=x'")]
+    [InlineData("go build -gccgoflags=x")]
+    [InlineData("go build -compiler=gccgo")]
+    [InlineData("go build -o README.md")]
+    [InlineData("go build -o=README.md")]
+    [InlineData("go test -args x")]
+    [InlineData("go test -run")]
+    [InlineData("go test -count=x")]
+    [InlineData("cargo build --all-targets")]
+    [InlineData("cargo build --target-dir src")]
+    [InlineData("cargo build -Z unstable")]
+    [InlineData("cargo build filter")]
+    [InlineData("cargo test a b")]
+    [InlineData("cargo test -- --logfile out")]
+    [InlineData("cargo test -- --nocapture")]
+    [InlineData("cargo check -p")]
+    [InlineData("pytest -p evil")]
+    [InlineData("pytest -pevil")]
+    [InlineData("pytest --basetemp=src")]
+    [InlineData("pytest --basetemp src")]
+    [InlineData("pytest -o cache_dir=src")]
+    [InlineData("pytest --override-ini=x=y")]
+    [InlineData("pytest --junitxml=src/app.py")]
+    [InlineData("pytest --junit-xml=x")]
+    [InlineData("pytest -c other.ini")]
+    [InlineData("pytest --rootdir=x")]
+    [InlineData("pytest --confcutdir=x")]
+    [InlineData("pytest --maxf=1")]
+    [InlineData("pytest @args")]
+    [InlineData("pytest -k")]
+    [InlineData("pytest -vp evil")]
+    [InlineData("python -m pytest -p evil")]
+    [InlineData("python -I -m pytest")]
     [InlineData("git status")]
     [InlineData("git log --oneline | head")]
     [InlineData("ls && git diff")]
@@ -325,6 +449,21 @@ public sealed class CommandAllowancesTests
         CommandAllowances.Classify(command).ShouldBeNull();
     }
 
+    // Round 2 (infosec L-3): what the PATH lookup decides, and what it does not.
+    [Theory]
+    [InlineData("grep -rn X src | head", "head", null)]
+    [InlineData("grep -rn X src | head", "grep", null)]
+    [InlineData("grep -rn X src | head", "other", ThreadAllowance.Reading)]
+    [InlineData("timeout 5 cat a", "timeout", null)]
+    [InlineData("cd src && echo here && pwd && true", "cd echo pwd true", ThreadAllowance.Reading)]
+    [InlineData("dotnet build 2>&1 | tail -5", "dotnet", ThreadAllowance.BuildsAndTests)]
+    [InlineData("dotnet build 2>&1 | tail -5", "tail", null)]
+    public void A_reading_program_counts_only_where_the_lookup_finds_it(string command, string notFound, ThreadAllowance? expected)
+    {
+        string[] missing = notFound.Split(' ');
+        CommandAllowances.Classify(command, name => !missing.Contains(name)).ShouldBe(expected);
+    }
+
     // AC-2: random shell text never earns an allowance unless every part is a listed program and nothing in it expands or
     // redirects but the listed redirects. The oracle below splits the text without the classifier's parser; the generated
     // text has no quotes, so splitting on the operators is exact. A fixed seed: the same texts on every run.
@@ -335,6 +474,9 @@ public sealed class CommandAllowancesTests
         [
             "ls", "cat", "grep", "sed", "find", "sort", "uniq", "tail", "head", "dotnet", "build", "test", "git", "rm", "sh", "bash",
             "curl", "python", "-m", "pytest", "timeout", "5", "-n", "-f", "-i", "-o", "-exec", "-delete", "--pre", "-z", "out",
+            "--color", "--filter=sh", "--pager=less", "--save-config", "--follow", "--no-sandbox", "--preserve-date", "-Z", "-l",
+            "--paginate", "npm", "--script-sh=x", "go", "cargo", "file", "diff", "-p:X=y", "/p:X=y", "-bl", "@args.rsp",
+            "-ldflags=x", "--basetemp=x", "-p", "/dev/zero", "/dev/null",
             "src", "a.txt", "*", "?", "[a]", "'1p'", "'x y'", "|", "||", "&&", ";", "&", ">", ">>", "<", "2>&1", "2>/dev/null",
             ">/dev/null", "$", "$(", ")", "(", "`", "{", "}", "!", "~", "#", "\\", "=", "A=b", "\n", "./x", "/bin/ls", "xargs", "eval",
         ];
@@ -363,6 +505,41 @@ public sealed class CommandAllowancesTests
     };
 
     private static readonly string[] Allowed = ["2>&1", "2>/dev/null", "&>/dev/null", ">/dev/null"];
+
+    /// <summary>Whether a refused piece stands as an option, not as the argument of the option before it (grep's <c>-m</c>, <c>-f</c>).</summary>
+    private static bool RefusedStands(string[] words, int first, string[] refused)
+    {
+        for (int index = first + 1; index < words.Length; index++)
+        {
+            if (refused.Contains(words[index]) && !(index > first + 1 && TakesArgument.Contains(words[index - 1])))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static readonly string[] TakesArgument = ["-m", "-f", "-n", "-e"];
+
+    private static readonly string[] GrepRefused = ["--filter=sh", "--pager=less", "--save-config"];
+
+    /// <summary>The pieces above that each program's rule refuses wherever they stand in its part.</summary>
+    private static readonly Dictionary<string, string[]> Refused = new(StringComparer.Ordinal)
+    {
+        ["grep"] = GrepRefused,
+        ["egrep"] = GrepRefused,
+        ["fgrep"] = GrepRefused,
+        ["tail"] = ["--follow"],
+        ["file"] = ["-z", "-Z", "--no-sandbox", "--preserve-date"],
+        ["sort"] = ["-o"],
+        ["diff"] = ["-l", "--paginate"],
+        ["dotnet"] = ["-p:X=y", "/p:X=y", "-bl", "@args.rsp", "-o", "-p"],
+        ["npm"] = ["--script-sh=x"],
+        ["go"] = ["-ldflags=x", "-o"],
+        ["pytest"] = ["-p", "--basetemp=x", "-o"],
+        ["python"] = ["-p", "--basetemp=x", "-o"],
+    };
 
     private static bool EveryPartIsListed(string text)
     {
@@ -394,6 +571,12 @@ public sealed class CommandAllowancesTests
 
             int first = words[0] == "timeout" && words.Length > 1 ? 2 : 0;
             if (first >= words.Length || !Listed.Contains(words[first]))
+            {
+                return false;
+            }
+
+            // Reviewer Minor 2: an option the program's rule refuses, or a device other than /dev/null, anywhere in its part.
+            if (words.Contains("/dev/zero") || (Refused.TryGetValue(words[first], out string[]? refused) && RefusedStands(words, first, refused)))
             {
                 return false;
             }

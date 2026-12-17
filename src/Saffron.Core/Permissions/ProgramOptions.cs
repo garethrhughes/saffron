@@ -12,9 +12,10 @@ namespace Saffron.Core.Permissions;
 /// <param name="RefusedLong">The long options (with their dashes) that make the part not covered, by any prefix.</param>
 /// <param name="LongWithArgument">The long options that take the next word as their argument when not given with <c>=</c>.</param>
 /// <param name="MostOperands">The most operands: <c>uniq</c>'s second would be a file it writes.</param>
+/// <param name="RefusesPlusOperand">An operand starting <c>+</c> is refused: <c>tail</c>'s obsolete <c>+N[bcl][f]</c> form, which can follow.</param>
 internal sealed record ProgramOptions(
     bool GlobSafe, string WithArgument = "", string RefusedShort = "", IReadOnlyList<string>? RefusedLong = null,
-    IReadOnlyList<string>? LongWithArgument = null, int MostOperands = int.MaxValue)
+    IReadOnlyList<string>? LongWithArgument = null, int MostOperands = int.MaxValue, bool RefusesPlusOperand = false)
 {
     /// <summary>Whether the arguments are covered.</summary>
     /// <param name="patternOptions">grep's: the short options whose argument is a pattern, where a glob is never allowed.</param>
@@ -101,7 +102,7 @@ internal sealed record ProgramOptions(
             }
 
             operands.Add(argument);
-            if (operands.Count > MostOperands)
+            if (operands.Count > MostOperands || (RefusesPlusOperand && word.StartsWith('+')))
             {
                 return false;
             }
@@ -115,12 +116,17 @@ internal sealed record ProgramOptions(
 /// <summary>The option rules of the reading programs (feature 0031), each checked against its manual and <c>--help</c>.</summary>
 internal static class Options
 {
-    /// <summary>GNU grep 3.12: nothing writes or runs. ugrep's options that run a program, read a config or write one are refused.</summary>
+    /// <summary>
+    /// GNU grep 3.12: nothing writes or runs. ugrep's options that run a program, read a config or write one are refused.
+    /// Round 2 (reviewer Major 1): not glob-safe, since on a system whose grep is ugrep a glob can expand to a file named as
+    /// one of those options; <c>--color</c> and <c>--colour</c> take their argument only after <c>=</c>, so they never take
+    /// the next word.
+    /// </summary>
     public static readonly ProgramOptions Grep = new(
-        GlobSafe: true, WithArgument: "efmdDABC",
+        GlobSafe: false, WithArgument: "efmdDABC",
         RefusedLong: ["--filter", "--filter-magic-label", "--pager", "--view", "--config", "--save-config", "--format-open"],
         LongWithArgument: ["--regexp", "--file", "--max-count", "--directories", "--devices", "--after-context", "--before-context", "--context",
-            "--include", "--exclude", "--exclude-from", "--exclude-dir", "--label", "--group-separator", "--color", "--colour", "--binary-files"]);
+            "--include", "--exclude", "--exclude-from", "--exclude-dir", "--label", "--group-separator", "--binary-files"]);
 
     /// <summary>ripgrep: no preprocessor, no decompressor, no program for the host name; not glob-safe.</summary>
     public static readonly ProgramOptions Rg = new(
@@ -131,10 +137,11 @@ internal static class Options
     public static readonly ProgramOptions Head = new(GlobSafe: true, WithArgument: "cn");
 
     /// <summary>
-    /// tail: never follows (<c>-f</c>, <c>-F</c>, <c>--follow</c>, and the old <c>+Nf</c> form, refused by its caller). As built:
-    /// not glob-safe, since a glob can expand to a file named <c>-f</c>.
+    /// tail: never follows (<c>-f</c>, <c>-F</c>, <c>--follow</c>, and the obsolete <c>+Nf</c> operand). As built: not
+    /// glob-safe, since a glob can expand to a file named <c>-f</c>. Round 2 (reviewer Minor 1): <c>+</c> is refused only as
+    /// an operand, so <c>-n +5</c> is covered.
     /// </summary>
-    public static readonly ProgramOptions Tail = new(GlobSafe: false, WithArgument: "cns", RefusedShort: "fF", RefusedLong: ["--follow"]);
+    public static readonly ProgramOptions Tail = new(GlobSafe: false, WithArgument: "cns", RefusedShort: "fF", RefusedLong: ["--follow"], RefusesPlusOperand: true);
 
     public static readonly ProgramOptions Wc = new(GlobSafe: true);
 
@@ -148,10 +155,12 @@ internal static class Options
 
     /// <summary>
     /// file 5.46: not <c>-C</c>/<c>--compile</c> (writes a magic file). As built: nor <c>-p</c>/<c>--preserve-date</c> (sets a
-    /// file's times) or <c>-S</c>/<c>--no-sandbox</c> (turns off its own system-call filter).
+    /// file's times) or <c>-S</c>/<c>--no-sandbox</c> (turns off its own system-call filter). Round 2 (infosec L-2): nor
+    /// <c>-z</c>/<c>--uncompress</c> or <c>-Z</c>/<c>--uncompress-noreport</c>, which can start an external decompressor.
     /// </summary>
     public static readonly ProgramOptions File = new(
-        GlobSafe: false, WithArgument: "mefFP", RefusedShort: "CpS", RefusedLong: ["--compile", "--preserve-date", "--no-sandbox"]);
+        GlobSafe: false, WithArgument: "mefFP", RefusedShort: "CpSzZ",
+        RefusedLong: ["--compile", "--preserve-date", "--no-sandbox", "--uncompress", "--uncompress-noreport"]);
 
     /// <summary>sort: no output file (<c>-o</c>), no temporary folder (<c>-T</c>), no compressor program.</summary>
     public static readonly ProgramOptions Sort = new(
@@ -166,5 +175,9 @@ internal static class Options
     /// <summary>tr reads only its standard input; its operands are sets, never files, so a glob is not allowed in them.</summary>
     public static readonly ProgramOptions Tr = new(GlobSafe: false);
 
-    public static readonly ProgramOptions Diff = new(GlobSafe: true, WithArgument: "CUWxXIFDS");
+    /// <summary>
+    /// GNU diff 3.12. Round 2 (infosec L-1): not <c>-l</c>/<c>--paginate</c>, which starts <c>pr</c>; and not glob-safe, so a
+    /// glob cannot expand to a file named as that option.
+    /// </summary>
+    public static readonly ProgramOptions Diff = new(GlobSafe: false, WithArgument: "CUWxXIFDS", RefusedShort: "l", RefusedLong: ["--paginate"]);
 }

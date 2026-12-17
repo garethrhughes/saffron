@@ -232,7 +232,8 @@ public sealed partial class ComposerViewModel : ObservableObject
         Block = state.Block;
         _chips = state.Chips;
         Allowances = state.Allowances;
-        if (Allowances.Count == 0)
+        AllowancesNotSaved = state.AllowancesNotSaved;
+        if (Allowances.Count == 0 && AllowancesNotSaved.Count == 0)
         {
             CloseAllowanceList();
         }
@@ -251,6 +252,9 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// <summary>Feature 0031, AC-6: the thread allowances the thread holds; empty for none.</summary>
     public IReadOnlyList<ThreadAllowance> Allowances { get; private set; } = [];
 
+    /// <summary>Feature 0031, round 2 (infosec L-6): allowances withdrawn whose withdrawal was not saved; empty for none.</summary>
+    public IReadOnlyList<ThreadAllowance> AllowancesNotSaved { get; private set; } = [];
+
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, for the list's accessible name and its tooltip.</summary>
     public string AllowanceSummary => RunSentences.AllowanceSummary(Allowances);
 
@@ -268,14 +272,14 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>The permission chip, while the thread holds an allowance, is a button that opens its list (feature 0031, AC-6).</summary>
     private ComposerChipView WithAllowances(ComposerChipView chip) =>
-        chip.Id == ComposerChipIds.Permissions && Allowances.Count > 0
-            ? chip with { HasMenu = true, Command = ToggleAllowanceListCommand, Tooltip = AllowanceSummary }
+        chip.Id == ComposerChipIds.Permissions && (Allowances.Count > 0 || AllowancesNotSaved.Count > 0)
+            ? chip with { HasMenu = true, Command = ToggleAllowanceListCommand, Tooltip = Allowances.Count > 0 ? AllowanceSummary : RunSentences.RemovalNotSaved }
             : chip;
 
     [RelayCommand]
     private void ToggleAllowanceList()
     {
-        if (IsAllowanceListOpen || Allowances.Count == 0)
+        if (IsAllowanceListOpen || (Allowances.Count == 0 && AllowancesNotSaved.Count == 0))
         {
             CloseAllowanceList();
             return;
@@ -292,13 +296,26 @@ public sealed partial class ComposerViewModel : ObservableObject
         AllowanceList.Clear();
     }
 
-    private void ShowAllowanceList() => AllowanceList.Show(
-        ChipWords.AskBeforeCommands,
-        [
-            Saffron.UI.Controls.PopoverItem.Section(RunSentences.AllowedForThisThread),
-            .. Allowances.Select(allowance => Saffron.UI.Controls.PopoverItem.Option(
-                RunSentences.AllowanceName(allowance), new AsyncRelayCommand(() => RemoveAsync(allowance)), trailing: RunSentences.RemoveAllowance)),
-        ]);
+    private void ShowAllowanceList()
+    {
+        List<Saffron.UI.Controls.PopoverItem> items = [];
+        if (Allowances.Count > 0)
+        {
+            items.Add(Saffron.UI.Controls.PopoverItem.Section(RunSentences.AllowedForThisThread));
+            items.AddRange(Allowances.Select(allowance => Saffron.UI.Controls.PopoverItem.Option(
+                RunSentences.AllowanceName(allowance), new AsyncRelayCommand(() => RemoveAsync(allowance)), trailing: RunSentences.RemoveAllowance)));
+        }
+
+        if (AllowancesNotSaved.Count > 0)
+        {
+            // Round 2 (infosec L-6): withdrawn, but the store did not take it; it would come back after a restart.
+            items.Add(Saffron.UI.Controls.PopoverItem.Section(RunSentences.RemovalNotSaved));
+            items.AddRange(AllowancesNotSaved.Select(allowance => Saffron.UI.Controls.PopoverItem.Option(
+                RunSentences.AllowanceName(allowance), new AsyncRelayCommand(() => RemoveAsync(allowance)), trailing: RunSentences.TryRemovalAgain)));
+        }
+
+        AllowanceList.Show(ChipWords.AskBeforeCommands, items);
+    }
 
     private Task RemoveAsync(ThreadAllowance allowance)
     {

@@ -32,6 +32,12 @@ public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> 
     /// none. Shown under the permission chip's list, each with a way to withdraw it.
     /// </summary>
     public IReadOnlyList<ThreadAllowance> Allowances { get; init; } = [];
+
+    /// <summary>
+    /// Feature 0031, round 2 (infosec L-6): allowances withdrawn from the thread whose withdrawal could not be saved. They no
+    /// longer cover any command, but would come back after a restart; the list says so and offers to try again.
+    /// </summary>
+    public IReadOnlyList<ThreadAllowance> AllowancesNotSaved { get; init; } = [];
 }
 
 public enum ThreadLocationKind { Scratchpad, Project }

@@ -29,6 +29,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>Feature 0031, AC-3: the line saying which thread allowance "Allow for this thread" gives.</summary>
     public const string CardAllowanceId = "span:card-allowance";
 
+    /// <summary>Feature 0031, round 2 (infosec L-4): the line naming the folder the command starts in.</summary>
+    public const string CardStartFolderId = "span:card-start-folder";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
@@ -101,6 +104,9 @@ public sealed partial class TranscriptRowTemplate
         private readonly ActivityIndicator _allowanceSpinner = Spinner();
         private readonly ContentButton _allowance;
         private readonly Label _allowanceNote = new();
+
+        // Feature 0031, round 2 (infosec L-4; PLACEHOLDER placement): where the command starts, under the command, when not the working folder.
+        private readonly Label _startFolder = new();
 
         // Feature 0024, AC-3 (DQ-232): a network card's choices. "Allow with network" in the raised look, so it does not read as
         // the default; "Run without network" in the primary look, as Allow once; each answers as its words say.
@@ -179,6 +185,10 @@ public sealed partial class TranscriptRowTemplate
             _allowanceNote.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             _allowanceNote.IsVisible = false;
             DesignId.SetId(_allowanceNote, CardAllowanceId);
+            _startFolder.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
+            _startFolder.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _startFolder.IsVisible = false;
+            DesignId.SetId(_startFolder, CardStartFolderId);
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
             _withNetwork = RaisedButton(RunSentences.AllowWithNetwork, _withNetworkSpinner);
             _withoutNetwork = PrimaryButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
@@ -197,7 +207,7 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -268,6 +278,8 @@ public sealed partial class TranscriptRowTemplate
             _allowance.IsVisible = row.OffersAllowance;
             _allowance.Command = row.AllowForThreadCommand;
             SemanticProperties.SetHint(_allowance, row.AllowanceSentence);
+            _startFolder.Text = row.StartFolderLine;
+            _startFolder.IsVisible = row.StartFolderLine.Length > 0;
             _allowanceNote.Text = row.AllowanceSentence;
             _allowanceNote.IsVisible = row.OffersAllowance;
             _allowOnce.IsVisible = !row.OffersNetwork;

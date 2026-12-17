@@ -232,9 +232,11 @@ public static class PermissionEngine
     /// <param name="folders">The folders the command's text is checked against (feature 0022, AC-9); none: it is not checked.</param>
     /// <param name="projectCommand">For a run of the project's named command, its name: a workflow's run step's (feature 0023, AC-11), or an agent's call of its exact line (feature 0026, AC-4); null otherwise.</param>
     /// <param name="allowances">The thread allowances the thread holds (feature 0031, AC-4); none when null.</param>
+    /// <param name="systemProgram">Whether the sandbox's search path finds a program in the system's own folders (<see cref="SystemPrograms"/>); none when null.</param>
     public static PermissionEvaluation Evaluate(
         PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null,
-        bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null, IReadOnlyCollection<ThreadAllowance>? allowances = null)
+        bool workflowRun = false, CommandFolders? folders = null, string? projectCommand = null, IReadOnlyCollection<ThreadAllowance>? allowances = null,
+        Func<string, bool>? systemProgram = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -345,8 +347,10 @@ public static class PermissionEngine
         }
 
         // Feature 0031 (ADR 0072): after every fixed rule, the network, a skill's scripts and a workflow's own run, a command a
-        // thread allowance covers runs; one it would cover is offered "Allow for this thread" on its card.
-        ThreadAllowance? needed = CommandAllowances.Classify(command);
+        // thread allowance covers runs; one it would cover is offered "Allow for this thread" on its card. Round 2: only for
+        // Saffron's own run tool, whose calls come with their folders (infosec I-1), and a reading program only where the
+        // sandbox's search path finds the system's own (infosec L-3); with no lookup, none is.
+        ThreadAllowance? needed = folders is null ? null : CommandAllowances.Classify(command, systemProgram ?? (static _ => false));
         if (needed is ThreadAllowance kind && allowances is not null && CommandAllowances.Covers(allowances, kind))
         {
             return PermissionEvaluation.Allow(PermissionBy.ThreadAllowance, PermissionRules.Allowance(kind));

@@ -142,6 +142,49 @@ public sealed class ThreadAllowanceCardTests : IDisposable
         (composer.IsAllowanceListOpen, composer.Chips.Single().HasMenu).ShouldBe((false, false));
     }
 
+    // Round 2 (infosec L-4): the card names the folder the command starts in when it is not the working folder.
+    [Fact]
+    public void A_card_names_the_folder_the_command_starts_in()
+    {
+        Row(Card(ApprovalOfferKind.None, null) with { StartFolder = "tests/fixtures" }).StartFolderLine.ShouldBe("Starts in tests/fixtures");
+    }
+
+    [Fact]
+    public void A_card_for_a_command_in_the_working_folder_names_no_folder()
+    {
+        Row(Card(ApprovalOfferKind.None, null)).StartFolderLine.ShouldBe(string.Empty);
+    }
+
+    // Round 2 (infosec L-6): a withdrawal that was not saved is shown in the chip's list, with Try again.
+    [Fact]
+    public void A_withdrawal_that_was_not_saved_is_listed_with_try_again()
+    {
+        ComposerViewModel composer = Composer();
+        composer.Apply(new ComposerState(SendBlock.None, [PermissionChip]) { AllowancesNotSaved = [ThreadAllowance.Reading] });
+        composer.Chips.Single().Command!.Execute(null);
+
+        composer.AllowanceList.Shown.Select(item => item.IsSection ? "#" + item.Label : item.Label + "/" + item.Trailing)
+            .ShouldBe(["#Removal not saved", "Reading/Try again"]);
+    }
+
+    [Fact]
+    public async Task Try_again_withdraws_that_allowance_again()
+    {
+        List<ThreadAllowance> withdrawn = [];
+        ComposerViewModel composer = Composer();
+        composer.WithdrawAllowance = allowance =>
+        {
+            withdrawn.Add(allowance);
+            return Task.CompletedTask;
+        };
+        composer.Apply(new ComposerState(SendBlock.None, [PermissionChip]) { Allowances = [ThreadAllowance.BuildsAndTests], AllowancesNotSaved = [ThreadAllowance.Reading] });
+        composer.Chips.Single().Command!.Execute(null);
+
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)composer.AllowanceList.Shown.Single(item => item.Trailing == "Try again").Command!).ExecuteAsync(null);
+
+        withdrawn.ShouldBe([ThreadAllowance.Reading]);
+    }
+
     private static readonly ComposerChip PermissionChip = new(ComposerChipIds.Permissions, PermissionModes.AskBeforeCommands, IsLiteral: false, HasMenu: false);
 
     private ComposerViewModel Composer() => new(ComposerForm.Reply, _harness.Providers, _ => Task.CompletedTask, () => { });

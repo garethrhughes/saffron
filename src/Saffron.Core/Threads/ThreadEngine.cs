@@ -439,6 +439,7 @@ internal sealed partial class ThreadEngine(
     {
         // Feature 0031, AC-6: what the thread allows, in a fixed order.
         Allowances = [.. Enum.GetValues<ThreadAllowance>().Where(entry.Allowances.Contains)],
+        AllowancesNotSaved = [.. Enum.GetValues<ThreadAllowance>().Where(entry.AllowancesNotSaved.Contains)],
     };
 
     /// <summary>The failure card; a reply that missed its declared fields twice names the agent, for Open the agent (DQ-86).</summary>

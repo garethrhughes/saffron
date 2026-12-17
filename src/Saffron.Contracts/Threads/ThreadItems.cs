@@ -211,10 +211,14 @@ public enum ThreadAllowance { Reading, BuildsAndTests }
 /// Feature 0031, AC-3: the thread allowance "Allow for this thread" gives (<see cref="ApprovalAnswer.AllowForThread"/>);
 /// null when the card offers none.
 /// </param>
+/// <param name="StartFolder">
+/// Feature 0031, round 2 (infosec L-4): the folder the command starts in, relative to the working folder and drawn safe,
+/// when an earlier <c>cd</c> left it somewhere else; null when it starts in the working folder.
+/// </param>
 public sealed record ApprovalCard(
     long RequestSeq, long CallSeq, string Tool, ToolKind Kind, string Input, string? Reason,
     string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting, string? Workflow = null, RunCommandSource? Source = null,
-    ThreadAllowance? Allowance = null);
+    ThreadAllowance? Allowance = null, string? StartFolder = null);
 
 /// <summary>
 /// Where a workflow's <c>run</c> step's command came from (feature 0016, section 6; infosec L-1, final review): the project's
