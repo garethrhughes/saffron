@@ -19,11 +19,12 @@ agent that writes blind cannot check what it wrote.
    chip, Agents and skills, workflow loading, a workflow step naming such an agent).
 2. Saffron never adds `Read` itself. The importer, given such an agent, shows the problem in its preview and writes the
    file as it is, as it does for skills without Read (ADR 0054 point 1).
-3. The CLI preflight's canary checks that an agent given `Read` and `Write` (and denied the rest) can write a file, so a CLI
-   version that refuses writes under Saffron's policy is caught before it runs a thread.
+3. Withdrawn as built (2026-12-17): the CLI preflight runs without the token, so it cannot run a turn that writes. A CLI
+   version Saffron has not tested already stops at 'Use this version anyway' (ADR 0020); with point 1, no agent has the shape
+   that met the refusal.
 4. No shipped, test-fixture or known user agent is affected; the live check's `fixer` gains `Read`.
 
 ## Consequences
 
 - An existing user agent with Write but no Read shows a load problem until `Read` is added; the message says so.
-- Whether a CLI version keeps honouring a narrower policy is now checked at preflight rather than found mid-thread.
+- Whether a CLI version keeps honouring a narrower policy is not checked at preflight (point 3, withdrawn as built); an untested version stops at "Use this version anyway".

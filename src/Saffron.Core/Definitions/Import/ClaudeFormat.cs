@@ -204,6 +204,12 @@ internal static partial class ClaudeFormat
             notices.Add(new ImportNotice(ImportNoticeKind.SharedSkillLeftOut, name));
         }
 
+        // Feature 0032, AC-3 (ADR 0073, point 2): written as it is, Read never added; the preview says it won't load until then.
+        if (AgentParser.WritesWithoutRead(tools))
+        {
+            notices.Add(new ImportNotice(ImportNoticeKind.WritesWithoutRead, name));
+        }
+
         string body = front.Body;
         (string linked, int notBrought) = RewriteLinks(body, carriesSkill);
         if (notBrought > 0)

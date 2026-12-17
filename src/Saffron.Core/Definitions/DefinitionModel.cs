@@ -46,6 +46,9 @@ public sealed record AgentDefinition(
     /// <summary>The line of <c>model:</c>, for a problem with it; null when there is none.</summary>
     public int? ModelLine { get; init; }
 
+    /// <summary>The line of <c>tools:</c>'s value, for a problem with the list as a whole; null when there is none.</summary>
+    public int? ToolsLine { get; init; }
+
     /// <summary>The line of <c>skills:</c>'s value, for a problem with the list as a whole; null when there is none.</summary>
     public int? SkillsLine { get; init; }
 

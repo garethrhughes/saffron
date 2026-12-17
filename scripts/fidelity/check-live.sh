@@ -173,7 +173,7 @@ cat > "$AGENTS/.saffron/agents/fixer.md" << FIXER
 name: fixer
 description: Writes fixed.txt.
 model: haiku
-tools: [Write]
+tools: [Read, Write]
 returns:
   summary: { type: text }
 ---

@@ -129,6 +129,19 @@ public sealed class ImportAgentsTests
     }
 
     [Fact]
+    public void An_agent_that_writes_without_Read_is_a_line_of_the_second_row_saying_it_wont_load_until_Read_is_added()
+    {
+        // Feature 0032, AC-3 (ADR 0073, point 2): the preview shows the problem; Saffron never adds Read.
+        DialogRequest dialog = ImportSentences.PreviewDialog(Preview with
+        {
+            Notices = [new ImportNotice(ImportNoticeKind.WritesWithoutRead, "scout"), new ImportNotice(ImportNoticeKind.WritesWithoutRead, "fixer")],
+        });
+
+        dialog.FindingRows.Single(row => row.Text.Contains("left out or changed", StringComparison.Ordinal)).Names.ShouldBe(
+            ["2 agents won't load until Read is added to their tools, as they can write or edit files: scout, fixer"]);
+    }
+
+    [Fact]
     public void A_skill_folder_previews_as_Import_a_skill_naming_the_skill()
     {
         DialogRequest dialog = ImportSentences.PreviewDialog(new ImportPreview("p2", "caveman-main", ImportTarget.Project, "app", [], ["caveman"], [], 0));
