@@ -1,0 +1,257 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.UI.Controls;
+using Saffron.UI.Tests.Support;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// Feature 0033: the paging keys scroll a list read from its top that is longer than its view, and do nothing to one
+/// whose rows fit. The rows are measured, as the file view's are, at a height other than the estimate; the host stands in
+/// for the platform, which moves the view only as far as the extent allows, or not at all when it clamps.
+/// </summary>
+public sealed class VirtualListPagingTests
+{
+    private const double Estimate = 21.25;
+    private const double LineHeight = 22;
+    private const double Top = 12;
+    private const double Bottom = 16;
+    private const double Width = 400;
+
+    private readonly List<Action> _posted = [];
+    private readonly List<double> _asked = [];
+    private readonly VirtualRows<string> _rows = new();
+
+    public VirtualListPagingTests() => ManualDispatch.Install();
+
+    public static TheoryData<ListKey> Keys => [ListKey.PageDown, ListKey.PageUp, ListKey.End, ListKey.Home, ListKey.LineDown, ListKey.LineUp];
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void A_key_leaves_a_list_whose_rows_fit_at_its_top(ListKey key)
+    {
+        VirtualList list = Fitting(lines: 10);
+
+        Press(list, key, Platform.Moves);
+
+        list.ScrollY.ShouldBe(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void A_key_leaves_every_row_of_a_list_whose_rows_fit_realised(ListKey key)
+    {
+        VirtualList list = Fitting(lines: 10);
+
+        Press(list, key, Platform.Moves);
+
+        list.RealisedCount.ShouldBe(10);
+    }
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void A_key_never_sets_a_list_whose_rows_fit_to_stick_to_its_bottom(ListKey key)
+    {
+        VirtualList list = Fitting(lines: 10);
+
+        Press(list, key, Platform.Moves);
+
+        list.StickToBottom.ShouldBeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void A_key_the_platform_clamps_leaves_every_row_in_view_realised(ListKey key)
+    {
+        VirtualList list = Long(lines: 100, height: 300);
+        Press(list, ListKey.PageDown, Platform.Moves);
+        Press(list, ListKey.PageDown, Platform.Moves);
+
+        Press(list, key, Platform.ReportsWhereItWas);
+
+        InView(list).Where(index => !list.IsRealised(index)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void A_key_the_platform_clamps_without_a_word_leaves_every_row_in_view_realised_when_the_list_next_refreshes(ListKey key)
+    {
+        // GTK raises nothing for a value it clamped to the one it had: the list hears of no move, and a later refresh (a line's
+        // content changed) must still realise the rows where the view is.
+        VirtualList list = Long(lines: 100, height: 300);
+        Press(list, ListKey.PageDown, Platform.Moves);
+        Press(list, ListKey.PageDown, Platform.Moves);
+
+        Press(list, key, Platform.StaysSilent);
+        _rows.Invalidate(20);
+        Settle(list, Platform.StaysSilent);
+
+        InView(list).Where(index => !list.IsRealised(index)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_list_that_follows_its_tail_still_follows_rows_added_after_End()
+    {
+        // AC-5: the transcript's list.
+        VirtualList list = Long(lines: 100, height: 300, estimate: LineHeight, followsTail: true);
+        Press(list, ListKey.PageUp, Platform.Moves);
+        Press(list, ListKey.End, Platform.Moves);
+
+        _rows.AddRange(["one more", "and another"]);
+        Settle(list, Platform.Moves);
+
+        (list.StickToBottom, list.ScrollY).ShouldBe((true, list.Extent - list.Height));
+    }
+
+    [Fact]
+    public void Page_Down_moves_a_long_list_by_the_height_its_rows_are_seen_through()
+    {
+        // The row under the bottom edge of the rows' view comes to the top of it: no row is passed over in the insets.
+        VirtualList list = Long(lines: 100, height: 300);
+
+        Press(list, ListKey.PageDown, Platform.Moves);
+
+        list.ScrollY.ShouldBe(300 - Top - Bottom);
+    }
+
+    [Fact]
+    public void Page_Down_shows_the_rows_under_the_view()
+    {
+        VirtualList list = Long(lines: 100, height: 300);
+
+        Press(list, ListKey.PageDown, Platform.Moves);
+
+        InView(list).Where(index => !list.IsRealised(index)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Page_Down_then_Page_Up_returns_a_long_list_to_its_top()
+    {
+        VirtualList list = Long(lines: 100, height: 300);
+        Press(list, ListKey.PageDown, Platform.Moves);
+
+        Press(list, ListKey.PageUp, Platform.Moves);
+
+        list.ScrollY.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Home_returns_a_long_list_to_its_top()
+    {
+        VirtualList list = Long(lines: 100, height: 300);
+        Press(list, ListKey.PageDown, Platform.Moves);
+        Press(list, ListKey.PageDown, Platform.Moves);
+
+        Press(list, ListKey.Home, Platform.Moves);
+
+        list.ScrollY.ShouldBe(0);
+    }
+
+    [Fact]
+    public void End_shows_the_last_row_and_the_space_under_it()
+    {
+        // Rows already at their measured height: the extent End reads is the one it lands in.
+        VirtualList list = Long(lines: 100, height: 300, estimate: LineHeight);
+
+        Press(list, ListKey.End, Platform.Moves);
+
+        list.ScrollY.ShouldBe(list.Extent - list.Height);
+    }
+
+    /// <summary>The rows any part of which is between the scroll offset and the viewport's bottom edge.</summary>
+    private IEnumerable<int> InView(VirtualList list)
+    {
+        double top = list.ScrollY - Top;
+        double bottom = top + list.Height;
+        return Enumerable.Range(0, _rows.Count).Where(index => ((index + 1) * LineHeight) > top && (index * LineHeight) < bottom);
+    }
+
+    private VirtualList Long(int lines, double height, double estimate = Estimate, bool followsTail = false)
+    {
+        VirtualList list = Built(lines, estimate, followsTail);
+        ((IView)list).Arrange(new Rect(0, 0, Width, height));
+        Settle(list, Platform.Moves);
+        return list;
+    }
+
+    private VirtualList Fitting(int lines)
+    {
+        VirtualList list = Built(lines);
+        ((IView)list).Arrange(new Rect(0, 0, Width, 400));
+        ((IView)list).Arrange(new Rect(0, 0, Width, list.Extent));
+        Settle(list, Platform.Moves);
+        return list;
+    }
+
+    private VirtualList Built(int lines, double estimate = Estimate, bool followsTail = false)
+    {
+        _rows.Reset(Enumerable.Range(0, lines).Select(number => "line " + number));
+        VirtualList list = new()
+        {
+            RowTemplate = new Lines(),
+            RowEstimate = estimate,
+            TopInset = Top,
+            BottomInset = Bottom,
+            FollowsTail = followsTail,
+            Source = _rows,
+            Post = _posted.Add,
+        };
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => _asked.Add(args.ScrollY);
+        return list;
+    }
+
+    private void Press(VirtualList list, ListKey key, Platform platform)
+    {
+        list.HandleKey(key).ShouldBeTrue();
+        Settle(list, platform);
+    }
+
+    /// <summary>Runs what the list posted, and lands each scroll it asked for as the platform would.</summary>
+    private void Settle(VirtualList list, Platform platform)
+    {
+        while (_posted.Count > 0 || _asked.Count > 0)
+        {
+            Action[] now = [.. _posted];
+            _posted.Clear();
+            foreach (Action action in now)
+            {
+                action();
+            }
+
+            double[] asked = [.. _asked];
+            _asked.Clear();
+            foreach (double y in asked.Where(_ => platform != Platform.StaysSilent))
+            {
+                double landed = platform == Platform.ReportsWhereItWas ? list.ScrollY : Math.Clamp(y, 0, Math.Max(0, list.Extent - list.Height));
+                ((IScrollViewController)list).SetScrolledPosition(0, landed);
+                ((IScrollViewController)list).SendScrollFinished();
+            }
+
+            ManualDispatch.Pump();
+        }
+    }
+
+    /// <summary>How the stand-in platform answers a scroll: it moves; it clamps and reports where it was; it clamps and says nothing.</summary>
+    private enum Platform
+    {
+        Moves,
+        ReportsWhereItWas,
+        StaysSilent,
+    }
+
+    private sealed class Lines : IVirtualRowTemplate
+    {
+        public object KeyOf(object row) => "line";
+
+        public View Create(object key) => new Line();
+    }
+
+    /// <summary>A row that measures to one line's height, as a label on the platform would.</summary>
+    private sealed class Line : ContentView
+    {
+        protected override Size MeasureOverride(double widthConstraint, double heightConstraint) => new(widthConstraint, LineHeight);
+    }
+}

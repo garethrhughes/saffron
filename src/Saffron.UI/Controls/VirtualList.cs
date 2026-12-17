@@ -46,6 +46,11 @@ public sealed class VirtualList : ScrollView
     private readonly HashSet<View> _unmeasured = [];
     private VirtualListLayout _layout;
     private RowRange _range = RowRange.Empty;
+
+    // The rows at the offset the platform last reported, while the view waits for a scroll to land there from _range's rows
+    // (feature 0033): a scroll the platform clamps and never reports must not leave the rows still on screen let go. Empty
+    // when it lies within _range.
+    private RowRange _reached = RowRange.Empty;
     private double _measuredWidth = -1;
     private double _lastScrollY;
 
@@ -85,7 +90,7 @@ public sealed class VirtualList : ScrollView
     /// <summary>How many times a row view was measured, for the test that a closed block is not measured again.</summary>
     public int MeasureCount { get; private set; }
 
-    /// <summary>Raised with the row's index each time a row view is measured.</summary>
+    /// <summary>Raised with the row's index each time a row view is measured, once <see cref="Extent"/> holds its height.</summary>
     public event Action<int>? RowMeasured;
 
     public IVirtualListSource? Source
@@ -162,6 +167,9 @@ public sealed class VirtualList : ScrollView
 
     public int RealisedCount => _realised.Count;
 
+    /// <summary>True while the row at <paramref name="index"/> has a view, shown: for the tests that a row in view is never let go.</summary>
+    public bool IsRealised(int index) => Source is { } source && index >= 0 && index < source.Count && _realised.ContainsKey(source.RowAt(index));
+
     public int PooledViews => _pool.Values.Sum(stack => stack.Count) + _realised.Count;
 
     /// <summary>The scroll extent the panel asks for.</summary>
@@ -185,12 +193,21 @@ public sealed class VirtualList : ScrollView
             return false;
         }
 
-        double target = _layout.OffsetAfter(key, ScrollY, Height, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate);
+        // The scroll offset and the extent's end are both in the scroll view's space, insets included; a page is the height
+        // the rows are seen through (feature 0033).
+        double target = _layout.OffsetAfter(key, ScrollY, Viewport, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate);
         _layout.UserScrolledTo(target, Viewport);
-        _restore = _layout.StickToBottom ? null : _layout.AnchorAt(Math.Max(0, target - TopInset));
+        _restore = _layout.StickToBottom ? null : AnchorAtScroll(target);
         PostScroll();
         return true;
     }
+
+    /// <summary>
+    /// The row at scroll offset <paramref name="scrollY"/>; above the first row, inside the top inset, the first row less how far
+    /// above it, so a return to the very top keeps the inset in view.
+    /// </summary>
+    private RowAnchor AnchorAtScroll(double scrollY) =>
+        scrollY < TopInset ? new RowAnchor(0, scrollY - TopInset) : _layout.AnchorAt(scrollY - TopInset);
 
     /// <summary>Moves the rows sideways by <paramref name="step"/>, within their width. Returns false when it cannot move that way.</summary>
     public bool ScrollSideways(double step)
@@ -399,8 +416,11 @@ public sealed class VirtualList : ScrollView
             {
                 double at = _layout.StickToBottom ? _layout.BottomOffset(Viewport) : _layout.OffsetOf(anchor);
                 RowRange range = _layout.Range(at, Height);
-                bool measured = Realise(source, range);
+                RowRange reached = _layout.Range(offset, Height);
+                reached = range.First <= reached.First && reached.Last <= range.Last ? RowRange.Empty : reached;
+                bool measured = Realise(source, range) | Realise(source, reached);
                 _range = range;
+                _reached = reached;
                 if (!measured)
                 {
                     break;
@@ -410,7 +430,7 @@ public sealed class VirtualList : ScrollView
             // Rows are let go only once the range has settled. A new row comes in at the estimate and is then
             // measured, which moves the range one way and back: letting a row go in between would bring it
             // back as a new view, and a row that is already measured would be measured again.
-            ReleaseOutside(source, _range);
+            ReleaseOutside(source);
 
             if (!_layout.StickToBottom && Math.Abs(_layout.OffsetOf(anchor) - offset) > ScrollTolerance)
             {
@@ -452,20 +472,25 @@ public sealed class VirtualList : ScrollView
             double before = _layout.HeightOf(index);
             double height = Math.Ceiling(((IView)view!).Measure(CanvasWidth, double.PositiveInfinity).Height);
             MeasureCount++;
-            RowMeasured?.Invoke(index);
+
+            // The height goes in first: a listener sizing the list from its extent reads this row's height, not its estimate.
             _layout.SetHeight(index, height);
+            RowMeasured?.Invoke(index);
             changed |= height != before;
         }
 
         return changed;
     }
 
-    private void ReleaseOutside(IVirtualListSource source, RowRange range)
+    private void ReleaseOutside(IVirtualListSource source)
     {
         _keep.Clear();
-        for (int index = range.First; index <= range.Last && index < source.Count; index++)
+        foreach (RowRange range in new[] { _range, _reached })
         {
-            _keep.Add(source.RowAt(index));
+            for (int index = range.First; index <= range.Last && index < source.Count; index++)
+            {
+                _keep.Add(source.RowAt(index));
+            }
         }
 
         if (_pinned is not null)
@@ -483,7 +508,7 @@ public sealed class VirtualList : ScrollView
     /// Keeps <see cref="_pinned"/> on the realised row whose view holds keyboard focus (a button, or a keyboard stop, in it).
     /// GTK drops the focus of a widget that is hidden, so a row the view moves away from (a card brought into view, feature
     /// 0027) is kept, shown and placed where its row is, until the focus leaves it or the row leaves the rows. Called at the
-    /// start of each refresh. Every realised row but the kept one lies in <see cref="_range"/>; each is read through the rows
+    /// start of each refresh. Every realised row but the kept one lies in <see cref="_range"/> or <see cref="_reached"/>; each is read through the rows
     /// as they are now, so a row an insert or removal moved is found at its new index, or not found and kept in range by the
     /// view's anchor.
     /// </summary>
@@ -500,14 +525,17 @@ public sealed class VirtualList : ScrollView
             return;
         }
 
-        for (int index = _range.First; index <= _range.Last && index < source.Count; index++)
+        foreach (RowRange range in new[] { _range, _reached })
         {
-            object row = source.RowAt(index);
-            if (_realised.TryGetValue(row, out View? view) && HoldsFocus(view))
+            for (int index = range.First; index <= range.Last && index < source.Count; index++)
             {
-                _pinned = row;
-                _pinnedIndex = index;
-                return;
+                object row = source.RowAt(index);
+                if (_realised.TryGetValue(row, out View? view) && HoldsFocus(view))
+                {
+                    _pinned = row;
+                    _pinnedIndex = index;
+                    return;
+                }
             }
         }
     }
@@ -578,6 +606,7 @@ public sealed class VirtualList : ScrollView
         }
 
         _range = RowRange.Empty;
+        _reached = RowRange.Empty;
     }
 
     /// <summary>
@@ -689,6 +718,16 @@ public sealed class VirtualList : ScrollView
                     for (int index = range.First; index <= range.Last && index < source.Count; index++)
                     {
                         Place(list, source.RowAt(index), index, rowWidth);
+                    }
+
+                    // The rows where the platform still shows the view, until its scroll lands (feature 0033).
+                    RowRange reached = list._reached;
+                    for (int index = reached.First; index <= reached.Last && index < source.Count; index++)
+                    {
+                        if (!range.Contains(index))
+                        {
+                            Place(list, source.RowAt(index), index, rowWidth);
+                        }
                     }
 
                     // The row kept for its focus, when the view is away from it, is placed where its row is.
