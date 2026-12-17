@@ -72,9 +72,10 @@ it, and it merged cleanly. But it took three threads and most of a day's attempt
    gave up.
 5. **Commands refused for git.** Three of the agent's commands were refused as `git_unsure`, and one as leaving the
    working folder. The agent recovered each time, but each cost a turn (issue #35 covers part of this).
-6. **The commit needed a review waiver.** The report step writes `.saffron/reports/…md` into the worktree *after* the
-   final review. The tree committed is then not the tree reviewed, so the Commit panel asks the owner to waive review.
-   The report is also committed into the repository, which may not be wanted.
+6. **The commit needed a review waiver.** The report step keeps the report in Saffron's own store (ADR 0063, point 10;
+   its event names only the file). It reached the worktree through the Commit panel's **Save report to the project**,
+   pressed after the final review, which wrote `.saffron/reports/…md`. The tree committed was then not the tree reviewed,
+   so the Commit panel asked the owner to waive review. (Corrected 2026-12-17: this said the report step wrote it.)
 7. **What passed in the thread failed on `main`.**
    - The new field `scrollHeightQueued` breaks the naming rule (IDE1006). The thread's check runs only
      `dotnet format whitespace`, because the full format can't run in the sandbox, so it passed. It failed the full
@@ -92,9 +93,9 @@ it, and it merged cleanly. But it took three threads and most of a day's attempt
 | 2 | Let One more round carry a note to the developer. | Issue #36 |
 | 3 | Fix the hanging test. | Issue #33 |
 | 4 | Read `[ ]` and `{ }` in the git guard. | Issue #35 |
-| 5 | Write the report outside the worktree, or before the final review, so a finished thread can commit without a waiver, and don't commit reports by default. | **New: needs an issue** |
-| 6 | Make the thread's check as strict as CI's format check (code-style rules included), or run the naming rules in the build. | **New: needs an issue** |
-| 7 | Allocate feature numbers so a thread can't reuse one taken on `main`, for example by having intake read `docs/features/` on the default branch. | **New: needs an issue** |
-| 8 | Cut the approval load. Offer "Allow for this thread" on read-only and test commands in the thread's own worktree, or suggest the owner switch modes when a Feature cycle starts. | **New: the owner's call** (it changes what is asked) |
-| 9 | Update the owner's `~/.saffron` Feature cycle to the shipped one: infosec every round, the reviewer given the check output, the developer's summary and `blocked`. | For the owner; Saffron no longer ships it ([ADR 0071](../decisions/0071-saffron-ships-only-developer-reviewer-and-workflow-author.md)): the file that was shipped is now the tests' fixture, `tests/Saffron.Engine.Tests/FeatureCycle/workflows/feature-cycle.yml` |
-| 10 | Install Semgrep where the final review runs, or have the review say clearly that it was skipped. | Minor |
+| 5 | A report saved to the project after the final review should not force a review waiver. | The owner, 2026-12-17: a report saved through that action needs no review (the exact file, byte for byte the stored report). Issue #43; amends ADR 0052 |
+| 6 | Make the thread's check as strict as CI's format check (code-style rules included), or run the naming rules in the build. | In progress, 2026-12-17: the build is made to report the code-style rules full `dotnet format` checks |
+| 7 | Allocate feature numbers so a thread can't reuse one taken on `main`, for example by having intake read `docs/features/` on the default branch. | Accepted on record, 2026-12-17: no change. Numbering is the project's own convention and its intake agent is the user's (ADR 0071); two branches can always take the same next number, and renumbering at merge is cheap |
+| 8 | Cut the approval load. Offer "Allow for this thread" on read-only and test commands in the thread's own worktree, or suggest the owner switch modes when a Feature cycle starts. | The owner, 2026-12-17: "Allow for this thread" for read-only and test commands in the thread's own worktree. Issue #42; a security exception, to the owner with its ADR |
+| 9 | Update the owner's `~/.saffron` Feature cycle to the shipped one: infosec every round, the reviewer given the check output, the developer's summary and `blocked`. | Done, 2026-12-15: the owner's `~/.saffron` workflow and agents brought up to date |
+| 10 | Install Semgrep where the final review runs, or have the review say clearly that it was skipped. | Accepted on record, 2026-12-17: the reviewer agent already reports `Semgrep: NOT RUN` and why. Semgrep is on the host but not in the sandbox; adding its folder to the toolchain folders is the owner's setting |
