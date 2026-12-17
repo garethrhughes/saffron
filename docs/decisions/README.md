@@ -74,5 +74,6 @@
 | [0070](0070-a-small-model-names-each-thread.md) | After a thread starts, the provider's smallest model names it from its task, with no tools, project or session; the first line stays on any failure | Accepted (owner) | 2026-12-15 |
 | [0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md) | Saffron's own root ships only the developer, reviewer and workflow-author agents, the saffron-workflows skill and Build with review; Feature cycle and its four agents are dropped (amends 0061 point 6) | Accepted (owner) | 2026-12-15 |
 | [0072](0072-allow-reading-and-builds-for-a-thread.md) | A thread can allow reading commands, and known builds and tests, from the approval card, parsed against a positive allowlist and failing closed; shown and withdrawable; amends feature 0003 section 4.3 and feature 0023 AC-11 | Accepted (owner, security exception) | 2026-12-17 |
+| [0073](0073-an-agent-that-writes-must-read.md) | An agent that lists Write or Edit without Read does not load (its problem says to add Read); the CLI preflight checks a Read-and-Write agent can write; amends feature 0007 | Accepted (owner) | 2026-12-17 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
