@@ -103,8 +103,15 @@ that pass the structure rules. Later parts may only be reading programs (for exa
 
 ## Privacy screening
 
-Nothing new leaves the machine. The thread stores two flags and two events naming an allowance. No command text is logged.
-**Result:** No PIA.
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | The thread stores which of two allowances it holds and when they were given or withdrawn; no command text is logged |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | Commands run in the same sandbox and see what they saw before; only whether the user is asked changes |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The allowances are kept and deleted with the thread |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | An allowance never gives the network |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It classifies command text only |
+
+**Result:** No PIA: two per-thread flags on the user's own machine, nothing new sent or logged.
 
 ## Open Questions
 
