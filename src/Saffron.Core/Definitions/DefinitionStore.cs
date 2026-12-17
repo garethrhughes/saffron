@@ -483,6 +483,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(agent.ModelLine, modelProblem);
             }
 
+            AgentParser.CheckWritesReadable(agent);
             AgentParser.CheckSkillsReadable(agent);
 
             // Infosec review of 3a, M-2: an agent from every project's folder carries only every project's skills, so a

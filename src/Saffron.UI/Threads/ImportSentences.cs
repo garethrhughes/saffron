@@ -195,7 +195,7 @@ public static class ImportSentences
 
     /// <summary>
     /// What was left out or changed on the way in, one line per kind with its count and names, in the frame's order:
-    /// agents that drive others, summary-only roles, tools and models, agents left without the shared skill, cut descriptions, outside links, git folders, files
+    /// agents that drive others, summary-only roles, tools and models, agents left without the shared skill, agents that write without Read, cut descriptions, outside links, git folders, files
     /// kept, files Saffron can't read (DQ-107's two kinds among them).
     /// </summary>
     private static (int Count, string[] Lines) Changes(ImportPreview preview)
@@ -226,6 +226,10 @@ public static class ImportSentences
         // DQ-141, as built: an agent with no Read imported without the shared skill.
         ImportNotice[] noRules = Of(ImportNoticeKind.SharedSkillLeftOut);
         Line(noRules.Length, "agent left without the shared rules, as it has no Read to read them with", "agents left without the shared rules, as they have no Read to read them with", Names(noRules));
+
+        // Feature 0032, AC-3: an agent that writes without Read is written as it is and won't load until Read is added.
+        ImportNotice[] noRead = Of(ImportNoticeKind.WritesWithoutRead);
+        Line(noRead.Length, "agent won't load until Read is added to its tools, as it can write or edit files", "agents won't load until Read is added to their tools, as they can write or edit files", Names(noRead));
 
         ImportNotice[] shortened = Of(ImportNoticeKind.DescriptionShortened);
         string limit = shortened.Select(notice => Number(notice.Detail)).DefaultIfEmpty(0).Max().ToString("N0", CultureInfo.InvariantCulture);

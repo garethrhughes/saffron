@@ -286,7 +286,7 @@ public sealed class ClaudeFormatTests
 
     [Theory]
     [InlineData("tools: Grep, Glob, Bash")]
-    [InlineData("disallowedTools: Read")]
+    [InlineData("disallowedTools: Read, Write, Edit")]
     public void An_agent_without_read_is_written_without_the_shared_skill_and_what_is_written_loads(string line)
     {
         // Review of the 0001 fixes, item 1: a skill is read with Read, and Read is never added (that would widen a
@@ -298,6 +298,30 @@ public sealed class ClaudeFormatTests
         Should.NotThrow(() => AgentParser.CheckSkillsReadable(agent));
         agent.Skills.ShouldBeEmpty();
         converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.SharedSkillLeftOut, "developer"));
+    }
+
+    [Theory]
+    [InlineData("tools: Write, Grep")]
+    [InlineData("tools: Edit")]
+    [InlineData("disallowedTools: Read")]
+    public void An_agent_that_writes_without_read_is_converted_as_it_is_with_a_notice_and_Read_is_never_added(string line)
+    {
+        // Feature 0032, AC-3 (ADR 0073, point 2): the preview says it won't load; what is written is the source's tools.
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", line, StringComparison.Ordinal));
+
+        Parsed(converted.Plain).Tools.ShouldNotContain("Read");
+        Parsed(converted.Rewritten).Tools.ShouldNotContain("Read");
+        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.WritesWithoutRead, "developer"));
+    }
+
+    [Theory]
+    [InlineData("tools: Read, Write")]
+    [InlineData("tools: Grep, Bash")]
+    public void An_agent_that_reads_or_does_not_write_has_no_such_notice(string line)
+    {
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", line, StringComparison.Ordinal));
+
+        converted.Notices.ShouldNotContain(notice => notice.Kind == ImportNoticeKind.WritesWithoutRead);
     }
 
     [Fact]

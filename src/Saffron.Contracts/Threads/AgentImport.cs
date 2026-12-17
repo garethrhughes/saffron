@@ -51,6 +51,12 @@ public enum ImportNoticeKind
     /// the 0001 fixes, item 1).
     /// </summary>
     SharedSkillLeftOut,
+
+    /// <summary>
+    /// An agent that can write or edit files but has no Read: it is written as it is and does not load until Read is added
+    /// to its tools; Saffron never adds Read (feature 0032, ADR 0073).
+    /// </summary>
+    WritesWithoutRead,
 }
 
 /// <param name="Name">The agent or skill the notice is about.</param>

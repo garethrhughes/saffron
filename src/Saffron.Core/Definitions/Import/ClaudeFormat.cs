@@ -204,6 +204,12 @@ internal static partial class ClaudeFormat
             notices.Add(new ImportNotice(ImportNoticeKind.SharedSkillLeftOut, name));
         }
 
+        // Feature 0032, AC-3 (ADR 0073, point 2): written as it is, Read never added; the preview says it won't load until then.
+        if (AgentParser.WritesWithoutRead(tools))
+        {
+            notices.Add(new ImportNotice(ImportNoticeKind.WritesWithoutRead, name));
+        }
+
         string body = front.Body;
         (string linked, int notBrought) = RewriteLinks(body, carriesSkill);
         if (notBrought > 0)
@@ -234,7 +240,8 @@ internal static partial class ClaudeFormat
         string plain = head + linked.TrimEnd('\n') + "\n";
         string rewritten = conflicts > 0 ? head + InSaffronNote + "\n\n" + RewriteRange(linked).TrimEnd('\n') + "\n" : plain;
 
-        // AC-2: what is written loads; a conversion Saffron's own parser refuses is a problem with the source.
+        // AC-2: what is written parses; an agent that writes without Read is written as it is (feature 0032). A conversion
+        // Saffron's own parser refuses is a problem with the source.
         AgentParser.CheckSkillsReadable(AgentParser.Parse(yaml, name + ".md", plain));
         AgentParser.CheckSkillsReadable(AgentParser.Parse(yaml, name + ".md", rewritten));
         return new ConvertedAgent(name, plain, rewritten, conflicts, notices);

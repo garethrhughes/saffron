@@ -126,6 +126,46 @@ public sealed class DefinitionStoreTests : IDisposable
         load.Problem.Reason.ShouldBe("Add Read to tools: the agent needs it to read its skills.");
     }
 
+    [Theory]
+    [InlineData("[Write]")]
+    [InlineData("[Edit]")]
+    [InlineData("[Grep, Write, Edit]")]
+    public async Task An_agent_that_can_write_or_edit_without_Read_is_a_problem_on_its_tools_line(string tools)
+    {
+        // Feature 0032, AC-1 (ADR 0073): a CLI may refuse its writes, and an agent that writes blind cannot check what it wrote.
+        Write(_home, "agents/fixer.md", $"---\nname: fixer\ndescription: d\ntools: {tools}\n---\nInstructions.\n");
+
+        AgentLoad load = await _store.LoadAgentAsync([_home], "fixer", TestContext.Current.CancellationToken);
+
+        load.Agent.ShouldBeNull();
+        (load.Problem!.Line, load.Problem.Reason).ShouldBe((4, "An agent that can write or edit files needs Read too: add Read to tools."));
+    }
+
+    [Theory]
+    [InlineData("[Read, Write]")]
+    [InlineData("[Edit, Read]")]
+    [InlineData("[Grep, Glob]")]
+    [InlineData("[]")]
+    public async Task An_agent_that_reads_or_does_not_write_loads(string tools)
+    {
+        // Feature 0032, AC-1: with Read, or with no tool that writes, the agent loads as before.
+        Write(_home, "agents/fixer.md", $"---\nname: fixer\ndescription: d\ntools: {tools}\n---\nInstructions.\n");
+
+        (await _store.LoadAgentAsync([_home], "fixer", TestContext.Current.CancellationToken)).Agent.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_writing_agent_without_Read_is_listed_with_its_problem()
+    {
+        // Feature 0032, AC-2: the listing every chooser reads.
+        Write(_home, "agents/fixer.md", "---\nname: fixer\ndescription: d\ntools: [Write]\n---\nInstructions.\n");
+
+        AgentListing listing = (await _store.ListAgentsAsync([_home], TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+
+        listing.State.ShouldBe(AgentListingState.Problem);
+        listing.Problem!.Reason.ShouldBe("An agent that can write or edit files needs Read too: add Read to tools.");
+    }
+
     [Fact]
     public async Task An_agent_with_skills_and_Read_loads()
     {

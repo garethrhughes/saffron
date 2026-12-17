@@ -68,7 +68,7 @@ public sealed class DefinitionImportTests : IAsyncDisposable
 
     [Theory]
     [InlineData("tools: Grep, Glob, Bash")]
-    [InlineData("disallowedTools: Read")]
+    [InlineData("disallowedTools: Read, Write, Edit")]
     public async Task An_imported_agent_without_read_loads_without_the_shared_skill(string line)
     {
         // Review of the 0001 fixes, item 1 (feature 0009 AC-2, what is written loads): Read is never added, so the shared
@@ -85,6 +85,27 @@ public sealed class DefinitionImportTests : IAsyncDisposable
         string scout = await File.ReadAllTextAsync(Path.Combine(HomeRoot, "agents", "scout.md"), Token);
         scout.ShouldNotContain("skills:");
         scout.ShouldNotContain("Read,");
+    }
+
+    [Theory]
+    [InlineData("tools: Write, Grep", "tools: [Grep, Write]")]
+    [InlineData("disallowedTools: Read", "tools: [Grep, Glob, Edit, Write, Bash]")]
+    public async Task An_imported_agent_that_writes_without_read_is_written_as_it_is_and_shows_its_problem(string line, string written)
+    {
+        // Feature 0032, AC-3 (ADR 0073, point 2): the preview says so, the file is written with the source's tools, Read is
+        // never added, and the agent then shows the load problem.
+        Write("agents/scout.md", $"---\nname: scout\ndescription: Looks around.\n{line}\n---\n\nLook.\n");
+        await _fixture.StartAsync();
+        ImportPreview preview = await PreviewAsync();
+        preview.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.WritesWithoutRead, "scout"));
+        preview.Agents.ShouldContain("scout");
+
+        (await Threads.ImportAsync(preview.Id, rewrite: true, Token)).ShouldBeOfType<ImportDone>();
+
+        string scout = await File.ReadAllTextAsync(Path.Combine(HomeRoot, "agents", "scout.md"), Token);
+        scout.ShouldContain(written + "\n");
+        AgentChoice choice = (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Single(agent => agent.Name == "scout");
+        choice.Unavailable.ShouldNotBeNull().ShouldEndWith("An agent that can write or edit files needs Read too: add Read to tools.");
     }
 
     [Fact]

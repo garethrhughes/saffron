@@ -40,6 +40,7 @@ public static class AgentParser
         return new AgentDefinition(name, description, model, tools, skills, declaration, front.Body, reserved)
         {
             ModelLine = front.LineOf("model"),
+            ToolsLine = front.LineOf("tools"),
             SkillsLine = front.LineOf("skills"),
             SkillLines = front.Value("skills") is YamlList listed ? [.. listed.Items.Select(FrontMatter.FileLine)] : [],
         };
@@ -62,6 +63,34 @@ public static class AgentParser
         if (agent.Skills.Count > 0 && !CanReadSkills(agent.Tools))
         {
             throw new DefinitionFormatException(agent.SkillsLine, "Add Read to tools: the agent needs it to read its skills.");
+        }
+    }
+
+    /// <summary>The tools that write or edit files: each needs Read beside it (feature 0032, D-1: Edit cannot work without reading).</summary>
+    public static IReadOnlyList<string> WritingTools { get; } = ["Write", "Edit"];
+
+    /// <summary>What an agent that writes or edits without Read is told (feature 0032, AC-1).</summary>
+    public const string WritesWithoutReadReason = "An agent that can write or edit files needs Read too: add Read to tools.";
+
+    /// <summary>Whether an agent with <paramref name="tools"/> can write or edit files but not read them (feature 0032, ADR 0073).</summary>
+    public static bool WritesWithoutRead(IReadOnlyCollection<string> tools)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        return !CanReadSkills(tools) && tools.Any(tool => WritingTools.Contains(tool, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Refuses an agent that lists Write or Edit but not Read (feature 0032, AC-1; ADR 0073): a CLI may refuse its writes, and
+    /// an agent that writes blind cannot check what it wrote. Beside <see cref="CheckSkillsReadable"/>; the store's load uses
+    /// both, so the chip, Agents and skills, the skills manager's Add and a workflow's step all honour it. Saffron never adds
+    /// Read. Throws <see cref="DefinitionFormatException"/> on the tools line.
+    /// </summary>
+    public static void CheckWritesReadable(AgentDefinition agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        if (WritesWithoutRead([.. agent.Tools]))
+        {
+            throw new DefinitionFormatException(agent.ToolsLine, WritesWithoutReadReason);
         }
     }
 
