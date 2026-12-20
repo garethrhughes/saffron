@@ -82,6 +82,7 @@ public static partial class Fixtures
             HooksWillRun = true,
             Hooks = HooksAnswer.Run,
             TouchesHooksOrAttributes = true,
+            TouchesProjectCommands = true,
             Steps = [new StepRan("infosec", StepRanStatus.NotRun), new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)],
         });
         return world;
