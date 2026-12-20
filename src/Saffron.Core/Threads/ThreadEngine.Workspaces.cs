@@ -127,6 +127,12 @@ internal sealed partial class ThreadEngine
             return new ThreadRefused(SendBlock.ProjectMissing);
         }
 
+        if (workflow is null)
+        {
+            // Feature 0034, AC-2: a workflow's start did this before it was loaded.
+            await projects.RefreshCommandsAsync(project, cancellationToken).ConfigureAwait(false);
+        }
+
         RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
         if (approval.Block != SendBlock.None)
         {

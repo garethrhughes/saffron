@@ -12,7 +12,14 @@ public enum DefinitionRootKind
 }
 
 /// <summary>A folder definitions are read from: a project's <c>.saffron/</c> or <c>~/.saffron/</c> (the channel's).</summary>
-public sealed record DefinitionRoot(DefinitionRootKind Kind, string Path);
+public sealed record DefinitionRoot(DefinitionRootKind Kind, string Path)
+{
+    /// <summary>
+    /// For a project's root: the commands Saffron keeps for the project in its own store (feature 0034, AC-3), which a
+    /// workflow's project commands are read from after the project's own file. Null reads only the file.
+    /// </summary>
+    public Projects.StoredProjectCommands? StoredCommands { get; init; }
+}
 
 /// <summary>Why a definition cannot be used: the file, the line when there is one, and one line of reason (AC-7).</summary>
 public sealed record DefinitionProblem(string File, int? Line, string Reason)
@@ -72,7 +79,14 @@ public sealed record LoadedAgent(AgentDefinition Agent, DefinitionRootKind Root,
 /// <summary>A workflow ready to copy into a thread (feature 0013, section 3): the file's bytes and hash, and each agent it names, loaded.</summary>
 /// <param name="Commands">The project's <c>.saffron/commands.yml</c> when a run step names one of its commands (feature 0016, section 6); else null.</param>
 public sealed record LoadedWorkflow(
-    Workflows.WorkflowDefinition Workflow, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedAgent> Agents, LoadedCommands? Commands = null);
+    Workflows.WorkflowDefinition Workflow, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedAgent> Agents, LoadedCommands? Commands = null)
+{
+    /// <summary>
+    /// The project's effective commands when a run step names one (feature 0034, AC-3): the user's, the file's, an agent's and
+    /// the detected, by name; null when it names none.
+    /// </summary>
+    public Projects.ProjectCommandSet? ProjectCommands { get; init; }
+}
 
 /// <summary>A project's commands file as read (feature 0016, section 6): its bytes and hash, copied into a thread, and its commands by name. Never logged.</summary>
 public sealed record LoadedCommands(byte[] Bytes, string Hash, IReadOnlyDictionary<string, string> Commands);

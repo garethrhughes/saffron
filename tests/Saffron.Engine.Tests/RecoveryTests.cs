@@ -209,6 +209,10 @@ public sealed class RecoveryTests : IAsyncDisposable
 
         public Task<DefinitionFileCopy?> ReadThreadCommandsAsync(string threadId, CancellationToken cancellationToken) => inner.ReadThreadCommandsAsync(threadId, cancellationToken);
 
+        public Task<IReadOnlyList<Saffron.Core.Projects.ProjectCommand>?> ReadThreadProjectCommandsAsync(string threadId, CancellationToken cancellationToken) => inner.ReadThreadProjectCommandsAsync(threadId, cancellationToken);
+
+        public Task<Saffron.Core.Projects.StoredProjectCommands> ReadProjectCommandsAsync(string projectId, CancellationToken cancellationToken) => inner.ReadProjectCommandsAsync(projectId, cancellationToken);
+
         public Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken) => inner.ReadWorkflowThreadAsync(threadId, cancellationToken);
 
         public Task<IReadOnlyList<ImportOriginRecord>> ReadImportOriginsAsync(string root, CancellationToken cancellationToken) => inner.ReadImportOriginsAsync(root, cancellationToken);

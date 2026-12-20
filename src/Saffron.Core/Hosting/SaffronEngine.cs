@@ -103,6 +103,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// (<see cref="Permissions.SystemPrograms"/> over the user's toolchain folders) unless a test gives a fixed set.
     /// </summary>
     public Permissions.SystemPrograms? Programs { get; init; }
+
+    /// <summary>
+    /// Finds a project's commands from its marker files (feature 0034, ADR 0074 points 1 to 4). Null, as the heads leave it, gives
+    /// Saffron's own detector over <see cref="Files"/>; a test gives a fake.
+    /// </summary>
+    public Projects.IProjectCommandDetector? CommandDetector { get; init; }
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -215,8 +221,13 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Signals = options.Signals,
         };
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
+        IFileIdentityReader files = options.Files ?? new NoFileIdentityReader();
         _projects = new Projects.ProjectService(
-            store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, loggers.CreateLogger<Projects.ProjectService>());
+            store, options.Paths, files, _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, options.CommandDetector ?? new Projects.ProjectCommandDetector(files),
+            loggers.CreateLogger<Projects.ProjectService>())
+        {
+            Signals = options.Signals,
+        };
         options.Changes.Validate();
         _notices = new MachineNotices(store, time, options.AppArmorRestrictsUserNamespaces, options.AppArmorProfileFile, loggers.CreateLogger<MachineNotices>());
         Changes.SnapshotRecorder recorder = new(_git, time, options.Changes, options.Paths.SnapshotRoot, loggers.CreateLogger<Changes.SnapshotRecorder>());
@@ -252,6 +263,12 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     }
 
     public IThreadService Threads => _threads;
+
+    /// <summary>A thread's copy of its project's commands (feature 0034, AC-4), or null for a thread not in the catalog.</summary>
+    internal Projects.ProjectCommandSet? ThreadProjectCommands(Contracts.Threads.ThreadId thread) => _threads.ProjectCommandsOf(thread);
+
+    /// <summary>Whether the engine holds a read of the project's commands (feature 0034); for the tests.</summary>
+    internal bool HoldsProjectCommands(string projectId) => _projects.HoldsCommands(projectId);
 
     /// <summary>A workflow thread's strip and Stages (feature 0018, section 1).</summary>
     public IThreadStages Stages => _threads;
@@ -309,6 +326,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             // Feature 0005, section 6.1: a snapshot that is running is given a moment, then killed; the next start catches up.
             await _threads.EndSnapshotsAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             await _catchUp.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            // Feature 0034, AC-1: a detection a project's adding began writes before the store closes.
+            await _projects.EndDetectionsAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             _threads.CompleteObservers();
             _workspace.Complete();
             _settings.Complete();

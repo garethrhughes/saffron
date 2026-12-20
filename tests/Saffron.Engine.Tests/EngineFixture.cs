@@ -61,11 +61,17 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public FakeFileIdentityReader Files { get; } = new();
 
+    /// <summary>What finds a project's commands (feature 0034); kept across restarts, as the project's files are.</summary>
+    public FakeProjectCommandDetector CommandDetector { get; } = new();
+
     /// <summary>Where the engine says it has begun to wait (feature 0014); kept across restarts, so a test sets each once.</summary>
     public EngineSignals Signals { get; } = new();
 
     /// <summary>Saffron's real git in place of <see cref="Git"/>, for the integrated tests (feature 0005, section 14.1). Made with the engine's own log files.</summary>
     public Func<ILoggerFactory, Saffron.Core.Git.IGitTool>? RealGit { get; init; }
+
+    /// <summary>Saffron's own detector, over <see cref="Files"/>, in place of <see cref="CommandDetector"/>.</summary>
+    public bool RealCommandDetector { get; init; }
 
     /// <summary>Real file identities in place of <see cref="Files"/>, for the integrated tests.</summary>
     public IFileIdentityReader? RealFiles { get; init; }
@@ -168,6 +174,7 @@ public sealed class EngineFixture : IAsyncDisposable
             RunStepTimeout = RunStepTimeout,
             RegistrySocketFolder = RegistrySocketFolder,
             Programs = Programs,
+            CommandDetector = RealCommandDetector ? null : CommandDetector,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

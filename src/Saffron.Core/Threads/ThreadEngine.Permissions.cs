@@ -378,7 +378,7 @@ internal sealed partial class ThreadEngine
         BlobWrite? blob = known ? null : WriteBlob(entry, request.InputJson);
 
         // Feature 0026, round 3 (infosec R2-1): the project's command earns a thread rule only while the last commit lists it.
-        string? named = runStep is null ? ListedCommandOf(entry, request, folders) : runStep.Source.ProjectCommand;
+        string? named = runStep is null ? ListedCommandOf(entry, request, folders) : RepositoryCommandOf(entry, runStep.Source.ProjectCommand);
         LastCommit? lastCommit = named is not null && request.Command is string line
             ? await LastCommitOfAsync(entry, named, line, cancellationToken).ConfigureAwait(false)
             : null;

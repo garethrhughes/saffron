@@ -15,9 +15,18 @@ namespace Saffron.Core.Projects;
 /// </summary>
 internal sealed partial class ProjectService(
     IThreadStore store, IAppPaths paths, IFileIdentityReader files, IGitTool git, ThreadCatalog catalog, string? homeDirectory, IReadOnlyList<string> runtimeFolders, TimeProvider time,
-    ILogger<ProjectService> logger)
+    IProjectCommandDetector detector, ILogger<ProjectService> logger)
 {
     private readonly List<ProjectRecord> _projects = [];
+
+    /// <summary>Each project's stored commands as last read (feature 0034), for the definition roots; under the catalog's lock.</summary>
+    private readonly Dictionary<string, StoredProjectCommands> _commands = new(StringComparer.Ordinal);
+
+    /// <summary>The detections adding a project began and that have not ended (feature 0034, AC-1); under the catalog's lock.</summary>
+    private readonly HashSet<Task> _detections = [];
+
+    /// <summary>Where a detection says it has ended, for tests (feature 0014).</summary>
+    public Hosting.EngineSignals Signals { get; init; } = new();
 
     /// <summary>Opens a regular file without following a link or waiting (the file view, M-2); null where identities cannot be read.</summary>
     internal Func<string, string, FileOpening>? RegularFileOpener => files.IsSupported ? files.OpenRegularFile : null;
@@ -31,10 +40,21 @@ internal sealed partial class ProjectService(
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<ProjectRecord> stored = await store.ReadProjectsAsync(cancellationToken).ConfigureAwait(false);
+        Dictionary<string, StoredProjectCommands> commands = new(StringComparer.Ordinal);
+        foreach (ProjectRecord project in stored)
+        {
+            commands[project.Id] = await store.ReadProjectCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
+        }
+
         lock (catalog.Gate)
         {
             _projects.Clear();
             _projects.AddRange(stored);
+            _commands.Clear();
+            foreach ((string id, StoredProjectCommands held) in commands)
+            {
+                _commands[id] = held;
+            }
         }
 
         int missing = stored.Count(project => !IsAvailable(project));
@@ -147,6 +167,9 @@ internal sealed partial class ProjectService(
         bool repository = await git.ProbeAsync(project.Path, cancellationToken).ConfigureAwait(false) is Repository;
         Added(logger, "added", repository);
         Publish(project.Id);
+
+        // Feature 0034, AC-1: off the caller's thread, and nothing waits for it.
+        DetectInBackground(project);
         return new ProjectAdded(project.Id);
     }
 
@@ -171,12 +194,168 @@ internal sealed partial class ProjectService(
         lock (catalog.Gate)
         {
             _projects.Remove(project);
+            _commands.Remove(project.Id);
             catalog.Deltas.Publish(new WorkspaceDeltaBatch([new ProjectRemoved(project.Id)]));
         }
 
         Removed(logger, nameof(RemoveProjectResult.Removed));
         return RemoveProjectResult.Removed;
     }
+
+    /// <summary>The project's stored commands as last read (feature 0034); none for a project not read yet.</summary>
+    public StoredProjectCommands StoredCommands(string projectId)
+    {
+        lock (catalog.Gate)
+        {
+            return _commands.GetValueOrDefault(projectId) ?? StoredProjectCommands.None;
+        }
+    }
+
+    /// <summary>Whether a read of the project's commands is held (feature 0034): none is once the project is removed.</summary>
+    public bool HoldsCommands(string projectId)
+    {
+        lock (catalog.Gate)
+        {
+            return _commands.ContainsKey(projectId);
+        }
+    }
+
+    /// <summary>The project's stored commands read again from the store (feature 0034): what another writer stored is seen.</summary>
+    public async Task<StoredProjectCommands> ReadCommandsAsync(string projectId, CancellationToken cancellationToken)
+    {
+        StoredProjectCommands read = await store.ReadProjectCommandsAsync(projectId, cancellationToken).ConfigureAwait(false);
+        lock (catalog.Gate)
+        {
+            if (_projects.Exists(project => project.Id == projectId))
+            {
+                _commands[projectId] = read;
+            }
+        }
+
+        return read;
+    }
+
+    /// <summary>
+    /// Feature 0034, AC-2 (ADR 0074 point 4): at a thread's start, the marker files' fingerprint is compared with the stored
+    /// one, and the project is detected again only when it differs. A fingerprint that cannot be taken keeps what is stored.
+    /// </summary>
+    public async Task<StoredProjectCommands> RefreshCommandsAsync(ProjectRecord project, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        StoredProjectCommands stored = await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
+        string fingerprint;
+        try
+        {
+            fingerprint = await detector.FingerprintAsync(project.Path, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            DetectionFailed(logger, "fingerprint", failure.GetType().Name);
+            return stored;
+        }
+
+        if (string.Equals(fingerprint, stored.State.Fingerprint, StringComparison.Ordinal))
+        {
+            return stored;
+        }
+
+        await DetectAndStoreAsync(project, cancellationToken).ConfigureAwait(false);
+        return await ReadCommandsAsync(project.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Completes when every detection that adding a project began has ended (feature 0034): the engine stops after them.</summary>
+    public Task EndDetectionsAsync()
+    {
+        lock (catalog.Gate)
+        {
+            return Task.WhenAll([.. _detections]);
+        }
+    }
+
+    private void DetectInBackground(ProjectRecord project)
+    {
+        Task detection = Task.Run(async () =>
+        {
+            try
+            {
+                await DetectAndStoreAsync(project, CancellationToken.None).ConfigureAwait(false);
+                await ReadCommandsAsync(project.Id, CancellationToken.None).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Nothing waits on this task: whatever ended it is logged, and the project keeps no commands.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                DetectionFailed(logger, "store", failure.GetType().Name);
+            }
+            finally
+            {
+                Signals.CommandsDetected?.Invoke();
+            }
+        });
+        lock (catalog.Gate)
+        {
+            _detections.Add(detection);
+        }
+
+        _ = detection.ContinueWith(
+            ended =>
+            {
+                lock (catalog.Gate)
+                {
+                    _detections.Remove(ended);
+                }
+            },
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Detects the project's commands and stores them in place of its detected ones (AC-1, AC-2); agent and user rows are kept.
+    /// A line that breaks <c>commands.yml</c>'s rules is dropped. A detection that fails stores nothing and is logged by its
+    /// event id and the failure's type only (AC-12): never a line, a path or a file's content.
+    /// </summary>
+    private async Task DetectAndStoreAsync(ProjectRecord project, CancellationToken cancellationToken)
+    {
+        ProjectCommandDetection detection;
+        try
+        {
+            detection = await detector.DetectAsync(project.Path, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            DetectionFailed(logger, "detect", failure.GetType().Name);
+            return;
+        }
+
+        List<ProjectCommandLine> usable = [];
+        foreach (ProjectCommandLine command in detection.Commands)
+        {
+            if (ProjectCommandSets.IsUsable(command.Name, command.Line) && !usable.Exists(kept => kept.Name == command.Name))
+            {
+                usable.Add(command);
+            }
+        }
+
+        try
+        {
+            await store.WriteAsync(new WriteCommand([new ReplaceDetectedProjectCommands(project.Id, usable, detection.Fingerprint, time.GetUtcNow())], Flush: true), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (StoreWriteException failure)
+        {
+            DetectionFailed(logger, "store", failure.GetType().Name);
+            return;
+        }
+
+        string toolchain = ToolchainForLog(detection.Toolchain);
+        string names = string.Join(',', usable.Select(command => command.Name));
+        Detected(logger, usable.Count == 0 ? "none" : "detected", toolchain, names, detection.Commands.Count - usable.Count);
+    }
+
+    /// <summary>The toolchain as the log names it: a short plain word, or "other" for anything else a detector gave.</summary>
+    private static string ToolchainForLog(string? toolchain) =>
+        string.IsNullOrEmpty(toolchain) ? "none"
+        : toolchain.Length <= 32 && toolchain.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character is '-' or '.' or '+') ? toolchain
+        : "other";
 
     private static string Outcome(AddProjectResult result) => result switch
     {
@@ -256,4 +435,10 @@ internal sealed partial class ProjectService(
 
     [LoggerMessage(EventId = 1062, Level = LogLevel.Warning, Message = "{Count} projects missing at start")]
     private static partial void MissingAtStart(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 1135, Level = LogLevel.Information, Message = "Project commands detection: {Outcome}; toolchain {Toolchain}; commands {Names}; {Dropped} dropped")]
+    private static partial void Detected(ILogger logger, string outcome, string toolchain, string names, int dropped);
+
+    [LoggerMessage(EventId = 1136, Level = LogLevel.Warning, Message = "Project commands detection failed at {Stage} ({Code}); the project keeps what it had")]
+    private static partial void DetectionFailed(ILogger logger, string stage, string code);
 }

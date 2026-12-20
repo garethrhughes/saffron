@@ -472,6 +472,8 @@ internal sealed partial class ThreadEngine
     private async Task<StartThreadResult> StartWorkflowAsync(
         ThreadSource source, string text, Placement? placement, string file, AgentOrigin? from, CancellationToken cancellationToken)
     {
+        // Feature 0034, AC-2: the project's commands are detected again first if its marker files changed, so the load reads them.
+        await RefreshProjectCommandsAsync(source, cancellationToken).ConfigureAwait(false);
         List<DefinitionRoot> roots = Roots(source);
         // Feature 0016, section 6: a home workflow is read from home only, and a project command from the project's own root;
         // section 9: a shipped one from Saffron's own root only.
@@ -499,6 +501,10 @@ internal sealed partial class ThreadEngine
         };
     }
 
+    /// <summary>The project's commands a workflow being started runs (feature 0034, AC-3): the effective set it was loaded with; none when it names none.</summary>
+    private static IReadOnlyDictionary<string, string> WorkflowCommands(LoadedWorkflow loaded) =>
+        loaded.ProjectCommands?.Lines ?? new Dictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>Why the copy of <paramref name="loaded"/> could not run, or null: the thread runs from its copy, so it is read as it will be.</summary>
     private string? CopyProblem(LoadedWorkflow loaded, string text)
     {
@@ -515,7 +521,7 @@ internal sealed partial class ThreadEngine
             return NoAgentStep;
         }
 
-        return WorkflowFrom(copy, text, starting: true) switch
+        return WorkflowFrom(copy, text, WorkflowCommands(loaded), starting: true) switch
         {
             null => WorkflowNotLoaded,
             { Start.Stop: WalkStop.Gate } => GateFirst,
@@ -576,7 +582,12 @@ internal sealed partial class ThreadEngine
     /// For a thread being started: the stored cursor is not read; the walk from the first block is taken and kept as
     /// <see cref="ThreadWorkflow.Start"/>. A start whose walk stops anywhere but at a step is returned for the caller to refuse.
     /// </param>
-    private ThreadWorkflow? WorkflowFrom(WorkflowCopyRecord copy, string task, IReadOnlyDictionary<string, string>? sessions = null, bool starting = false)
+    /// <param name="commands">
+    /// The project's commands by name as the thread takes them (feature 0034, AC-3 and AC-4): the effective set, never the
+    /// project's store or file as they are now.
+    /// </param>
+    private ThreadWorkflow? WorkflowFrom(
+        WorkflowCopyRecord copy, string task, IReadOnlyDictionary<string, string> commands, IReadOnlyDictionary<string, string>? sessions = null, bool starting = false)
     {
         if (copy.FileMissing)
         {
@@ -619,11 +630,14 @@ internal sealed partial class ThreadEngine
                 return null;
             }
 
-            // Feature 0016, section 6: every project command a step needs is in the copy, or the thread fails closed. A copy with
-            // no commands file holds none: an optional step's is skipped (ADR 0064, point 1).
-            IReadOnlyDictionary<string, string> commands = copy.Commands is DefinitionFileCopy file
-                ? CommandsFile.Parse(yaml, Encoding.UTF8.GetString(file.Bytes))
-                : new Dictionary<string, string>(StringComparer.Ordinal);
+            // Feature 0016, section 6: a copied commands file that no longer parses fails the thread closed. Feature 0034, AC-3: every
+            // project command a step needs is in the thread's set, or the thread fails closed; an optional step's that is not is
+            // skipped (ADR 0064, point 1).
+            if (copy.Commands is DefinitionFileCopy file)
+            {
+                _ = CommandsFile.Parse(yaml, Encoding.UTF8.GetString(file.Bytes));
+            }
+
             if (definition.RequiredProjectCommands().Any(name => !commands.ContainsKey(name)))
             {
                 return null;
@@ -717,7 +731,7 @@ internal sealed partial class ThreadEngine
     {
         IReadOnlyList<StoredEvent> first = await store.ReadEventsAfterAsync(entry.Id, 0, 1, [EventKinds.Message], cancellationToken).ConfigureAwait(false);
         string task = first.Count == 1 ? ReadPayload(first[0].PayloadJson, EventJson.Default.MessagePayload)?.Text ?? string.Empty : string.Empty;
-        if (WorkflowFrom(stored.Copy, task, stored.Sessions) is not ThreadWorkflow workflow)
+        if (WorkflowFrom(stored.Copy, task, entry.CommandSet.Lines, stored.Sessions) is not ThreadWorkflow workflow)
         {
             entry.Agent = null;
             entry.UnreadableWorkflow = stored.Copy;

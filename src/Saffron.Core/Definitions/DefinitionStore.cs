@@ -286,8 +286,9 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(headline.Line, headline.Message);
             }
 
-            LoadedCommands? commands = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
-            return new WorkflowLoad(new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents, commands), workflow.Name, workflow.Description, null);
+            (LoadedCommands? commands, Projects.ProjectCommandSet? effective) = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
+            return new WorkflowLoad(
+                new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents, commands) { ProjectCommands = effective }, workflow.Name, workflow.Description, null);
         }
         catch (DefinitionFormatException exception)
         {
@@ -305,17 +306,19 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
     /// <summary>
     /// The project's commands file when <paramref name="workflow"/> names a project command (feature 0016, section 6; AC-7), from
-    /// the project's root whichever root the workflow is in; null when it names none, or names only optional ones and the
-    /// project has no file (ADR 0064, point 1). With no project, any project command is a problem (ADR 0064, point 4). A workflow that needs one the project lacks, or that has no project, cannot run: the first
-    /// such run step's line and the command are its problem. A file that is there and cannot be used is a problem whatever
-    /// names it: it is never taken as no command.
+    /// the project's root whichever root the workflow is in, and the effective set with what Saffron keeps for the project
+    /// (feature 0034, AC-3: the user's, the file's, an agent's, then the detected); both null when it names none. With no
+    /// project, any project command is a problem (ADR 0064, point 4). A workflow that needs one no source gives, or that has no
+    /// project, cannot run: the first such run step's line and the command are its problem. A file that is there and cannot be
+    /// used is a problem whatever names it: it is never taken as no command.
     /// </summary>
-    private async Task<LoadedCommands?> CommandsForAsync(IReadOnlyList<DefinitionRoot> roots, WorkflowDefinition workflow, CancellationToken cancellationToken)
+    private async Task<(LoadedCommands? File, Projects.ProjectCommandSet? Effective)> CommandsForAsync(
+        IReadOnlyList<DefinitionRoot> roots, WorkflowDefinition workflow, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> named = workflow.ProjectCommands();
         if (named.Count == 0)
         {
-            return null;
+            return (null, null);
         }
 
         IReadOnlyList<string> required = workflow.RequiredProjectCommands();
@@ -340,19 +343,15 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project's .saffron/{CommandsFile.FileName} can't be used: {where}{exception.Message}");
         }
 
-        if (commands is null)
+        Projects.ProjectCommandSet effective = Projects.ProjectCommandSets.Effective(project.StoredCommands ?? Projects.StoredProjectCommands.None, commands);
+        if (required.FirstOrDefault(name => !effective.Lines.ContainsKey(name)) is string missing)
         {
-            return required.Count == 0
-                ? null
-                : throw new DefinitionFormatException(LineOf(required[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{required[0]}, and this project has no .saffron/{CommandsFile.FileName}.");
+            throw commands is null
+                ? new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and this project has no .saffron/{CommandsFile.FileName}.")
+                : new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
         }
 
-        if (required.FirstOrDefault(name => !commands.Commands.ContainsKey(name)) is string missing)
-        {
-            throw new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
-        }
-
-        return commands;
+        return (commands, effective);
     }
 
     /// <summary>
@@ -376,7 +375,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     /// <summary>The optional commands a ready workflow names that the project lacks, each once, in file order (ADR 0064); null for none.</summary>
     private static List<string>? MissingCommands(LoadedWorkflow workflow)
     {
-        List<string> missing = [.. workflow.Workflow.ProjectCommands().Where(name => workflow.Commands?.Commands.ContainsKey(name) != true)];
+        List<string> missing = [.. workflow.Workflow.ProjectCommands().Where(name => workflow.ProjectCommands?.Lines.ContainsKey(name) != true)];
         return missing.Count == 0 ? null : missing;
     }
 

@@ -63,4 +63,10 @@ public sealed class EngineSignals
     /// the call's check under the thread's lock, so a test can begin quit there (infosec re-check of 0029, 2026-12-21).
     /// </summary>
     public Action? NamingStarting { get; set; }
+
+    /// <summary>
+    /// The detection a project's adding began (feature 0034, AC-1) is over, however it ended: its commands are stored, or it
+    /// failed and stored nothing. Called once per added project, last. The engine does not wait here: adding never waits on it.
+    /// </summary>
+    public Action? CommandsDetected { get; set; }
 }

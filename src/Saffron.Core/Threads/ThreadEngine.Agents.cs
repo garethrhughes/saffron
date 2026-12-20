@@ -164,6 +164,12 @@ internal sealed partial class ThreadEngine
     public async Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (source is ProjectSource listedProject && projects.Find(listedProject.ProjectId) is not null)
+        {
+            // Feature 0034: whether a workflow's project commands are there is read from what is stored now.
+            await projects.ReadCommandsAsync(listedProject.ProjectId, cancellationToken).ConfigureAwait(false);
+        }
+
         IReadOnlyList<AgentListing> listed = await Definitions.ListAgentsAsync(Roots(source), cancellationToken).ConfigureAwait(false);
         List<AgentChoice> choices = [new AgentChoice(AgentName, "Saffron's own assistant: no instructions of its own, every tool.", AgentOrigin.BuiltIn, null)];
         foreach (AgentListing listing in listed)
@@ -226,7 +232,8 @@ internal sealed partial class ThreadEngine
         List<DefinitionRoot> roots = [];
         if (source is ProjectSource project && projects.Find(project.ProjectId) is ProjectRecord record)
         {
-            roots.Add(new DefinitionRoot(DefinitionRootKind.Project, Path.Combine(record.Path, AppIdentity.ProjectFolderName)));
+            // Feature 0034, AC-3: with the commands Saffron keeps for the project, read after the project's own file.
+            roots.Add(new DefinitionRoot(DefinitionRootKind.Project, Path.Combine(record.Path, AppIdentity.ProjectFolderName)) { StoredCommands = projects.StoredCommands(record.Id) });
         }
 
         if (homeDirectory is not null)
