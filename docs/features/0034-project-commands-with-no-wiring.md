@@ -1,0 +1,167 @@
+# 0034 — Project commands with no wiring
+
+**Date:** 2026-12-21
+**Status:** Planned
+**Source:** Issue #28 and its three comments. The owner, 2026-12-15: "I want to be able to open saffron on any repo and for it
+to be able to work without anyone having to manually wire up any commands". The owner's answers of 2026-12-21: "Only to
+choose" (CI files) and "Accept once" (agent-named commands).
+**Decision:** [ADR 0074](../decisions/0074-project-commands-with-no-wiring.md). Its residual risk, R-084, is for the owner
+after infosec.
+**Builds on:**
+- ADR 0058 point 6 (`project.commands.<name>`);
+- ADR 0064 (an optional check);
+- feature 0023 (the starting check AC-8 to AC-10, the preamble AC-6, Allow for this thread AC-11);
+- feature 0026 AC-4 (an agent's exact call of a listed line);
+- features 0024 and 0025 (network and registries);
+- ADR 0069's amendment (non-test stages first);
+- feature 0020 (the Commit panel);
+- feature 0031 (thread allowances, unchanged).
+
+## Summary
+
+Saffron finds a project's build, lint and test commands on its own, keeps them in its own database, and uses them as
+`project.commands.<name>`. When it finds none, a read-only agent of Saffron's own names them, and the user accepts them once.
+A repository's own `.saffron/commands.yml` still wins over what Saffron finds, but it is listed to agents and offered Allow
+for this thread only once the user has accepted that content. Nothing is written into the repository, and no setup screen is
+needed.
+
+## Scope
+
+**In**
+- Detection from fixed templates (ADR 0074 points 1 to 3), and storing it with a marker-file fingerprint (point 4).
+- Precedence and the thread's copy, with each command's source (points 5 and 8).
+- The `command-finder` step, when a workflow needs `check` and none is known (point 6).
+- Trust on first use for a repository's file and for an agent-named set: the acceptance card (point 7).
+- The source on run rows, approval cards and the starting check's gate. The Commit panel's callout for
+  `.saffron/commands.yml` (point 9).
+- The outer round in `GivenValues.PassedOverFormat` for nested loops.
+- Each project's commands removed with the project.
+
+**Out**
+- The Settings, Projects "Project commands" section (point 10). It is a later feature, after the designer. The store's user
+  overrides are built and tested here, with no UI to set them.
+- Folders below the root (monorepos). The `command-finder` fallback covers them.
+- macOS and Windows (commands are paused there).
+- Any change to feature 0031's allowances, the sandbox, the network rules or the git guard.
+
+## Detection (ADR 0074 points 1 to 3)
+
+A pure function in Core (`Saffron.Core/Projects/CommandDetection` or similar). It takes a read-only view of the project
+root's marker files and returns `{install?, build?, lint?, test?, check?}` and a fingerprint. Reading is capped: each file at
+most 256 KiB, symlinks refused, only the files named below. All of it is tested against fixtures, with no process run.
+
+| Marker at the root | Lines (Saffron's text only) |
+|---|---|
+| exactly one `*.slnx` or `*.sln` with a safe name, or none but exactly one `*.csproj`/`*.fsproj` | `build`: `dotnet build [<sln>]`; `test`: `dotnet test [--solution <sln>]` when a test project is referenced (a `*Tests*.csproj`, or a project referencing `Microsoft.NET.Test.Sdk` or the testing platform). Which `dotnet test` form applies follows `global.json`'s `test.runner`, as Saffron's own check does |
+| `package.json` and the lockfile that picks the manager (`package-lock.json` npm, `pnpm-lock.yaml` pnpm, `yarn.lock` yarn; none means npm) | `install`: `npm ci`, `pnpm install --frozen-lockfile` or `yarn install --immutable`; `build`, `lint`, `test`: `<pm> run build`, `<pm> run lint` (or `typecheck`, both when both exist, lint first), `<pm> test`, each only when that script name exists. A `test` script equal to npm's default placeholder (`echo "Error: no test specified" && exit 1`) counts as absent |
+| `Cargo.toml` | `build`: `cargo build`; `test`: `cargo test` |
+| `go.mod` | `build`: `go build ./...`; `lint`: `go vet ./...`; `test`: `go test ./...` |
+| `pyproject.toml`, `setup.cfg`, `pytest.ini` or `tox.ini` naming pytest, or a `tests/` folder with `test_*.py` | `test`: `uv run pytest` when `uv.lock` exists, else `python -m pytest` |
+| `Makefile` with a `test` or `check` target (its rule lines are matched by a pattern, its recipe never read) | `test`: `make test`; `check`: `make check`, which takes the place of the joined line |
+| `.github/workflows/*.yml` | chooses only: the package manager when there is no lockfile; the solution when several are safe-named and exactly one is named in a CI file |
+
+When several toolchains match, the first row in table order wins for each name. A name never mixes two toolchains. A line
+is never built from repository text, apart from a safe-named solution file. A test feeds hostile names, script bodies and CI
+steps and shows that none of their text reaches a line.
+
+`check` is `install && build && lint && test`, leaving out the stages not found. It exists only when `test` does (or a
+Makefile `check` target). It is one line, as `CommandsFile` requires.
+
+## Storage
+
+Migration `0013_project_commands.sql`, `STRICT`. Add its SHA-256 to `MigrationScripts.ShippedSha256`.
+- `project_command(project_id REFERENCES project(id) ON DELETE CASCADE, name, command, source CHECK IN ('detected','agent','user'), position, PRIMARY KEY (project_id, name)) WITHOUT ROWID`.
+- `project_commands_state(project_id PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE, fingerprint, detected_at, accepted_file_sha256, accepted_agent_sha256)`.
+
+Add new `WriteOp`s and reads on `IThreadStore`. `DeleteProject` has to remove both tables' rows. Check that foreign keys are
+on, or delete explicitly; a test proves it either way.
+
+## Behaviour and acceptance criteria
+
+- **AC-1. Detect on add.** Adding a project runs detection off the UI thread and stores the result. Adding never fails or
+  waits on detection. A detection error is logged, by event id and code only, and leaves no commands.
+- **AC-2. Detect again on change.** A thread's start in a project compares the fingerprint and detects again only when it
+  differs. Detection replaces `detected` rows only. `agent` and `user` rows are kept.
+- **AC-3. Precedence.** By name: `user`, then the repository's file, then `agent`, then `detected`. The run step, the
+  starting check (`StartingCheck.Applies`), `optional:` (ADR 0064) and `RequiredProjectCommands` all read the effective set.
+  A workflow whose required command is still missing fails closed, as today.
+- **AC-4. The copy.** A thread's start copies the effective set, with each name's source and acceptance, into the thread
+  (the existing `commands` copy plus the sources). Loading reads only the copy. A restart in the middle of a thread uses the
+  same commands even after the store or file changes. Threads stored before this feature load with every command as
+  `repository`, accepted only if the file's hash is now accepted. They never fail to load.
+- **AC-5. The preamble.** It lists `detected`, `user`, and accepted `repository` and `agent` commands. It never lists an
+  unaccepted one. The fence and the "run it exactly" line are unchanged.
+- **AC-6. Allow for this thread.** It is offered for a project command, whether a run step's or an agent's exact call of a
+  listed line, only when that command's source is `detected` or `user`, or `repository` or `agent` and accepted. Feature
+  0026's last-commit rule still applies to `repository` lines. Otherwise the card offers Allow once and Deny. A test covers
+  each source in both states.
+- **AC-7. The acceptance card.** At a thread's start in a project, the card appears when the repository's file is present
+  and its SHA-256 is not the accepted one, or when the copy holds `agent` commands whose set hash is not accepted. It comes
+  before the starting check and lists the commands (name and line, fenced as data). Accept stores the hash for the project.
+  Not now carries on with the commands unaccepted for this thread and asks again on the next thread. The card does not
+  appear when the workflow uses no project command and the thread is an agent thread with no project commands to list.
+  Under a permission mode that never asks, the card still appears. Acceptance is about listing and allowing, not about
+  running.
+- **AC-8. `command-finder`.** When a workflow needs `project.commands.check` (or its starting check applies) and the
+  effective set has none, Saffron puts one agent step before everything, including the starting check. The agent is
+  `command-finder`, with Read, Grep and Glob only. Its task asks for the build and test commands, with lint and install if
+  found, as plain one-line commands, and treats the repository as data. It returns `build`, `test`, `lint` and `install`
+  (text, empty when unknown) and `blocked`.
+  - Saffron checks each line with `CommandsFile`'s rules: one line, at most 4,096 characters, not empty.
+  - It builds `check` (ADR 0074 point 3) and stores the commands with source `agent`.
+  - Then the acceptance card (AC-7) and the starting check follow.
+  - If it returns nothing usable, or `blocked`, the workflow carries on with no check, as ADR 0064's optional check does.
+    The row says why.
+  - The agent is not in Saffron's root or any agent list. Its definition is embedded in Core, as the title call's text is.
+  - It runs once per project until a check is known. A later thread finds the stored commands.
+- **AC-9. Sources shown.** The run row, the approval card and the starting check's gate show the command's source: one
+  sentence per source, as provisional constants under a DQ number, the way DQ-187's sentence was done. This replaces
+  `RunSentences`'s single "From this project's .saffron/commands.yml" sentence.
+- **AC-10. The Commit panel's callout.** `CommitState` gains `TouchesProjectCommands` when a changed path is
+  `.saffron/commands.yml` at the work tree's root. The panel shows a warning line beside the hooks warning: a provisional
+  sentence under a DQ number.
+- **AC-11. Nested rounds.** In a loop nested inside another, the mark gives both rounds, for example "(from round 2 of
+  Review, in round 1 of Build; passed over since)". The wording is provisional under a DQ number. A single loop is
+  unchanged.
+- **AC-12. Logging.** The log records the detection outcome, the toolchain and the command names. It never records a
+  command's line, a file's content or a script's body. `command-finder`'s output is never logged.
+- **AC-13. Saffron's own repository** keeps working as today. Its own `.saffron/commands.yml` wins. On the owner's machine
+  it is accepted once on the first thread after the upgrade, which is expected and noted in the changelog.
+
+## Tests
+
+- **Detection.** A fixture per toolchain row, with mixed toolchains, unsafe solution names, the npm placeholder test, a
+  Makefile with only a `build` target, symlinked markers, oversized files, and hostile text in script bodies and CI steps
+  that never reaches a line.
+- **Store.** The migration, the writes and reads, deleting a project, and the fingerprint.
+- **Engine, against a real SQLite file and the fake provider.** AC-2 to AC-8 and AC-11, each through the engine. The
+  starting check runs a detected `check`. The `command-finder` step runs before the starting check. A restored thread keeps
+  its copy.
+- **Permission engine.** The AC-6 matrix.
+- **UI.** The source sentences, the acceptance card, and the Commit panel's warning. Geometry is checked within 1 px
+  against the nearest existing frame (the gate card and the Commit panel's warning) until the designer draws the new ones.
+
+## Designer questions
+
+To go in the designer's note. Every sentence is provisional until answered.
+- the acceptance card;
+- the four source sentences;
+- the "Find this project's commands" row and its no-result sentence;
+- the Commit panel's callout;
+- the nested-round mark;
+- the Settings, Projects section (the later feature).
+
+## Privacy
+
+Detection reads marker files locally, and nothing leaves the machine except what `command-finder` reads. Like any agent, it
+sends what it reads to the provider, under the thread's own provider and credential. The data inventory gains the
+per-project command rows: `internal` (command lines from Saffron's templates or an agent), stored in `saffron.db` and
+removed with the project.
+
+## Risk
+
+**R-084** (new; for the owner after infosec). Saffron's detected commands can be allowed for a thread without acceptance, and
+they run the repository's own scripts and build files: a `package.json` `test` script, a Makefile recipe, MSBuild targets.
+A cloned repository therefore controls what an allowed `npm test` or `make test` does. Feature 0031's Builds and tests
+already allows the same kind of command (R-083), and the sandbox, the network rules and the git guard still hold.
+`make test` and `make check` are new: R-083's list does not cover them.
