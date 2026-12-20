@@ -49,8 +49,11 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// </summary>
     public Dictionary<string, JsonElement> Outputs { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>The round each step's <see cref="Outputs"/> entry is from; null outside a loop (feature 0026).</summary>
-    public Dictionary<string, int?> OutputRounds { get; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The rounds each step's <see cref="Outputs"/> entry is from, innermost first; empty outside a loop (feature 0026; feature
+    /// 0034, AC-11: every loop's round, so a loop inside a loop says which round of each).
+    /// </summary>
+    public Dictionary<string, IReadOnlyList<int>> OutputRounds { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The steps whose latest execution is a skip (ADR 0058, point 2).</summary>
     public HashSet<string> Skipped { get; } = new(StringComparer.Ordinal);
@@ -130,7 +133,10 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         Walker.RoundKey(Frames) is string round && _roundStarts.TryGetValue(round, out string? tree) ? tree : null;
 
     /// <summary>The round of the innermost loop the step's latest execution ran in; null for none, or outside every loop.</summary>
-    public int? RoundOf(string stepId) => OutputRounds.GetValueOrDefault(stepId);
+    public int? RoundOf(string stepId) => OutputRounds.GetValueOrDefault(stepId) is [int innermost, ..] ? innermost : null;
+
+    /// <summary>The round of every loop around <paramref name="at"/>, innermost first; empty when it does not resolve or is outside every loop.</summary>
+    private IReadOnlyList<int> RoundsAt(IReadOnlyList<Frame> at) => Walker.Place(at) is null ? [] : WorkflowWalker.RoundsOf(at);
 
     /// <summary>Feature 0028, AC-1: the last round each loop recorded, by <see cref="RoundFingerprint.Key"/>, from its <c>condition</c> events.</summary>
     public Dictionary<string, RoundMark> Rounds { get; } = new(StringComparer.Ordinal);
@@ -177,7 +183,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     {
         ArgumentNullException.ThrowIfNull(step);
         Outputs[step.StepId] = output.Clone();
-        OutputRounds[step.StepId] = Walker.Place(LastRan ?? Frames)?.Round;
+        OutputRounds[step.StepId] = RoundsAt(LastRan ?? Frames);
         Skipped.Remove(step.StepId);
     }
 
@@ -238,7 +244,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     private JsonElement? ResolveForAgent(Reference reference) => reference.Kind == ReferenceKind.Step
         ? GivenValues.ForAgent(
             Definition, reference, Outputs.TryGetValue(reference.Name, out JsonElement output) ? output : null, Skipped.Contains(reference.Name),
-            OutputRounds.GetValueOrDefault(reference.Name))
+            OutputRounds.GetValueOrDefault(reference.Name) ?? [])
         : Resolve(reference);
 
     /// <summary>Where the walk goes after the running step completed with <paramref name="returned"/>. Changes nothing.</summary>
@@ -257,7 +263,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     {
         string gate = (Gate ?? throw new InvalidOperationException("No gate waits.")).StepId;
         Outputs[gate] = output.Clone();
-        OutputRounds[gate] = Walker.Place(Frames)?.Round;
+        OutputRounds[gate] = RoundsAt(Frames);
         Skipped.Remove(gate);
         if (walk is not null)
         {
@@ -319,7 +325,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         if (returned is JsonElement output && Current is WorkflowBlock ran)
         {
             Outputs[ran.Id!] = output.Clone();
-            OutputRounds[ran.Id!] = Walker.Place(Frames)?.Round;
+            OutputRounds[ran.Id!] = RoundsAt(Frames);
             Skipped.Remove(ran.Id!);
             if (ran is AgentBlock)
             {
@@ -723,8 +729,8 @@ internal sealed partial class ThreadEngine
         StoredEvent? lastHeader = null;
         StepStartedPayload? begun = null;
 
-        // Feature 0026: the round each step last started in, which its next step_finished's output is from.
-        Dictionary<string, int?> startedIn = new(StringComparer.Ordinal);
+        // Feature 0026: the rounds each step last started in, which its next step_finished's output is from.
+        Dictionary<string, IReadOnlyList<int>> startedIn = new(StringComparer.Ordinal);
         while (true)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
@@ -745,7 +751,7 @@ internal sealed partial class ThreadEngine
                     StepStartedPayload? started = ReadPayload(stored2.PayloadJson, EventJson.Default.StepStartedPayload);
                     if (started is { Step: string startedStep })
                     {
-                        startedIn[startedStep] = started.Round;
+                        startedIn[startedStep] = GivenValues.RoundsOf(started);
                     }
 
                     if (started is { Begins: true })
@@ -765,7 +771,7 @@ internal sealed partial class ThreadEngine
                 else if (ReadPayload(stored2.PayloadJson, EventJson.Default.StepFinishedPayload) is { Outcome: StepOutcomes.Completed, Step: string step, Output: JsonElement output })
                 {
                     workflow.Outputs[step] = output.Clone();
-                    workflow.OutputRounds[step] = startedIn.GetValueOrDefault(step);
+                    workflow.OutputRounds[step] = startedIn.GetValueOrDefault(step) ?? [];
                     workflow.Skipped.Remove(step);
                 }
             }

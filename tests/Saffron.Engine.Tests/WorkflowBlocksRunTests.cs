@@ -611,6 +611,96 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
         _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\n(from round 2 of developer; passed over since)\nfindingscanary in round 2\n```");
     }
 
+    // --- Feature 0034, AC-11: in a loop inside a loop the mark gives both rounds (DQ-241, provisional)
+
+    /// <summary>
+    /// The fixer's loop holds the developer's; the critic runs in the developer's round 1 of the fixer's round 1 and is
+    /// passed over after, so the developer of the fixer's round 2 is given round 1's findings.
+    /// </summary>
+    private const string NestedCritic = """
+        name: Nested critic
+        steps:
+          - loop:
+              until: fixer.summary == "Done."
+              max_rounds: 2
+              steps:
+                - agent: fixer
+                - loop:
+                    until: developer.summary == "Done."
+                    max_rounds: 3
+                    steps:
+                      - agent: developer
+                        with:
+                          findings: critic.findings
+                      - if: developer.summary == "Made it."
+                        steps:
+                          - agent: critic
+        """;
+
+    private const string NestedMark = "### findings\n```\n(from round 1 of developer, in round 1 of fixer; passed over since)\nfindingscanary in round 2\n```";
+
+    /// <summary>Queues the turns of <see cref="NestedCritic"/> up to the developer of the fixer's round 2.</summary>
+    private void QueueNestedCriticUpToTheLastDeveloper()
+    {
+        WorkflowFiles.Agent(HomeRoot, "critic", "  findings: { type: text }\n");
+        Workflow(NestedCritic);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Fixed));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Findings));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done."}"""));
+    }
+
+    [Fact]
+    public async Task A_step_passed_over_in_a_loop_inside_a_loop_is_marked_with_both_rounds()
+    {
+        QueueNestedCriticUpToTheLastDeveloper();
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+
+        (_, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+
+        _fixture.Provider.Requests.Count.ShouldBe(6);
+        _fixture.Provider.Requests[5].UserMessage.ShouldContain(NestedMark);
+    }
+
+    [Fact]
+    public async Task A_step_passed_over_in_a_loop_inside_a_loop_keeps_both_rounds_after_a_restart()
+    {
+        QueueNestedCriticUpToTheLastDeveloper();
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        await _fixture.StartAfterAKillAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain(NestedMark);
+    }
+
+    [Fact]
+    public async Task Stages_shows_a_step_passed_over_in_a_loop_inside_a_loop_with_both_rounds_as_it_was_sent()
+    {
+        QueueNestedCriticUpToTheLastDeveloper();
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+
+        await using IAsyncEnumerator<StagesView> views = _fixture.Engine.Stages.ObserveStagesAsync(thread, Token).GetAsyncEnumerator(Token);
+        (await views.MoveNextAsync()).ShouldBeTrue();
+        StageRow last = views.Current.Sections.SelectMany(section => section.Rows).Last(row => row.Name == "developer");
+        StageDetail detail = (await _fixture.Engine.Stages.ReadStageDetailAsync(thread, last.Key, Token))!;
+
+        _fixture.Provider.Requests[5].UserMessage.ShouldContain(NestedMark);
+        detail.Given.ShouldBe(SentWithoutPreamble(_fixture.Provider.Requests[5].UserMessage));
+    }
+
     [Fact]
     public async Task Each_steps_header_names_the_run_of_the_loop_it_ran_in_live_and_after_a_restart()
     {
