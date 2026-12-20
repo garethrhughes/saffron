@@ -211,6 +211,15 @@ internal sealed partial class ProjectService(
         }
     }
 
+    /// <summary>Whether a read of the project's commands is held (feature 0034): none is once the project is removed.</summary>
+    public bool HoldsCommands(string projectId)
+    {
+        lock (catalog.Gate)
+        {
+            return _commands.ContainsKey(projectId);
+        }
+    }
+
     /// <summary>The project's stored commands read again from the store (feature 0034): what another writer stored is seen.</summary>
     public async Task<StoredProjectCommands> ReadCommandsAsync(string projectId, CancellationToken cancellationToken)
     {

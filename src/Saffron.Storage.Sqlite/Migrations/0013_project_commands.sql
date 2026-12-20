@@ -2,15 +2,15 @@
 -- and a thread's copy of its project's effective commands. A line is internal data: never logged.
 -- An applied script is never edited.
 
--- What Saffron detected, an agent named or the user set for a project: one row per name, the one that wins of those three.
--- A repository's own .saffron/commands.yml is read from the project and never stored here.
+-- What Saffron detected, an agent named or the user set for a project: one row per name and source, side by side; which
+-- wins is decided when a thread starts. A repository's own .saffron/commands.yml is read from the project, never stored here.
 CREATE TABLE project_command (
     project_id TEXT    NOT NULL REFERENCES project(id) ON DELETE CASCADE,
     name       TEXT    NOT NULL,
     command    TEXT    NOT NULL,
     source     TEXT    NOT NULL CHECK (source IN ('detected','agent','user')),
     position   INTEGER NOT NULL,
-    PRIMARY KEY (project_id, name)
+    PRIMARY KEY (project_id, name, source)
 ) STRICT, WITHOUT ROWID;
 
 -- The marker files' fingerprint the detected rows were found under (null: detect again at the next thread's start), and the

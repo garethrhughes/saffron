@@ -84,7 +84,7 @@ public sealed class ProjectCommandsMigrationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_detected_command_does_not_replace_an_agents_or_the_users_of_its_name()
+    public async Task A_detected_command_is_kept_beside_an_agents_and_the_users_of_its_name()
     {
         SqliteThreadStore store = await OpenWithProjectAsync();
         await WriteAsync(store, new SetAgentProjectCommands("p1", [Line("test", "npm test")]));
@@ -92,60 +92,81 @@ public sealed class ProjectCommandsMigrationTests : IAsyncDisposable
 
         await WriteAsync(store, new ReplaceDetectedProjectCommands("p1", [Line("build", "dotnet build"), Line("test", "dotnet test")], "fp-1", At));
 
-        (await store.ReadProjectCommandsAsync("p1", Token)).Commands.OrderBy(command => command.Name).ShouldBe(
-            [new StoredProjectCommand("build", "make", ProjectCommandSource.User), new StoredProjectCommand("test", "npm test", ProjectCommandSource.Agent)]);
+        (await store.ReadProjectCommandsAsync("p1", Token)).Commands.OrderBy(command => command.Name).ThenBy(command => command.Source).ShouldBe(
+            [Detected("build", "dotnet build"), new StoredProjectCommand("build", "make", ProjectCommandSource.User),
+             Detected("test", "dotnet test"), new StoredProjectCommand("test", "npm test", ProjectCommandSource.Agent)]);
     }
 
     [Fact]
-    public async Task An_agents_set_replaces_the_agents_set_before_and_a_detected_command_of_its_name()
+    public async Task An_agents_set_replaces_only_the_agents_set_before()
     {
         SqliteThreadStore store = await OpenWithProjectAsync();
         await WriteAsync(store, new ReplaceDetectedProjectCommands("p1", [Line("build", "dotnet build")], "fp-1", At));
         await WriteAsync(store, new SetAgentProjectCommands("p1", [Line("lint", "old lint")]));
 
         await WriteAsync(store, new SetAgentProjectCommands("p1", [Line("build", "make"), Line("test", "make test")]));
+        StoredProjectCommands read = await store.ReadProjectCommandsAsync("p1", Token);
 
-        (await store.ReadProjectCommandsAsync("p1", Token)).Commands.OrderBy(command => command.Name).ShouldBe(
-            [new StoredProjectCommand("build", "make", ProjectCommandSource.Agent), new StoredProjectCommand("test", "make test", ProjectCommandSource.Agent)]);
+        read.Commands.OrderBy(command => command.Name).ThenBy(command => command.Source).ShouldBe(
+            [Detected("build", "dotnet build"), new StoredProjectCommand("build", "make", ProjectCommandSource.Agent),
+             new StoredProjectCommand("test", "make test", ProjectCommandSource.Agent)]);
+        read.State.Fingerprint.ShouldBe("fp-1");
     }
 
     [Fact]
-    public async Task An_agents_set_keeps_the_users_override_and_forgets_the_fingerprint()
+    public async Task An_agents_set_is_kept_beside_the_users_override_of_its_name()
     {
         SqliteThreadStore store = await OpenWithProjectAsync();
-        await WriteAsync(store, new ReplaceDetectedProjectCommands("p1", [], "fp-1", At));
         await WriteAsync(store, new SetUserProjectCommand("p1", "test", "mine"));
 
         await WriteAsync(store, new SetAgentProjectCommands("p1", [Line("test", "npm test")]));
-        StoredProjectCommands read = await store.ReadProjectCommandsAsync("p1", Token);
 
-        read.Commands.ShouldBe([new StoredProjectCommand("test", "mine", ProjectCommandSource.User)]);
-        read.State.Fingerprint.ShouldBeNull();
+        (await store.ReadProjectCommandsAsync("p1", Token)).Commands.OrderBy(command => command.Source).ShouldBe(
+            [new StoredProjectCommand("test", "npm test", ProjectCommandSource.Agent), new StoredProjectCommand("test", "mine", ProjectCommandSource.User)]);
     }
 
     [Fact]
-    public async Task The_users_command_replaces_any_other_of_its_name()
+    public async Task The_users_command_replaces_only_the_users_own_of_its_name()
     {
         SqliteThreadStore store = await OpenWithProjectAsync();
         await WriteAsync(store, new ReplaceDetectedProjectCommands("p1", [Line("test", "dotnet test")], "fp-1", At));
+        await WriteAsync(store, new SetUserProjectCommand("p1", "test", "first"));
 
         await WriteAsync(store, new SetUserProjectCommand("p1", "test", "dotnet test --no-build"));
 
-        (await store.ReadProjectCommandsAsync("p1", Token)).Commands.ShouldBe([new StoredProjectCommand("test", "dotnet test --no-build", ProjectCommandSource.User)]);
+        (await store.ReadProjectCommandsAsync("p1", Token)).Commands.OrderBy(command => command.Source).ShouldBe(
+            [Detected("test", "dotnet test"), new StoredProjectCommand("test", "dotnet test --no-build", ProjectCommandSource.User)]);
     }
 
     [Fact]
-    public async Task Clearing_the_users_command_removes_it_and_forgets_the_fingerprint()
+    public async Task Clearing_the_users_command_removes_only_it_and_keeps_the_fingerprint()
     {
         SqliteThreadStore store = await OpenWithProjectAsync();
-        await WriteAsync(store, new ReplaceDetectedProjectCommands("p1", [Line("build", "make")], "fp-1", At));
+        await WriteAsync(store, new ReplaceDetectedProjectCommands("p1", [Line("test", "make test")], "fp-1", At));
         await WriteAsync(store, new SetUserProjectCommand("p1", "test", "mine"));
 
         await WriteAsync(store, new ClearUserProjectCommand("p1", "test"));
         StoredProjectCommands read = await store.ReadProjectCommandsAsync("p1", Token);
 
-        read.Commands.ShouldBe([Detected("build", "make")]);
-        read.State.Fingerprint.ShouldBeNull();
+        read.Commands.ShouldBe([Detected("test", "make test")]);
+        read.State.Fingerprint.ShouldBe("fp-1");
+    }
+
+    [Fact]
+    public async Task A_users_override_of_an_agents_name_keeps_the_agent_sets_acceptance_and_clearing_it_brings_the_agents_line_back()
+    {
+        SqliteThreadStore store = await OpenWithProjectAsync();
+        ProjectCommandLine[] agents = [Line("build", "make"), Line("test", "make test")];
+        await WriteAsync(store, new SetAgentProjectCommands("p1", agents), new AcceptAgentProjectCommands("p1", ProjectCommandSets.AgentSetSha256(agents)));
+
+        await WriteAsync(store, new SetUserProjectCommand("p1", "test", "mine"));
+        ProjectCommandSet overridden = ProjectCommandSets.Effective(await store.ReadProjectCommandsAsync("p1", Token), repositoryFile: null);
+        await WriteAsync(store, new ClearUserProjectCommand("p1", "test"));
+        ProjectCommandSet cleared = ProjectCommandSets.Effective(await store.ReadProjectCommandsAsync("p1", Token), repositoryFile: null);
+
+        overridden.Find("build").ShouldBe(new ProjectCommand("build", "make", ProjectCommandSource.Agent, Accepted: true));
+        overridden.Find("test").ShouldBe(new ProjectCommand("test", "mine", ProjectCommandSource.User, Accepted: true));
+        cleared.Find("test").ShouldBe(new ProjectCommand("test", "make test", ProjectCommandSource.Agent, Accepted: true));
     }
 
     [Fact]
@@ -260,6 +281,26 @@ public sealed class ProjectCommandsMigrationTests : IAsyncDisposable
         await WriteAsync(store, new InsertThread(_fixture.Thread("t1")), new InsertThreadProjectCommands("t1", []));
 
         (await store.ReadThreadProjectCommandsAsync("t1", Token)).ShouldBe([]);
+    }
+
+    [Theory]
+    [InlineData("check", "make\nrm -rf ~")]
+    [InlineData("", "make")]
+    public async Task A_copied_row_that_breaks_the_line_rules_is_left_out(string name, string line)
+    {
+        SqliteThreadStore store = await OpenWithProjectAsync();
+        await WriteAsync(store, new InsertThread(_fixture.Thread("t1")), new InsertThreadProjectCommands("t1", [new("test", "make test", ProjectCommandSource.Detected, true)]));
+        using (SqliteConnection connection = new("Data Source=" + _fixture.DatabaseFile + ";Pooling=False"))
+        {
+            connection.Open();
+            using SqliteCommand insert = connection.CreateCommand();
+            insert.CommandText = "INSERT INTO thread_project_command (thread_id, name, command, source, accepted, position) VALUES ('t1', $name, $line, 'detected', 1, 1)";
+            insert.Parameters.AddWithValue("$name", name);
+            insert.Parameters.AddWithValue("$line", line);
+            insert.ExecuteNonQuery();
+        }
+
+        (await store.ReadThreadProjectCommandsAsync("t1", Token))!.Select(command => command.Name).ShouldBe(["test"]);
     }
 
     [Fact]

@@ -103,24 +103,23 @@ public sealed record DeleteProject(string ProjectId) : WriteOp;
 
 /// <summary>
 /// Feature 0034, AC-1 and AC-2: the project's <c>detected</c> commands are now exactly <paramref name="Commands"/>, found under
-/// <paramref name="Fingerprint"/>. Agent and user rows are kept, and a detected command of a name they hold is not stored (it
-/// would never win). Nothing is written for a project that is no longer there.
+/// <paramref name="Fingerprint"/>. Agent and user rows are kept beside them; which wins is decided when a thread starts. Nothing
+/// is written for a project that is no longer there.
 /// </summary>
 public sealed record ReplaceDetectedProjectCommands(string ProjectId, IReadOnlyList<Projects.ProjectCommandLine> Commands, string Fingerprint, DateTimeOffset At) : WriteOp;
 
 /// <summary>
-/// Feature 0034, AC-8: the project's agent-named set is now exactly <paramref name="Commands"/>. Each replaces a detected
-/// command of its name; a user's override of a name is kept. The fingerprint is forgotten, so the next thread's start detects
-/// again and a detected command an agent's set no longer shadows comes back.
+/// Feature 0034, AC-8: the project's agent-named set is now exactly <paramref name="Commands"/>; detected and user rows are kept
+/// beside it.
 /// </summary>
 public sealed record SetAgentProjectCommands(string ProjectId, IReadOnlyList<Projects.ProjectCommandLine> Commands) : WriteOp;
 
-/// <summary>Feature 0034 (ADR 0074 point 10): the user's own line for <paramref name="Name"/>, replacing any other row of that name.</summary>
+/// <summary>Feature 0034 (ADR 0074 point 10): the user's own line for <paramref name="Name"/>, replacing the user's earlier one; other sources' rows are kept.</summary>
 public sealed record SetUserProjectCommand(string ProjectId, string Name, string Line) : WriteOp;
 
 /// <summary>
-/// Feature 0034 (ADR 0074 point 10): the user's override of <paramref name="Name"/> is gone. The fingerprint is forgotten, so
-/// the next thread's start detects again and the detected line of that name comes back.
+/// Feature 0034 (ADR 0074 point 10): the user's override of <paramref name="Name"/> is gone; the agent's or detected line of
+/// that name, kept beside it, wins again.
 /// </summary>
 public sealed record ClearUserProjectCommand(string ProjectId, string Name) : WriteOp;
 

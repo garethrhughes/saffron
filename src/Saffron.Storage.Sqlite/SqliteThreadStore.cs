@@ -1107,10 +1107,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND source = 'detected'", detected.ProjectId);
                 for (int index = 0; index < detected.Commands.Count; index++)
                 {
-                    // An agent's or the user's command of the name wins over it: it is not stored.
+                    // Kept beside an agent's or the user's command of the name; which wins is decided when a thread starts.
                     Execute(
                         transaction,
-                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'detected', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'detected', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name, source) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
                         detected.ProjectId, detected.Commands[index].Name, detected.Commands[index].Line, index);
                 }
 
@@ -1123,26 +1123,21 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND source = 'agent'", agentSet.ProjectId);
                 for (int index = 0; index < agentSet.Commands.Count; index++)
                 {
-                    // It replaces a detected command of its name, never the user's.
                     Execute(
                         transaction,
-                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'agent', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name) DO UPDATE SET command = excluded.command, source = excluded.source, position = excluded.position WHERE project_command.source <> 'user'", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'agent', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name, source) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
                         agentSet.ProjectId, agentSet.Commands[index].Name, agentSet.Commands[index].Line, index);
                 }
 
-                // A detected command the set before shadowed is detected again at the next thread's start.
-                Execute(transaction, "UPDATE project_commands_state SET fingerprint = NULL WHERE project_id = $a", agentSet.ProjectId);
                 break;
             case SetUserProjectCommand user:
                 Execute(
                     transaction,
-                    "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'user', (SELECT COALESCE(MAX(position), -1) + 1 FROM project_command WHERE project_id = $a) WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name) DO UPDATE SET command = excluded.command, source = excluded.source", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'user', (SELECT COALESCE(MAX(position), -1) + 1 FROM project_command WHERE project_id = $a) WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name, source) DO UPDATE SET command = excluded.command", // nosemgrep: csharp-sqli (a constant; every value is bound)
                     user.ProjectId, user.Name, user.Line);
                 break;
             case ClearUserProjectCommand cleared:
                 Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND name = $b AND source = 'user'", cleared.ProjectId, cleared.Name);
-                // The detected command of the name, which the user's replaced, is detected again at the next thread's start.
-                Execute(transaction, "UPDATE project_commands_state SET fingerprint = NULL WHERE project_id = $a", cleared.ProjectId);
                 break;
             case AcceptProjectCommandsFile acceptedFile:
                 Execute(

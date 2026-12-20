@@ -16,7 +16,10 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
     public ProjectCommandDetection Default { get; set; } = new([], string.Empty, string.Empty);
 
     /// <summary>When set, detection throws it (the fingerprint does not).</summary>
-    public Exception? Fails { get; set; }
+    public Exception? DetectFails { get; set; }
+
+    /// <summary>When set, the fingerprint throws it (detection does not).</summary>
+    public Exception? FingerprintFails { get; set; }
 
     /// <summary>When set, detection waits for it before it answers, so a test can show that nothing waits on detection.</summary>
     public Task? Held { get; set; }
@@ -36,7 +39,17 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
         }
     }
 
-    public Task<string> FingerprintAsync(string projectRoot, CancellationToken cancellationToken) => Task.FromResult(For(projectRoot).Fingerprint);
+    /// <summary>The folder gives <paramref name="detection"/> as it is, toolchain and all, from now on.</summary>
+    public void Set(string projectRoot, ProjectCommandDetection detection)
+    {
+        lock (_gate)
+        {
+            _byFolder[projectRoot] = detection;
+        }
+    }
+
+    public Task<string> FingerprintAsync(string projectRoot, CancellationToken cancellationToken) =>
+        FingerprintFails is Exception failure ? Task.FromException<string>(failure) : Task.FromResult(For(projectRoot).Fingerprint);
 
     public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken)
     {
@@ -47,7 +60,7 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
             await held.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return Fails is Exception failure ? throw failure : For(projectRoot);
+        return DetectFails is Exception failure ? throw failure : For(projectRoot);
     }
 
     /// <summary>A fresh <see cref="Began"/>, for a test that waits for the next detection.</summary>

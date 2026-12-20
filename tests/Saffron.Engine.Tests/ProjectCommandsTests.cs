@@ -89,7 +89,7 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
     [Fact]
     public async Task A_detection_that_fails_leaves_no_commands_and_is_logged_by_its_event_id_and_code_only()
     {
-        _fixture.CommandDetector.Fails = new IOException("secretcanary in /home/someone/project/package.json");
+        _fixture.CommandDetector.DetectFails = new IOException("secretcanary in /home/someone/project/package.json");
         await _fixture.StartAsync();
 
         await AddProjectAsync();
@@ -121,6 +121,48 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
         log.ShouldContain("\"Id\":1135");
         log.ShouldContain("build,test");
         log.ShouldContain("fake");
+    }
+
+    [Fact]
+    public async Task Lines_and_names_that_break_the_rules_are_dropped_and_the_log_counts_them_without_their_text()
+    {
+        // AC-12: a detector's own text never reaches the log, not even its toolchain label.
+        _fixture.CommandDetector.Set(Project, new ProjectCommandDetection(
+            [new ProjectCommandLine("check", "exit 0"), new ProjectCommandLine("test", "make test\nrm -rf canary"), new ProjectCommandLine("bad name canary", "exit 0")],
+            "fp-1", "npm; canary /home/x"));
+        await _fixture.StartAsync();
+
+        await AddProjectAsync();
+        await _detected.Task.WaitAsync(Token);
+        StoredProjectCommands stored = await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token);
+        await _fixture.CloseAsync();
+
+        stored.Commands.ShouldBe([new StoredProjectCommand("check", "exit 0", ProjectCommandSource.Detected)]);
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "canary").ShouldBeEmpty();
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("\"Toolchain\":\"other\"");
+        log.ShouldContain("\"Dropped\":2");
+    }
+
+    [Fact]
+    public async Task A_project_removed_while_its_detection_runs_keeps_no_commands()
+    {
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.CommandDetector.Held = release.Task;
+        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 0"));
+        await _fixture.StartAsync();
+        await AddProjectAsync();
+        await _fixture.CommandDetector.Began.Task.WaitAsync(Token);
+
+        (await _fixture.Engine.Workspace.RemoveProjectAsync(_projectId, Token)).ShouldBe(RemoveProjectResult.Removed);
+        release.SetResult();
+        await _detected.Task.WaitAsync(Token);
+
+        StoredProjectCommands stored = await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token);
+        stored.Commands.ShouldBeEmpty();
+        stored.State.ShouldBe(ProjectCommandsState.None);
+        _fixture.Column($"SELECT count(*) FROM project_commands_state WHERE project_id = '{_projectId}'").ShouldBe(["0"]);
+        _fixture.Engine.HoldsProjectCommands(_projectId).ShouldBeFalse();
     }
 
     // --- AC-2: detect again on change
@@ -167,6 +209,42 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
         (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).Commands.OrderBy(command => command.Name).ShouldBe(
             [new StoredProjectCommand("build", "cargo build", ProjectCommandSource.Detected), new StoredProjectCommand("lint", "make lint", ProjectCommandSource.Agent),
              new StoredProjectCommand("test", "mine", ProjectCommandSource.User)]);
+    }
+
+    [Fact]
+    public async Task A_thread_starts_with_the_stored_commands_when_the_fingerprint_cannot_be_taken()
+    {
+        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 0"));
+        await StartAndAddAsync();
+        _fixture.CommandDetector.FingerprintFails = new IOException("fingerprintcanary");
+
+        ThreadId thread = await RunAgentThreadAsync();
+        await _fixture.CloseAsync();
+
+        (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token)).ShouldBe([new ProjectCommand("check", "exit 0", ProjectCommandSource.Detected, Accepted: true)]);
+        _fixture.CommandDetector.Detections.ShouldBe(1);
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("\"Id\":1136");
+        log.ShouldContain("\"Stage\":\"fingerprint\"");
+        log.ShouldNotContain("fingerprintcanary");
+    }
+
+    [Fact]
+    public async Task A_thread_starts_with_the_stored_commands_when_detecting_again_fails()
+    {
+        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 0"));
+        await StartAndAddAsync();
+        _fixture.CommandDetector.Set(Project, "fp-2", ("check", "exit 1"));
+        _fixture.CommandDetector.DetectFails = new IOException("detectcanary");
+
+        ThreadId thread = await RunAgentThreadAsync();
+        await _fixture.CloseAsync();
+
+        (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token)).ShouldBe([new ProjectCommand("check", "exit 0", ProjectCommandSource.Detected, Accepted: true)]);
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("\"Id\":1136");
+        log.ShouldContain("\"Stage\":\"detect\"");
+        log.ShouldNotContain("detectcanary");
     }
 
     // --- AC-3: precedence, and every reader of the effective set
@@ -270,6 +348,17 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
     {
         _fixture.CommandDetector.Set(Project, "fp-1", ("check", "make check"));
         await StartAndAddAsync();
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
+
+        choices.Single(choice => choice.Key == "workflow:flow").Unavailable.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_workflow_is_listed_as_ready_once_an_agents_command_is_stored_after_the_project_was_added()
+    {
+        await StartAndAddAsync();
+        await _fixture.Store.WriteAsync(new WriteCommand([new SetAgentProjectCommands(_projectId, [new ProjectCommandLine("check", "make check")])], Flush: true), Token);
 
         IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
 

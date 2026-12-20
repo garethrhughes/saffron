@@ -105,10 +105,10 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     public Permissions.SystemPrograms? Programs { get; init; }
 
     /// <summary>
-    /// Finds a project's commands from its marker files (feature 0034, ADR 0074 points 1 to 4). None given detects nothing, so a
-    /// project's commands come only from its own <c>.saffron/commands.yml</c>.
+    /// Finds a project's commands from its marker files (feature 0034, ADR 0074 points 1 to 4). Null, as the heads leave it, gives
+    /// Saffron's own detector over <see cref="Files"/>; a test gives a fake.
     /// </summary>
-    public Projects.IProjectCommandDetector CommandDetector { get; init; } = new Projects.NoProjectCommandDetector();
+    public Projects.IProjectCommandDetector? CommandDetector { get; init; }
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -221,8 +221,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Signals = options.Signals,
         };
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
+        IFileIdentityReader files = options.Files ?? new NoFileIdentityReader();
         _projects = new Projects.ProjectService(
-            store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, options.CommandDetector,
+            store, options.Paths, files, _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, options.CommandDetector ?? new Projects.ProjectCommandDetector(files),
             loggers.CreateLogger<Projects.ProjectService>())
         {
             Signals = options.Signals,
@@ -265,6 +266,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>A thread's copy of its project's commands (feature 0034, AC-4), or null for a thread not in the catalog.</summary>
     internal Projects.ProjectCommandSet? ThreadProjectCommands(Contracts.Threads.ThreadId thread) => _threads.ProjectCommandsOf(thread);
+
+    /// <summary>Whether the engine holds a read of the project's commands (feature 0034); for the tests.</summary>
+    internal bool HoldsProjectCommands(string projectId) => _projects.HoldsCommands(projectId);
 
     /// <summary>A workflow thread's strip and Stages (feature 0018, section 1).</summary>
     public IThreadStages Stages => _threads;
