@@ -481,6 +481,64 @@ public sealed class ThreadTitleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_answer_that_comes_back_after_quit_is_not_used()
+    {
+        // Reviewer, re-check of 2026-12-21: a runtime that answers anyway once quit has stopped it.
+        await _fixture.StartAsync();
+        TaskCompletionSource<CancellationToken> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Titles = async (_, _, cancellationToken) =>
+        {
+            asked.TrySetResult(cancellationToken);
+            await Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => { }, TaskScheduler.Default);
+            return new TitleReply(Named);
+        };
+        ThreadId thread = await _fixture.RunThreadAsync(TaskText);
+        await asked.Task.WaitAsync(Patience.Limit, Token);
+
+        await _fixture.CloseAsync();
+
+        StoredTitle(thread).ShouldBe(FirstLine);
+    }
+
+    [Fact]
+    public async Task A_call_stopped_by_quit_is_logged_cancelled_even_when_the_runtime_reports_a_failure()
+    {
+        // Reviewer, re-check of 2026-12-21: a stopped runtime often exits with an error of its own; the log says why it ended.
+        await _fixture.StartAsync();
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Titles = async (_, _, cancellationToken) =>
+        {
+            asked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => { }, TaskScheduler.Default);
+            return new TitleReply(null, "exit_code_143");
+        };
+        await _fixture.RunThreadAsync(TaskText);
+        await asked.Task.WaitAsync(Patience.Limit, Token);
+
+        await _fixture.CloseAsync();
+
+        string logs = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        logs.ShouldContain("\"Outcome\":\"cancelled\"");
+    }
+
+    [Fact]
+    public async Task Quit_that_begins_while_the_thread_is_being_made_makes_no_title_call()
+    {
+        // Infosec, re-check of 2026-12-21: quit begins after the start found the engine ready and before the title call is
+        // recorded. Quit is begun from the hook, on the start's own flow, so the order is fixed; its first suspension is the
+        // wait for the thread's turn, which has not been queued yet.
+        await _fixture.StartAsync();
+        Answer(Named);
+        Task? quitting = null;
+        _fixture.Signals.NamingStarting = () => quitting ??= _fixture.Engine.StopAsync(CancellationToken.None);
+
+        await _fixture.StartThreadAsync(TaskText);
+        await quitting.ShouldNotBeNull().WaitAsync(Patience.Limit, Token);
+
+        _fixture.Provider.TitleRequests.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_thread_the_provider_refuses_makes_no_title_call()
     {
         _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, Saffron.Core.Secrets.SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();

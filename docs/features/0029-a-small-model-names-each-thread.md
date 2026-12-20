@@ -1,6 +1,6 @@
 # Feature 0029: a small model names each thread
 
-**Status:** Built (2026-12-15); reviewer and infosec blocked, their items fixed the same day, to be re-checked. **Decision:** [ADR 0070](../decisions/0070-a-small-model-names-each-thread.md).
+**Status:** Built (2026-12-15); reviewer and infosec blocked, fixed the same day; re-checked 2026-12-21: reviewer PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their comments fixed. **Decision:** [ADR 0070](../decisions/0070-a-small-model-names-each-thread.md).
 **Asked for by the owner:** "Do a small model call to name the threads instead of just taking the first line".
 
 ## What changes
@@ -93,9 +93,9 @@ in the same folder. The store has a new write, `SetThreadTitle`, which leaves `u
   can arrive after deletion has marked the thread and before it stops the call, while it waits for the turn to end. Each of the
   two checks alone fails a test when it is made always false.
 
-  `StartNaming` reads whether the engine is still running under the thread's lock, after it has recorded the call (infosec L-1).
+  `StartNaming` reads whether the engine is still running, and the thread not deleted, under the thread's lock, after it has recorded the call (infosec L-1).
   Quit marks the engine stopped first and then stops each call under that lock, so either quit finds the call or the call sees
-  quit and never runs. No test drives that interleaving: it would need a pause inside thread creation. The call's stop source is
+  quit and never runs. A test begins quit at that moment through the `NamingStarting` hook. The call's stop source is
   disposed when the call ends; it is marked ended under the thread's lock first, and a stop is only made under that lock on a
   call not yet ended.
 
@@ -117,15 +117,35 @@ in the same folder. The store has a new write, `SetThreadTitle`, which leaves `u
   the log files.
 - **AC-8.** The tests:
   - `tests/Saffron.Core.Tests/Threads/ThreadTitlesTests.cs`: cleaning and the message, 34 cases.
-  - `tests/Saffron.Engine.Tests/ThreadTitleTests.cs`: 27 tests against the fake provider. They cover success, each failure kind,
+  - `tests/Saffron.Engine.Tests/ThreadTitleTests.cs`: 30 tests against the fake provider. They cover success, each failure kind,
     a throw, the timeout, an answer after the timeout, cleaning, a provider without the operation, delete with a late answer, an
-    answer while deletion waits for the turn, quit, once per thread, a title that does not move its thread, a project thread, a
+    answer while deletion waits for the turn, quit, a late answer after quit, quit while the thread is being made, once per thread, a title that does not move its thread, a project thread, a
     workflow thread, a restart, clean-up and the log. The delete and timeout tests read every row and header sent until the
     thread is removed.
   - `tests/Saffron.Core.Tests/Threads/ThreadCatalogRowTests.cs`: a title and a state change published in either order.
   - `tests/Saffron.Providers.ClaudeCode.Tests/TitleCallTests.cs`: 11 tests. The spawn arguments, environment, folder and refusals
     are checked as data against a fake process.
   - A storage test for `SetThreadTitle`, and a UI test for the row and the window title.
+
+**Re-check (2026-12-21).** The reviewer passed with comments and infosec approved with comments. Each was fixed:
+
+1. Quit while the thread is being made (infosec). A test begins quit between the start's ready check and `StartNaming`, and
+   the fake provider is asked for no title. The seam is a new `EngineSignals.NamingStarting` hook, called at the top of
+   `StartNaming`; the heads set none. The test failed first with the lock read in `StartNaming` forced to ready.
+2. An answer after quit (reviewer). A test whose fake answers anyway once quit has cancelled it; the stored title stays the first
+   line. It failed first with the stop check disabled.
+3. The stop is checked again under the lock (reviewer). `ApplyTitleAsync` reads stopped and timed out under the thread's lock as
+   well as before it, so a stop made under that lock after the first check still keeps the title out. With the first check
+   removed, the title tests still pass.
+4. Deletion is checked in `StartNaming` (infosec): `ready = lifecycle.IsReady && !entry.Deleted`. No test: deletion cannot reach
+   the thread's call before its turn is queued, so this is defence in depth.
+5. Log outcome order (reviewer). `OutcomeAsync` reads stopped and timed out before the provider's failure code, so a stopped call
+   is logged `cancelled` and a timed-out one `timed_out`. A test, red under the old order, checks a stopped call whose runtime
+   reports a failure is logged `cancelled`.
+6. `ThreadCatalog.TitleChanged` and `RowChanged` say they read `Title`, `State` and `Reason` under the catalog's lock, not the
+   thread's: atomic reads, and the last publish wins.
+7. Accepted on record, no code change: the title is shown before the store write completes. If `SetThreadTitle` fails, this
+   session shows the new title and the first-line title returns after a restart. This is cosmetic.
 
 **Decided on record.**
 

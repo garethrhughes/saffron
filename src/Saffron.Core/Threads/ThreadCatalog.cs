@@ -511,6 +511,10 @@ internal sealed class ThreadCatalog
     /// A thread's title changed (feature 0029): its row is sent where it is. A title is not activity, so nothing moves; a thread
     /// already removed is not sent again. The row is read as the thread is now, under this lock, as in <see cref="RowChanged"/>:
     /// a state change published meanwhile is not undone.
+    /// <para>
+    /// The row's <c>Title</c>, <c>State</c> and <c>Reason</c> are read under the catalog's lock, not the thread's. Each is one
+    /// reference or value read, so atomic, and of two publishes the last one wins.
+    /// </para>
     /// </summary>
     public void TitleChanged(ThreadEntry entry)
     {
@@ -528,6 +532,10 @@ internal sealed class ThreadCatalog
     /// A Scratchpad thread whose row changed has had activity, so it moves to the top of its list (DQ-19). The row is read as the
     /// thread is now, under this lock, as <see cref="AddAndSelect"/> does: a change is published after the thread's own lock is let
     /// go, so a row taken earlier could undo a title or a state published meanwhile (feature 0029, review item 2).
+    /// <para>
+    /// The row's <c>Title</c>, <c>State</c> and <c>Reason</c> are read under the catalog's lock, not the thread's. Each is one
+    /// reference or value read, so atomic, and of two publishes the last one wins.
+    /// </para>
     /// </summary>
     public void RowChanged(ThreadEntry entry)
     {

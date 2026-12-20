@@ -56,4 +56,11 @@ public sealed class EngineSignals
     /// are gone. Called once per call, last, so a test that waits on it sees everything the call did, or that it changed nothing.
     /// </summary>
     public Action? TitleSettled { get; set; }
+
+    /// <summary>
+    /// A new thread is made and in the catalog, and its title call (feature 0029) is about to be recorded on it. Unlike the hooks
+    /// above, the engine does not wait here: this is the one moment between the start's own check that the engine is ready and
+    /// the call's check under the thread's lock, so a test can begin quit there (infosec re-check of 0029, 2026-12-21).
+    /// </summary>
+    public Action? NamingStarting { get; set; }
 }

@@ -28,6 +28,7 @@ internal sealed partial class ThreadEngine
     /// <param name="approval">The check the thread was started on: the call runs the same pin, with the same allowance.</param>
     private void StartNaming(ThreadEntry entry, string task, RuntimeApproval approval)
     {
+        Signals.NamingStarting?.Invoke();
         CancellationTokenSource stop = new();
         TaskCompletionSource<bool> recorded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task done = Task.Run(
@@ -58,8 +59,9 @@ internal sealed partial class ThreadEngine
             entry.Naming = new TitleCall(stop, done);
 
             // Infosec L-1: quit marks the engine stopped and then stops each thread's call under this lock. Read here, after the
-            // call is recorded, either quit's stop finds the call or the call sees quit and never runs.
-            ready = lifecycle.IsReady;
+            // call is recorded, either quit's stop finds the call or the call sees quit and never runs. A thread already marked
+            // deleted is not named either (infosec re-check, 2026-12-21).
+            ready = lifecycle.IsReady && !entry.Deleted;
         }
 
         recorded.SetResult(ready);
@@ -117,7 +119,7 @@ internal sealed partial class ThreadEngine
             TitleReply? reply = await provider.TitleAsync(request, new TitleHost(this, entry), linked.Token).ConfigureAwait(false);
             // A provider with no such operation made nothing to remove.
             called = reply is not null;
-            (outcome, code) = await OutcomeAsync(entry, reply, stopped.IsCancellationRequested, patience.IsCancellationRequested).ConfigureAwait(false);
+            (outcome, code) = await OutcomeAsync(entry, reply, stopped, patience.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {
@@ -151,13 +153,20 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// What the reply comes to: an answer that came back after the call was stopped or ran out of time is not used, nor one with
-    /// nothing usable in it (AC-4, AC-5); otherwise the title is applied.
+    /// nothing usable in it (AC-4, AC-5); otherwise the title is applied. Stopped and timed out are read before the provider's
+    /// failure code, so the log names a stopped call <c>cancelled</c> and a timed-out one <c>timed_out</c> (reviewer re-check,
+    /// 2026-12-21).
     /// </summary>
-    private async Task<(string Outcome, string Code)> OutcomeAsync(ThreadEntry entry, TitleReply? reply, bool stopped, bool timedOut)
+    private async Task<(string Outcome, string Code)> OutcomeAsync(ThreadEntry entry, TitleReply? reply, CancellationToken stopped, CancellationToken patience)
     {
         if (reply is null)
         {
             return (TitleOutcomes.Unsupported, TitleOutcomes.NoCode);
+        }
+
+        if (Ended(stopped, patience) is string ended)
+        {
+            return (ended, TitleOutcomes.NoCode);
         }
 
         if (reply.FailureCode is string failed)
@@ -165,21 +174,26 @@ internal sealed partial class ThreadEngine
             return (TitleOutcomes.Failed, failed);
         }
 
-        if (stopped || timedOut)
-        {
-            return (stopped ? TitleOutcomes.Cancelled : TitleOutcomes.TimedOut, TitleOutcomes.NoCode);
-        }
-
         if (ThreadTitles.Cleaned(reply.Text) is not string title)
         {
             return (TitleOutcomes.Empty, TitleOutcomes.NoCode);
         }
 
-        return (await ApplyTitleAsync(entry, title).ConfigureAwait(false) ? TitleOutcomes.Named : TitleOutcomes.Gone, TitleOutcomes.NoCode);
+        return (await ApplyTitleAsync(entry, title, stopped, patience).ConfigureAwait(false), TitleOutcomes.NoCode);
     }
 
-    /// <summary>The title, stored and shown at once (AC-2); false, changing nothing, for a thread already deleted (AC-5).</summary>
-    private async Task<bool> ApplyTitleAsync(ThreadEntry entry, string title)
+    /// <summary>The outcome of a call that was stopped or ran out of time, or null while it was neither.</summary>
+    private static string? Ended(CancellationToken stopped, CancellationToken patience) =>
+        stopped.IsCancellationRequested ? TitleOutcomes.Cancelled
+        : patience.IsCancellationRequested ? TitleOutcomes.TimedOut
+        : null;
+
+    /// <summary>
+    /// The title, stored and shown at once (AC-2). Nothing changes for a thread already deleted, or for a call stopped or out of
+    /// time by the moment the thread's lock is taken (AC-5): deletion and quit stop the call under that lock, so a stop that
+    /// lands after the check in <see cref="OutcomeAsync"/> is still seen here (reviewer re-check, 2026-12-21).
+    /// </summary>
+    private async Task<string> ApplyTitleAsync(ThreadEntry entry, string title, CancellationToken stopped, CancellationToken patience)
     {
         ValueTask written;
         using (entry.Enter())
@@ -187,7 +201,12 @@ internal sealed partial class ThreadEngine
             // Saffron has no rename yet (AC-6): the first-line title is the only one a call may replace.
             if (entry.Deleted)
             {
-                return false;
+                return TitleOutcomes.Gone;
+            }
+
+            if (Ended(stopped, patience) is string ended)
+            {
+                return ended;
             }
 
             entry.Title = title;
@@ -195,9 +214,11 @@ internal sealed partial class ThreadEngine
             written = Queue(new WriteCommand([new SetThreadTitle(entry.Id, title)], Flush: true));
         }
 
+        // Shown before the write completes: if it fails, this session shows the new title and the first-line title returns
+        // after a restart. Cosmetic, accepted on record (brief 0029, re-check of 2026-12-21, item 7).
         catalog.TitleChanged(entry);
         await written.ConfigureAwait(false);
-        return true;
+        return TitleOutcomes.Named;
     }
 
     /// <summary>The title call's host: the credential as a turn reads it, its process recorded against the thread, no bridge and every tool refused.</summary>
