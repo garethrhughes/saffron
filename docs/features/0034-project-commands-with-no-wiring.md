@@ -151,12 +151,18 @@ In the designer's note as DQ-237 to DQ-242 (2026-12-21). Every sentence is provi
 - DQ-241: the nested-round mark (AC-11);
 - DQ-242: the Settings, Projects section (the later feature).
 
-## Privacy
+## Privacy screening
 
-Detection reads marker files locally, and nothing leaves the machine except what `command-finder` reads. Like any agent, it
-sends what it reads to the provider, under the thread's own provider and credential. The data inventory gains the
-per-project command rows: `internal` (command lines from Saffron's templates or an agent), stored in `saffron.db` and
-removed with the project.
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | It stores command lines from Saffron's templates or an agent, a fingerprint of marker files and accepted-content hashes, per project, on the user's machine; the log has outcome codes and command names only, never a line or a file's content |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | `command-finder` reads the repository as any agent of the thread does, through the thread's own provider and credential; detection reads marker files locally and sends nothing |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The per-project rows are removed with the project; a thread's copy is kept and deleted with the thread, as today |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No new provider, model or network call; `command-finder` is an agent step on the thread's existing provider |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It reads build files to choose commands, nothing about people |
+
+**Result:** No PIA: per-project command rows on the user's own machine (data class `internal`, to be added to the data
+inventory with the build), nothing new sent or logged.
 
 ## Risk
 

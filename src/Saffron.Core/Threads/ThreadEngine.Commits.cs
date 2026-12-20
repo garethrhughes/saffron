@@ -10,6 +10,7 @@ using Saffron.Core.Commits;
 using Saffron.Core.Git;
 using Saffron.Core.Storage;
 using Saffron.Core.Text;
+using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
 
@@ -424,6 +425,7 @@ internal sealed partial class ThreadEngine : ICommitService
             HooksWillRun = hooks.WillRun,
             Hooks = answer,
             TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
+            TouchesProjectCommands = paths.Any(path => IsProjectCommandsFile(path.Span, place)),
         };
         return new Prepared(state, paths, covering, history.HooksBaseline);
     }
@@ -475,6 +477,13 @@ internal sealed partial class ThreadEngine : ICommitService
         return hooksInsideTree is { } hooks
             && (string.Equals(text, hooks, StringComparison.Ordinal) || text.StartsWith(hooks.TrimEnd('/') + "/", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// Feature 0034, AC-10: whether <paramref name="path"/> is exactly the project's own commands file
+    /// (<see cref="CommandsFile.ProjectCommandsPath"/>). Bytes, compared exactly and case-sensitively.
+    /// </summary>
+    private static bool IsProjectCommandsFile(ReadOnlySpan<byte> path, SnapshotPlace place) =>
+        path.SequenceEqual(Encoding.UTF8.GetBytes(CommandsFile.ProjectCommandsPath(place)));
 
     private static ChangeKind KindOf(RawChange change) => change switch
     {

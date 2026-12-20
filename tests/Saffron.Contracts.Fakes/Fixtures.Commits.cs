@@ -19,8 +19,9 @@ public static partial class Fixtures
         "Put model calls behind a Provider interface\n\nCore asks the provider for its models and streams through it.\nAdds a contract suite every provider must pass, including cancel.";
 
     /// <summary>
-    /// WsDone with its warnings (reviewer of stream B, Major 4): the rule not met, the user's hooks to run outside the sandbox, and the
-    /// changes touching a hooks or attributes file. Every warning sits over the footer, never scrolled away.
+    /// WsDone with its warnings (reviewer of stream B, Major 4): the rule not met, the user's hooks to run outside the sandbox, the
+    /// changes touching a hooks or attributes file, and a change to the project's .saffron/commands.yml (feature 0034, DQ-240).
+    /// Every warning sits over the footer, never scrolled away.
     /// </summary>
     public const string WsDoneWarnings = "changes-ws-done-warnings";
 
@@ -82,6 +83,7 @@ public static partial class Fixtures
             HooksWillRun = true,
             Hooks = HooksAnswer.Run,
             TouchesHooksOrAttributes = true,
+            TouchesProjectCommands = true,
             Steps = [new StepRan("infosec", StepRanStatus.NotRun), new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)],
         });
         return world;

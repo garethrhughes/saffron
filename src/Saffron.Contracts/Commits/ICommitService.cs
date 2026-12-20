@@ -123,6 +123,12 @@ public sealed record CommitState(
     /// </summary>
     public bool TouchesHooksOrAttributes { get; init; }
 
+    /// <summary>
+    /// The files to commit include the project's own <c>.saffron/commands.yml</c>, the file Saffron reads the project's commands
+    /// from (feature 0034, AC-10; ADR 0074, point 9): a line committed there can be allowed for a thread. The panel calls it out.
+    /// </summary>
+    public bool TouchesProjectCommands { get; init; }
+
     /// <summary>The most files the state lists; the rest are counted in <see cref="MoreFiles"/>.</summary>
     public const int MostListed = 500;
 

@@ -1,4 +1,5 @@
 using Saffron.Core.Definitions;
+using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 using Saffron.Core.Workflows;
 using Saffron.Yaml;
@@ -93,4 +94,20 @@ public sealed class CommandsFileTests
 
         return folder ?? throw new InvalidOperationException("The repository's root was not found.");
     }
+
+    // --- Feature 0034, review of D1, item 2: the one place the project's commands file's path in its work tree is built
+
+    [Fact]
+    public void A_project_at_its_work_trees_root_has_its_commands_file_at_the_root()
+    {
+        CommandsFile.ProjectCommandsPath(Place(scope: string.Empty)).ShouldBe(".saffron/commands.yml");
+    }
+
+    [Fact]
+    public void A_project_in_a_folder_of_its_work_tree_has_its_commands_file_in_that_folder()
+    {
+        CommandsFile.ProjectCommandsPath(Place(scope: "pkg/app")).ShouldBe("pkg/app/.saffron/commands.yml");
+    }
+
+    private static SnapshotPlace Place(string scope) => new("thread-1", "/data/store.git", "/data/index", "/repo", "/repo/.git", "/repo/.git", scope);
 }
