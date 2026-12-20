@@ -702,6 +702,32 @@ public sealed class WorkflowBlocksRunTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_step_passed_over_keeps_its_round_after_a_restart_from_starts_written_without_frames()
+    {
+        // Review of D1, item 1: a step_started written before its cursor was stored gives its innermost round alone.
+        WorkflowFiles.Agent(HomeRoot, "critic", "  findings: { type: text }\n");
+        Workflow(CriticRounds);
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Findings));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Other));
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        _fixture.Execute("UPDATE event SET payload_json = json_remove(payload_json, '$.frames') WHERE kind = 'step_started'");
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.frames') IS NOT NULL").ShouldBe(["0"]);
+        await _fixture.StartAfterAKillAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("### findings\n```\n(from round 2 of developer; passed over since)\nfindingscanary in round 2\n```");
+    }
+
+    [Fact]
     public async Task Each_steps_header_names_the_run_of_the_loop_it_ran_in_live_and_after_a_restart()
     {
         // Third review of stream B, item 3: the inner loop's rounds share one name, and the outer loop's step has another.

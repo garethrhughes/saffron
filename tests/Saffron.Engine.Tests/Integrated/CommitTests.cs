@@ -592,6 +592,23 @@ public sealed class CommitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_commit_that_deletes_the_projects_commands_file_says_so()
+    {
+        // Review of D1, item 4: a deletion is called out too; the sentence holds for it.
+        _world.MakeRepository();
+        Directory.CreateDirectory(Path.Combine(_world.Repository, ".saffron"));
+        File.WriteAllText(Path.Combine(_world.Repository, ".saffron", "commands.yml"), "commands:\n  check: make check\n");
+        _world.Commit("commands");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.Delete(Path.Combine(folder, ".saffron", "commands.yml")))
+            .Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartedAsync();
+
+        (await Commits.ReadStateAsync(thread, Token)).TouchesProjectCommands.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_project_in_a_folder_of_its_repository_has_its_commands_file_in_that_folder()
     {
         // The file the project's commands are read from is <project folder>/.saffron/commands.yml, as DefinitionStore reads it.

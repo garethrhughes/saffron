@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
@@ -571,8 +570,7 @@ internal sealed partial class ThreadEngine
             return LastCommit.None;
         }
 
-        string path = (place.Scope.Length == 0 ? string.Empty : place.Scope + "/") + AppIdentity.ProjectFolderName + "/" + CommandsFile.FileName;
-        CommittedFile file = await git.ReadCommittedFileAsync(place, path, CommandsFile.MaxBytes, cancellationToken).ConfigureAwait(false);
+        CommittedFile file = await git.ReadCommittedFileAsync(place, CommandsFile.ProjectCommandsPath(place), CommandsFile.MaxBytes, cancellationToken).ConfigureAwait(false);
         if (file.Bytes is not byte[] bytes)
         {
             return file.HeadRead ? LastCommit.DoesNotList : LastCommit.None;

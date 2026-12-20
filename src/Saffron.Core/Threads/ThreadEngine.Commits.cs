@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
-using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Changes;
 using Saffron.Core.Commits;
@@ -480,15 +479,11 @@ internal sealed partial class ThreadEngine : ICommitService
     }
 
     /// <summary>
-    /// Feature 0034, AC-10: whether <paramref name="path"/> is exactly the project's own commands file, the one
-    /// <see cref="DefinitionStore"/> reads: <c>.saffron/commands.yml</c> in the project's folder, which is the work tree's root or
-    /// the folder of it the project opened (<see cref="SnapshotPlace.Scope"/>). Bytes, compared exactly and case-sensitively.
+    /// Feature 0034, AC-10: whether <paramref name="path"/> is exactly the project's own commands file
+    /// (<see cref="CommandsFile.ProjectCommandsPath"/>). Bytes, compared exactly and case-sensitively.
     /// </summary>
-    private static bool IsProjectCommandsFile(ReadOnlySpan<byte> path, SnapshotPlace place)
-    {
-        string file = (place.Scope.Length == 0 ? string.Empty : place.Scope + "/") + AppIdentity.ProjectFolderName + "/" + CommandsFile.FileName;
-        return path.SequenceEqual(Encoding.UTF8.GetBytes(file));
-    }
+    private static bool IsProjectCommandsFile(ReadOnlySpan<byte> path, SnapshotPlace place) =>
+        path.SequenceEqual(Encoding.UTF8.GetBytes(CommandsFile.ProjectCommandsPath(place)));
 
     private static ChangeKind KindOf(RawChange change) => change switch
     {

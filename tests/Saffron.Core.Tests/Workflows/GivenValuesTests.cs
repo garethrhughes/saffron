@@ -1,3 +1,4 @@
+using Saffron.Core.Threads;
 using Saffron.Core.Workflows;
 using Saffron.Yaml;
 using Shouldly;
@@ -105,5 +106,28 @@ public sealed class GivenValuesTests
     public void A_round_whose_loop_is_not_known_is_of_the_loop()
     {
         GivenValues.PassedOverMark([2, 1], ["fixer"]).ShouldBe("(from round 2 of fixer, in round 1 of the loop; passed over since)");
+    }
+
+    // --- Feature 0034, AC-11 (review of D1, item 1): the rounds a step_started says its step ran in
+
+    [Fact]
+    public void A_start_written_without_frames_gives_its_innermost_round_alone()
+    {
+        GivenValues.RoundsOf(new StepStartedPayload("developer", "m", "run-1", Step: "developer", Round: 2)).ShouldBe([2]);
+    }
+
+    [Fact]
+    public void A_start_written_without_frames_or_a_round_gives_no_round()
+    {
+        GivenValues.RoundsOf(new StepStartedPayload("developer", "m", "run-1", Step: "developer")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_start_in_a_loop_inside_a_loop_gives_both_rounds_innermost_first()
+    {
+        StepStartedPayload started = new("developer", "m", "run-1", Step: "developer", Round: 3,
+            Frames: [new CursorFrame(0, Round: 1), new CursorFrame(0, Branch: "then"), new CursorFrame(1, Round: 3), new CursorFrame(0)]);
+
+        GivenValues.RoundsOf(started).ShouldBe([3, 1]);
     }
 }
