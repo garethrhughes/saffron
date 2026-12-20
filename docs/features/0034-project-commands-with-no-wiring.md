@@ -143,13 +143,13 @@ on, or delete explicitly; a test proves it either way.
 
 ## Designer questions
 
-To go in the designer's note. Every sentence is provisional until answered.
-- the acceptance card;
-- the four source sentences;
-- the "Find this project's commands" row and its no-result sentence;
-- the Commit panel's callout;
-- the nested-round mark;
-- the Settings, Projects section (the later feature).
+In the designer's note as DQ-237 to DQ-242 (2026-12-21). Every sentence is provisional until answered.
+- DQ-237: the acceptance card (AC-7);
+- DQ-238: the four source sentences (AC-9);
+- DQ-239: the "Find this project's commands" row and its no-result sentence (AC-8);
+- DQ-240: the Commit panel's callout (AC-10);
+- DQ-241: the nested-round mark (AC-11);
+- DQ-242: the Settings, Projects section (the later feature).
 
 ## Privacy
 
