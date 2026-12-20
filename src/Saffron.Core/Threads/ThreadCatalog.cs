@@ -339,10 +339,17 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public bool SnapshotGap { get; set; }
 
     /// <summary>
-    /// Feature 0023 (infosec L-3): the project's named commands as the thread took them when it started, for Saffron's preamble;
-    /// empty for none. Never read from the project again.
+    /// Feature 0034, AC-4 (ADR 0074 point 8): the project's effective commands as the thread took them when it started, each
+    /// with its source and acceptance; empty for a Scratchpad thread or a project with none. Never read from the project or
+    /// its store again.
     /// </summary>
-    public IReadOnlyDictionary<string, string> ProjectCommands { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+    public Projects.ProjectCommandSet CommandSet { get; set; } = Projects.ProjectCommandSet.Empty;
+
+    /// <summary>
+    /// Feature 0023 (infosec L-3): the project's named commands as the thread took them, for Saffron's preamble and an agent's
+    /// call of a listed line; empty for none. Until feature 0034's stream B, only those from the project's own file.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ProjectCommands => CommandSet.FromRepository;
 
     /// <summary>The thread was made by this run of the app and its first turn has not taken its snapshot yet: that one is the baseline.</summary>
     public bool AwaitsBaseline { get; set; }

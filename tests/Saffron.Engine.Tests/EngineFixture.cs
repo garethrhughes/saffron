@@ -61,6 +61,9 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public FakeFileIdentityReader Files { get; } = new();
 
+    /// <summary>What finds a project's commands (feature 0034); kept across restarts, as the project's files are.</summary>
+    public FakeProjectCommandDetector CommandDetector { get; } = new();
+
     /// <summary>Where the engine says it has begun to wait (feature 0014); kept across restarts, so a test sets each once.</summary>
     public EngineSignals Signals { get; } = new();
 
@@ -168,6 +171,7 @@ public sealed class EngineFixture : IAsyncDisposable
             RunStepTimeout = RunStepTimeout,
             RegistrySocketFolder = RegistrySocketFolder,
             Programs = Programs,
+            CommandDetector = CommandDetector,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

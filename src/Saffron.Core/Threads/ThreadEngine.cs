@@ -106,8 +106,12 @@ internal sealed partial class ThreadEngine(
                 NextSeq = last + 1,
                 LastEventSeq = last,
             };
+            // Feature 0034, AC-4 (feature 0023, infosec L-3): the commands it took when it started, never the project's as they are now.
+            WorkflowThreadRecord? workflow = await store.ReadWorkflowThreadAsync(record.Id, cancellationToken).ConfigureAwait(false);
+            entry.CommandSet = await StoredCommandSetAsync(record, workflow, cancellationToken).ConfigureAwait(false);
+
             // Feature 0013, section 3: a thread with a workflow row is a workflow thread whatever else it has, and never the assistant.
-            if (await store.ReadWorkflowThreadAsync(record.Id, cancellationToken).ConfigureAwait(false) is WorkflowThreadRecord workflow)
+            if (workflow is not null)
             {
                 await ApplyWorkflowAsync(entry, workflow, cancellationToken).ConfigureAwait(false);
             }
@@ -118,11 +122,6 @@ internal sealed partial class ThreadEngine(
 
             // Feature 0031, AC-6: the allowances the user gave it and has not withdrawn.
             entry.Allowances.UnionWith(await store.ReadAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false));
-
-            // Feature 0023 (infosec L-3): the commands it took when it started, never the project's file as it is now.
-            entry.ProjectCommands = entry.Workflow is { Commands.Count: > 0 } loadedWorkflow
-                ? loadedWorkflow.Commands
-                : await StoredCommandsAsync(record.Id, cancellationToken).ConfigureAwait(false);
 
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
@@ -635,7 +634,7 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0013, section 3: a workflow runs from its copy, read here as it will be read after a restart.
         WorkflowCopyRecord? workflowCopy = made.Workflow is Definitions.LoadedWorkflow loadedWorkflow ? WorkflowCopyOf(id, loadedWorkflow) : null;
-        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text, starting: true);
+        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text, WorkflowCommands(made.Workflow!), starting: true);
         if (made.Workflow is not null && workflow is not { Start.Stop: Workflows.WalkStop.Step })
         {
             // Infosec, review of 4a, I-6: the start already read this copy; what was made for the thread goes all the same.
@@ -645,13 +644,12 @@ internal sealed partial class ThreadEngine(
             throw new InvalidOperationException("The workflow's copy could not be read as it was made.");
         }
 
-        // Feature 0023 (infosec L-3): the thread takes the project's commands now, for its preamble, and keeps them.
-        LoadedCommands? commandsAtStart = await CommandsAtStartAsync(projectId, workflowCopy, CancellationToken.None).ConfigureAwait(false);
+        // Feature 0034, AC-4 (feature 0023, infosec L-3): the thread takes the project's commands now, with their sources, and keeps them.
+        (Projects.ProjectCommandSet commandSet, LoadedCommands? commandsFile) = await CommandSetAtStartAsync(projectId, made.Workflow, CancellationToken.None).ConfigureAwait(false);
         ThreadEntry entry = new(id, TitleOf(text), now)
         {
             Workflow = workflow,
-            ProjectCommands = workflow is { Commands.Count: > 0 } ? workflow.Commands
-                : commandsAtStart?.Commands ?? new Dictionary<string, string>(StringComparer.Ordinal),
+            CommandSet = commandSet,
             State = ThreadState.Working,
             ModelAlias = made.Agent?.Agent.Model ?? settings.DefaultModelAlias,
             ProviderId = provider.Id.Value,
@@ -677,9 +675,14 @@ internal sealed partial class ThreadEngine(
                 loaded.Agent.Model);
         }
 
-        if (commandsAtStart is not null)
+        if (commandsFile is not null && workflowCopy?.Commands is null)
         {
-            ops.Add(new InsertThreadCommands(id, new DefinitionFileCopy(CommandsFile.FileName, commandsAtStart.Hash, commandsAtStart.Bytes)));
+            ops.Add(new InsertThreadCommands(id, new DefinitionFileCopy(CommandsFile.FileName, commandsFile.Hash, commandsFile.Bytes)));
+        }
+
+        if (projectId is not null)
+        {
+            ops.Add(new InsertThreadProjectCommands(id, commandSet.All));
         }
 
         if (workflowCopy is not null)
