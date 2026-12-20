@@ -70,7 +70,8 @@ Makefile `check` target). It is one line, as `CommandsFile` requires.
 ## Storage
 
 Migration `0013_project_commands.sql`, `STRICT`. Add its SHA-256 to `MigrationScripts.ShippedSha256`.
-- `project_command(project_id REFERENCES project(id) ON DELETE CASCADE, name, command, source CHECK IN ('detected','agent','user'), position, PRIMARY KEY (project_id, name)) WITHOUT ROWID`.
+- `project_command(project_id REFERENCES project(id) ON DELETE CASCADE, name, command, source CHECK IN ('detected','agent','user'), position, PRIMARY KEY (project_id, name, source)) WITHOUT ROWID`. *As built:* each source keeps its own rows side by side; detection, an agent set and a user override each replace only their own rows, and precedence is resolved when a thread starts, so clearing an override brings the agent's or the detected line back (accepted on record, reviewer A2 round 1).
+- *As built:* the thread's copy is two tables, `thread_project_commands` (a marker that the thread took a copy) and `thread_project_command(thread_id, name, command, source, accepted, position)`, both removed with the thread.
 - `project_commands_state(project_id PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE, fingerprint, detected_at, accepted_file_sha256, accepted_agent_sha256)`.
 
 Add new `WriteOp`s and reads on `IThreadStore`. `DeleteProject` has to remove both tables' rows. Check that foreign keys are
@@ -119,7 +120,9 @@ on, or delete explicitly; a test proves it either way.
   `RunSentences`'s single "From this project's .saffron/commands.yml" sentence.
 - **AC-10. The Commit panel's callout.** `CommitState` gains `TouchesProjectCommands` when a changed path is
   `.saffron/commands.yml` at the work tree's root. The panel shows a warning line beside the hooks warning: a provisional
-  sentence under a DQ number.
+  sentence under a DQ number. *As built:* the path matched is the project's own file, `<project folder>/.saffron/commands.yml`
+  (the work tree's root, or the folder of it the project opened), the file `DefinitionStore` reads and feature 0026's
+  last-commit rule checks (`CommandsFile.ProjectCommandsPath`). A deletion or a rename away is flagged too.
 - **AC-11. Nested rounds.** In a loop nested inside another, the mark gives both rounds, for example "(from round 2 of
   Review, in round 1 of Build; passed over since)". The wording is provisional under a DQ number. A single loop is
   unchanged.
