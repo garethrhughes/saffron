@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Git;
 using Saffron.Core.Permissions;
+using Saffron.Core.Projects;
 using Saffron.Core.Storage;
 using Saffron.Core.Timing;
 using Saffron.Storage.Sqlite.Migrations;
@@ -22,6 +23,14 @@ public sealed partial class SqliteThreadStore : IThreadStore
     private const string CommandsKind = "commands";
     private const string CommandsFileName = "commands.yml";
 
+    /// <summary>A project command's source as <c>project_command</c> and <c>thread_project_command</c> keep it (feature 0034).</summary>
+    private const string SourceDetected = "detected";
+    private const string SourceAgent = "agent";
+    private const string SourceRepository = "repository";
+    private const string SourceUser = "user";
+
+    /// <summary>A project's command rows and state are written only while its row is there: a write for a removed project does nothing (feature 0034).</summary>
+    private const string ProjectIsThere = "EXISTS (SELECT 1 FROM project WHERE id = $a)";
 
     private const int SqliteError = 1;
     private const string ImportSourceFolder = "folder";
@@ -394,6 +403,83 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 : (DefinitionFileCopy?)null;
         },
         cancellationToken);
+
+    public Task<IReadOnlyList<ProjectCommand>?> ReadThreadProjectCommandsAsync(string threadId, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand taken = connection.CreateCommand();
+            taken.CommandText = "SELECT 1 FROM thread_project_commands WHERE thread_id = $thread";
+            taken.Parameters.AddWithValue("$thread", threadId);
+            if (taken.ExecuteScalar() is null)
+            {
+                return null;
+            }
+
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT name, command, source, accepted FROM thread_project_command WHERE thread_id = $thread ORDER BY position, name";
+            command.Parameters.AddWithValue("$thread", threadId);
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<ProjectCommand> commands = [];
+            while (reader.Read())
+            {
+                // Feature 0034: a row that breaks the line rules, or of a source this build does not know, is dropped, never trusted.
+                if (SourceOf(reader.GetString(2)) is ProjectCommandSource source && ProjectCommandSets.IsUsable(reader.GetString(0), reader.GetString(1)))
+                {
+                    commands.Add(new ProjectCommand(reader.GetString(0), reader.GetString(1), source, reader.GetInt64(3) == 1));
+                }
+            }
+
+            return (IReadOnlyList<ProjectCommand>?)commands;
+        },
+        cancellationToken);
+
+    public Task<StoredProjectCommands> ReadProjectCommandsAsync(string projectId, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand rows = connection.CreateCommand();
+            rows.CommandText = "SELECT name, command, source FROM project_command WHERE project_id = $project ORDER BY position, name";
+            rows.Parameters.AddWithValue("$project", projectId);
+            List<StoredProjectCommand> commands = [];
+            using (SqliteDataReader reader = rows.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    if (SourceOf(reader.GetString(2)) is ProjectCommandSource source and not ProjectCommandSource.Repository)
+                    {
+                        commands.Add(new StoredProjectCommand(reader.GetString(0), reader.GetString(1), source));
+                    }
+                }
+            }
+
+            using SqliteCommand state = connection.CreateCommand();
+            state.CommandText = "SELECT fingerprint, detected_at, accepted_file_sha256, accepted_agent_sha256 FROM project_commands_state WHERE project_id = $project";
+            state.Parameters.AddWithValue("$project", projectId);
+            using SqliteDataReader read = state.ExecuteReader();
+            ProjectCommandsState found = read.Read()
+                ? new ProjectCommandsState(
+                    NullableString(read, 0), read.IsDBNull(1) ? null : DateTimeOffset.FromUnixTimeMilliseconds(read.GetInt64(1)), NullableString(read, 2), NullableString(read, 3))
+                : ProjectCommandsState.None;
+            return new StoredProjectCommands(commands, found);
+        },
+        cancellationToken);
+
+    private static ProjectCommandSource? SourceOf(string name) => name switch
+    {
+        SourceDetected => ProjectCommandSource.Detected,
+        SourceAgent => ProjectCommandSource.Agent,
+        SourceRepository => ProjectCommandSource.Repository,
+        SourceUser => ProjectCommandSource.User,
+        _ => null,
+    };
+
+    private static string NameOf(ProjectCommandSource source) => source switch
+    {
+        ProjectCommandSource.Detected => SourceDetected,
+        ProjectCommandSource.Agent => SourceAgent,
+        ProjectCommandSource.Repository => SourceRepository,
+        ProjectCommandSource.User => SourceUser,
+        _ => throw new ArgumentOutOfRangeException(nameof(source), source, null),
+    };
 
     public Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken) => Read(
         connection =>
@@ -1014,7 +1100,72 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     project.Id, project.Path, project.Name, unchecked((long)project.Device), unchecked((long)project.Inode), project.Position, project.AddedAt.ToUnixTimeMilliseconds());
                 break;
             case DeleteProject deleteProject:
+                // Feature 0034: its commands and their state go with it (foreign keys are on; ON DELETE CASCADE).
                 Execute(transaction, "DELETE FROM project WHERE id = $a", deleteProject.ProjectId);
+                break;
+            case ReplaceDetectedProjectCommands detected:
+                Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND source = 'detected'", detected.ProjectId);
+                for (int index = 0; index < detected.Commands.Count; index++)
+                {
+                    // An agent's or the user's command of the name wins over it: it is not stored.
+                    Execute(
+                        transaction,
+                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'detected', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name) DO NOTHING", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                        detected.ProjectId, detected.Commands[index].Name, detected.Commands[index].Line, index);
+                }
+
+                Execute(
+                    transaction,
+                    "INSERT INTO project_commands_state (project_id, fingerprint, detected_at) SELECT $a, $b, $c WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET fingerprint = excluded.fingerprint, detected_at = excluded.detected_at", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    detected.ProjectId, detected.Fingerprint, detected.At.ToUnixTimeMilliseconds());
+                break;
+            case SetAgentProjectCommands agentSet:
+                Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND source = 'agent'", agentSet.ProjectId);
+                for (int index = 0; index < agentSet.Commands.Count; index++)
+                {
+                    // It replaces a detected command of its name, never the user's.
+                    Execute(
+                        transaction,
+                        "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'agent', $d WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name) DO UPDATE SET command = excluded.command, source = excluded.source, position = excluded.position WHERE project_command.source <> 'user'", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                        agentSet.ProjectId, agentSet.Commands[index].Name, agentSet.Commands[index].Line, index);
+                }
+
+                // A detected command the set before shadowed is detected again at the next thread's start.
+                Execute(transaction, "UPDATE project_commands_state SET fingerprint = NULL WHERE project_id = $a", agentSet.ProjectId);
+                break;
+            case SetUserProjectCommand user:
+                Execute(
+                    transaction,
+                    "INSERT INTO project_command (project_id, name, command, source, position) SELECT $a, $b, $c, 'user', (SELECT COALESCE(MAX(position), -1) + 1 FROM project_command WHERE project_id = $a) WHERE " + ProjectIsThere + " ON CONFLICT (project_id, name) DO UPDATE SET command = excluded.command, source = excluded.source", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    user.ProjectId, user.Name, user.Line);
+                break;
+            case ClearUserProjectCommand cleared:
+                Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND name = $b AND source = 'user'", cleared.ProjectId, cleared.Name);
+                // The detected command of the name, which the user's replaced, is detected again at the next thread's start.
+                Execute(transaction, "UPDATE project_commands_state SET fingerprint = NULL WHERE project_id = $a", cleared.ProjectId);
+                break;
+            case AcceptProjectCommandsFile acceptedFile:
+                Execute(
+                    transaction,
+                    "INSERT INTO project_commands_state (project_id, accepted_file_sha256) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET accepted_file_sha256 = excluded.accepted_file_sha256", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    acceptedFile.ProjectId, acceptedFile.Sha256);
+                break;
+            case AcceptAgentProjectCommands acceptedAgents:
+                Execute(
+                    transaction,
+                    "INSERT INTO project_commands_state (project_id, accepted_agent_sha256) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET accepted_agent_sha256 = excluded.accepted_agent_sha256", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    acceptedAgents.ProjectId, acceptedAgents.Sha256);
+                break;
+            case InsertThreadProjectCommands threadCommands:
+                Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a)", threadCommands.ThreadId);
+                for (int index = 0; index < threadCommands.Commands.Count; index++)
+                {
+                    ProjectCommand taken = threadCommands.Commands[index];
+                    Execute(
+                        transaction, "INSERT INTO thread_project_command (thread_id, name, command, source, accepted, position) VALUES ($a, $b, $c, $d, $e, $f)",
+                        threadCommands.ThreadId, taken.Name, taken.Line, NameOf(taken.Source), taken.Accepted ? 1 : 0, index);
+                }
+
                 break;
             case InsertWorkspace { Workspace: var workspace }:
                 Execute(

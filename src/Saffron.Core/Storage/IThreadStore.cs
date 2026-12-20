@@ -95,8 +95,50 @@ public sealed record WorkspaceRecord(
 
 public sealed record InsertProject(ProjectRecord Project) : WriteOp;
 
-/// <summary>Removes the project's row only. Refused by Core while the project has threads (O-8).</summary>
+/// <summary>
+/// Removes the project's row, and with it its commands and their state (feature 0034). Refused by Core while the project has
+/// threads (O-8).
+/// </summary>
 public sealed record DeleteProject(string ProjectId) : WriteOp;
+
+/// <summary>
+/// Feature 0034, AC-1 and AC-2: the project's <c>detected</c> commands are now exactly <paramref name="Commands"/>, found under
+/// <paramref name="Fingerprint"/>. Agent and user rows are kept, and a detected command of a name they hold is not stored (it
+/// would never win). Nothing is written for a project that is no longer there.
+/// </summary>
+public sealed record ReplaceDetectedProjectCommands(string ProjectId, IReadOnlyList<Projects.ProjectCommandLine> Commands, string Fingerprint, DateTimeOffset At) : WriteOp;
+
+/// <summary>
+/// Feature 0034, AC-8: the project's agent-named set is now exactly <paramref name="Commands"/>. Each replaces a detected
+/// command of its name; a user's override of a name is kept. The fingerprint is forgotten, so the next thread's start detects
+/// again and a detected command an agent's set no longer shadows comes back.
+/// </summary>
+public sealed record SetAgentProjectCommands(string ProjectId, IReadOnlyList<Projects.ProjectCommandLine> Commands) : WriteOp;
+
+/// <summary>Feature 0034 (ADR 0074 point 10): the user's own line for <paramref name="Name"/>, replacing any other row of that name.</summary>
+public sealed record SetUserProjectCommand(string ProjectId, string Name, string Line) : WriteOp;
+
+/// <summary>
+/// Feature 0034 (ADR 0074 point 10): the user's override of <paramref name="Name"/> is gone. The fingerprint is forgotten, so
+/// the next thread's start detects again and the detected line of that name comes back.
+/// </summary>
+public sealed record ClearUserProjectCommand(string ProjectId, string Name) : WriteOp;
+
+/// <summary>Feature 0034, AC-7: the user accepted this content of the project's <c>.saffron/commands.yml</c> (its SHA-256).</summary>
+public sealed record AcceptProjectCommandsFile(string ProjectId, string Sha256) : WriteOp;
+
+/// <summary>
+/// Feature 0034, AC-7: the user accepted the agent-named set whose <see cref="Projects.ProjectCommandSets.AgentSetSha256"/> is
+/// <paramref name="Sha256"/>.
+/// </summary>
+public sealed record AcceptAgentProjectCommands(string ProjectId, string Sha256) : WriteOp;
+
+/// <summary>
+/// Feature 0034, AC-4 (ADR 0074 point 8): the thread's copy of its project's effective commands, each with its source and
+/// acceptance, in order. Written in the same command as the thread's <see cref="InsertThread"/>, for a project thread; goes
+/// with the thread. The repository's file itself is the <c>commands</c> copy (<see cref="InsertThreadCommands"/>).
+/// </summary>
+public sealed record InsertThreadProjectCommands(string ThreadId, IReadOnlyList<Projects.ProjectCommand> Commands) : WriteOp;
 
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>; goes with the thread (cascade).</summary>
 public sealed record InsertWorkspace(WorkspaceRecord Workspace) : WriteOp;
@@ -329,6 +371,15 @@ public interface IThreadStore : IAsyncDisposable
     /// copy's); null when it took none. A file whose content is gone has empty bytes.
     /// </summary>
     Task<DefinitionFileCopy?> ReadThreadCommandsAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Feature 0034, AC-4: the thread's copy of its project's commands with their sources and acceptance, in order; null for a
+    /// thread that took none this way (a Scratchpad thread, or one stored before feature 0034).
+    /// </summary>
+    Task<IReadOnlyList<Projects.ProjectCommand>?> ReadThreadProjectCommandsAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>Feature 0034: a project's stored commands in order, and their state; <see cref="Projects.StoredProjectCommands.None"/> for none.</summary>
+    Task<Projects.StoredProjectCommands> ReadProjectCommandsAsync(string projectId, CancellationToken cancellationToken);
 
     /// <summary>A workflow thread's copy, cursor and step sessions, or null for a thread without a workflow (feature 0013, section 4.5).</summary>
     Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken);
