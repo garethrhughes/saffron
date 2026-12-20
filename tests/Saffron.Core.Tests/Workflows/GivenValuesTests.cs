@@ -61,4 +61,49 @@ public sealed class GivenValuesTests
     {
         GivenValues.PassedOverMark(null, "fixer").ShouldBe(GivenValues.PassedOverOutsideARound);
     }
+
+    // --- Feature 0034, AC-11: in a loop inside a loop the mark gives every round, innermost first (DQ-241, provisional)
+
+    [Fact]
+    public void A_step_in_a_loop_inside_a_loop_is_in_both_loops_innermost_first()
+    {
+        GivenValues.LoopsOf(Definition(), "checker").ShouldBe(["fixer", GivenValues.UnnamedLoop]);
+    }
+
+    [Fact]
+    public void A_step_outside_every_loop_is_in_none()
+    {
+        GivenValues.LoopsOf(Definition(), "writer").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_mark_of_a_round_inside_another_names_both_rounds()
+    {
+        GivenValues.PassedOverMark([2, 1], ["Review", "Build"]).ShouldBe("(from round 2 of Review, in round 1 of Build; passed over since)");
+    }
+
+    [Fact]
+    public void The_mark_of_a_round_three_loops_deep_names_every_round_outermost_last()
+    {
+        GivenValues.PassedOverMark([2, 1, 3], ["fix", "review", "release"])
+            .ShouldBe("(from round 2 of fix, in round 1 of review, in round 3 of release; passed over since)");
+    }
+
+    [Fact]
+    public void The_mark_of_one_loop_is_unchanged()
+    {
+        GivenValues.PassedOverMark([3], ["fixer"]).ShouldBe("(from round 3 of fixer; passed over since)");
+    }
+
+    [Fact]
+    public void A_value_from_no_round_is_marked_as_from_an_earlier_run()
+    {
+        GivenValues.PassedOverMark([], []).ShouldBe(GivenValues.PassedOverOutsideARound);
+    }
+
+    [Fact]
+    public void A_round_whose_loop_is_not_known_is_of_the_loop()
+    {
+        GivenValues.PassedOverMark([2, 1], ["fixer"]).ShouldBe("(from round 2 of fixer, in round 1 of the loop; passed over since)");
+    }
 }
