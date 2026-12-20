@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,6 +28,9 @@ public static partial class CommandDetection
     private const string NpmPlaceholderTest = "echo \"Error: no test specified\" && exit 1";
     private const string TestingPlatform = "Microsoft.Testing.Platform";
     private const int MaxSolutionNameLength = 255;
+    private const int ProjectExtensionLength = 7;
+    private const int MaxSolutionsForCiChoice = 16;
+    private const int RegexTimeoutMilliseconds = 1000;
 
     private static readonly string[] Stages = [Install, Build, Lint, Test];
     private static readonly string[] MakefileNames = ["GNUmakefile", "makefile", "Makefile"];
@@ -57,14 +61,22 @@ public static partial class CommandDetection
         }
         else if (commands.Any(command => command.Name == Test))
         {
+            List<DetectedCommand> stages = [.. commands.Where(command => command.Name != Install || ServesAnotherStage(command, commands))];
             commands.Add(new DetectedCommand(
                 Check,
-                string.Join(Join, commands.Select(command => command.Line)),
-                string.Join('+', commands.Select(command => command.Toolchain).Distinct(StringComparer.Ordinal))));
+                string.Join(Join, stages.Select(command => command.Line)),
+                string.Join('+', stages.Select(command => command.Toolchain).Distinct(StringComparer.Ordinal))));
         }
 
         return commands.Count == 0 ? CommandDetectionResult.None : new CommandDetectionResult(commands);
     }
+
+    /// <summary>
+    /// The install joins the check only when a stage of its own toolchain won too: a .NET or Rust repository with a
+    /// tooling-only package.json keeps <c>install</c> as a command of its own, but its check does not run it.
+    /// </summary>
+    private static bool ServesAnotherStage(DetectedCommand install, List<DetectedCommand> commands) =>
+        commands.Any(command => command.Name != Install && command.Toolchain == install.Toolchain);
 
     /// <summary>
     /// A SHA-256, in lower-case hex, over each marker file's path, size and content (or that it was not read), in ordinal
@@ -141,10 +153,15 @@ public static partial class CommandDetection
             return new DotnetTarget(safe[0], NamedInLine: true);
         }
 
-        if (safe.Count > 1)
+        if (safe.Count is > 1 and <= MaxSolutionsForCiChoice)
         {
             List<MarkerFile> named = [.. safe.Where(file => markers.Workflows.Any(ci => NamesLiterally(MarkerFiles.TextOf(ci), file.Path)))];
             return named.Count == 1 ? new DotnetTarget(named[0], NamedInLine: true) : null;
+        }
+
+        if (safe.Count > MaxSolutionsForCiChoice)
+        {
+            return null;
         }
 
         return (solutions.Count, projects.Count) switch
@@ -155,21 +172,70 @@ public static partial class CommandDetection
         };
     }
 
-    private static bool IsSafeSolutionName(string name) => name.Length <= MaxSolutionNameLength && SafeSolutionName().IsMatch(name);
+    internal static bool IsSafeSolutionName(string name) => name.Length <= MaxSolutionNameLength && Matches(SafeSolutionName(), name);
+
+    /// <summary>A match that ran out of time is no match: detection chooses nothing rather than wait.</summary>
+    private static bool Matches(Regex pattern, string text)
+    {
+        try
+        {
+            return pattern.IsMatch(text);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsProjectFile(string path) =>
         path.EndsWith(".csproj", StringComparison.Ordinal) || path.EndsWith(".fsproj", StringComparison.Ordinal);
 
     /// <summary>The solution's text names a project file whose name says it is tests; the text only decides, never copied.</summary>
     private static bool SolutionNamesTestProject(MarkerFile solution) =>
-        MarkerFiles.TextOf(solution) is { } text && TestProjectPath().IsMatch(text);
+        MarkerFiles.TextOf(solution) is { } text && NamesTestProject(text);
 
     /// <summary>A root project file named as tests, or referencing the test SDK or the testing platform.</summary>
     private static bool IsTestProject(MarkerFile project) =>
-        TestProjectPath().IsMatch(project.Path)
+        NamesTestProject(project.Path)
         || MarkerFiles.TextOf(project) is { } text
             && (text.Contains("Microsoft.NET.Test.Sdk", StringComparison.Ordinal) || text.Contains(TestingPlatform, StringComparison.Ordinal)
                 || text.Contains("MSTest.Sdk", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Whether <paramref name="text"/> names a <c>.csproj</c> or <c>.fsproj</c> (not followed by a letter or digit) whose
+    /// file name, back to the last <c>\ / " &lt; &gt;</c> or line break, has <c>Tests</c> in it or ends in <c>Test</c>. One
+    /// forward pass, so a hostile solution file costs time linear in its size.
+    /// </summary>
+    internal static bool NamesTestProject(string text)
+    {
+        int segmentStart = 0;
+        int lastTests = -1;
+        for (int at = 0; at < text.Length; at++)
+        {
+            char character = text[at];
+            if (character is '\\' or '/' or '"' or '<' or '>' or '\r' or '\n')
+            {
+                segmentStart = at + 1;
+                continue;
+            }
+
+            ReadOnlySpan<char> rest = text.AsSpan(at);
+            if (rest.StartsWith("Tests", StringComparison.Ordinal))
+            {
+                lastTests = at;
+            }
+
+            if ((rest.StartsWith(".csproj", StringComparison.Ordinal) || rest.StartsWith(".fsproj", StringComparison.Ordinal))
+                && (rest.Length == ProjectExtensionLength || !char.IsAsciiLetterOrDigit(rest[ProjectExtensionLength]))
+                && ((lastTests >= segmentStart && lastTests + "Tests".Length <= at)
+                    || (at - "Test".Length >= segmentStart && text.AsSpan(at - "Test".Length, "Test".Length).SequenceEqual("Test"))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Whether <c>global.json</c>'s <c>test.runner</c> is the testing platform, as Saffron's own repository has it; then
@@ -275,8 +341,8 @@ public static partial class CommandDetection
         }
 
         List<string?> ci = [.. markers.Workflows.Select(MarkerFiles.TextOf)];
-        bool pnpm = ci.Any(text => text is not null && PnpmInCi().IsMatch(text));
-        bool yarn = ci.Any(text => text is not null && YarnInCi().IsMatch(text));
+        bool pnpm = ci.Any(text => text is not null && Matches(PnpmInCi(), text));
+        bool yarn = ci.Any(text => text is not null && Matches(YarnInCi(), text));
         return (pnpm, yarn) switch
         {
             (true, false) => ("pnpm", "pnpm install"),
@@ -353,7 +419,7 @@ public static partial class CommandDetection
     // Make
 
     /// <summary>
-    /// The makefile make itself would read first. Its rule lines are matched by <see cref="MakeRule"/>; a recipe is never
+    /// The makefile make itself would read first. Its rule lines are found by <see cref="RuleTargets"/>; a recipe is never
     /// read. A <c>check</c> target's <c>make check</c> takes the place of the joined check.
     /// </summary>
     private static Dictionary<string, DetectedCommand> MakeRow(MarkerFiles markers)
@@ -364,12 +430,9 @@ public static partial class CommandDetection
         }
 
         HashSet<string> targets = new(StringComparer.Ordinal);
-        foreach (Match rule in MakeRule().Matches(text))
+        foreach (string line in text.Split('\n'))
         {
-            foreach (Capture target in rule.Groups["target"].Captures)
-            {
-                targets.Add(target.Value);
-            }
+            targets.UnionWith(RuleTargets(line.TrimEnd('\r')).Where(target => target is Test or Check));
         }
 
         Dictionary<string, DetectedCommand> row = new(StringComparer.Ordinal);
@@ -387,27 +450,45 @@ public static partial class CommandDetection
     }
 
     /// <summary>
+    /// The targets of a rule line: at its start (a recipe starts with a tab) one or more words of
+    /// <c>[A-Za-z0-9_./%-]</c> split by spaces or tabs, then <c>:</c> or <c>::</c> not followed by <c>=</c>, so
+    /// <c>check := x</c> and <c>test ::= x</c> are variables. No targets for any other line. Linear in the line's length.
+    /// </summary>
+    internal static IReadOnlyList<string> RuleTargets(string line)
+    {
+        int colon = line.IndexOf(':', StringComparison.Ordinal);
+        if (colon <= 0 || !IsTargetCharacter(line[0]))
+        {
+            return [];
+        }
+
+        int after = colon + 1;
+        bool assignment = after < line.Length && (line[after] == '=' || (line[after] == ':' && after + 1 < line.Length && line[after + 1] == '='));
+        ReadOnlySpan<char> head = line.AsSpan(0, colon);
+        if (assignment || head.ContainsAnyExcept(TargetHeadCharacters))
+        {
+            return [];
+        }
+
+        return line[..colon].Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private static readonly SearchValues<char> TargetHeadCharacters =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./%- \t");
+
+    private static bool IsTargetCharacter(char character) => char.IsAsciiLetterOrDigit(character) || character is '_' or '.' or '/' or '%' or '-';
+
+    /// <summary>
     /// The only repository text a line may carry: a solution file's name (ADR 0074, point 2). Stricter than the ADR's
     /// <c>^[A-Za-z0-9._-]+\.slnx?$</c> in one way: the name may not start with <c>-</c> or <c>.</c>, so it can never be read as
     /// an option (<c>dotnet build -rf.sln</c> would be <c>-r f.sln</c>).
     /// </summary>
-    [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9._-]*\.slnx?\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9._-]*\.slnx?\z", RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
     private static partial Regex SafeSolutionName();
 
-    /// <summary>A project file whose name has <c>Tests</c> in it, or ends in <c>Test</c>.</summary>
-    [GeneratedRegex(@"(?:Tests[^\\/""<>\r\n]*|Test)\.[cf]sproj(?![A-Za-z0-9])", RegexOptions.CultureInvariant)]
-    private static partial Regex TestProjectPath();
-
-    [GeneratedRegex(@"pnpm/action-setup|\bpnpm\s+(?:install|i)\b|cache:\s*['""]?pnpm\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"pnpm/action-setup|\bpnpm\s+(?:install|i)\b|cache:\s*['""]?pnpm\b", RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
     private static partial Regex PnpmInCi();
 
-    [GeneratedRegex(@"\byarn\s+install\b|cache:\s*['""]?yarn\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\byarn\s+install\b|cache:\s*['""]?yarn\b", RegexOptions.CultureInvariant, RegexTimeoutMilliseconds)]
     private static partial Regex YarnInCi();
-
-    /// <summary>
-    /// A rule line naming <c>test</c> or <c>check</c> among its targets: at the start of a line (a recipe starts with a tab),
-    /// then <c>:</c> or <c>::</c> not followed by <c>=</c>, so <c>check := x</c> and <c>test ::= x</c> are variables.
-    /// </summary>
-    [GeneratedRegex(@"^(?:(?:(?<target>test|check)|[A-Za-z0-9_./%-]+)[ \t]+)*(?:(?<target>test|check)|[A-Za-z0-9_./%-]+)[ \t]*(?::(?![:=])|::(?!=))", RegexOptions.CultureInvariant | RegexOptions.Multiline)]
-    private static partial Regex MakeRule();
 }

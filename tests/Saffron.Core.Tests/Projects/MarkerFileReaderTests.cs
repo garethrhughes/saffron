@@ -168,6 +168,19 @@ public sealed class MarkerFileReaderTests : IDisposable
     }
 
     [Fact]
+    public async Task Ci_files_past_the_read_limit_are_kept_by_name_without_content()
+    {
+        for (int i = 0; i <= MarkerFileReader.MaxFilesReadPerKind; i++)
+        {
+            Write($".github/workflows/ci{i:D3}.yml", "run: pnpm install");
+        }
+
+        List<MarkerFile> workflows = [.. (await ReadAsync()).Workflows];
+
+        (workflows.Count, workflows.Count(file => file.Content is null), workflows[^1].Content).ShouldBe((MarkerFileReader.MaxFilesReadPerKind + 1, 1, null));
+    }
+
+    [Fact]
     public async Task A_tests_folder_with_a_python_test_is_seen()
     {
         Write("tests/test_app.py", "def test_x(): pass");

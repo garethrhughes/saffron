@@ -110,7 +110,7 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             try
             {
                 long size = RandomAccess.GetLength(handle);
-                found.Add(new MarkerFile(relative, size, readContent && size <= MaxFileBytes ? ReadBounded(handle) : null));
+                found.Add(new MarkerFile(relative, size, readContent && size <= MaxFileBytes ? ReadBounded(handle, size) : null));
                 return true;
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
@@ -120,10 +120,11 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
         }
     }
 
-    /// <summary>The file's bytes, or null when it grew past the bound since its length was read.</summary>
-    private static byte[]? ReadBounded(SafeFileHandle handle)
+    /// <summary>The file's bytes, or null when it grew since its length was read.</summary>
+    private static byte[]? ReadBounded(SafeFileHandle handle, long size)
     {
-        byte[] content = new byte[MaxFileBytes + 1];
+        // One byte more than its length: a file that grew after its length was read is not returned cut short, nor read.
+        byte[] content = new byte[(int)Math.Min(size, MaxFileBytes) + 1];
         int total = 0;
         int read;
         while (total < content.Length && (read = RandomAccess.Read(handle, content.AsSpan(total), total)) > 0)
@@ -131,10 +132,14 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             total += read;
         }
 
-        return total <= MaxFileBytes ? content[..total] : null;
+        return total < content.Length ? content[..total] : null;
     }
 
-    /// <summary>Whether the top of <c>tests/</c>, a real folder, holds a regular <c>test_*.py</c> that is not a link.</summary>
+    /// <summary>
+    /// Whether the top of <c>tests/</c>, a real folder, holds a regular <c>test_*.py</c> that is not a link. The listing and
+    /// the look at each name are not one step, so a folder swapped meanwhile can change the answer; it can only choose the
+    /// pytest template, and no file under <c>tests/</c> is ever read.
+    /// </summary>
     private bool HasPythonTests(string root)
     {
         string tests = Path.Combine(root, "tests");

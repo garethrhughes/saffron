@@ -54,5 +54,9 @@ public sealed class MarkerFiles
     /// <summary>The file's text as UTF-8, or null when it is not here or was not read.</summary>
     public string? Text(string path) => _files.TryGetValue(path, out MarkerFile? file) ? TextOf(file) : null;
 
-    internal static string? TextOf(MarkerFile file) => file.Content is { } content ? Encoding.UTF8.GetString(content) : null;
+    /// <summary>The file's text as UTF-8, without a leading byte order mark; null when it was not read.</summary>
+    internal static string? TextOf(MarkerFile file) =>
+        file.Content is { } content ? Encoding.UTF8.GetString(content.AsSpan().StartsWith(Utf8ByteOrderMark) ? content.AsSpan(Utf8ByteOrderMark.Length) : content) : null;
+
+    private static ReadOnlySpan<byte> Utf8ByteOrderMark => [0xEF, 0xBB, 0xBF];
 }

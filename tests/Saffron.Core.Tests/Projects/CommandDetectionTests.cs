@@ -113,11 +113,93 @@ public sealed class CommandDetectionTests
     [InlineData("Ünïcode.sln")]
     [InlineData("-rf.sln")]
     [InlineData("rm -rf ~\nApp.sln")]
+    [MemberData(nameof(TooLongSolutionName))]
     public void An_unsafe_named_solution_never_appears_in_a_line(string name)
     {
         CommandDetectionResult result = CommandDetection.Detect(Files((name, SlnWithTests), ("global.json", MtpGlobalJson)));
 
         Lines(result).ShouldBe([("build", "dotnet build"), ("test", "dotnet test"), ("check", "dotnet build && dotnet test")]);
+    }
+
+    public static TheoryData<string> TooLongSolutionName => [new string('a', 252) + ".sln"];
+
+    [Theory]
+    [InlineData("App.sln\n")]
+    [InlineData("App.sln\nx.sln")]
+    [InlineData("-rf.sln")]
+    [InlineData(".hidden.sln")]
+    [InlineData("App.slnx ")]
+    [InlineData("App.csproj")]
+    public void The_safe_name_rule_refuses(string name)
+    {
+        CommandDetection.IsSafeSolutionName(name).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("App.sln")]
+    [InlineData("Saffron.slnx")]
+    [InlineData("my_app-2.0.sln")]
+    public void The_safe_name_rule_accepts(string name)
+    {
+        CommandDetection.IsSafeSolutionName(name).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_safe_name_of_the_longest_length_is_accepted()
+    {
+        CommandDetection.IsSafeSolutionName(new string('a', 251) + ".sln").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void An_adversarial_solution_at_the_size_bound_is_searched_and_names_no_test_project()
+    {
+        string text = string.Concat(Enumerable.Repeat("Tests", MarkerFileReader.MaxFileBytes / 5));
+
+        CommandDetectionResult result = CommandDetection.Detect(Files(("App.sln", text)));
+
+        Lines(result).ShouldBe([("build", "dotnet build App.sln")]);
+    }
+
+    [Fact]
+    public void An_adversarial_solution_of_project_extensions_without_delimiters_names_no_test_project()
+    {
+        string text = string.Concat(Enumerable.Repeat("a.csproj_", MarkerFileReader.MaxFileBytes / 9));
+
+        CommandDetectionResult result = CommandDetection.Detect(Files(("App.sln", text)));
+
+        Lines(result).ShouldBe([("build", "dotnet build App.sln")]);
+    }
+
+    [Theory]
+    [InlineData("\"src\\App.Tests\\App.Tests.csproj\"", true)]
+    [InlineData("Path=\"App.UnitTests.fsproj\"", true)]
+    [InlineData("\"App.Test.csproj\"", true)]
+    [InlineData("\"Tests/App.csproj\"", false)]
+    [InlineData("\"App.Tests.csprojx\"", false)]
+    [InlineData("\"App.Testing.csproj\"", false)]
+    public void A_test_project_is_named_only_by_its_file_name(string text, bool named)
+    {
+        CommandDetectionResult result = CommandDetection.Detect(Files(("App.sln", text)));
+
+        (result.Line("test") is not null).ShouldBe(named);
+    }
+
+    [Fact]
+    public void More_than_sixteen_safe_solutions_skip_the_ci_choice()
+    {
+        List<(string, string?)> files = [.. Enumerable.Range(0, 17).Select(i => ($"App{i}.sln", (string?)SlnWithTests))];
+        files.Add((".github/workflows/ci.yml", "run: dotnet build App3.sln\n"));
+
+        CommandDetection.Detect(Files([.. files])).IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Sixteen_safe_solutions_still_take_the_ci_choice()
+    {
+        List<(string, string?)> files = [.. Enumerable.Range(0, 16).Select(i => ($"App{i}.sln", (string?)SlnWithTests))];
+        files.Add((".github/workflows/ci.yml", "run: dotnet build App3.sln\n"));
+
+        CommandDetection.Detect(Files([.. files])).Line("build").ShouldBe("dotnet build App3.sln");
     }
 
     [Fact]
@@ -471,6 +553,87 @@ public sealed class CommandDetectionTests
         CommandDetectionResult result = CommandDetection.Detect(Files(("Cargo.toml", null), ("package.json", PackageJson(("lint", "x"))), ("yarn.lock", null)));
 
         result.Toolchains.ShouldBe(["yarn", "cargo"]);
+    }
+
+    [Fact]
+    public void A_tooling_only_package_json_does_not_put_its_install_in_a_dotnet_check()
+    {
+        CommandDetectionResult result = CommandDetection.Detect(Files(
+            ("App.slnx", SlnWithTests), ("package.json", """{ "devDependencies": { "prettier": "3" } }"""), ("package-lock.json", null)));
+
+        Lines(result).ShouldBe([
+            ("install", "npm ci"),
+            ("build", "dotnet build App.slnx"),
+            ("test", "dotnet test App.slnx"),
+            ("check", "dotnet build App.slnx && dotnet test App.slnx"),
+        ]);
+    }
+
+    [Fact]
+    public void A_node_lint_beside_cargo_keeps_its_install_in_the_check()
+    {
+        CommandDetectionResult result = CommandDetection.Detect(Files(("Cargo.toml", null), ("package.json", PackageJson(("lint", "eslint ."))), ("package-lock.json", null)));
+
+        result.Line("check").ShouldBe("npm ci && cargo build && npm run lint && cargo test");
+    }
+
+    [Fact]
+    public void A_package_json_with_a_byte_order_mark_is_read()
+    {
+        byte[] content = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(PackageJson(("test", "jest")))];
+        MarkerFiles markers = new([new MarkerFile("package.json", content.Length, content), new MarkerFile("package-lock.json", 2, null)], false);
+
+        CommandDetection.Detect(markers).Line("test").ShouldBe("npm test");
+    }
+
+    [Fact]
+    public void A_global_json_with_a_byte_order_mark_is_read()
+    {
+        byte[] global = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(MtpGlobalJson)];
+        byte[] solution = Encoding.UTF8.GetBytes(SlnWithTests);
+        MarkerFiles markers = new([new MarkerFile("global.json", global.Length, global), new MarkerFile("App.slnx", solution.Length, solution)], false);
+
+        CommandDetection.Detect(markers).Line("test").ShouldBe("dotnet test --solution App.slnx");
+    }
+
+    [Fact]
+    public void A_detected_command_as_text_names_no_line()
+    {
+        DetectedCommand command = new("test", "dotnet test --solution Secret.slnx", "dotnet");
+
+        (command.ToString().Contains("Secret", StringComparison.Ordinal), command.ToString().Contains("dotnet", StringComparison.Ordinal)).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public void A_long_line_of_target_words_with_no_colon_is_no_rule()
+    {
+        string line = string.Join(' ', Enumerable.Repeat("test", 64)) + " x";
+
+        CommandDetection.Detect(Files(("Makefile", line + "\n"))).IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_makefile_at_the_size_bound_of_target_words_is_no_rule()
+    {
+        string text = string.Concat(Enumerable.Repeat("test check ", MarkerFileReader.MaxFileBytes / 11));
+
+        CommandDetection.Detect(Files(("Makefile", text))).IsEmpty.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("a=b test: x\n")]
+    [InlineData("test=1:\n")]
+    [InlineData("$(X) test:\n")]
+    [InlineData(" test:\n")]
+    public void Lines_with_other_text_before_the_colon_are_not_test_rules(string makefile)
+    {
+        CommandDetection.Detect(Files(("Makefile", makefile))).IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_rule_on_a_crlf_line_counts()
+    {
+        CommandDetection.Detect(Files(("Makefile", "build:\r\n\tx\r\ntest:\r\n"))).Line("test").ShouldBe("make test");
     }
 
     [Fact]

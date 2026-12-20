@@ -5,7 +5,11 @@ namespace Saffron.Core.Projects;
 /// solution file in it. <paramref name="Toolchain"/> is a fixed label such as <c>dotnet</c> or <c>npm</c>, never the
 /// repository's text, so it may be logged; the line may not.
 /// </summary>
-public sealed record DetectedCommand(string Name, string Line, string Toolchain);
+public sealed record DetectedCommand(string Name, string Line, string Toolchain)
+{
+    /// <summary>The name and toolchain only: a line is never written out by accident (a log, an assertion message).</summary>
+    public override string ToString() => $"{nameof(DetectedCommand)} {{ {nameof(Name)} = {Name}, {nameof(Toolchain)} = {Toolchain} }}";
+}
 
 /// <summary>What <see cref="CommandDetection.Detect"/> found: the commands in the order install, build, lint, test, check.</summary>
 public sealed record CommandDetectionResult(IReadOnlyList<DetectedCommand> Commands)
