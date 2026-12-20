@@ -37,6 +37,12 @@ public sealed record StoredProjectCommand(string Name, string Line, ProjectComma
 public sealed record ProjectCommandsState(string? Fingerprint, DateTimeOffset? DetectedAt, string? AcceptedFileSha256, string? AcceptedAgentSha256)
 {
     public static ProjectCommandsState None { get; } = new(null, null, null, null);
+
+    /// <summary>
+    /// Feature 0034, AC-8: the marker files' fingerprint <c>command-finder</c> last ran under (<see cref="CommandFinder.RanUnder"/>);
+    /// null when it never ran for the project. It is not run again while the fingerprint is the same.
+    /// </summary>
+    public string? FinderFingerprint { get; init; }
 }
 
 /// <summary>A project's stored commands and their state, as <see cref="IThreadStore.ReadProjectCommandsAsync"/> reads them.</summary>
