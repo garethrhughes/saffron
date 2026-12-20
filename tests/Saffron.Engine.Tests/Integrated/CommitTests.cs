@@ -541,6 +541,85 @@ public sealed class CommitTests : IAsyncDisposable
         state.TouchesHooksOrAttributes.ShouldBeTrue();
     }
 
+    // --- Feature 0034, AC-10: the panel calls out a change to the project's .saffron/commands.yml
+
+    [Fact]
+    public async Task A_commit_that_changes_the_projects_commands_file_says_so()
+    {
+        _world.MakeRepository();
+        ThreadId thread = await WritingAsync(".saffron/commands.yml");
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        state.Files.Select(file => file.Path).ShouldContain(".saffron/commands.yml");
+        state.TouchesProjectCommands.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("sub/.saffron/commands.yml")]
+    [InlineData(".saffron/commands.yaml")]
+    [InlineData(".saffron/commands.yml.bak")]
+    [InlineData(".saffron/other/commands.yml")]
+    [InlineData(".Saffron/commands.yml")]
+    [InlineData(".saffron/Commands.yml")]
+    [InlineData("saffron/commands.yml")]
+    [InlineData("commands.yml")]
+    public async Task A_commit_that_changes_another_file_of_a_like_name_does_not_say_so(string path)
+    {
+        _world.MakeRepository();
+        ThreadId thread = await WritingAsync(path);
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        state.Files.Select(file => file.Path).ShouldContain(path);
+        state.TouchesProjectCommands.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_commit_that_renames_the_projects_commands_file_away_says_so()
+    {
+        _world.MakeRepository();
+        Directory.CreateDirectory(Path.Combine(_world.Repository, ".saffron"));
+        File.WriteAllText(Path.Combine(_world.Repository, ".saffron", "commands.yml"), "commands:\n  check: make check\n");
+        _world.Commit("commands");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.Move(Path.Combine(folder, ".saffron", "commands.yml"), Path.Combine(folder, ".saffron", "old.yml")))
+            .Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartedAsync();
+
+        (await Commits.ReadStateAsync(thread, Token)).TouchesProjectCommands.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_project_in_a_folder_of_its_repository_has_its_commands_file_in_that_folder()
+    {
+        // The file the project's commands are read from is <project folder>/.saffron/commands.yml, as DefinitionStore reads it.
+        _world.MakeRepository();
+        string package = Path.Combine(_world.Repository, "pkg");
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "README.md"), "package\n");
+        _world.Commit("package");
+        await _world.StartAsync(package);
+        Fixture.Provider.Enqueue(_world.Acting(folder =>
+        {
+            Directory.CreateDirectory(Path.Combine(folder, ".saffron"));
+            File.WriteAllText(Path.Combine(folder, ".saffron", "commands.yml"), "commands:\n  check: make check\n");
+        }).Emit(new Saffron.Core.Providers.OutputReturned(Built)).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartedAsync();
+
+        (await Commits.ReadStateAsync(thread, Token)).TouchesProjectCommands.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_commit_of_ordinary_files_does_not_touch_the_projects_commands()
+    {
+        ThreadId thread = await ReviewedAsync(Passed);
+
+        (await Commits.ReadStateAsync(thread, Token)).TouchesProjectCommands.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task A_commit_of_ordinary_files_touches_no_hooks_or_attributes()
     {
