@@ -74,6 +74,7 @@ jobs:
         env:
           SAFFRON_EXPECT_NAMESPACES_OFF: "1"
         run: |
+          dotnet build-server shutdown
           dotnet test --project tests/Saffron.Sandbox.Tests --no-build --configuration Debug \
             --filter-method "*Where_bwrap_has_no_namespace_privileges_commands_are_refused_as_user_namespaces_off" | tee stock-sandbox.txt
           grep -q "succeeded: 1" stock-sandbox.txt
@@ -89,8 +90,13 @@ jobs:
           sudo apparmor_parser -r /etc/apparmor.d/bwrap
           /usr/bin/bwrap --unshare-all --ro-bind / / true
 
+      # MSBuild and Roslyn server nodes left over from the builds above listen on sockets under /tmp, and the sandbox refuses
+      # every command while a host socket is at a path it can't cover (host_socket_unsafe; issue #31). Stop them first.
       - name: Test
-        run: dotnet test --solution Saffron.slnx --no-build --configuration Debug
+        shell: bash
+        run: |
+          dotnet build-server shutdown
+          dotnet test --solution Saffron.slnx --no-build --configuration Debug
 
       - name: Format
         run: dotnet format Saffron.slnx --verify-no-changes --no-restore
