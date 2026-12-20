@@ -632,6 +632,32 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Run(() => _panel.ShowsStatus).ShouldBeTrue();
     }
 
+    // --- Feature 0034, AC-10: a change to the project's .saffron/commands.yml is called out beside the hooks warning (DQ-240)
+
+    [Fact]
+    public async Task A_change_to_the_projects_commands_file_is_called_out()
+    {
+        await ShowAsync(State(met: true) with { TouchesProjectCommands = true });
+
+        _harness.Ui.Run(() => (_panel.CommandsWarning, _panel.ShowsCommandsWarning)).ShouldBe((CommitSentences.TouchesProjectCommands, true));
+    }
+
+    [Fact]
+    public async Task Changes_without_the_projects_commands_file_say_nothing_of_it()
+    {
+        await ShowAsync(State(met: true) with { TouchesHooksOrAttributes = true });
+
+        _harness.Ui.Run(() => (_panel.CommandsWarning, _panel.ShowsCommandsWarning)).ShouldBe((string.Empty, false));
+    }
+
+    [Fact]
+    public async Task The_commands_warning_alone_shows_the_status_strip()
+    {
+        await ShowAsync(State(met: true) with { TouchesProjectCommands = true });
+
+        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsAttributesWarning, _panel.ShowsStatus)).ShouldBe((false, false, false, true));
+    }
+
     private const string Project = "project-1";
 
     private CommitViewModel WithRules()

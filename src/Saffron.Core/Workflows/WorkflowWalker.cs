@@ -143,20 +143,24 @@ public sealed class WorkflowWalker
     /// <summary>As <see cref="Number"/>; null for Saffron's own step, which has none (feature 0023, AC-8).</summary>
     public int? NumberOrNull(WorkflowBlock step) => _numbers.TryGetValue(step, out int number) ? number : null;
 
-    /// <summary>The round of the innermost loop the cursor is inside, or null outside every loop.</summary>
-    public static int? RoundOf(IReadOnlyList<Frame> at)
+    /// <summary>The round of every loop the cursor is inside, innermost first (feature 0034, AC-11); empty outside every loop.</summary>
+    public static IReadOnlyList<int> RoundsOf(IReadOnlyList<Frame> at)
     {
         ArgumentNullException.ThrowIfNull(at);
+        List<int> rounds = [];
         for (int depth = at.Count - 2; depth >= 0; depth--)
         {
             if (at[depth].Round is int round)
             {
-                return round;
+                rounds.Add(round);
             }
         }
 
-        return null;
+        return rounds;
     }
+
+    /// <summary>The round of the innermost loop the cursor is inside, or null outside every loop.</summary>
+    public static int? RoundOf(IReadOnlyList<Frame> at) => RoundsOf(at) is [int innermost, ..] ? innermost : null;
 
     /// <summary>The step at <paramref name="at"/>, or null when it is past the end, at an exhausted loop's end, or does not resolve.</summary>
     public WorkflowBlock? StepAt(IReadOnlyList<Frame> at)

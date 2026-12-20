@@ -1,5 +1,7 @@
 using System.Text;
+using Saffron.Contracts.Hosting;
 using Saffron.Core.Definitions;
+using Saffron.Core.Git;
 
 namespace Saffron.Core.Workflows;
 
@@ -15,6 +17,16 @@ public static class CommandsFile
     public const int MaxBytes = 64 * 1024;
     public const int MaxCommands = 64;
     public const int MaxCommandLength = 4096;
+
+    /// <summary>
+    /// The project's own commands file as a path in its work tree, the file <see cref="DefinitionStore"/> reads: <c>.saffron/commands.yml</c>
+    /// in the project's folder, which is the work tree's root or the folder of it the project opened (<see cref="SnapshotPlace.Scope"/>).
+    /// </summary>
+    public static string ProjectCommandsPath(SnapshotPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        return (place.Scope.Length == 0 ? string.Empty : place.Scope + "/") + AppIdentity.ProjectFolderName + "/" + FileName;
+    }
 
     /// <summary>The commands in file order, by name.</summary>
     public static IReadOnlyDictionary<string, string> Parse(IYamlReader reader, string text)

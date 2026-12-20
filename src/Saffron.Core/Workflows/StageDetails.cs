@@ -96,8 +96,8 @@ public static class StageDetails
         string task = string.Empty;
         Dictionary<string, JsonElement> outputs = new(StringComparer.Ordinal);
         HashSet<string> skipped = new(StringComparer.Ordinal);
-        Dictionary<string, int?> rounds = new(StringComparer.Ordinal);
-        Dictionary<string, int?> startedIn = new(StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<int>> rounds = new(StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<int>> startedIn = new(StringComparer.Ordinal);
         bool taskSeen = false;
         foreach (StoredEvent stored in events.TakeWhile(stored => stored.Seq < startSeq))
         {
@@ -108,14 +108,14 @@ public static class StageDetails
                     task = Read(stored.PayloadJson, EventJson.Default.MessagePayload)?.Text ?? string.Empty;
                     break;
                 case EventKinds.StepStarted when Read(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { Step: string started } payload:
-                    startedIn[started] = payload.Round;
+                    startedIn[started] = GivenValues.RoundsOf(payload);
                     break;
                 case EventKinds.Skipped when Read(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skip:
                     skipped.Add(skip.Step);
                     break;
                 case EventKinds.StepFinished when Read(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { Outcome: StepOutcomes.Completed, Step: string id, Output: JsonElement output }:
                     outputs[id] = output.Clone();
-                    rounds[id] = startedIn.GetValueOrDefault(id);
+                    rounds[id] = startedIn.GetValueOrDefault(id) ?? [];
                     skipped.Remove(id);
                     break;
                 default:
@@ -144,7 +144,7 @@ public static class StageDetails
                 case ReferenceKind.Step:
                     return GivenValues.ForAgent(
                         definition, reference, outputs.TryGetValue(reference.Name, out JsonElement output) ? output : null, skipped.Contains(reference.Name),
-                        rounds.GetValueOrDefault(reference.Name));
+                        rounds.GetValueOrDefault(reference.Name) ?? []);
                 default:
                     return null;
             }

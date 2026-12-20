@@ -1,6 +1,7 @@
 using System.Globalization;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 
 namespace Saffron.UI.Commits;
@@ -72,6 +73,14 @@ public static class CommitSentences
     /// <summary>Provisional (DQ-215).</summary>
     public const string TouchesHooksOrAttributes =
         "These changes include git hooks or a .gitattributes file. What they hold runs at a later commit, outside Saffron's sandbox.";
+
+    /// <summary>
+    /// Provisional (DQ-240; feature 0034, AC-10): the project's own commands file is in the commit, written, deleted or renamed away.
+    /// A line committed there can be allowed for a thread (feature 0026), so the panel says so beside the hooks warning; the
+    /// sentence holds whichever the change is (review of D1, item 4).
+    /// </summary>
+    public const string TouchesProjectCommands =
+        $"These changes include {AppIdentity.ProjectFolderName}/commands.yml, which says what commands agents can be allowed to run for a whole thread.";
 
     /// <summary>WsDone's three switches, drawn off: publishing is slice 5b's (DQ-216).</summary>
     public const string Push = "Push the branch";

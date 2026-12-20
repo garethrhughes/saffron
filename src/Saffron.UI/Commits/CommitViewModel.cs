@@ -125,7 +125,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool ShowsRuleLine => HasChanges && !RuleMet;
 
     /// <summary>The strip over the footer has something to say.</summary>
-    public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsAttributesWarning || ShowsRefusal || ShowsCommitted;
+    public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsRefusal || ShowsCommitted;
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
@@ -162,6 +162,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public partial string AttributesWarning { get; private set; } = string.Empty;
 
     public bool ShowsAttributesWarning => AttributesWarning.Length > 0;
+
+    /// <summary>Feature 0034, AC-10 (DQ-240): the project's <c>.saffron/commands.yml</c> is among the changes.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsCommandsWarning), nameof(ShowsStatus))]
+    public partial string CommandsWarning { get; private set; } = string.Empty;
+
+    public bool ShowsCommandsWarning => CommandsWarning.Length > 0;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsRefusal), nameof(ShowsStatus))]
@@ -377,6 +384,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _ => string.Empty,
         };
         AttributesWarning = state.TouchesHooksOrAttributes ? CommitSentences.TouchesHooksOrAttributes : string.Empty;
+        CommandsWarning = state.TouchesProjectCommands ? CommitSentences.TouchesProjectCommands : string.Empty;
         HasChanges = state.HasChanges;
         OnPropertyChanged(nameof(HasReport));
         OnPropertyChanged(nameof(IsOffered));

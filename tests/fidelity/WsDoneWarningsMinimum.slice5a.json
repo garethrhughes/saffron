@@ -1,6 +1,6 @@
 {
   "frame": "WsDone with its warnings at the minimum window (no frame)",
-  "note": "Feature 0020, reviewer of stream B, Major 4, on the changes-ws-done-warnings fixture at 960 by 640 (WsDone with its rule not met, the user's hooks to run and a hooks or attributes file changed): a REGRESSION GUARD, not a designer frame. Each warning is in the strip over the footer, never in the scrolled body: the three lines' boxes, ending 20 above the footer's button, 17 inside the panel and 387 wide.",
+  "note": "Feature 0020, reviewer of stream B, Major 4, on the changes-ws-done-warnings fixture at 960 by 640 (WsDone with its rule not met, the user's hooks to run and a hooks or attributes file changed, and feature 0034's change to .saffron/commands.yml, DQ-240 provisional): a REGRESSION GUARD, not a designer frame. Each warning is in the strip over the footer, never in the scrolled body: the four lines' boxes, ending 20 above the footer's button, 17 inside the panel and 387 wide.",
   "elements": [
     {
       "id": "span:commit rule line"
@@ -10,6 +10,9 @@
     },
     {
       "id": "span:commit attributes line"
+    },
+    {
+      "id": "span:commit commands line"
     },
     {
       "id": "button:Commit primary",
