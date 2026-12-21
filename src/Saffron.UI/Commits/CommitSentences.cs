@@ -157,11 +157,24 @@ public static class CommitSentences
     /// <summary>Provisional (DQ-246): while a push is under way.</summary>
     public static string Pushing(string remote) => $"Pushing to {Visible(remote)}…";
 
-    /// <summary>Provisional (DQ-245): the panel's line once a push is made; the transcript's row says it too.</summary>
+    /// <summary>
+    /// Provisional (DQ-245): "Pushed to origin as saffron/…", the one copy of the sentence: the panel's line once a push is made and the
+    /// transcript's push row (review of stream C, minor 8; the contract carries the data only).
+    /// </summary>
+    public static string PushedTo(string remote, string destination) => $"Pushed to {Visible(remote)} as {Visible(destination)}";
+
+    /// <summary>The panel's line for a push just made: <see cref="PushedTo"/>.</summary>
     public static string Pushed(PushMade made)
     {
         ArgumentNullException.ThrowIfNull(made);
-        return $"Pushed to {Visible(made.Remote)} as {Visible(made.DestinationBranch)}.";
+        return PushedTo(made.Remote, made.DestinationBranch);
+    }
+
+    /// <summary>The Push button's accessible name, naming the destination (review of stream C, Major 1): "Push to origin, as saffron/…".</summary>
+    public static string PushOfferName(PushFacts push)
+    {
+        ArgumentNullException.ThrowIfNull(push);
+        return $"{PushOffer} to {Visible(push.Remote ?? string.Empty)}, as {Visible(push.DestinationBranch ?? string.Empty)}";
     }
 
     /// <summary>

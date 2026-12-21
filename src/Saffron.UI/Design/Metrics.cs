@@ -1736,6 +1736,15 @@ public static class Metrics
         /// <summary>Provisional (DQ-211): the status strip over the footer, the body's horizontal padding, 8 high.</summary>
         public static readonly Thickness StatusPadding = new(16, 8);
 
+        /// <summary>
+        /// Review of stream C, minor 9 (provisional, for the designer): the body's least visible height under the strip over the footer:
+        /// its rule and padding, the message's label and about 56 px of the message box.
+        /// </summary>
+        public const double BodyFloor = 96;
+
+        /// <summary>The strip's least height once it scrolls: two warning lines and its padding.</summary>
+        public const double StatusFloor = 56;
+
         /// <summary>Provisional (DQ-211, DQ-218, DQ-219): lines in a section 4 apart; the rule's box at least 72 high.</summary>
         public const double SectionGap = 4;
         public const double RuleEditorHeight = 90;

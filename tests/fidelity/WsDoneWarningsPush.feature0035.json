@@ -1,0 +1,33 @@
+{
+  "frame": "WsDone with its warnings and push's (no frame)",
+  "note": "Feature 0035, review of stream C, minor 9, on the changes-ws-done-warnings-push fixture: WsDone's warnings with push on and the user's pre-push hook to run (DQ-247 provisional). A REGRESSION GUARD, not a designer frame. Every warning and the pre-push line are in the strip over the footer, never scrolled away; the body (div:commit body, the message box's viewport) keeps at least Metrics.CommitPanel.BodyFloor, 96, at the minimum window, where the strip (div:commit status) scrolls itself; the footer (div:commit footer) holds Commit and push.",
+  "elements": [
+    {
+      "id": "span:commit rule line"
+    },
+    {
+      "id": "span:commit hooks line"
+    },
+    {
+      "id": "span:pre-push line"
+    },
+    {
+      "id": "span:commit attributes line"
+    },
+    {
+      "id": "span:commit commands line"
+    },
+    {
+      "id": "div:commit body"
+    },
+    {
+      "id": "div:commit status"
+    },
+    {
+      "id": "div:commit footer"
+    },
+    {
+      "id": "button:Commit primary"
+    }
+  ]
+}

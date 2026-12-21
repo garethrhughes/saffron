@@ -97,8 +97,9 @@
                                        d:DesignId.Id="span:thread-activity"
                                        AutomationProperties.IsInAccessibleTree="True"
                                        SemanticProperties.Description="{Binding ActivityText}">
+                    <!-- The dot means working: held at publish, the words alone (review of stream C, minor 7). -->
                     <Border WidthRequest="{x:Static d:Metrics+Streaming.HeaderDot}" HeightRequest="{x:Static d:Metrics+Streaming.HeaderDot}"
-                            StrokeThickness="0" BackgroundColor="{DynamicResource Color.Warn}"
+                            StrokeThickness="0" BackgroundColor="{DynamicResource Color.Warn}" IsVisible="{Binding ShowsActivityDot}"
                             VerticalOptions="Center" InputTransparent="True">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />

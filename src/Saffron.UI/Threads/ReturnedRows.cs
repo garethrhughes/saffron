@@ -200,7 +200,7 @@ public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item
 public sealed class PushRow(PushItem item, string time) : TranscriptRow(item.Seq)
 {
     /// <summary>"Pushed to origin as saffron/…" (DQ-245).</summary>
-    public string Pushed { get; } = item.Sentence;
+    public string Pushed { get; } = Saffron.UI.Commits.CommitSentences.PushedTo(item.Remote, item.Destination);
 
     public string Commit { get; } = item.ShortCommit;
 

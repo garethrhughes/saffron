@@ -6,10 +6,53 @@ namespace Saffron.UI.Commits;
 
 public sealed partial class CommitView : ContentView
 {
+    private CommitViewModel? _panel;
+
     public CommitView()
     {
         InitializeComponent();
+        SizeChanged += CapStatus;
+        HeaderRow.SizeChanged += CapStatus;
+        FileList.SizeChanged += CapStatus;
+        Footer.SizeChanged += CapStatus;
+        StatusLines.SizeChanged += CapStatus;
     }
+
+    /// <summary>
+    /// The strip over the footer is as tall as its lines until the body would keep less than its floor, then scrolls (review of stream C,
+    /// minor 9). GTK4 does not size a scroll view in an Auto row by its content, so its height is set here.
+    /// </summary>
+    private void CapStatus(object? sender, EventArgs e)
+    {
+        if (Height <= 0)
+        {
+            return;
+        }
+
+        double height = Math.Min(StatusLines.Height, CommitLayout.StatusMaximum(Height, HeaderRow.Height + FileList.Height, Footer.Height));
+        if (height > 0 && Math.Abs(StatusScroll.HeightRequest - height) >= 0.5)
+        {
+            StatusScroll.HeightRequest = height;
+        }
+    }
+
+    /// <summary>A push started: the keyboard moves to Cancel, which takes the primary button's place (review of stream C, minor 10).</summary>
+    protected override void OnBindingContextChanged()
+    {
+        base.OnBindingContextChanged();
+        if (_panel is not null)
+        {
+            _panel.CancelPushFocusRequested -= FocusCancelPush;
+        }
+
+        _panel = BindingContext as CommitViewModel;
+        if (_panel is not null)
+        {
+            _panel.CancelPushFocusRequested += FocusCancelPush;
+        }
+    }
+
+    private void FocusCancelPush() => CancelPushButton.Focus();
 
     /// <summary>
     /// One of the panel's text boxes has the keyboard: the message, the rule or the report's folder. A text box is not a keyboard stop,

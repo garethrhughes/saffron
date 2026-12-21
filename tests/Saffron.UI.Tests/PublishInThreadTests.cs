@@ -79,6 +79,23 @@ public sealed class PublishInThreadTests
     }
 
     [Fact]
+    public async Task A_thread_held_at_publish_shows_no_working_dot()
+    {
+        // Review of stream C, minor 7: in a compact header only the dot shows, and it means working.
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        ThreadHeader done = world.Threads.HeaderOf(Fixtures.MainThread)!;
+        world.Threads.AddThread(HeldAtPublish(done), [], new ComposerState(SendBlock.None, []));
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.State == ThreadState.NeedsYou);
+
+        harness.Ui.Run(() => (thread.HasActivity, thread.ShowsActivityDot)).ShouldBe((true, false));
+        string xaml = File.ReadAllText(Saffron.Testing.RepositoryRoot.Combine("src", "Saffron.UI", "Threads", "ThreadView.xaml"));
+        int region = xaml.IndexOf("span:thread-activity", StringComparison.Ordinal);
+        xaml[region..xaml.IndexOf("</Border>", region, StringComparison.Ordinal)].ShouldContain("IsVisible=\"{Binding ShowsActivityDot}\"");
+    }
+
+    [Fact]
     public void The_side_panel_row_of_a_thread_held_at_publish_says_why_it_needs_you()
     {
         ThreadRow held = new(new ThreadId("held"), "Thread held", ThreadState.NeedsYou, ThreadStateReason.HeldPublish);
@@ -117,6 +134,11 @@ public sealed class PublishInThreadTests
         PushRow row = harness.Ui.Run(() => thread.Rows.Rows.OfType<PushRow>().Single());
         (row.Pushed, row.Commit).ShouldBe(("Pushed to origin as saffron/x", "a1b2c3d"));
     }
+
+    [Fact]
+    public void The_contract_carries_the_pushs_data_and_the_ui_writes_its_sentence() =>
+        // Review of stream C, minor 8: one copy of DQ-245's sentence, in CommitSentences.
+        (typeof(PushItem).GetProperty("Sentence"), CommitSentences.PushedTo("origin", "saffron/x")).ShouldBe((null, "Pushed to origin as saffron/x"));
 
     [Fact]
     public async Task A_publish_row_in_stages_is_drawn_with_its_needs_you_mark_and_label()

@@ -25,6 +25,12 @@ public static partial class Fixtures
     /// </summary>
     public const string WsDoneWarnings = "changes-ws-done-warnings";
 
+    /// <summary>WsDone's warnings with the user's pre-push hook to run, push on (feature 0035; review of stream C, minor 9).</summary>
+    public const string WsDoneWarningsPush = "changes-ws-done-warnings-push";
+
+    /// <summary>The same at a workflow's publish stop, with Stop and Finish without publishing (DQ-248).</summary>
+    public const string WsDoneWarningsStop = "changes-ws-done-warnings-stop";
+
     /// <summary>
     /// A commit's row with its longest content (reviewer of stream B, Major 3): a 72-character first line, a long branch, without review
     /// and changed by a hook, and the steps that ran. The panel is closed.
@@ -85,7 +91,12 @@ public static partial class Fixtures
     private static FakeWorld DoneWithWarnings(TimeProvider? time)
     {
         FakeWorld world = Done(time);
-        world.Commits.Set(DoneState(DoneFiles, ReviewCheck.NotChecked) with
+        world.Commits.Set(WarningsState(time));
+        return world;
+    }
+
+    private static CommitState WarningsState(TimeProvider? time) =>
+        DoneState(DoneFiles, ReviewCheck.NotChecked) with
         {
             Review = new ReviewCheck(Met: false,
             [
@@ -97,10 +108,33 @@ public static partial class Fixtures
             TouchesHooksOrAttributes = true,
             TouchesProjectCommands = true,
             Steps = [new StepRan("infosec", StepRanStatus.NotRun), new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)],
+        };
 
-            // The guard is the warnings' over a footer that says Commit (slice 5a); with push on it says Commit and push.
-            PushOn = false,
-        });
+    private static CommitState PushWarningsState(TimeProvider? time)
+    {
+        CommitState state = WarningsState(time);
+        return state with { Push = state.Push with { PrePushHookWillRun = true } };
+    }
+
+    /// <summary>WsDone's warnings with the push's own (review of stream C, minor 9): the user's pre-push hook to run, push on.</summary>
+    private static FakeWorld DoneWithPushWarnings(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        world.Commits.Set(PushWarningsState(time));
+        return world;
+    }
+
+    /// <summary>
+    /// The push's warnings at a workflow's publish stop (review of stream C, minor 9; DQ-248): the thread Needs you, held at publish,
+    /// with Stop and Finish without publishing over the footer.
+    /// </summary>
+    private static FakeWorld DoneWithWarningsAtPublish(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        ThreadHeader done = world.Threads.HeaderOf(MainThread)!;
+        world.Threads.Publish(MainThread, new HeaderChanged(done with { State = ThreadState.NeedsYou, Reason = ThreadStateReason.HeldPublish, PublishStep = "publish" }));
+        world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.HeldPublish), ProjectSaffron, 0));
+        world.Commits.Set(PushWarningsState(time) with { PublishStep = "publish" });
         return world;
     }
 

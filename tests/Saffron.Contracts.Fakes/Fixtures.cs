@@ -124,6 +124,8 @@ public static partial class Fixtures
         WorkflowStrip, StagesOpen, StagesHeadline, StagesGiven, StagesGivenLong, FileView, FileViewRefused, FileViewLarge,
         WsDone,
         WsDoneWarnings,
+        WsDoneWarningsPush,
+        WsDoneWarningsStop,
         CommitRowLong,
     ];
 
@@ -173,6 +175,8 @@ public static partial class Fixtures
             ThreadWithChanges or ThreadMoreMenu => WithChanges(time),
             WsDone => Done(time),
             WsDoneWarnings => DoneWithWarnings(time),
+            WsDoneWarningsPush => DoneWithPushWarnings(time),
+            WsDoneWarningsStop => DoneWithWarningsAtPublish(time),
             CommitRowLong => DoneWithLongCommitRow(time),
             ChangesScratchpad => ScratchpadChanges(time),
             ChangesNothingYet => NothingRecordedYet(time),

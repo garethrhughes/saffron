@@ -22,7 +22,7 @@
         <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="0">
 
             <!-- Line 114: the title and View the whole diff; the close button of the panel over the thread after them. -->
-            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+CommitPanel.HeaderPadding}" ColumnDefinitions="*,Auto"
+            <Grid x:Name="HeaderRow" Grid.Row="0" Padding="{x:Static d:Metrics+CommitPanel.HeaderPadding}" ColumnDefinitions="*,Auto"
                   ColumnSpacing="{x:Static d:Metrics+CommitPanel.HeaderGap}">
                 <Label Grid.Column="0" d:DesignId.Id="h2:Commit" Text="{x:Static m:CommitSentences.Title}" Style="{StaticResource Text.BodySemibold}"
                        TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
@@ -40,7 +40,7 @@
             </Grid>
 
             <!-- Lines 117 to 123: the files, mono 12; A in ok. -->
-            <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}">
+            <VerticalStackLayout x:Name="FileList" Grid.Row="1" Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}">
               <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="m:CommitFileRow">
@@ -71,7 +71,7 @@
             <!-- Line 125: the body under a rule. -->
             <Grid Grid.Row="2" RowDefinitions="Auto,*">
                 <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
-                <ScrollView Grid.Row="1" Orientation="Vertical">
+                <ScrollView Grid.Row="1" Orientation="Vertical" d:DesignId.Id="div:commit body">
                     <VerticalStackLayout Padding="{x:Static d:Metrics+CommitPanel.BodyPadding}" Spacing="{x:Static d:Metrics+CommitPanel.BodyGap}">
 
                         <!-- Lines 126 to 131: the message. -->
@@ -95,8 +95,9 @@
                         </VerticalStackLayout>
 
                         <!-- Lines 132 to 134: the switches. Push the branch works when the branch has somewhere to push (feature 0035, AC-5
-                             and AC-9), its caption naming it or saying why not (DQ-244); the other two come in 5c (DQ-216). -->
-                        <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.BodyGap}" IsVisible="{Binding HasChanges}">
+                             and AC-9), its caption naming it or saying why not (DQ-244); the other two come in 5c (DQ-216). With the Push
+                             offer the push row stays, without its switch, so the destination is named before Push (review of stream C, Major 1). -->
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.BodyGap}" IsVisible="{Binding ShowsPushRow}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}">
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
                                     <Label Text="{x:Static m:CommitSentences.Push}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
@@ -107,20 +108,21 @@
                                            Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                                 </VerticalStackLayout>
                                 <c:ContentButton Grid.Column="1" Variant="Switch" d:DesignId.Id="button:switch 1" VerticalOptions="Start"
-                                                 IsVisible="{Binding ShowsPushSwitch}" Command="{Binding TogglePushCommand}"
+                                                 IsVisible="{Binding ShowsPushToggle}" Command="{Binding TogglePushCommand}"
                                                  SemanticProperties.Description="{Binding PushSwitchName}">
                                     <m:SwitchFace IsOn="{Binding PushOn}" />
                                 </c:ContentButton>
-                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 1" VerticalOptions="Start" IsVisible="{Binding ShowsPushOffSwitch}" />
+                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 1" VerticalOptions="Start" IsVisible="{Binding ShowsPushOffToggle}"
+                                             SemanticProperties.Description="{Binding PushSwitchName}" />
                             </Grid>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}" IsVisible="{Binding HasChanges}">
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
                                     <Label Text="{x:Static m:CommitSentences.OpenPullRequest}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                     <Label Text="{x:Static m:CommitSentences.ComesLater}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
                                 </VerticalStackLayout>
                                 <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 2" VerticalOptions="Start" />
                             </Grid>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}" IsVisible="{Binding HasChanges}">
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
                                     <Label Text="{x:Static m:CommitSentences.RemoveWorktree}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                     <Label Text="{x:Static m:CommitSentences.ComesLater}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
@@ -205,9 +207,11 @@
 
             <!-- DQ-211, DQ-217, DQ-220: what Commit waits for, a refusal, or the commit made; DQ-214, DQ-215: the hooks run outside the
                  sandbox, changes to hooks or attributes; DQ-240: a change to .saffron/commands.yml. Over the footer, never scrolled
-                 away (reviewer, Major 4). -->
-            <VerticalStackLayout Grid.Row="3" Padding="{x:Static d:Metrics+CommitPanel.StatusPadding}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}"
-                                 IsVisible="{Binding ShowsStatus}">
+                 away (reviewer, Major 4). Its height stops where the body would keep less than its floor, and then it scrolls itself
+                 (review of stream C, minor 9). Its height is set from the code-behind, as the lines' or the panel's change: a scroll view
+                 in an Auto row is not sized by its content on GTK4. -->
+            <ScrollView x:Name="StatusScroll" Grid.Row="3" Orientation="Vertical" IsVisible="{Binding ShowsStatus}" d:DesignId.Id="div:commit status">
+            <VerticalStackLayout x:Name="StatusLines" Padding="{x:Static d:Metrics+CommitPanel.StatusPadding}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}">
                 <Label d:DesignId.Id="span:commit rule line" Text="{Binding RuleLine}" IsVisible="{Binding ShowsRuleLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label d:DesignId.Id="span:commit hooks line" Text="{Binding HooksLine}" IsVisible="{Binding ShowsHooksLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label d:DesignId.Id="span:pre-push line" Text="{Binding PrePushLine}" IsVisible="{Binding ShowsPrePushLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
@@ -222,13 +226,15 @@
                 <!-- DQ-246: while a push is under way. -->
                 <Label Text="{Binding PushProgressLine}" IsVisible="{Binding IsPushing}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
             </VerticalStackLayout>
+            </ScrollView>
 
             <!-- Lines 135 to 138: the footer. At a publish stop (feature 0035, AC-2; DQ-248, provisional), a line over it with Stop, the
                  gate's ghost, and Finish without publishing: the footer's own line has no room for two more beside Commit. -->
             <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
-            <VerticalStackLayout Grid.Row="5" Padding="{x:Static d:Metrics+CommitPanel.FooterPadding}" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}">
+            <VerticalStackLayout x:Name="Footer" Grid.Row="5" Padding="{x:Static d:Metrics+CommitPanel.FooterPadding}" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}"
+                                 d:DesignId.Id="div:commit footer">
             <HorizontalStackLayout HorizontalOptions="End" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}" IsVisible="{Binding IsPublishStop}">
-                <c:ContentButton Variant="CardGhost" d:DesignId.Id="button:Stop at publish" VerticalOptions="Center"
+                <c:ContentButton Variant="CardGhost" d:DesignId.Id="button:Stop at publish" VerticalOptions="Center" IsEnabled="{Binding CanAnswerPublish}"
                                  SemanticProperties.Description="{x:Static m:CommitSentences.Stop}" Command="{Binding StopAtPublishCommand}">
                     <Border StrokeThickness="0" Padding="{x:Static d:Metrics+QuestionCard.BorderedPadding}">
                         <Border.StrokeShape>
@@ -239,7 +245,7 @@
                     </Border>
                 </c:ContentButton>
                 <Button Text="{x:Static m:CommitSentences.FinishWithoutPublishing}" Command="{Binding FinishWithoutPublishingCommand}" VerticalOptions="Center"
-                        d:DesignId.Id="button:Finish without publishing"
+                        d:DesignId.Id="button:Finish without publishing" IsEnabled="{Binding CanAnswerPublish}"
                         Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
             </HorizontalStackLayout>
             <Grid ColumnDefinitions="*,Auto,Auto,Auto"
@@ -250,7 +256,7 @@
                         IsVisible="{Binding CanCommitWithoutReview}" VerticalOptions="Center"
                         Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
                 <!-- DQ-246: Cancel while a push is under way, in the primary button's place. -->
-                <Button Grid.Column="2" Text="{x:Static m:CommitSentences.CancelPush}" Command="{Binding CancelPushCommand}"
+                <Button x:Name="CancelPushButton" Grid.Column="2" Text="{x:Static m:CommitSentences.CancelPush}" Command="{Binding CancelPushCommand}"
                         IsVisible="{Binding IsPushing}" VerticalOptions="Center" d:DesignId.Id="button:Cancel push"
                         SemanticProperties.Description="{x:Static m:CommitSentences.CancelPushName}"
                         Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
@@ -269,7 +275,7 @@
                 </c:ContentButton>
                 <!-- Feature 0035, AC-10 (DQ-244): nothing to commit, but commits to push. -->
                 <c:ContentButton Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Push primary" VerticalOptions="Center"
-                                 IsVisible="{Binding ShowsPushOffer}" SemanticProperties.Description="{x:Static m:CommitSentences.PushOffer}"
+                                 IsVisible="{Binding ShowsPushOffer}" SemanticProperties.Description="{Binding PushOfferName}"
                                  Command="{Binding PushCommand}">
                     <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+CommitPanel.PrimaryPadding}"
                             HeightRequest="{x:Static d:Metrics+CommitPanel.PrimaryHeight}">

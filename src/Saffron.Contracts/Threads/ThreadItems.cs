@@ -91,8 +91,8 @@ public sealed record CommitItem(long Seq, string ShortCommit, string FirstLine, 
 }
 
 /// <summary>
-/// A push Saffron made from the panel (feature 0035, AC-11): the row "Pushed to origin as saffron/…" (provisional, DQ-245). The
-/// remote is named, never its URL. Names are drawn with each hidden character as U+FFFD.
+/// A push Saffron made from the panel (feature 0035, AC-11): the data of the row "Pushed to origin as saffron/…", whose sentence the
+/// UI writes (provisional, DQ-245). The remote is named, never its URL. Names are drawn with each hidden character as U+FFFD.
 /// </summary>
 /// <param name="Remote">The remote's name, such as <c>origin</c>.</param>
 /// <param name="Branch">The local branch pushed.</param>
@@ -100,11 +100,7 @@ public sealed record CommitItem(long Seq, string ShortCommit, string FirstLine, 
 /// <param name="ShortCommit">The commit's first 7 characters.</param>
 /// <param name="HooksRan">The user's <c>pre-push</c> hooks were allowed to run.</param>
 /// <param name="SetUpstream">The push set the branch's upstream (its first push).</param>
-public sealed record PushItem(long Seq, string Remote, string Branch, string Destination, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At) : ThreadItem(Seq)
-{
-    /// <summary>The row's sentence, provisional until DQ-245 is answered: "Pushed to origin as saffron/…".</summary>
-    public string Sentence => $"Pushed to {Remote} as {Destination}";
-}
+public sealed record PushItem(long Seq, string Remote, string Branch, string Destination, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At) : ThreadItem(Seq);
 
 /// <summary>
 /// How a workflow step ended, for its header row (feature 0013, section 6). <see cref="None"/> while it has not ended: the

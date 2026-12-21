@@ -282,6 +282,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public partial string LocationLabel { get; private set; } = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsActivityDot))]
     public partial ThreadState State { get; private set; }
 
     /// <summary>
@@ -290,10 +291,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// any other state.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    [NotifyPropertyChangedFor(nameof(HasActivity), nameof(ShowsActivityDot))]
     public partial string ActivityText { get; private set; } = string.Empty;
 
     public bool HasActivity => ActivityText.Length > 0;
+
+    /// <summary>The working dot: only while the thread works, as a compact header shows the dot alone (review of stream C, minor 7).</summary>
+    public bool ShowsActivityDot => HasActivity && State == ThreadState.Working;
 
     /// <summary>Pause is drawn only while the engine says the thread can be paused (PLACEHOLDER for the other states, design question DQ-26).</summary>
     [ObservableProperty]

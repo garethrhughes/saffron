@@ -163,6 +163,12 @@ public sealed class FakeCommitService : ICommitService
     /// </summary>
     public TaskCompletionSource? PushHold { get; set; }
 
+    /// <summary>
+    /// The longest a held push waits (ADR 0056; review of stream C, Major 3): a test that never releases or cancels it fails with a
+    /// <see cref="TimeoutException"/> rather than hanging.
+    /// </summary>
+    public static readonly TimeSpan PushHoldPatience = TimeSpan.FromSeconds(10);
+
     /// <summary>Completed when a held push has started, with the token it was given.</summary>
     public TaskCompletionSource<CancellationToken> PushStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -189,7 +195,7 @@ public sealed class FakeCommitService : ICommitService
             PushStarted.TrySetResult(cancellationToken);
             try
             {
-                await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await hold.Task.WaitAsync(PushHoldPatience, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

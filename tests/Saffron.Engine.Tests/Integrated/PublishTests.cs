@@ -147,7 +147,8 @@ public sealed class PublishTests : IAsyncDisposable
             await live.WaitForAsync(seen => seen.Header?.PublishStep is not null);
             committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
             await live.WaitForAsync(seen => seen.Items.OfType<PushItem>().Any());
-            live.Items.OfType<PushItem>().Single().Sentence.ShouldBe("Pushed to origin as " + committed.Commit.Branch);
+            PushItem item = live.Items.OfType<PushItem>().Single();
+            (item.Remote, item.Destination).ShouldBe(("origin", committed.Commit.Branch));
         }
 
         StoredEvent pushed = (await EventsAsync(thread, EventKinds.BranchPushed)).Single();
@@ -161,6 +162,29 @@ public sealed class PublishTests : IAsyncDisposable
         await reopened.WaitForStateAsync(ThreadState.Done);
         PushItem row = reopened.Items.OfType<PushItem>().Single();
         (row.Remote, row.Destination, row.ShortCommit, row.SetUpstream).ShouldBe(("origin", committed.Commit.Branch, committed.Commit.Commit[..7], true));
+    }
+
+    [Fact]
+    public async Task A_pushs_event_log_line_holds_the_remote_short_commit_hooks_and_upstream_and_never_a_url_or_branch()
+    {
+        // AC-11 and AC-14 (review of stream C, Major 4): exactly these fields, as SnapshotMomentTests and TurnTests assert theirs.
+        ThreadId thread = await HeldAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        committed.Push.ShouldBeOfType<BranchPushed>();
+
+        EventLogBatch log = await TurnTests.FirstAsync(Fixture.Engine.Threads.ObserveEventLogAsync(thread, 200, Token));
+
+        EventLogRow pushed = log.Rows.Single(row => row.Kind == EventKinds.BranchPushed);
+        pushed.Fields.ShouldBe(
+        [
+            new EventLogField("remote", "origin"),
+            new EventLogField("commit", committed.Commit.Commit[..12]),
+            new EventLogField("hooks_ran", "false"),
+            new EventLogField("set_upstream", "true"),
+        ]);
+        pushed.Fields.ShouldAllBe(field => !field.Value.Contains(Remote) && !field.Value.Contains(committed.Commit.Branch));
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Threads;
+using Saffron.Testing;
 using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
@@ -152,7 +153,7 @@ public sealed class PushPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
         _harness.World.Commits.Requests.Single().Request.Push.ShouldBeTrue();
-        _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.PushedLine)).ShouldBe((true, "Pushed to origin as saffron/provider-interface."));
+        _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.PushedLine)).ShouldBe((true, "Pushed to origin as saffron/provider-interface"));
     }
 
     [Fact]
@@ -195,7 +196,7 @@ public sealed class PushPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
         _harness.World.Commits.Pushes.Single().ShouldBe(new PushRequest(Thread, Head));
-        _harness.Ui.Run(() => _panel.PushedLine).ShouldBe("Pushed to origin as saffron/provider-interface.");
+        _harness.Ui.Run(() => _panel.PushedLine).ShouldBe("Pushed to origin as saffron/provider-interface");
     }
 
     // AC-6, DQ-246: progress, Cancel, refusals.
@@ -213,7 +214,7 @@ public sealed class PushPanelTests : IDisposable
 
         (string Progress, bool Offered, bool Cancel) shown = _harness.Ui.Run(() => (_panel.PushProgressLine, _panel.ShowsPushOffer, _panel.CancelPushCommand.CanExecute(null)));
         hold.SetResult();
-        await push;
+        await push.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         shown.ShouldBe(("Pushing to origin…", false, true));
     }
 
@@ -227,7 +228,7 @@ public sealed class PushPanelTests : IDisposable
         CancellationToken given = await _harness.World.Commits.PushStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.IsPushing);
         _harness.Ui.Post(() => _panel.CancelPushCommand.Execute(null));
-        await push;
+        await push.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => !_panel.IsPushing && _panel.RefusalLine.Length > 0);
 
         (given.IsCancellationRequested, _harness.Ui.Run(() => _panel.RefusalLine)).ShouldBe((true, "You cancelled the push."));
@@ -290,7 +291,7 @@ public sealed class PushPanelTests : IDisposable
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         DialogRequest asked = _harness.Ui.Run(() => _harness.Dialogs.Current!);
         _harness.Ui.Post(() => _harness.Dialogs.Choose(2));
-        await push;
+        await push.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
         (asked.Title, _harness.World.Commits.Pushes.Count).ShouldBe((CommitSentences.HooksQuestion, 1));
@@ -357,5 +358,122 @@ public sealed class PushPanelTests : IDisposable
 
         _harness.Ui.Run(() => (_panel.IsPublishStop, _panel.RefusalLine))
             .ShouldBe((true, "Git has no name or email for you. Set user.name and user.email, then commit again."));
+    }
+
+    // Review of stream C, Major 1 (AC-5; ADR 0075 point 2): the destination is named before anything is sent.
+
+    [Fact]
+    public async Task In_the_push_offer_the_caption_names_the_destination()
+    {
+        await ShowAsync(NothingToCommit(ToOrigin));
+
+        _harness.Ui.Run(() => (_panel.ShowsPushRow, _panel.PushCaption)).ShouldBe((true, "To origin, as saffron/provider-interface"));
+    }
+
+    [Fact]
+    public async Task With_nothing_to_commit_or_push_the_push_row_is_not_drawn()
+    {
+        await ShowAsync(NothingToCommit(ToOrigin with { SomethingToPush = false }));
+
+        _harness.Ui.Run(() => _panel.ShowsPushRow).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_push_row_is_drawn_outside_the_block_only_shown_with_changes()
+    {
+        string xaml = File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.UI", "Commits", "CommitView.xaml"));
+        int caption = xaml.IndexOf("\"span:push caption\"", StringComparison.Ordinal);
+        string around = xaml[xaml.LastIndexOf("Lines 132 to 134", caption, StringComparison.Ordinal)..caption];
+
+        (around.Contains("IsVisible=\"{Binding ShowsPushRow}\"", StringComparison.Ordinal), around.Contains("HasChanges", StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
+    [Fact]
+    public async Task The_push_button_names_the_destination_to_a_screen_reader()
+    {
+        await ShowAsync(NothingToCommit(ToOrigin));
+
+        _harness.Ui.Run(() => _panel.PushOfferName).ShouldBe("Push to origin, as saffron/provider-interface");
+        XamlElementAround("button:Push primary", "<c:ContentButton").ShouldContain("SemanticProperties.Description=\"{Binding PushOfferName}\"");
+    }
+
+    // Review of stream C, Major 2 (decided on record by the main session): Commit without review never pushes.
+
+    [Fact]
+    public async Task Commit_without_review_never_pushes_and_the_push_offer_follows()
+    {
+        await ShowAsync(WithChanges(ToOrigin, pushOn: true) with { Review = new ReviewCheck(Met: false, []) });
+
+        Task commit = _harness.Ui.RunAsync(() => _panel.CommitWithoutReviewCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await commit.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await _harness.Ui.Until(() => _panel.CommittedLine.Length > 0 && _panel.ShowsPushOffer);
+
+        (_harness.World.Commits.Requests.Single().Request.Push, _harness.World.Commits.Pushes.Count, _harness.Ui.Run(() => _panel.PushCaption))
+            .ShouldBe((false, 0, "To origin, as saffron/provider-interface"));
+    }
+
+    // Review of stream C, minor 5: the off switch says why to a screen reader.
+
+    [Fact]
+    public async Task Without_a_destination_the_off_switch_says_why_to_a_screen_reader()
+    {
+        await ShowAsync(WithChanges(new PushFacts(PushUnavailable.NoRemote, null, null, null, null, SomethingToPush: false, UpstreamSet: false)));
+
+        _harness.Ui.Run(() => _panel.PushSwitchName).ShouldBe("Push the branch, off. No remote to push to");
+        XamlElementAround("button:switch 1", "<m:OffSwitch").ShouldContain("SemanticProperties.Description=\"{Binding PushSwitchName}\"");
+    }
+
+    // Review of stream C, minor 10: the stop's answers are off while a push runs, and Cancel takes the keyboard.
+
+    [Fact]
+    public async Task While_pushing_at_a_publish_stop_its_answers_are_off_and_cancel_takes_the_keyboard()
+    {
+        await ShowAsync(NothingToCommit(ToOrigin) with { PublishStep = "publish" });
+        bool before = _harness.Ui.Run(() => _panel.CanAnswerPublish);
+        int focusAsked = 0;
+        _harness.Ui.Post(() => _panel.CancelPushFocusRequested += () => focusAsked++);
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Commits.PushHold = hold;
+
+        Task push = _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.World.Commits.PushStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await _harness.Ui.Until(() => _panel.IsPushing);
+        (bool During, int Focus) shown = _harness.Ui.Run(() => (_panel.CanAnswerPublish, focusAsked));
+        hold.SetResult();
+        await push.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        (before, shown.During, shown.Focus).ShouldBe((true, false, 1));
+        foreach (string id in new[] { "button:Stop at publish", "button:Finish without publishing" })
+        {
+            XamlElementAround(id, id.StartsWith("button:Stop", StringComparison.Ordinal) ? "<c:ContentButton" : "<Button").ShouldContain("IsEnabled=\"{Binding CanAnswerPublish}\"");
+        }
+    }
+
+    // Review of stream C, suggestion: the pre-push line only when a push would happen.
+
+    [Fact]
+    public async Task No_pre_push_line_while_the_switch_is_off_and_nothing_is_offered()
+    {
+        await ShowAsync(WithChanges(ToOrigin with { PrePushHookWillRun = true }) with { Hooks = HooksAnswer.Run });
+
+        _harness.Ui.Run(() => _panel.PrePushLine).ShouldBe(string.Empty);
+    }
+
+    /// <summary>The XAML element, opened with <paramref name="open"/>, whose attributes carry <paramref name="designId"/>.</summary>
+    private static string XamlElementAround(string designId, string open)
+    {
+        string xaml = File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.UI", "Commits", "CommitView.xaml"));
+        for (int start = xaml.IndexOf(open, StringComparison.Ordinal); start >= 0; start = xaml.IndexOf(open, start + 1, StringComparison.Ordinal))
+        {
+            string element = xaml[start..xaml.IndexOf('>', start)];
+            if (element.Contains("\"" + designId + "\"", StringComparison.Ordinal))
+            {
+                return element;
+            }
+        }
+
+        throw new ShouldAssertException($"No {open} carries {designId}");
     }
 }

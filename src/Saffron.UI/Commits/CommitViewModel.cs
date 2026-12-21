@@ -81,7 +81,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>There is something to commit.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStatus), nameof(CommitButtonText))]
+    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStatus), nameof(CommitButtonText),
+        nameof(ShowsPushRow), nameof(ShowsPushToggle), nameof(ShowsPushOffToggle))]
     public partial bool HasChanges { get; private set; }
 
     /// <summary>The file name of the report the workflow wrote, in the thread's reports folder; set by the thread. Null: none.</summary>
@@ -201,16 +202,30 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The branch has a push destination (AC-5): the push switch works. Otherwise its caption says why.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffSwitch), nameof(CommitButtonText))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffSwitch), nameof(CommitButtonText), nameof(ShowsPushToggle), nameof(ShowsPushOffToggle))]
     public partial bool ShowsPushSwitch { get; private set; }
 
     /// <summary>No destination: the switch is drawn off and takes no press, as the other two (DQ-244).</summary>
     public bool ShowsPushOffSwitch => !ShowsPushSwitch;
 
+    /// <summary>
+    /// The push row (review of stream C, Major 1; ADR 0075 point 2): drawn with something to commit, and with the Push offer, so the
+    /// destination is named before anything is sent.
+    /// </summary>
+    public bool ShowsPushRow => HasChanges || CanOfferPush;
+
+    /// <summary>The working switch: only with something to commit, as it chooses Commit or Commit and push.</summary>
+    public bool ShowsPushToggle => HasChanges && ShowsPushSwitch;
+
+    /// <summary>The off switch, with the reason in its caption: something to commit and nowhere to push.</summary>
+    public bool ShowsPushOffToggle => HasChanges && !ShowsPushSwitch;
+
     /// <summary>The push switch, as the user last left it in this project (AC-9); off the first time.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CommitButtonText), nameof(PushSwitchName))]
     public partial bool PushOn { get; private set; }
+
+    partial void OnPushOnChanged(bool value) => ShowPrePushLine();
 
     /// <summary>"To origin, as saffron/…", or why there is nowhere to push (DQ-244).</summary>
     [ObservableProperty]
@@ -225,7 +240,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Nothing to commit, but commits the remote has not got (AC-10): the panel offers Push, at a publish stop or not.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(IsOffered))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(IsOffered), nameof(ShowsPushRow))]
     public partial bool CanOfferPush { get; private set; }
 
     /// <summary>The Push button is drawn: offered and no push under way.</summary>
@@ -236,7 +251,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>A push is under way: the footer shows its progress and Cancel (DQ-246).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus), nameof(CanAnswerPublish))]
     [NotifyCanExecuteChangedFor(nameof(CancelPushCommand))]
     public partial bool IsPushing { get; private set; }
 
@@ -251,9 +266,19 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool ShowsPrePushLine => PrePushLine.Length > 0;
 
+    /// <summary>The Push button's accessible name: "Push to origin, as saffron/…" (review of stream C, Major 1).</summary>
+    [ObservableProperty]
+    public partial string PushOfferName { get; private set; } = CommitSentences.PushOffer;
+
+    /// <summary>Stop and Finish without publishing take a press: at a stop, with nothing under way (review of stream C, minor 10).</summary>
+    public bool CanAnswerPublish => IsPublishStop && !IsPushing && !IsBusy;
+
+    /// <summary>Raised on the UI thread when a push starts: the view moves the keyboard to Cancel (review of stream C, minor 10).</summary>
+    public event Action? CancelPushFocusRequested;
+
     /// <summary>The thread is held at a workflow's <c>publish</c> step (AC-1): Finish without publishing and Stop are offered (DQ-248).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOffered))]
+    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanAnswerPublish))]
     public partial bool IsPublishStop { get; private set; }
 
     [ObservableProperty]
@@ -263,7 +288,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool ShowsCommitted => CommittedLine.Length > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview))]
+    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanAnswerPublish))]
     public partial bool IsBusy { get; private set; }
 
     /// <summary>Commit: the rule met for this very tree and a message to commit with (AC-3).</summary>
@@ -485,13 +510,29 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         PushOn = state.PushOn;
         PushCaption = reachable ? CommitSentences.PushCaption(state.Push) : string.Empty;
         CanOfferPush = reachable && !state.HasChanges && state.Push.CanPush && state.Push.Commit is not null;
-        PrePushLine = !ShowsPushSwitch || !state.Push.PrePushHookWillRun ? string.Empty : state.Hooks switch
+        PushOfferName = ShowsPushSwitch ? CommitSentences.PushOfferName(state.Push) : CommitSentences.PushOffer;
+        IsPublishStop = state.PublishStep is not null;
+        ShowPrePushLine();
+    }
+
+    /// <summary>
+    /// The pre-push line, only when a push would happen: the switch on with something to commit, or the Push offer (review of
+    /// stream C, suggestion).
+    /// </summary>
+    private void ShowPrePushLine()
+    {
+        if (_state is not { } state || !ShowsPushSwitch || !state.Push.PrePushHookWillRun || !((PushOn && state.HasChanges) || CanOfferPush))
+        {
+            PrePushLine = string.Empty;
+            return;
+        }
+
+        PrePushLine = state.Hooks switch
         {
             HooksAnswer.Run => CommitSentences.PrePushRuns,
             HooksAnswer.Skip => CommitSentences.PrePushSkipped,
             _ => CommitSentences.PrePushAsks,
         };
-        IsPublishStop = state.PublishStep is not null;
     }
 
     private void ApplyRule(ReviewRuleView? rule)
@@ -558,7 +599,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         string message = Message;
-        bool push = PushOn && ShowsPushSwitch;
+        // Decided on record (review of stream C, Major 2): Commit without review never pushes; the Push offer follows the commit.
+        bool push = !withoutReview && PushOn && ShowsPushSwitch;
         IsBusy = true;
         ClearOutcome();
         CancellationTokenSource? cancel = null;
@@ -637,6 +679,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _pushCancel = cancel;
             PushProgressLine = CommitSentences.Pushing(remote ?? string.Empty);
             IsPushing = true;
+            CancelPushFocusRequested?.Invoke();
         });
         return cancel;
     }
