@@ -20,6 +20,8 @@ public sealed class LogEventIdTests
     [
         ("Saffron.Contracts", "Saffron.Contracts"),
         ("Saffron.Core", "Saffron.Core"),
+        ("Saffron.Git", "Saffron.Git"),
+        ("Saffron.Sandbox", "Saffron.Sandbox"),
         ("Saffron.Storage.Sqlite", "Saffron.Storage.Sqlite"),
         ("Saffron.Providers.ClaudeCode", "Saffron.Providers.ClaudeCode"),
         ("Saffron.Platform", "Saffron.Platform"),
@@ -62,6 +64,14 @@ public sealed class LogEventIdTests
         adapter.ShouldContain(4013);
         core.ShouldContain(1000);
         core.Length.ShouldBeGreaterThan(20);
+
+        // Feature 0035: Saffron's git and sandbox are checked too, the push's own events among them.
+        int[] git = [.. EventIds("Saffron.Git", "Saffron.Git", required: true).Select(entry => entry.Id)];
+        int[] sandbox = [.. EventIds("Saffron.Sandbox", "Saffron.Sandbox", required: true).Select(entry => entry.Id)];
+        git.ShouldContain(6001);
+        git.ShouldContain(6016);
+        git.ShouldContain(6017);
+        sandbox.ShouldContain(7000);
     }
 
     /// <summary>The event id of every method in <paramref name="assembly"/> that carries <c>[LoggerMessage]</c>, with the type and method it is on.</summary>

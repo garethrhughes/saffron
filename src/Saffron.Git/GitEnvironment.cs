@@ -11,8 +11,20 @@ public static class GitEnvironment
     public const string HomeVariable = "HOME";
     public const string ConfigHomeVariable = "XDG_CONFIG_HOME";
 
-    /// <summary>The variables the head captures at start-up and passes on, by name. Nothing else reaches git.</summary>
+    /// <summary>The variables every call is given, by name, from what the head captured. Nothing else reaches git but the push's <see cref="NetworkPassThroughNames"/>.</summary>
     public static IReadOnlyList<string> PassThroughNames { get; } = [PathVariable, HomeVariable, ConfigHomeVariable];
+
+    /// <summary>
+    /// What the push alone is given more (feature 0035, AC-6; ADR 0075, point 3), by name, when the head captured them: what the user's
+    /// SSH agent, credential helper or askpass needs to reach their session. No other call ever carries them.
+    /// </summary>
+    public static IReadOnlyList<string> NetworkPassThroughNames { get; } = ["SSH_AUTH_SOCK", "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
+
+    /// <summary>Every variable the head reads at start-up for Saffron's git, by name: <see cref="PassThroughNames"/>, then <see cref="NetworkPassThroughNames"/>.</summary>
+    public static IReadOnlyList<string> CapturedNames { get; } = [.. PassThroughNames, .. NetworkPassThroughNames];
+
+    /// <summary>The two pairs that wall every call off from the network and from credentials (section 3.2); dropped on the push alone.</summary>
+    private static readonly HashSet<string> NetworkWallKeys = new(StringComparer.Ordinal) { "protocol.allow", "credential.helper" };
 
     /// <summary>
     /// Pairs every call carries, as <c>GIT_CONFIG_KEY_n</c>/<c>GIT_CONFIG_VALUE_n</c>: they override every
@@ -93,9 +105,15 @@ public static class GitEnvironment
     /// The user's own commit (feature 0020, AC-6; ADR 0063, point 2): <c>core.hooksPath</c> is not overridden, so the hooks the
     /// user's configuration names run, as in their terminal. Never with <paramref name="store"/> or <paramref name="isolatedHome"/>.
     /// </param>
+    /// <param name="network">
+    /// The user's push (feature 0035, AC-6; ADR 0075, point 3): <c>protocol.allow=never</c> and <c>credential.helper=</c> are left out,
+    /// so the user's own protocols, helpers, <c>insteadOf</c>, <c>pushurl</c> and <c>core.sshCommand</c> apply, and
+    /// <see cref="NetworkPassThroughNames"/> pass through. <c>GIT_TERMINAL_PROMPT=0</c> stays. Never with <paramref name="store"/> or
+    /// <paramref name="isolatedHome"/>.
+    /// </param>
     public static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
-        bool userHooks = false)
+        bool userHooks = false, bool network = false)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -105,6 +123,22 @@ public static class GitEnvironment
             if (passThrough.TryGetValue(name, out string? value) && value.Length > 0)
             {
                 environment[name] = value;
+            }
+        }
+
+        if (network && (store is not null || isolatedHome is not null))
+        {
+            throw new ArgumentException("Only the user's own push has the network.", nameof(network));
+        }
+
+        if (network)
+        {
+            foreach (string name in NetworkPassThroughNames)
+            {
+                if (passThrough.TryGetValue(name, out string? value) && value.Length > 0)
+                {
+                    environment[name] = value;
+                }
             }
         }
 
@@ -122,7 +156,7 @@ public static class GitEnvironment
             throw new ArgumentException("Only the user's own commit runs their hooks.", nameof(userHooks));
         }
 
-        List<KeyValuePair<string, string>> pairs = [.. FixedPairs.Where(pair => !userHooks || pair.Key != HooksPathKey)];
+        List<KeyValuePair<string, string>> pairs = [.. FixedPairs.Where(pair => (!userHooks || pair.Key != HooksPathKey) && (!network || !NetworkWallKeys.Contains(pair.Key)))];
         if (isolatedHome is not null)
         {
             // Infosec 3e step 2, M-1: neither git nor curl finds the user's files through the home folder: no ~/.netrc,

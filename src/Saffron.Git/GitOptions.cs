@@ -3,7 +3,10 @@ namespace Saffron.Git;
 /// <summary>What the head gives Saffron's git at start-up (feature 0004, section 3). Nothing here is read from the environment by Saffron.Git itself.</summary>
 public sealed record GitOptions
 {
-    /// <summary>The variables of <see cref="GitEnvironment.PassThroughNames"/> the head captured. PATH is where git is looked for.</summary>
+    /// <summary>
+    /// The variables of <see cref="GitEnvironment.CapturedNames"/> the head captured. PATH is where git is looked for. Every call is given
+    /// <see cref="GitEnvironment.PassThroughNames"/> of them; only the push is given <see cref="GitEnvironment.NetworkPassThroughNames"/>.
+    /// </summary>
     public required IReadOnlyDictionary<string, string> PassThroughEnvironment { get; init; }
 
     /// <summary>Finds a program on a PATH value. Called only when git is resolved (at start, on Check again). Replaced in tests.</summary>
@@ -29,6 +32,19 @@ public sealed record GitOptions
     /// tests. Killed, with every hook it started, after this.
     /// </summary>
     public TimeSpan CommitTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The user's push (feature 0035, AC-6): the network, and a pre-push hook that may run the tests. Killed, with every process it
+    /// started, after this.
+    /// </summary>
+    public TimeSpan PushTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The program that starts the push in a session of its own, with no controlling terminal (feature 0035, AC-6): util-linux's
+    /// <c>setsid</c> from a fixed system path, never looked up on PATH. .NET cannot call <c>setsid()</c> between fork and exec. Replaced in
+    /// tests only.
+    /// </summary>
+    internal string NewSessionProgram { get; init; } = "/usr/bin/setsid";
 
     /// <summary>Standard output beyond this is not kept, and the command counts as failed (section 3.3).</summary>
     public int MostOutputBytes { get; init; } = 1 << 20;

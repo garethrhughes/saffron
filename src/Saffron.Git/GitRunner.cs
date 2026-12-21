@@ -21,8 +21,13 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
 /// <param name="Input">Bytes for standard input, written and then closed: NUL-separated paths cannot go on a command line.</param>
 /// <param name="MostOutputBytes">This call's own cap on standard output; null: <see cref="GitOptions.MostOutputBytes"/>.</param>
 /// <param name="Isolated">A clone of a skill's repository: no global or system config (feature 0012, section 3).</param>
-/// <param name="UserHooks">The user's own commit (feature 0020, AC-6): the hooks git finds run; <c>core.hooksPath</c> is not overridden.</param>
-internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false);
+/// <param name="UserHooks">The user's own commit or push (feature 0020, AC-6; feature 0035, AC-8): the hooks git finds run; <c>core.hooksPath</c> is not overridden.</param>
+/// <param name="Network">
+/// The user's push (feature 0035, AC-6): the network and credential walls are dropped and the session variables pass through
+/// (<see cref="GitEnvironment.Build"/>), and git starts in a session of its own through <see cref="GitOptions.NewSessionProgram"/>, so it
+/// has no controlling terminal and a helper or ssh that would ask there fails instead of waiting.
+/// </param>
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false);
 
 /// <summary>
 /// Starts git (feature 0004, section 3.3): the pinned target, an argument list (no shell), the environment of section
@@ -47,7 +52,8 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             return new GitRun(-1, [], string.Empty, TimedOut: false, OutputTooLarge: false);
         }
 
-        ProcessStartInfo start = new(executable)
+        bool network = call?.Network ?? false;
+        ProcessStartInfo start = new(network ? options.NewSessionProgram : executable)
         {
             UseShellExecute = false,
             RedirectStandardInput = true,
@@ -56,6 +62,15 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             CreateNoWindow = true,
             WorkingDirectory = AppContext.BaseDirectory,
         };
+        if (network)
+        {
+            // setsid(1) makes git a session leader with no controlling terminal; --wait keeps it the process Saffron waits on and kills
+            // should it have to fork. Its own options end at "--": git's path and arguments are never read as setsid's.
+            start.ArgumentList.Add("--wait");
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(executable);
+        }
+
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
@@ -63,7 +78,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network))
         {
             start.Environment[name] = value;
         }

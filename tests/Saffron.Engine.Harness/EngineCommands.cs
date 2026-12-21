@@ -74,7 +74,7 @@ internal static class EngineCommands
 
         // Feature 0004: Saffron's git as the Linux head composes it, one for the engine's projects and the adapter's canary.
         Dictionary<string, string> gitPassThrough = new(StringComparer.Ordinal);
-        foreach (string name in Saffron.Git.GitEnvironment.PassThroughNames)
+        foreach (string name in Saffron.Git.GitEnvironment.CapturedNames)
         {
             if (environment(name) is { Length: > 0 } value)
             {

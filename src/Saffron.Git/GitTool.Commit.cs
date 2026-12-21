@@ -293,7 +293,7 @@ public sealed partial class GitTool
     /// Git's reason in one line: the first <c>fatal:</c> or <c>error:</c> line without its prefix, else the last line that says
     /// anything (a hook's own). Characters that draw as nothing or move text are dropped; at most the bound.
     /// </summary>
-    internal static string? ReasonOf(string text)
+    internal static string? ReasonOf(string text, int most = CommitCodes.MostReasonCharacters)
     {
         string[] lines = [.. text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0)];
         if (lines.Length == 0)
@@ -311,7 +311,7 @@ public sealed partial class GitTool
             return null;
         }
 
-        return plain.Length <= CommitCodes.MostReasonCharacters ? plain : plain[..(CommitCodes.MostReasonCharacters - 1)] + "…";
+        return plain.Length <= most ? plain : plain[..(most - 1)] + "…";
     }
 
     private static GitCommitRefused Refused(string code) => new(code, Reason: null);

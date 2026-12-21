@@ -415,8 +415,8 @@ public sealed class CommitTests : IDisposable
     [InlineData("reference-transaction", true)]
     [InlineData("post-index-change", true)]
     [InlineData("post-checkout", false)]
-    [InlineData("pre-push", false)]
-    public async Task Hooks_will_run_names_only_an_executable_commit_hook(string? hook, bool willRun)
+    [InlineData("pre-push", true)]
+    public async Task Hooks_will_run_names_only_an_executable_commit_or_push_hook(string? hook, bool willRun)
     {
         UserConfig();
         string repository = Repository();
@@ -435,7 +435,7 @@ public sealed class CommitTests : IDisposable
 
         HooksFacts facts = await tool.ReadHooksAsync(Checkout(repository), Token);
 
-        (facts.WillRun, facts.Fingerprint).ShouldBe((willRun, HooksFacts.Outside));
+        (facts.WillRun, facts.Fingerprint, facts.PrePushWillRun).ShouldBe((willRun, HooksFacts.Outside, hook == "pre-push"));
     }
 
     [Fact]
