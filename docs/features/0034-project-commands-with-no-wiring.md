@@ -141,8 +141,9 @@ on, or delete explicitly; a test proves it either way.
     - "Once per project" is once per marker-file fingerprint: `project_commands_state.finder_fingerprint` (migration 0014).
       After it found nothing it does not run again until the marker files change.
     - `blocked` keeps nothing, even with lines. When nothing usable came back, the starting check after the finder is skipped.
-    - A line holding `;`, `&`, `|`, a backtick, `<`, `>` or `$(` is dropped, as is one with a hidden character, so the joined
-      check's `&&` is the only operator and a steered `curl … | sh` never reaches the card.
+    - A line holding `;`, `&`, `|`, a backtick, `<`, `>`, `$(` or `$'` is dropped, as is one with a hidden character, so the
+      joined check's `&&` is the only operator in the outer shell. A nested interpreter (`bash -c …`, `python3 -c …`) can still
+      chain or mask a failure; the line is shown whole on the acceptance card and on every run's card, which stay the control.
     - Its card asks only about the agent set; a file answered Not now at the start is not asked again in the same thread.
     - Its model is the one any step without `model:` gets (`settings.DefaultModelAlias`). Its key is `saffron:command-finder`;
       a project's own agent of that name is never used for it. Its log is event 1270: outcome, names and counts.
