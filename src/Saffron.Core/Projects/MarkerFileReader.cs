@@ -12,6 +12,15 @@ namespace Saffron.Core.Projects;
 /// it. A file over <see cref="MaxFileBytes"/>, or one that cannot be read, is kept by name and size with no content. A file
 /// detection needs only by name (a lockfile, <c>Cargo.toml</c>, <c>go.mod</c>, <c>uv.lock</c>) is never read. Never throws
 /// for a file or folder it cannot read. <paramref name="files"/> is the app's reader; <c>projectRoot</c> is a real path.
+/// <para>
+/// Listings and opens are capped too (infosec over feature 0034, L-3). A folder listing stops after
+/// <see cref="MaxEntriesListed"/> entries; a root, <c>.github/workflows/</c> or <c>tests/</c> with more is not looked into at all.
+/// A kind (solutions, project files, CI files) with more than <see cref="MaxFilesOpenedPerKind"/> matching names opens none of
+/// them. Either way the kind is named in <see cref="MarkerFiles.Overflowed"/> and is not detected: a .NET root whose
+/// solutions or project files overflow chooses no solution and detects no .NET, and overflowed CI files choose nothing. The
+/// rule depends only on how many entries there are, never on the order the folder lists them, so the fingerprint is the
+/// same for the same folder.
+/// </para>
 /// </summary>
 public sealed class MarkerFileReader(IFileIdentityReader files)
 {
@@ -19,6 +28,12 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
 
     /// <summary>At most this many CI files, solutions or project files are read each; more are kept by name and size.</summary>
     public const int MaxFilesReadPerKind = 64;
+
+    /// <summary>A kind with more matching names than this opens none of them and is not detected.</summary>
+    public const int MaxFilesOpenedPerKind = 256;
+
+    /// <summary>A folder with more entries than this is not looked into; its listing stops at the next entry.</summary>
+    public const int MaxEntriesListed = 4096;
 
     private const string WorkflowsFolder = ".github/workflows";
 
@@ -52,7 +67,12 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             return MarkerFiles.Empty;
         }
 
-        List<string> rootNames = Names(root);
+        if (Names(root, cancellationToken) is not { } rootNames)
+        {
+            return new MarkerFiles([], hasPythonTests: false, [MarkerKind.Root]);
+        }
+
+        HashSet<MarkerKind> overflowed = [];
         foreach (string name in rootNames.Where(ReadByContent.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -64,23 +84,41 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             AddIfRegular(found, root, name, readContent: false);
         }
 
-        AddKind(found, root, string.Empty, rootNames, SolutionExtensions, cancellationToken);
-        AddKind(found, root, string.Empty, rootNames, ProjectExtensions, cancellationToken);
+        AddKind(found, overflowed, MarkerKind.Solutions, (root, string.Empty), rootNames, SolutionExtensions, cancellationToken);
+        AddKind(found, overflowed, MarkerKind.Projects, (root, string.Empty), rootNames, ProjectExtensions, cancellationToken);
         if (IsRealFolder(Path.Combine(root, ".github")) && IsRealFolder(Path.Combine(root, WorkflowsFolder)))
         {
-            AddKind(found, root, WorkflowsFolder + "/", Names(Path.Combine(root, WorkflowsFolder)), WorkflowExtensions, cancellationToken);
+            if (Names(Path.Combine(root, WorkflowsFolder), cancellationToken) is { } ciNames)
+            {
+                AddKind(found, overflowed, MarkerKind.Workflows, (root, WorkflowsFolder + "/"), ciNames, WorkflowExtensions, cancellationToken);
+            }
+            else
+            {
+                overflowed.Add(MarkerKind.Workflows);
+            }
         }
 
-        return new MarkerFiles(found, HasPythonTests(root));
+        bool hasPythonTests = HasPythonTests(root, overflowed, cancellationToken);
+        return new MarkerFiles(found, hasPythonTests, overflowed);
     }
 
-    private void AddKind(List<MarkerFile> found, string root, string prefix, List<string> names, string[] extensions, CancellationToken cancellationToken)
+    /// <summary>Adds the kind's files, or, when more than <see cref="MaxFilesOpenedPerKind"/> names match, none and names it overflowed.</summary>
+    private void AddKind(
+        List<MarkerFile> found, HashSet<MarkerKind> overflowed, MarkerKind kind, (string Root, string Prefix) folder, List<string> names, string[] extensions,
+        CancellationToken cancellationToken)
     {
+        List<string> matching = [.. names.Where(name => extensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal)))];
+        if (matching.Count > MaxFilesOpenedPerKind)
+        {
+            overflowed.Add(kind);
+            return;
+        }
+
         int read = 0;
-        foreach (string name in names.Where(name => extensions.Any(extension => name.EndsWith(extension, StringComparison.Ordinal))))
+        foreach (string name in matching)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (AddIfRegular(found, root, prefix + name, readContent: read < MaxFilesReadPerKind))
+            if (AddIfRegular(found, folder.Root, folder.Prefix + name, readContent: read < MaxFilesReadPerKind))
             {
                 read++;
             }
@@ -138,30 +176,58 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
     /// <summary>
     /// Whether the top of <c>tests/</c>, a real folder, holds a regular <c>test_*.py</c> that is not a link. The listing and
     /// the look at each name are not one step, so a folder swapped meanwhile can change the answer; it can only choose the
-    /// pytest template, and no file under <c>tests/</c> is ever read.
+    /// pytest template, and no file under <c>tests/</c> is ever read. A <c>tests/</c> over <see cref="MaxEntriesListed"/>
+    /// entries is named overflowed and holds none.
     /// </summary>
-    private bool HasPythonTests(string root)
+    private bool HasPythonTests(string root, HashSet<MarkerKind> overflowed, CancellationToken cancellationToken)
     {
         string tests = Path.Combine(root, "tests");
-        return IsRealFolder(tests)
-            && Names(tests).Any(name => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal)
-                && files.Read(Path.Combine(tests, name)) is { IsRegularFile: true, IsLink: false });
+        if (!IsRealFolder(tests))
+        {
+            return false;
+        }
+
+        if (Names(tests, cancellationToken) is not { } names)
+        {
+            overflowed.Add(MarkerKind.PythonTests);
+            return false;
+        }
+
+        return names.Any(name => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal)
+            && files.Read(Path.Combine(tests, name)) is { IsRegularFile: true, IsLink: false });
     }
 
     private bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };
 
-    /// <summary>The entry names directly in a folder, in ordinal order; none when it cannot be listed.</summary>
-    private static List<string> Names(string folder)
+    /// <summary>
+    /// The entry names directly in a folder, in ordinal order; none when it cannot be listed; null when it holds more than
+    /// <see cref="MaxEntriesListed"/> entries, found by stopping at the next one.
+    /// </summary>
+    private static List<string>? Names(string folder, CancellationToken cancellationToken)
     {
+        List<string> names = [];
         try
         {
-            List<string> names = [.. Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).OfType<string>()];
-            names.Sort(StringComparer.Ordinal);
-            return names;
+            foreach (string entry in Directory.EnumerateFileSystemEntries(folder))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (names.Count == MaxEntriesListed)
+                {
+                    return null;
+                }
+
+                if (Path.GetFileName(entry) is { Length: > 0 } name)
+                {
+                    names.Add(name);
+                }
+            }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             return [];
         }
+
+        names.Sort(StringComparer.Ordinal);
+        return names;
     }
 }

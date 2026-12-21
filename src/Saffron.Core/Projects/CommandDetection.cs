@@ -81,7 +81,7 @@ public static partial class CommandDetection
     /// <summary>
     /// A SHA-256, in lower-case hex, over each marker file's path, size and content (or that it was not read), in ordinal
     /// order of path, and whether <c>tests/</c> holds Python tests. Each field is length-prefixed, so no two sets collide by
-    /// moving a boundary.
+    /// moving a boundary. The kinds that overflowed their cap follow, when there are any.
     /// </summary>
     public static string Fingerprint(MarkerFiles markers)
     {
@@ -102,6 +102,17 @@ public static partial class CommandDetection
         }
 
         AppendNumber(hash, number, markers.HasPythonTests ? 1 : 0);
+
+        // Only when a kind overflowed, so the fingerprints stored before the caps (infosec L-3) still match.
+        if (markers.Overflowed.Count > 0)
+        {
+            AppendNumber(hash, number, markers.Overflowed.Count);
+            foreach (MarkerKind kind in markers.Overflowed)
+            {
+                AppendNumber(hash, number, (long)kind);
+            }
+        }
+
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
@@ -116,6 +127,11 @@ public static partial class CommandDetection
     private static Dictionary<string, DetectedCommand> DotnetRow(MarkerFiles markers)
     {
         const string Toolchain = "dotnet";
+        if (markers.Overflowed.Contains(MarkerKind.Solutions) || markers.Overflowed.Contains(MarkerKind.Projects))
+        {
+            return [];
+        }
+
         List<MarkerFile> solutions = [.. markers.AtRoot.Where(file => file.Path.EndsWith(".sln", StringComparison.Ordinal) || file.Path.EndsWith(".slnx", StringComparison.Ordinal))];
         List<MarkerFile> projects = [.. markers.AtRoot.Where(file => IsProjectFile(file.Path))];
         if (ChooseTarget(markers, solutions, projects) is not { } target)
