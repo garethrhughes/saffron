@@ -240,6 +240,48 @@ public sealed class WorkflowStoreTests : IDisposable
         listing.Problem.ShouldBe(new DefinitionProblem(".saffron/workflows/checked.yml", 7, "Runs project.commands.check, which this project's .saffron/commands.yml doesn't have."));
     }
 
+    [Fact]
+    public async Task A_missing_check_is_no_problem_while_command_finder_may_run_for_the_project()
+    {
+        // Feature 0034, AC-8: the thread starts with Saffron's own step that looks for it.
+        WriteAgent(_home, "developer");
+        WriteChecked(_home);
+        DefinitionRoot project = _project with { StoredCommands = Core.Projects.StoredProjectCommands.None };
+
+        WorkflowLoad load = await _store.LoadWorkflowAsync([project, _home], "checked", Token);
+
+        load.Problem.ShouldBeNull();
+        load.Workflow.ShouldNotBeNull().FindsCommands.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_missing_check_is_a_problem_once_command_finder_has_looked_under_the_same_marker_files()
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home);
+        DefinitionRoot project = _project with
+        {
+            StoredCommands = new([], Core.Projects.ProjectCommandsState.None with { Fingerprint = "fp-1", FinderFingerprint = "fp-1" }),
+        };
+
+        WorkflowLoad load = await _store.LoadWorkflowAsync([project, _home], "checked", Token);
+
+        load.Problem.ShouldNotBeNull().Reason.ShouldContain("project.commands.check");
+    }
+
+    [Fact]
+    public async Task A_workflow_whose_project_has_its_check_does_not_find_commands()
+    {
+        WriteAgent(_home, "developer");
+        WriteChecked(_home);
+        Write(_project, "commands.yml", "check: make check\n");
+        DefinitionRoot project = _project with { StoredCommands = Core.Projects.StoredProjectCommands.None };
+
+        WorkflowLoad load = await _store.LoadWorkflowAsync([project, _home], "checked", Token);
+
+        load.Workflow.ShouldNotBeNull().FindsCommands.ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData("link")]
     [InlineData("dangling")]

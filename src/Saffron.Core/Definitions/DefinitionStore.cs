@@ -286,9 +286,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(headline.Line, headline.Message);
             }
 
-            (LoadedCommands? commands, Projects.ProjectCommandSet? effective) = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
+            (LoadedCommands? commands, Projects.ProjectCommandSet? effective, bool findsCommands) = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
             return new WorkflowLoad(
-                new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents, commands) { ProjectCommands = effective }, workflow.Name, workflow.Description, null);
+                new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents, commands) { ProjectCommands = effective, FindsCommands = findsCommands },
+                workflow.Name, workflow.Description, null);
         }
         catch (DefinitionFormatException exception)
         {
@@ -312,13 +313,18 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     /// project, cannot run: the first such run step's line and the command are its problem. A file that is there and cannot be
     /// used is a problem whatever names it: it is never taken as no command.
     /// </summary>
-    private async Task<(LoadedCommands? File, Projects.ProjectCommandSet? Effective)> CommandsForAsync(
+    /// <remarks>
+    /// Feature 0034, AC-8: a check the workflow needs and the project lacks is no problem while <c>command-finder</c> may still
+    /// run for the project (<see cref="Projects.CommandFinder.MayRun"/>): the thread starts with it, and fails closed if it
+    /// finds none. Once it has run and found none, the workflow is refused here as before.
+    /// </remarks>
+    private async Task<(LoadedCommands? File, Projects.ProjectCommandSet? Effective, bool FindsCommands)> CommandsForAsync(
         IReadOnlyList<DefinitionRoot> roots, WorkflowDefinition workflow, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> named = workflow.ProjectCommands();
         if (named.Count == 0)
         {
-            return (null, null);
+            return (null, null, false);
         }
 
         IReadOnlyList<string> required = workflow.RequiredProjectCommands();
@@ -343,15 +349,19 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project's .saffron/{CommandsFile.FileName} can't be used: {where}{exception.Message}");
         }
 
-        Projects.ProjectCommandSet effective = Projects.ProjectCommandSets.Effective(project.StoredCommands ?? Projects.StoredProjectCommands.None, commands);
-        if (required.FirstOrDefault(name => !effective.Lines.ContainsKey(name)) is string missing)
+        Projects.StoredProjectCommands stored = project.StoredCommands ?? Projects.StoredProjectCommands.None;
+        Projects.ProjectCommandSet effective = Projects.ProjectCommandSets.Effective(stored, commands);
+
+        // A root read with no store behind it (no stored commands) has no command-finder to run: refused as before.
+        bool finds = project.StoredCommands is not null && Projects.CommandFinder.Applies(workflow, effective.Lines) && Projects.CommandFinder.MayRun(stored.State);
+        if (required.FirstOrDefault(name => !effective.Lines.ContainsKey(name) && !(finds && name == StartingCheck.Command)) is string missing)
         {
             throw commands is null
                 ? new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and this project has no .saffron/{CommandsFile.FileName}.")
                 : new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
         }
 
-        return (commands, effective);
+        return (commands, effective, finds);
     }
 
     /// <summary>

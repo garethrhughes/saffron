@@ -335,10 +335,14 @@ public sealed record HandoffPayload(string From, string To);
 /// the frames count Saffron's check before the change and its question before the workflow's blocks (feature 0023, AC-8); a
 /// cursor written before it is read without them, as it was written.
 /// </summary>
-/// <remarks>Feature 0028, AC-5: <c>held</c> when the step at the cursor ran and said it is blocked, outside any loop.</remarks>
+/// <remarks>
+/// Feature 0028, AC-5: <c>held</c> when the step at the cursor ran and said it is blocked, outside any loop. Feature 0034,
+/// AC-8: <c>finder</c> when the frames count Saffron's <c>command-finder</c> step first, and with <c>baseline</c> the check
+/// before the change after it, skipped when it found none.
+/// </remarks>
 public sealed record WorkflowCursor(
     IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null,
-    bool? Baseline = null, bool? Held = null);
+    bool? Baseline = null, bool? Held = null, bool? Finder = null);
 
 /// <summary>One frame of a cursor or a path as stored: <c>i</c>, and <c>round</c> or <c>branch</c> (<c>then</c>, <c>else</c>) when the cursor is inside the block.</summary>
 public sealed record CursorFrame(int I, int? Round = null, string? Branch = null);

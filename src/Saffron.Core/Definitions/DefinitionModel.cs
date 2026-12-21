@@ -86,6 +86,12 @@ public sealed record LoadedWorkflow(
     /// the detected, by name; null when it names none.
     /// </summary>
     public Projects.ProjectCommandSet? ProjectCommands { get; init; }
+
+    /// <summary>
+    /// Feature 0034, AC-8: the workflow needs the project's check, the project has none, and <c>command-finder</c> may run for
+    /// it: a thread started with it runs that step first.
+    /// </summary>
+    public bool FindsCommands { get; init; }
 }
 
 /// <summary>A project's commands file as read (feature 0016, section 6): its bytes and hash, copied into a thread, and its commands by name. Never logged.</summary>

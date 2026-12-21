@@ -106,6 +106,9 @@ public sealed class StartingCheckTests : IAsyncDisposable
                 optional: true
             """);
         await StartWithCheckAsync(commands: null);
+
+        // Feature 0034, AC-8: once command-finder has looked and found none.
+        await _fixture.MarkCommandFinderRanAsync(_projectId);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);

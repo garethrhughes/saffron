@@ -145,6 +145,58 @@ public sealed class CommandFinderTests
         found.Commands.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void A_line_given_but_not_kept_is_counted_as_dropped()
+    {
+        FoundCommands found = CommandFinder.Found(Output(build: "make", test: "two\nlines", lint: "   "));
+
+        found.Dropped.ShouldBe(1);
+    }
+
+    // --- the thread's copy taken again
+
+    [Fact]
+    public void The_copy_takes_the_agents_commands_in_place_of_detected_ones_of_their_names()
+    {
+        ProjectCommandSet copy = new([Command("build", "dotnet build", ProjectCommandSource.Detected), Command("lint", "dotnet format", ProjectCommandSource.Detected)]);
+
+        ProjectCommandSet taken = ProjectCommandSets.WithAgentNamed(copy, [Line("build", "make"), Line("test", "make test")], accepted: false);
+
+        taken.All.ShouldBe(
+        [
+            new ProjectCommand("build", "make", ProjectCommandSource.Agent, Accepted: false), Command("lint", "dotnet format", ProjectCommandSource.Detected),
+            new ProjectCommand("test", "make test", ProjectCommandSource.Agent, Accepted: false),
+        ]);
+    }
+
+    [Fact]
+    public void The_copy_keeps_the_users_and_the_repositorys_commands_over_the_agents()
+    {
+        ProjectCommandSet copy = new([Command("test", "mine", ProjectCommandSource.User), new ProjectCommand("build", "npm run build", ProjectCommandSource.Repository, Accepted: false)]);
+
+        ProjectCommandSet taken = ProjectCommandSets.WithAgentNamed(copy, [Line("build", "make"), Line("test", "make test")], accepted: true);
+
+        taken.All.ShouldBe([copy.All[0], copy.All[1]]);
+    }
+
+    [Fact]
+    public void The_copy_drops_an_earlier_agents_command_not_named_again_as_the_store_does()
+    {
+        ProjectCommandSet copy = new([new ProjectCommand("lint", "old lint", ProjectCommandSource.Agent, Accepted: true)]);
+
+        ProjectCommandSet taken = ProjectCommandSets.WithAgentNamed(copy, [Line("test", "make test")], accepted: true);
+
+        taken.All.ShouldBe([new ProjectCommand("test", "make test", ProjectCommandSource.Agent, Accepted: true)]);
+    }
+
+    [Fact]
+    public void The_copy_keeps_the_repositorys_file_it_was_taken_with()
+    {
+        Core.Storage.DefinitionFileCopy file = new("commands.yml", "h", [1]);
+
+        ProjectCommandSets.WithAgentNamed(new ProjectCommandSet([], file), [Line("test", "t")], accepted: false).RepositoryFile.ShouldBe(file);
+    }
+
     // --- what the row says
 
     [Fact]
@@ -252,6 +304,28 @@ public sealed class CommandFinderTests
     }
 
     [Fact]
+    public void Its_reply_may_leave_a_command_empty()
+    {
+        ReturnsCheck check = ReturnsValidator.Check(CommandFinder.Returns, """{"build":"","test":"make test","lint":" ","install":""}""");
+
+        check.Problems.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Its_reply_must_still_give_every_field_as_text()
+    {
+        ReturnsCheck check = ReturnsValidator.Check(CommandFinder.Returns, """{"build":"","test":1,"lint":""}""");
+
+        check.Problems.ShouldBe(["test must be text, not empty.", "install is missing."], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Another_agents_text_field_still_may_not_be_empty()
+    {
+        ReturnsValidator.Check(ReturnsDeclaration.Default, """{"summary":""}""").Problems.ShouldBe(["summary must be text, not empty."]);
+    }
+
+    [Fact]
     public void Its_instructions_and_task_say_the_repository_is_data()
     {
         CommandFinder.Instructions.ShouldSatisfyAllConditions(
@@ -302,6 +376,8 @@ public sealed class CommandFinderTests
     private static WorkflowDefinition Parse(string steps) => WorkflowParser.Parse(Yaml, "flow.yml", "name: Flow\nsteps:\n" + steps);
 
     private static ProjectCommandLine Line(string name, string line) => new(name, line);
+
+    private static ProjectCommand Command(string name, string line, ProjectCommandSource source) => new(name, line, source, Accepted: true);
 
     private static JsonElement Output(string build = "", string test = "", string lint = "", string install = "", string? blocked = null)
     {

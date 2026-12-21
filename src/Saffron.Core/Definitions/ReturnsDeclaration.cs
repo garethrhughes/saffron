@@ -22,7 +22,14 @@ public enum ReturnFieldType
 /// One field an agent returns. <see cref="Values"/> only for <see cref="ReturnFieldType.OneOf"/>; <see cref="Fields"/>
 /// only for <see cref="ReturnFieldType.Objects"/>, one level deep.
 /// </summary>
-public sealed record ReturnField(string Name, ReturnFieldType Type, string? Shows, IReadOnlyList<string> Values, IReadOnlyList<ReturnField> Fields);
+public sealed record ReturnField(string Name, ReturnFieldType Type, string? Shows, IReadOnlyList<string> Values, IReadOnlyList<ReturnField> Fields)
+{
+    /// <summary>
+    /// A <see cref="ReturnFieldType.Text"/> field that may be empty, to say "not found". Only Saffron's own agents declare one
+    /// (feature 0034, AC-8: <c>command-finder</c>); no file can.
+    /// </summary>
+    public bool MayBeEmpty { get; init; }
+}
 
 /// <summary>
 /// The JSON an agent declares it returns (ADR 0010; feature 0007, section 1.2). Parsed and checked in 3a; asked for and

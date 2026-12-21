@@ -634,7 +634,7 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0013, section 3: a workflow runs from its copy, read here as it will be read after a restart.
         WorkflowCopyRecord? workflowCopy = made.Workflow is Definitions.LoadedWorkflow loadedWorkflow ? WorkflowCopyOf(id, loadedWorkflow) : null;
-        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text, WorkflowCommands(made.Workflow!), starting: true);
+        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text, WorkflowCommands(made.Workflow!), starting: true, findCommands: made.Workflow!.FindsCommands);
         if (made.Workflow is not null && workflow is not { Start.Stop: Workflows.WalkStop.Step })
         {
             // Infosec, review of 4a, I-6: the start already read this copy; what was made for the thread goes all the same.
@@ -1061,6 +1061,12 @@ internal sealed partial class ThreadEngine(
                 {
                     // Review 0001, 3b m2: a reply asked for again ends, and fails, under its own step and run.
                     scopes.Add(Scope(entry.Id, run.RunId, executionId));
+                }
+
+                if (run.End is Completed { Returned: JsonElement named } finder && AtCommandFinder(entry))
+                {
+                    // Feature 0034, AC-8: what command-finder named is kept before the walk goes on to the check before the change.
+                    run = run with { End = await TakeFoundCommandsAsync(entry, finder, named).ConfigureAwait(false) };
                 }
 
                 if (run.End is Completed { Returned: JsonElement measured })

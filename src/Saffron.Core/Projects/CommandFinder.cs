@@ -12,6 +12,9 @@ namespace Saffron.Core.Projects;
 public sealed record FoundCommands(IReadOnlyList<ProjectCommandLine> Commands, bool Blocked)
 {
     public bool HasCheck => Commands.Any(command => command.Name == CommandDetection.Check);
+
+    /// <summary>How many fields it filled with a line that could not be used: a count for the log, never a line.</summary>
+    public int Dropped { get; init; }
 }
 
 /// <summary>
@@ -97,8 +100,18 @@ public static class CommandFinder
             return false;
         }
 
-        Dictionary<string, string> withCheck = new(commands, StringComparer.Ordinal) { [StartingCheck.Command] = string.Empty };
-        return definition.RequiredProjectCommands().Contains(StartingCheck.Command, StringComparer.Ordinal) || StartingCheck.Applies(definition, withCheck);
+        return definition.RequiredProjectCommands().Contains(StartingCheck.Command, StringComparer.Ordinal) || StartingCheckWouldApply(definition, commands);
+    }
+
+    /// <summary>
+    /// Whether the check before the change (feature 0023, AC-8) would be put before <paramref name="definition"/> once the
+    /// project had a check: what decides whether it follows <c>command-finder</c>'s step.
+    /// </summary>
+    public static bool StartingCheckWouldApply(WorkflowDefinition definition, IReadOnlyDictionary<string, string> commands)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(commands);
+        return StartingCheck.Applies(definition, new Dictionary<string, string>(commands, StringComparer.Ordinal) { [StartingCheck.Command] = string.Empty });
     }
 
     /// <summary>The mark it is recorded as having run under: the project's marker files' fingerprint, or empty when none is stored.</summary>
@@ -148,11 +161,16 @@ public static class CommandFinder
         }
 
         List<ProjectCommandLine> found = [];
+        int dropped = 0;
         foreach (string stage in Stages)
         {
             if (LineOf(output, stage) is string line)
             {
                 found.Add(new ProjectCommandLine(stage, line));
+            }
+            else if (TextOf(output, stage) is string given && !string.IsNullOrWhiteSpace(given))
+            {
+                dropped++;
             }
         }
 
@@ -165,7 +183,7 @@ public static class CommandFinder
             }
         }
 
-        return new FoundCommands(found, Blocked: false);
+        return new FoundCommands(found, Blocked: false) { Dropped = dropped };
     }
 
     /// <summary>What its row says under its name (feature 0034, AC-8: the row says why there is no check); null when it found one.</summary>
@@ -175,26 +193,28 @@ public static class CommandFinder
         return found.Blocked ? BlockedNote : found.HasCheck ? null : NothingFoundNote;
     }
 
-    private static string? LineOf(JsonElement output, string field)
+    private static string? LineOf(JsonElement output, string field) =>
+        TextOf(output, field)?.Trim() is string line && ProjectCommandSets.IsUsable(field, line) && string.Equals(HiddenCharacters.Replace(line), line, StringComparison.Ordinal)
+            ? line
+            : null;
+
+    /// <summary>The field's text, or null when it is missing, not text, or not valid text (a lone surrogate).</summary>
+    private static string? TextOf(JsonElement output, string field)
     {
         if (!output.TryGetProperty(field, out JsonElement value) || value.ValueKind != JsonValueKind.String)
         {
             return null;
         }
 
-        string line;
         try
         {
-            line = (value.GetString() ?? string.Empty).Trim();
+            return value.GetString();
         }
         catch (InvalidOperationException)
         {
-            // A lone surrogate: no command.
             return null;
         }
-
-        return ProjectCommandSets.IsUsable(field, line) && string.Equals(HiddenCharacters.Replace(line), line, StringComparison.Ordinal) ? line : null;
     }
 
-    private static ReturnField Text(string name) => new(name, ReturnFieldType.Text, Shows: null, [], []);
+    private static ReturnField Text(string name) => new(name, ReturnFieldType.Text, Shows: null, [], []) { MayBeEmpty = true };
 }

@@ -273,6 +273,11 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
         {
             WorkflowFiles.Write(Path.Combine(_project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
         }
+        else
+        {
+            // Feature 0034, AC-8: command-finder has looked and found none; these tests are about running with no check.
+            await _fixture.MarkCommandFinderRanAsync(_projectId);
+        }
     }
 
     private void Enqueue(params string[] returned)

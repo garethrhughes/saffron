@@ -163,7 +163,7 @@ public static class ReturnsValidator
                 {
                     problems.Add(NotValidText(name));
                 }
-                else if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+                else if (value.ValueKind != JsonValueKind.String || (!field.MayBeEmpty && string.IsNullOrWhiteSpace(value.GetString())))
                 {
                     problems.Add($"{name} must be text, not empty.");
                 }

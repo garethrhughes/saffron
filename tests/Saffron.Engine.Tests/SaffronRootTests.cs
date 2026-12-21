@@ -806,6 +806,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
         _fixture.SaffronRoot = Shipped;
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
+
+        // Feature 0034, AC-8: command-finder has looked and found none; this is about running with no check.
+        await _fixture.MarkCommandFinderRanAsync(_projectId);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
 
@@ -832,6 +835,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
         _fixture.SaffronRoot = Shipped;
         await _fixture.StartAsync();
         await AddProjectAsync();
+
+        // Feature 0034, AC-8: command-finder has looked and found none; this is about running with no check.
+        await _fixture.MarkCommandFinderRanAsync(_projectId);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
 
