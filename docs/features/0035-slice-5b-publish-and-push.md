@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Status:** Implemented (2026-12-21); streams A, B and C reviewed (A: BLOCK, BLOCK, then PASS WITH COMMENTS; B: BLOCK, then
 PASS WITH COMMENTS; C: four rounds, then PASS WITH COMMENTS); infosec APPROVED WITH EXCEPTION, findings fixed (9992112). R-086,
-R-087, PIA 0004 and ADR 0075's as-built decisions (a) and (b) are with the owner. See [As built](#as-built).
+R-087 and decisions (a) and (b) accepted or confirmed by the owner, 2026-12-22; PIA 0004 and ADR 0075 point 2 (`upstream_name_differs`) are with the owner. See [As built](#as-built).
 **Source:** [ADR 0063](../decisions/0063-slice-5-in-four-parts.md), 5b's row. The owner on 2026-12-21: "go for it", then
 "Same answer", "Add it" and "Off, remembered".
 **Decision:** [ADR 0075](../decisions/0075-slice-5b-publish-and-push.md). R-086 is for the owner after infosec.
@@ -158,14 +158,14 @@ building.
 - The push runs under `/usr/bin/setsid --wait`, from that fixed path, and Cancel kills git's process group. To make that call,
   `Saffron.Git` now has `AllowUnsafeBlocks`. Every git call gets a 2 s pipe grace, and output that is cut short fails the run
   (`OutputIncomplete`).
-- Commit without review never pushes; the panel then offers Push with its destination (decision (a), pending the owner).
+- Commit without review never pushes; the panel then offers Push with its destination (decision (a), confirmed by the owner, 2026-12-22).
 - Infosec's fixes: hooks set in configuration (M-1); programs and paths in the work tree refused for the push (M-2); pushes
   serialised with turns (L-1); redaction after hidden characters are dropped, and of query tokens (L-2); (a) enforced in Core
   (L-3); the effective push host in the caption (L-4); every non-push call names each protocol `never` and sets
   `GIT_NO_LAZY_FETCH` (R-087).
 - New regression-guard frames, not designer frames: WsDoneWarningsPush, WsDoneWarningsStop and WsDoneWarningsStopFull, each with
   a Minimum (960×640), on their own fixtures. Every warning line stays wholly in view and the file list and body give way
-  (decision (b), pending the owner). The geometry compare gained `above` and `below` relations to check this.
+  (decision (b), confirmed by the owner, 2026-12-22). The geometry compare gained `above` and `below` relations to check this.
 - Issue #33, a UI test run that hung in `ToolchainFoldersTests`, was fixed along the way (e40da5a).
 
 **Provisional sentences** (`src/Saffron.UI/Commits/CommitSentences.cs`, and Stages' labels in `StagesProjection.cs`), for the
