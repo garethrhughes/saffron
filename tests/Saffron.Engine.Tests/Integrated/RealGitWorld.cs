@@ -31,11 +31,12 @@ internal sealed class RealGitWorld : IAsyncDisposable
     private readonly SnapshotWorld _world;
 
     /// <param name="change">Changes the options Saffron's git is made with: a stand-in git, for a test that needs git to die or to wait.</param>
-    public RealGitWorld(Func<GitOptions, GitOptions>? change = null, ChangesOptions? changes = null)
+    /// <param name="wrapStore">Stands between the engine and its store, as <see cref="EngineFixture.WrapStore"/>.</param>
+    public RealGitWorld(Func<GitOptions, GitOptions>? change = null, ChangesOptions? changes = null, Func<Saffron.Core.Storage.IThreadStore, Saffron.Core.Storage.IThreadStore>? wrapStore = null)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Saffron's git is built and run on Linux in slice 2d.");
         _change = change;
-        Fixture = new EngineFixture { RealGit = MakeGit, RealFiles = new StatxFileIdentityReader() };
+        Fixture = new EngineFixture { RealGit = MakeGit, RealFiles = new StatxFileIdentityReader(), WrapStore = wrapStore };
         if (changes is not null)
         {
             Fixture.Changes = changes;
