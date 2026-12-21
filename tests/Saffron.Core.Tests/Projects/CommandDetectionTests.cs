@@ -319,21 +319,21 @@ public sealed class CommandDetectionTests
     }
 
     [Fact]
-    public void No_lockfile_and_ci_using_pnpm_picks_pnpm()
+    public void No_lockfile_and_ci_using_pnpm_picks_pnpm_and_an_install_that_writes_no_lockfile()
     {
         CommandDetectionResult result = CommandDetection.Detect(Files(
             ("package.json", PackageJson(("test", "jest"))), (".github/workflows/ci.yml", "- uses: pnpm/action-setup@v4\n- run: pnpm install\n")));
 
-        (result.Line("install"), result.Line("test")).ShouldBe(("pnpm install", "pnpm test"));
+        (result.Line("install"), result.Line("test")).ShouldBe(("pnpm install --no-lockfile", "pnpm test"));
     }
 
     [Fact]
-    public void No_lockfile_and_ci_using_yarn_picks_yarn()
+    public void No_lockfile_and_ci_using_yarn_picks_yarn_with_no_install()
     {
         CommandDetectionResult result = CommandDetection.Detect(Files(
             ("package.json", PackageJson(("test", "jest"))), (".github/workflows/ci.yml", "- run: yarn install\n")));
 
-        (result.Line("install"), result.Line("test")).ShouldBe(("yarn install", "yarn test"));
+        (result.Line("install"), result.Line("test"), result.Line("check")).ShouldBe(((string?)null, "yarn test", "yarn test"));
     }
 
     [Fact]
@@ -652,7 +652,7 @@ public sealed class CommandDetectionTests
     private static readonly HashSet<string> FixedWords = new(StringComparer.Ordinal)
     {
         "dotnet", "build", "test", "--solution", "npm", "ci", "install", "--no-package-lock", "run", "lint", "typecheck",
-        "pnpm", "--frozen-lockfile", "yarn", "--immutable", "cargo", "go", "./...", "vet", "python", "-m", "pytest", "uv",
+        "pnpm", "--frozen-lockfile", "--no-lockfile", "yarn", "--immutable", "cargo", "go", "./...", "vet", "python", "-m", "pytest", "uv",
         "make", "check", "&&", "App.slnx",
     };
 
