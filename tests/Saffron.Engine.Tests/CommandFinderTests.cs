@@ -355,6 +355,28 @@ public sealed class CommandFinderTests : IAsyncDisposable
         second.Commands.Select(command => command.Origin).ShouldAllBe(origin => origin == ProjectCommandOrigin.Agent);
     }
 
+    [Fact]
+    public async Task Accept_on_its_card_after_not_now_on_the_file_accepts_its_commands_and_leaves_the_files()
+    {
+        // Stream E's check at Accept: the card's lines hold only agent commands, and only agent commands must be among them.
+        WorkflowFiles.Write(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"), "lint: \"true\"\n");
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        GateCard first = await CardAsync(view);
+        (await Threads.AnswerGateAsync(thread, first.RequestSeq, new GateAnswer(GateAnswers.NotNow), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Gate is { Kind: GateCardKind.ProjectCommands } next && next.RequestSeq != first.RequestSeq);
+
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        IReadOnlyList<ProjectCommand> copy = (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token))!;
+        copy.Where(command => command.Source == ProjectCommandSource.Agent).ShouldAllBe(command => command.Accepted);
+        copy.Single(command => command.Source == ProjectCommandSource.Repository).Accepted.ShouldBeFalse();
+        _fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'decision' ORDER BY seq").ShouldBe([GateAnswers.NotNow, GateAnswers.Accept]);
+    }
+
     [Theory]
     [InlineData(GateAnswers.Accept, true)]
     [InlineData(GateAnswers.NotNow, false)]

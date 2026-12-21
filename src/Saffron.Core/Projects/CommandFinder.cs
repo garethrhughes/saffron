@@ -201,15 +201,18 @@ public static class CommandFinder
             : null;
 
     /// <summary>
-    /// Infosec C-1: the characters that chain, background, pipe, substitute or redirect (<c>;</c>, <c>&amp;</c> and <c>&amp;&amp;</c>,
-    /// <c>|</c> and <c>||</c>, a backtick, <c>&lt;</c>, <c>&gt;</c>). A stage is one plain command; the joined check's
-    /// <c>&amp;&amp;</c> is the only operator, so no stage masks a failure or pipes a download into a shell.
+    /// Infosec C-1: the characters that chain, background, pipe, substitute or redirect in the outer shell (<c>;</c>,
+    /// <c>&amp;</c> and <c>&amp;&amp;</c>, <c>|</c> and <c>||</c>, a backtick, <c>&lt;</c>, <c>&gt;</c>), with <c>$(</c> and
+    /// ANSI-C quoting (<c>$'</c>, which can spell any of them) checked beside them. So the joined check's <c>&amp;&amp;</c> is
+    /// the outer shell's only operator, and a plain <c>make; true</c> or <c>curl … | sh</c> never reaches the card. It is no
+    /// sandbox for the line: a nested interpreter (<c>bash -c …</c>, <c>python3 -c …</c>) can still chain inside its argument.
+    /// The acceptance card and each run's approval stay the control.
     /// </summary>
     private static readonly SearchValues<char> ShellOperators = SearchValues.Create(";&|`<>");
 
-    /// <summary>Whether <paramref name="line"/> holds a shell operator or a command substitution (<c>$(</c>).</summary>
+    /// <summary>Whether <paramref name="line"/> holds a shell operator, a command substitution (<c>$(</c>) or ANSI-C quoting (<c>$'</c>).</summary>
     private static bool HasShellOperator(string line) =>
-        line.AsSpan().ContainsAny(ShellOperators) || line.Contains("$(", StringComparison.Ordinal);
+        line.AsSpan().ContainsAny(ShellOperators) || line.Contains("$(", StringComparison.Ordinal) || line.Contains("$'", StringComparison.Ordinal);
 
     /// <summary>The field's text, or null when it is missing, not text, or not valid text (a lone surrogate).</summary>
     private static string? TextOf(JsonElement output, string field)

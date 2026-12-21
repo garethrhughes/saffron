@@ -155,6 +155,7 @@ public sealed class CommandFinderTests
     [InlineData("make $(id)")]
     [InlineData("make > out.txt")]
     [InlineData("make < in.txt")]
+    [InlineData("bash -c $'make\\x3b true'")]
     public void A_line_with_a_shell_operator_is_dropped_and_counted(string line)
     {
         // Infosec C-1: the joined check's && is the only operator, so no stage can mask a failure or pipe a download.
