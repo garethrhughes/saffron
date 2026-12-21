@@ -246,7 +246,8 @@ internal sealed partial class ProjectService(
         string fingerprint;
         try
         {
-            fingerprint = await detector.FingerprintAsync(project.Path, cancellationToken).ConfigureAwait(false);
+            // Infosec over feature 0034 (round 2, item 4): a reader stuck on the disk cannot hold a cancelled start.
+            fingerprint = await detector.FingerprintAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -318,7 +319,7 @@ internal sealed partial class ProjectService(
         ProjectCommandDetection detection;
         try
         {
-            detection = await detector.DetectAsync(project.Path, cancellationToken).ConfigureAwait(false);
+            detection = await detector.DetectAsync(project.Path, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {

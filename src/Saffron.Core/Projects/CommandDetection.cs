@@ -81,7 +81,7 @@ public static partial class CommandDetection
     /// <summary>
     /// A SHA-256, in lower-case hex, over each marker file's path, size and content (or that it was not read), in ordinal
     /// order of path, and whether <c>tests/</c> holds Python tests. Each field is length-prefixed, so no two sets collide by
-    /// moving a boundary.
+    /// moving a boundary. The kinds that overflowed their cap follow, when there are any.
     /// </summary>
     public static string Fingerprint(MarkerFiles markers)
     {
@@ -102,6 +102,17 @@ public static partial class CommandDetection
         }
 
         AppendNumber(hash, number, markers.HasPythonTests ? 1 : 0);
+
+        // Only when a kind overflowed, so the fingerprints stored before the caps (infosec L-3) still match.
+        if (markers.Overflowed.Count > 0)
+        {
+            AppendNumber(hash, number, markers.Overflowed.Count);
+            foreach (MarkerKind kind in markers.Overflowed)
+            {
+                AppendNumber(hash, number, (long)kind);
+            }
+        }
+
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
@@ -116,6 +127,11 @@ public static partial class CommandDetection
     private static Dictionary<string, DetectedCommand> DotnetRow(MarkerFiles markers)
     {
         const string Toolchain = "dotnet";
+        if (markers.Overflowed.Contains(MarkerKind.Solutions) || markers.Overflowed.Contains(MarkerKind.Projects))
+        {
+            return [];
+        }
+
         List<MarkerFile> solutions = [.. markers.AtRoot.Where(file => file.Path.EndsWith(".sln", StringComparison.Ordinal) || file.Path.EndsWith(".slnx", StringComparison.Ordinal))];
         List<MarkerFile> projects = [.. markers.AtRoot.Where(file => IsProjectFile(file.Path))];
         if (ChooseTarget(markers, solutions, projects) is not { } target)
@@ -293,12 +309,14 @@ public static partial class CommandDetection
             return [];
         }
 
-        (string manager, string install) = PackageManager(markers);
+        (string manager, string? install) = PackageManager(markers);
         HashSet<string> scripts = Scripts(markers.Text("package.json"));
-        Dictionary<string, DetectedCommand> row = new(StringComparer.Ordinal)
+        Dictionary<string, DetectedCommand> row = new(StringComparer.Ordinal);
+        if (install is not null)
         {
-            [Install] = new(Install, install, manager),
-        };
+            row[Install] = new(Install, install, manager);
+        }
+
         if (scripts.Contains("build"))
         {
             row[Build] = new(Build, manager + " run build", manager);
@@ -320,10 +338,13 @@ public static partial class CommandDetection
 
     /// <summary>
     /// The lockfile picks the manager. With none, a CI file may choose pnpm or yarn when it uses only one of them; otherwise
-    /// npm. With no lockfile, the install neither needs nor writes one (<c>npm install --no-package-lock</c>), so the check
-    /// leaves no new file in the work tree from npm.
+    /// npm. With no lockfile, the install neither needs nor writes one, so the check leaves no new file in the work tree
+    /// (infosec over feature 0034, L-4): <c>npm install --no-package-lock</c> and <c>pnpm install --no-lockfile</c> ("don't
+    /// read or generate a pnpm-lock.yaml file"). Yarn has no such template: Yarn 1's <c>--no-lockfile</c> is not an option of
+    /// Yarn 2 and later, which detection cannot tell apart, and their <c>--immutable</c> fails when there is no lockfile to
+    /// keep. So yarn with no lockfile has no <c>install</c> line, and its check runs the other stages on the work tree as it is.
     /// </summary>
-    private static (string Manager, string Install) PackageManager(MarkerFiles markers)
+    private static (string Manager, string? Install) PackageManager(MarkerFiles markers)
     {
         if (markers.Has("package-lock.json"))
         {
@@ -345,8 +366,8 @@ public static partial class CommandDetection
         bool yarn = ci.Any(text => text is not null && Matches(YarnInCi(), text));
         return (pnpm, yarn) switch
         {
-            (true, false) => ("pnpm", "pnpm install"),
-            (false, true) => ("yarn", "yarn install"),
+            (true, false) => ("pnpm", "pnpm install --no-lockfile"),
+            (false, true) => ("yarn", null),
             _ => ("npm", "npm install --no-package-lock"),
         };
     }

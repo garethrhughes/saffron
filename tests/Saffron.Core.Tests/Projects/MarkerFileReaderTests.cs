@@ -181,6 +181,122 @@ public sealed class MarkerFileReaderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_root_with_more_project_files_than_the_cap_detects_no_dotnet()
+    {
+        Write("App.sln", "Project(\"x\") = \"App.Tests\", \"App.Tests.csproj\"");
+        for (int i = 0; i <= MarkerFileReader.MaxFilesOpenedPerKind; i++)
+        {
+            Write($"P{i:D3}.csproj", "<Project />");
+        }
+
+        CommandDetectionResult result = CommandDetection.Detect(await ReadAsync());
+
+        result.Line("build").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_root_with_more_solutions_than_the_cap_detects_no_dotnet_even_with_one_project_file()
+    {
+        Write("App.csproj", "<Project />");
+        for (int i = 0; i <= MarkerFileReader.MaxFilesOpenedPerKind; i++)
+        {
+            Write($"S{i:D3}.sln", "x");
+        }
+
+        CommandDetectionResult result = CommandDetection.Detect(await ReadAsync());
+
+        result.Line("build").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_tests_folder_over_the_listing_cap_holds_no_python_tests_and_is_named_overflowed()
+    {
+        Write("tests/test_a.py", "def test_x(): pass");
+        for (int i = 0; i < MarkerFileReader.MaxEntriesListed; i++)
+        {
+            File.WriteAllBytes(Path.Combine(_root, "tests", $"f{i:D5}.txt"), []);
+        }
+
+        MarkerFiles markers = await ReadAsync();
+
+        (markers.HasPythonTests, markers.Overflowed.Contains(MarkerKind.PythonTests)).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task A_cancelled_read_stops_inside_the_look_at_the_python_tests()
+    {
+        Write("tests/test_a.py", "x");
+        Write("tests/test_b.py", "x");
+        _files.NotRegular(Path.Combine(_root, "tests", "test_a.py"));
+        using CancellationTokenSource cancel = new();
+        _files.Looking = path => { if (path.EndsWith("test_a.py", StringComparison.Ordinal)) { cancel.Cancel(); } };
+
+        await Should.ThrowAsync<OperationCanceledException>(new MarkerFileReader(_files).ReadAsync(_root, cancel.Token));
+    }
+
+    [Fact]
+    public async Task A_root_with_project_files_at_the_cap_keeps_them()
+    {
+        for (int i = 0; i < MarkerFileReader.MaxFilesOpenedPerKind; i++)
+        {
+            Write($"P{i:D3}.csproj", "<Project />");
+        }
+
+        (await ReadAsync()).Files.Count.ShouldBe(MarkerFileReader.MaxFilesOpenedPerKind);
+    }
+
+    [Fact]
+    public async Task A_workflows_folder_over_the_cap_opens_at_most_the_cap()
+    {
+        for (int i = 0; i <= MarkerFileReader.MaxFilesOpenedPerKind; i++)
+        {
+            Write($".github/workflows/ci{i:D3}.yml", "run: pnpm install");
+        }
+
+        int opened = 0;
+        _files.Looking = path => opened += path.EndsWith(".yml", StringComparison.Ordinal) ? 1 : 0;
+
+        MarkerFiles markers = await ReadAsync();
+
+        (opened <= MarkerFileReader.MaxFilesOpenedPerKind, markers.Workflows.Count()).ShouldBe((true, 0));
+    }
+
+    [Fact]
+    public async Task The_fingerprint_tells_an_overflowed_kind_from_an_absent_one()
+    {
+        Write("App.sln", "x");
+        string alone = CommandDetection.Fingerprint(await ReadAsync());
+        for (int i = 0; i <= MarkerFileReader.MaxFilesOpenedPerKind; i++)
+        {
+            Write($"P{i:D3}.csproj", "<Project />");
+        }
+
+        CommandDetection.Fingerprint(await ReadAsync()).ShouldNotBe(alone);
+    }
+
+    [Fact]
+    public async Task A_root_listing_more_entries_than_the_cap_reads_no_marker_files()
+    {
+        Write("package.json", "{}");
+        for (int i = 0; i < MarkerFileReader.MaxEntriesListed; i++)
+        {
+            File.WriteAllBytes(Path.Combine(_root, $"f{i:D5}.txt"), []);
+        }
+
+        (await ReadAsync()).Files.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_cancelled_read_stops_inside_a_listing()
+    {
+        Write("README.md", "no marker here");
+        using CancellationTokenSource cancel = new();
+        _files.Looking = _ => cancel.Cancel();
+
+        await Should.ThrowAsync<OperationCanceledException>(new MarkerFileReader(_files).ReadAsync(_root, cancel.Token));
+    }
+
+    [Fact]
     public async Task A_tests_folder_with_a_python_test_is_seen()
     {
         Write("tests/test_app.py", "def test_x(): pass");
