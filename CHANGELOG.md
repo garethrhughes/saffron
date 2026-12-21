@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Push a thread's branch.** The Commit panel's Push the branch pushes with your own git credentials, to the branch's upstream or only remote, never forced; off at first, then as you left it in that project. A workflow's publish step stops for you; Build with review ends with one.
 - **Projects work with no command setup.** Saffron finds a project's build, lint and test commands (.NET, npm, pnpm, yarn, Cargo, Go, pytest, make), or an agent names them, kept in Saffron. A repo's .saffron/commands.yml or an agent's list is asked to Accept once, Saffron's own too after updating.
 - **Commands say where they came from.** A run row, its card and the check's question say whether Saffron found the command, an agent named it, the project's file or you set it. The Commit panel warns when .saffron/commands.yml changes. A step passed over in nested loops names every round.
 - **Allow reading, or builds and tests, for a thread.** A card for a command that only reads (`grep`, `sed -n`, `ls`, piped into `head`) or a known build or test offers Allow for this thread. Later ones then run without asking there; git and the network still ask. Remove it under Ask before commands.

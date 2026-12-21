@@ -7,8 +7,10 @@ day:
 - "Off, remembered", for the push switch (point 4).
 
 Points 3 and 6 build on the owner's earlier answers in [ADR 0063](0063-slice-5-in-four-parts.md) (points 3 and 9). The rest
-is accepted on record ([0042](0042-what-comes-to-the-owner.md)). The residual risk, R-086, goes to the owner after infosec
-reviews the build.
+is accepted on record ([0042](0042-what-comes-to-the-owner.md)).
+**Built** 2026-12-21 ([feature 0035](../features/0035-slice-5b-publish-and-push.md); merge 0644602, infosec fixes 9992112), and
+[amended as built](#amendment-as-built-2026-12-21). Infosec APPROVED WITH EXCEPTION. With the owner: R-086, R-087, PIA 0004, and
+the amendment's decisions (a) and (b).
 **Amends:**
 - [0063](0063-slice-5-in-four-parts.md) point 1: 5b's row, where the Feature cycle gains its publish step. Saffron no longer
   ships the Feature cycle ([0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md)), so Build with review
@@ -104,3 +106,61 @@ only for the push.
   and credential helper would hand them to every command. The push stays a Saffron git call.
 - **Force-with-lease on rejection:** rewriting a remote branch is the user's call, made outside Saffron.
 - **Holding a token for push:** the owner chose the system credentials (ADR 0063 point 3).
+
+## Amendment (as built, 2026-12-21)
+
+These were decided while building feature 0035 (streams A, B and C, their reviews, and infosec). Point 2's
+`upstream_name_differs` amendment is above, in its place.
+
+### Decided on record, user-visible, pending the owner's confirmation
+
+- **(a) Commit without review never pushes,** whatever the push switch says. After such a commit the panel offers Push, with
+  its destination, as a separate press. This is enforced in the panel and in Core: a commit made without review never starts
+  a push, even when the request asks for one (`ThreadEngine.Commits.cs`; infosec L-3; corrections log row 148).
+- **(b) Every warning line in the Commit panel always stays wholly in view.** The file list and the message body scroll
+  together and give way instead. The geometry guards check this with two new relations, `above` and `below`, on the frames
+  WsDoneWarningsPush, WsDoneWarningsStop and WsDoneWarningsStopFull, each at 1440×900 and the minimum size (stream C reviews).
+
+### Accepted on record ([0042](0042-what-comes-to-the-owner.md))
+
+1. **The push runs under `/usr/bin/setsid --wait`.** This gives git a session of its own with no controlling terminal (point 3).
+   .NET cannot call `setsid()` between fork and exec. `setsid` comes from that fixed path, never from PATH. Cancel and the
+   10-minute limit kill git's whole process group (`ProcessGroups`), so a helper or ssh it started dies with it. To make that
+   call, `Saffron.Git` now allows unsafe blocks.
+2. **Every git call gets a 2 s grace on its pipes** after git exits. Standard output that has not reached its end by then
+   fails the run (`GitRun.OutputIncomplete`), never a partial read taken as whole. This covers every call, the commit's
+   included.
+3. **More refusal codes** (`Saffron.Core/Git/Pushes.cs`). Push (`PushCodes`): `branch_moved`, `hooks_changed`,
+   `git_unavailable` (git or `setsid` cannot start) and `repository_unsupported`. Destination (`PushUnavailableCodes`):
+   `upstream_name_differs`, `not_on_branch`, `no_commits`, `invalid_name`, `git_unavailable`, `repository_unsupported`,
+   `timed_out` and `failed`. The panel's contract adds its own refusals: `NothingToPush`, `ThreadWorking`, `HooksNotAnswered`,
+   and the unavailable reason `NoCommitPlace`. The call takes `PushOptions(RunHooks, HooksBaseline)` in place of a bare
+   `runHooks`, so the in-tree hooks fingerprint is checked as for the commit.
+4. **`--set-upstream` is passed only when the branch has no upstream at all** (no `branch.<name>.remote`). An upstream the user
+   set is never overwritten (point 2, as built).
+5. **Build with review's `publish` step sits before its `report`,** so the report can say what was published (point 8; brief
+   AC-13 allowed either place).
+6. **The switch's caption shows where git really pushes.** Its shape is "To origin (github.com), as saffron/…", or "a folder on
+   this computer" for a local remote. The host comes from `git remote get-url --push --all`, after `pushurl`, `insteadOf` and
+   `pushInsteadOf` apply, and not from `remote.<r>.url` (infosec L-4; corrections log rows 149, 150).
+7. **Hooks set in configuration count as hooks** (infosec M-1; corrections log row 143). git-hook(1) runs hooks from
+   `hook.<name>.command`/`.event`, which neither `--no-verify` nor `core.hooksPath=/dev/null` stops. Any such `hook.*` key outside
+   the command scope asks the hooks question and refuses Skip. On Run, a hook whose command reaches into the work tree is refused.
+8. **A program or path in the work tree is refused** (infosec M-2; corrections log row 144). Before the push, a pre-scan
+   (`config --show-origin`, `remote get-url --push`) refuses any setting the push would use that names a program or file inside
+   the agent-writable work tree. This covers a config file read from the tree, includes, credential helpers, `core.sshCommand`,
+   `core.askPass`, `core.gitProxy`, `receivepack`/`uploadpack`, `gpg.program`, `ext::` commands, and an effective push URL that
+   is a folder inside the tree.
+9. **Pushes are serialised with turns** (infosec L-1; corrections log row 146). A push takes the commit-folder hold and the
+   Working checks. Every turn start (a Send, a gate answer, another thread's turn in the same folder) refuses while the push gate
+   is held, so nothing can change the tree or the hooks between the fingerprint check and git's run.
+10. **Every non-push git call carries `protocol.<name>.allow=never` for `file`, `git`, `ssh`, `http`, `https` and `ext`, and
+    `GIT_NO_LAZY_FETCH=1`,** on top of `protocol.allow=never` (`GitEnvironment`). Git reads the per-protocol key first, so a
+    user's global `protocol.https.allow=always` would otherwise have let a non-push call reach the network (infosec, R-087;
+    corrections log row 145). The skill clone keeps https, its one protocol, from its own command line. The push alone drops
+    them all (point 3).
+11. **A push's reason is redacted after control and format characters are dropped,** and query tokens such as
+    `?access_token=` are redacted as well as `user:password@` (infosec L-2; corrections log row 147).
+
+R-086 now records M-1 and M-2 and what is left after them. R-087 is new: a remote-helper protocol outside the six named ones Follow-ups: #47 (the commit gains the tree-reach check) and #48 (config hooks on the other git calls).
+could still beat `protocol.allow=never`, though no non-push call fetches today. Both are with the owner, residual only.

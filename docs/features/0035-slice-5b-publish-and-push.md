@@ -1,7 +1,9 @@
 # 0035 — Slice 5b: the `publish` step, and pushing the thread's branch
 
 **Date:** 2026-12-21
-**Status:** Planned
+**Status:** Implemented (2026-12-21); streams A, B and C reviewed (A: BLOCK, BLOCK, then PASS WITH COMMENTS; B: BLOCK, then
+PASS WITH COMMENTS; C: four rounds, then PASS WITH COMMENTS); infosec APPROVED WITH EXCEPTION, findings fixed (9992112). R-086,
+R-087, PIA 0004 and ADR 0075's as-built decisions (a) and (b) are with the owner. See [As built](#as-built).
 **Source:** [ADR 0063](../decisions/0063-slice-5-in-four-parts.md), 5b's row. The owner on 2026-12-21: "go for it", then
 "Same answer", "Add it" and "Off, remembered".
 **Decision:** [ADR 0075](../decisions/0075-slice-5b-publish-and-push.md). R-086 is for the owner after infosec.
@@ -126,6 +128,95 @@ These go in the designer's note as DQ-243 to DQ-248 (2026-12-21). Until answered
 - DQ-246: the pushing progress, Cancel, and the refusal sentences.
 - DQ-247: the hooks question's new wording, and the pre-push line.
 - DQ-248: the publish stop's "Finish without publishing" and "Stop" buttons in the panel.
+
+## As built
+
+Merged on `main` as 0644602 (streams A, B and C); infosec's fixes are 9992112. ADR 0075's
+[amendment](../decisions/0075-slice-5b-publish-and-push.md#amendment-as-built-2026-12-21) records the decisions made while
+building.
+
+| AC | Built | Where | Main tests |
+|---|---|---|---|
+| AC-1 | `held_publish` stop; the reason in the header and as the side panel's tooltip; Stages' Publish row; `FirstNotRun` refuses only `call` | `Core/Threads/ThreadEngine.Publish.cs`, `ThreadEngine.Gates.cs`, `Core/Storage/ThreadStateNames.cs`, `Core/Workflows/StagesProjection.cs`, `Core/Workflows/WorkflowSupport.cs`, `UI/Workspace/WorkspaceViewModel.cs`, `UI/Threads/ThreadViewModel.cs` | `PublishTests`, `PublishInThreadTests` |
+| AC-2 | Commit, Commit and push, Push, Finish without publishing, Stop; the step returns `{committed, commit, pushed, remote, branch}`; the stop is restored after a restart | `ThreadEngine.Publish.cs`, `ThreadEngine.Commits.cs`, `Core/Workflows/PublishOutput.cs`, `UI/Commits/CommitViewModel.cs`, `CommitView.xaml` | `PublishTests`, `PublishInThreadTests`, `PushPanelTests` |
+| AC-3 | `nothing_to_publish`, drawn "skipped, nothing to publish" | `Core/Workflows/SkipReasons.cs`, `StagesProjection.cs` | `PublishTests`, `StagesProjectionTests` |
+| AC-4 | `pull_request:` loads and runs, its switch off; `body_from` checked at load (shape, an earlier step, a declared field) | `Core/Workflows/WorkflowParser.cs`, `WorkflowSupport.cs` | `WorkflowParserTests`, `WorkflowSupportTests`, `PublishTests` |
+| AC-5 | The destination read: upstream, the only remote, then `origin`; the unavailable codes; the caption with the effective push host | `Git/GitTool.Push.cs` (`ReadPushDestinationAsync`), `Core/Git/Pushes.cs`, `UI/Commits/CommitSentences.cs` | Git `PushTests`, `PushReachTests`, `PushPanelTests` |
+| AC-6 | `IGitTool.PushAsync(place, destination, PushOptions, ct)`; arguments in `GitCommands`; the network environment for the push alone; `setsid --wait`; the 10-minute limit; Cancel kills the group; porcelain parsing; reason redaction | `Git/GitTool.Push.cs`, `GitRunner.cs`, `GitEnvironment.cs`, `ProcessGroups.cs`, `GitOptions.cs`, `Core/Threads/ThreadEngine.Publish.cs` | Git `PushTests`, `PushOutputTests`, `PushArgumentsTests`, `ProtocolPairsTests` |
+| AC-7 | No force in any form | `GitCommands` | `GitArgumentsTests`, `PushArgumentsTests` |
+| AC-8 | `pre-push` found; config-defined hooks count (M-1); the pre-push line; the question's new text; Skip is `--no-verify` and `core.hooksPath=/dev/null`; Run checks the in-tree fingerprint | `Git/GitTool.Hooks.cs`, `GitTool.Push.cs`, `CommitSentences.cs` | `ConfigHookTests`, Git `PushTests`, `PushPanelTests` |
+| AC-9 | The switch off at first, then remembered per project in `commit.push.<projectId>`; shown only with a destination; "Commit and push" | `Core/Commits/PushSwitches.cs`, `ThreadEngine.Publish.cs` (`SetPushSwitchAsync`), `CommitViewModel.cs` | `PushPanelTests` |
+| AC-10 | Push offered with nothing to commit, outside a publish stop too | `CommitViewModel.cs`, `ThreadEngine.Publish.cs` | `PushPanelTests`, `PublishTests` |
+| AC-11 | `branch_pushed` (`BranchPushedPayload`), one flushed write after success; the transcript row and the event-log line | `Core/Threads/EventPayloads.cs`, `EventProjection.cs`, `ThreadEngine.Publish.cs` | `PublishTests`, `PublishInThreadTests` |
+| AC-12 | `GitGuard` unchanged; an agent's `git push` refused under every allowance | `Core/Permissions/GitGuard.cs` (unchanged) | `GitGuardTests`, `AllowancePermissionTests` |
+| AC-13 | Build with review's `publish` step sits **before** its report; the skill's `format.md` and `review.md`, and the example `publish-at-the-end.yml` | `Core/Defaults/workflows/build-with-review.yml`, `Core/Defaults/skills/saffron-workflows/` | `ShippedWorkflowReviewTests`, the shipped-defaults tests, `SaffronSkillTests` |
+| AC-14 | Outcome code, remote name, hooks ran and milliseconds only; ids in Core 1253–1269 and Git from 6016 | `GitTool.Push.cs`, `ThreadEngine.Publish.cs` | `LogEventIdTests` (now over Saffron.Git and Saffron.Sandbox) |
+
+**Deviations from the brief**
+- The push takes `PushOptions(RunHooks, HooksBaseline)`, not a bare `runHooks` (AC-6), for the hooks fingerprint check.
+- More codes than AC-5 and AC-6 list, each with a provisional sentence: ADR 0075 amendment, point 3.
+- The push runs under `/usr/bin/setsid --wait`, from that fixed path, and Cancel kills git's process group. To make that call,
+  `Saffron.Git` now has `AllowUnsafeBlocks`. Every git call gets a 2 s pipe grace, and output that is cut short fails the run
+  (`OutputIncomplete`).
+- Commit without review never pushes; the panel then offers Push with its destination (decision (a), pending the owner).
+- Infosec's fixes: hooks set in configuration (M-1); programs and paths in the work tree refused for the push (M-2); pushes
+  serialised with turns (L-1); redaction after hidden characters are dropped, and of query tokens (L-2); (a) enforced in Core
+  (L-3); the effective push host in the caption (L-4); every non-push call names each protocol `never` and sets
+  `GIT_NO_LAZY_FETCH` (R-087).
+- New regression-guard frames, not designer frames: WsDoneWarningsPush, WsDoneWarningsStop and WsDoneWarningsStopFull, each with
+  a Minimum (960×640), on their own fixtures. Every warning line stays wholly in view and the file list and body give way
+  (decision (b), pending the owner). The geometry compare gained `above` and `below` relations to check this.
+- Issue #33, a UI test run that hung in `ToolchainFoldersTests`, was fixed along the way (e40da5a).
+
+**Provisional sentences** (`src/Saffron.UI/Commits/CommitSentences.cs`, and Stages' labels in `StagesProjection.cs`), for the
+designer:
+- DQ-243: the reason "Waiting for you to publish". Stages' Publish labels: "skipped, nothing to publish", "committed and
+  pushed", "committed", "pushed" and "not published".
+- DQ-244: the caption "To origin (github.com), as saffron/…", or "a folder on this computer" in the brackets. The button
+  "Push", whose screen-reader name is "Push to origin, as saffron/…". The unavailable reasons:
+  - "No remote to push to"
+  - "Several remotes and none set as this branch's upstream: set one with git branch --set-upstream-to"
+  - "This branch tracks a branch of another name: push it by hand"
+  - "Not on a branch"
+  - "The folder isn't on the thread's branch"
+  - "The branch has no commit to push yet"
+  - "The remote's or the branch's name is one Saffron won't hand to git"
+  - "Saffron can't run git here"
+  - "This repository's git settings are ones Saffron won't push with"
+  - "Git took too long to say where this branch would go"
+  - "Saffron couldn't read where this branch would go"
+  - "This thread has no branch to push"
+- DQ-245: "Pushed to origin as saffron/…", used both in the panel and as the transcript row.
+- DQ-246: "Pushing to origin…", Cancel ("Cancel the push"), and one refusal sentence for each code:
+  - "There's nothing to push: the remote has this branch as it is."
+  - "The thread is working; push when it has finished."
+  - "Say whether your git hooks run, then push again."
+  - "The branch moved since you looked. Check it, then push again."
+  - "The remote has commits this branch doesn't. Saffron never forces a push: bring them in by hand, then push again."
+  - "The remote refused the push: a hook there, or a protected branch."
+  - "The remote didn't accept your credentials, or needed a terminal to ask for them."
+  - "Saffron couldn't reach the remote. Nothing was pushed."
+  - "The push took more than 10 minutes, so Saffron stopped it."
+  - "You cancelled the push."
+  - "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed."
+  - "Saffron can't run git, so nothing was pushed."
+  - "This repository's git settings are ones Saffron won't push with."
+  - "Git didn't push."
+  - "Nothing was pushed: <reason>."
+- DQ-247: the question "Run my git hooks on Saffron's commits and pushes?" and its body. The pre-push lines:
+  - "Your pre-push hook will run, outside Saffron's sandbox."
+  - "Your pre-push hook is skipped on Saffron's pushes in this project."
+  - "Your pre-push hook would run, outside Saffron's sandbox. Saffron asks before the first push."
+- DQ-248: the buttons "Finish without publishing" and "Stop". When the engine did not take the answer:
+  - "The thread isn't waiting to publish any more."
+  - "Saffron couldn't save your answer. Try again."
+  - "Saffron couldn't take your answer."
+
+**Open for the designer**
+- The side panel's `held_publish` reason is shown only as a tooltip (and in the mark's accessible name), not drawn as text.
+- At 960×640, at a publish stop, the message body can be small, because the warnings and the stop's buttons keep their
+  height.
+- With Commit and push, the footer is 35 px taller than WsDone draws it.
 
 ## Privacy screening
 
