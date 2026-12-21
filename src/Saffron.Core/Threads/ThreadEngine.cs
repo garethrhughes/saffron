@@ -129,10 +129,14 @@ internal sealed partial class ThreadEngine(
             bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { AwaitsRounds: true } && cutOff.Count == 0
                 && await LoadRoundsAsync(entry, cancellationToken).ConfigureAwait(false);
 
+            // Feature 0034, AC-7: the acceptance card waits for its answer across a restart, with its card again.
+            bool awaitsCommands = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
+                && await LoadCommandsQuestionAsync(entry, cancellationToken).ConfigureAwait(false);
+
             // Section 5: a gate waits for its answer across a restart too, with its card again.
-            bool awaitsGate = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
+            bool awaitsGate = !awaitsCommands && record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
                 && await LoadGateAsync(entry, cancellationToken).ConfigureAwait(false);
-            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds && !awaitsGate))
+            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds && !awaitsGate && !awaitsCommands))
             {
                 await RecoverAsync(entry, cutOff, cancellationToken).ConfigureAwait(false);
                 recovered++;
@@ -145,6 +149,9 @@ internal sealed partial class ThreadEngine(
 
             // After the recovery, whose step_finished is the end a snapshot may still be owed for (feature 0005, section 6.1).
             await LoadSnapshotsAsync(entry, cancellationToken).ConfigureAwait(false);
+
+            // Feature 0034, AC-7: a thread held by the card at its start has not run: its first turn's snapshot is still the baseline.
+            entry.AwaitsBaseline = awaitsCommands && entry.Snapshots.Count == 0;
             entries.Add((entry, record.UpdatedAt));
         }
 
@@ -646,24 +653,28 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0034, AC-4 (feature 0023, infosec L-3): the thread takes the project's commands now, with their sources, and keeps them.
         (Projects.ProjectCommandSet commandSet, LoadedCommands? commandsFile) = await CommandSetAtStartAsync(projectId, made.Workflow, CancellationToken.None).ConfigureAwait(false);
+
+        // Feature 0034, AC-7: commands not yet accepted are asked about first; nothing is sent and no step begins until answered.
+        bool asks = projectId is not null && AsksToAccept(commandSet, made.Workflow);
         ThreadEntry entry = new(id, TitleOf(text), now)
         {
             Workflow = workflow,
             CommandSet = commandSet,
-            State = ThreadState.Working,
+            State = asks ? ThreadState.NeedsYou : ThreadState.Working,
+            Reason = asks ? ThreadStateReason.Gate : ThreadStateReason.None,
             ModelAlias = made.Agent?.Agent.Model ?? settings.DefaultModelAlias,
             ProviderId = provider.Id.Value,
             ProjectId = projectId,
             Workspace = workspace,
             AwaitsBaseline = true,
         };
-        ActiveTurn turn = new(new CancellationTokenSource()) { Approval = approval };
+        ActiveTurn? turn = asks ? null : new(new CancellationTokenSource()) { Approval = approval };
         entry.Turn = turn;
         List<WriteOp> stepOps = [];
         PrepareStep(entry, begins: true, stepOps);
         List<WriteOp> ops =
         [
-            new InsertThread(new ThreadRecord(id, projectId, entry.Title, ThreadState.Working, ThreadStateReason.None, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
+            new InsertThread(new ThreadRecord(id, projectId, entry.Title, entry.State, entry.Reason, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
         ];
         if (made.Agent is Definitions.LoadedAgent loaded)
         {
@@ -706,7 +717,17 @@ internal sealed partial class ThreadEngine(
         // Section 4.2: the first step is sent its composed message; only the task is stored, as the user's message.
         // Feature 0016: a workflow that starts with a run or report step sends nothing; Saffron runs the step.
         string sent = workflow is null ? text : workflow.Running is null ? string.Empty : workflow.Compose();
-        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow?.Running is null ? null : sent.Length, walked: workflow?.Start);
+        string stepExecutionId = string.Empty;
+        RunId runId = default;
+        if (asks)
+        {
+            HoldForCommands(entry, text, workflow, ops);
+        }
+        else
+        {
+            (stepExecutionId, runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow?.Running is null ? null : sent.Length, walked: workflow?.Start);
+        }
+
         ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
         ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
 
@@ -719,7 +740,7 @@ internal sealed partial class ThreadEngine(
         catch
         {
             await undo().ConfigureAwait(false);
-            turn.Dispose();
+            turn?.Dispose();
             throw;
         }
 
@@ -728,13 +749,20 @@ internal sealed partial class ThreadEngine(
         if (!lifecycle.IsReady)
         {
             // The app began to quit while the thread was being made: its turn is paused like any other.
-            turn.Stop(StopReason.Pause);
+            turn?.Stop(StopReason.Pause);
         }
         else
         {
             // Feature 0029: its title is asked for now, in the background; the turn never waits on it. Before the turn is queued
             // below: deletion and quit wait for the call through the thread, so it is recorded before either can reach the turn.
             StartNaming(entry, text, approval);
+        }
+
+        if (turn is null)
+        {
+            // Feature 0034, AC-7: the card waits; its notification goes once the store holds it.
+            NotifyQuestion(entry);
+            return new ThreadStarted(new ThreadId(id));
         }
 
         _ = Task.Run(() => RunTurnAsync(entry, turn, sent, stepExecutionId, runId), CancellationToken.None);
@@ -1066,7 +1094,16 @@ internal sealed partial class ThreadEngine(
                 if (run.End is Completed { Returned: JsonElement named } finder && AtCommandFinder(entry))
                 {
                     // Feature 0034, AC-8: what command-finder named is kept before the walk goes on to the check before the change.
-                    run = run with { End = await TakeFoundCommandsAsync(entry, finder, named).ConfigureAwait(false) };
+                    FinderEnd taken = await TakeFoundCommandsAsync(entry, finder, named, executionId).ConfigureAwait(false);
+                    if (taken.Asks is IReadOnlyList<WriteOp> asks)
+                    {
+                        // AC-7: the cursor moves on to the next step, which waits on the acceptance card, in the same command.
+                        await FinishAsync(entry, turn, executionId, taken.End, run.Characters, ThreadStateReason.Gate, asks).ConfigureAwait(false);
+                        await AfterFoundCommandsStoredAsync(entry).ConfigureAwait(false);
+                        return;
+                    }
+
+                    run = run with { End = taken.End };
                 }
 
                 if (run.End is Completed { Returned: JsonElement measured })
@@ -1676,14 +1713,15 @@ internal sealed partial class ThreadEngine(
         ToolResultPayload payload = new(
             result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision), network ? true : null,
             registries is null ? null : [.. registries.Reached], registries?.ReachedMore is > 0 ? registries.ReachedMore : null,
-            registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null);
+            registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null,
+            open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
         ValueTask written;
         using (entry.Enter())
         {
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin }));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 
@@ -1702,9 +1740,9 @@ internal sealed partial class ThreadEngine(
             bool network = entry.Networked.Contains(open.CallId);
             ToolResultPayload payload = new(
                 open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, Decision: ToolDecisions.Of(decision),
-                Network: network ? true : null);
+                Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision, network)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision, network) { CommandOrigin = open.Origin }));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
             ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, 0, 0, openFor);
@@ -1782,7 +1820,8 @@ internal sealed partial class ThreadEngine(
 
     /// <param name="between">
     /// For a workflow step that completed and hands off, but whose next step is not begun (feature 0013, review of 4a, item 6,
-    /// and infosec I-3): the reason the thread stops with, between the two steps. Null otherwise.
+    /// and infosec I-3): the reason the thread stops with, between the two steps. Null otherwise. <see cref="ThreadStateReason.Gate"/>
+    /// (feature 0034, AC-8): it waits at <c>needs_you</c> on the card <paramref name="carried"/> asks, shown once stored.
     /// </param>
     /// <param name="carried">Writes a refused handoff made that this end must still make (infosec N-5); they go first.</param>
     private async Task FinishAsync(
@@ -1824,6 +1863,8 @@ internal sealed partial class ThreadEngine(
             ThreadState from = entry.State;
             (string outcome, ThreadState to, ThreadStateReason reason) = end switch
             {
+                // Feature 0034, AC-7 and AC-8: a step of Saffron's own handed off to a step that waits on the acceptance card.
+                Completed when between is ThreadStateReason.Gate => (StepOutcomes.Completed, ThreadState.NeedsYou, ThreadStateReason.Gate),
                 Completed when between is ThreadStateReason stopped => (StepOutcomes.Completed, ThreadState.Stopped, stopped),
                 Completed => (StepOutcomes.Completed, ThreadState.Done, ThreadStateReason.None),
                 Failed => (StepOutcomes.Failed, ThreadState.Failed, ThreadStateReason.None),

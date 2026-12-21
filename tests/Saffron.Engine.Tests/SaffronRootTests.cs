@@ -402,6 +402,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+        await _fixture.AcceptCommandsFileAsync(_projectId, "check: exit 0\n");
 
         IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
 
@@ -754,6 +755,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         await _fixture.StartAsync();
         string project = await AddProjectAsync();
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: test -f fixed.txt\n");
+        await _fixture.AcceptCommandsFileAsync(_projectId, "check: test -f fixed.txt\n");
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
         {

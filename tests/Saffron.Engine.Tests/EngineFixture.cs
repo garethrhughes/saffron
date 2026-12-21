@@ -214,6 +214,17 @@ public sealed class EngineFixture : IAsyncDisposable
         return StartAsync();
     }
 
+    /// <summary>
+    /// Feature 0034, AC-7: the user accepted the project's <c>.saffron/commands.yml</c> holding <paramref name="text"/>, as the
+    /// card's Accept stores it, so a thread there starts without the card.
+    /// </summary>
+    public async Task AcceptCommandsFileAsync(string projectId, string text) =>
+        await Store.WriteAsync(
+            new Saffron.Core.Storage.WriteCommand(
+                [new Saffron.Core.Storage.AcceptProjectCommandsFile(projectId, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))))],
+                Flush: true),
+            CancellationToken.None);
+
     public async Task<ThreadId> StartThreadAsync(string text = "Hello")
     {
         StartThreadResult result = await Engine.Threads.StartAsync(new ScratchpadSource(), text, CancellationToken.None);

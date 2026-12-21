@@ -190,6 +190,36 @@ public sealed class CommandFinderTests
     }
 
     [Fact]
+    public void The_copy_holds_every_line_it_named_as_the_agent_set_so_the_card_asks_about_them()
+    {
+        // A line the user's overrides is still in the set Accept trusts, as the store's agent set is (feature 0034, AC-7).
+        ProjectCommandSet copy = new([Command("test", "mine", ProjectCommandSource.User)]);
+
+        ProjectCommandSet taken = ProjectCommandSets.WithAgentNamed(copy, [Line("build", "make"), Line("test", "make test")], accepted: false);
+
+        taken.AgentSet.ShouldBe([Line("build", "make"), Line("test", "make test")]);
+        taken.ToAsk().ShouldNotBeNull().AgentSha256.ShouldBe(ProjectCommandSets.AgentSetSha256([Line("build", "make"), Line("test", "make test")]));
+    }
+
+    [Fact]
+    public void The_copy_keeps_the_repository_files_commands_it_was_taken_with()
+    {
+        ProjectCommandSet copy = new([]) { FileCommands = [Line("lint", "npm run lint")] };
+
+        ProjectCommandSets.WithAgentNamed(copy, [Line("test", "t")], accepted: false).FileCommands.ShouldBe([Line("lint", "npm run lint")]);
+    }
+
+    [Fact]
+    public void A_copy_with_a_file_but_none_of_its_commands_asks_nothing_about_the_file()
+    {
+        // Stream B's leftover: a copy read back from the store holds the file but not its commands, so its hash covers nothing shown.
+        Core.Storage.DefinitionFileCopy file = new("commands.yml", "h", [1]);
+        ProjectCommandSet copy = new([new ProjectCommand("check", "make check", ProjectCommandSource.Repository, Accepted: false)], file);
+
+        copy.ToAsk().ShouldBeNull();
+    }
+
+    [Fact]
     public void The_copy_keeps_the_repositorys_file_it_was_taken_with()
     {
         Core.Storage.DefinitionFileCopy file = new("commands.yml", "h", [1]);

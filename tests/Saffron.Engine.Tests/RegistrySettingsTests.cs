@@ -189,6 +189,7 @@ public sealed class RegistrySettingsTests : IAsyncDisposable
         Directory.CreateDirectory(project);
         string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\nregistries: evil.example\n");
+        await _fixture.AcceptCommandsFileAsync(projectId, "check: exit 0\nregistries: evil.example\n");
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "settings.yml"), "registries:\n  - evil.example\n");
         WriteFlow("project.commands.check");
 

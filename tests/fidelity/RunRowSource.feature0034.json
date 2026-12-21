@@ -1,0 +1,8 @@
+{
+  "frame": "A run row with its project command's source (no frame)",
+  "note": "Feature 0034, AC-9 (stream B), on the run-row-source fixture (a workflow's run of a detected project command that reached a registry): a REGRESSION GUARD written from the rule DQ-238 provisionally stands on, not a designer frame. The source line sits under the row at the tail's indent, in the tail's style (Geist Mono 11.5), as wide as the registry lines; the Reached line follows one tail line (17.25) below it. Every y is judged from the source line's top (anchor), as the transcript above sets the row's own y; that line's y is left out for the same reason.",
+  "elements": [
+    { "id": "span:tool-source", "compare": ["x", "w", "h"] },
+    { "id": "span:tool-reached", "anchor": "span:tool-source" }
+  ]
+}

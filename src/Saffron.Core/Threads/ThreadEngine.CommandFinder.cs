@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -56,26 +57,33 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
+    /// How <c>command-finder</c>'s turn ends: <see cref="End"/>, and when the thread waits on the acceptance card,
+    /// <see cref="Asks"/>, the writes the turn's end carries (nothing of them is written yet).
+    /// </summary>
+    private sealed record FinderEnd(TurnEnd End, IReadOnlyList<WriteOp>? Asks = null);
+
+    /// <summary>
     /// <c>command-finder</c> completed with <paramref name="returned"/>: its usable commands are stored as the project's agent-named
     /// set, and this thread's copy takes them, unaccepted unless the user accepted this exact set before; the project is marked
-    /// as tried under its marker files' fingerprint, found or not. <see cref="AfterAgentNamedCommands"/> adds to the same command.
-    /// A workflow whose required commands are still missing fails closed here, before any step of its own runs; anything else
-    /// carries on, with no check when none was found (ADR 0064).
+    /// as tried under its marker files' fingerprint, found or not. When the copy then has commands to accept and the walk goes
+    /// on to a step, <see cref="AfterAgentNamedCommands"/> asks: the writes go with the turn's end, which hands off to that step
+    /// and waits on the card (AC-7). Otherwise they are written here. A workflow whose required commands are still missing fails
+    /// closed here, before any step of its own runs; anything else carries on, with no check when none was found (ADR 0064).
     /// </summary>
-    private async Task<TurnEnd> TakeFoundCommandsAsync(ThreadEntry entry, Completed completed, JsonElement returned)
+    private async Task<FinderEnd> TakeFoundCommandsAsync(ThreadEntry entry, Completed completed, JsonElement returned, string stepExecutionId)
     {
         if (entry.ProjectId is not string projectId)
         {
             // Not reached: the step is put only before a project thread's workflow.
-            return completed;
+            return new FinderEnd(completed);
         }
 
         FoundCommands found = CommandFinder.Found(returned);
         StoredProjectCommands stored = await store.ReadProjectCommandsAsync(projectId, CancellationToken.None).ConfigureAwait(false);
-
         List<WriteOp> ops = [new RecordCommandFinderRan(projectId, CommandFinder.RanUnder(stored.State))];
         ProjectCommandSet before;
         bool missing;
+        bool asks = false;
         lock (entry.Gate)
         {
             before = entry.CommandSet;
@@ -84,10 +92,21 @@ internal sealed partial class ThreadEngine
                 bool accepted = string.Equals(ProjectCommandSets.AgentSetSha256(found.Commands), stored.State.AcceptedAgentSha256, StringComparison.Ordinal);
                 ops.Add(new SetAgentProjectCommands(projectId, found.Commands));
                 ReplaceFoundCommandCopy(entry, ProjectCommandSets.WithAgentNamed(before, found.Commands, accepted), ops);
-                AfterAgentNamedCommands(entry, ops);
             }
 
             missing = entry.Workflow!.Definition.RequiredProjectCommands().Any(name => !entry.CommandSet.Lines.ContainsKey(name));
+            if (!missing && found.Commands.Count > 0)
+            {
+                asks = AfterAgentNamedCommands(entry, returned, stepExecutionId, ops);
+            }
+        }
+
+        string outcome = found.Blocked ? "blocked" : found.HasCheck ? "found" : found.Commands.Count > 0 ? "no_check" : "none";
+        string names = string.Join(',', found.Commands.Select(command => command.Name));
+        CommandsFound(logger, outcome, names, found.Commands.Count, found.Dropped);
+        if (asks)
+        {
+            return new FinderEnd(completed, ops);
         }
 
         try
@@ -104,46 +123,47 @@ internal sealed partial class ThreadEngine
             }
 
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-            return new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode);
+            return new FinderEnd(new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode));
         }
 
-        _ = await projects.ReadCommandsAsync(projectId, CancellationToken.None).ConfigureAwait(false);
-        string outcome = found.Blocked ? "blocked" : found.HasCheck ? "found" : found.Commands.Count > 0 ? "no_check" : "none";
-        string names = string.Join(',', found.Commands.Select(command => command.Name));
-        CommandsFound(logger, outcome, names, found.Commands.Count, found.Dropped);
+        await AfterFoundCommandsStoredAsync(entry).ConfigureAwait(false);
 
         // Not retryable: it would look at the same files again. The user names the check, then starts a new thread.
-        return missing ? new Failed(RunErrorKind.RunFailed, Retryable: false, RetryAfter: null, NoCheckFoundCode) : completed;
+        return new FinderEnd(missing ? new Failed(RunErrorKind.RunFailed, Retryable: false, RetryAfter: null, NoCheckFoundCode) : completed);
+    }
+
+    /// <summary>The project's commands as stored, read again for the next thread's start and the listings.</summary>
+    private async Task AfterFoundCommandsStoredAsync(ThreadEntry entry)
+    {
+        if (entry.ProjectId is string projectId)
+        {
+            _ = await projects.ReadCommandsAsync(projectId, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
-    /// The thread's copy becomes <paramref name="set"/>, in memory and in the caller's command, and the workflow's run steps
-    /// read it. Under the thread's lock. The shape of stream B's <c>ReplaceCommandCopy</c>, which this becomes at the merge, with
-    /// the workflow's commands set after it.
+    /// The thread's copy becomes <paramref name="set"/>, in memory and in the caller's command (<see cref="ReplaceCommandCopy"/>),
+    /// and the workflow's walker and run steps read it (the review of stream B's deferred Major). Under the thread's lock.
     /// </summary>
     private static void ReplaceFoundCommandCopy(ThreadEntry entry, ProjectCommandSet set, List<WriteOp> ops)
     {
-        entry.CommandSet = set;
+        // A set whose agent commands wait for acceptance holds the set its hash covers, or the card could never ask (AC-7).
+        Debug.Assert(
+            !set.ToAccept.Any(command => command.Source == ProjectCommandSource.Agent) || set.AgentSet.Count > 0,
+            "Agent commands to accept with no agent set: the acceptance card would not ask.");
+        ReplaceCommandCopy(entry, set, ops);
         entry.Workflow!.Commands = set.Lines;
-        ops.Add(new ReplaceThreadProjectCommands(entry.Id, set.All));
     }
 
     /// <summary>
     /// Feature 0034, AC-8 and AC-7: the one place between <c>command-finder</c>'s commands being in this thread's copy (its
-    /// agent-named commands unaccepted unless this exact set was accepted before) and the check before the change. Under the
-    /// thread's lock, adding to the command that stores them. Returns whether the thread is held for the user: false until the
-    /// acceptance card (stream B's <c>AskToAcceptCommands</c>) is called here.
+    /// agent-named commands unaccepted unless this exact set was accepted before) and the check before the change. When the walk
+    /// from <paramref name="returned"/> goes on to a step and the copy has something to ask, asks the acceptance card
+    /// (<see cref="AskToAcceptCommands"/>) in <paramref name="ops"/>, and returns true: the caller's turn end hands off to that
+    /// step without beginning it and waits at <c>needs_you</c> (<c>gate</c>). Under the thread's lock.
     /// </summary>
-    /// <remarks>
-    /// At the merge: when the card is asked, the same command moves the cursor to the next step without its
-    /// <c>step_started</c> and rests the thread at <c>needs_you</c> (<c>gate</c>); the card is shown once the store holds it.
-    /// </remarks>
-    private static bool AfterAgentNamedCommands(ThreadEntry entry, List<WriteOp> ops)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        ArgumentNullException.ThrowIfNull(ops);
-        return false;
-    }
+    private bool AfterAgentNamedCommands(ThreadEntry entry, JsonElement returned, string stepExecutionId, List<WriteOp> ops) =>
+        entry.Workflow is { Current: not null } workflow && workflow.AfterStep(returned).Stop == WalkStop.Step && AskToAcceptCommands(entry, stepExecutionId, ops);
 
     // AC-12: the outcome, the names and the counts; never a line, nor what the agent wrote.
     [LoggerMessage(EventId = 1270, Level = LogLevel.Information, Message = "command-finder: {Outcome}; commands {Names}; {Kept} kept, {Dropped} dropped")]

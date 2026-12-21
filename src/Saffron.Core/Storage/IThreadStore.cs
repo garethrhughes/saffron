@@ -140,17 +140,17 @@ public sealed record AcceptAgentProjectCommands(string ProjectId, string Sha256)
 public sealed record RecordCommandFinderRan(string ProjectId, string Fingerprint) : WriteOp;
 
 /// <summary>
-/// Feature 0034, AC-8: the thread's copy of its project's commands is now exactly <paramref name="Commands"/>, taken again once
-/// <c>command-finder</c> named some. Only that thread's copy changes.
-/// </summary>
-public sealed record ReplaceThreadProjectCommands(string ThreadId, IReadOnlyList<Projects.ProjectCommand> Commands) : WriteOp;
-
-/// <summary>
 /// Feature 0034, AC-4 (ADR 0074 point 8): the thread's copy of its project's effective commands, each with its source and
 /// acceptance, in order. Written in the same command as the thread's <see cref="InsertThread"/>, for a project thread; goes
 /// with the thread. The repository's file itself is the <c>commands</c> copy (<see cref="InsertThreadCommands"/>).
 /// </summary>
 public sealed record InsertThreadProjectCommands(string ThreadId, IReadOnlyList<Projects.ProjectCommand> Commands) : WriteOp;
+
+/// <summary>
+/// Feature 0034, AC-7 and AC-8: a thread's copy of its project's commands, replaced whole: when the user accepts them on the
+/// card, or a step of Saffron's own names them mid-thread. Writes the copy's marker row when the thread had none.
+/// </summary>
+public sealed record ReplaceThreadProjectCommands(string ThreadId, IReadOnlyList<Projects.ProjectCommand> Commands) : WriteOp;
 
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>; goes with the thread (cascade).</summary>
 public sealed record InsertWorkspace(WorkspaceRecord Workspace) : WriteOp;

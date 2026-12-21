@@ -47,6 +47,18 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private async Task<SendBlock> AnswerGateCoreAsync(ThreadEntry entry, long requestSeq, GateAnswer answer, CancellationToken cancellationToken)
     {
+        bool commandsCard;
+        lock (entry.Gate)
+        {
+            commandsCard = entry.GateCard is { Kind: GateCardKind.ProjectCommands };
+        }
+
+        if (commandsCard)
+        {
+            // Feature 0034, AC-7: Saffron's own question about the project's commands takes Accept or Not now.
+            return await AnswerCommandsAsync(entry, requestSeq, answer.Decision, cancellationToken).ConfigureAwait(false);
+        }
+
         bool stops = answer.Decision == GateAnswers.Stop;
 
         // Stop runs nothing, so the provider is not checked for it.
@@ -262,7 +274,7 @@ internal sealed partial class ThreadEngine
         StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(RequestPayload.ForGate(gate.StepId), EventJson.Default.RequestPayload), execution);
         ops.Add(new AppendEvent(request));
         entry.GateExecution = execution;
-        entry.GateCard = GateCardOf(workflow, gate, request.Seq);
+        entry.GateCard = GateCardOf(workflow, gate, request.Seq, CheckOriginOf(entry));
     }
 
     /// <summary>
@@ -283,20 +295,29 @@ internal sealed partial class ThreadEngine
         }
 
         entry.GateExecution = asked[0].StepExecutionId;
-        entry.GateCard = GateCardOf(workflow, gate, asked[0].Seq);
+        entry.GateCard = GateCardOf(workflow, gate, asked[0].Seq, CheckOriginOf(entry));
         return true;
     }
 
+    /// <summary>Feature 0034, AC-9: where the thread's starting check's line came from. Under the thread's lock or before it is shared.</summary>
+    private static ProjectCommandOrigin CheckOriginOf(ThreadEntry entry) =>
+        entry.CommandSet.Find(StartingCheck.Command) is Projects.ProjectCommand check ? Projects.ProjectCommandSets.OriginOf(check.Source) : ProjectCommandOrigin.Repository;
+
     /// <summary>The sign-off card (section 5; DQ-10): each shown field as the returned block draws it, read from the outputs now.</summary>
     /// <remarks>Its hint names the agent Request changes goes to, and the loop's round and cap (ThreadCards).</remarks>
-    private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq)
+    /// <param name="checkOrigin">For Saffron's own gate: where the check's line came from (feature 0034, AC-9).</param>
+    private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq, ProjectCommandOrigin checkOrigin)
     {
         if (gate.Own)
         {
-            // Feature 0023, AC-9: the check's last lines, Carry on and Stop.
+            // Feature 0023, AC-9: the check's last lines, Carry on and Stop; feature 0034, AC-9: and where the check came from.
             string output = workflow.Outputs.TryGetValue(StartingCheck.StepId, out JsonElement ran) ? StartingCheck.OutputOf(ran) : string.Empty;
             JsonElement lines = JsonSerializer.SerializeToElement(SaffronPreamble.LastLines(output), EventJson.Default.String);
-            return new GateCard(requestSeq, gate.StepId, [EventProjection.ShownField(RunStepOutput.OutputField, "text", lines)], gate.Answers) { Kind = GateCardKind.CheckFailsBefore };
+            return new GateCard(requestSeq, gate.StepId, [EventProjection.ShownField(RunStepOutput.OutputField, "text", lines)], gate.Answers)
+            {
+                Kind = GateCardKind.CheckFailsBefore,
+                CheckOrigin = checkOrigin,
+            };
         }
 
         LoopBlock? loop = workflow.Walker.LoopAround(workflow.Frames);

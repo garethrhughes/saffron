@@ -23,6 +23,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
     private const string CommandsKind = "commands";
     private const string CommandsFileName = "commands.yml";
 
+
     /// <summary>A project command's source as <c>project_command</c> and <c>thread_project_command</c> keep it (feature 0034).</summary>
     private const string SourceDetected = "detected";
     private const string SourceAgent = "agent";
@@ -474,6 +475,19 @@ public sealed partial class SqliteThreadStore : IThreadStore
         SourceUser => ProjectCommandSource.User,
         _ => null,
     };
+
+
+    /// <summary>Feature 0034, AC-4: a thread's copy's rows, in its order.</summary>
+    private void InsertThreadCommandRows(SqliteTransaction transaction, string threadId, IReadOnlyList<ProjectCommand> commands)
+    {
+        for (int index = 0; index < commands.Count; index++)
+        {
+            ProjectCommand taken = commands[index];
+            Execute(
+                transaction, "INSERT INTO thread_project_command (thread_id, name, command, source, accepted, position) VALUES ($a, $b, $c, $d, $e, $f)",
+                threadId, taken.Name, taken.Line, NameOf(taken.Source), taken.Accepted ? 1 : 0, index);
+        }
+    }
 
     private static string NameOf(ProjectCommandSource source) => source switch
     {
@@ -1160,14 +1174,14 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     "INSERT INTO project_commands_state (project_id, finder_fingerprint) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET finder_fingerprint = excluded.finder_fingerprint", // nosemgrep: csharp-sqli (a constant; every value is bound)
                     ran.ProjectId, ran.Fingerprint);
                 break;
-            case ReplaceThreadProjectCommands retaken:
-                Execute(transaction, "DELETE FROM thread_project_command WHERE thread_id = $a", retaken.ThreadId);
-                Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a) ON CONFLICT (thread_id) DO NOTHING", retaken.ThreadId);
-                InsertThreadProjectCommandRows(transaction, retaken.ThreadId, retaken.Commands);
-                break;
             case InsertThreadProjectCommands threadCommands:
                 Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a)", threadCommands.ThreadId);
-                InsertThreadProjectCommandRows(transaction, threadCommands.ThreadId, threadCommands.Commands);
+                InsertThreadCommandRows(transaction, threadCommands.ThreadId, threadCommands.Commands);
+                break;
+            case ReplaceThreadProjectCommands replacedCommands:
+                Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a) ON CONFLICT (thread_id) DO NOTHING", replacedCommands.ThreadId);
+                Execute(transaction, "DELETE FROM thread_project_command WHERE thread_id = $a", replacedCommands.ThreadId);
+                InsertThreadCommandRows(transaction, replacedCommands.ThreadId, replacedCommands.Commands);
                 break;
             case InsertWorkspace { Workspace: var workspace }:
                 Execute(
@@ -1224,18 +1238,6 @@ public sealed partial class SqliteThreadStore : IThreadStore
         }
 
         return events;
-    }
-
-    /// <summary>A thread's copy of its project's commands, in order (feature 0034, AC-4 and AC-8).</summary>
-    private void InsertThreadProjectCommandRows(SqliteTransaction transaction, string threadId, IReadOnlyList<ProjectCommand> commands)
-    {
-        for (int index = 0; index < commands.Count; index++)
-        {
-            ProjectCommand taken = commands[index];
-            Execute(
-                transaction, "INSERT INTO thread_project_command (thread_id, name, command, source, accepted, position) VALUES ($a, $b, $c, $d, $e, $f)",
-                threadId, taken.Name, taken.Line, NameOf(taken.Source), taken.Accepted ? 1 : 0, index);
-        }
     }
 
     /// <summary>Runs one statement. Parameters are named $a, $b, ... in the order given; every value is bound, none is in the text.</summary>

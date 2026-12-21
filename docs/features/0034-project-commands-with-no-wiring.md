@@ -1,7 +1,7 @@
 # 0034 — Project commands with no wiring
 
 **Date:** 2026-12-21
-**Status:** Planned
+**Status:** In Progress
 **Source:** Issue #28 and its three comments. The owner, 2026-12-15: "I want to be able to open saffron on any repo and for it
 to be able to work without anyone having to manually wire up any commands". The owner's answers of 2026-12-21: "Only to
 choose" (CI files) and "Accept once" (agent-named commands).
@@ -94,7 +94,7 @@ on, or delete explicitly; a test proves it either way.
   unaccepted one. The fence and the "run it exactly" line are unchanged.
 - **AC-6. Allow for this thread.** It is offered for a project command, whether a run step's or an agent's exact call of a
   listed line, only when that command's source is `detected` or `user`, or `repository` or `agent` and accepted. Feature
-  0026's last-commit rule still applies to `repository` lines. Otherwise the card offers Allow once and Deny. A test covers
+  0026's last-commit rule still applies to `repository` lines. Otherwise the card offers Allow once and Deny. *As built:* that holds for a run step; an agent's call of a line that is not listed is an ordinary command, asked as one under features 0003 and 0031 (a plain line can still be kept by its exact text, as any command can). A thread rule for a listed command is keyed by its name and exact line and consulted only for a listed command, so it never covers the same line from an unaccepted source. A test covers
   each source in both states.
 - **AC-7. The acceptance card.** At a thread's start in a project, the card appears when the repository's file is present
   and its SHA-256 is not the accepted one, or when the copy holds `agent` commands whose set hash is not accepted. It comes

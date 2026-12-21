@@ -210,14 +210,13 @@ public sealed class CommandFinderTests : IAsyncDisposable
 
         ThreadId thread = await StartWorkflowAsync();
         await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        await CardAsync(view);
 
-        // Stored, and taken into the copy, before the check before the change asks.
+        // Stored, and taken into the copy, before the card and the check before the change ask.
         (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).Commands.Where(command => command.Source == ProjectCommandSource.Agent).ShouldBe(
             [Agent("build", "exit 0"), Agent("test", "exit 0"), Agent("check", "exit 0 && exit 0")]);
         (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token))!.ShouldContain(
             new ProjectCommand("check", "exit 0 && exit 0", ProjectCommandSource.Agent, Accepted: false));
-        CommandOf(view.Approval!).ShouldBe("exit 0 && exit 0");
     }
 
     [Fact]
@@ -238,6 +237,141 @@ public sealed class CommandFinderTests : IAsyncDisposable
 
         (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token))!.ShouldContain(
             new ProjectCommand("check", "exit 0 && exit 0", ProjectCommandSource.Agent, Accepted: true));
+
+        // Nothing to ask: the check before the change asks to run straight away.
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request' AND json_extract(payload_json, '$.kind') = 'project_commands'").ShouldBe(["0"]);
+        Steps().ShouldBe([CommandFinder.StepId, StartingCheck.StepId]);
+    }
+
+    // --- the acceptance card (AC-7) after it
+
+    [Fact]
+    public async Task What_it_named_waits_on_the_acceptance_card_before_the_check_before_the_change()
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        GateCard card = await CardAsync(view);
+
+        Steps().ShouldBe([CommandFinder.StepId]);
+        view.Header!.State.ShouldBe(ThreadState.NeedsYou);
+        card.Commands.Select(command => (command.Name, command.Line, command.Origin)).ShouldBe(
+            [("build", "exit 0", ProjectCommandOrigin.Agent), ("test", "exit 0", ProjectCommandOrigin.Agent), ("check", "exit 0 && exit 0", ProjectCommandOrigin.Agent)],
+            ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData(GateAnswers.Accept)]
+    [InlineData(GateAnswers.NotNow)]
+    public async Task Either_answer_runs_what_it_named_in_the_check_before_the_change_and_the_workflows_own_check(string answer)
+    {
+        // The deferred Major on stream B: the copy the workflow's walker and run steps read is the one the finder replaced.
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+
+        ThreadId thread = await StartWorkflowAsync();
+        IReadOnlyList<string> ran = await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done, answer);
+
+        Steps().ShouldBe([CommandFinder.StepId, StartingCheck.StepId, "developer", "tests", "reviewer"]);
+        ran.ShouldBe(["exit 0 && exit 0", "exit 0 && exit 0"]);
+        OutputField("tests", "exit_code").ShouldBe("0");
+    }
+
+    [Theory]
+    [InlineData(GateAnswers.Accept, true)]
+    [InlineData(GateAnswers.NotNow, false)]
+    public async Task The_preamble_lists_what_it_named_only_once_accepted(string answer, bool listed)
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+
+        ThreadId thread = await StartWorkflowAsync();
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done, answer);
+
+        _fixture.Provider.Requests[1].UserMessage.Contains("exit 0 && exit 0", StringComparison.Ordinal).ShouldBe(listed);
+    }
+
+    [Theory]
+    [InlineData(GateAnswers.Accept, true)]
+    [InlineData(GateAnswers.NotNow, false)]
+    public async Task Allow_for_this_thread_is_offered_for_what_it_named_only_once_accepted(string answer, bool offered)
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        GateCard card = await CardAsync(view);
+        (await Threads.AnswerGateAsync(thread, card.RequestSeq, new GateAnswer(answer), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        (view.Approval!.Offer == ApprovalOfferKind.ForThread).ShouldBe(offered);
+    }
+
+    [Fact]
+    public async Task A_restart_while_the_card_waits_shows_the_same_card_and_goes_on_from_the_same_step()
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+        ThreadId thread = await StartWorkflowAsync();
+        IReadOnlyList<CommandToAccept> before;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            before = (await CardAsync(view)).Commands;
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView after = _fixture.Observe(thread);
+        GateCard again = await CardAsync(after);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        IReadOnlyList<string> ran = await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        again.Commands.ShouldBe(before);
+        Steps().ShouldBe([CommandFinder.StepId, StartingCheck.StepId, "developer", "tests", "reviewer"]);
+        ran.ShouldBe(["exit 0 && exit 0", "exit 0 && exit 0"]);
+    }
+
+    [Theory]
+    [InlineData(GateAnswers.Accept)]
+    [InlineData(GateAnswers.NotNow)]
+    public async Task A_restart_after_the_answer_runs_the_same_check(string answer)
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+        ThreadId thread = await StartWorkflowAsync();
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            GateCard card = await CardAsync(view);
+            (await Threads.AnswerGateAsync(thread, card.RequestSeq, new GateAnswer(answer), Token)).ShouldBe(SendBlock.None);
+            await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        }
+
+        // The project's store changes; the thread keeps the copy it took.
+        await _fixture.Store.WriteAsync(new Core.Storage.WriteCommand([new Core.Storage.SetAgentProjectCommands(_projectId, [new("check", "exit 7")])], Flush: true), Token);
+        await _fixture.StartAfterAKillAsync();
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        IReadOnlyList<string> ran = await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        ran.ShouldBe(["exit 0 && exit 0", "exit 0 && exit 0"]);
+    }
+
+    [Fact]
+    public async Task With_the_provider_unavailable_accept_still_runs_the_check_before_the_change_which_never_uses_it()
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        GateCard card = await CardAsync(view);
+        await _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, Core.Secrets.SecretPrompt.Never, Token);
+
+        (await Threads.AnswerGateAsync(thread, card.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        CommandOf(view.Approval!).ShouldBe("exit 0 && exit 0");
     }
 
     [Fact]
@@ -340,6 +474,21 @@ public sealed class CommandFinderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_required_check_still_missing_beside_other_commands_fails_closed_and_asks_nothing()
+    {
+        // Nothing would run what the card asks about: the thread fails as it does with nothing found.
+        Flow(RequiredCheck);
+        await StartAndAddAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"build":"exit 0","test":"","lint":"","install":""}"""));
+
+        ThreadId thread = await StartWorkflowAsync();
+        await RunToAsync(thread, ThreadState.Failed);
+
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);
+        (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).Commands.ShouldBe([Agent("build", "exit 0")]);
+    }
+
+    [Fact]
     public async Task After_a_required_check_was_not_found_a_later_thread_is_refused_as_before()
     {
         Flow(RequiredCheck);
@@ -409,15 +558,14 @@ public sealed class CommandFinderTests : IAsyncDisposable
         ThreadId thread = await StartWorkflowAsync();
         await using (ThreadView view = _fixture.Observe(thread))
         {
-            await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+            await CardAsync(view);
         }
 
-        // The project's store changes; the thread keeps the copy it took.
+        // The project's store changes; the thread keeps the copy it took, and waits on the card again.
         await _fixture.Store.WriteAsync(new Core.Storage.WriteCommand([new Core.Storage.SetAgentProjectCommands(_projectId, [new("check", "exit 7")])], Flush: true), Token);
         await _fixture.StartAfterAKillAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
-        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
 
         Steps().Count(step => step == CommandFinder.StepId).ShouldBe(1);
@@ -510,21 +658,42 @@ public sealed class CommandFinderTests : IAsyncDisposable
         await view.WaitForStateAsync(state);
     }
 
-    /// <summary>Answers each approval as it is asked, until the thread rests at <paramref name="state"/>.</summary>
-    private async System.Threading.Tasks.Task AnswerEveryApprovalAsync(ThreadId thread, ApprovalAnswer answer, ThreadState state)
+    /// <summary>
+    /// Answers each approval as it is asked, and the acceptance card with <paramref name="card"/>, until the thread rests at
+    /// <paramref name="state"/>. Returns the command of each approval, in order.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> AnswerEveryApprovalAsync(ThreadId thread, ApprovalAnswer answer, ThreadState state, string card = GateAnswers.Accept)
     {
         await using ThreadView view = _fixture.Observe(thread);
+        List<string> asked = [];
         while (true)
         {
-            await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null || (seen.Header?.State == state && seen.Approval is null));
-            if (view.Approval is not ApprovalCard card)
+            // Not refuted on rest: the card's needs_you is posted before the card, which waits for the store.
+            await view.WaitForAsync(seen => seen.Approval is not null || seen.Gate is { Kind: GateCardKind.ProjectCommands }
+                || (seen.Header?.State == state && seen.Approval is null && seen.Gate is null));
+            if (view.Gate is { Kind: GateCardKind.ProjectCommands } commands)
             {
-                return;
+                (await Threads.AnswerGateAsync(thread, commands.RequestSeq, new GateAnswer(card), Token)).ShouldBe(SendBlock.None);
+                await view.WaitForAsync(seen => seen.Gate is null);
+                continue;
             }
 
-            (await Threads.AnswerAsync(thread, card.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-            await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq);
+            if (view.Approval is not ApprovalCard approval)
+            {
+                return asked;
+            }
+
+            asked.Add(CommandOf(approval));
+            (await Threads.AnswerAsync(thread, approval.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForAsync(seen => seen.Approval?.RequestSeq != approval.RequestSeq);
         }
+    }
+
+    /// <summary>Waits for the acceptance card and returns it.</summary>
+    private static async Task<GateCard> CardAsync(ThreadView view)
+    {
+        await view.WaitForAsync(seen => seen.Gate is { Kind: GateCardKind.ProjectCommands });
+        return view.Gate!;
     }
 
     private async Task<StagesView> StagesAsync(ThreadId thread)
