@@ -1,7 +1,7 @@
 # 0034 — Project commands with no wiring
 
 **Date:** 2026-12-21
-**Status:** In Progress
+**Status:** Implemented (2026-12-21). Reviewer and infosec passed; R-084, R-085 and ADR 0074 point 6's confirmation are with the owner
 **Source:** Issue #28 and its three comments. The owner, 2026-12-15: "I want to be able to open saffron on any repo and for it
 to be able to work without anyone having to manually wire up any commands". The owner's answers of 2026-12-21: "Only to
 choose" (CI files) and "Accept once" (agent-named commands).
@@ -206,3 +206,20 @@ they run the repository's own scripts and build files: a `package.json` `test` s
 A cloned repository therefore controls what an allowed `npm test` or `make test` does. Feature 0031's Builds and tests
 already allows the same kind of command (R-083), and the sandbox, the network rules and the git guard still hold.
 `make test` and `make check` are new: R-083's list does not cover them.
+
+## As built
+
+Built 2026-12-21 in six streams, each reviewed by `reviewer` before it merged to `main`:
+- A1: detection (`CommandDetection`, `MarkerFileReader`). Reviewer BLOCK (catastrophic backtracking), then PASS WITH COMMENTS.
+- A2: the store, precedence and the thread's copy (migration 0013). BLOCK (test gaps), then PASS WITH COMMENTS.
+- D1: the Commit panel callout (DQ-240) and the nested-round mark (DQ-241). PASS WITH COMMENTS.
+- B: listing and Allow for this thread by source, the acceptance card (DQ-237), sources shown (DQ-238). BLOCK (Accept trusted
+  lines the card never showed), then PASS WITH COMMENTS.
+- C: `command-finder` (DQ-239; migration 0014). BLOCK (an untested restart path), then PASS WITH COMMENTS over four rounds.
+- E: infosec's fixes (caps, no lockfile written, the card checked against what it showed).
+
+Infosec: APPROVED WITH EXCEPTION over the whole part (R-084 reworded, R-085 added). Decisions taken while building are in
+[ADR 0074's amendment](../decisions/0074-project-commands-with-no-wiring.md) and the *As built* notes above. The full suite
+passed 8,944 tests at the final merge; Semgrep (p/csharp, p/secrets, p/security-audit) found nothing on the 49 changed source
+files. Every sentence added is provisional under DQ-237 to DQ-241. The Settings, Projects section (point 10, DQ-242) is the
+later feature.
