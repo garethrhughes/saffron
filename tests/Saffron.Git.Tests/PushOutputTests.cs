@@ -71,6 +71,33 @@ public sealed class PushOutputTests
     }
 
     [Theory]
+    [InlineData("remote: Permission denied to read the wiki\nerror: failed to push some refs to '/tmp/r.git'")]
+    [InlineData("remote: Could not resolve host: ci.internal\nerror: failed to push some refs to '/tmp/r.git'")]
+    public void What_the_remote_printed_does_not_choose_the_code(string error)
+    {
+        PushPorcelain.Refusal(status: null, error).Code.ShouldBe(PushCodes.Failed);
+    }
+
+    private static readonly PushDestination Destination = new("origin", "saffron/tidy-0193a6", "saffron/tidy-0193a6", UpstreamSet: false, new string('a', 40), DestinationKnown: false, CommitsAhead: null);
+
+    [Fact]
+    public void A_ref_git_shows_as_made_is_reported_pushed_even_when_git_then_exits_non_zero()
+    {
+        GitRun run = new(1, System.Text.Encoding.UTF8.GetBytes(Porcelain("*\t" + Ref + "\t[new branch]")), "error: could not write config", TimedOut: false, OutputTooLarge: false);
+
+        GitTool.PushResult(run, Destination, hooksRan: false, setUpstream: true).ShouldBe(
+            new GitPushed("origin", "saffron/tidy-0193a6", "saffron/tidy-0193a6", new string('a', 40), PushedAs.Created, HooksRan: false, SetUpstream: true));
+    }
+
+    [Fact]
+    public void A_run_that_timed_out_with_no_refs_line_is_timed_out()
+    {
+        GitPushOutcome outcome = GitTool.PushResult(new GitRun(-1, [], string.Empty, TimedOut: true, OutputTooLarge: false), Destination, hooksRan: false, setUpstream: false);
+
+        outcome.ShouldBe(new GitPushRefused(PushCodes.TimedOut, Reason: null));
+    }
+
+    [Theory]
     [InlineData("fatal: unable to access 'https://ada:s3cret@example.com/r.git/': error", "unable to access 'https://example.com/r.git/': error")]
     [InlineData("fatal: Authentication failed for 'https://ghp_token123@github.com/a/b.git/'", "Authentication failed for 'https://github.com/a/b.git/'")]
     [InlineData("fatal: Authentication failed for 'https://ada:p@ss@github.com/a/b.git/'", "Authentication failed for 'https://github.com/a/b.git/'")]

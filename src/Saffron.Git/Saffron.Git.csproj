@@ -4,6 +4,8 @@
        uses no package. -->
   <PropertyGroup>
     <RootNamespace>Saffron.Git</RootNamespace>
+    <!-- ProcessGroups: getpgid and kill through LibraryImport, whose generated code is unsafe (review of feature 0035 stream A, M-1). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />

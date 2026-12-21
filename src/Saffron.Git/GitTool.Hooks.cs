@@ -49,6 +49,10 @@ public sealed partial class GitTool
         return await Task.Run(() => HooksOf(config.HooksPath, place), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Whether a push with the user's hooks runs their <c>pre-push</c>: an executable one is in the effective hooks folder.</summary>
+    internal static bool PrePushRuns(string? hooksPath, CommitPlace place) =>
+        IsExecutableFile(Path.Combine(GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder), PrePushHookName));
+
     /// <summary>What the hooks folder <paramref name="hooksPath"/> names (or the repository's own) holds for a commit or push at <paramref name="place"/>.</summary>
     internal static HooksFacts HooksOf(string? hooksPath, CommitPlace place)
     {
