@@ -185,6 +185,21 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_agent_threads_start_detects_again_and_its_copy_and_preamble_have_the_new_line()
+    {
+        // Infosec over feature 0034, I-1: an agent thread, not only a workflow's, compares the fingerprint at its start.
+        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 1"));
+        await StartAndAddAsync();
+        _fixture.CommandDetector.Set(Project, "fp-2", ("check", "exit 0"));
+
+        ThreadId thread = await RunAgentThreadAsync();
+
+        (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token)).ShouldBe([new ProjectCommand("check", "exit 0", ProjectCommandSource.Detected, Accepted: true)]);
+        string sent = _fixture.Provider.Requests.Single().UserMessage;
+        (sent.Contains("exit 0", StringComparison.Ordinal), sent.Contains("exit 1", StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
+    [Fact]
     public async Task A_threads_start_does_not_detect_again_when_the_fingerprint_is_the_same()
     {
         _fixture.CommandDetector.Set(Project, "fp-1", ("test", "dotnet test"));
