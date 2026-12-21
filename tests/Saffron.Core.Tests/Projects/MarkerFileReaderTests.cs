@@ -195,6 +195,46 @@ public sealed class MarkerFileReaderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_root_with_more_solutions_than_the_cap_detects_no_dotnet_even_with_one_project_file()
+    {
+        Write("App.csproj", "<Project />");
+        for (int i = 0; i <= MarkerFileReader.MaxFilesOpenedPerKind; i++)
+        {
+            Write($"S{i:D3}.sln", "x");
+        }
+
+        CommandDetectionResult result = CommandDetection.Detect(await ReadAsync());
+
+        result.Line("build").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_tests_folder_over_the_listing_cap_holds_no_python_tests_and_is_named_overflowed()
+    {
+        Write("tests/test_a.py", "def test_x(): pass");
+        for (int i = 0; i < MarkerFileReader.MaxEntriesListed; i++)
+        {
+            File.WriteAllBytes(Path.Combine(_root, "tests", $"f{i:D5}.txt"), []);
+        }
+
+        MarkerFiles markers = await ReadAsync();
+
+        (markers.HasPythonTests, markers.Overflowed.Contains(MarkerKind.PythonTests)).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task A_cancelled_read_stops_inside_the_look_at_the_python_tests()
+    {
+        Write("tests/test_a.py", "x");
+        Write("tests/test_b.py", "x");
+        _files.NotRegular(Path.Combine(_root, "tests", "test_a.py"));
+        using CancellationTokenSource cancel = new();
+        _files.Looking = path => { if (path.EndsWith("test_a.py", StringComparison.Ordinal)) { cancel.Cancel(); } };
+
+        await Should.ThrowAsync<OperationCanceledException>(new MarkerFileReader(_files).ReadAsync(_root, cancel.Token));
+    }
+
+    [Fact]
     public async Task A_root_with_project_files_at_the_cap_keeps_them()
     {
         for (int i = 0; i < MarkerFileReader.MaxFilesOpenedPerKind; i++)

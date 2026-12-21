@@ -200,6 +200,28 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_cancelled_start_does_not_wait_for_a_stuck_fingerprint()
+    {
+        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 0"));
+        await StartAndAddAsync();
+        TaskCompletionSource stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.CommandDetector.FingerprintHeld = stuck.Task;
+        using CancellationTokenSource cancel = new();
+        try
+        {
+            Task<StartThreadResult> start = Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), cancel.Token);
+            await _fixture.CommandDetector.FingerprintBegan.Task.WaitAsync(Token);
+            await cancel.CancelAsync();
+
+            (await start.WaitAsync(Token)).ShouldBeOfType<ThreadStartCancelled>();
+        }
+        finally
+        {
+            stuck.SetResult();
+        }
+    }
+
+    [Fact]
     public async Task A_threads_start_does_not_detect_again_when_the_fingerprint_is_the_same()
     {
         _fixture.CommandDetector.Set(Project, "fp-1", ("test", "dotnet test"));

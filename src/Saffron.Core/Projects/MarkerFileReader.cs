@@ -193,8 +193,16 @@ public sealed class MarkerFileReader(IFileIdentityReader files)
             return false;
         }
 
-        return names.Any(name => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal)
-            && files.Read(Path.Combine(tests, name)) is { IsRegularFile: true, IsLink: false });
+        foreach (string name in names.Where(name => name.StartsWith("test_", StringComparison.Ordinal) && name.EndsWith(".py", StringComparison.Ordinal)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (files.Read(Path.Combine(tests, name)) is { IsRegularFile: true, IsLink: false })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool IsRealFolder(string path) => files.Read(path) is { IsDirectory: true, IsLink: false };

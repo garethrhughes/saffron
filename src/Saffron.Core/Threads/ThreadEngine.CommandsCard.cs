@@ -178,14 +178,16 @@ internal sealed partial class ThreadEngine
             firstSeq = entry.NextSeq;
             withdrawn = entry.QuestionNotification;
             count = card.Commands.Count;
+            // Infosec over feature 0034, I-3: an Accept whose hashes or lines are not those of the copy accepts nothing; it
+            // takes effect as Not now, and is written and logged as Not now (review of stream E, item 2).
+            refused = accepts && !asked.MatchesItsLines(entry.CommandSet);
+            accepts &= !refused;
             List<WriteOp> ops = [];
             DecisionPayload answered = new(
-                CallId: null, requestSeq, decision, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.ProjectCommands);
+                CallId: null, requestSeq, accepts ? GateAnswers.Accept : GateAnswers.NotNow, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null,
+                WorkflowDecisions.ProjectCommands);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(answered, EventJson.Default.DecisionPayload), stepExecutionId: null)));
-            // Infosec over feature 0034, I-3: an Accept whose hashes are not those of the lines shown and the file copied
-            // accepts nothing; the thread goes on as after Not now.
-            refused = accepts && !asked.MatchesItsLines(entry.CommandSet.RepositoryFile?.Hash);
-            if (accepts && !refused && entry.ProjectId is string projectId)
+            if (accepts && entry.ProjectId is string projectId)
             {
                 // ADR 0074 point 7: the content's hash for the project, and this thread's copy marked accepted.
                 if (asked.FileSha256 is string file)
