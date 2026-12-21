@@ -208,7 +208,7 @@ public sealed class DeniedAroundProbeTests : IDisposable
         Directory.CreateDirectory(project);
         SandboxPolicy policy = CommandPolicy.For(project, [], Home, _rig.Data, gitDirectory: null, gitWorkTree: null);
         CapturingLogger<LinuxCommandSandbox> logger = new();
-        CommandRunner runner = new(new LinuxCommandSandbox(logger), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        CommandRunner runner = new(new LinuxCommandSandbox(logger, TestRunner.Sources(HostSocketSources.System)), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
 
         await runner.RunAsync(policy, "echo end", project, Wait, live: null, TestContext.Current.CancellationToken);
 

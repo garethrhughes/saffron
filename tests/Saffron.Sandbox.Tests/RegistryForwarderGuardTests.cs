@@ -43,7 +43,7 @@ public sealed class RegistryForwarderGuardTests : IDisposable
     private SandboxPolicy Policy => _rig.Policy with { Registries = ["registry.npmjs.org"] };
 
     private static LinuxCommandSandbox SandboxWith(RegistryForwarder? forwarder) =>
-        new(NullLogger<LinuxCommandSandbox>.Instance, HostSocketSources.System with { SharedFolderCandidates = [] }, Landlock.Abi, SandboxRig.BuiltAppWrapper.Value, forwarder);
+        new(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] }), Landlock.Abi, SandboxRig.BuiltAppWrapper.Value, forwarder);
 
     private CommandRunner RunnerWith(LinuxCommandSandbox sandbox) =>
         new(sandbox, NullLogger.Instance) { Registries = new RegistryRoutes(RunFolder, new SystemRegistryNetwork(), TimeProvider.System) };

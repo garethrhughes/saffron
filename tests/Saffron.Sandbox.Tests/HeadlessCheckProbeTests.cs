@@ -44,7 +44,7 @@ public sealed class HeadlessCheckProbeTests : IDisposable
         string sdk = Path.Combine(_home, ".dotnet");
         Assert.SkipUnless(File.Exists(Path.Combine(sdk, "dotnet")), "No SDK in ~/.dotnet.");
         Directory.CreateDirectory(_data);
-        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance);
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System));
         CommandRunner runner = new(sandbox, NullLogger.Instance);
         SandboxPolicy policy = CommandPolicy.For(RepositoryRoot.Path, [], _home, _data, gitDirectory: null, gitWorkTree: null, [sdk]);
 

@@ -90,14 +90,16 @@ jobs:
           sudo apparmor_parser -r /etc/apparmor.d/bwrap
           /usr/bin/bwrap --unshare-all --ro-bind / / true
 
-      # MSBuild and Roslyn server nodes left over from the builds above listen on sockets under /tmp, and the sandbox refuses
-      # every command while a host socket is at a path it can't cover (host_socket_unsafe; issue #31). Stop them first.
+      # MSBuild and Roslyn server nodes left over from the builds above listen on sockets under /tmp, which is on the root file
+      # system commands see; stop them first, so none comes or goes while the sandbox probes cover host sockets
+      # (host_socket_unsafe; issue #31). The test runner's own pipes: docs/ci.md.
       - name: Test
         shell: bash
         run: |
           dotnet build-server shutdown
           # Temporary (issue #31): what file systems /tmp and /var/tmp are on, and every socket this user holds whose name
-          # no longer leads to a socket while the tests run. Removed once the cause is fixed.
+          # no longer leads to a socket while the tests run. Kept until a run shows the runner's orphaned pipes with the
+          # probes green; then removed (docs/ci.md).
           findmnt -T /tmp; findmnt -T /var/tmp
           watch_sockets() {
             while :; do

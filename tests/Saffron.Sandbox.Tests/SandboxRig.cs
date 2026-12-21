@@ -41,7 +41,8 @@ internal sealed class SandboxRig : IDisposable
         Git(Work, "add", ".");
         Git(Work, "-c", "user.name=probe", "-c", "user.email=probe@invalid", "commit", "-qm", "init");
         Git(Snapshots, "init", "-q", "--bare");
-        HostSocketSources sources = hideSharedFolders ? HostSocketSources.System : HostSocketSources.System with { SharedFolderCandidates = [] };
+        // Issue #31: the host's processes without the test runner's own (TestRunner).
+        HostSocketSources sources = TestRunner.Sources(hideSharedFolders ? HostSocketSources.System : HostSocketSources.System with { SharedFolderCandidates = [] });
         Sandbox = new LinuxCommandSandbox(
             NullLogger<LinuxCommandSandbox>.Instance, sources, landlockAbi ?? Landlock.Abi, landlockAbi is null && wrapper is null ? BuiltAppWrapper.Value : wrapper,
             BuiltAppForwarder.Value);
