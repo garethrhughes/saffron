@@ -218,4 +218,53 @@ public sealed class GitRunnerTests
             Environment.SetEnvironmentVariable("SAFFRON_TEST_INHERITED", null);
         }
     }
+    /// <summary>
+    /// Re-review of feature 0035 stream A, N-1: a process the command left in the background holds standard error open. Standard
+    /// output, which ended when the command did, is read whole and the run succeeds; the call returns once the grace on standard error
+    /// is over (the default, far above what reading the output needs).
+    /// </summary>
+    [Fact]
+    public async Task Standard_output_is_read_whole_while_a_background_process_holds_standard_error_open()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        string folder = Directory.CreateTempSubdirectory("saffron-runner-").FullName;
+        string pid = Path.Combine(folder, "sleeper.pid");
+        GitRunner runner = new(new GitOptions { PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, StreamsGrace = TimeSpan.FromSeconds(2) }, NullLogger.Instance);
+        try
+        {
+            GitRun run = await runner.RunAsync(
+                Shell, "test", ["-c", $"sleep 100000 > /dev/null & echo $! > '{pid}'; head -c 300000 /dev/zero | tr '\\0' 'x'"], readOnly: true, [], Patience, Token);
+
+            (run.Succeeded, run.OutputIncomplete, run.Output.Length).ShouldBe((true, false, 300_000));
+            run.Output.ShouldAllBe(value => value == (byte)'x');
+        }
+        finally
+        {
+            Leftovers.Kill(pid);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+    /// <summary>
+    /// Re-review of feature 0035 stream A, N-1: a process the command left in the background holds standard output open. The call
+    /// returns after the grace, and what it read is not taken for the whole answer: the run has not succeeded.
+    /// </summary>
+    [Fact]
+    public async Task A_standard_output_held_open_past_the_grace_fails_the_run_instead_of_reading_as_whole()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        string folder = Directory.CreateTempSubdirectory("saffron-runner-").FullName;
+        string pid = Path.Combine(folder, "sleeper.pid");
+        GitRunner runner = new(new GitOptions { PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, StreamsGrace = TimeSpan.Zero }, NullLogger.Instance);
+        try
+        {
+            GitRun run = await runner.RunAsync(Shell, "test", ["-c", $"echo partial; sleep 100000 2> /dev/null & echo $! > '{pid}'"], readOnly: true, [], Patience, Token);
+
+            (run.ExitCode, run.OutputIncomplete, run.Succeeded).ShouldBe((0, true, false));
+        }
+        finally
+        {
+            Leftovers.Kill(pid);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

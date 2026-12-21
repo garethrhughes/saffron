@@ -14,7 +14,14 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
     /// <summary>The program could not be started: git, or for the push the program that starts it in a session of its own.</summary>
     public bool NotStarted { get; init; }
 
-    public bool Succeeded => ExitCode == 0 && !TimedOut && !OutputTooLarge;
+    /// <summary>
+    /// Standard output did not reach its end within <see cref="GitOptions.StreamsGrace"/> of git's exit (or its kill): a process git
+    /// or a hook left running still held it. What was read may not be the whole answer, so the run has not succeeded (re-review of
+    /// feature 0035 stream A, N-1). The push reads its porcelain line even so: what git printed before it exited is all there.
+    /// </summary>
+    public bool OutputIncomplete { get; init; }
+
+    public bool Succeeded => ExitCode == 0 && !TimedOut && !OutputTooLarge && !OutputIncomplete;
 
     public string Text => Encoding.UTF8.GetString(Output);
 }
@@ -132,11 +139,14 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             timedOut = true;
         }
 
-        // Review of feature 0035 stream A, M-1: a hook's background process may hold git's output open long after git exited.
+        // Review of feature 0035 stream A, M-1: a hook's background process may hold git's pipes open long after git exited. Git 2.53
+        // hands a pre-push hook its own standard output, not its standard error, so a process the hook leaves can hold either. The
+        // pipes get the grace; standard output that did not reach its end within it makes the run fail (OutputIncomplete), never a
+        // partial answer that reads as success (re-review, N-1). Everything git wrote before it exited is in the pipe, and read.
         await SettleAsync(streams, options.StreamsGrace).ConfigureAwait(false);
         (byte[] bytes, bool tooLarge) = output.Taken();
         (byte[] errorBytes, _) = error.Taken();
-        GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge);
+        GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge) { OutputIncomplete = !output.Ended };
         Ran(logger, verb, run.ExitCode, watch.ElapsedMilliseconds, bytes.Length);
         if (timedOut)
         {
@@ -145,6 +155,10 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         else if (tooLarge)
         {
             Failed(logger, verb, "output_too_large");
+        }
+        else if (run.OutputIncomplete)
+        {
+            Failed(logger, verb, "output_incomplete");
         }
 
         return run;
@@ -224,10 +238,14 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         private readonly Lock _gate = new();
         private readonly System.Buffers.ArrayBufferWriter<byte> _kept = new();
         private bool _tooLarge;
+        private volatile bool _ended;
 
         public CappedReader(Stream stream, int most) => Reading = ReadAsync(stream, most);
 
         public Task Reading { get; }
+
+        /// <summary>The pipe reached its end: every writer closed it. False while it is read, and when the read broke or was abandoned.</summary>
+        public bool Ended => _ended;
 
         public (byte[] Bytes, bool TooLarge) Taken()
         {
@@ -255,6 +273,8 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
                         }
                     }
                 }
+
+                _ended = true;
             }
             catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
             {

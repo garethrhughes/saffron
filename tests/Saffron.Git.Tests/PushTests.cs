@@ -25,6 +25,9 @@ public sealed class PushTests : IDisposable
 
     private static readonly PushOptions NoHooks = new(RunHooks: false);
 
+    /// <summary>Far above what any run here needs to settle its pipes: reached only when a background process was not killed.</summary>
+    private static readonly TimeSpan LongGrace = TimeSpan.FromSeconds(60);
+
     private static readonly PushOptions Hooks = new(RunHooks: true, HooksFacts.Outside);
 
     private static CommitPlace Checkout(string repository, string? branch = null) => new(repository, Path.Combine(repository, ".git"), Path.Combine(repository, ".git"), branch);
@@ -500,8 +503,9 @@ public sealed class PushTests : IDisposable
     }
 
     /// <summary>
-    /// Review of stream A, M-1: a hook's background process keeps git's output open after git is killed. Cancel kills git's whole
-    /// process group, the background process with it, so the answer does not wait for it: the wait for the pipes here has no bound.
+    /// Review of stream A, M-1: a hook's background process keeps git's standard error open after git is killed. Cancel kills git's
+    /// whole process group, the background process with it, so the answer does not wait for it. The grace is far above what a run
+    /// needs; were the group not killed, the call would return only after it, and the background process would still be running.
     /// </summary>
     [Fact]
     public async Task Cancelling_does_not_wait_for_what_a_hook_left_running_in_the_background()
@@ -515,7 +519,7 @@ public sealed class PushTests : IDisposable
         string pid = _sandbox.Combine("sleeper.pid");
         GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\nsleep 100000 &\necho $! > '{pid}'\n");
         GitSandbox.WriteExecutable(Path.Combine(bare, "hooks", "pre-receive"), $"#!/bin/sh\necho go > '{started}'\ncat '{never}' > /dev/null\n");
-        GitTool tool = await _sandbox.ToolAsync(change: options => options with { StreamsGrace = Timeout.InfiniteTimeSpan });
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { StreamsGrace = LongGrace });
         PushDestination destination = await DestinationAsync(tool, Checkout(repository));
         using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
@@ -526,10 +530,13 @@ public sealed class PushTests : IDisposable
             await cancel.CancelAsync();
 
             (await pushing).ShouldBe(new GitPushRefused(PushCodes.Cancelled, Reason: null));
+            Leftovers.Running(Leftovers.PidIn(pid).ShouldNotBeNull()).ShouldBeFalse("the hook's background process went with git's group");
         }
         finally
         {
-            KillLeftover(pid);
+            // Whatever failed, nothing is left running: a cancel kills the push, and the sleep is killed by its own pid.
+            await cancel.CancelAsync();
+            Leftovers.Kill(pid);
         }
     }
 
@@ -543,19 +550,27 @@ public sealed class PushTests : IDisposable
         string pid = _sandbox.Combine("sleeper.pid");
         GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\nsleep 100000 &\necho $! > '{pid}'\n");
         GitSandbox.WriteExecutable(Path.Combine(bare, "hooks", "pre-receive"), $"#!/bin/sh\ncat '{never}' > /dev/null\n");
-        GitTool tool = await _sandbox.ToolAsync(change: options => options with { PushTimeout = TimeSpan.FromMilliseconds(300), StreamsGrace = Timeout.InfiniteTimeSpan });
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { PushTimeout = TimeSpan.FromSeconds(5), StreamsGrace = LongGrace });
 
         try
         {
             (await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), Hooks, Token)).ShouldBe(new GitPushRefused(PushCodes.TimedOut, Reason: null));
+
+            // The limit is generous, so the pre-push hook ran and left its process before it struck; if not, this says so.
+            int sleeper = Leftovers.PidIn(pid).ShouldNotBeNull("the pre-push hook had started its background process before the limit");
+            Leftovers.Running(sleeper).ShouldBeFalse("the hook's background process went with git's group");
         }
         finally
         {
-            KillLeftover(pid);
+            Leftovers.Kill(pid);
         }
     }
 
-    /// <summary>Review of stream A, M-1: git exits, a hook's background process holds its output open; the answer comes after the grace, not when that process ends.</summary>
+    /// <summary>
+    /// Review of stream A, M-1 and N-1: git exits and a hook's background process holds its pipes open (git 2.53 gives a pre-push hook
+    /// git's own standard output). The call returns after the grace, not when that process ends, and the porcelain line git printed
+    /// before it exited is read: the push is reported. The default grace is used, far above what reading a line needs.
+    /// </summary>
     [Fact]
     public async Task A_push_that_ends_does_not_wait_for_what_a_hook_left_running_past_the_grace()
     {
@@ -564,7 +579,7 @@ public sealed class PushTests : IDisposable
         _sandbox.Git(repository, "remote", "add", "origin", bare);
         string pid = _sandbox.Combine("sleeper.pid");
         GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\nsleep 100000 &\necho $! > '{pid}'\nexit 0\n");
-        GitTool tool = await _sandbox.ToolAsync(change: options => options with { StreamsGrace = TimeSpan.FromMilliseconds(100) });
+        GitTool tool = await _sandbox.ToolAsync();
 
         try
         {
@@ -575,7 +590,7 @@ public sealed class PushTests : IDisposable
         }
         finally
         {
-            KillLeftover(pid);
+            Leftovers.Kill(pid);
         }
     }
 
@@ -615,23 +630,6 @@ public sealed class PushTests : IDisposable
         }
 
         (await reading).ShouldBe("go\n");
-    }
-
-    /// <summary>Kills a hook's background process the test left, if it is still there.</summary>
-    private static void KillLeftover(string pidFile)
-    {
-        if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture, out int id))
-        {
-            try
-            {
-                using Process leftover = Process.GetProcessById(id);
-                leftover.Kill();
-            }
-            catch (Exception failure) when (failure is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // Gone already.
-            }
-        }
     }
 
     [Fact]
