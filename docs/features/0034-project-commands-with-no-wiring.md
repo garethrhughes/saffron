@@ -1,7 +1,7 @@
 # 0034 — Project commands with no wiring
 
 **Date:** 2026-12-21
-**Status:** Implemented (2026-12-21). Reviewer and infosec passed; R-084, R-085 and ADR 0074 point 6's confirmation are with the owner
+**Status:** Implemented (2026-12-21). Reviewer and infosec passed; R-084 and R-085 accepted and ADR 0074 point 6 confirmed by the owner, 2026-12-21
 **Source:** Issue #28 and its three comments. The owner, 2026-12-15: "I want to be able to open saffron on any repo and for it
 to be able to work without anyone having to manually wire up any commands". The owner's answers of 2026-12-21: "Only to
 choose" (CI files) and "Accept once" (agent-named commands).

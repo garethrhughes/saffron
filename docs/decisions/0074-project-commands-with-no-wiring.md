@@ -6,8 +6,8 @@ commands". The owner answered the two trust questions on 2026-12-21, choosing "O
 (agent-named commands). Points 4, 8 and 9 are accepted on record ([0042](0042-what-comes-to-the-owner.md)). Point 6 adds a
 step row the user sees, so it is flagged for the owner's confirmation. The residual risk (R-084) is for the owner to accept
 after infosec reviews the build. **Built** ([feature 0034](../features/0034-project-commands-with-no-wiring.md),
-2026-12-21). Still open for the owner: point 6's confirmation, with the required-check change that goes with it, and the
-residuals R-084 and R-085 ([risk register](../risk-register.md)).
+2026-12-21). The owner confirmed point 6, with the required-check change that goes with it ("Yes, keep it"), and accepted
+R-084 ("Accept") and R-085 ("Accept for now") on 2026-12-21 ([risk register](../risk-register.md)).
 **Amended:** 2026-12-21, as built (points 2, 4 to 9 and the risks; see
 [Amendment (as built, 2026-12-21)](#amendment-as-built-2026-12-21)).
 **Amends:** [0058](0058-slice-4bs-decisions.md) point 6 (`project.commands.<name>` comes only from `.saffron/commands.yml`),
