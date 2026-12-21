@@ -400,6 +400,31 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Accept_before_a_workflows_agent_step_checks_the_provider_and_keeps_the_card()
+    {
+        // Review of stream B: a workflow thread's card before an agent step, not only an agent thread's.
+        Flow("""
+            name: Checked
+            steps:
+              - agent: developer
+              - id: lint
+                run: project.commands.lint
+            """);
+
+        // No check: no check before the change, so the developer is the step at the cursor.
+        WorkflowFiles.Write(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"), "lint: \"true\"\n");
+        await StartAndAddAsync();
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is { Kind: GateCardKind.ProjectCommands });
+        await _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, Token);
+
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.CredentialMissing);
+
+        view.Gate.ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task Not_now_goes_on_with_the_commands_unaccepted_and_the_next_thread_asks_again()
     {
         await ArrangeAsync(Source.Repository, accepted: false);

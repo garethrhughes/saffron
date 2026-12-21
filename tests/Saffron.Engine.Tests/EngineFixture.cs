@@ -357,6 +357,19 @@ public sealed class EngineFixture : IAsyncDisposable
         command.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// Feature 0034, AC-8: records that <c>command-finder</c> has run for <paramref name="projectId"/> under its marker files as
+    /// they are, so a test about a project with no check is not about the step that would look for one. The project's
+    /// commands are as detection left them; the next thread to start reads the mark.
+    /// </summary>
+    public async Task MarkCommandFinderRanAsync(string projectId)
+    {
+        Saffron.Core.Projects.StoredProjectCommands stored = await Store.ReadProjectCommandsAsync(projectId, CancellationToken.None);
+        await Store.WriteAsync(
+            new Saffron.Core.Storage.WriteCommand([new Saffron.Core.Storage.RecordCommandFinderRan(projectId, stored.State.Fingerprint ?? string.Empty)], Flush: true),
+            CancellationToken.None);
+    }
+
     /// <summary>Stops every engine and closes the log files, so what is on disk is everything that was written.</summary>
     public async Task CloseAsync()
     {

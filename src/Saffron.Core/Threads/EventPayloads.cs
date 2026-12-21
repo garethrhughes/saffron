@@ -154,14 +154,14 @@ public sealed record MessagePayload(string Role, string Text, bool? Interrupted 
 /// <param name="Effect">The adapter's ToolEffect in snake case: <c>reads</c>, <c>writes</c>, <c>runs</c>, <c>network</c>, <c>other</c>.</param>
 /// <param name="Verdict">The adapter's own check: <c>allowed</c>, <c>not_granted</c>, <c>outside_folder</c>, <c>protected</c>.</param>
 /// <param name="Input">The call's input JSON, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
-/// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
-public sealed record AskedCommandPayload(string Name, string Line, string Source, string? ShadowedBy);
-
 /// <param name="Source">
 /// Feature 0034, AC-9: for a workflow's run of a project command, where its line came from (<c>detected</c>, <c>agent</c>,
 /// <c>repository</c> or <c>user</c>); left out for any other call, and on every call written before it.
 /// </param>
 public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated, string? Source = null);
+
+/// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
+public sealed record AskedCommandPayload(string Name, string Line, string Source, string? ShadowedBy);
 
 /// <summary>A <c>tool_result</c>; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Output">The result's text, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
@@ -411,10 +411,14 @@ public sealed record HandoffPayload(string From, string To);
 /// the frames count Saffron's check before the change and its question before the workflow's blocks (feature 0023, AC-8); a
 /// cursor written before it is read without them, as it was written.
 /// </summary>
-/// <remarks>Feature 0028, AC-5: <c>held</c> when the step at the cursor ran and said it is blocked, outside any loop.</remarks>
+/// <remarks>
+/// Feature 0028, AC-5: <c>held</c> when the step at the cursor ran and said it is blocked, outside any loop. Feature 0034,
+/// AC-8: <c>finder</c> when the frames count Saffron's <c>command-finder</c> step first, and with <c>baseline</c> the check
+/// before the change after it, skipped when it found none.
+/// </remarks>
 public sealed record WorkflowCursor(
     IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null,
-    bool? Baseline = null, bool? Held = null);
+    bool? Baseline = null, bool? Held = null, bool? Finder = null);
 
 /// <summary>One frame of a cursor or a path as stored: <c>i</c>, and <c>round</c> or <c>branch</c> (<c>then</c>, <c>else</c>) when the cursor is inside the block.</summary>
 public sealed record CursorFrame(int I, int? Round = null, string? Branch = null);

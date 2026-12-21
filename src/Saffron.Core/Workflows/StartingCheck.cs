@@ -49,7 +49,11 @@ public static class StartingCheck
     }
 
     /// <summary><paramref name="definition"/> with the check and its question before its first block.</summary>
-    public static WorkflowDefinition Before(WorkflowDefinition definition)
+    /// <param name="optional">
+    /// Feature 0034, AC-8: put after <c>command-finder</c>, whose commands are not known yet. The check is skipped when it found
+    /// none, as an optional check is (ADR 0064), and its question is then not asked.
+    /// </param>
+    public static WorkflowDefinition Before(WorkflowDefinition definition, bool optional = false)
     {
         ArgumentNullException.ThrowIfNull(definition);
         Reference exitCode = new(ReferenceKind.Step, StepId, [RunStepOutput.ExitCode]);
@@ -59,8 +63,14 @@ public static class StartingCheck
             new CompareCondition(exitCode, CompareOp.Equal, new Literal(LiteralKind.Null, "null")),
         ]);
         GateBlock asks = new(GateId, 0, [new Reference(ReferenceKind.Step, StepId, [RunStepOutput.OutputField])], [CarryOn]) { Own = true };
-        RunBlock check = new(StepId, 0, RunBlock.ProjectCommandsPrefix + Command, []) { Own = true };
+        RunBlock check = new(StepId, 0, RunBlock.ProjectCommandsPrefix + Command, []) { Own = true, Optional = optional };
         IfBlock when = new(null, 0, failed, [asks], []) { Own = true };
+        if (optional)
+        {
+            // A check passed over has no exit code, which reads as failed: its question is asked only when it ran.
+            when = new IfBlock(null, 0, new SkippedCondition(StepId), [], [when]) { Own = true };
+        }
+
         return definition with { Steps = [check, when, .. definition.Steps] };
     }
 

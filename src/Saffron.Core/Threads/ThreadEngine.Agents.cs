@@ -32,7 +32,7 @@ internal sealed partial class ThreadEngine
     internal const string RootProject = "project";
 
     /// <summary>The definition a thread's agent was copied from, for the failure card's Open the agent (DQ-86); null for the assistant.</summary>
-    private static DefinitionRef? AgentRefOf(ThreadAgent? agent) => agent is null
+    private static DefinitionRef? AgentRefOf(ThreadAgent? agent) => agent is null || IsCommandFinder(agent)
         ? null
         : new DefinitionRef(DefinitionKind.Agent, agent.Name, OriginOfCopy(agent.Copy.AgentRoot));
     internal const string RootHome = "home";

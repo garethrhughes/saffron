@@ -162,7 +162,7 @@ public static class WorkflowParser
                     n++;
                     id = n == 1 ? agent : string.Create(CultureInfo.InvariantCulture, $"{agent}-{n}");
                 }
-                while (Ids.Contains(id) || References.IsReservedId(id) || StartingCheck.IsOwnId(id));
+                while (Ids.Contains(id) || References.IsReservedId(id) || StartingCheck.IsOwnId(id) || id == Projects.CommandFinder.StepId);
 
                 used[agent] = n;
                 Ids.Add(id);

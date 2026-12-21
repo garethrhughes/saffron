@@ -133,6 +133,13 @@ public sealed record AcceptProjectCommandsFile(string ProjectId, string Sha256) 
 public sealed record AcceptAgentProjectCommands(string ProjectId, string Sha256) : WriteOp;
 
 /// <summary>
+/// Feature 0034, AC-8: <c>command-finder</c> ran for the project under <paramref name="Fingerprint"/> (<see cref="Projects.CommandFinder.RanUnder"/>);
+/// it is not run again while the project's marker files keep that fingerprint. The rest of the state is kept. Nothing is
+/// written for a project that is no longer there.
+/// </summary>
+public sealed record RecordCommandFinderRan(string ProjectId, string Fingerprint) : WriteOp;
+
+/// <summary>
 /// Feature 0034, AC-4 (ADR 0074 point 8): the thread's copy of its project's effective commands, each with its source and
 /// acceptance, in order. Written in the same command as the thread's <see cref="InsertThread"/>, for a project thread; goes
 /// with the thread. The repository's file itself is the <c>commands</c> copy (<see cref="InsertThreadCommands"/>).

@@ -641,7 +641,7 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0013, section 3: a workflow runs from its copy, read here as it will be read after a restart.
         WorkflowCopyRecord? workflowCopy = made.Workflow is Definitions.LoadedWorkflow loadedWorkflow ? WorkflowCopyOf(id, loadedWorkflow) : null;
-        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text, WorkflowCommands(made.Workflow!), starting: true);
+        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text, WorkflowCommands(made.Workflow!), starting: true, findCommands: made.Workflow!.FindsCommands);
         if (made.Workflow is not null && workflow is not { Start.Stop: Workflows.WalkStop.Step })
         {
             // Infosec, review of 4a, I-6: the start already read this copy; what was made for the thread goes all the same.
@@ -1089,6 +1089,21 @@ internal sealed partial class ThreadEngine(
                 {
                     // Review 0001, 3b m2: a reply asked for again ends, and fails, under its own step and run.
                     scopes.Add(Scope(entry.Id, run.RunId, executionId));
+                }
+
+                if (run.End is Completed { Returned: JsonElement named } finder && AtCommandFinder(entry))
+                {
+                    // Feature 0034, AC-8: what command-finder named is kept before the walk goes on to the check before the change.
+                    FinderEnd taken = await TakeFoundCommandsAsync(entry, finder, named, executionId).ConfigureAwait(false);
+                    if (taken.Asks is IReadOnlyList<WriteOp> asks)
+                    {
+                        // AC-7: the cursor moves on to the next step, which waits on the acceptance card, in the same command.
+                        await FinishAsync(entry, turn, executionId, taken.End, run.Characters, between: null, asks, asksCard: true).ConfigureAwait(false);
+                        await AfterFoundCommandsStoredAsync(entry).ConfigureAwait(false);
+                        return;
+                    }
+
+                    run = run with { End = taken.End };
                 }
 
                 if (run.End is Completed { Returned: JsonElement measured })
@@ -1807,9 +1822,14 @@ internal sealed partial class ThreadEngine(
     /// For a workflow step that completed and hands off, but whose next step is not begun (feature 0013, review of 4a, item 6,
     /// and infosec I-3): the reason the thread stops with, between the two steps. Null otherwise.
     /// </param>
+    /// <param name="asksCard">
+    /// Feature 0034, AC-7 and AC-8: a step of Saffron's own that completed and hands off to a step not begun, which waits at
+    /// <c>needs_you</c> (<c>gate</c>) on the acceptance card <paramref name="carried"/> asks; the card is shown once stored.
+    /// </param>
     /// <param name="carried">Writes a refused handoff made that this end must still make (infosec N-5); they go first.</param>
     private async Task FinishAsync(
-        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null, IReadOnlyList<WriteOp>? carried = null)
+        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null, IReadOnlyList<WriteOp>? carried = null,
+        bool asksCard = false)
     {
         List<WriteOp> ops = [.. carried ?? []];
         ValueTask written;
@@ -1824,7 +1844,8 @@ internal sealed partial class ThreadEngine(
 
             // Feature 0016: where a workflow step that completed goes: on to a step, past the end, or a loop's rounds ran out.
             Workflows.Walk? walk = end is Completed { Returned: JsonElement ended } && entry.Workflow is { Current: not null } walking ? walking.AfterStep(ended) : null;
-            if (walk is { Stop: Workflows.WalkStop.Step } && between is null)
+            bool handsOff = between is not null || asksCard;
+            if (walk is { Stop: Workflows.WalkStop.Step } && !handsOff)
             {
                 // Review of 4a, item 4: a step that completed but did not hand off (its store write failed, or its thread is
                 // going) is never the workflow's end. The cursor stays on it, and Retry runs it again.
@@ -1834,7 +1855,7 @@ internal sealed partial class ThreadEngine(
 
             // Feature 0016, section 5: a turn that completes while the cursor waits at a gate (a message after the gate's Stop)
             // ends with the gate asking again.
-            bool asksAgain = walk is null && between is null && end is Completed && entry.Workflow is { Current: null, Gate: not null };
+            bool asksAgain = walk is null && !handsOff && end is Completed && entry.Workflow is { Current: null, Gate: not null };
 
             entry.DeniedTails.Clear();
             entry.SandboxTails.Clear();
@@ -1847,6 +1868,8 @@ internal sealed partial class ThreadEngine(
             ThreadState from = entry.State;
             (string outcome, ThreadState to, ThreadStateReason reason) = end switch
             {
+                // Feature 0034, AC-7 and AC-8: a step of Saffron's own handed off to a step that waits on the acceptance card.
+                Completed when asksCard => (StepOutcomes.Completed, ThreadState.NeedsYou, ThreadStateReason.Gate),
                 Completed when between is ThreadStateReason stopped => (StepOutcomes.Completed, ThreadState.Stopped, stopped),
                 Completed => (StepOutcomes.Completed, ThreadState.Done, ThreadStateReason.None),
                 Failed => (StepOutcomes.Failed, ThreadState.Failed, ThreadStateReason.None),
@@ -1897,7 +1920,7 @@ internal sealed partial class ThreadEngine(
                 // Feature 0013, section 4.2: the last step's end moves the cursor past the end, in the same command; a step
                 // that did not complete leaves it where it is. One that hands off with the thread stopping moves it on to
                 // the next step, which a message begins.
-                if (end is Completed { Returned: JsonElement handed } && between is not null && walk is { Stop: Workflows.WalkStop.Step })
+                if (end is Completed { Returned: JsonElement handed } && handsOff && walk is { Stop: Workflows.WalkStop.Step })
                 {
                     // Third re-review of 4a, Major: an open view is told the step handed off, with the rest of this end in
                     // one batch, as this path posts every row (it shows memory even when the write is refused).

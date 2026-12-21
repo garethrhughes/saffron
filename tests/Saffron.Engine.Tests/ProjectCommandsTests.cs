@@ -371,8 +371,10 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
     [Fact]
     public async Task A_workflow_whose_required_command_no_source_gives_is_refused_as_before()
     {
+        // Feature 0034, AC-8: once command-finder has looked and found none; before that it runs first.
         _fixture.CommandDetector.Set(Project, "fp-1", ("build", "make"));
         await StartAndAddAsync();
+        await _fixture.MarkCommandFinderRanAsync(_projectId);
 
         StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token);
 

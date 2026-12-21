@@ -64,12 +64,18 @@ public static partial class CommandDetection
             List<DetectedCommand> stages = [.. commands.Where(command => command.Name != Install || ServesAnotherStage(command, commands))];
             commands.Add(new DetectedCommand(
                 Check,
-                string.Join(Join, stages.Select(command => command.Line)),
+                JoinStages(stages.Select(command => command.Line)),
                 string.Join('+', stages.Select(command => command.Toolchain).Distinct(StringComparer.Ordinal))));
         }
 
         return commands.Count == 0 ? CommandDetectionResult.None : new CommandDetectionResult(commands);
     }
+
+    /// <summary>
+    /// ADR 0074 point 3: stages joined into one line, in the order given, each run only when the one before it succeeded. The
+    /// detected check and <c>command-finder</c>'s are joined by this one function.
+    /// </summary>
+    public static string JoinStages(IEnumerable<string> lines) => string.Join(Join, lines);
 
     /// <summary>
     /// The install joins the check only when a stage of its own toolchain won too: a .NET or Rust repository with a

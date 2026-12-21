@@ -453,12 +453,15 @@ public sealed partial class SqliteThreadStore : IThreadStore
             }
 
             using SqliteCommand state = connection.CreateCommand();
-            state.CommandText = "SELECT fingerprint, detected_at, accepted_file_sha256, accepted_agent_sha256 FROM project_commands_state WHERE project_id = $project";
+            state.CommandText = "SELECT fingerprint, detected_at, accepted_file_sha256, accepted_agent_sha256, finder_fingerprint FROM project_commands_state WHERE project_id = $project";
             state.Parameters.AddWithValue("$project", projectId);
             using SqliteDataReader read = state.ExecuteReader();
             ProjectCommandsState found = read.Read()
                 ? new ProjectCommandsState(
                     NullableString(read, 0), read.IsDBNull(1) ? null : DateTimeOffset.FromUnixTimeMilliseconds(read.GetInt64(1)), NullableString(read, 2), NullableString(read, 3))
+                {
+                    FinderFingerprint = NullableString(read, 4),
+                }
                 : ProjectCommandsState.None;
             return new StoredProjectCommands(commands, found);
         },
@@ -1164,6 +1167,12 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     transaction,
                     "INSERT INTO project_commands_state (project_id, accepted_agent_sha256) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET accepted_agent_sha256 = excluded.accepted_agent_sha256", // nosemgrep: csharp-sqli (a constant; every value is bound)
                     acceptedAgents.ProjectId, acceptedAgents.Sha256);
+                break;
+            case RecordCommandFinderRan ran:
+                Execute(
+                    transaction,
+                    "INSERT INTO project_commands_state (project_id, finder_fingerprint) SELECT $a, $b WHERE " + ProjectIsThere + " ON CONFLICT (project_id) DO UPDATE SET finder_fingerprint = excluded.finder_fingerprint", // nosemgrep: csharp-sqli (a constant; every value is bound)
+                    ran.ProjectId, ran.Fingerprint);
                 break;
             case InsertThreadProjectCommands threadCommands:
                 Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a)", threadCommands.ThreadId);

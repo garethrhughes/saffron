@@ -54,9 +54,10 @@ internal sealed partial class ThreadEngine
     /// <c>FinishAsync</c> does for a gate: <c>QuestionUnsaved</c>, then <c>GateCardChanged</c> and <c>NotifyQuestion</c>).
     /// Either answer then begins the step at the cursor, as a gate's Approve begins the step after it.
     /// </remarks>
-    private bool AskToAcceptCommands(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
+    /// <param name="askFile">False for a step mid-thread, which asks only about the agent set it named (see <see cref="ProjectCommandSet.ToAsk"/>).</param>
+    private bool AskToAcceptCommands(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops, bool askFile = true)
     {
-        if (entry.CommandSet.ToAsk() is not CommandsAsked asked)
+        if (entry.CommandSet.ToAsk(askFile) is not CommandsAsked asked)
         {
             return false;
         }

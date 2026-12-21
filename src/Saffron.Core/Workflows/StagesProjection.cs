@@ -285,11 +285,16 @@ public sealed class StagesFold
             RightLabel(execution, kind, mark), LabelMeaning(execution, kind, mark), Note: execution.SkipLine ?? OwnNote(execution));
     }
 
-    /// <summary>Feature 0023, AC-9: the check before the change, when it failed, says so under its name.</summary>
-    private static string? OwnNote(StageExecution execution) =>
-        execution.Block is RunBlock { Own: true } && execution.Finished is { Outcome: StepOutcomes.Completed, Output: JsonElement output } && StartingCheck.Failed(output)
-            ? StartingCheck.FailedNote
-            : null;
+    /// <summary>
+    /// Feature 0023, AC-9: the check before the change, when it failed, says so under its name. Feature 0034, AC-8:
+    /// command-finder, when it found no check, says why.
+    /// </summary>
+    private static string? OwnNote(StageExecution execution) => (execution.Block, execution.Finished) switch
+    {
+        (RunBlock { Own: true }, { Outcome: StepOutcomes.Completed, Output: JsonElement output }) when StartingCheck.Failed(output) => StartingCheck.FailedNote,
+        (AgentBlock { Own: true }, { Outcome: StepOutcomes.Completed, Output: JsonElement output }) => Projects.CommandFinder.NoteFor(output),
+        _ => null,
+    };
 
     /// <summary>
     /// The class the returned block gives the value an agent's label shows (DQ-86): the first <c>one_of</c> value, as the
@@ -640,6 +645,8 @@ public sealed class StagesFold
 
     internal static string NameOf(WorkflowBlock? block, string step, string? agent = null) => block switch
     {
+        // Feature 0034, AC-8: Saffron's own command-finder, by what it does.
+        AgentBlock { Own: true } => Projects.CommandFinder.RowName,
         AgentBlock agentStep => agentStep.Agent,
 
         // Feature 0023, AC-8 and AC-9: Saffron's own steps, by what they do.

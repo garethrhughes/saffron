@@ -149,11 +149,14 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>Whose workflow file the thread's copy was taken from: the project's, the home folder's or Saffron's own (infosec L-1).</summary>
     public AgentOrigin From { get; init; } = AgentOrigin.Project;
 
-    /// <summary>The project's commands as the thread's copy holds them (feature 0016, section 6); empty when it holds none. Never logged.</summary>
+    /// <summary>
+    /// The project's commands as the thread's copy holds them (feature 0016, section 6); empty when it holds none. Never logged.
+    /// Set again only once <c>command-finder</c> named some (feature 0034, AC-8), under the thread's lock.
+    /// </summary>
     public IReadOnlyDictionary<string, string> Commands
     {
         get;
-        init
+        set
         {
             field = value;
             Walker = new WorkflowWalker(Definition, value);
@@ -207,9 +210,14 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>Whether <see cref="Definition"/> starts with Saffron's check before the change and its question (feature 0023, AC-8).</summary>
     public bool HasBaseline { get; init; }
 
+    /// <summary>Whether <see cref="Definition"/> starts with Saffron's <c>command-finder</c> step (feature 0034, AC-8).</summary>
+    public bool FindsCommands { get; init; }
+
     /// <summary>The cursor as stored (feature 0016, section 2): its frames, and while no step is at them the step that ran last.</summary>
     public string CursorJson() => JsonSerializer.Serialize(
-        new WorkflowCursor(Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null, Baseline: HasBaseline ? true : null, Held: Held ? true : null),
+        new WorkflowCursor(
+            Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null, Baseline: HasBaseline ? true : null, Held: Held ? true : null,
+            Finder: FindsCommands ? true : null),
         EventJson.Default.WorkflowCursor);
 
     /// <summary>
@@ -226,8 +234,8 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     public PreambleStep? PreambleStep()
     {
         // Only a running step is named; a message after the workflow ended, or between steps, is a one-agent turn
-        // (review of stream D, s1).
-        if (Running is not AgentBlock step)
+        // (review of stream D, s1). Feature 0034, AC-8: Saffron's own command-finder is no step of the workflow's.
+        if (Running is not AgentBlock { Own: false } step)
         {
             return null;
         }
@@ -238,7 +246,13 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     }
 
     /// <summary>What the running step is sent (section 4.3), a step's fields as <see cref="GivenValues"/> gives them (feature 0026).</summary>
-    public string Compose() => StepMessage.Compose(Task, Running ?? throw new InvalidOperationException("No step is running."), ResolveForAgent);
+    /// <remarks>Feature 0034, AC-8: <c>command-finder</c> is sent its own task, never the thread's.</remarks>
+    public string Compose() => Running switch
+    {
+        null => throw new InvalidOperationException("No step is running."),
+        { Own: true } => Projects.CommandFinder.Task,
+        AgentBlock step => StepMessage.Compose(Task, step, ResolveForAgent),
+    };
 
     /// <summary>A reference's value as an agent step is given it: <see cref="GivenValues.ForAgent"/> for a step's, else <see cref="Resolve"/>.</summary>
     private JsonElement? ResolveForAgent(Reference reference) => reference.Kind == ReferenceKind.Step
@@ -248,8 +262,10 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         : Resolve(reference);
 
     /// <summary>Where the walk goes after the running step completed with <paramref name="returned"/>. Changes nothing.</summary>
+    /// <remarks>Feature 0034, AC-8: a <c>blocked</c> from <c>command-finder</c> holds nothing; the workflow carries on with no check.</remarks>
     public Walk AfterStep(JsonElement returned) =>
-        Walker.Advance(Frames, new Completing(this, (Current ?? throw new InvalidOperationException("No step is running.")).Id!, returned));
+        Walker.Advance(
+            Frames, new Completing(this, (Current ?? throw new InvalidOperationException("No step is running.")).Id!, returned), heedBlocked: Current is not AgentBlock { Own: true });
 
     /// <summary>Where the walk goes after the gate at the cursor was answered with <paramref name="output"/>. Changes nothing.</summary>
     public Walk AfterGate(JsonElement output) =>
@@ -521,7 +537,7 @@ internal sealed partial class ThreadEngine
             return NoAgentStep;
         }
 
-        return WorkflowFrom(copy, text, WorkflowCommands(loaded), starting: true) switch
+        return WorkflowFrom(copy, text, WorkflowCommands(loaded), starting: true, findCommands: loaded.FindsCommands) switch
         {
             null => WorkflowNotLoaded,
             { Start.Stop: WalkStop.Gate } => GateFirst,
@@ -586,8 +602,14 @@ internal sealed partial class ThreadEngine
     /// The project's commands by name as the thread takes them (feature 0034, AC-3 and AC-4): the effective set, never the
     /// project's store or file as they are now.
     /// </param>
+    /// <param name="findCommands">
+    /// For a thread being started (feature 0034, AC-8): the workflow needs the project's check, which it lacks, and
+    /// <c>command-finder</c> may run (<see cref="LoadedWorkflow.FindsCommands"/>): its step is put first. A loaded thread reads
+    /// this from its cursor.
+    /// </param>
     private ThreadWorkflow? WorkflowFrom(
-        WorkflowCopyRecord copy, string task, IReadOnlyDictionary<string, string> commands, IReadOnlyDictionary<string, string>? sessions = null, bool starting = false)
+        WorkflowCopyRecord copy, string task, IReadOnlyDictionary<string, string> commands, IReadOnlyDictionary<string, string>? sessions = null, bool starting = false,
+        bool findCommands = false)
     {
         if (copy.FileMissing)
         {
@@ -638,13 +660,15 @@ internal sealed partial class ThreadEngine
                 _ = CommandsFile.Parse(yaml, Encoding.UTF8.GetString(file.Bytes));
             }
 
-            if (definition.RequiredProjectCommands().Any(name => !commands.ContainsKey(name)))
+            // Feature 0034, AC-8: while command-finder has yet to name the check, a workflow that needs it is not refused for it.
+            WorkflowCursor? stored = starting ? null : ReadPayload(copy.CursorJson, EventJson.Default.WorkflowCursor);
+            bool finding = starting ? findCommands : stored is { Finder: true, Frames: [{ I: 0 }] };
+            if (definition.RequiredProjectCommands().Any(name => !commands.ContainsKey(name) && !(finding && name == StartingCheck.Command)))
             {
                 return null;
             }
 
             ThreadWorkflow workflow = new(definition, agents, task) { Commands = commands, From = OriginOfCopy(copy.Root) };
-            WorkflowCursor? stored = starting ? null : ReadPayload(copy.CursorJson, EventJson.Default.WorkflowCursor);
             if (starting)
             {
                 workflow.Start = workflow.Walker.Start(workflow);
@@ -655,7 +679,14 @@ internal sealed partial class ThreadEngine
                     return workflow;
                 }
 
-                if (StartingCheck.Applies(definition, commands))
+                if (findCommands)
+                {
+                    // Feature 0034, AC-8: command-finder first, then the check before the change it may make possible.
+                    workflow = WithCommandFinder(copy.ThreadId, definition, agents, task, commands, workflow.From, Projects.CommandFinder.StartingCheckWouldApply(definition, commands));
+                    workflow.Start = workflow.Walker.Start(workflow);
+                    workflow.Apply(workflow.Start, returned: null);
+                }
+                else if (StartingCheck.Applies(definition, commands))
                 {
                     // Feature 0023, AC-8: the check runs on the starting tree first.
                     workflow = new(StartingCheck.Before(definition), agents, task) { Commands = commands, From = workflow.From, HasBaseline = true };
@@ -665,7 +696,12 @@ internal sealed partial class ThreadEngine
             }
             else
             {
-                if (stored?.Baseline == true)
+                if (stored?.Finder == true)
+                {
+                    // Feature 0034, AC-8: the same blocks it started with; command-finder runs again only if the cursor is still at it.
+                    workflow = WithCommandFinder(copy.ThreadId, definition, agents, task, commands, workflow.From, stored.Baseline == true);
+                }
+                else if (stored?.Baseline == true)
                 {
                     // AC-10: a thread started with the check reads its cursor against the same blocks, and never runs it again.
                     workflow = new(StartingCheck.Before(definition), agents, task) { Commands = commands, From = workflow.From, HasBaseline = true };

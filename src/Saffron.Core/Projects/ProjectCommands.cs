@@ -37,6 +37,12 @@ public sealed record StoredProjectCommand(string Name, string Line, ProjectComma
 public sealed record ProjectCommandsState(string? Fingerprint, DateTimeOffset? DetectedAt, string? AcceptedFileSha256, string? AcceptedAgentSha256)
 {
     public static ProjectCommandsState None { get; } = new(null, null, null, null);
+
+    /// <summary>
+    /// Feature 0034, AC-8: the marker files' fingerprint <c>command-finder</c> last ran under (<see cref="CommandFinder.RanUnder"/>);
+    /// null when it never ran for the project. It is not run again while the fingerprint is the same.
+    /// </summary>
+    public string? FinderFingerprint { get; init; }
 }
 
 /// <summary>A project's stored commands and their state, as <see cref="IThreadStore.ReadProjectCommandsAsync"/> reads them.</summary>
@@ -163,9 +169,13 @@ public sealed class ProjectCommandSet
     /// agent set. The card shows every line each asked hash covers, a line another source overrides marked so, and the hash is
     /// taken from those same lines, so what is accepted is what was shown.
     /// </summary>
-    public CommandsAsked? ToAsk()
+    /// <param name="askFile">
+    /// False to leave the repository's file out (feature 0034, AC-8): a step mid-thread asks only about the agent set it named,
+    /// as the thread's start card already asked about the file.
+    /// </param>
+    public CommandsAsked? ToAsk(bool askFile = true)
     {
-        bool askFile = ToAccept.Any(command => command.Source == ProjectCommandSource.Repository) && RepositoryFile is not null && FileCommands.Count > 0;
+        askFile = askFile && ToAccept.Any(command => command.Source == ProjectCommandSource.Repository) && RepositoryFile is not null && FileCommands.Count > 0;
         bool askAgents = ToAccept.Any(command => command.Source == ProjectCommandSource.Agent) && AgentSet.Count > 0;
         if (!askFile && !askAgents)
         {
@@ -318,6 +328,54 @@ public static class ProjectCommandSets
         ArgumentNullException.ThrowIfNull(fileCommands);
         bool accepted = file is not null && string.Equals(file.Hash, acceptedFileSha256, StringComparison.Ordinal);
         return new ProjectCommandSet([.. fileCommands.Select(command => new ProjectCommand(command.Key, command.Value, ProjectCommandSource.Repository, accepted))], file);
+    }
+
+    /// <summary>
+    /// Feature 0034, AC-8: a thread's copy with <c>command-finder</c>'s commands taken in, by the precedence of <see cref="Effective"/>:
+    /// the user's and the repository file's are kept; an agent's command takes the place of a detected one of its name and of
+    /// the earlier agent-named set, whose names not named again go, as they go from the store. The rest of the copy, and the
+    /// repository's file it holds, are as the thread took them. Its <see cref="ProjectCommandSet.AgentSet"/> is
+    /// <paramref name="named"/>, so the acceptance card can ask about it.
+    /// </summary>
+    /// <param name="accepted">Whether the user accepted this exact agent-named set before (ADR 0074 point 7).</param>
+    public static ProjectCommandSet WithAgentNamed(ProjectCommandSet set, IReadOnlyList<ProjectCommandLine> named, bool accepted)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(named);
+        Dictionary<string, string> lines = new(StringComparer.Ordinal);
+        foreach (ProjectCommandLine command in named)
+        {
+            lines.TryAdd(command.Name, command.Line);
+        }
+
+        List<ProjectCommand> commands = [];
+        foreach (ProjectCommand command in set.All)
+        {
+            if (command.Source is ProjectCommandSource.User or ProjectCommandSource.Repository)
+            {
+                commands.Add(command);
+            }
+            else if (lines.TryGetValue(command.Name, out string? line))
+            {
+                commands.Add(new ProjectCommand(command.Name, line, ProjectCommandSource.Agent, accepted));
+            }
+            else if (command.Source == ProjectCommandSource.Detected)
+            {
+                commands.Add(command);
+            }
+        }
+
+        foreach ((string name, string line) in lines)
+        {
+            if (!commands.Exists(command => command.Name == name))
+            {
+                commands.Add(new ProjectCommand(name, line, ProjectCommandSource.Agent, accepted));
+            }
+        }
+
+        // The whole named set, overridden lines too, is what its hash covers and the card shows (AC-7); the file's commands
+        // are as the thread took them.
+        return new ProjectCommandSet(commands, set.RepositoryFile) { AgentSet = named, FileCommands = set.FileCommands };
     }
 
     /// <summary>Feature 0034, AC-9: a source as the contracts say it, for the run row, the cards and the gate.</summary>
