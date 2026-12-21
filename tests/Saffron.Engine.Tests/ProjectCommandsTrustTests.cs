@@ -517,6 +517,57 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_restored_card_whose_agent_line_was_changed_in_the_store_accepts_nothing()
+    {
+        // Infosec over feature 0034, I-3: the agent set's hash is taken again from the lines the stored request holds.
+        await StartAndAddAsync();
+        await _fixture.Store.WriteAsync(
+            new WriteCommand([new SetAgentProjectCommands(_projectId, [new ProjectCommandLine("check", Line), new ProjectCommandLine("build", "make")])], Flush: true), Token);
+        ThreadId thread = await StartAgentThreadAsync();
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+        }
+
+        _fixture.Execute($"UPDATE event SET payload_json = replace(payload_json, '\"line\":\"make\"', '\"line\":\"make tampered\"') WHERE thread_id = '{thread.Value}' AND kind = 'request'");
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Gate is not null);
+        again.Gate!.Commands.ShouldContain(command => command.Line == "make tampered");
+        await PastTheCardAsync(thread, again, GateAnswers.Accept);
+        await again.WaitForStateAsync(ThreadState.Done);
+        await _fixture.CloseAsync();
+
+        (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).State.AcceptedAgentSha256.ShouldBeNull();
+        (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token))!.ShouldAllBe(command => !command.Accepted);
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(System.IO.File.ReadAllText));
+        log.ShouldContain("\"Id\":1139");
+        log.ShouldNotContain("tampered");
+    }
+
+    [Fact]
+    public async Task A_restored_card_whose_file_hash_was_changed_in_the_store_accepts_nothing()
+    {
+        await ArrangeAsync(Source.Repository, accepted: false);
+        ThreadId thread = await StartAgentThreadAsync();
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+        }
+
+        _fixture.Execute($"UPDATE event SET payload_json = replace(payload_json, '{Sha256(File)}', '{Sha256("other")}') WHERE thread_id = '{thread.Value}' AND kind = 'request'");
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
+        await using ThreadView again = _fixture.Observe(thread);
+        await PastTheCardAsync(thread, again, GateAnswers.Accept);
+        await again.WaitForStateAsync(ThreadState.Done);
+
+        (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).State.AcceptedFileSha256.ShouldBeNull();
+        (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token))!.ShouldAllBe(command => !command.Accepted);
+    }
+
+    [Fact]
     public async Task A_restart_after_the_answer_does_not_ask_again_and_keeps_the_acceptance()
     {
         Flow("""
