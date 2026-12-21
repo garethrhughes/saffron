@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Projects work with no command setup.** Saffron finds a project's build, lint and test commands (.NET, npm, pnpm, yarn, Cargo, Go, pytest, make), or an agent names them, kept in Saffron. A repo's .saffron/commands.yml or an agent's list is asked to Accept once, Saffron's own too after updating.
+- **Commands say where they came from.** A run row, its card and the check's question say whether Saffron found the command, an agent named it, the project's file or you set it. The Commit panel warns when .saffron/commands.yml changes. A step passed over in nested loops names every round.
 - **Allow reading, or builds and tests, for a thread.** A card for a command that only reads (`grep`, `sed -n`, `ls`, piped into `head`) or a known build or test offers Allow for this thread. Later ones then run without asking there; git and the network still ask. Remove it under Ask before commands.
 - **Threads get short names.** A new thread starts with its first line as its title, then Claude's smallest model (Haiku) names it in a few words, shown in the side panel, header and window title. It sees only the task, with no tools or files. If it fails, the first line stays.
 - **Workflow loops stop when stuck.** A round that changed nothing ends the loop and asks you. An agent can say it is blocked, which stops the loop with its reason. A check judged against the one before the change passes on failures that were already there. Failing tests are named.

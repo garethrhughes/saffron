@@ -67,6 +67,23 @@ steps and shows that none of their text reaches a line.
 `check` is `install && build && lint && test`, leaving out the stages not found. It exists only when `test` does (or a
 Makefile `check` target). It is one line, as `CommandsFile` requires.
 
+*As built (streams A1 and E; reviewer and infosec rounds; accepted on record):*
+- The safe solution-name rule is `\A[A-Za-z0-9_][A-Za-z0-9._-]*\.slnx?\z`, at most 255 characters: stricter than ADR 0074's, so a
+  name cannot start with `-` (an option) or end in a newline. More than one safe solution: the one exactly one CI file names,
+  and above 16 safe solutions none. No safe name but exactly one solution or project file: `dotnet build`/`dotnet test` with no
+  argument.
+- `dotnet test --solution <sln>` when `global.json`'s `test.runner` is `Microsoft.Testing.Platform`, else `dotnet test <sln>`
+  (no code read `global.json` before; this is the rule now).
+- Installs: `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable` with a lockfile; with none, `npm install
+  --no-package-lock`, `pnpm install --no-lockfile`, and no install for yarn (berry has no way not to write one), so a yarn
+  project with no lockfile may fail its check on a fresh clone. A CI file chooses pnpm or yarn only when there is no lockfile.
+- Lint is `<pm> run lint && <pm> run typecheck` when both exist. A `package.json` with a BOM is read.
+- Each stage of `check` comes from the first row that has it, so `check` can join stages of two toolchains; an `install` joins
+  it only when another stage of the same toolchain does. `make check` takes the joined check's place.
+- Reading is capped: a listing stops at 4,096 entries (a root over it detects nothing, so `command-finder` runs), at most 256
+  names of a kind are opened (an overflowing kind is not detected), 64 are read, each at most 256 KiB. Makefile rules and test
+  projects in a solution are found by linear scans, never a backtracking pattern, and every pattern has a 1 s timeout.
+
 ## Storage
 
 Migration `0013_project_commands.sql`, `STRICT`. Add its SHA-256 to `MigrationScripts.ShippedSha256`.
@@ -115,6 +132,20 @@ on, or delete explicitly; a test proves it either way.
     The row says why.
   - The agent is not in Saffron's root or any agent list. Its definition is embedded in Core, as the title call's text is.
   - It runs once per project until a check is known. A later thread finds the stored commands.
+  - *As built (stream C; reviewer rounds 1 to 3, infosec C-1; accepted on record):*
+    - An optional check gets the step too (where finding one helps most), except when the check is the workflow's first step.
+    - A required check gets the step as well, so the workflow now loads with its check missing while the finder may run (it
+      was refused at load before). If the check is still missing afterwards, the thread fails closed before any workflow step,
+      with `no_check_found`, not retryable. This follows ADR 0074 point 6's "no dead end"; it is put to the owner with
+      point 6's confirmation.
+    - "Once per project" is once per marker-file fingerprint: `project_commands_state.finder_fingerprint` (migration 0014).
+      After it found nothing it does not run again until the marker files change.
+    - `blocked` keeps nothing, even with lines. When nothing usable came back, the starting check after the finder is skipped.
+    - A line holding `;`, `&`, `|`, a backtick, `<`, `>` or `$(` is dropped, as is one with a hidden character, so the joined
+      check's `&&` is the only operator and a steered `curl … | sh` never reaches the card.
+    - Its card asks only about the agent set; a file answered Not now at the start is not asked again in the same thread.
+    - Its model is the one any step without `model:` gets (`settings.DefaultModelAlias`). Its key is `saffron:command-finder`;
+      a project's own agent of that name is never used for it. Its log is event 1270: outcome, names and counts.
 - **AC-9. Sources shown.** The run row, the approval card and the starting check's gate show the command's source: one
   sentence per source, as provisional constants under a DQ number, the way DQ-187's sentence was done. This replaces
   `RunSentences`'s single "From this project's .saffron/commands.yml" sentence.
