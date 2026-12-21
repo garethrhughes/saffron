@@ -67,8 +67,11 @@ internal static partial class PushPorcelain
             return new GitPushRefused(code, Reason(status.Reason ?? status.Summary));
         }
 
-        string fromError = AuthWords.Any(word => errorText.Contains(word, StringComparison.Ordinal)) ? PushCodes.AuthFailed
-            : UnreachableWords.Any(word => errorText.Contains(word, StringComparison.Ordinal)) ? PushCodes.Unreachable
+        // What the remote printed (its hooks' words, each line "remote: …") never chooses the code. A local hook's own lines cannot be
+        // told from git's and ssh's, so they are matched too: a pre-push hook that prints "Permission denied" reads as auth_failed.
+        string local = string.Join('\n', errorText.Split('\n').Where(line => !line.StartsWith("remote:", StringComparison.Ordinal)));
+        string fromError = AuthWords.Any(word => local.Contains(word, StringComparison.Ordinal)) ? PushCodes.AuthFailed
+            : UnreachableWords.Any(word => local.Contains(word, StringComparison.Ordinal)) ? PushCodes.Unreachable
             : PushCodes.Failed;
         return new GitPushRefused(fromError, Reason(errorText));
     }

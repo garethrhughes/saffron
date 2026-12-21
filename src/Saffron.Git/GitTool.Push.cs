@@ -48,11 +48,11 @@ public sealed partial class GitTool
         ArgumentNullException.ThrowIfNull(options);
         Stopwatch watch = Stopwatch.StartNew();
         string remote = GitCommands.IsPushName(destination.Remote) ? destination.Remote : "-";
-        bool gitPushed = false;
+        bool hooksRan = false;
         GitPushOutcome outcome;
         try
         {
-            (outcome, gitPushed) = await PushCoreAsync(place, destination, options, cancellationToken).ConfigureAwait(false);
+            (outcome, hooksRan) = await PushCoreAsync(place, destination, options, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -60,7 +60,6 @@ public sealed partial class GitTool
             outcome = new GitPushRefused(PushCodes.Cancelled, Reason: null);
         }
 
-        bool hooksRan = gitPushed && options.RunHooks;
         if (outcome is GitPushed pushed)
         {
             string pushedCode = PushedCode(pushed.As);
@@ -74,8 +73,8 @@ public sealed partial class GitTool
         return outcome;
     }
 
-    /// <returns>The outcome, and whether git's push was started (so hooks may have run).</returns>
-    private async Task<(GitPushOutcome Outcome, bool GitPushed)> PushCoreAsync(CommitPlace place, PushDestination destination, PushOptions options, CancellationToken cancellationToken)
+    /// <returns>The outcome, and whether the user's pre-push hook was let run: git's push started, hooks on, and one there.</returns>
+    private async Task<(GitPushOutcome Outcome, bool HooksRan)> PushCoreAsync(CommitPlace place, PushDestination destination, PushOptions options, CancellationToken cancellationToken)
     {
         if (!IsUsable(place) || !GitCommands.IsPushName(destination.Remote) || !GitCommands.IsPushName(destination.Branch)
             || !GitCommands.IsPushName(destination.DestinationBranch) || !IsObjectId(destination.Commit))
@@ -129,21 +128,21 @@ public sealed partial class GitTool
             }
         }
 
-        bool setUpstream = !now.UpstreamSet;
+        bool hooksRan = options.RunHooks && PrePushRuns(config.HooksPath, place);
         GitRun pushed = await _runner.RunAsync(
-            git, "push", GitCommands.Push(place.GitDirectory, place.WorkTree, now.Remote, now.Branch, now.DestinationBranch, options.RunHooks, setUpstream),
+            git, "push", GitCommands.Push(place.GitDirectory, place.WorkTree, now.Remote, now.Branch, now.DestinationBranch, options.RunHooks, now.SetsUpstream),
             readOnly: false, [], _options.PushTimeout, cancellationToken, new GitCall(UserHooks: options.RunHooks, Network: true)).ConfigureAwait(false);
-        return (Pushed(pushed, now, options.RunHooks, setUpstream), true);
+        return (PushResult(pushed, now, hooksRan, now.SetsUpstream), hooksRan && !pushed.NotStarted);
     }
 
-    /// <summary>What git's run of the push came to, by its exit, its porcelain line for the refspec, and its words.</summary>
-    private static GitPushOutcome Pushed(GitRun run, PushDestination destination, bool hooksRan, bool setUpstream)
+    /// <summary>
+    /// What git's run of the push came to. The porcelain line for the refspec comes first: a ref git shows as made, moved forward or
+    /// already there is pushed, whatever git's exit says after it (the remote has the commit; review of stream A). Then a program
+    /// that could not be started (git, or setsid) is <see cref="PushCodes.GitUnavailable"/>, a run past the limit
+    /// <see cref="PushCodes.TimedOut"/>, and the rest is coded from the rejected line or git's words.
+    /// </summary>
+    internal static GitPushOutcome PushResult(GitRun run, PushDestination destination, bool hooksRan, bool setUpstream)
     {
-        if (run.TimedOut)
-        {
-            return PushRefused(PushCodes.TimedOut);
-        }
-
         PushRefStatus? status = PushPorcelain.Parse(run.Text, GitCommands.PushRefspec(destination.Branch, destination.DestinationBranch));
         PushedAs? pushedAs = status?.Flag switch
         {
@@ -152,12 +151,17 @@ public sealed partial class GitTool
             '=' => PushedAs.UpToDate,
             _ => null,
         };
-        if (run.Succeeded && pushedAs is PushedAs done)
+        if (pushedAs is PushedAs done)
         {
             return new GitPushed(destination.Remote, destination.Branch, destination.DestinationBranch, destination.Commit, done, hooksRan, setUpstream);
         }
 
-        return PushPorcelain.Refusal(status, run.ErrorText);
+        if (run.NotStarted)
+        {
+            return PushRefused(PushCodes.GitUnavailable);
+        }
+
+        return run.TimedOut ? PushRefused(PushCodes.TimedOut) : PushPorcelain.Refusal(status, run.ErrorText);
     }
 
     /// <summary>
@@ -220,6 +224,7 @@ public sealed partial class GitTool
 
         RemoteConfig remotes = RemoteConfig.Parse(scanned.Output);
         (string? remote, string destinationBranch, bool upstreamSet, string? missing) = Choose(remotes, branch);
+        bool setsUpstream = remotes.UpstreamRemote(branch) is null;
         if (remote is null)
         {
             return (Unavailable(missing!), null);
@@ -240,7 +245,7 @@ public sealed partial class GitTool
         if (!tracking.Succeeded || !IsObjectId(known))
         {
             // No copy of the remote branch: not known to exist yet.
-            return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: false, CommitsAhead: null)), config);
+            return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: false, CommitsAhead: null) { SetsUpstream = setsUpstream }), config);
         }
 
         GitRun ahead = await _runner.RunAsync(git, "push_ahead", GitCommands.CommitsAhead(place.GitDirectory, known, commit), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
@@ -249,20 +254,24 @@ public sealed partial class GitTool
             return (Unavailable(ahead.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.Failed), null);
         }
 
-        return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: true, count)), config);
+        return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: true, count) { SetsUpstream = setsUpstream }), config);
     }
 
     /// <summary>
     /// ADR 0075, point 2: the branch's upstream when its remote is a configured remote and its merge ref a branch; else the only remote;
     /// else <c>origin</c>; each of those two to a branch of the same name. An upstream on the repository itself (<c>.</c>) or on a URL
-    /// is no remote of the user's list, and is passed over.
+    /// is no remote of the user's list, and is passed over. An upstream branch of another name is unavailable: Saffron pushes only to a
+    /// branch of the same name, as git's <c>push.default=simple</c> does (decided on record in the review of stream A, pending the owner).
     /// </summary>
     private static (string? Remote, string DestinationBranch, bool UpstreamSet, string? Missing) Choose(RemoteConfig remotes, string branch)
     {
         if (remotes.UpstreamRemote(branch) is string upstream && remotes.Names.Contains(upstream, StringComparer.Ordinal)
             && remotes.UpstreamMerge(branch) is string merge && merge.StartsWith(HeadsPrefix, StringComparison.Ordinal))
         {
-            return (upstream, merge[HeadsPrefix.Length..], true, null);
+            string upstreamBranch = merge[HeadsPrefix.Length..];
+            return string.Equals(upstreamBranch, branch, StringComparison.Ordinal)
+                ? (upstream, upstreamBranch, true, null)
+                : (null, branch, false, PushUnavailableCodes.UpstreamNameDiffers);
         }
 
         return remotes.Names.Count switch
