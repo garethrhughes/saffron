@@ -169,9 +169,13 @@ public sealed class ProjectCommandSet
     /// agent set. The card shows every line each asked hash covers, a line another source overrides marked so, and the hash is
     /// taken from those same lines, so what is accepted is what was shown.
     /// </summary>
-    public CommandsAsked? ToAsk()
+    /// <param name="askFile">
+    /// False to leave the repository's file out (feature 0034, AC-8): a step mid-thread asks only about the agent set it named,
+    /// as the thread's start card already asked about the file.
+    /// </param>
+    public CommandsAsked? ToAsk(bool askFile = true)
     {
-        bool askFile = ToAccept.Any(command => command.Source == ProjectCommandSource.Repository) && RepositoryFile is not null && FileCommands.Count > 0;
+        askFile = askFile && ToAccept.Any(command => command.Source == ProjectCommandSource.Repository) && RepositoryFile is not null && FileCommands.Count > 0;
         bool askAgents = ToAccept.Any(command => command.Source == ProjectCommandSource.Agent) && AgentSet.Count > 0;
         if (!askFile && !askAgents)
         {

@@ -334,6 +334,53 @@ public sealed class CommandFinderTests : IAsyncDisposable
         ran.ShouldBe(["exit 0 && exit 0", "exit 0 && exit 0"]);
     }
 
+    [Fact]
+    public async Task After_not_now_on_the_starting_card_its_card_asks_only_about_what_it_named()
+    {
+        // The project's file was answered once in this thread; the finder's card does not ask about it again.
+        WorkflowFiles.Write(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"), "lint: \"true\"\n");
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        GateCard first = await CardAsync(view);
+        first.Commands.Select(command => command.Origin).ShouldBe([ProjectCommandOrigin.Repository]);
+        (await Threads.AnswerGateAsync(thread, first.RequestSeq, new GateAnswer(GateAnswers.NotNow), Token)).ShouldBe(SendBlock.None);
+
+        // The next card, whether or not this view saw the first one go between them.
+        await view.WaitForAsync(seen => seen.Gate is { Kind: GateCardKind.ProjectCommands } next && next.RequestSeq != first.RequestSeq);
+        GateCard second = view.Gate!;
+
+        Steps().ShouldBe([CommandFinder.StepId]);
+        second.Commands.Select(command => command.Origin).ShouldAllBe(origin => origin == ProjectCommandOrigin.Agent);
+    }
+
+    [Theory]
+    [InlineData(GateAnswers.Accept, true)]
+    [InlineData(GateAnswers.NotNow, false)]
+    public async Task After_a_restart_while_the_card_waits_only_accept_lists_and_offers_what_it_named(string answer, bool trusted)
+    {
+        // The copy read back from the store holds no agent set: Accept must still mark its agent commands accepted.
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+        ThreadId thread = await StartWorkflowAsync();
+        await using (ThreadView waiting = _fixture.Observe(thread))
+        {
+            await CardAsync(waiting);
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        GateCard card = await CardAsync(view);
+        (await Threads.AnswerGateAsync(thread, card.RequestSeq, new GateAnswer(answer), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+        bool offered = view.Approval!.Offer == ApprovalOfferKind.ForThread;
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        offered.ShouldBe(trusted);
+        _fixture.Provider.Requests[^2].UserMessage.Contains("exit 0 && exit 0", StringComparison.Ordinal).ShouldBe(trusted);
+    }
+
     [Theory]
     [InlineData(GateAnswers.Accept)]
     [InlineData(GateAnswers.NotNow)]
@@ -674,7 +721,7 @@ public sealed class CommandFinderTests : IAsyncDisposable
             if (view.Gate is { Kind: GateCardKind.ProjectCommands } commands)
             {
                 (await Threads.AnswerGateAsync(thread, commands.RequestSeq, new GateAnswer(card), Token)).ShouldBe(SendBlock.None);
-                await view.WaitForAsync(seen => seen.Gate is null);
+                await view.WaitForAsync(seen => seen.Gate?.RequestSeq != commands.RequestSeq);
                 continue;
             }
 

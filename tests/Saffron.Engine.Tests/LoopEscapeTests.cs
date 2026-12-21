@@ -631,8 +631,10 @@ public sealed class LoopEscapeTests : IAsyncDisposable
                 long asked = LastSeq("kind = 'request' AND json_extract(payload_json, '$.kind') = 'rounds_exhausted'");
                 return seen => seen.Rounds?.RequestSeq > asked;
             case ThreadState.Failed:
+                // The error row comes in the same batch as the state: the store is never read inside the condition, which is
+                // checked only as batches arrive and may see a write that has not committed yet (a lost wakeup).
                 long failed = LastSeq("kind = 'error'");
-                return seen => seen.Header?.State == ThreadState.Failed && LastSeq("kind = 'error'") > failed;
+                return seen => seen.Header?.State == ThreadState.Failed && seen.Items.OfType<RunErrorItem>().Any(error => error.Seq > failed);
             case ThreadState.Done:
                 return seen => seen.Header?.State == ThreadState.Done;
             default:

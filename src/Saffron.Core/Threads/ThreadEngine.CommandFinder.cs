@@ -158,12 +158,12 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// Feature 0034, AC-8 and AC-7: the one place between <c>command-finder</c>'s commands being in this thread's copy (its
     /// agent-named commands unaccepted unless this exact set was accepted before) and the check before the change. When the walk
-    /// from <paramref name="returned"/> goes on to a step and the copy has something to ask, asks the acceptance card
-    /// (<see cref="AskToAcceptCommands"/>) in <paramref name="ops"/>, and returns true: the caller's turn end hands off to that
+    /// from <paramref name="returned"/> goes on to a step and the copy has something to ask, asks the acceptance card about the
+    /// agent set only, since the thread's start card asked about the repository's file (<see cref="AskToAcceptCommands"/>), in <paramref name="ops"/>, and returns true: the caller's turn end hands off to that
     /// step without beginning it and waits at <c>needs_you</c> (<c>gate</c>). Under the thread's lock.
     /// </summary>
     private bool AfterAgentNamedCommands(ThreadEntry entry, JsonElement returned, string stepExecutionId, List<WriteOp> ops) =>
-        entry.Workflow is { Current: not null } workflow && workflow.AfterStep(returned).Stop == WalkStop.Step && AskToAcceptCommands(entry, stepExecutionId, ops);
+        entry.Workflow is { Current: not null } workflow && workflow.AfterStep(returned).Stop == WalkStop.Step && AskToAcceptCommands(entry, stepExecutionId, ops, askFile: false);
 
     // AC-12: the outcome, the names and the counts; never a line, nor what the agent wrote.
     [LoggerMessage(EventId = 1270, Level = LogLevel.Information, Message = "command-finder: {Outcome}; commands {Names}; {Kept} kept, {Dropped} dropped")]

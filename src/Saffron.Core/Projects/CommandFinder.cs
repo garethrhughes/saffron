@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using Saffron.Core.Definitions;
 using Saffron.Core.Text;
@@ -195,8 +196,20 @@ public static class CommandFinder
 
     private static string? LineOf(JsonElement output, string field) =>
         TextOf(output, field)?.Trim() is string line && ProjectCommandSets.IsUsable(field, line) && string.Equals(HiddenCharacters.Replace(line), line, StringComparison.Ordinal)
+            && !HasShellOperator(line)
             ? line
             : null;
+
+    /// <summary>
+    /// Infosec C-1: the characters that chain, background, pipe, substitute or redirect (<c>;</c>, <c>&amp;</c> and <c>&amp;&amp;</c>,
+    /// <c>|</c> and <c>||</c>, a backtick, <c>&lt;</c>, <c>&gt;</c>). A stage is one plain command; the joined check's
+    /// <c>&amp;&amp;</c> is the only operator, so no stage masks a failure or pipes a download into a shell.
+    /// </summary>
+    private static readonly SearchValues<char> ShellOperators = SearchValues.Create(";&|`<>");
+
+    /// <summary>Whether <paramref name="line"/> holds a shell operator or a command substitution (<c>$(</c>).</summary>
+    private static bool HasShellOperator(string line) =>
+        line.AsSpan().ContainsAny(ShellOperators) || line.Contains("$(", StringComparison.Ordinal);
 
     /// <summary>The field's text, or null when it is missing, not text, or not valid text (a lone surrogate).</summary>
     private static string? TextOf(JsonElement output, string field)
