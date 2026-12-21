@@ -162,5 +162,5 @@ These were decided while building feature 0035 (streams A, B and C, their review
 11. **A push's reason is redacted after control and format characters are dropped,** and query tokens such as
     `?access_token=` are redacted as well as `user:password@` (infosec L-2; corrections log row 147).
 
-R-086 now records M-1 and M-2 and what is left after them. R-087 is new: a remote-helper protocol outside the six named ones Follow-ups: #47 (the commit gains the tree-reach check) and #48 (config hooks on the other git calls).
-could still beat `protocol.allow=never`, though no non-push call fetches today. Both are with the owner, residual only.
+R-086 now records M-1 and M-2 and what is left after them. R-087 is new: a remote-helper protocol outside the six named ones
+could still beat `protocol.allow=never`, though no non-push call fetches today. Both are with the owner, residual only. Follow-ups: #47 (the commit gains the tree-reach check) and #48 (config hooks on the other git calls).
