@@ -156,6 +156,7 @@ internal sealed partial class ThreadEngine
         StepHeaderItem? header = null;
         CommandsUndo undo;
         int count;
+        bool refused;
         using (entry.Enter())
         {
             if (entry.Deleted || entry.Turn is not null || entry is not { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: { Kind: GateCardKind.ProjectCommands } card }
@@ -178,9 +179,14 @@ internal sealed partial class ThreadEngine
             firstSeq = entry.NextSeq;
             withdrawn = entry.QuestionNotification;
             count = card.Commands.Count;
+            // Infosec over feature 0034, I-3: an Accept whose hashes or lines are not those of the copy accepts nothing; it
+            // takes effect as Not now, and is written and logged as Not now (review of stream E, item 2).
+            refused = accepts && !asked.MatchesItsLines(entry.CommandSet);
+            accepts &= !refused;
             List<WriteOp> ops = [];
             DecisionPayload answered = new(
-                CallId: null, requestSeq, decision, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.ProjectCommands);
+                CallId: null, requestSeq, accepts ? GateAnswers.Accept : GateAnswers.NotNow, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null,
+                WorkflowDecisions.ProjectCommands);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(answered, EventJson.Default.DecisionPayload), stepExecutionId: null)));
             if (accepts && entry.ProjectId is string projectId)
             {
@@ -254,6 +260,11 @@ internal sealed partial class ThreadEngine
         }
 
         Withdraw(withdrawn);
+        if (refused)
+        {
+            CommandsAcceptRefused(logger);
+        }
+
         CommandsAnswered(logger, accepts ? GateAnswers.Accept : GateAnswers.NotNow, count);
         catalog.RowChanged(entry);
         _ = Task.Run(() => RunTurnAsync(entry, turn, sent, stepExecutionId, runId), CancellationToken.None);
@@ -287,6 +298,10 @@ internal sealed partial class ThreadEngine
     // Feature 0034, AC-12: counts only; never a name, a line or a hash.
     [LoggerMessage(EventId = 1137, Level = LogLevel.Information, Message = "A thread asks to accept its project's commands: {Count} (file: {File}, agent: {Agent})")]
     private static partial void CommandsAskedLog(ILogger logger, int count, bool file, bool agent);
+
+    // Infosec over feature 0034, I-3: by its event id only; never a name, a line or a hash.
+    [LoggerMessage(EventId = 1139, Level = LogLevel.Warning, Message = "An Accept of the project's commands accepted nothing: its hashes are not those of the lines shown")]
+    private static partial void CommandsAcceptRefused(ILogger logger);
 
     [LoggerMessage(EventId = 1138, Level = LogLevel.Information, Message = "The project's commands were answered: {Answer} ({Count})")]
     private static partial void CommandsAnswered(ILogger logger, string answer, int count);

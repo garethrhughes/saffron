@@ -48,8 +48,25 @@ public sealed class FakeProjectCommandDetector : IProjectCommandDetector
         }
     }
 
-    public Task<string> FingerprintAsync(string projectRoot, CancellationToken cancellationToken) =>
-        FingerprintFails is Exception failure ? Task.FromException<string>(failure) : Task.FromResult(For(projectRoot).Fingerprint);
+    /// <summary>
+    /// When set, the fingerprint waits for it before it answers, and does not heed its token: a reader stuck on the disk, which
+    /// a cancelled start must not wait for.
+    /// </summary>
+    public Task? FingerprintHeld { get; set; }
+
+    /// <summary>Completed each time a fingerprint begins.</summary>
+    public TaskCompletionSource FingerprintBegan { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<string> FingerprintAsync(string projectRoot, CancellationToken cancellationToken)
+    {
+        FingerprintBegan.TrySetResult();
+        if (FingerprintHeld is Task held)
+        {
+            await held.ConfigureAwait(false);
+        }
+
+        return FingerprintFails is Exception failure ? throw failure : For(projectRoot).Fingerprint;
+    }
 
     public async Task<ProjectCommandDetection> DetectAsync(string projectRoot, CancellationToken cancellationToken)
     {

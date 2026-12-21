@@ -193,10 +193,7 @@ public sealed class ProjectCommandSet
             lines.AddRange(AgentSet.Select(command => Asked(command, ProjectCommandSource.Agent)));
         }
 
-        return new CommandsAsked(
-            askFile ? RepositoryFile!.Hash : null,
-            askAgents ? ProjectCommandSets.AgentSetSha256(lines.Where(line => line.Source == ProjectCommandSource.Agent).Select(line => new ProjectCommandLine(line.Name, line.Line))) : null,
-            lines);
+        return new CommandsAsked(askFile ? RepositoryFile!.Hash : null, askAgents ? CommandsAsked.AgentHashOf(lines) : null, lines);
     }
 
     private CommandAsked Asked(ProjectCommandLine command, ProjectCommandSource source) =>
@@ -208,7 +205,30 @@ public sealed class ProjectCommandSet
 /// agent-named set's, each null when that part is not asked about.
 /// </summary>
 /// <param name="Lines">Every line the asked hashes cover, as the card shows them.</param>
-public sealed record CommandsAsked(string? FileSha256, string? AgentSha256, IReadOnlyList<CommandAsked> Lines);
+public sealed record CommandsAsked(string? FileSha256, string? AgentSha256, IReadOnlyList<CommandAsked> Lines)
+{
+    /// <summary>The <see cref="ProjectCommandSets.AgentSetSha256"/> of the agent lines among <paramref name="lines"/>.</summary>
+    internal static string AgentHashOf(IEnumerable<CommandAsked> lines) =>
+        ProjectCommandSets.AgentSetSha256(lines.Where(line => line.Source == ProjectCommandSource.Agent).Select(line => new ProjectCommandLine(line.Name, line.Line)));
+
+    /// <summary>
+    /// Infosec over feature 0034, I-3: whether what is asked to be accepted is what the card shows and the thread copied. A
+    /// card restored from its stored request carries hashes and lines, either of which could have been changed in the store.
+    /// The agent set's hash is taken again from the agent lines held here; the file's hash, which its lines cannot give, must
+    /// be the copied file's. And every command of <paramref name="copy"/> an Accept would mark (the file's, when its hash is
+    /// asked; an agent's, when the set's is) must be among the lines, by name, line and source, so a line and hash rewritten
+    /// together accept nothing either (review of stream E, item 3). False means nothing is accepted.
+    /// </summary>
+    public bool MatchesItsLines(ProjectCommandSet copy)
+    {
+        ArgumentNullException.ThrowIfNull(copy);
+        bool hashes = (AgentSha256 is null || string.Equals(AgentSha256, AgentHashOf(Lines), StringComparison.Ordinal))
+            && (FileSha256 is null || string.Equals(FileSha256, copy.RepositoryFile?.Hash, StringComparison.Ordinal));
+        return hashes && copy.All
+            .Where(command => (command.Source == ProjectCommandSource.Repository && FileSha256 is not null) || (command.Source == ProjectCommandSource.Agent && AgentSha256 is not null))
+            .All(command => Lines.Any(line => line.Name == command.Name && line.Line == command.Line && line.Source == command.Source));
+    }
+}
 
 /// <summary>
 /// One line the acceptance card shows (AC-7): its name, line and source, and the source whose command of that name the
