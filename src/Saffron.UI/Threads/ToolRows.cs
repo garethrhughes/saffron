@@ -84,6 +84,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Decision = item.Decision;
         Network = item.Network;
         Registries = item.Registries;
+        CommandOrigin = item.CommandOrigin;
         Position = position;
     }
 
@@ -107,7 +108,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>Feature 0025, AC-10: the registries the run's proxy reached and refused; null when it had none.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RegistryLines), nameof(RegistryHeight), nameof(Height), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(RegistryLines), nameof(UnderHeight), nameof(Height), nameof(AccessibleName))]
     public partial RegistryUse? Registries { get; private set; }
 
     /// <summary>
@@ -120,8 +121,24 @@ public sealed partial class ToolCallRow : TranscriptRow
             use.Refused.Count == 0 ? null : RunSentences.RegistryLine(RunSentences.RegistriesRefused, use.Refused, use.RefusedMore),
         }.OfType<string>()];
 
-    /// <summary>The registry lines' block under the line: the gap between lines, then a tail line each; none without them.</summary>
-    public double RegistryHeight => RegistryLines.Count == 0 ? 0 : Metrics.ToolBox.Gap + (RegistryLines.Count * Metrics.ToolBox.TailLineHeight);
+    /// <summary>Feature 0034, AC-9: for a workflow's run of a project command, where it came from; null otherwise.</summary>
+    public ProjectCommandOrigin? CommandOrigin { get; }
+
+    /// <summary>Feature 0034, AC-9 (DQ-238, PLACEHOLDER words and look): the source's sentence, first under the row; empty without one.</summary>
+    public string SourceLine => CommandOrigin is ProjectCommandOrigin origin ? RunSentences.CommandSource(origin) : string.Empty;
+
+    /// <summary>
+    /// The block under the line: the gap between lines, then a tail line for the source and each registry line; none
+    /// without them.
+    /// </summary>
+    public double UnderHeight
+    {
+        get
+        {
+            int lines = (SourceLine.Length > 0 ? 1 : 0) + RegistryLines.Count;
+            return lines == 0 ? 0 : Metrics.ToolBox.Gap + (lines * Metrics.ToolBox.TailLineHeight);
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusMark), nameof(StatusWidth), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName), nameof(FollowsOutputEnd))]
@@ -254,11 +271,12 @@ public sealed partial class ToolCallRow : TranscriptRow
         : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
 
     /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
-    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + RegistryHeight + OutputHeight + Bottom;
+    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4).</summary>
     public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
+        + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
         + (IsOpen ? ", " + RunSentences.OutputShown : string.Empty);
 

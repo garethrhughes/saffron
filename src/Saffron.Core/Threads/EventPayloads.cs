@@ -154,7 +154,14 @@ public sealed record MessagePayload(string Role, string Text, bool? Interrupted 
 /// <param name="Effect">The adapter's ToolEffect in snake case: <c>reads</c>, <c>writes</c>, <c>runs</c>, <c>network</c>, <c>other</c>.</param>
 /// <param name="Verdict">The adapter's own check: <c>allowed</c>, <c>not_granted</c>, <c>outside_folder</c>, <c>protected</c>.</param>
 /// <param name="Input">The call's input JSON, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
-public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated);
+/// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
+public sealed record AskedCommandPayload(string Name, string Line, string Source, string? ShadowedBy);
+
+/// <param name="Source">
+/// Feature 0034, AC-9: for a workflow's run of a project command, where its line came from (<c>detected</c>, <c>agent</c>,
+/// <c>repository</c> or <c>user</c>); left out for any other call, and on every call written before it.
+/// </param>
+public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated, string? Source = null);
 
 /// <summary>A <c>tool_result</c>; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Output">The result's text, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
@@ -168,7 +175,7 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 /// <param name="RefusedMore">How many more it refused; left out when none.</param>
 public sealed record ToolResultPayload(
     string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null, string? Decision = null,
-    bool? Network = null, string[]? Reached = null, int? ReachedMore = null, string[]? Refused = null, int? RefusedMore = null);
+    bool? Network = null, string[]? Reached = null, int? ReachedMore = null, string[]? Refused = null, int? RefusedMore = null, string? Source = null);
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>
@@ -185,6 +192,72 @@ public sealed record RequestPayload(
 {
     /// <summary>A gate's request (feature 0016, section 5).</summary>
     public static RequestPayload ForGate(string step) => new(string.Empty, string.Empty, WorkflowDecisions.Gate, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.Gate, step);
+
+    /// <summary>
+    /// Feature 0034, AC-7: Saffron's question whether the project's commands from its file or an agent are accepted, with the
+    /// content it asks about: the file's SHA-256 and the agent-named set's, each null when that part is not asked about.
+    /// </summary>
+    public static RequestPayload ForProjectCommands(Projects.CommandsAsked asked)
+    {
+        ArgumentNullException.ThrowIfNull(asked);
+        return new(string.Empty, string.Empty, WorkflowDecisions.ProjectCommands, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.ProjectCommands)
+        {
+            FileSha256 = asked.FileSha256,
+            AgentSha256 = asked.AgentSha256,
+            Commands = [.. asked.Lines.Select(line => new AskedCommandPayload(line.Name, line.Line, SourceName(line.Source), line.ShadowedBy is Projects.ProjectCommandSource by ? SourceName(by) : null))],
+        };
+    }
+
+    /// <summary>
+    /// Feature 0034, AC-7 (review round 2, Major 1): the lines the card showed, so a restart shows the same card and Accept
+    /// accepts what was shown. Null on every other request.
+    /// </summary>
+    public IReadOnlyList<AskedCommandPayload>? Commands { get; init; }
+
+    /// <summary>What the card asked, read back from its request; null when it is not the card's or its lines cannot be read.</summary>
+    public Projects.CommandsAsked? AskedCommands()
+    {
+        if (Kind != WorkflowDecisions.ProjectCommands || Commands is null)
+        {
+            return null;
+        }
+
+        List<Projects.CommandAsked> lines = [];
+        foreach (AskedCommandPayload line in Commands)
+        {
+            if (SourceNamed(line.Source) is not Projects.ProjectCommandSource source)
+            {
+                return null;
+            }
+
+            lines.Add(new Projects.CommandAsked(line.Name, line.Line, source, line.ShadowedBy is null ? null : SourceNamed(line.ShadowedBy)));
+        }
+
+        return new Projects.CommandsAsked(FileSha256, AgentSha256, lines);
+    }
+
+    private static string SourceName(Projects.ProjectCommandSource source) => source switch
+    {
+        Projects.ProjectCommandSource.Detected => "detected",
+        Projects.ProjectCommandSource.Agent => "agent",
+        Projects.ProjectCommandSource.User => "user",
+        _ => "repository",
+    };
+
+    private static Projects.ProjectCommandSource? SourceNamed(string name) => name switch
+    {
+        "detected" => Projects.ProjectCommandSource.Detected,
+        "agent" => Projects.ProjectCommandSource.Agent,
+        "user" => Projects.ProjectCommandSource.User,
+        "repository" => Projects.ProjectCommandSource.Repository,
+        _ => null,
+    };
+
+    /// <summary>Feature 0034, AC-7: the project commands file's SHA-256 the question asks to accept; null for none.</summary>
+    public string? FileSha256 { get; init; }
+
+    /// <summary>Feature 0034, AC-7: the agent-named set's SHA-256 the question asks to accept; null for none.</summary>
+    public string? AgentSha256 { get; init; }
 
     /// <summary>A loop's request when its rounds ran out with <c>on_exhausted: ask</c> (feature 0016, section 4): no step, call, tool, rule or offer.</summary>
     /// <remarks>
@@ -241,6 +314,9 @@ public static class WorkflowDecisions
 
     /// <summary>What a gate's request and decision answer (feature 0016, section 5); the decision's outcome is the answer's word.</summary>
     public const string Gate = "gate";
+
+    /// <summary>Feature 0034, AC-7: what the acceptance card's request and decision answer; the decision's outcome is the answer's word.</summary>
+    public const string ProjectCommands = "project_commands";
 
     public const string OneMoreRound = "one_more_round";
     public const string Accept = "accept";

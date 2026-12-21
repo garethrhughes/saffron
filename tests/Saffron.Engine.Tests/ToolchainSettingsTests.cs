@@ -173,6 +173,7 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
         Directory.CreateDirectory(project);
         string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), $"check: exit 0\ntoolchains: {In(".ssh")}\n");
+        await _fixture.AcceptCommandsFileAsync(projectId, $"check: exit 0\ntoolchains: {In(".ssh")}\n");
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "settings.yml"), $"toolchains:\n  - {In(".ssh")}\n  - {In("sdk")}\n");
         WriteFlow("project.commands.check");
 
@@ -190,6 +191,7 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
         Directory.CreateDirectory(project);
         string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+        await _fixture.AcceptCommandsFileAsync(projectId, "check: exit 0\n");
         WriteFlow("project.commands.check");
 
         await RunFlowAsync(new ProjectSource(projectId), new Placement(WorkspaceKind.Checkout, null));
@@ -231,6 +233,7 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
         refuse(_fixture.CommandSandbox);
         string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
         WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+        await _fixture.AcceptCommandsFileAsync(projectId, "check: exit 0\n");
         WriteFlow("project.commands.check");
 
         await RunFlowAsync(new ProjectSource(projectId), new Placement(WorkspaceKind.Checkout, null));

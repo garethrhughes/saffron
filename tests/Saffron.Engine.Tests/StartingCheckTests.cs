@@ -424,6 +424,10 @@ public sealed class StartingCheckTests : IAsyncDisposable
         }
 
         _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_project, Token)).ProjectId;
+        if (commands is not null)
+        {
+            await _fixture.AcceptCommandsFileAsync(_projectId, CheckLine(commands));
+        }
     }
 
     private static string CheckLine(string command) => "check: \"" + command.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"\n";

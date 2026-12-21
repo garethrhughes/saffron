@@ -133,6 +133,28 @@ public sealed class ReturnedRowTests : IDisposable
         row.Fields[0].AccessibleName.ShouldBe("output: And 48 earlier lines., 49, 50");
     }
 
+    [Fact]
+    public void A_literal_value_with_no_note_draws_only_its_line()
+    {
+        // Review round 2, Minor 7: a returned block's value field is drawn as before the note was drawn for values.
+        ReturnedRow row = new(new ReturnedItem(3, [new ReturnedField("exit_code", ReturnedValueKind.Value, ["0"])]));
+
+        Label[] shown = [.. Labels(Bound(row)).Where(label => label.IsVisible).SkipWhile(label => label.Text != "exit_code").Skip(1)];
+
+        shown.Select(label => label.Text).ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public void A_literal_values_note_is_drawn_in_the_secondary_ink_above_it()
+    {
+        // Feature 0034, AC-7: the acceptance card says where each command came from as its field's note.
+        ReturnedRow row = new(new ReturnedItem(3, [new ReturnedField("test", ReturnedValueKind.Value, ["npm test"], Note: "Named by an agent.")]));
+
+        Label[] shown = [.. Labels(Bound(row)).Where(label => label.IsVisible).SkipWhile(label => label.Text != "test").Skip(1)];
+
+        shown.Select(label => label.Text).ShouldBe(["Named by an agent.", "npm test"]);
+    }
+
     [Theory]
     [InlineData(ReturnedMeaning.Ok, StatusMarkKind.Done, "Color.Ok")]
     [InlineData(ReturnedMeaning.Danger, StatusMarkKind.Stopped, "Color.Danger")]

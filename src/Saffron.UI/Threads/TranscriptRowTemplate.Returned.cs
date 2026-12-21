@@ -190,7 +190,8 @@ public sealed partial class TranscriptRowTemplate
                 case ReturnedValueKind.Paths:
                     return Stack(Metrics.ReturnedBlock.LineGap, field.Lines.Select(line => Line(TextStyles.ReturnedMono, line)));
                 case ReturnedValueKind.Value:
-                    return Stack(0, field.Lines.Select(line => Line(TextStyles.ReturnedMono, line)));
+                    // Feature 0034, AC-7: the acceptance card's source sentence is a command's note.
+                    return Stack(0, [.. NoteOf(field), .. field.Lines.Select(line => Line(TextStyles.ReturnedMono, line))]);
                 default:
                     return Stack(0, [.. NoteOf(field), .. field.Lines.Select(line => Line(TextStyles.ReturnedValue, line))]);
             }

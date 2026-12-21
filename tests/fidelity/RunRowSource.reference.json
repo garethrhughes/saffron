@@ -1,0 +1,27 @@
+{
+ "frame": "A run row with its project command's source (no frame)",
+ "title": "A run row's source line and the Reached line under it at 1440 by 900, from the rule: the registry lines' x, width and height (feature 0025's guard) and one tail line (17.25) between them (feature 0034, stream B).",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "span",
+   "label": "tool-source",
+   "x": 395,
+   "y": 283.375,
+   "w": 1006,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "tool-reached",
+   "x": 395,
+   "y": 300.625,
+   "w": 1006,
+   "h": 17
+  }
+ ]
+}

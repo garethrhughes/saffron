@@ -265,6 +265,45 @@ public sealed class ProjectCommandsMigrationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Replacing_a_threads_copy_replaces_every_row_with_the_new_ones()
+    {
+        // Feature 0034, AC-7: the card's Accept marks the copy accepted; AC-8: a step of Saffron's own names commands mid-thread.
+        SqliteThreadStore store = await OpenWithProjectAsync();
+        await WriteAsync(
+            store, new InsertThread(_fixture.Thread("t1")),
+            new InsertThreadProjectCommands("t1", [new("test", "npm test", ProjectCommandSource.Repository, false), new("build", "b", ProjectCommandSource.Detected, true)]));
+        ProjectCommand[] replaced = [new("test", "npm test", ProjectCommandSource.Repository, true), new("lint", "l", ProjectCommandSource.Agent, true)];
+
+        await WriteAsync(store, new ReplaceThreadProjectCommands("t1", replaced));
+
+        (await store.ReadThreadProjectCommandsAsync("t1", Token)).ShouldBe(replaced);
+    }
+
+    [Fact]
+    public async Task Replacing_the_copy_of_a_thread_that_had_none_gives_it_one()
+    {
+        SqliteThreadStore store = await OpenWithProjectAsync();
+        await WriteAsync(store, new InsertThread(_fixture.Thread("t1")));
+
+        await WriteAsync(store, new ReplaceThreadProjectCommands("t1", [new("check", "c", ProjectCommandSource.Agent, false)]));
+
+        (await store.ReadThreadProjectCommandsAsync("t1", Token)).ShouldBe([new ProjectCommand("check", "c", ProjectCommandSource.Agent, false)]);
+    }
+
+    [Fact]
+    public async Task Replacing_one_threads_copy_keeps_anothers()
+    {
+        SqliteThreadStore store = await OpenWithProjectAsync();
+        ProjectCommand[] other = [new("test", "t", ProjectCommandSource.Detected, true)];
+        await WriteAsync(
+            store, new InsertThread(_fixture.Thread("t1")), new InsertThread(_fixture.Thread("t2")), new InsertThreadProjectCommands("t1", []), new InsertThreadProjectCommands("t2", other));
+
+        await WriteAsync(store, new ReplaceThreadProjectCommands("t1", [new("check", "c", ProjectCommandSource.Agent, true)]));
+
+        (await store.ReadThreadProjectCommandsAsync("t2", Token)).ShouldBe(other);
+    }
+
+    [Fact]
     public async Task A_thread_with_no_copy_of_its_commands_reads_as_none()
     {
         SqliteThreadStore store = await OpenWithProjectAsync();
