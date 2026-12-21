@@ -54,9 +54,11 @@ public interface ICommitService
     Task<bool> SetPushSwitchAsync(ThreadId thread, bool pushOn, CancellationToken cancellationToken);
 
     /// <summary>
-    /// "Finish without publishing" at a <c>publish</c> stop (feature 0035, AC-2): the step completes with
-    /// <c>committed: false, pushed: false</c> and the workflow carries on. <see cref="SendBlock.ThreadBusy"/> when the thread is
-    /// not held at a publish step; <see cref="SendBlock.NotSaved"/> when the store refused it and nothing changed.
+    /// "Finish without publishing" at a <c>publish</c> stop (feature 0035, AC-2): the step completes with what was committed at
+    /// this stop (<c>committed</c>, <c>commit</c> and <c>branch</c> of a commit made since the step began, else
+    /// <c>committed: false</c>) and <c>pushed: false</c>, and the workflow carries on. <see cref="SendBlock.ThreadBusy"/> when
+    /// the thread is not held at a publish step, or while a push of the thread's is running; <see cref="SendBlock.NotSaved"/>
+    /// when the store refused it and nothing changed.
     /// </summary>
     Task<SendBlock> FinishWithoutPublishingAsync(ThreadId thread, CancellationToken cancellationToken);
 

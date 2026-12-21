@@ -146,9 +146,12 @@ public sealed class FakeCommitService : ICommitService
             _states[request.Thread] = state with { Files = [], MoreFiles = 0, LastCommit = made };
             if (!request.Push)
             {
+                // As the engine: a commit at a publish stop ends the step.
+                _states[request.Thread] = _states[request.Thread] with { PublishStep = null };
                 return Task.FromResult<CommitResult>(new Committed(made));
             }
 
+            // A refused push after the commit leaves the stop where it is; a push made ends it (Push does).
             _states[request.Thread] = _states[request.Thread] with { Push = state.Push with { Commit = commit, SomethingToPush = true } };
             return Task.FromResult<CommitResult>(new Committed(made) { Push = Push(new PushRequest(request.Thread, commit)) });
         }
@@ -236,7 +239,7 @@ public sealed class FakeCommitService : ICommitService
         }
 
         PushFacts facts = state.Push;
-        _states[request.Thread] = state with { Push = facts with { SomethingToPush = false, UpstreamSet = true } };
+        _states[request.Thread] = state with { Push = facts with { SomethingToPush = false, UpstreamSet = true }, PublishStep = null };
         return new BranchPushed(new PushMade(
             facts.Remote!, facts.Branch!, facts.DestinationBranch!, request.Commit, request.Commit[..Math.Min(7, request.Commit.Length)],
             state.Hooks == HooksAnswer.Run, SetUpstream: !facts.UpstreamSet, DateTimeOffset.UnixEpoch.AddDays(_pushes.Count)));

@@ -46,6 +46,13 @@ public sealed record GitOptions
     /// </summary>
     internal string NewSessionProgram { get; init; } = "/usr/bin/setsid";
 
+    /// <summary>
+    /// How long a run waits, once git has exited or been killed, for its output and error pipes to close (review of feature 0035
+    /// stream A, M-1). A hook's background process can hold them open for as long as it runs; past this the run keeps what it read and
+    /// goes on. Every call, the commit's included.
+    /// </summary>
+    public TimeSpan StreamsGrace { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>Standard output beyond this is not kept, and the command counts as failed (section 3.3).</summary>
     public int MostOutputBytes { get; init; } = 1 << 20;
 

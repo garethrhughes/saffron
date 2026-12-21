@@ -39,7 +39,7 @@ public sealed partial class FakeGitTool
             _pushes.Add(new FakePush(place, destination, options));
             PushedAs pushedAs = !destination.DestinationKnown ? PushedAs.Created : destination.CommitsAhead > 0 ? PushedAs.FastForwarded : PushedAs.UpToDate;
             return Task.FromResult<GitPushOutcome>(new GitPushed(
-                destination.Remote, destination.Branch, destination.DestinationBranch, destination.Commit, pushedAs, options.RunHooks, SetUpstream: !destination.UpstreamSet));
+                destination.Remote, destination.Branch, destination.DestinationBranch, destination.Commit, pushedAs, options.RunHooks, SetUpstream: destination.SetsUpstream));
         }
     }
 }

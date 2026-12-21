@@ -21,6 +21,13 @@ namespace Saffron.Core.Git;
 /// </param>
 public sealed record PushDestination(string Remote, string Branch, string DestinationBranch, bool UpstreamSet, string Commit, bool DestinationKnown, int? CommitsAhead)
 {
+    /// <summary>
+    /// The branch has no upstream at all (no <c>branch.&lt;b&gt;.remote</c>), so the push sets this destination as its upstream
+    /// (<c>--set-upstream</c>). False when <paramref name="UpstreamSet"/> is true, and also when an upstream the rule passed over
+    /// (one on the repository itself, <c>.</c>, or a URL) is there: the user's own upstream is never overwritten.
+    /// </summary>
+    public bool SetsUpstream { get; init; }
+
     /// <summary>Something to push, as far as Saffron can tell without the network: ahead of the remote's copy, or no copy known yet.</summary>
     public bool SomethingToPush => !DestinationKnown || CommitsAhead > 0;
 }
@@ -53,6 +60,12 @@ public static class PushUnavailableCodes
     /// <summary>The branch has no commit yet.</summary>
     public const string NoCommits = "no_commits";
 
+    /// <summary>
+    /// The branch's upstream is a branch of another name (for example <c>feature</c> tracking <c>origin/main</c>). Saffron never pushes to
+    /// a branch of another name, as git's <c>push.default=simple</c> refuses to (decided on record, pending the owner).
+    /// </summary>
+    public const string UpstreamNameDiffers = "upstream_name_differs";
+
     /// <summary>The chosen remote's or branch's name breaks git's ref-name rules, or starts with <c>-</c>: never handed to git.</summary>
     public const string InvalidName = "invalid_name";
 
@@ -62,6 +75,7 @@ public static class PushUnavailableCodes
     /// <summary>The repository's configuration is one Saffron's git refuses (an include, <c>core.worktree</c>), or the worktree's link was rewritten.</summary>
     public const string RepositoryUnsupported = "repository_unsupported";
 
+    /// <summary>A local git read (the configuration, the branch, a ref) ran past Saffron's command limit and was killed.</summary>
     public const string TimedOut = "timed_out";
 
     /// <summary>Git could not be read for another reason.</summary>
@@ -95,7 +109,11 @@ public enum PushedAs
     UpToDate,
 }
 
-/// <summary>The push succeeded. Every name is the destination's, as given; the URL is never carried.</summary>
+/// <summary>
+/// The push succeeded: git's porcelain line shows the destination made, moved forward or already there. That holds even when git
+/// then exits non-zero (for example a later local step failed): the remote has the commit, so it is reported pushed.
+/// </summary>
+/// <param name="HooksRan">The user's hooks were allowed to run and an executable <c>pre-push</c> hook was there.</param>
 /// <param name="SetUpstream">The push set the branch's upstream (it had none).</param>
 public sealed record GitPushed(string Remote, string Branch, string DestinationBranch, string Commit, PushedAs As, bool HooksRan, bool SetUpstream) : GitPushOutcome;
 
@@ -138,7 +156,7 @@ public static class PushCodes
     /// <summary>A hooks folder inside the work tree differs from the thread's start, with hooks set to run (as <see cref="CommitCodes.HooksChanged"/>).</summary>
     public const string HooksChanged = "hooks_changed";
 
-    /// <summary>Git is missing, was refused, or changed since it was pinned.</summary>
+    /// <summary>Git is missing, was refused, or changed since it was pinned; or the program that starts it in a session of its own (<c>/usr/bin/setsid</c>) is missing.</summary>
     public const string GitUnavailable = "git_unavailable";
 
     /// <summary>The repository's configuration is one Saffron's git refuses, or the worktree's link was rewritten.</summary>

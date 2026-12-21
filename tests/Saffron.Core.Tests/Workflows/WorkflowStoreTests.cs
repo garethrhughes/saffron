@@ -110,6 +110,34 @@ public sealed class WorkflowStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_pull_requests_body_naming_a_field_its_step_does_not_return_is_a_problem_at_the_publish_steps_line()
+    {
+        // Feature 0035, AC-4: the workflow is listed with the problem and cannot be loaded, so it cannot be chosen.
+        WriteAgent(_home, "developer", "returns:\n  summary: { type: text }\n");
+        Write(_home, "workflows/published.yml",
+            "name: Published\nsteps:\n  - agent: developer\n  - id: pr\n    publish:\n      pull_request: { body_from: developer.pr_draft }\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+        WorkflowLoad load = await _store.LoadWorkflowAsync([_home], "published", Token);
+
+        (listing.State, listing.Problem?.Line, listing.Problem?.Reason).ShouldBe(
+            (WorkflowListingState.Problem, (int?)4, "body_from names developer.pr_draft, which developer does not return."));
+        load.Workflow.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_pull_requests_body_naming_a_field_its_step_returns_is_ready()
+    {
+        WriteAgent(_home, "developer", "returns:\n  summary: { type: text }\n");
+        Write(_home, "workflows/published.yml",
+            "name: Published\nsteps:\n  - agent: developer\n  - id: pr\n    publish:\n      pull_request: { body_from: developer.summary }\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+
+        (listing.State, listing.Problem).ShouldBe((WorkflowListingState.Ready, (DefinitionProblem?)null));
+    }
+
+    [Fact]
     public async Task A_step_given_thread_diff_and_a_literal_run_and_a_report_are_ready_with_no_commands_file()
     {
         // Feature 0016, AC-8: thread.diff is given; a literal run needs no file and no project.

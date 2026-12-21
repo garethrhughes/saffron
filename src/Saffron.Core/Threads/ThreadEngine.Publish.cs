@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
@@ -24,9 +23,6 @@ internal sealed partial class ThreadEngine
 {
     /// <summary>The outcome word a held publish step's turn end logs: it writes no <c>step_finished</c>.</summary>
     private const string HeldOutcome = "held";
-
-    /// <summary>One push at a time per thread (feature 0035): a second press while git runs is refused, never queued.</summary>
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _pushes = new(StringComparer.Ordinal);
 
     public async Task<PushResult> PushAsync(PushRequest request, CancellationToken cancellationToken)
     {
@@ -108,7 +104,7 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, CancellationToken cancellationToken)
     {
-        SemaphoreSlim gate = _pushes.GetOrAdd(entry.Id, _ => new SemaphoreSlim(1, 1));
+        SemaphoreSlim gate = entry.PushGate;
         if (!await gate.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
         {
             return new PushRefused(PushRefusal.ThreadWorking);
@@ -185,25 +181,34 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    /// <summary>Writes <c>branch_pushed</c> in one flushed command, after git reported success (AC-11), and shows its row.</summary>
+    /// <summary>
+    /// Writes <c>branch_pushed</c> in one flushed command, after git reported success (AC-11), and shows its row once the store
+    /// holds it.
+    /// </summary>
     private async Task<PushMade> RecordPushAsync(ThreadEntry entry, GitPushed pushed)
     {
         BranchPushedPayload payload = new(pushed.Remote, pushed.Branch, pushed.DestinationBranch, pushed.Commit, pushed.HooksRan, pushed.SetUpstream);
         ValueTask stored;
-        DateTimeOffset at;
+        StoredEvent push;
         using (entry.Enter())
         {
-            StoredEvent push = NewEvent(entry, EventKinds.BranchPushed, JsonSerializer.Serialize(payload, EventJson.Default.BranchPushedPayload), null);
-            at = push.At;
-            Post(entry, new ItemsAppended([EventProjection.PushOf(push.Seq, payload, push.At)]));
+            push = NewEvent(entry, EventKinds.BranchPushed, JsonSerializer.Serialize(payload, EventJson.Default.BranchPushedPayload), null);
             stored = Queue(new WriteCommand([new AppendEvent(push)], Flush: true, entry.Id));
         }
 
+        DateTimeOffset at = push.At;
         try
         {
             await stored.ConfigureAwait(false);
+            using (entry.Enter())
+            {
+                if (!entry.Deleted)
+                {
+                    Post(entry, new ItemsAppended([EventProjection.PushOf(push.Seq, payload, push.At)]));
+                }
+            }
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
         {
             // The push is made on the remote and cannot be taken back: it is reported; the thread could not record it.
             PushNotRecorded(logger);
@@ -299,7 +304,7 @@ internal sealed partial class ThreadEngine
         StepHeaderItem? handedOff = null;
         using (entry.Enter())
         {
-            if (entry.Deleted || entry.Turn is not null || HeldPublishStep(entry) is not PublishBlock step || entry.Workflow is not ThreadWorkflow workflow)
+            if (entry.Deleted || entry.Turn is not null || PushRunning(entry) || HeldPublishStep(entry) is not PublishBlock step || entry.Workflow is not ThreadWorkflow workflow)
             {
                 return SendBlock.ThreadBusy;
             }
@@ -416,7 +421,7 @@ internal sealed partial class ThreadEngine
         string? execution;
         using (entry.Enter())
         {
-            if (entry.Deleted || entry.Turn is not null || HeldPublishStep(entry) is not PublishBlock step || entry.Workflow is not ThreadWorkflow workflow)
+            if (entry.Deleted || entry.Turn is not null || PushRunning(entry) || HeldPublishStep(entry) is not PublishBlock step || entry.Workflow is not ThreadWorkflow workflow)
             {
                 return SendBlock.ThreadBusy;
             }
@@ -494,17 +499,14 @@ internal sealed partial class ThreadEngine
         return true;
     }
 
-    /// <summary>
-    /// Stream A's <c>PushUnavailableCodes.UpstreamNameDiffers</c>, written out until that constant is merged here; it holds the
-    /// thread, as every unavailable reason but no remote does.
-    /// </summary>
-    private const string UpstreamNameDiffersCode = "upstream_name_differs";
+    /// <summary>A push of the thread's is running: Finish and Stop at its publish stop wait for its outcome, refused until then.</summary>
+    private static bool PushRunning(ThreadEntry entry) => entry.PushGate.CurrentCount == 0;
 
     private static PushUnavailable UnavailableOf(string code) => code switch
     {
         PushUnavailableCodes.NoRemote => PushUnavailable.NoRemote,
         PushUnavailableCodes.SeveralRemotes => PushUnavailable.SeveralRemotes,
-        UpstreamNameDiffersCode => PushUnavailable.UpstreamNameDiffers,
+        PushUnavailableCodes.UpstreamNameDiffers => PushUnavailable.UpstreamNameDiffers,
         PushUnavailableCodes.Detached => PushUnavailable.Detached,
         PushUnavailableCodes.NotOnBranch => PushUnavailable.NotOnBranch,
         PushUnavailableCodes.NoCommits => PushUnavailable.NoCommits,

@@ -71,7 +71,7 @@ public sealed class PushTests : IDisposable
 
         PushDestination destination = await DestinationAsync(tool, Checkout(repository));
 
-        destination.ShouldBe(new PushDestination("backup", "main", "main", UpstreamSet: false, Head(repository), DestinationKnown: false, CommitsAhead: null));
+        destination.ShouldBe(new PushDestination("backup", "main", "main", UpstreamSet: false, Head(repository), DestinationKnown: false, CommitsAhead: null) { SetsUpstream = true });
         destination.SomethingToPush.ShouldBeTrue();
     }
 
@@ -98,18 +98,31 @@ public sealed class PushTests : IDisposable
     }
 
     [Fact]
-    public async Task The_branchs_upstream_is_chosen_over_origin_with_its_merge_branch()
+    public async Task The_branchs_upstream_is_chosen_over_origin()
     {
         string repository = _sandbox.Repository();
         _sandbox.Git(repository, "remote", "add", "origin", Bare("origin"));
         _sandbox.Git(repository, "remote", "add", "fork", Bare("fork"));
         _sandbox.Git(repository, "config", "branch.main.remote", "fork");
-        _sandbox.Git(repository, "config", "branch.main.merge", "refs/heads/trunk");
+        _sandbox.Git(repository, "config", "branch.main.merge", "refs/heads/main");
         GitTool tool = await _sandbox.ToolAsync();
 
         PushDestination destination = await DestinationAsync(tool, Checkout(repository));
 
-        (destination.Remote, destination.Branch, destination.DestinationBranch, destination.UpstreamSet).ShouldBe(("fork", "main", "trunk", true));
+        (destination.Remote, destination.Branch, destination.DestinationBranch, destination.UpstreamSet, destination.SetsUpstream).ShouldBe(("fork", "main", "main", true, false));
+    }
+
+    [Fact]
+    public async Task An_upstream_branch_of_another_name_is_never_pushed_to()
+    {
+        // Decided on record, pending the owner: as git's push.default=simple, never to a branch of another name.
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "origin", Bare("origin"));
+        _sandbox.Git(repository, "config", "branch.main.remote", "origin");
+        _sandbox.Git(repository, "config", "branch.main.merge", "refs/heads/trunk");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await UnavailableAsync(tool, Checkout(repository))).ShouldBe(PushUnavailableCodes.UpstreamNameDiffers);
     }
 
     [Fact]
@@ -123,8 +136,11 @@ public sealed class PushTests : IDisposable
         GitTool tool = await _sandbox.ToolAsync();
 
         PushDestination destination = await DestinationAsync(tool, Checkout(repository));
+        GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), destination, NoHooks, Token);
 
-        (destination.Remote, destination.DestinationBranch, destination.UpstreamSet).ShouldBe(("origin", "main", false));
+        (destination.Remote, destination.DestinationBranch, destination.UpstreamSet, destination.SetsUpstream).ShouldBe(("origin", "main", false, false));
+        outcome.ShouldBeOfType<GitPushed>().SetUpstream.ShouldBeFalse();
+        _sandbox.Git(repository, "config", "branch.main.remote").Trim().ShouldBe(".", "the user's own upstream is never overwritten");
     }
 
     [Fact]
@@ -476,11 +492,146 @@ public sealed class PushTests : IDisposable
         using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
         Task<GitPushOutcome> pushing = tool.PushAsync(Checkout(repository), destination, Hooks, cancel.Token);
-        (await Task.Run(() => File.ReadAllText(started), Token)).ShouldBe("go\n");
+        await StartedAsync(pushing, started);
         await cancel.CancelAsync();
 
         (await pushing).ShouldBe(new GitPushRefused(PushCodes.Cancelled, Reason: null));
         RemoteTip(bare, "main").ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Review of stream A, M-1: a hook's background process keeps git's output open after git is killed. Cancel kills git's whole
+    /// process group, the background process with it, so the answer does not wait for it: the wait for the pipes here has no bound.
+    /// </summary>
+    [Fact]
+    public async Task Cancelling_does_not_wait_for_what_a_hook_left_running_in_the_background()
+    {
+        // The pre-push hook leaves a process behind and ends, so that process is no longer in git's tree; the remote's hook holds the push.
+        string repository = _sandbox.Repository();
+        string bare = Bare("origin");
+        _sandbox.Git(repository, "remote", "add", "origin", bare);
+        string started = Fifo("started");
+        string never = Fifo("never");
+        string pid = _sandbox.Combine("sleeper.pid");
+        GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\nsleep 100000 &\necho $! > '{pid}'\n");
+        GitSandbox.WriteExecutable(Path.Combine(bare, "hooks", "pre-receive"), $"#!/bin/sh\necho go > '{started}'\ncat '{never}' > /dev/null\n");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { StreamsGrace = Timeout.InfiniteTimeSpan });
+        PushDestination destination = await DestinationAsync(tool, Checkout(repository));
+        using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        try
+        {
+            Task<GitPushOutcome> pushing = tool.PushAsync(Checkout(repository), destination, Hooks, cancel.Token);
+            await StartedAsync(pushing, started);
+            await cancel.CancelAsync();
+
+            (await pushing).ShouldBe(new GitPushRefused(PushCodes.Cancelled, Reason: null));
+        }
+        finally
+        {
+            KillLeftover(pid);
+        }
+    }
+
+    [Fact]
+    public async Task The_limit_does_not_wait_for_what_a_hook_left_running_in_the_background()
+    {
+        string repository = _sandbox.Repository();
+        string bare = Bare("origin");
+        _sandbox.Git(repository, "remote", "add", "origin", bare);
+        string never = Fifo("never");
+        string pid = _sandbox.Combine("sleeper.pid");
+        GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\nsleep 100000 &\necho $! > '{pid}'\n");
+        GitSandbox.WriteExecutable(Path.Combine(bare, "hooks", "pre-receive"), $"#!/bin/sh\ncat '{never}' > /dev/null\n");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { PushTimeout = TimeSpan.FromMilliseconds(300), StreamsGrace = Timeout.InfiniteTimeSpan });
+
+        try
+        {
+            (await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), Hooks, Token)).ShouldBe(new GitPushRefused(PushCodes.TimedOut, Reason: null));
+        }
+        finally
+        {
+            KillLeftover(pid);
+        }
+    }
+
+    /// <summary>Review of stream A, M-1: git exits, a hook's background process holds its output open; the answer comes after the grace, not when that process ends.</summary>
+    [Fact]
+    public async Task A_push_that_ends_does_not_wait_for_what_a_hook_left_running_past_the_grace()
+    {
+        string repository = _sandbox.Repository();
+        string bare = Bare("origin");
+        _sandbox.Git(repository, "remote", "add", "origin", bare);
+        string pid = _sandbox.Combine("sleeper.pid");
+        GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\nsleep 100000 &\necho $! > '{pid}'\nexit 0\n");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { StreamsGrace = TimeSpan.FromMilliseconds(100) });
+
+        try
+        {
+            GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), Hooks, Token);
+
+            outcome.ShouldBeOfType<GitPushed>().As.ShouldBe(PushedAs.Created);
+            RemoteTip(bare, "main").ShouldBe(Head(repository));
+        }
+        finally
+        {
+            KillLeftover(pid);
+        }
+    }
+
+    [Fact]
+    public async Task Without_the_program_that_starts_a_session_git_is_unavailable_for_the_push()
+    {
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "origin", Bare("origin"));
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { NewSessionProgram = _sandbox.Combine("no-setsid") });
+
+        (await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), NoHooks, Token)).ShouldBe(new GitPushRefused(PushCodes.GitUnavailable, Reason: null));
+    }
+
+    [Fact]
+    public async Task Hooks_ran_only_when_a_pre_push_hook_was_there_to_run()
+    {
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "origin", Bare("origin"));
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), Hooks, Token)).ShouldBeOfType<GitPushed>().HooksRan.ShouldBeFalse();
+    }
+
+    /// <summary>Waits until the hook says it started; fails, never hangs, when the push ends first.</summary>
+    private static async Task StartedAsync(Task<GitPushOutcome> pushing, string started)
+    {
+        Task<string> reading = Task.Run(() => File.ReadAllText(started), Token);
+        Task first = await Task.WhenAny(pushing, reading);
+        if (first == pushing)
+        {
+            // Unblock the reader: open the pipe's other end and close it.
+            using (FileStream writer = new(started, FileMode.Open, FileAccess.Write))
+            {
+            }
+
+            Assert.Fail($"The push ended before its hook started: {await pushing}");
+        }
+
+        (await reading).ShouldBe("go\n");
+    }
+
+    /// <summary>Kills a hook's background process the test left, if it is still there.</summary>
+    private static void KillLeftover(string pidFile)
+    {
+        if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture, out int id))
+        {
+            try
+            {
+                using Process leftover = Process.GetProcessById(id);
+                leftover.Kill();
+            }
+            catch (Exception failure) when (failure is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Gone already.
+            }
+        }
     }
 
     [Fact]
