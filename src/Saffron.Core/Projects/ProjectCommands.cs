@@ -72,18 +72,24 @@ public sealed class ProjectCommandSet
         }
 
         OrderedDictionary<string, string> lines = new(StringComparer.Ordinal);
-        OrderedDictionary<string, string> repository = new(StringComparer.Ordinal);
+        OrderedDictionary<string, string> listed = new(StringComparer.Ordinal);
+        List<ProjectCommand> toAccept = [];
         foreach (ProjectCommand command in _byName.Values)
         {
             lines.Add(command.Name, command.Line);
-            if (command.Source == ProjectCommandSource.Repository)
+            if (IsListed(command))
             {
-                repository.Add(command.Name, command.Line);
+                listed.Add(command.Name, command.Line);
+            }
+            else
+            {
+                toAccept.Add(command);
             }
         }
 
         Lines = lines;
-        FromRepository = repository;
+        Listed = listed;
+        ToAccept = toAccept;
     }
 
     /// <summary>No commands: a Scratchpad thread's, or a project with none.</summary>
@@ -96,16 +102,45 @@ public sealed class ProjectCommandSet
     public IReadOnlyDictionary<string, string> Lines { get; }
 
     /// <summary>
-    /// The names whose effective line is the repository file's, accepted or not: what the preamble lists and Allow for this
-    /// thread considers until feature 0034's stream B applies sources and acceptance to them.
+    /// Feature 0034, AC-5 and AC-6 (ADR 0074 point 7): each name whose command can be listed to agents and offered Allow for
+    /// this thread: a detected or the user's command, or the repository file's or an agent's once accepted.
     /// </summary>
-    public IReadOnlyDictionary<string, string> FromRepository { get; }
+    public IReadOnlyDictionary<string, string> Listed { get; }
+
+    /// <summary>Feature 0034, AC-7: the repository file's and an agent's commands not accepted, which the acceptance card lists.</summary>
+    public IReadOnlyList<ProjectCommand> ToAccept { get; }
+
+    /// <summary>
+    /// The <see cref="ProjectCommandSets.AgentSetSha256"/> of every usable agent-named command the start read, overridden or
+    /// not: what Accept stores, as <see cref="ProjectCommandSets.Effective"/> compares it. Null when there were none.
+    /// </summary>
+    public string? AgentSetHash { get; init; }
+
+    /// <summary>Whether <paramref name="command"/> is listed and can be allowed for a thread (AC-5, AC-6).</summary>
+    public static bool IsListed(ProjectCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.Accepted || command.Source is ProjectCommandSource.Detected or ProjectCommandSource.User;
+    }
+
+    /// <summary>AC-7: this set with the repository file's and the agent's commands accepted, the rest as they were.</summary>
+    public ProjectCommandSet Accepted() =>
+        new([.. All.Select(command => command.Source is ProjectCommandSource.Repository or ProjectCommandSource.Agent ? command with { Accepted = true } : command)], RepositoryFile)
+        {
+            AgentSetHash = AgentSetHash,
+        };
 
     /// <summary>The project's <c>.saffron/commands.yml</c> as the thread copied it (its bytes and SHA-256), or null when it had none.</summary>
     public DefinitionFileCopy? RepositoryFile { get; }
 
     public ProjectCommand? Find(string name) => _byName.GetValueOrDefault(name);
 }
+
+/// <summary>
+/// Feature 0034, AC-7: the content the acceptance card asks to accept for its project: the commands file's SHA-256 and the
+/// agent-named set's, each null when that part is not asked about.
+/// </summary>
+public sealed record CommandsAsked(string? FileSha256, string? AgentSha256);
 
 /// <summary>Feature 0034: the effective set by precedence, the rules every stored line must meet, and the agent-named set's hash.</summary>
 public static class ProjectCommandSets
@@ -183,7 +218,7 @@ public static class ProjectCommandSets
         }
 
         DefinitionFileCopy? file = repositoryFile is null ? null : new DefinitionFileCopy(CommandsFile.FileName, repositoryFile.Hash, repositoryFile.Bytes);
-        return new ProjectCommandSet(commands, file);
+        return new ProjectCommandSet(commands, file) { AgentSetHash = agentSet.Count > 0 ? AgentSetSha256(agentSet) : null };
     }
 
     /// <summary>
@@ -196,6 +231,34 @@ public static class ProjectCommandSets
         bool accepted = file is not null && string.Equals(file.Hash, acceptedFileSha256, StringComparison.Ordinal);
         return new ProjectCommandSet([.. fileCommands.Select(command => new ProjectCommand(command.Key, command.Value, ProjectCommandSource.Repository, accepted))], file);
     }
+
+    /// <summary>Feature 0034, AC-9: a source as the contracts say it, for the run row, the cards and the gate.</summary>
+    public static Contracts.Threads.ProjectCommandOrigin OriginOf(ProjectCommandSource source) => source switch
+    {
+        ProjectCommandSource.Detected => Contracts.Threads.ProjectCommandOrigin.Detected,
+        ProjectCommandSource.Agent => Contracts.Threads.ProjectCommandOrigin.Agent,
+        ProjectCommandSource.User => Contracts.Threads.ProjectCommandOrigin.User,
+        _ => Contracts.Threads.ProjectCommandOrigin.Repository,
+    };
+
+    /// <summary>Feature 0034, AC-9: an origin's word in a <c>tool_call</c>'s payload.</summary>
+    public static string OriginName(Contracts.Threads.ProjectCommandOrigin origin) => origin switch
+    {
+        Contracts.Threads.ProjectCommandOrigin.Detected => "detected",
+        Contracts.Threads.ProjectCommandOrigin.Agent => "agent",
+        Contracts.Threads.ProjectCommandOrigin.User => "user",
+        _ => "repository",
+    };
+
+    /// <summary>The origin a payload's word names; null for none, and a word this build does not know reads as the repository's.</summary>
+    public static Contracts.Threads.ProjectCommandOrigin? OriginNamed(string? name) => name switch
+    {
+        null => null,
+        "detected" => Contracts.Threads.ProjectCommandOrigin.Detected,
+        "agent" => Contracts.Threads.ProjectCommandOrigin.Agent,
+        "user" => Contracts.Threads.ProjectCommandOrigin.User,
+        _ => Contracts.Threads.ProjectCommandOrigin.Repository,
+    };
 
     private static StoredProjectCommand? Stored(List<StoredProjectCommand> commands, string name, ProjectCommandSource source) =>
         commands.FirstOrDefault(command => command.Source == source && command.Name == name);

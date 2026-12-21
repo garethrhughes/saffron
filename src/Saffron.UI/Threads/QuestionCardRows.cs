@@ -201,6 +201,16 @@ public sealed class GateCardRow : QuestionCardRow
         : base(answer, time)
     {
         Card = card;
+        if (card.Kind == GateCardKind.ProjectCommands)
+        {
+            // Feature 0034, AC-7 (DQ-237): each command by name, its line a literal, where it came from as the field's note;
+            // Accept or Not now, and no Stop: either answer goes on.
+            Fields = [.. card.Commands.Select(command => new ReturnedFieldRow(
+                new ReturnedField(command.Name, ReturnedValueKind.Value, [command.Line], Note: RunSentences.CommandSource(command.Origin))))];
+            SetButtons([(GateAnswers.Accept, RunSentences.AcceptCommands, QuestionButtonLook.PrimaryBordered), (GateAnswers.NotNow, RunSentences.NotNow, QuestionButtonLook.Raised)]);
+            return;
+        }
+
         Fields = [.. card.Shown.Select(field => new ReturnedFieldRow(field, openPath))];
         List<(string, string, QuestionButtonLook)> buttons = [];
         if (card.Answers.Contains(GateAnswers.Accept, StringComparer.Ordinal))
@@ -226,11 +236,26 @@ public sealed class GateCardRow : QuestionCardRow
 
     public override long RequestSeq => Card.RequestSeq;
 
-    public override string Title => Card.Kind == GateCardKind.CheckFailsBefore ? RunSentences.CheckFailsBefore : RunSentences.GateTitle(Card.Step);
+    public override string Title => Card.Kind switch
+    {
+        GateCardKind.CheckFailsBefore => RunSentences.CheckFailsBefore,
+        GateCardKind.ProjectCommands => RunSentences.AcceptCommandsTitle,
+        _ => RunSentences.GateTitle(Card.Step),
+    };
+
+    /// <summary>
+    /// The acceptance card's sentence (DQ-237); Saffron's own check's source (feature 0034, AC-9; DQ-238); none on a sign-off.
+    /// </summary>
+    public override string Body => Card.Kind switch
+    {
+        GateCardKind.ProjectCommands => RunSentences.AcceptCommandsBody,
+        GateCardKind.CheckFailsBefore when Card.CheckOrigin is ProjectCommandOrigin origin => RunSentences.CommandSource(origin, "check"),
+        _ => string.Empty,
+    };
 
     public override IReadOnlyList<ReturnedFieldRow> Fields { get; }
 
-    public override string FillerText => RunSentences.WorkflowPaused;
+    public override string FillerText => Card.Kind == GateCardKind.ProjectCommands ? RunSentences.CommandsWaiting : RunSentences.WorkflowPaused;
 
     /// <summary>The 12px line under the fields (ThreadCards): where Request changes goes, in a loop; empty otherwise.</summary>
     public string Hint => TakesRevise && Card is { Agent: string agent, Round: int round } ? RunSentences.GateHint(agent, round, Card.MaxRounds) : string.Empty;

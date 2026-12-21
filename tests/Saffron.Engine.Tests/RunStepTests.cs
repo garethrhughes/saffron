@@ -474,6 +474,7 @@ public sealed class RunStepTests : IAsyncDisposable
         string project = await AddProjectAsync(committedCommands: "# Checks.\ncheck: printf 'copied\\n'\n");
         string commands = Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml");
         WorkflowFiles.Write(commands, "# Checks.\ncheck: printf 'copied\\n'\n");
+        await _fixture.AcceptCommandsFileAsync(_projectId, "# Checks.\ncheck: printf 'copied\\n'\n");
         WriteFlow("project.commands.check");
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));

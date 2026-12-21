@@ -1,0 +1,9 @@
+{
+  "frame": "ThreadCards.dc.html",
+  "note": "Feature 0034, AC-7 (DQ-237 provisional), on the commands-card fixture: the acceptance card is the sign-off card's kind of question card, so its Accept is drawn as Approve and its Not now as Request changes (raised); only their height is compared, as their labels differ in width, and the card's needs-you diamond (the sixth span:Needs you in the frame) in width and height. ThreadCards draws its cards in a two-column answer sheet, not in the transcript's column, so no x or y is compared. The commands are drawn as the returned block draws a value field, with the source as its note; the card box has no design id and is reviewed by eye.",
+  "elements": [
+    { "id": "button:Accept", "reference": "button:Approve", "compare": ["h"] },
+    { "id": "button:Not now", "reference": "button:Request changes", "compare": ["h"] },
+    { "id": "span:question-needs-you", "reference": "span:Needs you#6", "compare": ["w", "h"] }
+  ]
+}

@@ -258,6 +258,81 @@ public sealed class QuestionCardTests : IDisposable
         card.Buttons.Select(button => button.Label).ShouldBe(["Carry on", "Stop"]);
     }
 
+    [Theory]
+    [InlineData(ProjectCommandOrigin.Detected, "Detected by Saffron (check).")]
+    [InlineData(ProjectCommandOrigin.Repository, "From this project's .saffron/commands.yml (check).")]
+    [InlineData(ProjectCommandOrigin.Agent, "Named by an agent (check).")]
+    [InlineData(ProjectCommandOrigin.User, "Yours (check).")]
+    public void The_check_failing_before_any_change_says_where_the_check_came_from(ProjectCommandOrigin origin, string sentence)
+    {
+        // Feature 0034, AC-9 (PLACEHOLDER words, DQ-238).
+        GateCardRow card = new(Gate with { Kind = GateCardKind.CheckFailsBefore, Answers = ["accept"], CheckOrigin = origin }, (_, _) => Task.CompletedTask);
+
+        (card.HasBody, card.Body).ShouldBe((true, sentence));
+    }
+
+    [Fact]
+    public void A_sign_off_card_has_no_source_sentence()
+    {
+        new GateCardRow(Gate, (_, _) => Task.CompletedTask).HasBody.ShouldBeFalse();
+    }
+
+    private static readonly GateCard Commands = new(RequestSeq: 12, "project-commands", [], [GateAnswers.Accept, GateAnswers.NotNow])
+    {
+        Kind = GateCardKind.ProjectCommands,
+        Commands = [new CommandToAccept("test", "npm test", ProjectCommandOrigin.Repository), new CommandToAccept("lint", "npm run lint", ProjectCommandOrigin.Agent)],
+    };
+
+    [Fact]
+    public void The_commands_card_asks_whether_to_accept_and_says_what_accepting_does()
+    {
+        // Feature 0034, AC-7 (PLACEHOLDER words, DQ-237).
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+
+        (card.Title, card.Body).ShouldBe((RunSentences.AcceptCommandsTitle, RunSentences.AcceptCommandsBody));
+    }
+
+    [Fact]
+    public void The_commands_card_lists_each_command_by_name_its_line_as_a_literal_and_where_it_came_from()
+    {
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+
+        card.Fields.Select(field => (field.Name, field.Kind, string.Join('|', field.Lines), field.Note)).ShouldBe(
+        [
+            ("test", ReturnedValueKind.Value, "npm test", "From this project's .saffron/commands.yml."),
+            ("lint", ReturnedValueKind.Value, "npm run lint", "Named by an agent."),
+        ]);
+    }
+
+    [Fact]
+    public void The_commands_card_offers_accept_filled_and_not_now_raised_and_no_stop()
+    {
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+
+        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe([("Accept", QuestionButtonLook.PrimaryBordered), ("Not now", QuestionButtonLook.Raised)]);
+    }
+
+    [Fact]
+    public void The_commands_card_takes_no_feedback_and_says_the_thread_waits_for_it()
+    {
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+
+        (card.TakesRevise, card.HasHint, card.FillerText).ShouldBe((false, false, RunSentences.CommandsWaiting));
+    }
+
+    [Theory]
+    [InlineData("Accept", GateAnswers.Accept)]
+    [InlineData("Not now", GateAnswers.NotNow)]
+    public async Task Each_commands_answer_is_sent_for_the_shown_request(string label, string word)
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Commands));
+
+        await Press(Card<GateCardRow>(thread), label);
+        await _harness.Ui.Until(() => Threads.GateAnswers.Count == 1);
+
+        Threads.GateAnswers.ShouldBe([(Id, 12L, new GateAnswer(word, null))]);
+    }
+
     [Fact]
     public void Outside_a_loop_or_without_request_changes_there_is_no_hint()
     {

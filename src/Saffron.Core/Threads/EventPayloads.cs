@@ -154,7 +154,11 @@ public sealed record MessagePayload(string Role, string Text, bool? Interrupted 
 /// <param name="Effect">The adapter's ToolEffect in snake case: <c>reads</c>, <c>writes</c>, <c>runs</c>, <c>network</c>, <c>other</c>.</param>
 /// <param name="Verdict">The adapter's own check: <c>allowed</c>, <c>not_granted</c>, <c>outside_folder</c>, <c>protected</c>.</param>
 /// <param name="Input">The call's input JSON, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
-public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated);
+/// <param name="Source">
+/// Feature 0034, AC-9: for a workflow's run of a project command, where its line came from (<c>detected</c>, <c>agent</c>,
+/// <c>repository</c> or <c>user</c>); left out for any other call, and on every call written before it.
+/// </param>
+public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated, string? Source = null);
 
 /// <summary>A <c>tool_result</c>; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Output">The result's text, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
@@ -185,6 +189,23 @@ public sealed record RequestPayload(
 {
     /// <summary>A gate's request (feature 0016, section 5).</summary>
     public static RequestPayload ForGate(string step) => new(string.Empty, string.Empty, WorkflowDecisions.Gate, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.Gate, step);
+
+    /// <summary>
+    /// Feature 0034, AC-7: Saffron's question whether the project's commands from its file or an agent are accepted, with the
+    /// content it asks about: the file's SHA-256 and the agent-named set's, each null when that part is not asked about.
+    /// </summary>
+    public static RequestPayload ForProjectCommands(string? fileSha256, string? agentSha256) =>
+        new(string.Empty, string.Empty, WorkflowDecisions.ProjectCommands, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.ProjectCommands)
+        {
+            FileSha256 = fileSha256,
+            AgentSha256 = agentSha256,
+        };
+
+    /// <summary>Feature 0034, AC-7: the project commands file's SHA-256 the question asks to accept; null for none.</summary>
+    public string? FileSha256 { get; init; }
+
+    /// <summary>Feature 0034, AC-7: the agent-named set's SHA-256 the question asks to accept; null for none.</summary>
+    public string? AgentSha256 { get; init; }
 
     /// <summary>A loop's request when its rounds ran out with <c>on_exhausted: ask</c> (feature 0016, section 4): no step, call, tool, rule or offer.</summary>
     /// <remarks>
@@ -241,6 +262,9 @@ public static class WorkflowDecisions
 
     /// <summary>What a gate's request and decision answer (feature 0016, section 5); the decision's outcome is the answer's word.</summary>
     public const string Gate = "gate";
+
+    /// <summary>Feature 0034, AC-7: what the acceptance card's request and decision answer; the decision's outcome is the answer's word.</summary>
+    public const string ProjectCommands = "project_commands";
 
     public const string OneMoreRound = "one_more_round";
     public const string Accept = "accept";

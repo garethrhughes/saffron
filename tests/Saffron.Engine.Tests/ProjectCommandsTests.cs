@@ -472,6 +472,7 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
             """);
         WorkflowFiles.Write(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"), "test: \"exit 0\"\n");
         await StartAndAddAsync();
+        await _fixture.Store.WriteAsync(new WriteCommand([new AcceptProjectCommandsFile(_projectId, Sha256("test: \"exit 0\"\n"))], Flush: true), Token);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartWorkflowAsync();
         await using (ThreadView view = _fixture.Observe(thread))
@@ -490,39 +491,6 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
         await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
 
         OutputField("tests", "exit_code").ShouldBe("0");
-    }
-
-    // --- until stream B: an unlisted source is not offered Allow for this thread
-
-    [Fact]
-    public async Task A_detected_commands_run_step_is_asked_every_time_and_not_offered_allow_for_this_thread()
-    {
-        string common = Path.Combine(Project, ".git");
-        _fixture.Git.AddRepository(Project, new Core.Git.RepositoryFacts(Project, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
-
-        // The last commit lists the same line: only its source keeps it from being offered.
-        _fixture.Git.CommittedFiles[AppIdentity.ProjectFolderName + "/commands.yml"] = "check: \"exit 0\"\n";
-        _fixture.CommandDetector.Set(Project, "fp-1", ("check", "exit 0"));
-        await StartAndAddAsync();
-        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
-        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
-
-        ThreadId thread = await StartWorkflowAsync();
-        await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
-
-        view.Approval!.Offer.ShouldBe(ApprovalOfferKind.None);
-    }
-
-    [Fact]
-    public async Task A_detected_command_is_not_listed_in_the_preamble()
-    {
-        _fixture.CommandDetector.Set(Project, "fp-1", ("test", "dotnet test"));
-        await StartAndAddAsync();
-
-        await RunAgentThreadAsync();
-
-        _fixture.Provider.Requests.Single().UserMessage.ShouldNotContain("dotnet test");
     }
 
     private void Flow(string text) => WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), text);
@@ -548,6 +516,7 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
         StartThreadResult started = await Threads.StartAsync(new ProjectSource(_projectId), Task, new Placement(WorkspaceKind.Checkout, null), Token);
         ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
         await using ThreadView view = _fixture.Observe(thread);
+        await NotNowAsync(thread, view);
         await view.WaitForStateAsync(ThreadState.Done);
         return thread;
     }
@@ -556,6 +525,7 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
     private async System.Threading.Tasks.Task AnswerEveryApprovalAsync(ThreadId thread, ApprovalAnswer answer, ThreadState state)
     {
         await using ThreadView view = _fixture.Observe(thread);
+        await NotNowAsync(thread, view);
         while (true)
         {
             await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null || (seen.Header?.State == state && seen.Approval is null));
@@ -566,6 +536,17 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
 
             (await Threads.AnswerAsync(thread, card.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
             await view.WaitForAsync(seen => seen.Approval?.RequestSeq != card.RequestSeq);
+        }
+    }
+
+    /// <summary>Feature 0034, AC-7: a project file not accepted asks first; these tests go on with it not accepted.</summary>
+    private async System.Threading.Tasks.Task NotNowAsync(ThreadId thread, ThreadView view)
+    {
+        await view.WaitForAsync(seen => seen.Header?.State is not null and not ThreadState.Draft);
+        if (view.Gate is { Kind: GateCardKind.ProjectCommands } card)
+        {
+            (await Threads.AnswerGateAsync(thread, card.RequestSeq, new GateAnswer(GateAnswers.NotNow), Token)).ShouldBe(SendBlock.None);
+            await view.WaitForAsync(seen => seen.Gate?.RequestSeq != card.RequestSeq);
         }
     }
 

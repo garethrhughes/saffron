@@ -365,14 +365,15 @@ public static class RunSentences
 
     /// <summary>
     /// PLACEHOLDER (DQ-187; infosec L-1, feature 0016's final review): where a run step's command came from, on its own
-    /// line under the command: the project's commands file and the command's name, or whose workflow file it is written in.
+    /// line under the command: the project command's source and name (feature 0034, AC-9; DQ-238), or whose workflow file it
+    /// is written in. A source written before feature 0034 reads as the project's file.
     /// </summary>
     public static string RunSource(RunCommandSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (source.ProjectCommand is string name)
         {
-            return $"From this project's {AppIdentity.ProjectFolderName}/commands.yml ({name}).";
+            return CommandSource(source.Origin, name);
         }
 
         return source.WorkflowFrom switch
@@ -382,6 +383,36 @@ public static class RunSentences
             _ => "From the workflow file in this project.",
         };
     }
+
+    /// <summary>PLACEHOLDER (DQ-237; feature 0034, AC-7): the acceptance card's title.</summary>
+    public const string AcceptCommandsTitle = "Accept this project's commands?";
+
+    /// <summary>PLACEHOLDER (DQ-237): what accepting does, and what Not now does, under the card's title.</summary>
+    public const string AcceptCommandsBody =
+        "Accepted commands are listed to this project's agents and can be allowed for a thread. Not now goes on without them and asks again in the next thread.";
+
+    /// <summary>PLACEHOLDER (DQ-237): the composer's line while the card waits.</summary>
+    public const string CommandsWaiting = "The thread waits for your answer about the project's commands";
+
+    /// <summary>PLACEHOLDER (DQ-237): the card's buttons.</summary>
+    public const string AcceptCommands = "Accept";
+
+    /// <inheritdoc cref="AcceptCommands"/>
+    public const string NotNow = "Not now";
+
+    /// <summary>PLACEHOLDER (DQ-238; feature 0034, AC-9): where a project command came from, one sentence per source.</summary>
+    public static string CommandSource(ProjectCommandOrigin origin) => CommandSourceWords(origin) + ".";
+
+    /// <summary>PLACEHOLDER (DQ-238): where a named project command came from, with its name.</summary>
+    public static string CommandSource(ProjectCommandOrigin origin, string name) => $"{CommandSourceWords(origin)} ({name}).";
+
+    private static string CommandSourceWords(ProjectCommandOrigin origin) => origin switch
+    {
+        ProjectCommandOrigin.Detected => "Detected by Saffron",
+        ProjectCommandOrigin.Agent => "Named by an agent",
+        ProjectCommandOrigin.User => "Yours",
+        _ => $"From this project's {AppIdentity.ProjectFolderName}/commands.yml",
+    };
 
     public const string AllowOnce = "Allow once";
     public const string Deny = "Deny";

@@ -157,7 +157,11 @@ public enum ToolKind { File, Command, Other }
 /// <param name="Registries">Feature 0025, AC-10: the package registries the run's proxy reached and refused; null when it had none.</param>
 public sealed record ToolCallItem(
     long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail, ToolCallDecision Decision = ToolCallDecision.None, bool Network = false,
-    RegistryUse? Registries = null) : ThreadItem(Seq);
+    RegistryUse? Registries = null) : ThreadItem(Seq)
+{
+    /// <summary>Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null for any other call.</summary>
+    public ProjectCommandOrigin? CommandOrigin { get; init; }
+}
 
 /// <summary>
 /// Feature 0025, AC-10: the hosts a command's registry proxy reached and refused, for its row: each distinct, cleaned of hidden
@@ -229,7 +233,36 @@ public sealed record ApprovalCard(
 /// null for a command written in the workflow file.
 /// </param>
 /// <param name="WorkflowFrom">Whose workflow file the step is in: the project's, the home folder's or Saffron's own.</param>
-public sealed record RunCommandSource(string? ProjectCommand, AgentOrigin WorkflowFrom);
+public sealed record RunCommandSource(string? ProjectCommand, AgentOrigin WorkflowFrom)
+{
+    /// <summary>
+    /// Feature 0034, AC-9: where a project command's line came from; <see cref="ProjectCommandOrigin.Repository"/> when none
+    /// was said (what every project command was before feature 0034). Read only with <see cref="ProjectCommand"/>.
+    /// </summary>
+    public ProjectCommandOrigin Origin { get; init; }
+}
+
+/// <summary>
+/// Where a project command came from (feature 0034, ADR 0074 points 5 and 9). <see cref="Repository"/> is the default, so a
+/// project command recorded before feature 0034, which could only come from the project's file, reads as that.
+/// </summary>
+public enum ProjectCommandOrigin
+{
+    /// <summary>The project's own <c>.saffron/commands.yml</c>.</summary>
+    Repository,
+
+    /// <summary>Saffron found it from the project's marker files.</summary>
+    Detected,
+
+    /// <summary>An agent named it.</summary>
+    Agent,
+
+    /// <summary>The user's own.</summary>
+    User,
+}
+
+/// <summary>Feature 0034, AC-7: one command the acceptance card lists: its name and its one line, drawn as data, and where it came from.</summary>
+public sealed record CommandToAccept(string Name, string Line, ProjectCommandOrigin Origin);
 
 /// <summary>The user's answer to the approval card.</summary>
 /// <remarks>
@@ -309,6 +342,9 @@ public static class GateAnswers
 
     /// <summary>Stop: the gate's output is written and the thread stops.</summary>
     public const string Stop = "stop";
+
+    /// <summary>Feature 0034, AC-7: the acceptance card's Not now: the thread goes on with the commands not accepted.</summary>
+    public const string NotNow = "not_now";
 }
 
 /// <summary>The user's answer to a gate: one of its words, and the composer's text as feedback (required for <see cref="GateAnswers.Revise"/>).</summary>
@@ -331,6 +367,15 @@ public sealed record GateCard(
 {
     /// <summary>A workflow's sign-off, or Saffron's own question when the check fails before any change (feature 0023, AC-9).</summary>
     public GateCardKind Kind { get; init; }
+
+    /// <summary>
+    /// Feature 0034, AC-9: for <see cref="GateCardKind.CheckFailsBefore"/>, where the check's line came from; null for any other
+    /// card.
+    /// </summary>
+    public ProjectCommandOrigin? CheckOrigin { get; init; }
+
+    /// <summary>Feature 0034, AC-7: for <see cref="GateCardKind.ProjectCommands"/>, the commands it asks the user to accept; empty otherwise.</summary>
+    public IReadOnlyList<CommandToAccept> Commands { get; init; } = [];
 }
 
 /// <summary>Which question a gate's card asks.</summary>
@@ -344,6 +389,12 @@ public enum GateCardKind
     /// <see cref="GateAnswers.Accept"/> word) and Stop.
     /// </summary>
     CheckFailsBefore,
+
+    /// <summary>
+    /// Saffron's own (feature 0034, AC-7): the project's commands from its <c>.saffron/commands.yml</c> or an agent, not yet
+    /// accepted, with Accept (the <see cref="GateAnswers.Accept"/> word) and Not now (<see cref="GateAnswers.NotNow"/>).
+    /// </summary>
+    ProjectCommands,
 }
 
 /// <summary>NotPending: the request was already answered, stopped or expired; nothing changed.</summary>

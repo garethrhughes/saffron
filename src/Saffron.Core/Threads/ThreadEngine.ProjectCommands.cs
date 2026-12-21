@@ -93,10 +93,10 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Until feature 0034's stream B: a run step's command earns the last-commit check for Allow for this thread only when the
-    /// thread's copy has it from the project's own file. A detected, an agent's or the user's command is asked for every time.
+    /// AC-6: a run step's project command, when the thread lists it (<see cref="ProjectCommandSet.IsListed"/>): only that one can
+    /// be offered Allow for this thread. Null for a command written in the workflow, or one not listed.
     /// </summary>
-    private static string? RepositoryCommandOf(ThreadEntry entry, string? name)
+    private static ProjectCommand? ListedByName(ThreadEntry entry, string? name)
     {
         if (name is null)
         {
@@ -105,7 +105,7 @@ internal sealed partial class ThreadEngine
 
         lock (entry.Gate)
         {
-            return entry.CommandSet.Find(name) is { Source: ProjectCommandSource.Repository } ? name : null;
+            return entry.CommandSet.Find(name) is ProjectCommand command && ProjectCommandSet.IsListed(command) ? command : null;
         }
     }
 }

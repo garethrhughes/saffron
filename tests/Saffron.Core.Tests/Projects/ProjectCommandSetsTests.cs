@@ -57,12 +57,94 @@ public sealed class ProjectCommandSetsTests
         set.All.Select(command => command.Name).ShouldBe(["lint", "check", "test", "build"]);
     }
 
-    [Fact]
-    public void Only_the_repositorys_names_are_given_as_from_the_repository()
-    {
-        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Detected("build", "b"), User("test", "mine")]), File(("test", "npm test"), ("lint", "l")));
+    // --- what is listed (AC-5) and asked to be accepted (AC-7)
 
-        set.FromRepository.ShouldBe(new Dictionary<string, string> { ["lint"] = "l" });
+    [Fact]
+    public void Detected_and_the_users_commands_are_listed()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Detected("build", "b"), User("test", "mine")]), repositoryFile: null);
+
+        set.Listed.ShouldBe(new Dictionary<string, string> { ["build"] = "b", ["test"] = "mine" }, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void The_files_commands_are_not_listed_until_accepted()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Detected("build", "b")]), File(("lint", "l")));
+
+        set.Listed.ShouldBe(new Dictionary<string, string> { ["build"] = "b" });
+    }
+
+    [Fact]
+    public void The_files_accepted_commands_are_listed()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([], acceptedFile: FileHash), File(("lint", "l")));
+
+        set.Listed.ShouldBe(new Dictionary<string, string> { ["lint"] = "l" });
+    }
+
+    [Fact]
+    public void An_agents_commands_are_not_listed_until_accepted()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "make test")]), repositoryFile: null);
+
+        set.Listed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void An_agents_accepted_commands_are_listed()
+    {
+        string accepted = ProjectCommandSets.AgentSetSha256([new("test", "make test")]);
+
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "make test")], acceptedAgents: accepted), repositoryFile: null);
+
+        set.Listed.ShouldBe(new Dictionary<string, string> { ["test"] = "make test" });
+    }
+
+    [Fact]
+    public void Only_the_files_and_an_agents_unaccepted_commands_are_to_accept()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Detected("build", "b"), User("check", "c"), Agent("test", "t")]), File(("lint", "l")));
+
+        set.ToAccept.Select(command => command.Name).ShouldBe(["lint", "test"]);
+    }
+
+    [Fact]
+    public void Nothing_is_to_accept_once_both_are_accepted()
+    {
+        string agents = ProjectCommandSets.AgentSetSha256([new("test", "t")]);
+
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "t")], acceptedFile: FileHash, acceptedAgents: agents), File(("lint", "l")));
+
+        set.ToAccept.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_set_keeps_the_hash_of_every_usable_agent_command_even_one_another_source_overrides()
+    {
+        // ADR 0074 point 7: acceptance is of the whole agent-named set, as Effective checks it.
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "t"), Agent("lint", "make lint")]), File(("test", "npm test")));
+
+        set.AgentSetHash.ShouldBe(ProjectCommandSets.AgentSetSha256([new("test", "t"), new("lint", "make lint")]));
+    }
+
+    [Fact]
+    public void A_set_with_no_agent_command_has_no_agent_hash()
+    {
+        ProjectCommandSets.Effective(Stored([Detected("build", "b")]), repositoryFile: null).AgentSetHash.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Accepting_marks_the_files_and_the_agents_commands_accepted_and_keeps_the_rest()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Detected("build", "b"), Agent("test", "t")]), File(("lint", "l")));
+
+        ProjectCommandSet accepted = set.Accepted();
+
+        accepted.All.ShouldBe(
+            [new ProjectCommand("lint", "l", ProjectCommandSource.Repository, Accepted: true), new ProjectCommand("build", "b", ProjectCommandSource.Detected, Accepted: true),
+             new ProjectCommand("test", "t", ProjectCommandSource.Agent, Accepted: true)]);
+        (accepted.RepositoryFile, accepted.AgentSetHash).ShouldBe((set.RepositoryFile, set.AgentSetHash));
     }
 
     [Fact]

@@ -133,6 +133,17 @@ public sealed class ReturnedRowTests : IDisposable
         row.Fields[0].AccessibleName.ShouldBe("output: And 48 earlier lines., 49, 50");
     }
 
+    [Fact]
+    public void A_literal_values_note_is_drawn_in_the_secondary_ink_above_it()
+    {
+        // Feature 0034, AC-7: the acceptance card says where each command came from as its field's note.
+        ReturnedRow row = new(new ReturnedItem(3, [new ReturnedField("test", ReturnedValueKind.Value, ["npm test"], Note: "Named by an agent.")]));
+
+        Label[] shown = [.. Labels(Bound(row)).Where(label => label.IsVisible).SkipWhile(label => label.Text != "test").Skip(1)];
+
+        shown.Select(label => label.Text).ShouldBe(["Named by an agent.", "npm test"]);
+    }
+
     [Theory]
     [InlineData(ReturnedMeaning.Ok, StatusMarkKind.Done, "Color.Ok")]
     [InlineData(ReturnedMeaning.Danger, StatusMarkKind.Stopped, "Color.Danger")]

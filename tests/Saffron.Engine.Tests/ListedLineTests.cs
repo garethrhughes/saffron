@@ -281,6 +281,7 @@ public sealed class ListedLineTests : IAsyncDisposable
         }
 
         string project = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+        await _fixture.AcceptCommandsFileAsync(project, File);
         List<(PermissionRequest, TaskCompletionSource<CommandReply>)> running = [.. calls.Select(call => (call, new TaskCompletionSource<CommandReply>(TaskCreationOptions.RunContinuationsAsynchronously)))];
         _fixture.Provider.Enqueue(Ending(Running([.. running]), [.. running.Select(call => (call.Item1.CallId, call.Item2.Task))]));
         StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ProjectSource(project), "Check it", new Placement(WorkspaceKind.Checkout, null), Token);

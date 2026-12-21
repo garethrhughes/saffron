@@ -23,6 +23,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
     private const string CommandsKind = "commands";
     private const string CommandsFileName = "commands.yml";
 
+
     /// <summary>A project command's source as <c>project_command</c> and <c>thread_project_command</c> keep it (feature 0034).</summary>
     private const string SourceDetected = "detected";
     private const string SourceAgent = "agent";
@@ -471,6 +472,19 @@ public sealed partial class SqliteThreadStore : IThreadStore
         SourceUser => ProjectCommandSource.User,
         _ => null,
     };
+
+
+    /// <summary>Feature 0034, AC-4: a thread's copy's rows, in its order.</summary>
+    private void InsertThreadCommandRows(SqliteTransaction transaction, string threadId, IReadOnlyList<ProjectCommand> commands)
+    {
+        for (int index = 0; index < commands.Count; index++)
+        {
+            ProjectCommand taken = commands[index];
+            Execute(
+                transaction, "INSERT INTO thread_project_command (thread_id, name, command, source, accepted, position) VALUES ($a, $b, $c, $d, $e, $f)",
+                threadId, taken.Name, taken.Line, NameOf(taken.Source), taken.Accepted ? 1 : 0, index);
+        }
+    }
 
     private static string NameOf(ProjectCommandSource source) => source switch
     {
@@ -1153,14 +1167,12 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 break;
             case InsertThreadProjectCommands threadCommands:
                 Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a)", threadCommands.ThreadId);
-                for (int index = 0; index < threadCommands.Commands.Count; index++)
-                {
-                    ProjectCommand taken = threadCommands.Commands[index];
-                    Execute(
-                        transaction, "INSERT INTO thread_project_command (thread_id, name, command, source, accepted, position) VALUES ($a, $b, $c, $d, $e, $f)",
-                        threadCommands.ThreadId, taken.Name, taken.Line, NameOf(taken.Source), taken.Accepted ? 1 : 0, index);
-                }
-
+                InsertThreadCommandRows(transaction, threadCommands.ThreadId, threadCommands.Commands);
+                break;
+            case ReplaceThreadProjectCommands replacedCommands:
+                Execute(transaction, "INSERT INTO thread_project_commands (thread_id) VALUES ($a) ON CONFLICT (thread_id) DO NOTHING", replacedCommands.ThreadId);
+                Execute(transaction, "DELETE FROM thread_project_command WHERE thread_id = $a", replacedCommands.ThreadId);
+                InsertThreadCommandRows(transaction, replacedCommands.ThreadId, replacedCommands.Commands);
                 break;
             case InsertWorkspace { Workspace: var workspace }:
                 Execute(

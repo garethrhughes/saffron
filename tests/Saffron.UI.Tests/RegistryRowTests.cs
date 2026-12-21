@@ -45,7 +45,7 @@ public sealed class RegistryRowTests
     [Fact]
     public void A_row_without_registries_has_no_lines_and_no_height_for_them()
     {
-        (Row(null).RegistryLines.Count, Row(null).RegistryHeight, Row(null).Height).ShouldBe((0, 0d, Row(null).Height));
+        (Row(null).RegistryLines.Count, Row(null).UnderHeight, Row(null).Height).ShouldBe((0, 0d, Row(null).Height));
     }
 
     [Fact]

@@ -33,6 +33,9 @@ public static partial class Fixtures
     /// <summary>A gate that waits for the user's sign-off (feature 0016, section 5; ThreadCards, DQ-10): the sign-off card.</summary>
     public const string GateWaiting = "gate-waiting";
 
+    /// <summary>Feature 0034, AC-7 (DQ-237 provisional): a thread held at its start by the card asking to accept the project's commands.</summary>
+    public const string CommandsCard = "commands-card";
+
     /// <summary>Main's task run as two steps: the architect handed off, then the developer's step, the last, is done.</summary>
     private static IReadOnlyList<ThreadItem> WorkflowItems { get; } =
     [
@@ -162,6 +165,25 @@ public static partial class Fixtures
             Round: 1,
             MaxRounds: 3);
         world.Threads.AddThread(header, WorkflowItems.Take(3), new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, gate: gate);
+        world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.Gate), ProjectSaffron, 0));
+        return world;
+    }
+
+    /// <summary>Feature 0034, AC-7: the acceptance card, a command from the project's file and one an agent named, before any step.</summary>
+    private static FakeWorld WithCommandsCard(TimeProvider? time)
+    {
+        FakeWorld world = ActiveThread(time);
+        ThreadHeader header = MainHeader(ThreadState.NeedsYou) with { Reason = ThreadStateReason.Gate };
+        GateCard card = new(RequestSeq: 2, "project-commands", [], ["accept", "not_now"])
+        {
+            Kind = GateCardKind.ProjectCommands,
+            Commands =
+            [
+                new CommandToAccept("test", "dotnet test Saffron.slnx", ProjectCommandOrigin.Repository),
+                new CommandToAccept("lint", "dotnet format Saffron.slnx --verify-no-changes", ProjectCommandOrigin.Agent),
+            ],
+        };
+        world.Threads.AddThread(header, WorkflowItems.Take(1), new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, gate: card);
         world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.Gate), ProjectSaffron, 0));
         return world;
     }

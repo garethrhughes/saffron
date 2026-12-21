@@ -129,10 +129,14 @@ internal sealed partial class ThreadEngine(
             bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { AwaitsRounds: true } && cutOff.Count == 0
                 && await LoadRoundsAsync(entry, cancellationToken).ConfigureAwait(false);
 
+            // Feature 0034, AC-7: the acceptance card waits for its answer across a restart, with its card again.
+            bool awaitsCommands = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
+                && await LoadCommandsQuestionAsync(entry, cancellationToken).ConfigureAwait(false);
+
             // Section 5: a gate waits for its answer across a restart too, with its card again.
-            bool awaitsGate = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
+            bool awaitsGate = !awaitsCommands && record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
                 && await LoadGateAsync(entry, cancellationToken).ConfigureAwait(false);
-            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds && !awaitsGate))
+            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds && !awaitsGate && !awaitsCommands))
             {
                 await RecoverAsync(entry, cutOff, cancellationToken).ConfigureAwait(false);
                 recovered++;
@@ -145,6 +149,9 @@ internal sealed partial class ThreadEngine(
 
             // After the recovery, whose step_finished is the end a snapshot may still be owed for (feature 0005, section 6.1).
             await LoadSnapshotsAsync(entry, cancellationToken).ConfigureAwait(false);
+
+            // Feature 0034, AC-7: a thread held by the card at its start has not run: its first turn's snapshot is still the baseline.
+            entry.AwaitsBaseline = awaitsCommands && entry.Snapshots.Count == 0;
             entries.Add((entry, record.UpdatedAt));
         }
 
@@ -646,24 +653,28 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0034, AC-4 (feature 0023, infosec L-3): the thread takes the project's commands now, with their sources, and keeps them.
         (Projects.ProjectCommandSet commandSet, LoadedCommands? commandsFile) = await CommandSetAtStartAsync(projectId, made.Workflow, CancellationToken.None).ConfigureAwait(false);
+
+        // Feature 0034, AC-7: commands not yet accepted are asked about first; nothing is sent and no step begins until answered.
+        bool asks = projectId is not null && AsksToAccept(commandSet, made.Workflow);
         ThreadEntry entry = new(id, TitleOf(text), now)
         {
             Workflow = workflow,
             CommandSet = commandSet,
-            State = ThreadState.Working,
+            State = asks ? ThreadState.NeedsYou : ThreadState.Working,
+            Reason = asks ? ThreadStateReason.Gate : ThreadStateReason.None,
             ModelAlias = made.Agent?.Agent.Model ?? settings.DefaultModelAlias,
             ProviderId = provider.Id.Value,
             ProjectId = projectId,
             Workspace = workspace,
             AwaitsBaseline = true,
         };
-        ActiveTurn turn = new(new CancellationTokenSource()) { Approval = approval };
+        ActiveTurn? turn = asks ? null : new(new CancellationTokenSource()) { Approval = approval };
         entry.Turn = turn;
         List<WriteOp> stepOps = [];
         PrepareStep(entry, begins: true, stepOps);
         List<WriteOp> ops =
         [
-            new InsertThread(new ThreadRecord(id, projectId, entry.Title, ThreadState.Working, ThreadStateReason.None, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
+            new InsertThread(new ThreadRecord(id, projectId, entry.Title, entry.State, entry.Reason, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
         ];
         if (made.Agent is Definitions.LoadedAgent loaded)
         {
@@ -706,7 +717,17 @@ internal sealed partial class ThreadEngine(
         // Section 4.2: the first step is sent its composed message; only the task is stored, as the user's message.
         // Feature 0016: a workflow that starts with a run or report step sends nothing; Saffron runs the step.
         string sent = workflow is null ? text : workflow.Running is null ? string.Empty : workflow.Compose();
-        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow?.Running is null ? null : sent.Length, walked: workflow?.Start);
+        string stepExecutionId = string.Empty;
+        RunId runId = default;
+        if (asks)
+        {
+            HoldForCommands(entry, text, workflow, ops);
+        }
+        else
+        {
+            (stepExecutionId, runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow?.Running is null ? null : sent.Length, walked: workflow?.Start);
+        }
+
         ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
         ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
 
@@ -719,7 +740,7 @@ internal sealed partial class ThreadEngine(
         catch
         {
             await undo().ConfigureAwait(false);
-            turn.Dispose();
+            turn?.Dispose();
             throw;
         }
 
@@ -728,13 +749,20 @@ internal sealed partial class ThreadEngine(
         if (!lifecycle.IsReady)
         {
             // The app began to quit while the thread was being made: its turn is paused like any other.
-            turn.Stop(StopReason.Pause);
+            turn?.Stop(StopReason.Pause);
         }
         else
         {
             // Feature 0029: its title is asked for now, in the background; the turn never waits on it. Before the turn is queued
             // below: deletion and quit wait for the call through the thread, so it is recorded before either can reach the turn.
             StartNaming(entry, text, approval);
+        }
+
+        if (turn is null)
+        {
+            // Feature 0034, AC-7: the card waits; its notification goes once the store holds it.
+            NotifyQuestion(entry);
+            return new ThreadStarted(new ThreadId(id));
         }
 
         _ = Task.Run(() => RunTurnAsync(entry, turn, sent, stepExecutionId, runId), CancellationToken.None);
@@ -1677,7 +1705,7 @@ internal sealed partial class ThreadEngine(
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin }));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 
@@ -1698,7 +1726,7 @@ internal sealed partial class ThreadEngine(
                 open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, Decision: ToolDecisions.Of(decision),
                 Network: network ? true : null);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision, network)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision, network) { CommandOrigin = open.Origin }));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
             ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, 0, 0, openFor);

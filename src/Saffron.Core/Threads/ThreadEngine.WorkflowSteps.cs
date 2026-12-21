@@ -92,9 +92,15 @@ internal sealed partial class ThreadEngine
             command = run.ProjectCommand is string name ? workflow.Commands[name] : run.Command;
             // Infosec L-1 and L-2 (final review): the card names the workflow cleaned of hidden characters, as other shown
             // names are, and where the command came from.
+            // Feature 0034, AC-9: and, for the project's command, which source it came from.
             asked = new RunStepAsk(
                 Text.HiddenCharacters.Replace(workflow.Definition.Name),
-                new RunCommandSource(run.ProjectCommand is string named ? Text.HiddenCharacters.Replace(named) : null, workflow.From));
+                new RunCommandSource(run.ProjectCommand is string named ? Text.HiddenCharacters.Replace(named) : null, workflow.From)
+                {
+                    Origin = run.ProjectCommand is string sourced && entry.CommandSet.Find(sourced) is Projects.ProjectCommand copied
+                        ? Projects.ProjectCommandSets.OriginOf(copied.Source)
+                        : ProjectCommandOrigin.Repository,
+                });
         }
 
         SandboxPolicy? policy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);

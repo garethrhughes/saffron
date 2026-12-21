@@ -59,6 +59,9 @@ public static partial class Fixtures
 
     /// <summary>Feature 0025 (review round 1, item 5): a command whose proxy reached one registry and refused another host.</summary>
     public const string RegistryRow = "registry-row";
+
+    /// <summary>Feature 0034, AC-9 (DQ-238 provisional): a workflow's run of a detected project command, its source under its row.</summary>
+    public const string RunRowSource = "run-row-source";
     public const string NewThreadProject = "new-thread-project";
     public const string NewThreadNotARepo = "new-thread-not-a-repo";
     public const string ThreadInWorktree = "thread-in-worktree";
@@ -112,12 +115,12 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, RegistryRow, CardAfterScroll,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, RegistryRow, RunRowSource, CardAfterScroll,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
         ChangesGitMissing, ChangesPanelFrame,
-        WorkflowSteps, WorkflowMenu, AgentMenu, WorkflowRefused, WorkflowRows, RoundsExhausted, RoundsUnchanged, RoundsBlocked, GateWaiting,
+        WorkflowSteps, WorkflowMenu, AgentMenu, WorkflowRefused, WorkflowRows, RoundsExhausted, RoundsUnchanged, RoundsBlocked, GateWaiting, CommandsCard,
         WorkflowStrip, StagesOpen, StagesHeadline, StagesGiven, StagesGivenLong, FileView, FileViewRefused, FileViewLarge,
         WsDone,
         WsDoneWarnings,
@@ -160,6 +163,7 @@ public static partial class Fixtures
             WaitingRunStep => Waiting(time, [new WaitingCommand("dotnet test", ApprovalOfferKind.None, "Build with review", new RunCommandSource("check", AgentOrigin.Project))]),
             WaitingNetwork => Waiting(time, [new WaitingCommand("npm ci", ApprovalOfferKind.Network)], networked: "dotnet restore"),
             RegistryRow => WithRegistryUse(time),
+            RunRowSource => WithRunRowSource(time),
             CardAfterScroll => WithCardToCome(time),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),
@@ -191,6 +195,7 @@ public static partial class Fixtures
             RoundsUnchanged => WithRoundsEnded(time, UnchangedCard),
             RoundsBlocked => WithRoundsEnded(time, BlockedCard),
             GateWaiting => WithGateWaiting(time),
+            CommandsCard => WithCommandsCard(time),
             WorkflowStrip => WithStrip(time),
             StagesOpen => WithStagesOpen(time),
             StagesHeadline => WithStagesOpen(time, HeadlinedStages),
@@ -541,6 +546,32 @@ public static partial class Fixtures
                     Registries = new RegistryUse(["pypi.org", "files.pythonhosted.org"], 3, ["download.pytorch.org", "a-very-long-mirror-name.internal.example.org"], 7),
                 },
                 new AgentMessageItem(5, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("npm restored. pip could not reach two of its hosts, which are not on your registry list.")])], IsStreaming: false, WasInterrupted: false),
+            ],
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.Done, ThreadStateReason.None), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    // No frame (feature 0034, DQ-238 provisional): a workflow's run of a detected project command that reached a registry,
+    // so its source line sits above a Reached line under the row.
+    private static FakeWorld WithRunRowSource(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Run the tests";
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
+            [
+                new UserMessageItem(1, "Run the tests."),
+                ToolCall(2, "Read", ToolKind.File, "package.json"),
+                new ToolCallItem(3, "run", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, null, ToolCallDecision.AllowedOnce)
+                {
+                    CommandOrigin = ProjectCommandOrigin.Detected,
+                    Registries = new RegistryUse(["registry.npmjs.org"], 0, [], 0),
+                },
+                new AgentMessageItem(4, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("The tests pass.")])], IsStreaming: false, WasInterrupted: false),
             ],
             new ComposerState(SendBlock.None, ReplyChips),
             ExampleEvents);

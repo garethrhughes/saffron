@@ -70,7 +70,8 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
 }
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
-internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt);
+/// <param name="Origin">Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null otherwise.</param>
+internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt, ProjectCommandOrigin? Origin = null);
 
 /// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>
 internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
@@ -346,10 +347,13 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public Projects.ProjectCommandSet CommandSet { get; set; } = Projects.ProjectCommandSet.Empty;
 
     /// <summary>
-    /// Feature 0023 (infosec L-3): the project's named commands as the thread took them, for Saffron's preamble and an agent's
-    /// call of a listed line; empty for none. Until feature 0034's stream B, only those from the project's own file.
+    /// Feature 0023 (infosec L-3), feature 0034 AC-5: the project's commands the thread lists, for Saffron's preamble and an
+    /// agent's call of a listed line: detected and the user's, and the file's and an agent's once accepted; empty for none.
     /// </summary>
-    public IReadOnlyDictionary<string, string> ProjectCommands => CommandSet.FromRepository;
+    public IReadOnlyDictionary<string, string> ProjectCommands => CommandSet.Listed;
+
+    /// <summary>Feature 0034, AC-7: what the acceptance card that waits asks to accept; null when none waits.</summary>
+    public Projects.CommandsAsked? CommandsAsked { get; set; }
 
     /// <summary>The thread was made by this run of the app and its first turn has not taken its snapshot yet: that one is the baseline.</summary>
     public bool AwaitsBaseline { get; set; }
