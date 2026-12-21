@@ -56,7 +56,8 @@ public sealed partial class GitTool
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // The runner killed git and every process it started (a hook, ssh) before it let go.
+            // The runner killed git and every process it started (a hook, ssh) before it let go. The log's "hooks ran" stays false
+            // here even if a pre-push hook had started: the log line only, never the outcome or an event (re-review, accepted).
             outcome = new GitPushRefused(PushCodes.Cancelled, Reason: null);
         }
 

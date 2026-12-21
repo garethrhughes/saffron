@@ -48,8 +48,8 @@ public sealed record GitOptions
 
     /// <summary>
     /// How long a run waits, once git has exited or been killed, for its output and error pipes to close (review of feature 0035
-    /// stream A, M-1). A hook's background process can hold them open for as long as it runs; past this the run keeps what it read and
-    /// goes on. Every call, the commit's included.
+    /// stream A, M-1). A hook's background process can hold them open for as long as it runs; past this the run goes on with what it
+    /// read, and a standard output that did not end fails the run (<c>GitRun.OutputIncomplete</c>). Every call, the commit's included.
     /// </summary>
     public TimeSpan StreamsGrace { get; init; } = TimeSpan.FromSeconds(2);
 
