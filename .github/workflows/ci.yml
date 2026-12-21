@@ -97,26 +97,7 @@ jobs:
         shell: bash
         run: |
           dotnet build-server shutdown
-          # Temporary (issue #31): what file systems /tmp and /var/tmp are on, and every socket this user holds whose name
-          # no longer leads to a socket while the tests run. Kept until a run shows the runner's orphaned pipes with the
-          # probes green; then removed (docs/ci.md).
-          findmnt -T /tmp; findmnt -T /var/tmp
-          watch_sockets() {
-            while :; do
-              ss -xapH | awk '$5 ~ /^\// && /users:/ {print $1, $2, $5, $NF}' | while read -r kind state path holder; do
-                if [ ! -S "$path" ]; then echo "$(date +%T.%N | cut -c1-12) gone $kind $state $path $holder"; fi
-              done
-              sleep 0.2
-            done
-          }
-          watch_sockets > "$RUNNER_TEMP/sockets.txt" 2>&1 &
-          watcher=$!
-          status=0
-          dotnet test --solution Saffron.slnx --no-build --configuration Debug || status=$?
-          kill "$watcher" || true
-          echo "Sockets whose name was gone, first and last seen:"
-          awk '{key=$3" "$4" "$5" "$6; if (!(key in first)) first[key]=$1; last[key]=$1} END {for (k in first) print first[k], last[k], k}' "$RUNNER_TEMP/sockets.txt" | sort
-          exit "$status"
+          dotnet test --solution Saffron.slnx --no-build --configuration Debug
 
       - name: Format
         run: dotnet format Saffron.slnx --verify-no-changes --no-restore

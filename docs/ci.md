@@ -104,17 +104,19 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
   and libsecret, and installs, starts and removes cleanly in an `ubuntu:24.04` container. Still unchecked: the profile
   loaded on a real 24.04 kernel. The package version is 0.0.0 until releases are set up (ADR 0009).
 - The sandbox probes read every socket on the machine, so the test runner's own count (issue #31). Shown locally:
-  `dotnet test` keeps a listening pipe at `/tmp/<guid>` for each test host and, for some, removes its file while it still
-  listens, until the run ends (the pipes ignore `TMPDIR`); a process above the test host holding such a socket on a file
-  system commands see makes Saffron refuse every probe (`host_socket_unsafe`, a holder in its own mount namespace),
-  reproduced with a synthetic parent under `~/.cache`. On CI `/tmp` is on the ext4 root commands see; on the dev machine it
-  is a tmpfs, passed over by its device, which is why the failures never showed there. **Caught on CI** (run 50712375367,
-  attempt 3, with a socket watcher in the Test step): six runner pipes held by the `dotnet test` process lost their files at 02:37:32 and stayed until the end, and the first of 45 sandbox failures was at
-  02:37:32 (two earlier watched attempts passed with none). The rigs read `/proc` without the test process's ancestors (`tests/Saffron.Sandbox.Tests/TestRunner.cs`;
-  `TestRunnerTests` fails a probe file that bypasses it); Saffron's rule is unchanged. The watcher stays until a run shows
-  orphaned runner pipes with the probes green. Build servers are still stopped before the tests, so none
-  comes or goes while the probes run. The live tests (`tests/Saffron.Bridge.Tests/LiveCommandTests.cs`) use the host's
-  table unfiltered: run by hand under a tool that holds such a socket, they are refused the same way.
+  `dotnet test` keeps a listening pipe at `/tmp/<guid>` for each test host and, for some, removes its file while it
+  still listens, until the run ends (the pipes ignore `TMPDIR`); a process above the test host holding such a socket on
+  a file system commands see makes Saffron refuse every probe (`host_socket_unsafe`, a holder in its own mount
+  namespace), reproduced with a synthetic parent under `~/.cache`. On CI `/tmp` is on the ext4 root commands see; on the
+  dev machine it is a tmpfs, passed over by its device, which is why the failures never showed there. **Caught on CI**
+  (run 50712375367, attempt 3, with a socket watcher in the Test step): six runner pipes held by the `dotnet test`
+  process lost their files at 02:37:32 and stayed until the end, and the first of 45 sandbox failures was at 02:37:32
+  (two earlier watched attempts passed with none). The rigs read `/proc` without the test process's ancestors
+  (`tests/Saffron.Sandbox.Tests/TestRunner.cs`; `TestRunnerTests` fails a probe file that bypasses it); Saffron's rule
+  is unchanged. With it, run 50715947566 had seven orphaned runner pipes from 02:44:16 to the end and every probe
+  passed; the watcher was then removed. Build servers are still stopped before the tests, so none comes or goes while
+  the probes run. The live tests (`tests/Saffron.Bridge.Tests/LiveCommandTests.cs`) use the host's table unfiltered: run
+  by hand under a tool that holds such a socket, they are refused the same way.
 
 ## Not in CI yet
 
