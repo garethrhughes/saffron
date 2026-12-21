@@ -286,6 +286,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(headline.Line, headline.Message);
             }
 
+            // Feature 0035, AC-4: a pull request's body is one field an earlier step returns, or the workflow does not load.
+            if (WorkflowSupport.BodyFromProblem(workflow, name => agents.FirstOrDefault(agent => agent.Agent.Name == name)?.Agent.Returns) is { } bodyFrom)
+            {
+                throw new DefinitionFormatException(bodyFrom.Line, bodyFrom.Message);
+            }
+
             (LoadedCommands? commands, Projects.ProjectCommandSet? effective, bool findsCommands) = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
             return new WorkflowLoad(
                 new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents, commands) { ProjectCommands = effective, FindsCommands = findsCommands },

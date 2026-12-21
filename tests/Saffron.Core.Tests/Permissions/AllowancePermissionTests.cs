@@ -104,6 +104,37 @@ public sealed class AllowancePermissionTests
         Evaluate(Command("git push"), Granted, [], allowances: [ThreadAllowance.BuildsAndTests]).Rule.ShouldBe(PermissionRules.GitPublish);
     }
 
+    /// <summary>
+    /// Feature 0035, AC-12: Saffron now pushes from the panel, and an agent still never does. Every spelling is refused under every
+    /// thread allowance, an exact Always-allow rule for the same text, the network flag, a workflow's own run and a project command.
+    /// </summary>
+    [Theory]
+    [InlineData("git push")]
+    [InlineData("git push origin main")]
+    [InlineData("git -C x push")]
+    [InlineData("git --git-dir=.git push origin HEAD")]
+    [InlineData("git push --force")]
+    [InlineData("git push --force-with-lease origin main")]
+    [InlineData("git push -u origin HEAD:refs/heads/main")]
+    [InlineData("dotnet build && git push")]
+    [InlineData("git -c core.hooksPath=/dev/null push")]
+    public void An_agents_push_is_refused_under_every_allowance_and_rule(string command)
+    {
+        IReadOnlyCollection<ThreadAllowance>[] held = [[], [ThreadAllowance.Reading], [ThreadAllowance.BuildsAndTests], Enum.GetValues<ThreadAllowance>()];
+        CommandRule always = CommandRule.Exact("r1", "Bash", command);
+        foreach (IReadOnlyCollection<ThreadAllowance> allowances in held)
+        {
+            foreach (PermissionFlags flags in (PermissionFlags[])[PermissionFlags.None, PermissionFlags.Network])
+            {
+                Evaluate(Command(command, flags), Granted, [always], allowances: allowances).ShouldSatisfyAllConditions(
+                    evaluation => evaluation.Outcome.ShouldBe(PermissionOutcome.Deny),
+                    evaluation => evaluation.Rule.ShouldBe(PermissionRules.GitPublish));
+                Evaluate(Command(command, flags), Granted, [always], workflowRun: true, projectCommand: "test", allowances: allowances)
+                    .Rule.ShouldBe(PermissionRules.GitPublish);
+            }
+        }
+    }
+
     [Fact]
     public void A_covered_command_leaving_the_working_folder_is_still_refused()
     {

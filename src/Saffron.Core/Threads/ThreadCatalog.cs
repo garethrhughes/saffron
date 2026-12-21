@@ -284,6 +284,18 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public string? GateExecution { get; set; }
 
     /// <summary>
+    /// Feature 0035, AC-1: the step execution id of the <c>publish</c> step the thread is held at, which its <c>step_finished</c>
+    /// carries; null while it is not held. Read again from the step's <c>step_started</c> after a restart.
+    /// </summary>
+    public string? PublishExecution { get; set; }
+
+    /// <summary>
+    /// One push at a time for the thread (feature 0035): a second press while git runs is refused, never queued; Finish and
+    /// Stop at a publish stop are refused while it is held. It goes with the entry when the thread is deleted.
+    /// </summary>
+    public SemaphoreSlim PushGate { get; } = new(1, 1);
+
+    /// <summary>
     /// The seq of the <c>request { kind: rounds_exhausted }</c> while a loop whose rounds ran out asks the user (feature 0016,
     /// section 4; infosec L-1 of streams A and B): only an answer that names it is taken. Null otherwise.
     /// </summary>

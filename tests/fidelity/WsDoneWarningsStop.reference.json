@@ -1,0 +1,107 @@
+{
+ "frame": "WsDone with its warnings at a publish stop (no frame)",
+ "title": "The same as WsDoneWarningsPush at a workflow's publish stop (DQ-248): Stop and Finish without publishing over the footer's line.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 144.4,
+   "w": 420,
+   "h": 755
+  },
+  {
+   "tag": "span",
+   "label": "commit rule line",
+   "x": 1037,
+   "y": 620,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit hooks line",
+   "x": 1037,
+   "y": 642,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "pre-push line",
+   "x": 1037,
+   "y": 664,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit attributes line",
+   "x": 1037,
+   "y": 686,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "commit commands line",
+   "x": 1037,
+   "y": 725,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 187.9,
+   "w": 419,
+   "h": 424
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 1021,
+   "y": 612,
+   "w": 419,
+   "h": 156
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 769,
+   "w": 419,
+   "h": 131
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 1291,
+   "y": 838.5,
+   "w": 133,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Stop at publish",
+   "x": 1183,
+   "y": 779.075,
+   "w": 55,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Finish without publishing",
+   "x": 1246,
+   "y": 779,
+   "w": 178,
+   "h": 33
+  }
+ ]
+}

@@ -592,7 +592,7 @@ public sealed class WorkflowWalker
                     // Feature 0023: Saffron's own question, not asked when the check passed, is no step of the user's to list.
                     case { Own: true }:
                         break;
-                    case { Id: string step } when blocks[index] is AgentBlock or GateBlock or RunBlock:
+                    case { Id: string step } when blocks[index] is AgentBlock or GateBlock or RunBlock or PublishBlock:
                         _events.Add(new StepSkipped(step, [.. path, new Frame(index)]));
                         _skipped.Add(step);
                         break;

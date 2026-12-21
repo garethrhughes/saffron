@@ -124,6 +124,7 @@ public static class WorkflowParser
         IReadOnlyList<WorkflowBlock> steps = Build(raw, state);
         state.CheckReferences();
         CheckBaselines(steps, state);
+        CheckBodyFrom(steps, state);
         return new WorkflowDefinition(file, name, description, inputs, steps);
     }
 
@@ -145,6 +146,9 @@ public static class WorkflowParser
 
         /// <summary>Each run step's <c>baseline:</c> line (feature 0028), for its problem's line.</summary>
         public Dictionary<RunBlock, int> BaselineLines { get; } = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Each publish step's <c>body_from:</c> line (feature 0035, AC-4), for its problem's line.</summary>
+        public Dictionary<PublishBlock, int> BodyFromLines { get; } = new(ReferenceEqualityComparer.Instance);
 
         public int Count { get; set; }
 
@@ -520,14 +524,30 @@ public static class WorkflowParser
                     YamlMap publish = Map(map.Find("publish")!, "publish");
                     Known(publish, [.. InnerKeys["publish"]]);
                     string? bodyFrom = null;
+                    int? bodyFromLine = null;
                     if (publish.Find("pull_request") is { } pr)
                     {
                         YamlMap request = Map(pr, "pull_request");
                         Known(request, [.. InnerKeys["pull_request"]]);
-                        bodyFrom = request.Find("body_from") is { } b ? Text(b, "body_from", 64) : null;
+                        if (request.Find("body_from") is { } b)
+                        {
+                            // Feature 0035, AC-4: one field of an earlier step's declared output, checked once every step is read.
+                            bodyFrom = Text(b, "body_from", 64);
+                            bodyFromLine = b.Line;
+                            if (References.TryParse(bodyFrom, out _) is not { Kind: ReferenceKind.Step, Fields.Count: 1 })
+                            {
+                                throw new DefinitionFormatException(b.Line, BodyFromShape);
+                            }
+                        }
                     }
 
-                    return new PublishBlock(block.Id!, line, bodyFrom);
+                    PublishBlock built = new(block.Id!, line, bodyFrom);
+                    if (bodyFromLine is int at)
+                    {
+                        state.BodyFromLines[built] = at;
+                    }
+
+                    return built;
                 }
 
             default:
@@ -565,6 +585,31 @@ public static class WorkflowParser
             }
 
             earlier.Add(run.StepId);
+        }
+    }
+
+    /// <summary>The problem for a <c>body_from</c> that is not one field of a step (feature 0035, AC-4).</summary>
+    public const string BodyFromShape = "body_from is one field of an earlier step, such as developer.summary.";
+
+    /// <summary>
+    /// Feature 0035, AC-4: a publish step's <c>pull_request: body_from:</c> names a step before it in file order. Whether that
+    /// step returns the field is checked once its agent is known (<see cref="WorkflowSupport.BodyFromProblem"/>).
+    /// </summary>
+    private static void CheckBodyFrom(IReadOnlyList<WorkflowBlock> steps, State state)
+    {
+        HashSet<string> earlier = new(StringComparer.Ordinal);
+        foreach (WorkflowBlock block in new WorkflowDefinition(string.Empty, string.Empty, null, [], steps).AllBlocks())
+        {
+            if (block is PublishBlock { BodyFrom: string bodyFrom } publish
+                && References.TryParse(bodyFrom, out _) is { Name: string named } && !earlier.Contains(named))
+            {
+                throw new DefinitionFormatException(state.BodyFromLines.GetValueOrDefault(publish, publish.Line), $"body_from names {named}, which is not a step before this one.");
+            }
+
+            if (block.Id is string id)
+            {
+                earlier.Add(id);
+            }
         }
     }
 

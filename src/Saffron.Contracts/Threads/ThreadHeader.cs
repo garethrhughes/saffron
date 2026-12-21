@@ -59,4 +59,12 @@ public sealed record ThreadLocation(
 /// <param name="BaseIsRemote">The base chosen is the remote-tracking branch of that name, not a local one (review C, X2c-I11).</param>
 public sealed record Placement(WorkspaceKind Kind, string? BaseBranch, bool BaseIsRemote = false);
 
-public sealed record ThreadHeader(ThreadId Id, string Title, ThreadLocation Location, ThreadState State, ThreadStateReason Reason, bool CanPause);
+public sealed record ThreadHeader(ThreadId Id, string Title, ThreadLocation Location, ThreadState State, ThreadStateReason Reason, bool CanPause)
+{
+    /// <summary>
+    /// Feature 0035, AC-1: the id of the workflow's <c>publish</c> step the thread is held at, while <see cref="State"/> is
+    /// <see cref="ThreadState.NeedsYou"/> with <see cref="ThreadStateReason.HeldPublish"/>; null anywhere else. The Commit panel
+    /// opens with the stop's answers (<see cref="Commits.ICommitService"/>) while it is set.
+    /// </summary>
+    public string? PublishStep { get; init; }
+}

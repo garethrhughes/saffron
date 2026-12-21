@@ -1,6 +1,6 @@
 {
  "frame": "WsDone with its warnings (no frame)",
- "title": "The Commit panel at 1440 by 900 with the rule not met, the hooks to run, an attributes change and a change to .saffron/commands.yml (feature 0034, DQ-240): each warning over the footer.",
+ "title": "The Commit panel at 1440 by 900 with the rule not met, the hooks to run, an attributes change and a change to .saffron/commands.yml (feature 0034, DQ-240), push on so the footer says Commit and push (feature 0035): each warning over the footer.",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -13,13 +13,13 @@
    "x": 1020,
    "y": 144.4,
    "w": 420,
-   "h": 755.6
+   "h": 755
   },
   {
    "tag": "span",
    "label": "commit rule line",
    "x": 1037,
-   "y": 718,
+   "y": 683,
    "w": 387,
    "h": 18
   },
@@ -27,7 +27,7 @@
    "tag": "span",
    "label": "commit hooks line",
    "x": 1037,
-   "y": 740,
+   "y": 705,
    "w": 387,
    "h": 18
   },
@@ -35,7 +35,7 @@
    "tag": "span",
    "label": "commit attributes line",
    "x": 1037,
-   "y": 762,
+   "y": 727,
    "w": 387,
    "h": 35
   },
@@ -43,16 +43,32 @@
    "tag": "span",
    "label": "commit commands line",
    "x": 1037,
-   "y": 801,
+   "y": 766,
    "w": 387,
    "h": 35
   },
   {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 187.9,
+   "w": 419,
+   "h": 487
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 810,
+   "w": 419,
+   "h": 90
+  },
+  {
    "tag": "button",
    "label": "Commit primary",
-   "x": 1351,
-   "y": 856,
-   "w": 73,
+   "x": 1291,
+   "y": 838.5,
+   "w": 133,
    "h": 33
   }
  ]

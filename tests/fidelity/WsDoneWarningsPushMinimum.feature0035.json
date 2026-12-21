@@ -1,0 +1,40 @@
+{
+  "frame": "WsDone with its warnings and push's at the minimum window (no frame)",
+  "note": "Feature 0035, review of stream C, minor 9, on the changes-ws-done-warnings-push fixture at 960 by 640: WsDone's warnings with push on and the user's pre-push hook to run (DQ-247 provisional). A REGRESSION GUARD, not a designer frame. Every warning and the pre-push line are in the strip over the footer, never scrolled away; the strip (div:commit status) keeps every line at full height and the body (div:commit body: the files, the rule and the message in one scroll view, final review of stream C) is what shrinks, and scrolls; the footer (div:commit footer) holds Commit and push. Each line and the strip carry 'above': the footer, so a line clipped under it fails whatever its box (re-review of stream C). The strip also carries 'below': the body, so a strip pushed up over the body or the files fails (final review of stream C).",
+  "elements": [
+    {
+      "id": "span:commit rule line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:commit hooks line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:pre-push line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:commit attributes line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:commit commands line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "div:commit body"
+    },
+    {
+      "id": "div:commit status",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:commit footer"
+    },
+    {
+      "id": "button:Commit primary"
+    }
+  ]
+}

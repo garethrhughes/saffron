@@ -77,6 +77,15 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
     /// <summary>The mark's accessible name, as the frames label it.</summary>
     public string MarkLabel => Mark == StatusMarkKind.NeedsYou ? "Needs you" : "Working";
 
+    /// <summary>
+    /// Why a needs-you thread waits, where Saffron says it in words: "Waiting for you to publish" at a workflow's publish step (feature
+    /// 0035, AC-1; DQ-243, provisional), the mark's tooltip. Empty for every other row.
+    /// </summary>
+    public string ReasonText { get; init; } = string.Empty;
+
+    /// <summary>The mark's accessible name with the reason after it: "Needs you: Waiting for you to publish".</summary>
+    public string MarkName => ReasonText.Length > 0 ? $"{MarkLabel}: {ReasonText}" : MarkLabel;
+
     public IRelayCommand<SidePanelEntry>? SelectCommand { get; } = select;
 
     /// <summary>
@@ -842,5 +851,6 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
             ThreadState.NeedsYou => StatusMarkKind.NeedsYou,
             _ => StatusMarkKind.None,
         },
+        ReasonText = row is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.HeldPublish } ? Commits.CommitSentences.HeldPublish : string.Empty,
     };
 }

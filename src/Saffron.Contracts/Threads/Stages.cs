@@ -14,7 +14,8 @@ public static class StageLabels
 }
 
 /// <summary>What a Stages row stands for: a step execution of each kind, a step passed over, or the workflow's end.</summary>
-public enum StageKind { Agent, Gate, Run, Report, Skipped, Done }
+/// <remarks>Feature 0035, AC-1: <see cref="Publish"/> is a workflow's <c>publish</c> step, which holds the thread for the Commit panel.</remarks>
+public enum StageKind { Agent, Gate, Run, Report, Skipped, Done, Publish }
 
 /// <summary>
 /// What a Stages section holds (feature 0018, AC-1): the steps outside every loop and <c>if</c> (no title), a loop's round,

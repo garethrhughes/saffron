@@ -10,7 +10,6 @@ public sealed class WorkflowSupportTests
 {
     private static readonly WorkflowBlock[] BlocksNotRun =
     [
-        new PublishBlock("publish", 4, null),
         new CallBlock(null, 4, "other", []),
     ];
 
@@ -21,18 +20,41 @@ public sealed class WorkflowSupportTests
         BlocksNotRun.Select(WorkflowSupport.Reason).ShouldBe(BlocksNotRun.Select(block => $"Uses a {block.Kind} block, which this version of Saffron can't run yet."));
 
     [Fact]
-    public void Every_block_but_publish_and_call_runs()
+    public void Every_block_but_call_runs()
     {
-        // Feature 0016, streams A to C: loop, if, gate, run and report run; a workflow is choosable only when every block it uses runs.
+        // Feature 0016, streams A to C: loop, if, gate, run and report run; feature 0035, AC-1: and publish. A workflow is
+        // choosable only when every block it uses runs.
         AgentBlock step = new("developer", 3, "developer", [], StepContext.Fresh, null);
         WorkflowBlock gate = new GateBlock("ok", 4, [], []);
         WorkflowBlock run = new RunBlock("tests", 5, "dotnet test", []);
         WorkflowBlock report = new ReportBlock(null, 6, "all");
+        WorkflowBlock publish = new PublishBlock("publish", 7, null);
 
-        WorkflowSupport.FirstNotRun(Of(new LoopBlock(null, 1, new SkippedCondition("developer"), 2, OnExhausted.Ask, [new IfBlock(null, 2, new SkippedCondition("developer"), [step, gate], [run])]), report))
+        WorkflowSupport.FirstNotRun(Of(new LoopBlock(null, 1, new SkippedCondition("developer"), 2, OnExhausted.Ask, [new IfBlock(null, 2, new SkippedCondition("developer"), [step, gate], [run])]), report, publish))
             .ShouldBeNull();
         WorkflowSupport.FirstNotRun(Of(step, BlocksNotRun[0])).ShouldBe(BlocksNotRun[0]);
-        WorkflowSupport.FirstNotRun(Of(new IfBlock(null, 1, new SkippedCondition("developer"), [step], [BlocksNotRun[1]]))).ShouldBe(BlocksNotRun[1]);
+        WorkflowSupport.FirstNotRun(Of(new IfBlock(null, 1, new SkippedCondition("developer"), [step], [BlocksNotRun[0]]))).ShouldBe(BlocksNotRun[0]);
+    }
+
+    [Theory]
+    [InlineData("developer.summary", null)]
+    [InlineData("developer.nothing", "body_from names developer.nothing, which developer does not return.")]
+    [InlineData("ok.feedback", null)]
+    [InlineData("ok.verdict", "body_from names ok.verdict, which ok does not return.")]
+    [InlineData("tests.output", null)]
+    [InlineData("report.path", null)]
+    [InlineData("first.committed", null)]
+    public void A_pull_requests_body_names_a_field_its_step_returns(string bodyFrom, string? problem)
+    {
+        // Feature 0035, AC-4: body_from is one field of an earlier step's declared output, or the workflow does not load.
+        ReturnsDeclaration returns = new([new ReturnField("summary", ReturnFieldType.Text, null, [], [])]);
+        WorkflowDefinition workflow = Of(
+            new AgentBlock("developer", 3, "developer", [], StepContext.Fresh, null), new GateBlock("ok", 4, [], []), new RunBlock("tests", 5, "dotnet test", []),
+            new ReportBlock("report", 6, "all"), new PublishBlock("first", 7, null), new PublishBlock("publish", 9, bodyFrom));
+
+        (int Line, string Message)? found = WorkflowSupport.BodyFromProblem(workflow, agent => agent == "developer" ? returns : null);
+
+        found.ShouldBe(problem is null ? null : (9, problem));
     }
 
     [Fact]

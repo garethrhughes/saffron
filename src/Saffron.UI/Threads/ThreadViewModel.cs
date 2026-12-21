@@ -184,6 +184,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     // The thread was seen working and is now Done: when its commit is offered, the panel opens on it (AC-3).
     private bool _openCommitWhenOffered;
 
+    // Feature 0035, AC-1: the thread is held at a workflow's publish step, as its header last said.
+    private bool _heldAtPublish;
+
     /// <summary>The last read of the thread's commit state the header started; completed when none was started. For tests to await.</summary>
     internal Task CommitRead { get; private set; } = Task.CompletedTask;
 
@@ -279,17 +282,22 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public partial string LocationLabel { get; private set; } = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsActivityDot))]
     public partial ThreadState State { get; private set; }
 
     /// <summary>
     /// The header's status while the thread works (ThreadSingle, DQ-17): "Thinking" until a reply's first text or tool
-    /// call, then "Working"; empty in any other state.
+    /// call, then "Working"; at a publish stop, why the thread needs you (feature 0035, AC-1; DQ-243, provisional); empty in
+    /// any other state.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    [NotifyPropertyChangedFor(nameof(HasActivity), nameof(ShowsActivityDot))]
     public partial string ActivityText { get; private set; } = string.Empty;
 
     public bool HasActivity => ActivityText.Length > 0;
+
+    /// <summary>The working dot: only while the thread works, as a compact header shows the dot alone (review of stream C, minor 7).</summary>
+    public bool ShowsActivityDot => HasActivity && State == ThreadState.Working;
 
     /// <summary>Pause is drawn only while the engine says the thread can be paused (PLACEHOLDER for the other states, design question DQ-26).</summary>
     [ObservableProperty]
@@ -766,7 +774,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         if (State != ThreadState.Working)
         {
-            ActivityText = string.Empty;
+            ActivityText = State == ThreadState.NeedsYou && _heldAtPublish ? CommitSentences.HeldPublish : string.Empty;
             return;
         }
 
@@ -826,7 +834,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(ChangesButtonText));
         OnPropertyChanged(nameof(ChangesButtonName));
-        if (_openCommitWhenOffered && Commit.HasChanges)
+        if (_openCommitWhenOffered && (Commit.HasChanges || Commit.IsPublishStop))
         {
             _openCommitWhenOffered = false;
             _wholeDiff = false;
@@ -1304,13 +1312,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         ThreadState before = State;
         bool first = !_headerSeen;
         _headerSeen = true;
+        bool heldBefore = _heldAtPublish;
+        _heldAtPublish = header.State == ThreadState.NeedsYou && (header.Reason == ThreadStateReason.HeldPublish || header.PublishStep is not null);
         State = header.State;
         CanPause = header.CanPause;
-        if (header.Location.Workspace != WorkspaceKind.Scratchpad && (first || before != header.State))
+        if (header.Location.Workspace != WorkspaceKind.Scratchpad && (first || before != header.State || heldBefore != _heldAtPublish))
         {
-            // AC-3: a thread seen working that reaches Done opens on its commit. A working thread offers none; any other state
-            // reads the commit again. A Scratchpad thread never reads it (AC-9).
-            _openCommitWhenOffered = !first && header.State == ThreadState.Done && before != ThreadState.Done;
+            // AC-3: a thread seen working that reaches Done opens on its commit, and (feature 0035, AC-1) one that reaches a
+            // publish stop. A working thread offers none; any other state reads the commit again. A Scratchpad thread never
+            // reads it (AC-9).
+            _openCommitWhenOffered = !first
+                && ((header.State == ThreadState.Done && before != ThreadState.Done) || (_heldAtPublish && !heldBefore));
             if (header.State is ThreadState.Working or ThreadState.Queued)
             {
                 Commit.Withdraw();
@@ -1343,6 +1355,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 break;
             case CommitItem commit:
                 yield return new CommitRow(commit, RunSentences.ClockTime(commit.At, _services.Time.LocalTimeZone));
+                break;
+            case PushItem push:
+                yield return new PushRow(push, RunSentences.ClockTime(push.At, _services.Time.LocalTimeZone));
                 break;
             case ChangesNotRecordedItem notRecorded:
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);

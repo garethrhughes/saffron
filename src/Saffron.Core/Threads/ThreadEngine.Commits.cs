@@ -34,6 +34,9 @@ internal sealed partial class ThreadEngine : ICommitService
     /// <summary>The projects' answers to running the user's hooks (ADR 0063, point 9). Null: never asked, and hooks never run.</summary>
     public HooksAnswers? HooksAnswers { get; init; }
 
+    /// <summary>The projects' push switches (feature 0035, AC-9). Null: every switch reads off and none is kept.</summary>
+    public PushSwitches? PushSwitches { get; init; }
+
     /// <summary>
     /// For tests only (review of stream A, m1): run after a commit's first look and before it waits for the snapshot gate, as a
     /// Send arriving then would. Flows with the caller's async context.
@@ -54,26 +57,58 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         Looked looked = await LookAsync(entry, cancellationToken).ConfigureAwait(false);
+        CommitState state;
         if (looked.Unavailable != CommitUnavailable.None)
         {
-            return CommitState.Without(thread, looked.Unavailable, looked.History?.LastCommit);
+            state = CommitState.Without(thread, looked.Unavailable, looked.History?.LastCommit);
+        }
+        else
+        {
+            await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                state = (await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false)).State;
+            }
+            finally
+            {
+                entry.SnapshotGate.Release();
+            }
         }
 
-        await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        // Feature 0035, AC-1: the publish stop's answers are offered whatever the commit's state.
+        string? publishStep;
+        lock (entry.Gate)
         {
-            Prepared prepared = await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false);
-            return prepared.State;
+            publishStep = HeldPublishStep(entry)?.StepId;
         }
-        finally
-        {
-            entry.SnapshotGate.Release();
-        }
+
+        return state with { PublishStep = publishStep };
     }
 
     public Task<CommitResult> CommitAsync(CommitRequest request, CancellationToken cancellationToken) => CommitCoreAsync(request, waived: false, cancellationToken);
 
     public Task<CommitResult> CommitWithoutReviewAsync(CommitRequest request, CancellationToken cancellationToken) => CommitCoreAsync(request, waived: true, cancellationToken);
+
+    /// <summary>
+    /// The commit, then for "Commit and push" the push (feature 0035, AC-9): a push refused leaves the commit made and says why.
+    /// At a publish stop, a commit (and its push, when asked for) that succeeded completes the step (AC-2).
+    /// </summary>
+    private async Task<CommitResult> CommitCoreAsync(CommitRequest request, bool waived, CancellationToken cancellationToken)
+    {
+        CommitResult result = await CommitOnceAsync(request, waived, cancellationToken).ConfigureAwait(false);
+        if (result is not Committed committed || catalog.Find(request.Thread) is not ThreadEntry entry)
+        {
+            return result;
+        }
+
+        PushResult? push = request.Push ? await PushCoreAsync(entry, committed.Commit.Commit, cancellationToken).ConfigureAwait(false) : null;
+        if (push is null or BranchPushed)
+        {
+            await CompleteHeldPublishAsync(entry, (push as BranchPushed)?.Push).ConfigureAwait(false);
+        }
+
+        return push is null ? committed : committed with { Push = push };
+    }
 
     public async Task<HooksAnswer> SetHooksAnswerAsync(ThreadId thread, bool runHooks, CancellationToken cancellationToken)
     {
@@ -97,7 +132,7 @@ internal sealed partial class ThreadEngine : ICommitService
         }
     }
 
-    private async Task<CommitResult> CommitCoreAsync(CommitRequest request, bool waived, CancellationToken cancellationToken)
+    private async Task<CommitResult> CommitOnceAsync(CommitRequest request, bool waived, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         string message = Normalised(request.Message ?? string.Empty);
@@ -312,7 +347,8 @@ internal sealed partial class ThreadEngine : ICommitService
     }
 
     /// <summary>Whether the thread has a commit to offer, after the snapshot its last turn left owed.</summary>
-    private async Task<Looked> LookAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    /// <param name="withinTurn">Feature 0035: a publish step's own look, from inside the thread's turn, which is not refused as working.</param>
+    private async Task<Looked> LookAsync(ThreadEntry entry, CancellationToken cancellationToken, bool withinTurn = false)
     {
         WorkspaceRecord? workspace;
         string? projectId;
@@ -337,7 +373,7 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         CommitHistory history = await ReadCommitHistoryAsync(entry, cancellationToken).ConfigureAwait(false);
-        if (working)
+        if (working && !withinTurn)
         {
             return new Looked(CommitUnavailable.ThreadWorking, workspace, place, projectId, history);
         }
@@ -418,6 +454,8 @@ internal sealed partial class ThreadEngine : ICommitService
 
         HooksFacts hooks = await git.ReadHooksAsync(CommitPlaceOf(looked.Workspace!, place), cancellationToken).ConfigureAwait(false);
         HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
+        PushFacts push = await ReadPushFactsAsync(CommitPlaceOf(looked.Workspace!, place), hooks, cancellationToken).ConfigureAwait(false);
+        bool pushOn = PushSwitches is not null && await PushSwitches.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
         CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit)
         {
             ProjectId = looked.ProjectId,
@@ -426,6 +464,8 @@ internal sealed partial class ThreadEngine : ICommitService
             Hooks = answer,
             TouchesHooksOrAttributes = paths.Any(path => TouchesHooksOrAttributes(path.Span, hooks.InsideTree)),
             TouchesProjectCommands = paths.Any(path => IsProjectCommandsFile(path.Span, place)),
+            Push = push,
+            PushOn = pushOn,
         };
         return new Prepared(state, paths, covering, history.HooksBaseline);
     }

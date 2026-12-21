@@ -42,9 +42,10 @@ public static class EngineServices
             Environment.GetEnvironmentVariable(SessionBusEnvironment.AddressVariable),
             Environment.GetEnvironmentVariable(SessionBusEnvironment.RuntimeDirectoryVariable));
 
-        // Saffron's own git (feature 0004, section 3.2): PATH to find it, HOME and XDG_CONFIG_HOME for the user's global config.
+        // Saffron's own git (feature 0004, section 3.2): PATH to find it, HOME and XDG_CONFIG_HOME for the user's global config; and
+        // for the push alone (feature 0035, AC-6), what the user's SSH agent and credential helper need to reach their session.
         Dictionary<string, string> gitPassThrough = new(StringComparer.Ordinal);
-        foreach (string name in Saffron.Git.GitEnvironment.PassThroughNames)
+        foreach (string name in Saffron.Git.GitEnvironment.CapturedNames)
         {
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
             {

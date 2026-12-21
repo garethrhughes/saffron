@@ -1,0 +1,91 @@
+{
+ "frame": "WsDone with its warnings and push's (no frame)",
+ "title": "The Commit panel at 1440 by 900 with WsDone's warnings, push on and the user's pre-push hook to run (feature 0035, DQ-247): each line over the footer, which says Commit and push.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 144.4,
+   "w": 420,
+   "h": 755
+  },
+  {
+   "tag": "span",
+   "label": "commit rule line",
+   "x": 1037,
+   "y": 661,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit hooks line",
+   "x": 1037,
+   "y": 683,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "pre-push line",
+   "x": 1037,
+   "y": 705,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit attributes line",
+   "x": 1037,
+   "y": 727,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "commit commands line",
+   "x": 1037,
+   "y": 766,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 187.9,
+   "w": 419,
+   "h": 465
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 1021,
+   "y": 653,
+   "w": 419,
+   "h": 156
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 810,
+   "w": 419,
+   "h": 90
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 1291,
+   "y": 838.5,
+   "w": 133,
+   "h": 33
+  }
+ ]
+}

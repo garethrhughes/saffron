@@ -1,0 +1,91 @@
+{
+ "frame": "WsDone with its warnings and push's at the minimum window (no frame)",
+ "title": "The same at 960 by 640: every warning wholly over the footer; the body shrinks and scrolls.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 540,
+   "y": 144.4,
+   "w": 420,
+   "h": 495
+  },
+  {
+   "tag": "span",
+   "label": "commit rule line",
+   "x": 557,
+   "y": 401,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit hooks line",
+   "x": 557,
+   "y": 423,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "pre-push line",
+   "x": 557,
+   "y": 445,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit attributes line",
+   "x": 557,
+   "y": 467,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "commit commands line",
+   "x": 557,
+   "y": 506,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 541,
+   "y": 194.4,
+   "w": 419,
+   "h": 198
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 541,
+   "y": 393,
+   "w": 419,
+   "h": 156
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 541,
+   "y": 550,
+   "w": 419,
+   "h": 90
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 811,
+   "y": 578.5,
+   "w": 133,
+   "h": 33
+  }
+ ]
+}

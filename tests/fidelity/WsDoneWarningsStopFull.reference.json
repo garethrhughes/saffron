@@ -1,0 +1,107 @@
+{
+ "frame": "WsDone at its fullest publish stop (no frame)",
+ "title": "The Commit panel at its fullest publish stop at 1440 by 900: nine files, the warnings, and a commit refused with git's 300-character reason; the files and the message scroll, the strip and the footer stay whole.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 144.4,
+   "w": 420,
+   "h": 755
+  },
+  {
+   "tag": "span",
+   "label": "commit hooks line",
+   "x": 1037,
+   "y": 587,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "pre-push line",
+   "x": 1037,
+   "y": 609,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit attributes line",
+   "x": 1037,
+   "y": 631,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "commit commands line",
+   "x": 1037,
+   "y": 670,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "commit refusal line",
+   "x": 1037,
+   "y": 709,
+   "w": 387,
+   "h": 88
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 187.9,
+   "w": 419,
+   "h": 391
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 1021,
+   "y": 579,
+   "w": 419,
+   "h": 226
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 806,
+   "w": 419,
+   "h": 94
+  },
+  {
+   "tag": "button",
+   "label": "Stop at publish",
+   "x": 1183,
+   "y": 816.075,
+   "w": 55,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Finish without publishing",
+   "x": 1246,
+   "y": 816,
+   "w": 178,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 1291,
+   "y": 857,
+   "w": 133,
+   "h": 33
+  }
+ ]
+}

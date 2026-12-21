@@ -23,7 +23,7 @@ public sealed partial class GitArgumentsTests
 
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.txt", "*.json"];
 
-    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=|no-verify)|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
+    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=|no-verify|set-upstream|no-follow-tags|no-recurse-submodules|force-with-lease|mirror)|""push""|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
     private static partial Regex GitArgument();
 
     [Fact]
@@ -82,12 +82,38 @@ public sealed partial class GitArgumentsTests
             git.ShouldContain(written);
         }
 
+        // Feature 0035: the push, as GitCommands writes it.
+        foreach (string written in (string[])["\"push\"", "\"--set-upstream\"", "\"--no-follow-tags\"", "\"--no-recurse-submodules\""])
+        {
+            GitArgument().IsMatch(written).ShouldBeTrue(written);
+            git.ShouldContain(written);
+        }
+
         // Feature 0020: the user's commit takes its paths and message on standard input.
         foreach (string written in (string[])["\"--pathspec-from-file=-\"", "\"--pathspec-file-nul\"", "\"--cleanup=verbatim\"", "\"--no-verify\""])
         {
             GitArgument().IsMatch(written).ShouldBeTrue(written);
             git.ShouldContain(written);
         }
+    }
+
+    /// <summary>
+    /// Feature 0035, AC-7: Saffron never forces a push in any form. None of git's forcing, mirroring, every-branch, tag or deletion
+    /// switches is written anywhere in Saffron.Git, nor a refspec that starts with <c>+</c>. The one <c>--force</c> is
+    /// <c>worktree remove</c>'s, on Saffron's own worktree.
+    /// </summary>
+    [Fact]
+    public void No_push_can_be_forced_widened_or_made_a_deletion()
+    {
+        string[] lines = [.. SourceFiles(RepositoryRoot.Combine("src", GitProject)).SelectMany(File.ReadAllLines)];
+
+        foreach (string forbidden in (string[])["\"--force-with-lease", "\"--force-if-includes", "\"--mirror", "\"--all\"", "\"--branches\"", "\"--tags\"", "\"--delete\"", "\"-f\"", "\"-d\"", "\"--prune\"", "\"--follow-tags\"", "\"+refs/", "\"+\" +"])
+        {
+            lines.Where(line => line.Contains(forbidden, StringComparison.Ordinal)).ShouldBeEmpty(forbidden);
+        }
+
+        lines.Where(line => line.Contains("\"--force\"", StringComparison.Ordinal)).Select(line => line.Trim())
+            .ShouldBe(["[NoPager, GitDir + commonDirectory, \"worktree\", \"remove\", \"--force\", path];"]);
     }
 
     /// <summary>

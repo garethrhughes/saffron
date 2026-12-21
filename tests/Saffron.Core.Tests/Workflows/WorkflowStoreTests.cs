@@ -83,14 +83,14 @@ public sealed class WorkflowStoreTests : IDisposable
     public async Task A_workflow_with_a_block_not_run_yet_is_listed_not_yet_with_its_line()
     {
         WriteAgent(_project, "developer");
-        Write(_project, "workflows/gated.yml", "name: Gated\nsteps:\n  - agent: developer\n  - id: ship\n    publish: {}\n");
+        Write(_project, "workflows/gated.yml", "name: Gated\nsteps:\n  - agent: developer\n  - call: other\n");
 
         WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
         WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "gated", Token);
 
         listing.State.ShouldBe(WorkflowListingState.NotYet);
         listing.Problem!.Line.ShouldBe(4);
-        listing.Problem.Reason.ShouldBe("Uses a publish block, which this version of Saffron can't run yet.");
+        listing.Problem.Reason.ShouldBe("Uses a call block, which this version of Saffron can't run yet.");
         load.Workflow.ShouldBeNull();
         load.NotYet.ShouldBeTrue();
     }
@@ -107,6 +107,34 @@ public sealed class WorkflowStoreTests : IDisposable
 
         (listing.Problem!.Line, listing.Problem.Reason).ShouldBe(
             ((int?)4, "developer.summary is not a one_of or boolean field that developer returns, so a headline cannot name it."));
+    }
+
+    [Fact]
+    public async Task A_pull_requests_body_naming_a_field_its_step_does_not_return_is_a_problem_at_the_publish_steps_line()
+    {
+        // Feature 0035, AC-4: the workflow is listed with the problem and cannot be loaded, so it cannot be chosen.
+        WriteAgent(_home, "developer", "returns:\n  summary: { type: text }\n");
+        Write(_home, "workflows/published.yml",
+            "name: Published\nsteps:\n  - agent: developer\n  - id: pr\n    publish:\n      pull_request: { body_from: developer.pr_draft }\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+        WorkflowLoad load = await _store.LoadWorkflowAsync([_home], "published", Token);
+
+        (listing.State, listing.Problem?.Line, listing.Problem?.Reason).ShouldBe(
+            (WorkflowListingState.Problem, (int?)4, "body_from names developer.pr_draft, which developer does not return."));
+        load.Workflow.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_pull_requests_body_naming_a_field_its_step_returns_is_ready()
+    {
+        WriteAgent(_home, "developer", "returns:\n  summary: { type: text }\n");
+        Write(_home, "workflows/published.yml",
+            "name: Published\nsteps:\n  - agent: developer\n  - id: pr\n    publish:\n      pull_request: { body_from: developer.summary }\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync([_home], Token)).Single();
+
+        (listing.State, listing.Problem).ShouldBe((WorkflowListingState.Ready, (DefinitionProblem?)null));
     }
 
     [Fact]

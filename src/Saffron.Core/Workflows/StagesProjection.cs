@@ -71,10 +71,14 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
     /// <summary>The <c>given</c> of its first <c>step_started</c>: the size of what it was sent.</summary>
     public int? Given { get; init; }
 
-    public bool IsSkip { get; init; }
+    /// <remarks>Feature 0035, AC-3: set too when a step Saffron began ends passed over (its <c>step_finished</c> says why).</remarks>
+    public bool IsSkip { get; set; }
 
     /// <summary>A skip's line when no condition made it (ADR 0064): "No check command; no tests ran."; null otherwise.</summary>
-    public string? SkipLine { get; init; }
+    public string? SkipLine { get; set; }
+
+    /// <summary>A skip's reason as a code (<see cref="SkipReasons"/>); null for a branch not taken.</summary>
+    public string? SkipReason { get; set; }
 
     /// <summary>The seq of its newest <c>step_started</c> (or of its <c>skipped</c>): the row the thread is at now has the largest.</summary>
     public long LastSeq { get; set; } = startSeq;
@@ -102,6 +106,18 @@ public sealed class StagesFold
 
     /// <summary>The right label of an optional step skipped for want of its command (ADR 0064); its row's note says the rest.</summary>
     public const string NoCommandLabel = "skipped, no command";
+
+    /// <summary>The right label of a publish step with nothing to commit or push (feature 0035, AC-3; DQ-243 placeholder).</summary>
+    public const string NothingToPublishLabel = "skipped, nothing to publish";
+
+    /// <summary>A publish step's right labels once it completed (feature 0035, AC-1; DQ-243 placeholders).</summary>
+    public const string CommittedAndPushedLabel = "committed and pushed";
+
+    public const string CommittedLabel = "committed";
+
+    public const string PushedLabel = "pushed";
+
+    public const string NotPublishedLabel = "not published";
 
     /// <summary>A report's right label (DQ-191 placeholder).</summary>
     public const string WrittenLabel = "written";
@@ -210,7 +226,8 @@ public sealed class StagesFold
     /// A step the strip draws a pill for and "STEP n" counts: an agent, gate or run step (ADR 0061, point 3); never Saffron's
     /// own check before the change (feature 0023, AC-8).
     /// </summary>
-    public static bool IsPill(WorkflowBlock block) => block is AgentBlock or GateBlock or RunBlock && !block.Own;
+    /// <remarks>Feature 0035, AC-1: and a <c>publish</c> step, which holds the thread for the user.</remarks>
+    public static bool IsPill(WorkflowBlock block) => block is AgentBlock or GateBlock or RunBlock or PublishBlock && !block.Own;
 
     /// <summary>Takes one event. A kind outside <see cref="StagesProjection.Kinds"/>, or a payload that cannot be read, changes nothing.</summary>
     public void Apply(StoredEvent stored)
@@ -225,6 +242,14 @@ public sealed class StagesFold
                 && Read(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
                 execution.Finished = finished;
                 execution.FinishedSeq = stored.Seq;
+                if (finished.Skipped is string passedOver)
+                {
+                    // Feature 0035, AC-3: a publish step with nothing to publish is drawn as other skips are.
+                    execution.IsSkip = true;
+                    execution.SkipReason = passedOver;
+                    execution.SkipLine = SkipReasons.LineFor(passedOver, execution.Block);
+                }
+
                 execution.Diff ??= finished.Diff is int characters ? new GivenDiff(characters) : finished.DiffNone == true ? new GivenDiff(Characters: null) : null;
                 break;
             case EventKinds.Skipped when Read(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
@@ -232,6 +257,7 @@ public sealed class StagesFold
                 StageExecution skip = new(SkipKeyPrefix + stored.Seq.ToString(CultureInfo.InvariantCulture), skipped.Step, skippedBlock, skipped.Path, stored.Seq)
                 {
                     IsSkip = true,
+                    SkipReason = skipped.Reason,
                     SkipLine = SkipReasons.LineFor(skipped.Reason, skippedBlock),
                 };
                 _executions.Add(skip);
@@ -584,7 +610,11 @@ public sealed class StagesFold
     {
         if (kind == StageKind.Skipped)
         {
-            return execution.SkipLine is null ? SkippedLabel : NoCommandLabel;
+            return execution.SkipReason switch
+            {
+                SkipReasons.NothingToPublish => NothingToPublishLabel,
+                _ => execution.SkipLine is null ? SkippedLabel : NoCommandLabel,
+            };
         }
 
         switch (mark)
@@ -607,10 +637,25 @@ public sealed class StagesFold
         return kind switch
         {
             StageKind.Report => WrittenLabel,
+            StageKind.Publish => PublishLabel(output),
             StageKind.Gate => output.TryGetProperty(DecisionField, out JsonElement decision) && decision.ValueKind == JsonValueKind.String ? Spaced(decision.GetString()!) : null,
             StageKind.Run => output.TryGetProperty(ExitCodeField, out JsonElement code) && code.ValueKind == JsonValueKind.Number ? ExitLabel + code.GetRawText() : TimedOutLabel,
             StageKind.Agent => FirstOneOf(output, execution.Finished.Types),
             _ => null,
+        };
+    }
+
+    /// <summary>What a completed publish step did (feature 0035): committed, pushed, both, or neither.</summary>
+    private static string PublishLabel(JsonElement output)
+    {
+        bool committed = output.TryGetProperty(PublishOutput.Committed, out JsonElement c) && c.ValueKind == JsonValueKind.True;
+        bool pushed = output.TryGetProperty(PublishOutput.Pushed, out JsonElement p) && p.ValueKind == JsonValueKind.True;
+        return (committed, pushed) switch
+        {
+            (true, true) => CommittedAndPushedLabel,
+            (true, false) => CommittedLabel,
+            (false, true) => PushedLabel,
+            _ => NotPublishedLabel,
         };
     }
 
@@ -640,6 +685,7 @@ public sealed class StagesFold
         GateBlock => StageKind.Gate,
         RunBlock => StageKind.Run,
         ReportBlock => StageKind.Report,
+        PublishBlock => StageKind.Publish,
         _ => agent is null ? StageKind.Run : StageKind.Agent,
     };
 

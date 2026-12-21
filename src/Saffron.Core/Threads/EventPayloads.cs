@@ -68,8 +68,14 @@ public static class EventKinds
     /// <summary>The user withdrew a thread allowance (feature 0031, AC-7): its name only.</summary>
     public const string AllowanceWithdrawn = "allowance_withdrawn";
 
-    /// <summary>The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7).</summary>
-    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade];
+    /// <summary>
+    /// The user pushed the thread's branch from the panel (feature 0035, AC-11): the remote's name (never its URL), the branch,
+    /// its destination, the commit, whether hooks ran and whether the push set the upstream. Written once git reported success.
+    /// </summary>
+    public const string BranchPushed = "branch_pushed";
+
+    /// <summary>The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7), and a push's (feature 0035, AC-11).</summary>
+    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade, BranchPushed];
 }
 
 /// <summary>A <c>tool_result</c>'s outcome. <see cref="Interrupted"/> is written by Core for a call still open when its turn ended.</summary>
@@ -353,9 +359,13 @@ public sealed record StepStartedPayload(
 /// Feature 0018, DQ-195: true when such a step was sent no diff ("(none)": nothing changed, or the thread takes no snapshot).
 /// Both this and <paramref name="Diff"/> are null in a log written before either was, and on a step not given the diff.
 /// </param>
+/// <param name="Skipped">
+/// Feature 0035, AC-3: a step Saffron began and then passed over, with the reason as a code (<c>nothing_to_publish</c>); its
+/// output is what it returns when it does nothing. Stages draws it as a skip. Null for a step that ran.
+/// </param>
 public sealed record StepFinishedPayload(
     string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null,
-    int? Diff = null, bool? DiffNone = null)
+    int? Diff = null, bool? DiffNone = null, string? Skipped = null)
 {
     /// <summary>This payload with what <paramref name="given"/> says the step was sent for <c>thread.diff</c>; unchanged when null.</summary>
     internal StepFinishedPayload WithDiff(GivenDiff? given) =>
@@ -393,6 +403,15 @@ public sealed record CommitMadePayload(
 
 /// <summary>One step of the steps-ran summary a commit was made with: its name and how it ran (feature 0020, AC-7).</summary>
 public sealed record CommitStepPayload(string Name, Contracts.Commits.StepRanStatus Status);
+
+/// <summary>A <c>branch_pushed</c> (feature 0035, AC-11; PIA 0004). Never a URL, a credential or git's words.</summary>
+/// <param name="Remote">The remote's name, as the user's configuration names it.</param>
+/// <param name="Branch">The local branch pushed, without <c>refs/heads/</c>.</param>
+/// <param name="Destination">The branch it went to on the remote, without <c>refs/heads/</c>.</param>
+/// <param name="Commit">The commit pushed.</param>
+/// <param name="HooksRan">The user's <c>pre-push</c> hooks were allowed to run.</param>
+/// <param name="SetUpstream">The push set the branch's upstream.</param>
+public sealed record BranchPushedPayload(string Remote, string Branch, string Destination, string Commit, bool HooksRan, bool SetUpstream);
 
 /// <summary>A review that covered a commit: the agent and its execution.</summary>
 public sealed record CommitReviewPayload(string Agent, string StepExecutionId, string? Step = null);
@@ -502,6 +521,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(HandoffPayload))]
 [JsonSerializable(typeof(ReportWrittenPayload))]
 [JsonSerializable(typeof(CommitMadePayload))]
+[JsonSerializable(typeof(BranchPushedPayload))]
 [JsonSerializable(typeof(ReviewWaivedPayload))]
 [JsonSerializable(typeof(WorkflowCursor))]
 [JsonSerializable(typeof(ConditionPayload))]

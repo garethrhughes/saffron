@@ -35,6 +35,39 @@ public interface ICommitService
     /// the answer now kept; <see cref="HooksAnswer.NotAsked"/> when the thread has no project.
     /// </summary>
     Task<HooksAnswer> SetHooksAnswerAsync(ThreadId thread, bool runHooks, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// "Push" (feature 0035, AC-10): pushes the thread's branch, as it is now, to <see cref="CommitState.Push"/>'s destination,
+    /// with nothing to commit first. Saffron's own git runs <c>git push</c> with the user's git credentials and settings, never
+    /// forced (ADR 0075, points 2 and 3). Refused, sending nothing, when the branch is no longer at
+    /// <see cref="PushRequest.Commit"/>, the thread is working, there is no destination or nothing to push, or the user's
+    /// <c>pre-push</c> hook would run and the hooks question has not been answered. Cancelling <paramref name="cancellationToken"/>
+    /// kills git (<see cref="PushRefusal.Cancelled"/>). At a <c>publish</c> stop, a push that succeeded completes the step.
+    /// </summary>
+    Task<PushResult> PushAsync(PushRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Keeps the push switch for the thread's project (feature 0035, AC-9): off the first time in a project, then as the user
+    /// last left it there, in Saffron's own settings, never the repository. Returns the switch as kept; false when the thread
+    /// has no project.
+    /// </summary>
+    Task<bool> SetPushSwitchAsync(ThreadId thread, bool pushOn, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// "Finish without publishing" at a <c>publish</c> stop (feature 0035, AC-2): the step completes with what was committed at
+    /// this stop (<c>committed</c>, <c>commit</c> and <c>branch</c> of a commit made since the step began, else
+    /// <c>committed: false</c>) and <c>pushed: false</c>, and the workflow carries on. <see cref="SendBlock.ThreadBusy"/> when
+    /// the thread is not held at a publish step, or while a push of the thread's is running; <see cref="SendBlock.NotSaved"/>
+    /// when the store refused it and nothing changed.
+    /// </summary>
+    Task<SendBlock> FinishWithoutPublishingAsync(ThreadId thread, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// "Stop" at a <c>publish</c> stop (feature 0035, AC-2): the thread stops at the step, as a gate's Stop does; nothing is
+    /// committed or pushed. Run it again (<see cref="SendBlock.RunOwnStepAgain"/>) holds it at the step once more. As
+    /// <see cref="FinishWithoutPublishingAsync"/> for what it returns.
+    /// </summary>
+    Task<SendBlock> StopAtPublishAsync(ThreadId thread, CancellationToken cancellationToken);
 }
 
 /// <summary>The project's answer to running the user's git hooks on Saffron's commits (ADR 0063, point 9).</summary>
@@ -54,6 +87,12 @@ public enum HooksAnswer
 /// <param name="Message">As the user left it in the box. Leading and trailing blank space is dropped; at most <see cref="CommitRequest.MostMessageCharacters"/>.</param>
 public sealed record CommitRequest(ThreadId Thread, string Tree, string Message)
 {
+    /// <summary>
+    /// "Commit and push" (feature 0035, AC-9): once the commit is made, the branch is pushed as <see cref="ICommitService.PushAsync"/>
+    /// pushes it. A push refused after the commit leaves the commit made: <see cref="Committed.Push"/> says why.
+    /// </summary>
+    public bool Push { get; init; }
+
     /// <summary>The longest message Saffron commits: 64 KiB of text.</summary>
     public const int MostMessageCharacters = 64 * 1024;
 }
@@ -129,6 +168,18 @@ public sealed record CommitState(
     /// </summary>
     public bool TouchesProjectCommands { get; init; }
 
+    /// <summary>Where a push of the thread's branch would go, and whether there is anything to push (feature 0035, AC-5 and AC-10).</summary>
+    public PushFacts Push { get; init; } = PushFacts.None;
+
+    /// <summary>The push switch as the user last left it in the thread's project; off the first time (feature 0035, AC-9).</summary>
+    public bool PushOn { get; init; }
+
+    /// <summary>
+    /// The id of the workflow's <c>publish</c> step the thread is held at (feature 0035, AC-1): the panel offers "Finish without
+    /// publishing" and "Stop", and a commit or push it makes completes the step. Null when the thread is not held at one.
+    /// </summary>
+    public string? PublishStep { get; init; }
+
     /// <summary>The most files the state lists; the rest are counted in <see cref="MoreFiles"/>.</summary>
     public const int MostListed = 500;
 
@@ -201,7 +252,14 @@ public sealed record CommitMade(string Commit, string ShortCommit, string Branch
 /// <summary>What a commit came to.</summary>
 public abstract record CommitResult;
 
-public sealed record Committed(CommitMade Commit) : CommitResult;
+public sealed record Committed(CommitMade Commit) : CommitResult
+{
+    /// <summary>
+    /// For "Commit and push" (<see cref="CommitRequest.Push"/>): what the push came to after the commit was made; null when no
+    /// push was asked for. A <see cref="PushRefused"/> here leaves the commit made.
+    /// </summary>
+    public PushResult? Push { get; init; }
+}
 
 /// <summary>Nothing was committed and nothing in the thread changed.</summary>
 /// <param name="GitReason">Git's own reason (or a hook's), one line, for <see cref="CommitRefusal"/>s git gave; never logged or stored.</param>
@@ -296,5 +354,149 @@ public enum StepRanStatus
     ChangedSince,
 
     /// <summary>Its newest run failed or was stopped.</summary>
+    Failed,
+}
+
+/// <param name="Commit">
+/// The commit the panel showed as the branch's (<see cref="PushFacts.Commit"/>): the push is refused with
+/// <see cref="PushRefusal.BranchMoved"/> when the branch is no longer there, so what is sent is what the user saw.
+/// </param>
+public sealed record PushRequest(ThreadId Thread, string Commit);
+
+/// <summary>Why a thread's branch has no push destination (feature 0035, AC-5; DQ-244 gives each its sentence).</summary>
+public enum PushUnavailable
+{
+    /// <summary>It has one.</summary>
+    None,
+
+    /// <summary>The thread has no commit to offer (<see cref="CommitState.Unavailable"/>), so no push either.</summary>
+    NoCommitPlace,
+
+    /// <summary>The repository has no remote.</summary>
+    NoRemote,
+
+    /// <summary>Several remotes, none of them <c>origin</c>, and the branch has no upstream: the user sets one.</summary>
+    SeveralRemotes,
+
+    /// <summary>The branch tracks an upstream of another name: Saffron pushes only to a branch of the same name.</summary>
+    UpstreamNameDiffers,
+
+    /// <summary><c>HEAD</c> is detached, or names something that is not a branch.</summary>
+    Detached,
+
+    /// <summary>A worktree thread's checked-out branch is not the thread's own.</summary>
+    NotOnBranch,
+
+    /// <summary>The branch has no commit yet.</summary>
+    NoCommits,
+
+    /// <summary>The remote's or the branch's name is one Saffron never hands to git.</summary>
+    InvalidName,
+
+    /// <summary>Saffron's git is missing, refused or changed since it was pinned.</summary>
+    GitUnavailable,
+
+    /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
+    RepositoryUnsupported,
+
+    TimedOut,
+
+    /// <summary>The destination could not be read for another reason.</summary>
+    Failed,
+}
+
+/// <summary>Where the thread's branch would be pushed, read with no network (feature 0035, AC-5). Never a URL.</summary>
+/// <param name="Unavailable">Why there is no destination; <see cref="PushUnavailable.None"/> when the rest is set.</param>
+/// <param name="Remote">The remote's name, such as <c>origin</c>. Drawn with each hidden character as U+FFFD.</param>
+/// <param name="Branch">The local branch pushed, without <c>refs/heads/</c>. Drawn with each hidden character as U+FFFD.</param>
+/// <param name="DestinationBranch">The branch it goes to on the remote. Drawn with each hidden character as U+FFFD.</param>
+/// <param name="Commit">The commit the branch is at: hand it back in <see cref="PushRequest.Commit"/>.</param>
+/// <param name="SomethingToPush">
+/// The branch is ahead of the remote's copy as last fetched, or no copy is known yet (a first push). Saffron does not fetch.
+/// </param>
+/// <param name="UpstreamSet">The branch already tracks this destination; false: the first push sets it.</param>
+public sealed record PushFacts(
+    PushUnavailable Unavailable, string? Remote, string? Branch, string? DestinationBranch, string? Commit, bool SomethingToPush, bool UpstreamSet)
+{
+    /// <summary>
+    /// The user's <c>pre-push</c> hook would run on a push with hooks, outside Saffron's sandbox (feature 0035, AC-8): the panel
+    /// says so. The project's hooks answer (<see cref="CommitState.Hooks"/>) decides whether it runs.
+    /// </summary>
+    public bool PrePushHookWillRun { get; init; }
+
+    /// <summary>There is a destination and something to send: the panel offers the push.</summary>
+    public bool CanPush => Unavailable == PushUnavailable.None && SomethingToPush;
+
+    /// <summary>No destination, as for a thread with no commit to offer.</summary>
+    public static PushFacts None { get; } = new(PushUnavailable.NoCommitPlace, null, null, null, null, SomethingToPush: false, UpstreamSet: false);
+}
+
+/// <summary>What a push came to (feature 0035, AC-6).</summary>
+public abstract record PushResult;
+
+/// <summary>The branch was pushed, and the thread recorded <c>branch_pushed</c>.</summary>
+public sealed record BranchPushed(PushMade Push) : PushResult;
+
+/// <summary>Nothing was pushed, or the remote refused it. Nothing in the thread changed.</summary>
+/// <param name="GitReason">
+/// Git's (or the remote's, or a hook's) own reason, one line, with any URL's user name and password removed, at most 300
+/// characters; null when there is none. Shown to the user; never logged or stored.
+/// </param>
+/// <param name="Unavailable">For <see cref="PushRefusal.Unavailable"/>: why there is no destination.</param>
+public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, PushUnavailable Unavailable = PushUnavailable.None) : PushResult;
+
+/// <summary>A push the thread made: the row "Pushed to origin as saffron/…" (DQ-245) and the panel's pushed state.</summary>
+/// <param name="Remote">The remote's name; never its URL.</param>
+/// <param name="ShortCommit">The commit's first 7 characters.</param>
+/// <param name="HooksRan">The user's <c>pre-push</c> hooks were allowed to run.</param>
+/// <param name="SetUpstream">The push set the branch's upstream (its first push).</param>
+public sealed record PushMade(
+    string Remote, string Branch, string DestinationBranch, string Commit, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At);
+
+/// <summary>Why a push was refused (feature 0035, AC-6; DQ-246 gives each its sentence). <see cref="PushRefused.GitReason"/> adds git's own.</summary>
+public enum PushRefusal
+{
+    /// <summary>There is no destination: see <see cref="PushRefused.Unavailable"/>.</summary>
+    Unavailable,
+
+    /// <summary>The branch is not ahead of the remote's copy as last fetched.</summary>
+    NothingToPush,
+
+    /// <summary>A turn is running or queued, or another commit or push of the thread is under way.</summary>
+    ThreadWorking,
+
+    /// <summary>The user's <c>pre-push</c> hook would run and the project's hooks answer has not been given: ask, then push again.</summary>
+    HooksNotAnswered,
+
+    /// <summary>The branch is no longer at the commit the panel showed, or its destination changed: look again.</summary>
+    BranchMoved,
+
+    /// <summary>The remote has commits the branch does not. Saffron never forces.</summary>
+    RejectedNonFastForward,
+
+    /// <summary>The remote refused the update: a hook there, or a protected branch.</summary>
+    RejectedRemote,
+
+    /// <summary>The remote, or the user's SSH agent or credential helper, refused the credentials or needed a terminal to ask.</summary>
+    AuthFailed,
+
+    /// <summary>The remote could not be reached.</summary>
+    Unreachable,
+
+    /// <summary>The push ran past its 10-minute limit and git was killed.</summary>
+    TimedOut,
+
+    /// <summary>The user cancelled and git was killed.</summary>
+    Cancelled,
+
+    /// <summary>The hooks folder inside the work tree differs from when the thread started, so its hooks are not run.</summary>
+    HooksChanged,
+
+    GitUnavailable,
+
+    /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
+    RepositoryUnsupported,
+
+    /// <summary>Git refused for another reason, a <c>pre-push</c> hook among them: <see cref="PushRefused.GitReason"/> says why.</summary>
     Failed,
 }

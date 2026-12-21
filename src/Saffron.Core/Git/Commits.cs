@@ -28,10 +28,11 @@ public sealed record CommitOptions(bool RunHooks, string? HooksBaseline = null)
     public Func<CancellationToken, Task<bool>>? StillTheTree { get; init; }
 }
 
-/// <summary>A place's commit hooks (ADR 0063, point 9).</summary>
+/// <summary>A place's commit and push hooks (ADR 0063, point 9; ADR 0075, point 6: one answer covers both).</summary>
 /// <param name="WillRun">
-/// An executable <c>pre-commit</c>, <c>prepare-commit-msg</c>, <c>commit-msg</c>, <c>post-commit</c> or <c>reference-transaction</c>
-/// is in the effective hooks folder: committing with hooks would run it, outside Saffron's sandbox.
+/// An executable <c>pre-commit</c>, <c>prepare-commit-msg</c>, <c>commit-msg</c>, <c>post-commit</c>, <c>reference-transaction</c>,
+/// <c>post-index-change</c> or <c>pre-push</c> is in the effective hooks folder: committing or pushing with hooks would run it,
+/// outside Saffron's sandbox. The hooks question is asked when this is true.
 /// </param>
 /// <param name="Fingerprint">
 /// <see cref="Outside"/> when the hooks folder is not inside the work tree; otherwise a digest of everything in it (names, kinds,
@@ -45,7 +46,13 @@ public sealed record HooksFacts(bool WillRun, string? Fingerprint, bool WholeTre
     public const string Outside = "outside";
 
     /// <summary>Nothing known: hooks are taken to run, and nothing matches a baseline.</summary>
-    public static HooksFacts Unknown { get; } = new(WillRun: true, Fingerprint: null);
+    public static HooksFacts Unknown { get; } = new(WillRun: true, Fingerprint: null) { PrePushWillRun = true };
+
+    /// <summary>
+    /// An executable <c>pre-push</c> is in the effective hooks folder: a push with hooks would run it, outside Saffron's sandbox
+    /// (feature 0035, AC-8: the panel's "a pre-push hook will run" line). Always counted in <see cref="WillRun"/> too.
+    /// </summary>
+    public bool PrePushWillRun { get; init; }
 }
 
 /// <summary>What Saffron's commit came to (feature 0020, AC-6).</summary>

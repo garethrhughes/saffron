@@ -11,7 +11,17 @@ namespace Saffron.Git;
 /// </summary>
 internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, bool TimedOut, bool OutputTooLarge)
 {
-    public bool Succeeded => ExitCode == 0 && !TimedOut && !OutputTooLarge;
+    /// <summary>The program could not be started: git, or for the push the program that starts it in a session of its own.</summary>
+    public bool NotStarted { get; init; }
+
+    /// <summary>
+    /// Standard output did not reach its end within <see cref="GitOptions.StreamsGrace"/> of git's exit (or its kill): a process git
+    /// or a hook left running still held it. What was read may not be the whole answer, so the run has not succeeded (re-review of
+    /// feature 0035 stream A, N-1). The push reads its porcelain line even so: what git printed before it exited is all there.
+    /// </summary>
+    public bool OutputIncomplete { get; init; }
+
+    public bool Succeeded => ExitCode == 0 && !TimedOut && !OutputTooLarge && !OutputIncomplete;
 
     public string Text => Encoding.UTF8.GetString(Output);
 }
@@ -21,8 +31,13 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
 /// <param name="Input">Bytes for standard input, written and then closed: NUL-separated paths cannot go on a command line.</param>
 /// <param name="MostOutputBytes">This call's own cap on standard output; null: <see cref="GitOptions.MostOutputBytes"/>.</param>
 /// <param name="Isolated">A clone of a skill's repository: no global or system config (feature 0012, section 3).</param>
-/// <param name="UserHooks">The user's own commit (feature 0020, AC-6): the hooks git finds run; <c>core.hooksPath</c> is not overridden.</param>
-internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false);
+/// <param name="UserHooks">The user's own commit or push (feature 0020, AC-6; feature 0035, AC-8): the hooks git finds run; <c>core.hooksPath</c> is not overridden.</param>
+/// <param name="Network">
+/// The user's push (feature 0035, AC-6): the network and credential walls are dropped and the session variables pass through
+/// (<see cref="GitEnvironment.Build"/>), and git starts in a session of its own through <see cref="GitOptions.NewSessionProgram"/>, so it
+/// has no controlling terminal and a helper or ssh that would ask there fails instead of waiting.
+/// </param>
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false);
 
 /// <summary>
 /// Starts git (feature 0004, section 3.3): the pinned target, an argument list (no shell), the environment of section
@@ -47,7 +62,8 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             return new GitRun(-1, [], string.Empty, TimedOut: false, OutputTooLarge: false);
         }
 
-        ProcessStartInfo start = new(executable)
+        bool network = call?.Network ?? false;
+        ProcessStartInfo start = new(network ? options.NewSessionProgram : executable)
         {
             UseShellExecute = false,
             RedirectStandardInput = true,
@@ -56,6 +72,15 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             CreateNoWindow = true,
             WorkingDirectory = AppContext.BaseDirectory,
         };
+        if (network)
+        {
+            // setsid(1) makes git a session leader with no controlling terminal; --wait keeps it the process Saffron waits on and kills
+            // should it have to fork. Its own options end at "--": git's path and arguments are never read as setsid's.
+            start.ArgumentList.Add("--wait");
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(executable);
+        }
+
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
@@ -63,7 +88,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network))
         {
             start.Environment[name] = value;
         }
@@ -83,12 +108,13 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         catch (Win32Exception)
         {
             Failed(logger, verb, "git_not_started");
-            return new GitRun(-1, [], string.Empty, TimedOut: false, OutputTooLarge: false);
+            return new GitRun(-1, [], string.Empty, TimedOut: false, OutputTooLarge: false) { NotStarted = true };
         }
 
         Task input = WriteAndCloseAsync(process, call?.Input);
-        Task<(byte[] Bytes, bool TooLarge)> output = ReadCappedAsync(process.StandardOutput.BaseStream, call?.MostOutputBytes ?? options.MostOutputBytes);
-        Task<(byte[] Bytes, bool TooLarge)> error = ReadCappedAsync(process.StandardError.BaseStream, MostErrorBytes);
+        CappedReader output = new(process.StandardOutput.BaseStream, call?.MostOutputBytes ?? options.MostOutputBytes);
+        CappedReader error = new(process.StandardError.BaseStream, MostErrorBytes);
+        Task streams = Task.WhenAll(input, output.Reading, error.Reading);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout);
         bool timedOut = false;
@@ -98,12 +124,14 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
         catch (OperationCanceledException)
         {
-            Kill(process);
+            Kill(process, network);
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested)
             {
-                // Review R17: the three stream tasks are seen to their end before the process is disposed under them.
-                await ObserveAsync(options.ObservingStreams, input, output, error).ConfigureAwait(false);
+                // Review R17: the three stream tasks are seen to their end, or past the grace, before the process is disposed under
+                // them; a reader that outlives it ends on its own and keeps nothing (CappedReader catches what disposal throws).
+                options.ObservingStreams?.Invoke();
+                await SettleAsync(streams, options.StreamsGrace).ConfigureAwait(false);
                 options.StreamsObserved?.Invoke();
                 cancellationToken.ThrowIfCancellationRequested();
             }
@@ -111,10 +139,14 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             timedOut = true;
         }
 
-        await input.ConfigureAwait(false);
-        (byte[] bytes, bool tooLarge) = await output.ConfigureAwait(false);
-        (byte[] errorBytes, _) = await error.ConfigureAwait(false);
-        GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge);
+        // Review of feature 0035 stream A, M-1: a hook's background process may hold git's pipes open long after git exited. Git 2.53
+        // hands a pre-push hook its own standard output, not its standard error, so a process the hook leaves can hold either. The
+        // pipes get the grace; standard output that did not reach its end within it makes the run fail (OutputIncomplete), never a
+        // partial answer that reads as success (re-review, N-1). Everything git wrote before it exited is in the pipe, and read.
+        await SettleAsync(streams, options.StreamsGrace).ConfigureAwait(false);
+        (byte[] bytes, bool tooLarge) = output.Taken();
+        (byte[] errorBytes, _) = error.Taken();
+        GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge) { OutputIncomplete = !output.Ended };
         Ran(logger, verb, run.ExitCode, watch.ElapsedMilliseconds, bytes.Length);
         if (timedOut)
         {
@@ -123,6 +155,10 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         else if (tooLarge)
         {
             Failed(logger, verb, "output_too_large");
+        }
+        else if (run.OutputIncomplete)
+        {
+            Failed(logger, verb, "output_incomplete");
         }
 
         return run;
@@ -147,13 +183,23 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
     }
 
-    /// <summary>Waits for the stream tasks of a run that is being abandoned. What one of them failed with is of no use to the caller: the run was cancelled.</summary>
-    private static async Task ObserveAsync(Action? observing, params Task[] streams)
+    /// <summary>
+    /// Waits for standard input to be written and the two output pipes to close, at most <paramref name="grace"/>. A reader still
+    /// waiting after it is left to end on its own; what it read so far is what the run keeps.
+    /// </summary>
+    private static async Task SettleAsync(Task streams, TimeSpan grace)
     {
-        observing?.Invoke();
+        using CancellationTokenSource stop = new();
+        Task done = await Task.WhenAny(streams, Task.Delay(grace, stop.Token)).ConfigureAwait(false);
+        await stop.CancelAsync().ConfigureAwait(false);
+        if (done != streams)
+        {
+            return;
+        }
+
         try
         {
-            await Task.WhenAll(streams).ConfigureAwait(false);
+            await streams.ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException)
         {
@@ -161,10 +207,20 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
     }
 
-    private static void Kill(Process process)
+    /// <summary>
+    /// Kills git and every process it started. For the push, which setsid made the leader of its own process group, the whole group
+    /// first: a hook's background process is in it, and once its parent has gone it is no longer in git's process tree (review of
+    /// feature 0035 stream A, M-1). Never Saffron's own group: only a run started in a session of its own is killed by group.
+    /// </summary>
+    private static void Kill(Process process, bool ownGroup)
     {
         try
         {
+            if (ownGroup && !process.HasExited)
+            {
+                ProcessGroups.KillGroupLedBy(process.Id);
+            }
+
             process.Kill(entireProcessTree: true);
         }
         catch (InvalidOperationException)
@@ -173,28 +229,58 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
     }
 
-    /// <summary>Reads to the end, keeping at most <paramref name="most"/> bytes, so a chatty process never blocks on a full pipe.</summary>
-    private static async Task<(byte[] Bytes, bool TooLarge)> ReadCappedAsync(Stream stream, int most)
+    /// <summary>
+    /// Reads a pipe to its end, keeping at most the bound, so a chatty process never blocks on a full pipe. What it kept can be taken
+    /// at any time, the read still going: a pipe a background process holds open may never end.
+    /// </summary>
+    private sealed class CappedReader
     {
-        using MemoryStream kept = new();
-        byte[] buffer = new byte[16 * 1024];
-        bool tooLarge = false;
-        int read;
-        while ((read = await stream.ReadAsync(buffer).ConfigureAwait(false)) > 0)
-        {
-            int room = most - (int)kept.Length;
-            if (read > room)
-            {
-                tooLarge = true;
-            }
+        private readonly Lock _gate = new();
+        private readonly System.Buffers.ArrayBufferWriter<byte> _kept = new();
+        private bool _tooLarge;
+        private volatile bool _ended;
 
-            if (room > 0)
+        public CappedReader(Stream stream, int most) => Reading = ReadAsync(stream, most);
+
+        public Task Reading { get; }
+
+        /// <summary>The pipe reached its end: every writer closed it. False while it is read, and when the read broke or was abandoned.</summary>
+        public bool Ended => _ended;
+
+        public (byte[] Bytes, bool TooLarge) Taken()
+        {
+            lock (_gate)
             {
-                kept.Write(buffer, 0, Math.Min(read, room));
+                return (_kept.WrittenSpan.ToArray(), _tooLarge);
             }
         }
 
-        return (kept.ToArray(), tooLarge);
+        private async Task ReadAsync(Stream stream, int most)
+        {
+            byte[] buffer = new byte[16 * 1024];
+            try
+            {
+                int read;
+                while ((read = await stream.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+                {
+                    lock (_gate)
+                    {
+                        int room = most - _kept.WrittenCount;
+                        _tooLarge |= read > room;
+                        if (room > 0)
+                        {
+                            System.Buffers.BuffersExtensions.Write(_kept, buffer.AsSpan(0, Math.Min(read, room)));
+                        }
+                    }
+                }
+
+                _ended = true;
+            }
+            catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+            {
+                // The pipe broke, or the run went on without it and disposed the process: what was read is kept.
+            }
+        }
     }
 
     [LoggerMessage(EventId = 6001, Level = LogLevel.Debug, Message = "Git {Verb}: exit {ExitCode} in {ElapsedMilliseconds} ms, {OutputBytes} bytes out")]

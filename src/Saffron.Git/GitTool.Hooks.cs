@@ -5,7 +5,7 @@ using Saffron.Core.Git;
 namespace Saffron.Git;
 
 /// <summary>
-/// The user's commit hooks, looked at without running any (ADR 0063, point 9): whether committing would run one, and a fingerprint
+/// The user's commit and push hooks, looked at without running any (ADR 0063, point 9; ADR 0075, point 6): whether committing or pushing would run one, and a fingerprint
 /// of a hooks folder inside the work tree, which an agent could write, so a commit runs its hooks only while it is as it was when
 /// the thread started (review of slice 5a stream A, item 5). Names, paths and contents are never logged.
 /// </summary>
@@ -13,6 +13,9 @@ public sealed partial class GitTool
 {
     /// <summary>The hooks a commit can run: the commit's own and the ref update's.</summary>
     internal static readonly string[] CommitHookNames = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "reference-transaction", "post-index-change"];
+
+    /// <summary>The hook a push runs before it sends anything (feature 0035, AC-8); its ref updates run <c>reference-transaction</c>, a commit hook too.</summary>
+    internal const string PrePushHookName = "pre-push";
 
     /// <summary>The most entries a hooks folder's fingerprint reads; past it, the folder is not known.</summary>
     internal const int MostHookEntries = 2_000;
@@ -46,18 +49,24 @@ public sealed partial class GitTool
         return await Task.Run(() => HooksOf(config.HooksPath, place), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>What the hooks folder <paramref name="hooksPath"/> names (or the repository's own) holds for a commit at <paramref name="place"/>.</summary>
+    /// <summary>Whether a push with the user's hooks runs their <c>pre-push</c>: an executable one is in the effective hooks folder.</summary>
+    internal static bool PrePushRuns(string? hooksPath, CommitPlace place) =>
+        IsExecutableFile(Path.Combine(GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder), PrePushHookName));
+
+    /// <summary>What the hooks folder <paramref name="hooksPath"/> names (or the repository's own) holds for a commit or push at <paramref name="place"/>.</summary>
     internal static HooksFacts HooksOf(string? hooksPath, CommitPlace place)
     {
         string folder = GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder);
-        bool willRun = CommitHookNames.Any(name => IsExecutableFile(Path.Combine(folder, name)));
+        bool prePush = IsExecutableFile(Path.Combine(folder, PrePushHookName));
+        bool willRun = prePush || CommitHookNames.Any(name => IsExecutableFile(Path.Combine(folder, name)));
         string? inside = GitConfigScan.HooksInsideTree(hooksPath, place.WorkTree);
-        return inside switch
+        HooksFacts facts = inside switch
         {
             null => new HooksFacts(willRun, HooksFacts.Outside),
             GitConfigScan.WholeTree => new HooksFacts(willRun, Fingerprint: null, WholeTree: true),
             _ => new HooksFacts(willRun, Fingerprint(Path.Combine(place.WorkTree, inside)), InsideTree: inside.Replace('\\', '/')),
         };
+        return facts with { PrePushWillRun = prePush };
     }
 
     private static bool IsExecutableFile(string path)

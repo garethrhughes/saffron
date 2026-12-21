@@ -237,4 +237,70 @@ public sealed class GeometryComparisonTests
             [new DumpElement("header:Thread", true, 304, 44, 1136, 58)],
             new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Anchor: "header:Top")])).Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
     }
+
+    // Review of feature 0035 stream C: a box in its place can still lie below the edge it must be over (a clipped warning).
+
+    private static ComparedElement JudgeAbove(double belowY) =>
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Thread", true, 304, 44, 1136, 58), new DumpElement("div:footer", true, 304, belowY, 1136, 40)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Above: "div:footer")])).Elements.ShouldHaveSingleItem();
+
+    [Fact]
+    public void A_box_that_ends_at_or_over_the_edge_it_must_be_over_is_judged_as_usual()
+    {
+        JudgeAbove(belowY: 102).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Fact]
+    public void A_box_in_its_place_that_runs_past_the_edge_it_must_be_over_is_a_defect()
+    {
+        ComparedElement judged = JudgeAbove(belowY: 101);
+
+        (judged.Verdict, judged.Detail.Contains("div:footer", StringComparison.Ordinal)).ShouldBe((Verdict.Miss, true));
+    }
+
+    [Fact]
+    public void An_edge_missing_from_the_dump_is_missing()
+    {
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Thread", true, 304, 44, 1136, 58)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Above: "div:footer")])).Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
+    }
+
+    // Final review of feature 0035 stream C: a strip pushed up over what is above it must fail too.
+
+    private static ComparedElement JudgeBelow(double aboveBottom) =>
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Thread", true, 304, 44, 1136, 58), new DumpElement("div:body", true, 304, aboveBottom - 30, 1136, 30)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Below: "div:body")])).Elements.ShouldHaveSingleItem();
+
+    [Fact]
+    public void A_box_that_starts_at_or_under_the_bottom_of_the_element_it_must_be_under_is_judged_as_usual()
+    {
+        JudgeBelow(aboveBottom: 44).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Fact]
+    public void A_box_in_its_place_that_starts_over_the_element_it_must_be_under_is_a_defect()
+    {
+        ComparedElement judged = JudgeBelow(aboveBottom: 45);
+
+        (judged.Verdict, judged.Detail.Contains("div:body", StringComparison.Ordinal)).ShouldBe((Verdict.Miss, true));
+    }
+
+    [Fact]
+    public void The_reviewers_strip_moved_up_to_263_over_a_body_starting_at_322_is_a_defect()
+    {
+        // The strip's own reference is where the dump puts it, so only the edge can fail it.
+        ReferenceFile reference = new("WsDoneWarningsStopMinimum", [new ReferenceElement("div", "commit status", 541, 263, 419, 245)]);
+        ComparedElement judged = GeometryComparison.Compare(
+            reference,
+            [new DumpElement("div:commit body", true, 541, 322.4, 419, 1), new DumpElement("div:commit status", true, 541, 263, 419, 245)],
+            new ExpectationFile("WsDoneWarningsStopMinimum", [new Expectation("div:commit status", Below: "div:commit body")])).Elements.ShouldHaveSingleItem();
+
+        judged.Verdict.ShouldBe(Verdict.Miss);
+    }
 }

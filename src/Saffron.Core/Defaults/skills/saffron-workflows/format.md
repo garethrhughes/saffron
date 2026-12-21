@@ -48,11 +48,11 @@ Each item of a `steps` list is one block, chosen by the one key it has of these:
 | `gate` | Waits for the user's answer, showing fields from earlier steps | yes |
 | `run` | Runs one command in the thread's folder, after the user allows it; it takes no `with` | yes |
 | `report` | Writes a Markdown record of every step into the thread's folder | yes |
-| `publish` | Opens a pull request | no |
+| `publish` | Stops for the user to commit, and push, what the thread changed | yes |
 | `call` | Runs another workflow | no |
 
-`publish` and `call` are read and checked, but this version of Saffron cannot run them: a workflow that has one is
-listed and cannot be chosen.
+`call` is read and checked, but this version of Saffron cannot run it: a workflow that has one is listed and cannot be
+chosen.
 
 A step whose `id` is given can be read by later steps as `<id>.<field>`. `gate` and `run` steps must have an `id`
 (and so must `publish`). An `agent` step with no `id` takes its agent's name: `developer`, then `developer-2`,
@@ -311,9 +311,21 @@ steps:
 ```
 
 - `id`: required.
-- `pull_request`: optional, with `body_from`, an `<id>.<field>`.
+- `pull_request`: optional, with `body_from`: one field of an earlier step, `<id>.<field>`, which that step returns (an
+  agent's declared field, a gate's `decision` or `feedback`, a run's fields, a report's `path`, a publish step's). A
+  workflow whose `body_from` names anything else does not load. Opening the pull request comes in a later version of
+  Saffron; today the key is checked and the step commits and pushes only.
 
-Parsed, not run yet.
+The thread stops at the step, needing the user, with the Commit panel open. Saffron never commits or pushes by itself,
+and an agent never does: the user commits, commits and pushes, pushes what is already committed, finishes without
+publishing, or stops the thread. The push goes to the branch's remote with the user's own git sign-in, never forced. A
+commit, a push or "Finish without publishing" ends the step and the workflow goes on; a push git refuses leaves the
+stop where it is. When there is nothing to commit and nothing to push (or no remote), the step is passed over and the
+workflow goes on; Stages says `skipped, nothing to publish`.
+
+The step returns `committed` and `pushed` (booleans), and `commit`, `remote` and `branch` (text; none when nothing was
+committed or pushed). The remote is its name, such as `origin`, never its address. Put it before a `report` so the
+report says what was published.
 
 ### `call`
 

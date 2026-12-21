@@ -47,7 +47,7 @@ internal sealed partial class ThreadEngine
     /// Owner, 2026-12-08 (DQ-183): at a failed or stopped run or report step a message is refused (no agent would read it), and
     /// the composer says so: RetryOwnStep when failed, RunOwnStepAgain when stopped; None anywhere else. Under the thread's lock.
     /// </summary>
-    private static SendBlock OwnStepBlock(ThreadEntry entry) => entry.Workflow is { Current: RunBlock or ReportBlock, Running: null }
+    private static SendBlock OwnStepBlock(ThreadEntry entry) => entry.Workflow is { Current: RunBlock or ReportBlock or PublishBlock, Running: null }
         ? entry.State switch
         {
             ThreadState.Failed => SendBlock.RetryOwnStep,
@@ -55,6 +55,9 @@ internal sealed partial class ThreadEngine
             _ => SendBlock.None,
         }
         : SendBlock.None;
+
+    /// <summary>A report's outcome for a step passed over (feature 0016, section 8).</summary>
+    private const string SkippedOutcome = "skipped";
 
     /// <summary>A report step's returned field, and its type.</summary>
     private const string ReportPathField = "path";
@@ -65,6 +68,7 @@ internal sealed partial class ThreadEngine
         RunBlock { Baseline: not null } => new Dictionary<string, string>(RunStepOutput.BaselineTypes, StringComparer.Ordinal),
         RunBlock => new Dictionary<string, string>(RunStepOutput.Types, StringComparer.Ordinal),
         ReportBlock => new Dictionary<string, string>(StringComparer.Ordinal) { [ReportPathField] = "path" },
+        PublishBlock => new Dictionary<string, string>(PublishOutput.Types, StringComparer.Ordinal),
         _ => ReturnedJson.TypesOf(entry.Agent!.Returns),
     };
 
@@ -72,7 +76,8 @@ internal sealed partial class ThreadEngine
     {
         RunBlock run => RunCommandStepAsync(entry, turn, run, folder, stepExecutionId),
         ReportBlock report => WriteReportStepAsync(entry, turn, report, folder, stepExecutionId),
-        _ => throw new InvalidOperationException("Only a run or report step is run by Saffron."),
+        PublishBlock => RunPublishStepAsync(entry, turn),
+        _ => throw new InvalidOperationException("Only a run, report or publish step is run by Saffron."),
     };
 
     /// <summary>
@@ -303,8 +308,9 @@ internal sealed partial class ThreadEngine
                         && ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
                         found[at] = found[at] with
                         {
-                            Outcome = finished.Outcome,
-                            Output = finished.Outcome == StepOutcomes.Completed ? finished.Output : null,
+                            // Feature 0035, AC-3: a publish step with nothing to publish reads as skipped, as Stages draws it.
+                            Outcome = finished.Skipped is null ? finished.Outcome : SkippedOutcome,
+                            Output = finished.Outcome == StepOutcomes.Completed && finished.Skipped is null ? finished.Output : null,
 
                             // Feature 0023, AC-9: the check before the change, when it failed, is said at the top as a skip is.
                             Note = found[at].Step == StartingCheck.StepId && finished is { Outcome: StepOutcomes.Completed, Output: JsonElement ran } && StartingCheck.Failed(ran)
@@ -314,7 +320,7 @@ internal sealed partial class ThreadEngine
                         break;
                     case EventKinds.Skipped when ReadPayload(stored.PayloadJson, EventJson.Default.SkippedPayload) is { } skipped:
                         // ADR 0064: a skip no condition made says why, as Stages does.
-                        found.Add((skipped.Step, skipped.Path.LastOrDefault(frame => frame.Round is not null)?.Round, null, "skipped", null,
+                        found.Add((skipped.Step, skipped.Path.LastOrDefault(frame => frame.Round is not null)?.Round, null, SkippedOutcome, null,
                             SkipReasons.LineFor(skipped.Reason, definition.AllBlocks().FirstOrDefault(block => block.Id == skipped.Step))));
                         break;
                     default:

@@ -174,6 +174,26 @@ public interface IGitTool
     /// answer. Contents are never logged.
     /// </summary>
     Task<CommittedFile> ReadCommittedFileAsync(SnapshotPlace place, string path, int mostBytes, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Where the place's branch would be pushed (feature 0035, AC-5; ADR 0075, point 2), read locally with no network: the branch's
+    /// upstream (<c>branch.&lt;b&gt;.remote</c> and <c>branch.&lt;b&gt;.merge</c>, when that remote is configured and the merge ref is a
+    /// branch); otherwise the only remote; otherwise <c>origin</c>; each of these two to a branch of the same name. Otherwise
+    /// unavailable, with a code from <see cref="PushUnavailableCodes"/>. A detached <c>HEAD</c> is unavailable. Reads only; never
+    /// throws for git's answer.
+    /// </summary>
+    Task<PushDestinationRead> ReadPushDestinationAsync(CommitPlace place, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Pushes <see cref="PushDestination.Branch"/> to <see cref="PushDestination.DestinationBranch"/> on <see cref="PushDestination.Remote"/>
+    /// (feature 0035, AC-6 and AC-7; ADR 0075, points 2, 3 and 6): <c>git push --porcelain</c> with an explicit
+    /// <c>refs/heads/&lt;b&gt;:refs/heads/&lt;dest&gt;</c>, <c>--set-upstream</c> when <see cref="PushDestination.UpstreamSet"/> is false, and
+    /// never forced in any form. This one call has the network and the user's own credentials, SSH agent and git configuration; it
+    /// runs with no terminal and gives up after <c>GitOptions.PushTimeout</c>. Refused before git runs when the place's branch is no
+    /// longer the destination's or has moved from <see cref="PushDestination.Commit"/>, or, with hooks to run, a hooks folder in the
+    /// work tree changed. Cancelling kills git and answers <see cref="PushCodes.Cancelled"/>. Never throws for git's answer.
+    /// </summary>
+    Task<GitPushOutcome> PushAsync(CommitPlace place, PushDestination destination, PushOptions options, CancellationToken cancellationToken);
 }
 
 /// <summary>

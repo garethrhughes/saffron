@@ -41,4 +41,8 @@ steps:
                 # ADR 0069, amendment 2: what the developer left undone is in its summary, and why it is stuck in blocked.
                 developer_summary: developer.summary
                 developer_blocked: developer.blocked
+  # Feature 0035: the thread stops here with the Commit panel open, to commit and push what the loop left; skipped when
+  # there is nothing to commit or push. Before the report, so the report says what was published.
+  - id: publish
+    publish: {}
   - report: { from: all }

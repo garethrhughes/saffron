@@ -1,18 +1,28 @@
 {
   "frame": "WsDone with its warnings (no frame)",
-  "note": "Feature 0020, reviewer of stream B, Major 4, on the changes-ws-done-warnings fixture (WsDone with its rule not met, the user's hooks to run and a hooks or attributes file changed, and feature 0034's change to .saffron/commands.yml, DQ-240 provisional): a REGRESSION GUARD, not a designer frame. Each warning is in the strip over the footer, never in the scrolled body: the four lines' boxes, ending 20 above the footer's button, 17 inside the panel and 387 wide.",
+  "note": "Feature 0020, reviewer of stream B, Major 4, on the changes-ws-done-warnings fixture (WsDone with its rule not met, the user's hooks to run and a hooks or attributes file changed, and feature 0034's change to .saffron/commands.yml, DQ-240 provisional): a REGRESSION GUARD, not a designer frame. Each warning is in the strip over the footer, never in the scrolled body: the four lines' boxes, 17 inside the panel and 387 wide, over a footer that says Commit and push (feature 0035: push is on in this fixture; re-pinned in the review of stream C, minor 9, when the lines moved up 35 with the footer's taller sentence and wider button). Each line and the strip carry 'above': the footer, so a line clipped under it fails whatever its box (re-review of stream C). The strip also carries 'below': the body, so a strip pushed up over the body or the files fails (final review of stream C).",
   "elements": [
     {
-      "id": "span:commit rule line"
+      "id": "span:commit rule line",
+      "above": "div:commit footer"
     },
     {
-      "id": "span:commit hooks line"
+      "id": "span:commit hooks line",
+      "above": "div:commit footer"
     },
     {
-      "id": "span:commit attributes line"
+      "id": "span:commit attributes line",
+      "above": "div:commit footer"
     },
     {
-      "id": "span:commit commands line"
+      "id": "span:commit commands line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "div:commit body"
+    },
+    {
+      "id": "div:commit footer"
     },
     {
       "id": "button:Commit primary",

@@ -85,7 +85,7 @@ public sealed class WorkflowParserTests
               from: all
           - id: publish
             publish:
-              pull_request: { body_from: report }
+              pull_request: { body_from: decisions.summary }
         """;
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class WorkflowParserTests
         InCondition among = any.Conditions[1].ShouldBeOfType<InCondition>();
         among.Values.Select(value => value.Text).ShouldBe(["approved", "approved_with_exception"]);
         workflow.Steps[^2].ShouldBeOfType<ReportBlock>().From.ShouldBe("all");
-        workflow.Steps[^1].ShouldBeOfType<PublishBlock>().BodyFrom.ShouldBe("report");
+        workflow.Steps[^1].ShouldBeOfType<PublishBlock>().BodyFrom.ShouldBe("decisions.summary");
     }
 
     [Fact]
@@ -328,6 +328,28 @@ public sealed class WorkflowParserTests
         DefinitionFormatException problem = Problem(text);
 
         (problem.Line, problem.Message.Contains(reason, StringComparison.Ordinal)).ShouldBe((line, true), problem.Message);
+    }
+
+    [Theory]
+    [InlineData("name: A\nsteps:\n  - id: dev\n    agent: developer\n  - id: ship\n    publish:\n      pull_request: { body_from: dev }\n", 7, WorkflowParser.BodyFromShape)]
+    [InlineData("name: A\nsteps:\n  - id: dev\n    agent: developer\n  - id: ship\n    publish:\n      pull_request: { body_from: dev.summary.text }\n", 7, WorkflowParser.BodyFromShape)]
+    [InlineData("name: A\nsteps:\n  - id: dev\n    agent: developer\n  - id: ship\n    publish:\n      pull_request: { body_from: thread.task }\n", 7, WorkflowParser.BodyFromShape)]
+    [InlineData("name: A\nsteps:\n  - id: ship\n    publish:\n      pull_request: { body_from: dev.summary }\n  - id: dev\n    agent: developer\n", 5, "body_from names dev, which is not a step before this one.")]
+    [InlineData("name: A\nsteps:\n  - id: ship\n    publish:\n      pull_request: { body_from: ship.commit }\n", 5, "body_from names ship, which is not a step before this one.")]
+    public void A_pull_requests_body_that_is_not_a_field_of_an_earlier_step_is_refused_at_its_line(string text, int line, string reason)
+    {
+        // Feature 0035, AC-4.
+        DefinitionFormatException problem = Problem(text);
+
+        (problem.Line, problem.Message.Contains(reason, StringComparison.Ordinal)).ShouldBe((line, true), problem.Message);
+    }
+
+    [Fact]
+    public void A_pull_requests_body_naming_one_field_of_an_earlier_step_parses()
+    {
+        WorkflowDefinition workflow = Parse("name: A\nsteps:\n  - id: dev\n    agent: developer\n  - id: ship\n    publish:\n      pull_request: { body_from: dev.summary }\n");
+
+        workflow.Steps[1].ShouldBeOfType<PublishBlock>().BodyFrom.ShouldBe("dev.summary");
     }
 
     [Theory]

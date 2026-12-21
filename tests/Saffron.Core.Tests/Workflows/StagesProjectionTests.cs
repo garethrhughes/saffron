@@ -116,6 +116,54 @@ public sealed class StagesProjectionTests
         return log;
     }
 
+    private const string Published = """
+        name: Published
+        steps:
+          - agent: developer
+          - id: publish
+            publish: {}
+        """;
+
+    [Theory]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b"}""", "committed and pushed")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":false,"remote":null,"branch":"b"}""", "committed")]
+    [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b"}""", "pushed")]
+    [InlineData("""{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""", "not published")]
+    public void A_completed_publish_step_is_a_numbered_row_saying_what_it_published(string output, string label)
+    {
+        // Feature 0035, AC-1.
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0)], begins: true);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Handoff("e1", "developer", "publish");
+        log.Step("e2", "publish", [new(1)], begins: null, agent: string.Empty);
+        log.End("e2", "publish", output, PublishOutput.Types);
+        log.State("done");
+
+        StageRow row = StagesProjection.Build(log.Events, Parse(Published)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
+
+        (row.Kind, row.Number, row.Mark, row.RightLabel).ShouldBe((StageKind.Publish, (int?)2, StageMark.Done, label));
+    }
+
+    [Fact]
+    public void A_publish_step_with_nothing_to_publish_is_drawn_as_a_skip_with_its_reason()
+    {
+        // Feature 0035, AC-3.
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0)], begins: true);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Handoff("e1", "developer", "publish");
+        log.Step("e2", "publish", [new(1)], begins: null, agent: string.Empty);
+        log.End("e2", "publish", """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""", PublishOutput.Types, skipped: SkipReasons.NothingToPublish);
+        log.State("done");
+
+        StageRow row = StagesProjection.Build(log.Events, Parse(Published)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
+
+        (row.Kind, row.Mark, row.RightLabel, row.Note).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, nothing to publish", "Nothing to commit or push."));
+    }
+
     [Fact]
     public void A_finished_build_with_review_has_a_row_per_execution_in_sections_and_ends_with_done_ready_to_commit()
     {
@@ -1103,9 +1151,9 @@ public sealed class StagesProjectionTests
                     Given: given, Round: round, Frames: frames),
                 EventJson.Default.StepStartedPayload));
 
-        public void End(string execution, string step, string? output, IReadOnlyDictionary<string, string>? types, string outcome = "completed", int? diff = null, bool? diffNone = null) =>
+        public void End(string execution, string step, string? output, IReadOnlyDictionary<string, string>? types, string outcome = "completed", int? diff = null, bool? diffNone = null, string? skipped = null) =>
             Add(execution, EventKinds.StepFinished, JsonSerializer.Serialize(
-                new StepFinishedPayload(outcome, output is null ? null : JsonElement.Parse(output), types, Step: step, Diff: diff, DiffNone: diffNone), EventJson.Default.StepFinishedPayload));
+                new StepFinishedPayload(outcome, output is null ? null : JsonElement.Parse(output), types, Step: step, Diff: diff, DiffNone: diffNone, Skipped: skipped), EventJson.Default.StepFinishedPayload));
 
         public void Condition(string execution, IReadOnlyList<CursorFrame> path, string kind, bool result, int? round) =>
             Add(execution, EventKinds.Condition, JsonSerializer.Serialize(new ConditionPayload(path, kind, result, round), EventJson.Default.ConditionPayload));

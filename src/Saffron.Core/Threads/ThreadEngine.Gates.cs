@@ -385,6 +385,7 @@ internal sealed partial class ThreadEngine
             AgentBlock step when workflow.Agents.TryGetValue(step.Agent, out ThreadAgent? agent) =>
                 ReturnedJson.TypesOf(agent.Returns).GetValueOrDefault(string.Join('.', reference.Fields)),
             GateBlock => GateOutputTypes.GetValueOrDefault(string.Join('.', reference.Fields)),
+            PublishBlock => PublishOutput.Types.GetValueOrDefault(string.Join('.', reference.Fields)),
             _ => null,
         };
 
@@ -485,7 +486,7 @@ internal sealed partial class ThreadEngine
         string id;
         using (entry.Enter())
         {
-            if (entry.Deleted || entry.State != ThreadState.NeedsYou || entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted)
+            if (entry.Deleted || entry.State != ThreadState.NeedsYou || entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish)
                 || entry.QuestionNotification is not null)
             {
                 return;

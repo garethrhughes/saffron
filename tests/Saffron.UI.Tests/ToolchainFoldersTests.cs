@@ -119,13 +119,13 @@ public sealed class ToolchainFoldersTests
         using ScriptedToolchains settings = new();
         ToolchainFoldersViewModel folders = Make(settings);
         Task refresh = folders.RefreshAsync();
-        settings.Answer(new ToolchainList([new ToolchainFolderRow("/home/u/.dotnet", "~/.dotnet", null)], Detected: true));
-        await refresh;
+        await settings.AnswerAsync(new ToolchainList([new ToolchainFolderRow("/home/u/.dotnet", "~/.dotnet", null)], Detected: true));
+        await refresh.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         folders.NewPath = "~/sdk";
 
         Task add = folders.AddCommand.ExecuteAsync(null);
-        settings.Fail(new IOException("disk full"));
-        await add;
+        await settings.FailAsync(new IOException("disk full"));
+        await add.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (folders.Problem, folders.NewPath).ShouldBe(("Couldn't save the list.", "~/sdk"));
         folders.Folders.Select(row => row.Shown).ShouldBe(["~/.dotnet"]);
@@ -138,8 +138,8 @@ public sealed class ToolchainFoldersTests
         ToolchainFoldersViewModel folders = Make(settings);
 
         Task refresh = folders.RefreshAsync();
-        settings.Fail(new IOException("locked"));
-        await refresh;
+        await settings.FailAsync(new IOException("locked"));
+        await refresh.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         folders.Problem.ShouldBe("Couldn't read the list.");
     }
@@ -149,14 +149,18 @@ public sealed class ToolchainFoldersTests
     {
         using ScriptedToolchains settings = new();
         ToolchainFoldersViewModel folders = Make(settings);
+        // The view model asks from the thread pool, so two requests started together may reach the fake in either order: the second
+        // starts only once the first has been asked, so call 0 is the first request's and call 1 the second's (issue #33).
         Task first = folders.RefreshAsync();
+        await settings.AskedAsync(1);
         Task second = folders.RefreshAsync();
+        await settings.AskedAsync(2);
 
         // The later request answers first; the earlier one's answer, arriving after it, is stale.
-        settings.Answer(new ToolchainList([new ToolchainFolderRow("/home/u/.asdf", "~/.asdf", null)], Detected: false), index: 1);
-        await second;
-        settings.Answer(new ToolchainList([new ToolchainFolderRow("/home/u/.dotnet", "~/.dotnet", null)], Detected: true), index: 0);
-        await first;
+        await settings.AnswerAsync(new ToolchainList([new ToolchainFolderRow("/home/u/.asdf", "~/.asdf", null)], Detected: false), index: 1);
+        await second.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await settings.AnswerAsync(new ToolchainList([new ToolchainFolderRow("/home/u/.dotnet", "~/.dotnet", null)], Detected: true), index: 0);
+        await first.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         folders.Folders.Select(row => row.Shown).ShouldBe(["~/.asdf"]);
         folders.IsDetected.ShouldBeFalse();
@@ -178,11 +182,18 @@ public sealed class ToolchainFoldersTests
         public Task<ToolchainList> RemoveAsync(string path, CancellationToken cancellationToken) => Asked();
 
         /// <summary>Answers the call at <paramref name="index"/>, or the latest, once it has been asked.</summary>
-        public void Answer(ToolchainList list, int? index = null) => Call(index).SetResult(list);
+        public async Task AnswerAsync(ToolchainList list, int? index = null) => (await CallAsync(index)).SetResult(list);
 
-        public void Fail(Exception failure, int? index = null) => Call(index).SetException(failure);
+        public async Task FailAsync(Exception failure, int? index = null) => (await CallAsync(index)).SetException(failure);
 
-        private TaskCompletionSource<ToolchainList> Call(int? index)
+        /// <summary>Waits until <paramref name="count"/> calls have been asked.</summary>
+        public async Task AskedAsync(int count) => await CallAsync(count - 1);
+
+        /// <remarks>
+        /// Waits without blocking a test thread, and never past <see cref="TestDispatcher.Patience"/>: a blocking wait could starve the
+        /// continuation it waits for under xunit's limited concurrency (issue #33).
+        /// </remarks>
+        private async Task<TaskCompletionSource<ToolchainList>> CallAsync(int? index)
         {
             int wanted = index ?? -1;
             while (true)
@@ -196,7 +207,10 @@ public sealed class ToolchainFoldersTests
                 }
 
                 // A definite signal: the view model asks off the calling thread (ADR 0056).
-                _calls.Wait(TestContext.Current.CancellationToken);
+                if (!await _calls.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken))
+                {
+                    throw new TimeoutException($"No call {(wanted < 0 ? "unanswered" : wanted.ToString(System.Globalization.CultureInfo.InvariantCulture))} was asked within {TestDispatcher.Patience}.");
+                }
             }
         }
 

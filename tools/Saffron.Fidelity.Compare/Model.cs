@@ -36,7 +36,15 @@ public sealed record ExpectationFile(string Frame, IReadOnlyList<Expectation> El
 /// The id of another element, in both files: the box's y is judged from the anchor's top, not the window's, so a panel that sits
 /// higher or lower as a whole (WsDone under a strip of another height, DQ-221) still has every box inside it judged.
 /// </param>
-public sealed record Expectation(string Id, string? Reference = null, IReadOnlyList<string>? Compare = null, bool TextSized = false, string? Anchor = null);
+/// <param name="Above">
+/// The id of another element in the dump: the box's bottom must be at or above that element's top in the app, whatever the reference
+/// says, so a line drawn in its place but clipped under a footer is a defect (review of feature 0035 stream C).
+/// </param>
+/// <param name="Below">
+/// The counterpart of <paramref name="Above"/>: the box's top must be at or below that element's bottom in the app, so a strip pushed
+/// up over the body or the files is a defect (final review of feature 0035 stream C).
+/// </param>
+public sealed record Expectation(string Id, string? Reference = null, IReadOnlyList<string>? Compare = null, bool TextSized = false, string? Anchor = null, string? Above = null, string? Below = null);
 
 /// <summary>
 /// One entry of the app's samples.json: a point, in CSS pixels at 1x from the top left of the window, and

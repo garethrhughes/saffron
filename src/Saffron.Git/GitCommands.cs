@@ -1,4 +1,5 @@
 using Saffron.Contracts.Hosting;
+using Saffron.Core.Git;
 
 namespace Saffron.Git;
 
@@ -303,6 +304,47 @@ public static class GitCommands
     /// <summary>What <paramref name="after"/> changed from <paramref name="before"/>, in the same raw form as <see cref="StagedRaw"/>.</summary>
     public static IReadOnlyList<string> CommitRaw(string gitDirectory, string before, string after) =>
         [NoPager, GitDir + gitDirectory, "diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", EndOfOptions, before, after];
+
+    // Slice 5b (feature 0035, AC-6 and AC-7): the push of a thread's branch, the one command that has the network. One explicit
+    // refspec from a branch to a branch, never forced in any form: no --force, --force-with-lease or + refspec, no --mirror, --all
+    // or tags, no deletion. Every name is checked against git's ref-name rules here as well as by the caller.
+    private const string HeadsRef = "refs/heads/";
+
+    /// <summary>
+    /// <c>git push --porcelain</c> of <c>refs/heads/&lt;branch&gt;:refs/heads/&lt;destination&gt;</c> to <paramref name="remote"/>, in the
+    /// thread's work tree. Submodules are not pushed and no tag follows, whatever the user's configuration says. With
+    /// <paramref name="runHooks"/> false (the user's answer, ADR 0075 point 6), <c>--no-verify</c>, and the runner keeps its own
+    /// <c>core.hooksPath=/dev/null</c>. <paramref name="setUpstream"/>: the first push sets the branch's upstream.
+    /// </summary>
+    /// <exception cref="ArgumentException">A name breaks git's ref-name rules or starts with <c>-</c>: no argument list is built.</exception>
+    public static IReadOnlyList<string> Push(string gitDirectory, string workTree, string remote, string branch, string destination, bool runHooks, bool setUpstream)
+    {
+        if (!IsPushName(remote) || !IsPushName(branch) || !IsPushName(destination))
+        {
+            throw new ArgumentException("A push names a valid remote and two valid branches.");
+        }
+
+        return
+        [
+            NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "push", "--porcelain", "--no-recurse-submodules", "--no-follow-tags",
+            .. runHooks ? (string[])[] : [NoVerify], .. setUpstream ? (string[])["--set-upstream"] : [], EndOfOptions, remote, PushRefspec(branch, destination),
+        ];
+    }
+
+    /// <summary>
+    /// A remote's or branch's name a push may carry: git's ref-name rules (<see cref="WorktreeBranches.IsValid"/>: no <c>:</c>, no
+    /// leading <c>-</c>, no space or control character), and no leading <c>+</c>, which git reads as forcing at the head of a refspec.
+    /// </summary>
+    public static bool IsPushName(string? name) => WorktreeBranches.IsValid(name) && !name!.StartsWith('+');
+
+    /// <summary>The push's one refspec, as git prints it back in its <c>--porcelain</c> line.</summary>
+    public static string PushRefspec(string branch, string destination) => HeadsRef + branch + ":" + HeadsRef + destination;
+
+    private const string NoVerify = "--no-verify";
+
+    /// <summary>The commit a full ref names; exit 1 and nothing printed when there is no such ref. Reads only.</summary>
+    public static IReadOnlyList<string> RefCommit(string gitDirectory, string reference) =>
+        [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", "-q", EndOfOptions, reference + "^{commit}"];
 
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];

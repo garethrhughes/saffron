@@ -42,17 +42,17 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _world.DisposeAsync();
 
     [Fact]
-    public async Task Build_with_review_run_to_done_leaves_a_tree_its_review_covers()
+    public async Task Build_with_review_run_to_its_publish_stop_leaves_a_tree_its_review_covers()
     {
+        // Feature 0035, AC-13: Build with review now ends at its publish step, held with the Commit panel's answers.
         await StartAsync();
         _world.Fixture.Provider.Enqueue(Turn(Built, folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n")));
         _world.Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
 
-        ThreadId thread = await RunToDoneAsync("build-with-review", AgentOrigin.Saffron);
+        ThreadId thread = await RunToRestAsync("build-with-review", AgentOrigin.Saffron);
 
         CommitState state = await _world.Fixture.Engine.Commits.ReadStateAsync(thread, Token);
-        state.HasChanges.ShouldBeTrue();
-        state.Review.Met.ShouldBeTrue();
+        (state.PublishStep, state.HasChanges, state.Review.Met).ShouldBe(("publish", true, true));
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
         }));
         _world.Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
 
-        ThreadId thread = await RunToDoneAsync("feature-cycle", AgentOrigin.EveryProject);
+        ThreadId thread = await RunToRestAsync("feature-cycle", AgentOrigin.EveryProject);
 
         CommitState state = await _world.Fixture.Engine.Commits.ReadStateAsync(thread, Token);
         state.Files.Select(file => file.Path).ShouldContain("docs/decisions/0001-dark-theme.md");
@@ -92,8 +92,11 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
     private FakeTurn Turn(string returned, Action<string> act) =>
         _world.Acting(act).Emit(new OutputReturned(returned)).Emit(new TurnCompleted());
 
-    /// <summary>Runs <paramref name="workflow"/> from the root of <paramref name="origin"/> to Done, accepting each gate and allowing each check once, as each appears.</summary>
-    private async Task<ThreadId> RunToDoneAsync(string workflow, AgentOrigin origin)
+    /// <summary>
+    /// Runs <paramref name="workflow"/> from the root of <paramref name="origin"/> to Done or to a publish stop, accepting each gate
+    /// and allowing each check once, as each appears.
+    /// </summary>
+    private async Task<ThreadId> RunToRestAsync(string workflow, AgentOrigin origin)
     {
         IThreadService threads = _world.Threads;
         StartThreadResult started = await threads.StartAsync(new ProjectSource(_world.ProjectId), "Add a dark theme", SnapshotWorld.Worktree, "workflow:" + workflow, origin, Token);
@@ -103,7 +106,7 @@ public sealed class ShippedWorkflowReviewTests : IAsyncDisposable
         while (true)
         {
             await view.WaitForAsync(
-                seen => seen.Header?.State == ThreadState.Done || seen.Gate?.RequestSeq > answered || seen.Approval?.RequestSeq > answered,
+                seen => seen.Header?.State == ThreadState.Done || seen.Header?.PublishStep is not null || seen.Gate?.RequestSeq > answered || seen.Approval?.RequestSeq > answered,
                 refuted: seen => seen.Header?.State is ThreadState.Failed or ThreadState.Stopped ? $"Came to rest as {seen.Header.State}." : null);
             if (view.Gate is { } gate && gate.RequestSeq > answered)
             {
