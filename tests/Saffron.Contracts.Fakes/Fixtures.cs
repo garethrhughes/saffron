@@ -126,6 +126,7 @@ public static partial class Fixtures
         WsDoneWarnings,
         WsDoneWarningsPush,
         WsDoneWarningsStop,
+        WsDoneWarningsStopFull,
         CommitRowLong,
     ];
 
@@ -177,6 +178,7 @@ public static partial class Fixtures
             WsDoneWarnings => DoneWithWarnings(time),
             WsDoneWarningsPush => DoneWithPushWarnings(time),
             WsDoneWarningsStop => DoneWithWarningsAtPublish(time),
+            WsDoneWarningsStopFull => DoneWithEverythingAtPublish(time),
             CommitRowLong => DoneWithLongCommitRow(time),
             ChangesScratchpad => ScratchpadChanges(time),
             ChangesNothingYet => NothingRecordedYet(time),

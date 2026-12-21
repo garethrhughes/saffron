@@ -86,27 +86,45 @@ public static class GeometryComparison
             }
         }
 
-        return new ComparisonResult([.. compared.Select((element, index) => HeldAbove(element, expectations.Elements[index], dump))]);
+        return new ComparisonResult([.. compared.Select((element, index) => HeldBetween(element, expectations.Elements[index], dump))]);
     }
 
-    /// <summary>A box judged in its place that runs past the top of the element it must be over is a defect all the same.</summary>
-    private static ComparedElement HeldAbove(ComparedElement element, Expectation expectation, IReadOnlyList<DumpElement> dump)
+    /// <summary>
+    /// A box judged in its place that runs past the top of the element it must be over (<see cref="Expectation.Above"/>), or starts
+    /// above the bottom of the element it must be under (<see cref="Expectation.Below"/>), is a defect all the same.
+    /// </summary>
+    private static ComparedElement HeldBetween(ComparedElement element, Expectation expectation, IReadOnlyList<DumpElement> dump)
     {
-        if (expectation.Above is not { } above || element.Verdict == Verdict.Missing)
+        if (element.Verdict == Verdict.Missing)
         {
             return element;
         }
 
-        DumpElement[] edges = [.. dump.Where(candidate => candidate.Id == above && candidate.Visible)];
-        if (edges.Length != 1)
+        foreach ((string? edgeId, bool over) in new[] { (expectation.Above, true), (expectation.Below, false) })
         {
-            return element with { Verdict = Verdict.Missing, Detail = $"'{above}', which it must be over, is not visible in the dump once" };
+            if (edgeId is null)
+            {
+                continue;
+            }
+
+            DumpElement[] edges = [.. dump.Where(candidate => candidate.Id == edgeId && candidate.Visible)];
+            if (edges.Length != 1)
+            {
+                return element with { Verdict = Verdict.Missing, Detail = $"'{edgeId}', which it must be {(over ? "over" : "under")}, is not visible in the dump once" };
+            }
+
+            Box box = element.App!.Value;
+            double past = over ? box.Y + box.H - edges[0].Y : edges[0].Y + edges[0].H - box.Y;
+            if (past > Epsilon)
+            {
+                string where = over
+                    ? FormattableString.Invariant($"ends {past:0.###} below the top of")
+                    : FormattableString.Invariant($"starts {past:0.###} above the bottom of");
+                element = element with { Verdict = Verdict.Miss, Detail = FormattableString.Invariant($"{element.Detail}; {where} '{edgeId}'") };
+            }
         }
 
-        double past = element.App!.Value.Y + element.App.Value.H - edges[0].Y;
-        return past <= Epsilon
-            ? element
-            : element with { Verdict = Verdict.Miss, Detail = FormattableString.Invariant($"{element.Detail}; ends {past:0.###} below the top of '{above}'") };
+        return element;
     }
 
     /// <summary>"tag:label" to box; the nth duplicate is also "tag:label#n" (the first is both).</summary>

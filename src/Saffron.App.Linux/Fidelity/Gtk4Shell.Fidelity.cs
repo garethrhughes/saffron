@@ -9,6 +9,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Fakes;
+using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Design.Generated;
@@ -130,6 +131,12 @@ public sealed partial class Gtk4Shell
                 }));
             }
 
+            // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git.
+            if (world is not null && options.FidelityFixture == Fixtures.WsDoneWarningsStopFull && shell.Workspace is { } fullWorkspace)
+            {
+                WhenOpenThread(fullWorkspace, thread => WhenCanCommit(thread.Commit, () => thread.Commit.CommitCommand.Execute(null)));
+            }
+
             // WorkflowCards' file view (DQ-193, DQ-194): the sign-off card's plan link opened, as a click would.
             if (world is not null && (options.FidelityFixture == Fixtures.FileView || options.FidelityFixture == Fixtures.FileViewRefused
                 || options.FidelityFixture == Fixtures.FileViewLarge)
@@ -235,6 +242,27 @@ public sealed partial class Gtk4Shell
         thread.Rows.WasReset += Look;
         thread.Rows.Inserted += OnInserted;
         Look();
+    }
+
+    // The Commit panel once it can commit: its state and draft have arrived.
+    private static void WhenCanCommit(CommitViewModel panel, Action action)
+    {
+        if (panel.CanCommit)
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(CommitViewModel.CanCommit) && panel.CanCommit)
+            {
+                panel.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        panel.PropertyChanged += OnChanged;
     }
 
     // The thread's strip and Stages once the engine's first value is shown.

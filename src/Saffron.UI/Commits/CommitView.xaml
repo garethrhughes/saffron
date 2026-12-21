@@ -19,7 +19,7 @@
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0">
         <BoxView Grid.Column="0" WidthRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}" Color="{DynamicResource Color.BorderColor}" />
 
-        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="0">
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="0">
 
             <!-- Line 114: the title and View the whole diff; the close button of the panel over the thread after them. -->
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+CommitPanel.HeaderPadding}" ColumnDefinitions="*,Auto"
@@ -39,39 +39,41 @@
                 </HorizontalStackLayout>
             </Grid>
 
-            <!-- Lines 117 to 123: the files, mono 12; A in ok. -->
-            <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}">
-              <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}">
-                <BindableLayout.ItemTemplate>
-                    <DataTemplate x:DataType="m:CommitFileRow">
-                        <Grid Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" ColumnSpacing="{x:Static d:Metrics+CommitPanel.FileRowGap}"
-                              ColumnDefinitions="Auto,*" AutomationProperties.IsInAccessibleTree="True"
-                              SemanticProperties.Description="{Binding AccessibleName}">
-                            <Label Grid.Column="0" Text="{Binding Mark}" Style="{StaticResource Text.DiffMark}"
-                                   WidthRequest="{x:Static d:Metrics+CommitPanel.FileMarkWidth}" TextColor="{DynamicResource Color.TitleInk}">
-                                <Label.Triggers>
-                                    <DataTrigger TargetType="Label" Binding="{Binding IsAdded}" Value="True">
-                                        <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
-                                    </DataTrigger>
-                                </Label.Triggers>
-                            </Label>
-                            <Label Grid.Column="1" Text="{Binding Path}" Style="{StaticResource Text.Mono12}"
-                                   TextColor="{DynamicResource Color.TitleInk}" LineBreakMode="TailTruncation" />
-                        </Grid>
-                    </DataTemplate>
-                </BindableLayout.ItemTemplate>
-              </VerticalStackLayout>
-                <Label Text="{Binding MoreFilesText}" IsVisible="{Binding HasMoreFiles}" Style="{StaticResource Text.Caption}"
-                       Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" TextColor="{DynamicResource Color.TextSecondary}" />
-                <Label Text="{x:Static m:CommitSentences.NothingToCommit}" IsVisible="{Binding ShowsNothingToCommit}"
-                       Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" Style="{StaticResource Text.Caption}"
-                       TextColor="{DynamicResource Color.TextSecondary}" />
-            </VerticalStackLayout>
+            <!-- Lines 117 to 125: the files, the rule and the body in one scroll view, the only part of the panel that gives way on a short
+                 window, so the warnings, the footer and the publish stop's answers stay whole (final review of stream C). -->
+            <ScrollView Grid.Row="1" Orientation="Vertical" d:DesignId.Id="div:commit body">
+                <VerticalStackLayout Spacing="0">
+                    <!-- Lines 117 to 123: the files, mono 12; A in ok. -->
+                    <VerticalStackLayout Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}">
+                      <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="m:CommitFileRow">
+                                <Grid Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" ColumnSpacing="{x:Static d:Metrics+CommitPanel.FileRowGap}"
+                                      ColumnDefinitions="Auto,*" AutomationProperties.IsInAccessibleTree="True"
+                                      SemanticProperties.Description="{Binding AccessibleName}">
+                                    <Label Grid.Column="0" Text="{Binding Mark}" Style="{StaticResource Text.DiffMark}"
+                                           WidthRequest="{x:Static d:Metrics+CommitPanel.FileMarkWidth}" TextColor="{DynamicResource Color.TitleInk}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsAdded}" Value="True">
+                                                <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                    <Label Grid.Column="1" Text="{Binding Path}" Style="{StaticResource Text.Mono12}"
+                                           TextColor="{DynamicResource Color.TitleInk}" LineBreakMode="TailTruncation" />
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                      </VerticalStackLayout>
+                        <Label Text="{Binding MoreFilesText}" IsVisible="{Binding HasMoreFiles}" Style="{StaticResource Text.Caption}"
+                               Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" TextColor="{DynamicResource Color.TextSecondary}" />
+                        <Label Text="{x:Static m:CommitSentences.NothingToCommit}" IsVisible="{Binding ShowsNothingToCommit}"
+                               Padding="{x:Static d:Metrics+CommitPanel.FileRowPadding}" Style="{StaticResource Text.Caption}"
+                               TextColor="{DynamicResource Color.TextSecondary}" />
+                    </VerticalStackLayout>
 
-            <!-- Line 125: the body under a rule. -->
-            <Grid Grid.Row="2" RowDefinitions="Auto,*">
-                <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
-                <ScrollView Grid.Row="1" Orientation="Vertical" d:DesignId.Id="div:commit body">
+                    <!-- Line 125: the body under a rule. -->
+                    <BoxView HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
                     <VerticalStackLayout Padding="{x:Static d:Metrics+CommitPanel.BodyPadding}" Spacing="{x:Static d:Metrics+CommitPanel.BodyGap}">
 
                         <!-- Lines 126 to 131: the message. -->
@@ -202,14 +204,14 @@
                             <Label Text="{Binding ReportLine}" IsVisible="{Binding ShowsReportLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                         </VerticalStackLayout>
                     </VerticalStackLayout>
-                </ScrollView>
-            </Grid>
+                </VerticalStackLayout>
+            </ScrollView>
 
             <!-- DQ-211, DQ-217, DQ-220: what Commit waits for, a refusal, or the commit made; DQ-214, DQ-215: the hooks run outside the
                  sandbox, changes to hooks or attributes; DQ-240: a change to .saffron/commands.yml. Over the footer, never scrolled
                  away (reviewer, Major 4). Every line keeps its full height: on a short panel the body over it shrinks and scrolls,
                  never the warnings (decided on record, re-review of stream C). -->
-            <VerticalStackLayout Grid.Row="3" Padding="{x:Static d:Metrics+CommitPanel.StatusPadding}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}"
+            <VerticalStackLayout Grid.Row="2" Padding="{x:Static d:Metrics+CommitPanel.StatusPadding}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}"
                                  IsVisible="{Binding ShowsStatus}" d:DesignId.Id="div:commit status">
                 <Label d:DesignId.Id="span:commit rule line" Text="{Binding RuleLine}" IsVisible="{Binding ShowsRuleLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label d:DesignId.Id="span:commit hooks line" Text="{Binding HooksLine}" IsVisible="{Binding ShowsHooksLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
@@ -218,7 +220,7 @@
                 <Label d:DesignId.Id="span:commit commands line" Text="{Binding CommandsWarning}" IsVisible="{Binding ShowsCommandsWarning}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label Text="{Binding CommittedLine}" IsVisible="{Binding ShowsCommitted}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
                 <Label Text="{Binding PushedLine}" IsVisible="{Binding ShowsPushed}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
-                <Label Text="{Binding RefusalLine}" IsVisible="{Binding ShowsRefusal}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
+                <Label d:DesignId.Id="span:commit refusal line" Text="{Binding RefusalLine}" IsVisible="{Binding ShowsRefusal}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
                 <!-- DQ-246: git's own reason for a refused push, under its sentence; redacted by the engine, never logged. -->
                 <Label d:DesignId.Id="span:push git reason" Text="{Binding RefusalDetail}" IsVisible="{Binding ShowsRefusalDetail}" Style="{StaticResource Text.Mono12Wrap}"
                        TextColor="{DynamicResource Color.TextSecondary}" />
@@ -228,8 +230,8 @@
 
             <!-- Lines 135 to 138: the footer. At a publish stop (feature 0035, AC-2; DQ-248, provisional), a line over it with Stop, the
                  gate's ghost, and Finish without publishing: the footer's own line has no room for two more beside Commit. -->
-            <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
-            <VerticalStackLayout Grid.Row="5" Padding="{x:Static d:Metrics+CommitPanel.FooterPadding}" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}"
+            <BoxView Grid.Row="3" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
+            <VerticalStackLayout Grid.Row="4" Padding="{x:Static d:Metrics+CommitPanel.FooterPadding}" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}"
                                  d:DesignId.Id="div:commit footer">
             <HorizontalStackLayout HorizontalOptions="End" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}" IsVisible="{Binding IsPublishStop}">
                 <c:ContentButton Variant="CardGhost" d:DesignId.Id="button:Stop at publish" VerticalOptions="Center" IsEnabled="{Binding CanAnswerPublish}"

@@ -1,0 +1,46 @@
+{
+  "frame": "WsDone at its fullest publish stop at the minimum window (no frame)",
+  "note": "Final review of feature 0035 stream C, on the changes-ws-done-warnings-stop-full fixture at 960 by 640: a publish stop at its fullest: nine files (eight rows and 'and 1 more'), the hooks, pre-push, attributes and commands.yml warnings, and a commit refused with git's 300-character reason, made as the fixture opens. A REGRESSION GUARD, not a designer frame. The files are in the body's scroll view with the message, so the body is the only part that gives way: every line of the strip stays wholly over the footer ('above') and under the body ('below'); the footer's two lines are pinned.",
+  "elements": [
+    {
+      "id": "span:commit hooks line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:pre-push line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:commit attributes line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:commit commands line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "span:commit refusal line",
+      "above": "div:commit footer"
+    },
+    {
+      "id": "div:commit body"
+    },
+    {
+      "id": "div:commit status",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:commit footer"
+    },
+    {
+      "id": "button:Stop at publish"
+    },
+    {
+      "id": "button:Finish without publishing"
+    },
+    {
+      "id": "button:Commit primary"
+    }
+  ]
+}
