@@ -206,7 +206,11 @@ public sealed class GateCardRow : QuestionCardRow
             // Feature 0034, AC-7 (DQ-237): each command by name, its line a literal, where it came from as the field's note;
             // Accept or Not now, and no Stop: either answer goes on.
             Fields = [.. card.Commands.Select(command => new ReturnedFieldRow(
-                new ReturnedField(command.Name, ReturnedValueKind.Value, [command.Line], Note: RunSentences.CommandSource(command.Origin))))];
+                new ReturnedField(
+                    command.Name, ReturnedValueKind.Value, [command.Line],
+                    Note: command.ShadowedBy is ProjectCommandOrigin by
+                        ? RunSentences.CommandSource(command.Origin) + " " + RunSentences.ShadowedNote(by)
+                        : RunSentences.CommandSource(command.Origin))))];
             SetButtons([(GateAnswers.Accept, RunSentences.AcceptCommands, QuestionButtonLook.PrimaryBordered), (GateAnswers.NotNow, RunSentences.NotNow, QuestionButtonLook.Raised)]);
             return;
         }

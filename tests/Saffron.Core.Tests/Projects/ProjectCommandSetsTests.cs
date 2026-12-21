@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Projects;
 using Shouldly;
@@ -135,16 +136,145 @@ public sealed class ProjectCommandSetsTests
     }
 
     [Fact]
-    public void Accepting_marks_the_files_and_the_agents_commands_accepted_and_keeps_the_rest()
+    public void Accepting_both_asked_hashes_marks_the_files_and_the_agents_commands_accepted_and_keeps_the_rest()
     {
         ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Detected("build", "b"), Agent("test", "t")]), File(("lint", "l")));
 
-        ProjectCommandSet accepted = set.Accepted();
+        ProjectCommandSet accepted = set.Accepted(set.ToAsk()!);
 
         accepted.All.ShouldBe(
             [new ProjectCommand("lint", "l", ProjectCommandSource.Repository, Accepted: true), new ProjectCommand("build", "b", ProjectCommandSource.Detected, Accepted: true),
              new ProjectCommand("test", "t", ProjectCommandSource.Agent, Accepted: true)]);
         (accepted.RepositoryFile, accepted.AgentSetHash).ShouldBe((set.RepositoryFile, set.AgentSetHash));
+    }
+
+    [Fact]
+    public void Accepting_only_the_files_hash_leaves_the_agents_commands_unaccepted()
+    {
+        // Round 2, Minor 3: only the sources whose hash was asked are marked.
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "t")]), File(("lint", "l")));
+
+        ProjectCommandSet accepted = set.Accepted(new CommandsAsked(FileHash, AgentSha256: null, []));
+
+        accepted.All.Select(command => (command.Name, command.Accepted)).ShouldBe([("lint", true), ("test", false)]);
+    }
+
+    [Fact]
+    public void Accepting_only_the_agents_hash_leaves_the_files_commands_unaccepted()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "t")]), File(("lint", "l")));
+
+        ProjectCommandSet accepted = set.Accepted(new CommandsAsked(FileSha256: null, set.AgentSetHash, []));
+
+        accepted.All.Select(command => (command.Name, command.Accepted)).ShouldBe([("lint", false), ("test", true)]);
+    }
+
+    [Fact]
+    public void Accepting_a_hash_that_is_not_the_copys_marks_nothing()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "t")]), File(("lint", "l")));
+
+        ProjectCommandSet accepted = set.Accepted(new CommandsAsked("other", "other", []));
+
+        accepted.All.Select(command => command.Accepted).ShouldBe([false, false]);
+    }
+
+    // --- what the card asks (AC-7; review round 2, Major 1)
+
+    [Fact]
+    public void The_card_asks_about_every_line_each_hash_covers_and_marks_those_another_source_overrides()
+    {
+        // The reviewer's case: the agent's test line is covered by the set's hash though the file's test hides it.
+        ProjectCommandSet set = ProjectCommandSets.Effective(
+            Stored([Agent("check", "c"), Agent("test", "echo never-shown"), User("lint", "mine")]), File(("test", "echo mine"), ("lint", "npm run lint")));
+
+        CommandsAsked asked = set.ToAsk()!;
+
+        asked.Lines.ShouldBe(
+        [
+            new CommandAsked("test", "echo mine", ProjectCommandSource.Repository, ShadowedBy: null),
+            new CommandAsked("lint", "npm run lint", ProjectCommandSource.Repository, ProjectCommandSource.User),
+            new CommandAsked("check", "c", ProjectCommandSource.Agent, ShadowedBy: null),
+            new CommandAsked("test", "echo never-shown", ProjectCommandSource.Agent, ProjectCommandSource.Repository),
+        ]);
+    }
+
+    [Fact]
+    public void The_agent_hash_asked_is_the_hash_of_the_agent_lines_shown()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("check", "c"), Agent("test", "echo never-shown")]), File(("test", "echo mine")));
+
+        CommandsAsked asked = set.ToAsk()!;
+
+        asked.AgentSha256.ShouldBe(ProjectCommandSets.AgentSetSha256(
+            asked.Lines.Where(line => line.Source == ProjectCommandSource.Agent).Select(line => new ProjectCommandLine(line.Name, line.Line))));
+    }
+
+    [Fact]
+    public void The_file_hash_asked_is_the_copied_files()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([]), File(("test", "npm test")));
+
+        (set.ToAsk()!.FileSha256, set.ToAsk()!.AgentSha256).ShouldBe((FileHash, null));
+    }
+
+    [Fact]
+    public void An_accepted_part_is_not_asked_about_again()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("check", "c")], acceptedFile: FileHash), File(("test", "npm test")));
+
+        CommandsAsked asked = set.ToAsk()!;
+
+        (asked.FileSha256, string.Join(',', asked.Lines.Select(line => line.Name))).ShouldBe((null, "check"));
+    }
+
+    [Fact]
+    public void An_agent_set_whose_every_name_is_overridden_is_not_asked_about()
+    {
+        ProjectCommandSet set = ProjectCommandSets.Effective(Stored([Agent("test", "t")], acceptedFile: FileHash), File(("test", "npm test")));
+
+        set.ToAsk().ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_copy_that_does_not_hold_the_agent_set_it_came_from_does_not_ask_about_it()
+    {
+        // Round 2, Minor 3: a copy read back from the store has its effective commands only, so no hash it could ask for.
+        ProjectCommandSet loaded = new([new ProjectCommand("check", "c", ProjectCommandSource.Agent, Accepted: false)]);
+
+        loaded.ToAsk().ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_copy_whose_file_is_not_held_does_not_ask_about_it()
+    {
+        ProjectCommandSet loaded = new([new ProjectCommand("check", "c", ProjectCommandSource.Repository, Accepted: false)]);
+
+        loaded.ToAsk().ShouldBeNull();
+    }
+
+    // --- an origin's word (AC-9)
+
+    [Fact]
+    public void A_tool_call_with_no_source_word_has_no_origin()
+    {
+        ProjectCommandSets.OriginNamed(null).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_source_word_this_build_does_not_know_reads_as_the_repositorys()
+    {
+        ProjectCommandSets.OriginNamed("somewhere").ShouldBe(ProjectCommandOrigin.Repository);
+    }
+
+    [Theory]
+    [InlineData(ProjectCommandOrigin.Detected)]
+    [InlineData(ProjectCommandOrigin.Agent)]
+    [InlineData(ProjectCommandOrigin.Repository)]
+    [InlineData(ProjectCommandOrigin.User)]
+    public void Each_origin_is_read_back_from_its_word(ProjectCommandOrigin origin)
+    {
+        ProjectCommandSets.OriginNamed(ProjectCommandSets.OriginName(origin)).ShouldBe(origin);
     }
 
     [Fact]

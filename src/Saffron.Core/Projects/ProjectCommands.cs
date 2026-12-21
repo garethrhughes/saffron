@@ -111,10 +111,20 @@ public sealed class ProjectCommandSet
     public IReadOnlyList<ProjectCommand> ToAccept { get; }
 
     /// <summary>
-    /// The <see cref="ProjectCommandSets.AgentSetSha256"/> of every usable agent-named command the start read, overridden or
-    /// not: what Accept stores, as <see cref="ProjectCommandSets.Effective"/> compares it. Null when there were none.
+    /// Every usable agent-named command the start read, overridden or not: what the agent set's hash covers, as
+    /// <see cref="ProjectCommandSets.Effective"/> compares it. Empty for a copy read back from the store, which holds only the
+    /// commands it used.
     /// </summary>
-    public string? AgentSetHash { get; init; }
+    public IReadOnlyList<ProjectCommandLine> AgentSet { get; init; } = [];
+
+    /// <summary>
+    /// Every command of the repository's file as copied, in its order, overridden or not: what the file's hash covers. Empty
+    /// when the copy has no file, or holds it without its commands.
+    /// </summary>
+    public IReadOnlyList<ProjectCommandLine> FileCommands { get; init; } = [];
+
+    /// <summary>The <see cref="ProjectCommandSets.AgentSetSha256"/> of <see cref="AgentSet"/>: what Accept stores. Null when it is empty.</summary>
+    public string? AgentSetHash => AgentSet.Count == 0 ? null : ProjectCommandSets.AgentSetSha256(AgentSet);
 
     /// <summary>Whether <paramref name="command"/> is listed and can be allowed for a thread (AC-5, AC-6).</summary>
     public static bool IsListed(ProjectCommand command)
@@ -123,24 +133,78 @@ public sealed class ProjectCommandSet
         return command.Accepted || command.Source is ProjectCommandSource.Detected or ProjectCommandSource.User;
     }
 
-    /// <summary>AC-7: this set with the repository file's and the agent's commands accepted, the rest as they were.</summary>
-    public ProjectCommandSet Accepted() =>
-        new([.. All.Select(command => command.Source is ProjectCommandSource.Repository or ProjectCommandSource.Agent ? command with { Accepted = true } : command)], RepositoryFile)
+    /// <summary>
+    /// AC-7 (review round 2, Minor 3): this set with the commands of each source whose hash <paramref name="asked"/> accepted
+    /// marked accepted, the rest as they were. The file's hash must be the copied file's; the agent set's must be this copy's
+    /// when it holds the set (a copy read back from the store does not, and cannot change while its card waits).
+    /// </summary>
+    public ProjectCommandSet Accepted(CommandsAsked asked)
+    {
+        ArgumentNullException.ThrowIfNull(asked);
+        bool file = asked.FileSha256 is string fileHash && string.Equals(fileHash, RepositoryFile?.Hash, StringComparison.Ordinal);
+        bool agents = asked.AgentSha256 is string agentHash && (AgentSet.Count == 0 || string.Equals(agentHash, AgentSetHash, StringComparison.Ordinal));
+        return new ProjectCommandSet(
+            [.. All.Select(command => (command.Source == ProjectCommandSource.Repository && file) || (command.Source == ProjectCommandSource.Agent && agents) ? command with { Accepted = true } : command)],
+            RepositoryFile)
         {
-            AgentSetHash = AgentSetHash,
+            AgentSet = AgentSet,
+            FileCommands = FileCommands,
         };
+    }
 
     /// <summary>The project's <c>.saffron/commands.yml</c> as the thread copied it (its bytes and SHA-256), or null when it had none.</summary>
     public DefinitionFileCopy? RepositoryFile { get; }
 
     public ProjectCommand? Find(string name) => _byName.GetValueOrDefault(name);
+
+    /// <summary>
+    /// AC-7 (review round 2, Major 1): what the acceptance card asks, or null when there is nothing to ask. A source is asked
+    /// about when one of its commands is to accept and the copy holds what its hash covers: the file's commands, or the whole
+    /// agent set. The card shows every line each asked hash covers, a line another source overrides marked so, and the hash is
+    /// taken from those same lines, so what is accepted is what was shown.
+    /// </summary>
+    public CommandsAsked? ToAsk()
+    {
+        bool askFile = ToAccept.Any(command => command.Source == ProjectCommandSource.Repository) && RepositoryFile is not null && FileCommands.Count > 0;
+        bool askAgents = ToAccept.Any(command => command.Source == ProjectCommandSource.Agent) && AgentSet.Count > 0;
+        if (!askFile && !askAgents)
+        {
+            return null;
+        }
+
+        List<CommandAsked> lines = [];
+        if (askFile)
+        {
+            lines.AddRange(FileCommands.Select(command => Asked(command, ProjectCommandSource.Repository)));
+        }
+
+        if (askAgents)
+        {
+            lines.AddRange(AgentSet.Select(command => Asked(command, ProjectCommandSource.Agent)));
+        }
+
+        return new CommandsAsked(
+            askFile ? RepositoryFile!.Hash : null,
+            askAgents ? ProjectCommandSets.AgentSetSha256(lines.Where(line => line.Source == ProjectCommandSource.Agent).Select(line => new ProjectCommandLine(line.Name, line.Line))) : null,
+            lines);
+    }
+
+    private CommandAsked Asked(ProjectCommandLine command, ProjectCommandSource source) =>
+        new(command.Name, command.Line, source, Find(command.Name) is ProjectCommand used && used.Source != source ? used.Source : null);
 }
 
 /// <summary>
 /// Feature 0034, AC-7: the content the acceptance card asks to accept for its project: the commands file's SHA-256 and the
 /// agent-named set's, each null when that part is not asked about.
 /// </summary>
-public sealed record CommandsAsked(string? FileSha256, string? AgentSha256);
+/// <param name="Lines">Every line the asked hashes cover, as the card shows them.</param>
+public sealed record CommandsAsked(string? FileSha256, string? AgentSha256, IReadOnlyList<CommandAsked> Lines);
+
+/// <summary>
+/// One line the acceptance card shows (AC-7): its name, line and source, and the source whose command of that name the
+/// thread uses instead, when another overrides it (null when it is the one used). Internal: a line is never logged.
+/// </summary>
+public sealed record CommandAsked(string Name, string Line, ProjectCommandSource Source, ProjectCommandSource? ShadowedBy);
 
 /// <summary>Feature 0034: the effective set by precedence, the rules every stored line must meet, and the agent-named set's hash.</summary>
 public static class ProjectCommandSets
@@ -218,7 +282,11 @@ public static class ProjectCommandSets
         }
 
         DefinitionFileCopy? file = repositoryFile is null ? null : new DefinitionFileCopy(CommandsFile.FileName, repositoryFile.Hash, repositoryFile.Bytes);
-        return new ProjectCommandSet(commands, file) { AgentSetHash = agentSet.Count > 0 ? AgentSetSha256(agentSet) : null };
+        return new ProjectCommandSet(commands, file)
+        {
+            AgentSet = agentSet,
+            FileCommands = [.. (repositoryFile?.Commands ?? new Dictionary<string, string>()).Select(command => new ProjectCommandLine(command.Key, command.Value))],
+        };
     }
 
     /// <summary>

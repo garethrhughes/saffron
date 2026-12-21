@@ -23,11 +23,11 @@ internal sealed partial class ThreadEngine
     private const string CommandsCardStep = "project-commands";
 
     /// <summary>
-    /// Whether a thread starting with <paramref name="set"/> asks first: it holds commands to accept, and it is an agent thread
-    /// (every command it holds is listed to it) or its workflow runs a project command.
+    /// Whether a thread starting with <paramref name="set"/> asks first: it has something to ask (<see cref="ProjectCommandSet.ToAsk"/>),
+    /// and it is an agent thread (every command it holds is listed to it) or its workflow runs a project command.
     /// </summary>
     private static bool AsksToAccept(ProjectCommandSet set, Definitions.LoadedWorkflow? workflow) =>
-        set.ToAccept.Count > 0 && (workflow is null || workflow.Workflow.ProjectCommands().Count > 0);
+        set.ToAsk() is not null && (workflow is null || workflow.Workflow.ProjectCommands().Count > 0);
 
     /// <summary>
     /// Stream C's entry point, and the start's: the thread's copy becomes <paramref name="set"/>, in memory and in the caller's
@@ -41,9 +41,11 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Asks the user to accept the copy's commands, when it holds any to accept: the card's <c>request</c>, naming the content
-    /// asked about, in the caller's command, and the card. Under the thread's lock. Returns false, writing nothing, when there
-    /// is nothing to accept.
+    /// Asks the user to accept the copy's commands, when it has something to ask (<see cref="ProjectCommandSet.ToAsk"/>): the
+    /// card's <c>request</c>, naming the content asked about and every line it covers, in the caller's command, and the card.
+    /// Under the thread's lock. Returns false, writing nothing, when there is nothing to ask: no command to accept, or a copy
+    /// that does not hold what a hash would cover (a copy read back from the store holds no agent set), which is the safe way
+    /// round, as nothing is then accepted.
     /// </summary>
     /// <remarks>
     /// For stream C (mid-thread): call it in the command that ends the step before the one to hold, with the workflow's cursor
@@ -54,31 +56,33 @@ internal sealed partial class ThreadEngine
     /// </remarks>
     private bool AskToAcceptCommands(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
     {
-        ProjectCommandSet set = entry.CommandSet;
-        if (set.ToAccept.Count == 0)
+        if (entry.CommandSet.ToAsk() is not CommandsAsked asked)
         {
             return false;
         }
 
-        CommandsAsked asked = new(
-            set.ToAccept.Any(command => command.Source == ProjectCommandSource.Repository) ? set.RepositoryFile?.Hash : null,
-            set.ToAccept.Any(command => command.Source == ProjectCommandSource.Agent) ? set.AgentSetHash : null);
-        RequestPayload payload = RequestPayload.ForProjectCommands(asked.FileSha256, asked.AgentSha256);
+        RequestPayload payload = RequestPayload.ForProjectCommands(asked);
         StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(payload, EventJson.Default.RequestPayload), stepExecutionId);
         ops.Add(new AppendEvent(request));
         entry.CommandsAsked = asked;
-        entry.GateCard = CommandsCardOf(set, request.Seq);
-        CommandsAskedLog(logger, set.ToAccept.Count, asked.FileSha256 is not null, asked.AgentSha256 is not null);
+        entry.GateCard = CommandsCardOf(asked, request.Seq);
+        CommandsAskedLog(logger, asked.Lines.Count, asked.FileSha256 is not null, asked.AgentSha256 is not null);
         return true;
     }
 
-    /// <summary>The card: each command to accept, its name and line drawn safe, and where it came from (DQ-237).</summary>
-    private static GateCard CommandsCardOf(ProjectCommandSet set, long requestSeq) =>
+    /// <summary>
+    /// The card: every line the asked hashes cover, its name and line drawn safe, where it came from, and the source used in
+    /// its place when another overrides it (DQ-237).
+    /// </summary>
+    private static GateCard CommandsCardOf(CommandsAsked asked, long requestSeq) =>
         new(requestSeq, CommandsCardStep, [], [GateAnswers.Accept, GateAnswers.NotNow])
         {
             Kind = GateCardKind.ProjectCommands,
-            Commands = [.. set.ToAccept.Select(command =>
-                new CommandToAccept(Text.HiddenCharacters.Replace(command.Name), Permissions.CommandRules.ForDisplay(command.Line), ProjectCommandSets.OriginOf(command.Source)))],
+            Commands = [.. asked.Lines.Select(line =>
+                new CommandToAccept(Text.HiddenCharacters.Replace(line.Name), Permissions.CommandRules.ForDisplay(line.Line), ProjectCommandSets.OriginOf(line.Source))
+                {
+                    ShadowedBy = line.ShadowedBy is ProjectCommandSource by ? ProjectCommandSets.OriginOf(by) : null,
+                })],
         };
 
     /// <summary>
@@ -98,20 +102,20 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// A thread that waited on the card when the app stopped: the card again, from its last <c>request</c> and the thread's copy.
-    /// False when that request is not the card's, and the thread is recovered as any other that needed the user.
+    /// A thread that waited on the card when the app stopped: the same card again, from its last <c>request</c>, which holds
+    /// every line it showed. False when that request is not the card's, or cannot be read, and the thread is recovered as any
+    /// other that needed the user.
     /// </summary>
     private async Task<bool> LoadCommandsQuestionAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredEvent> asked = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.Request], cancellationToken).ConfigureAwait(false);
-        if (asked.Count == 0 || ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload) is not { Kind: WorkflowDecisions.ProjectCommands } request
-            || entry.CommandSet.ToAccept.Count == 0)
+        if (asked.Count == 0 || ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload)?.AskedCommands() is not CommandsAsked question)
         {
             return false;
         }
 
-        entry.CommandsAsked = new CommandsAsked(request.FileSha256, request.AgentSha256);
-        entry.GateCard = CommandsCardOf(entry.CommandSet, asked[0].Seq);
+        entry.CommandsAsked = question;
+        entry.GateCard = CommandsCardOf(question, asked[0].Seq);
         return true;
     }
 
@@ -127,12 +131,17 @@ internal sealed partial class ThreadEngine
             return SendBlock.ThreadBusy;
         }
 
-        (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
         bool agentThread;
+        bool ownStep;
         lock (entry.Gate)
         {
             agentThread = entry.Workflow is null;
+            ownStep = entry.Workflow is { Current: Workflows.RunBlock or Workflows.ReportBlock };
         }
+
+        // Review round 2, Minor 6: as ContinueAsync does, a run or report step at the cursor never uses the provider, so only
+        // an agent's step checks it; the folder is checked either way, under the lock below.
+        (RuntimeApproval? approval, SendBlock block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
 
         // An agent thread's first turn is sent the message it was started with, which the start stored.
         string? typed = agentThread ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
@@ -152,6 +161,11 @@ internal sealed partial class ThreadEngine
                 || card.RequestSeq != requestSeq || entry.CommandsAsked is not CommandsAsked asked || (agentThread && typed is null))
             {
                 return SendBlock.ThreadBusy;
+            }
+
+            if (ownStep)
+            {
+                block = WorkspaceBlock(entry);
             }
 
             if (block != SendBlock.None)
@@ -180,7 +194,7 @@ internal sealed partial class ThreadEngine
                     ops.Add(new AcceptAgentProjectCommands(projectId, agents));
                 }
 
-                ReplaceCommandCopy(entry, entry.CommandSet.Accepted(), ops);
+                ReplaceCommandCopy(entry, entry.CommandSet.Accepted(asked), ops);
             }
 
             entry.GateCard = null;

@@ -491,7 +491,18 @@ public static class EventProjection
             RegistryUse? registries = payload.Reached is null && payload.Refused is null
                 ? null
                 : new RegistryUse(payload.Reached ?? [], payload.ReachedMore ?? 0, payload.Refused ?? [], payload.RefusedMore ?? 0);
-            return call with { Status = StatusOf(payload.Outcome), Tail = tail, Decision = ToolDecisions.Parse(payload.Decision), Network = payload.Network == true, Registries = registries };
+            return call with
+            {
+                Status = StatusOf(payload.Outcome),
+                Tail = tail,
+                Decision = ToolDecisions.Parse(payload.Decision),
+                Network = payload.Network == true,
+                Registries = registries,
+
+                // Feature 0034, AC-9 (review round 2, suggestion 8): an agent's call of a listed line learns its source only when
+                // Saffron decides it, so its result says it.
+                CommandOrigin = call.CommandOrigin ?? Projects.ProjectCommandSets.OriginNamed(payload.Source),
+            };
         }
         catch (JsonException)
         {

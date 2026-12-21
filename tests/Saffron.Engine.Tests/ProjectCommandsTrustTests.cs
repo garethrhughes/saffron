@@ -4,6 +4,7 @@ using Saffron.Contracts.Workspace;
 using Saffron.Core.Git;
 using Saffron.Core.Projects;
 using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
@@ -205,6 +206,21 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         _fixture.Provider.Requests.Single().UserMessage.ShouldContain(Line);
     }
 
+    [Fact]
+    public async Task An_agent_sets_commands_accepted_on_the_card_are_listed_in_the_first_turns_preamble()
+    {
+        // Review round 2, Major 2: Accept marks the agent's commands accepted, not only the file's.
+        await ArrangeAsync(Source.Agent, accepted: false);
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
+
+        ThreadId thread = await StartAgentThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await PastTheCardAsync(thread, view, GateAnswers.Accept);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        _fixture.Provider.Requests.Single().UserMessage.ShouldContain(Line);
+    }
+
     // --- AC-7: the acceptance card
 
     [Fact]
@@ -286,6 +302,101 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
 
         ProjectCommandsState state = (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).State;
         (state.AcceptedFileSha256, state.AcceptedAgentSha256).ShouldBe((Sha256(File), ProjectCommandSets.AgentSetSha256([new("build", "make")])));
+    }
+
+    [Fact]
+    public async Task The_card_shows_an_agent_line_the_file_overrides_as_well_since_accepting_its_set_trusts_it()
+    {
+        // Review round 2, Major 1: the agent set's hash covers its test line though the file's test hides it, so the card
+        // shows that line too, marked; accepted and the file then deleted, the next thread lists only what was shown.
+        WorkflowFiles.Write(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"), "test: \"echo mine\"\n");
+        await StartAndAddAsync();
+        await _fixture.Store.WriteAsync(
+            new WriteCommand([new SetAgentProjectCommands(_projectId, [new ProjectCommandLine("check", Line), new ProjectCommandLine("test", "echo never-shown")])], Flush: true), Token);
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
+
+        ThreadId first = await StartAgentThreadAsync();
+        await using (ThreadView view = _fixture.Observe(first))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+            view.Gate!.Commands.ShouldBe(
+            [
+                new CommandToAccept("test", "echo mine", ProjectCommandOrigin.Repository),
+                new CommandToAccept("check", Line, ProjectCommandOrigin.Agent),
+                new CommandToAccept("test", "echo never-shown", ProjectCommandOrigin.Agent) { ShadowedBy = ProjectCommandOrigin.Repository },
+            ]);
+            await PastTheCardAsync(first, view, GateAnswers.Accept);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        System.IO.File.Delete(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"));
+        ThreadId second = await StartAgentThreadAsync();
+        await using (ThreadView view = _fixture.Observe(second))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.Provider.Requests[^1].UserMessage.ShouldContain("echo never-shown");
+        _fixture.Column($"SELECT kind FROM event WHERE thread_id = '{second.Value}' AND kind = 'request'").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_restart_while_the_card_waits_shows_the_same_lines_shadowed_ones_too()
+    {
+        WorkflowFiles.Write(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"), "test: \"echo mine\"\n");
+        await StartAndAddAsync();
+        await _fixture.Store.WriteAsync(
+            new WriteCommand([new SetAgentProjectCommands(_projectId, [new ProjectCommandLine("check", Line), new ProjectCommandLine("test", "echo never-shown")])], Flush: true), Token);
+        ThreadId thread = await StartAgentThreadAsync();
+        IReadOnlyList<CommandToAccept> shown;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+            shown = view.Gate!.Commands;
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Gate is not null);
+
+        (again.Gate!.Commands.SequenceEqual(shown), shown.Count).ShouldBe((true, 3));
+    }
+
+    [Fact]
+    public async Task Accept_at_a_run_step_does_not_check_the_provider_which_the_step_never_uses()
+    {
+        // Review round 2, Minor 6: as Run it again at a run step does not (DQ-183).
+        await ArrangeAsync(Source.Repository, accepted: false);
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is { Kind: GateCardKind.ProjectCommands });
+        await _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, Token);
+
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        view.Approval!.Source!.ProjectCommand.ShouldBe("check");
+    }
+
+    [Fact]
+    public async Task Accept_before_an_agent_step_checks_the_provider_and_keeps_the_card()
+    {
+        Flow("""
+            name: Checked
+            steps:
+              - agent: developer
+            """);
+        WorkflowFiles.Write(Path.Combine(Project, AppIdentity.ProjectFolderName, "commands.yml"), File);
+        await StartAndAddAsync();
+        ThreadId thread = await StartAgentThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is { Kind: GateCardKind.ProjectCommands });
+        await _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, Token);
+
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.CredentialMissing);
+
+        view.Gate.ShouldNotBeNull();
     }
 
     [Fact]
@@ -518,6 +629,67 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
 
         view.Approval!.Source!.Origin.ShouldBe(ProjectCommandOrigin.Detected);
+    }
+
+    [Fact]
+    public async Task An_agents_call_of_a_listed_line_says_where_it_came_from_on_its_row()
+    {
+        // Review round 2, suggestion 8: the row says it too, as the card does.
+        await ArrangeAsync(Source.Detected, accepted: true);
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(Ending(Running(FakeAsk.Command("c1", Line).Request, reply), ("c1", reply.Task)));
+
+        ThreadId thread = await StartAgentThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+    }
+
+    [Fact]
+    public async Task An_agents_call_of_a_listed_line_keeps_its_source_on_its_row_after_a_restart()
+    {
+        await ArrangeAsync(Source.Detected, accepted: true);
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(Ending(Running(FakeAsk.Command("c1", Line).Request, reply), ("c1", reply.Task)));
+        ThreadId thread = await StartAgentThreadAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.Done);
+
+        await _fixture.RestartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+
+        view.ToolCalls.Single().CommandOrigin.ShouldBe(ProjectCommandOrigin.Detected);
+    }
+
+    [Fact]
+    public async Task An_agents_call_of_an_unlisted_line_has_no_source_on_its_row()
+    {
+        await ArrangeAsync(Source.Repository, accepted: true);
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(Ending(Running(FakeAsk.Command("c1", "true && echo other").Request, reply), ("c1", reply.Task)));
+
+        ThreadId thread = await StartAgentThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        view.ToolCalls.Single().CommandOrigin.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_line_listed_under_two_names_is_offered_by_the_one_that_can_be()
+    {
+        // Review round 2, Minor 5: the file's check is not in the last commit, but the user's own build holds the same line.
+        await ArrangeAsync(Source.Repository, accepted: true, committed: "check: other\n");
+        await _fixture.Store.WriteAsync(new WriteCommand([new SetUserProjectCommand(_projectId, "build", Line)], Flush: true), Token);
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(Ending(Running(FakeAsk.Command("c1", Line).Request, reply), ("c1", reply.Task)));
+
+        ThreadId thread = await StartAgentThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        (view.Approval!.Offer, view.Approval.Source!.ProjectCommand, view.Approval.Source.Origin).ShouldBe((ApprovalOfferKind.ForThread, "build", ProjectCommandOrigin.User));
     }
 
     [Fact]

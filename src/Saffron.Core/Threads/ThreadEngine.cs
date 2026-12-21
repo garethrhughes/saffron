@@ -1698,7 +1698,8 @@ internal sealed partial class ThreadEngine(
         ToolResultPayload payload = new(
             result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision), network ? true : null,
             registries is null ? null : [.. registries.Reached], registries?.ReachedMore is > 0 ? registries.ReachedMore : null,
-            registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null);
+            registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null,
+            open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
         ValueTask written;
         using (entry.Enter())
         {
@@ -1724,7 +1725,7 @@ internal sealed partial class ThreadEngine(
             bool network = entry.Networked.Contains(open.CallId);
             ToolResultPayload payload = new(
                 open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, Decision: ToolDecisions.Of(decision),
-                Network: network ? true : null);
+                Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
             Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision, network) { CommandOrigin = open.Origin }));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;

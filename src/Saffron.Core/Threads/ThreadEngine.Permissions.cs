@@ -379,11 +379,30 @@ internal sealed partial class ThreadEngine
 
         // Feature 0034, AC-6: only a listed project command can earn a thread rule; feature 0026, round 3 (infosec R2-1): one
         // from the project's file only while the last commit lists it too.
-        Projects.ProjectCommand? named = runStep is null ? ListedCommandOf(entry, request, folders) : ListedByName(entry, runStep.Source.ProjectCommand);
-        LastCommit? lastCommit = named is { Source: Projects.ProjectCommandSource.Repository } && request.Command is string line
-            ? await LastCommitOfAsync(entry, named.Name, line, cancellationToken).ConfigureAwait(false)
-            : null;
-        bool committed = named is not null && OffersThreadRule(named, lastCommit);
+        // Review round 2, Minor 5: of the listed commands whose line an agent's call runs, the first that can be offered the
+        // thread rule, or else the first.
+        IReadOnlyList<Projects.ProjectCommand> candidates = runStep is null
+            ? ListedCommandsOf(entry, request, folders)
+            : ListedByName(entry, runStep.Source.ProjectCommand) is Projects.ProjectCommand byName ? [byName] : [];
+        Projects.ProjectCommand? named = candidates.Count > 0 ? candidates[0] : null;
+        LastCommit? lastCommit = null;
+        bool committed = false;
+        foreach (Projects.ProjectCommand candidate in candidates)
+        {
+            LastCommit? candidateCommit = candidate.Source == Projects.ProjectCommandSource.Repository && request.Command is string line
+                ? await LastCommitOfAsync(entry, candidate.Name, line, cancellationToken).ConfigureAwait(false)
+                : null;
+            if (OffersThreadRule(candidate, candidateCommit))
+            {
+                (named, lastCommit, committed) = (candidate, candidateCommit, true);
+                break;
+            }
+
+            if (ReferenceEquals(candidate, named))
+            {
+                lastCommit = candidateCommit;
+            }
+        }
         PendingApproval? pending = null;
         PermissionEvaluation evaluation;
         ThreadRow? row = null;
@@ -397,9 +416,18 @@ internal sealed partial class ThreadEngine
             }
 
             List<WriteOp> ops = [];
-            // Feature 0034, AC-9: a run step's row says where its project command came from.
-            ProjectCommandOrigin? origin = runStep?.Source is { ProjectCommand: not null } from ? from.Origin : null;
+            // Feature 0034, AC-9: a run step's row says where its project command came from; review round 2, suggestion 8: so does
+            // an agent's call of a listed line that is the project's command, as its card does.
+            ProjectCommandOrigin? origin = runStep is not null
+                ? runStep.Source is { ProjectCommand: not null } from ? from.Origin : null
+                : committed ? Projects.ProjectCommandSets.OriginOf(named!.Source) : null;
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin);
+            if (origin is not null && call.Origin is null)
+            {
+                // An agent's call was opened as the provider reported it, before Saffron knew whose line it runs; its result keeps it.
+                call = call with { Origin = origin };
+                entry.OpenCalls[request.CallId] = call;
+            }
 
             // Feature 0026, AC-4 (round 2): an agent's call of a listed line is the project's command, as a run step's is; round 3:
             // only while the last commit lists it, or it is asked as an ordinary command (a run step's, every time).
@@ -484,23 +512,23 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Feature 0026, AC-4 (round 2, extending ADR 0067 point 6): the name of the thread's listed project command whose line an
-    /// agent's run tool call runs byte for byte. The line is the thread's copy of the project's file, not the agent's. Null
-    /// when none matches; when the call is not the run tool's (no <paramref name="folders"/>) or starts anywhere but the
+    /// Feature 0026, AC-4 (round 2, extending ADR 0067 point 6): the thread's listed project commands whose line an agent's
+    /// run tool call runs byte for byte, in the copy's order (feature 0034: more than one name can hold a line). The line is
+    /// the thread's copy, not the agent's. None when none matches; when the call is not the run tool's (no <paramref name="folders"/>) or starts anywhere but the
     /// working folder (round 3, infosec R2-2); and when its input is not plainly the run tool's (<see cref="IsPlainRunInput"/>).
     /// </summary>
-    private static Projects.ProjectCommand? ListedCommandOf(ThreadEntry entry, PermissionRequest request, CommandFolders? folders)
+    private static IReadOnlyList<Projects.ProjectCommand> ListedCommandsOf(ThreadEntry entry, PermissionRequest request, CommandFolders? folders)
     {
         if (request.Effect != ToolEffect.Runs || request.Command is not string command || folders is null || request.Flags.HasFlag(PermissionFlags.Network)
             || !string.Equals(folders.Start, folders.Working, StringComparison.Ordinal) || !IsPlainRunInput(request.InputJson))
         {
-            return null;
+            return [];
         }
 
-        // Feature 0034, AC-6: only a listed command's line (ADR 0074 point 7), whatever its source.
+        // Feature 0034, AC-6: only a listed command's line (ADR 0074 point 7), whatever its source, in the copy's order.
         lock (entry.Gate)
         {
-            return entry.CommandSet.All.FirstOrDefault(listed => Projects.ProjectCommandSet.IsListed(listed) && string.Equals(listed.Line, command, StringComparison.Ordinal));
+            return [.. entry.CommandSet.All.Where(listed => Projects.ProjectCommandSet.IsListed(listed) && string.Equals(listed.Line, command, StringComparison.Ordinal))];
         }
     }
 
@@ -609,6 +637,8 @@ internal sealed partial class ThreadEngine
     internal static bool OffersThreadRule(Projects.ProjectCommand command, LastCommit? lastCommit)
     {
         ArgumentNullException.ThrowIfNull(command);
+
+        // Defence in depth (review round 2, Minor 5): every caller passes a listed command already.
         return Projects.ProjectCommandSet.IsListed(command)
             && OffersThreadRule(command.Name, command.Source == Projects.ProjectCommandSource.Repository ? lastCommit ?? LastCommit.None : LastCommit.Lists);
     }

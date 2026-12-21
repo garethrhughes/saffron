@@ -304,6 +304,17 @@ public sealed class QuestionCardTests : IDisposable
         ]);
     }
 
+    [Theory]
+    [InlineData(ProjectCommandOrigin.Repository, "Named by an agent. Not used while this project's .saffron/commands.yml sets this name.")]
+    [InlineData(ProjectCommandOrigin.User, "Named by an agent. Not used while your own command sets this name.")]
+    public void A_command_another_source_overrides_says_so_after_where_it_came_from(ProjectCommandOrigin by, string note)
+    {
+        // Review round 2, Major 1 (PLACEHOLDER words, DQ-237): Accept trusts it too, so the card shows it, marked.
+        GateCardRow card = new(Commands with { Commands = [new CommandToAccept("test", "echo never-shown", ProjectCommandOrigin.Agent) { ShadowedBy = by }] }, (_, _) => Task.CompletedTask);
+
+        card.Fields.Single().Note.ShouldBe(note);
+    }
+
     [Fact]
     public void The_commands_card_offers_accept_filled_and_not_now_raised_and_no_stop()
     {

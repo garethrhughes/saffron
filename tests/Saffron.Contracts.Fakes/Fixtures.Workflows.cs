@@ -169,7 +169,7 @@ public static partial class Fixtures
         return world;
     }
 
-    /// <summary>Feature 0034, AC-7: the acceptance card, a command from the project's file and one an agent named, before any step.</summary>
+    /// <summary>Feature 0034, AC-7: the acceptance card, a command from the project's file and two an agent named, one of them overridden by the file, before any step.</summary>
     private static FakeWorld WithCommandsCard(TimeProvider? time)
     {
         FakeWorld world = ActiveThread(time);
@@ -181,6 +181,7 @@ public static partial class Fixtures
             [
                 new CommandToAccept("test", "dotnet test Saffron.slnx", ProjectCommandOrigin.Repository),
                 new CommandToAccept("lint", "dotnet format Saffron.slnx --verify-no-changes", ProjectCommandOrigin.Agent),
+                new CommandToAccept("test", "dotnet test", ProjectCommandOrigin.Agent) { ShadowedBy = ProjectCommandOrigin.Repository },
             ],
         };
         world.Threads.AddThread(header, WorkflowItems.Take(1), new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, gate: card);

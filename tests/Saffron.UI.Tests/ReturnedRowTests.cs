@@ -134,6 +134,17 @@ public sealed class ReturnedRowTests : IDisposable
     }
 
     [Fact]
+    public void A_literal_value_with_no_note_draws_only_its_line()
+    {
+        // Review round 2, Minor 7: a returned block's value field is drawn as before the note was drawn for values.
+        ReturnedRow row = new(new ReturnedItem(3, [new ReturnedField("exit_code", ReturnedValueKind.Value, ["0"])]));
+
+        Label[] shown = [.. Labels(Bound(row)).Where(label => label.IsVisible).SkipWhile(label => label.Text != "exit_code").Skip(1)];
+
+        shown.Select(label => label.Text).ShouldBe(["0"]);
+    }
+
+    [Fact]
     public void A_literal_values_note_is_drawn_in_the_secondary_ink_above_it()
     {
         // Feature 0034, AC-7: the acceptance card says where each command came from as its field's note.

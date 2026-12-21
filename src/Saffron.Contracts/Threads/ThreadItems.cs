@@ -262,7 +262,11 @@ public enum ProjectCommandOrigin
 }
 
 /// <summary>Feature 0034, AC-7: one command the acceptance card lists: its name and its one line, drawn as data, and where it came from.</summary>
-public sealed record CommandToAccept(string Name, string Line, ProjectCommandOrigin Origin);
+public sealed record CommandToAccept(string Name, string Line, ProjectCommandOrigin Origin)
+{
+    /// <summary>The source whose command of this name the thread uses instead (review round 2, Major 1); null when this one is used.</summary>
+    public ProjectCommandOrigin? ShadowedBy { get; init; }
+}
 
 /// <summary>The user's answer to the approval card.</summary>
 /// <remarks>

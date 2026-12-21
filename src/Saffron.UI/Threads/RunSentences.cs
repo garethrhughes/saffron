@@ -400,6 +400,17 @@ public static class RunSentences
     /// <inheritdoc cref="AcceptCommands"/>
     public const string NotNow = "Not now";
 
+    /// <summary>
+    /// PLACEHOLDER (DQ-237; review round 2, Major 1): after a card's line another source overrides, which Accept trusts too.
+    /// </summary>
+    public static string ShadowedNote(ProjectCommandOrigin by) => by switch
+    {
+        ProjectCommandOrigin.User => "Not used while your own command sets this name.",
+        ProjectCommandOrigin.Detected => "Not used while Saffron's detected command sets this name.",
+        ProjectCommandOrigin.Agent => "Not used while an agent's command sets this name.",
+        _ => $"Not used while this project's {AppIdentity.ProjectFolderName}/commands.yml sets this name.",
+    };
+
     /// <summary>PLACEHOLDER (DQ-238; feature 0034, AC-9): where a project command came from, one sentence per source.</summary>
     public static string CommandSource(ProjectCommandOrigin origin) => CommandSourceWords(origin) + ".";
 
