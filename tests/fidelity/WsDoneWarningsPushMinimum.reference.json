@@ -1,6 +1,6 @@
 {
  "frame": "WsDone with its warnings and push's at the minimum window (no frame)",
- "title": "The same at 960 by 640: the body keeps its 96 px floor and the strip scrolls itself.",
+ "title": "The same at 960 by 640: every warning wholly over the footer; the body shrinks and scrolls.",
  "viewport": {
   "w": 960,
   "h": 640
@@ -19,7 +19,7 @@
    "tag": "span",
    "label": "commit rule line",
    "x": 557,
-   "y": 425.4,
+   "y": 401,
    "w": 387,
    "h": 18
   },
@@ -27,7 +27,7 @@
    "tag": "span",
    "label": "commit hooks line",
    "x": 557,
-   "y": 447.4,
+   "y": 423,
    "w": 387,
    "h": 18
   },
@@ -35,7 +35,7 @@
    "tag": "span",
    "label": "pre-push line",
    "x": 557,
-   "y": 469.4,
+   "y": 445,
    "w": 387,
    "h": 18
   },
@@ -43,7 +43,7 @@
    "tag": "span",
    "label": "commit attributes line",
    "x": 557,
-   "y": 491.4,
+   "y": 467,
    "w": 387,
    "h": 35
   },
@@ -51,7 +51,7 @@
    "tag": "span",
    "label": "commit commands line",
    "x": 557,
-   "y": 530.4,
+   "y": 506,
    "w": 387,
    "h": 35
   },
@@ -61,15 +61,15 @@
    "x": 541,
    "y": 322.4,
    "w": 419,
-   "h": 95
+   "h": 70
   },
   {
    "tag": "div",
    "label": "commit status",
    "x": 541,
-   "y": 417.4,
+   "y": 393,
    "w": 419,
-   "h": 131
+   "h": 156
   },
   {
    "tag": "div",

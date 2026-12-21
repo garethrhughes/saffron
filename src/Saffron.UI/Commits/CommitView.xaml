@@ -22,7 +22,7 @@
         <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="0">
 
             <!-- Line 114: the title and View the whole diff; the close button of the panel over the thread after them. -->
-            <Grid x:Name="HeaderRow" Grid.Row="0" Padding="{x:Static d:Metrics+CommitPanel.HeaderPadding}" ColumnDefinitions="*,Auto"
+            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+CommitPanel.HeaderPadding}" ColumnDefinitions="*,Auto"
                   ColumnSpacing="{x:Static d:Metrics+CommitPanel.HeaderGap}">
                 <Label Grid.Column="0" d:DesignId.Id="h2:Commit" Text="{x:Static m:CommitSentences.Title}" Style="{StaticResource Text.BodySemibold}"
                        TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
@@ -40,7 +40,7 @@
             </Grid>
 
             <!-- Lines 117 to 123: the files, mono 12; A in ok. -->
-            <VerticalStackLayout x:Name="FileList" Grid.Row="1" Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}">
+            <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}">
               <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="m:CommitFileRow">
@@ -207,11 +207,10 @@
 
             <!-- DQ-211, DQ-217, DQ-220: what Commit waits for, a refusal, or the commit made; DQ-214, DQ-215: the hooks run outside the
                  sandbox, changes to hooks or attributes; DQ-240: a change to .saffron/commands.yml. Over the footer, never scrolled
-                 away (reviewer, Major 4). Its height stops where the body would keep less than its floor, and then it scrolls itself
-                 (review of stream C, minor 9). Its height is set from the code-behind, as the lines' or the panel's change: a scroll view
-                 in an Auto row is not sized by its content on GTK4. -->
-            <ScrollView x:Name="StatusScroll" Grid.Row="3" Orientation="Vertical" IsVisible="{Binding ShowsStatus}" d:DesignId.Id="div:commit status">
-            <VerticalStackLayout x:Name="StatusLines" Padding="{x:Static d:Metrics+CommitPanel.StatusPadding}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}">
+                 away (reviewer, Major 4). Every line keeps its full height: on a short panel the body over it shrinks and scrolls,
+                 never the warnings (decided on record, re-review of stream C). -->
+            <VerticalStackLayout Grid.Row="3" Padding="{x:Static d:Metrics+CommitPanel.StatusPadding}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}"
+                                 IsVisible="{Binding ShowsStatus}" d:DesignId.Id="div:commit status">
                 <Label d:DesignId.Id="span:commit rule line" Text="{Binding RuleLine}" IsVisible="{Binding ShowsRuleLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label d:DesignId.Id="span:commit hooks line" Text="{Binding HooksLine}" IsVisible="{Binding ShowsHooksLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label d:DesignId.Id="span:pre-push line" Text="{Binding PrePushLine}" IsVisible="{Binding ShowsPrePushLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
@@ -226,12 +225,11 @@
                 <!-- DQ-246: while a push is under way. -->
                 <Label Text="{Binding PushProgressLine}" IsVisible="{Binding IsPushing}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
             </VerticalStackLayout>
-            </ScrollView>
 
             <!-- Lines 135 to 138: the footer. At a publish stop (feature 0035, AC-2; DQ-248, provisional), a line over it with Stop, the
                  gate's ghost, and Finish without publishing: the footer's own line has no room for two more beside Commit. -->
             <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+CommitPanel.Rule}" Color="{DynamicResource Color.BorderColor}" />
-            <VerticalStackLayout x:Name="Footer" Grid.Row="5" Padding="{x:Static d:Metrics+CommitPanel.FooterPadding}" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}"
+            <VerticalStackLayout Grid.Row="5" Padding="{x:Static d:Metrics+CommitPanel.FooterPadding}" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}"
                                  d:DesignId.Id="div:commit footer">
             <HorizontalStackLayout HorizontalOptions="End" Spacing="{x:Static d:Metrics+CommitPanel.FooterGap}" IsVisible="{Binding IsPublishStop}">
                 <c:ContentButton Variant="CardGhost" d:DesignId.Id="button:Stop at publish" VerticalOptions="Center" IsEnabled="{Binding CanAnswerPublish}"

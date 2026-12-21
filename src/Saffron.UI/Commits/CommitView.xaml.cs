@@ -11,29 +11,6 @@ public sealed partial class CommitView : ContentView
     public CommitView()
     {
         InitializeComponent();
-        SizeChanged += CapStatus;
-        HeaderRow.SizeChanged += CapStatus;
-        FileList.SizeChanged += CapStatus;
-        Footer.SizeChanged += CapStatus;
-        StatusLines.SizeChanged += CapStatus;
-    }
-
-    /// <summary>
-    /// The strip over the footer is as tall as its lines until the body would keep less than its floor, then scrolls (review of stream C,
-    /// minor 9). GTK4 does not size a scroll view in an Auto row by its content, so its height is set here.
-    /// </summary>
-    private void CapStatus(object? sender, EventArgs e)
-    {
-        if (Height <= 0)
-        {
-            return;
-        }
-
-        double height = Math.Min(StatusLines.Height, CommitLayout.StatusMaximum(Height, HeaderRow.Height + FileList.Height, Footer.Height));
-        if (height > 0 && Math.Abs(StatusScroll.HeightRequest - height) >= 0.5)
-        {
-            StatusScroll.HeightRequest = height;
-        }
     }
 
     /// <summary>A push started: the keyboard moves to Cancel, which takes the primary button's place (review of stream C, minor 10).</summary>

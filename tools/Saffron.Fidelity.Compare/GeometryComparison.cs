@@ -86,7 +86,27 @@ public static class GeometryComparison
             }
         }
 
-        return new ComparisonResult(compared);
+        return new ComparisonResult([.. compared.Select((element, index) => HeldAbove(element, expectations.Elements[index], dump))]);
+    }
+
+    /// <summary>A box judged in its place that runs past the top of the element it must be over is a defect all the same.</summary>
+    private static ComparedElement HeldAbove(ComparedElement element, Expectation expectation, IReadOnlyList<DumpElement> dump)
+    {
+        if (expectation.Above is not { } above || element.Verdict == Verdict.Missing)
+        {
+            return element;
+        }
+
+        DumpElement[] edges = [.. dump.Where(candidate => candidate.Id == above && candidate.Visible)];
+        if (edges.Length != 1)
+        {
+            return element with { Verdict = Verdict.Missing, Detail = $"'{above}', which it must be over, is not visible in the dump once" };
+        }
+
+        double past = element.App!.Value.Y + element.App.Value.H - edges[0].Y;
+        return past <= Epsilon
+            ? element
+            : element with { Verdict = Verdict.Miss, Detail = FormattableString.Invariant($"{element.Detail}; ends {past:0.###} below the top of '{above}'") };
     }
 
     /// <summary>"tag:label" to box; the nth duplicate is also "tag:label#n" (the first is both).</summary>

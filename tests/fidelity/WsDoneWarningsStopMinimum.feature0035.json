@@ -1,27 +1,33 @@
 {
   "frame": "WsDone with its warnings at a publish stop at the minimum window (no frame)",
-  "note": "Feature 0035, review of stream C, minor 9, on the changes-ws-done-warnings-stop fixture at 960 by 640: the same at a workflow's publish stop, with Stop and Finish without publishing over the footer's line (DQ-248 provisional). A REGRESSION GUARD, not a designer frame. The warnings stay over the footer, the body keeps at least its 96 px floor while the strip (div:commit status) scrolls itself and the footer's two lines are pinned.",
+  "note": "Feature 0035, review of stream C, minor 9, on the changes-ws-done-warnings-stop fixture at 960 by 640: the same at a workflow's publish stop, with Stop and Finish without publishing over the footer's line (DQ-248 provisional). A REGRESSION GUARD, not a designer frame. Every warning stays wholly in view over the footer; the body (div:commit body) is what shrinks, and scrolls to the message box; the footer's two lines are pinned. Each line and the strip carry 'above': the footer, so a line clipped under it fails whatever its box (re-review of stream C).",
   "elements": [
     {
-      "id": "span:commit rule line"
+      "id": "span:commit rule line",
+      "above": "div:commit footer"
     },
     {
-      "id": "span:commit hooks line"
+      "id": "span:commit hooks line",
+      "above": "div:commit footer"
     },
     {
-      "id": "span:pre-push line"
+      "id": "span:pre-push line",
+      "above": "div:commit footer"
     },
     {
-      "id": "span:commit attributes line"
+      "id": "span:commit attributes line",
+      "above": "div:commit footer"
     },
     {
-      "id": "span:commit commands line"
+      "id": "span:commit commands line",
+      "above": "div:commit footer"
     },
     {
       "id": "div:commit body"
     },
     {
-      "id": "div:commit status"
+      "id": "div:commit status",
+      "above": "div:commit footer"
     },
     {
       "id": "div:commit footer"

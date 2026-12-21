@@ -19,7 +19,7 @@
    "tag": "span",
    "label": "commit rule line",
    "x": 557,
-   "y": 425.4,
+   "y": 423,
    "w": 387,
    "h": 18
   },
@@ -27,7 +27,7 @@
    "tag": "span",
    "label": "commit hooks line",
    "x": 557,
-   "y": 447.4,
+   "y": 445,
    "w": 387,
    "h": 18
   },
@@ -35,7 +35,7 @@
    "tag": "span",
    "label": "commit attributes line",
    "x": 557,
-   "y": 469.4,
+   "y": 467,
    "w": 387,
    "h": 35
   },
@@ -43,7 +43,7 @@
    "tag": "span",
    "label": "commit commands line",
    "x": 557,
-   "y": 508.4,
+   "y": 506,
    "w": 387,
    "h": 35
   },
@@ -53,7 +53,7 @@
    "x": 541,
    "y": 322.4,
    "w": 419,
-   "h": 95
+   "h": 92
   },
   {
    "tag": "div",

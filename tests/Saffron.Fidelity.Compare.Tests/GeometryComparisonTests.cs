@@ -237,4 +237,35 @@ public sealed class GeometryComparisonTests
             [new DumpElement("header:Thread", true, 304, 44, 1136, 58)],
             new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Anchor: "header:Top")])).Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
     }
+
+    // Review of feature 0035 stream C: a box in its place can still lie below the edge it must be over (a clipped warning).
+
+    private static ComparedElement JudgeAbove(double belowY) =>
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Thread", true, 304, 44, 1136, 58), new DumpElement("div:footer", true, 304, belowY, 1136, 40)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Above: "div:footer")])).Elements.ShouldHaveSingleItem();
+
+    [Fact]
+    public void A_box_that_ends_at_or_over_the_edge_it_must_be_over_is_judged_as_usual()
+    {
+        JudgeAbove(belowY: 102).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Fact]
+    public void A_box_in_its_place_that_runs_past_the_edge_it_must_be_over_is_a_defect()
+    {
+        ComparedElement judged = JudgeAbove(belowY: 101);
+
+        (judged.Verdict, judged.Detail.Contains("div:footer", StringComparison.Ordinal)).ShouldBe((Verdict.Miss, true));
+    }
+
+    [Fact]
+    public void An_edge_missing_from_the_dump_is_missing()
+    {
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Thread", true, 304, 44, 1136, 58)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Thread", Above: "div:footer")])).Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
+    }
 }
