@@ -38,6 +38,13 @@ public static class GitCommands
             ? [NoPager, GitDir + gitDirectory, "config", "--list", "--includes", "--show-scope", "-z"]
             : [NoPager, GitDir + gitDirectory, WorkTree + workTree, "config", "--list", "--includes", "--show-scope", "-z"];
 
+    /// <summary>
+    /// As <see cref="ConfigScanAt"/>, with each entry's origin (the file it came from): the push's scan, which refuses a configuration file
+    /// inside the work tree (infosec over feature 0035, M-2). Entries are a scope, the origin, then the key and value, each ended by a NUL.
+    /// </summary>
+    public static IReadOnlyList<string> ConfigScanWithOriginsAt(string gitDirectory, string workTree) =>
+        [NoPager, GitDir + gitDirectory, WorkTree + workTree, "config", "--list", "--includes", "--show-origin", "--show-scope", "-z"];
+
     public static IReadOnlyList<string> Bases(string commonDirectory) =>
         [NoPager, GitDir + commonDirectory, "for-each-ref", "--sort=-committerdate", $"--count={MostBases}", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)", "refs/heads", "refs/remotes"];
 
@@ -341,6 +348,16 @@ public static class GitCommands
     public static string PushRefspec(string branch, string destination) => HeadsRef + branch + ":" + HeadsRef + destination;
 
     private const string NoVerify = "--no-verify";
+
+    /// <summary>
+    /// Every URL a push to <paramref name="remote"/> goes to, one a line, as git works it out: <c>pushurl</c> over <c>url</c>, with
+    /// <c>insteadOf</c> and <c>pushInsteadOf</c> applied (infosec over feature 0035, M-2 and L-4). Reads the configuration only.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name breaks git's ref-name rules or starts with <c>-</c>.</exception>
+    public static IReadOnlyList<string> PushUrls(string gitDirectory, string workTree, string remote) =>
+        IsPushName(remote)
+            ? [NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "remote", "get-url", "--push", "--all", EndOfOptions, remote]
+            : throw new ArgumentException("A push names a valid remote.", nameof(remote));
 
     /// <summary>The commit a full ref names; exit 1 and nothing printed when there is no such ref. Reads only.</summary>
     public static IReadOnlyList<string> RefCommit(string gitDirectory, string reference) =>

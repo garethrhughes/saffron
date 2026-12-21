@@ -56,7 +56,7 @@ internal sealed partial class ThreadEngine
     /// <c>request</c> is <paramref name="requestSeq"/> (infosec L-1 of streams A and B). Under the thread's lock.
     /// </summary>
     private static bool CanResumeRounds(ThreadEntry entry, RoundsCaller caller, long? requestSeq) =>
-        !entry.Deleted && entry is { Turn: null, Workflow.AwaitsRounds: true } && caller switch
+        !entry.Deleted && !PushRunning(entry) && entry is { Turn: null, Workflow.AwaitsRounds: true } && caller switch
         {
             RoundsCaller.Answer => entry is { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted }
                 && requestSeq is long asked && entry.RoundsRequestSeq == asked,

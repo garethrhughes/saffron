@@ -69,7 +69,8 @@ public sealed partial class GitTool
         }
 
         ConfigFacts config = GitConfigScan.Parse(scanned.Output);
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
+        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers
+            || ConfigHooksRefused(config, options.RunHooks, place))
         {
             return Refused(CommitCodes.RepositoryUnsupported);
         }

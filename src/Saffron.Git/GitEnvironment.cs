@@ -23,8 +23,18 @@ public static class GitEnvironment
     /// <summary>Every variable the head reads at start-up for Saffron's git, by name: <see cref="PassThroughNames"/>, then <see cref="NetworkPassThroughNames"/>.</summary>
     public static IReadOnlyList<string> CapturedNames { get; } = [.. PassThroughNames, .. NetworkPassThroughNames];
 
-    /// <summary>The two pairs that wall every call off from the network and from credentials (section 3.2); dropped on the push alone.</summary>
-    private static readonly HashSet<string> NetworkWallKeys = new(StringComparer.Ordinal) { "protocol.allow", "credential.helper" };
+    /// <summary>
+    /// The pairs that wall every call off from the network and from credentials (section 3.2): <c>protocol.allow</c>, each protocol by
+    /// name, and <c>credential.helper</c>. Dropped on the push alone.
+    /// </summary>
+    private static readonly HashSet<string> NetworkWallKeys = new(StringComparer.Ordinal)
+    {
+        "protocol.allow", "protocol.file.allow", "protocol.git.allow", "protocol.ssh.allow", "protocol.http.allow", "protocol.https.allow", "protocol.ext.allow",
+        "credential.helper",
+    };
+
+    /// <summary>The one protocol a skill's clone uses on purpose (feature 0012, section 3): its own command line allows it.</summary>
+    private const string CloneProtocolKey = "protocol.https.allow";
 
     /// <summary>
     /// Pairs every call carries, as <c>GIT_CONFIG_KEY_n</c>/<c>GIT_CONFIG_VALUE_n</c>: they override every
@@ -39,6 +49,14 @@ public static class GitEnvironment
         new("gc.auto", "0"),
         new("maintenance.auto", "false"),
         new("protocol.allow", "never"),
+
+        // Infosec over feature 0035, R-087: git takes a user's protocol.<name>.allow over protocol.allow, so each is named too.
+        new("protocol.file.allow", "never"),
+        new("protocol.git.allow", "never"),
+        new("protocol.ssh.allow", "never"),
+        new("protocol.http.allow", "never"),
+        new(CloneProtocolKey, "never"),
+        new("protocol.ext.allow", "never"),
         new("credential.helper", string.Empty),
     ];
 
@@ -99,16 +117,17 @@ public static class GitEnvironment
     /// <param name="isolatedHome">
     /// Set for a clone of a skill's repository (feature 0012, section 3): an empty folder of Saffron's own that is the home and
     /// the config home, so neither the user's global config nor the system's is read (no stored credential helper,
-    /// <c>insteadOf</c>, proxy or header), nor <c>~/.netrc</c>; no LFS smudge, and no protocol a user rule allows.
+    /// <c>insteadOf</c>, proxy or header), nor <c>~/.netrc</c>; no LFS smudge, and no protocol a user rule allows. Every protocol but https is named never here; the
+    /// clone's own command line allows https (R-087).
     /// </param>
     /// <param name="userHooks">
     /// The user's own commit (feature 0020, AC-6; ADR 0063, point 2): <c>core.hooksPath</c> is not overridden, so the hooks the
     /// user's configuration names run, as in their terminal. Never with <paramref name="store"/> or <paramref name="isolatedHome"/>.
     /// </param>
     /// <param name="network">
-    /// The user's push (feature 0035, AC-6; ADR 0075, point 3): <c>protocol.allow=never</c> and <c>credential.helper=</c> are left out,
-    /// so the user's own protocols, helpers, <c>insteadOf</c>, <c>pushurl</c> and <c>core.sshCommand</c> apply, and
-    /// <see cref="NetworkPassThroughNames"/> pass through. <c>GIT_TERMINAL_PROMPT=0</c> stays. Never with <paramref name="store"/> or
+    /// The user's push (feature 0035, AC-6; ADR 0075, point 3): <c>protocol.allow=never</c>, each <c>protocol.&lt;name&gt;.allow=never</c>,
+    /// <c>credential.helper=</c> and <c>GIT_NO_LAZY_FETCH</c> are left out, so the user's own protocols, helpers, <c>insteadOf</c>,
+    /// <c>pushurl</c> and <c>core.sshCommand</c> apply, and <see cref="NetworkPassThroughNames"/> pass through. <c>GIT_TERMINAL_PROMPT=0</c> stays. Never with <paramref name="store"/> or
     /// <paramref name="isolatedHome"/>.
     /// </param>
     public static Dictionary<string, string> Build(
@@ -151,12 +170,22 @@ public static class GitEnvironment
             environment["GIT_OPTIONAL_LOCKS"] = "0";
         }
 
+        if (!network)
+        {
+            // R-087: a partial clone's missing object is never fetched from its promisor remote behind a call that has no network.
+            environment["GIT_NO_LAZY_FETCH"] = "1";
+        }
+
         if (userHooks && (store is not null || isolatedHome is not null))
         {
             throw new ArgumentException("Only the user's own commit runs their hooks.", nameof(userHooks));
         }
 
-        List<KeyValuePair<string, string>> pairs = [.. FixedPairs.Where(pair => (!userHooks || pair.Key != HooksPathKey) && (!network || !NetworkWallKeys.Contains(pair.Key)))];
+        List<KeyValuePair<string, string>> pairs =
+        [
+            .. FixedPairs.Where(pair => (!userHooks || pair.Key != HooksPathKey) && (!network || !NetworkWallKeys.Contains(pair.Key))
+                && (isolatedHome is null || pair.Key != CloneProtocolKey)),
+        ];
         if (isolatedHome is not null)
         {
             // Infosec 3e step 2, M-1: neither git nor curl finds the user's files through the home folder: no ~/.netrc,

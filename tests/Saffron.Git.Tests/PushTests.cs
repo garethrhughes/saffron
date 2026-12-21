@@ -74,7 +74,7 @@ public sealed class PushTests : IDisposable
 
         PushDestination destination = await DestinationAsync(tool, Checkout(repository));
 
-        destination.ShouldBe(new PushDestination("backup", "main", "main", UpstreamSet: false, Head(repository), DestinationKnown: false, CommitsAhead: null) { SetsUpstream = true });
+        destination.ShouldBe(new PushDestination("backup", "main", "main", UpstreamSet: false, Head(repository), DestinationKnown: false, CommitsAhead: null) { SetsUpstream = true, LocalFolder = true });
         destination.SomethingToPush.ShouldBeTrue();
     }
 
@@ -690,6 +690,21 @@ public sealed class PushTests : IDisposable
         string line = _sandbox.Logger.Lines.Single(entry => entry.Id.Id == 6016).Text;
         line.ShouldContain("created");
         line.ShouldContain("origin");
+    }
+
+    [Fact]
+    public async Task The_logged_remote_name_has_each_hidden_character_drawn_as_a_replacement()
+    {
+        // Infosec over feature 0035, N-1.
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "orig\u200Bin", Bare("origin"));
+        GitTool tool = await _sandbox.ToolAsync();
+
+        await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), NoHooks, Token);
+
+        string line = _sandbox.Logger.Lines.Single(entry => entry.Id.Id == 6016).Text;
+        line.ShouldContain("orig\uFFFDin");
+        line.ShouldNotContain("\u200B");
     }
 
     private static IReadOnlyList<string> PairKeys(IReadOnlyDictionary<string, string> environment)

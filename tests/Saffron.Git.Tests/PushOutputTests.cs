@@ -108,6 +108,26 @@ public sealed class PushOutputTests
         PushPorcelain.Refusal(status: null, error).Reason.ShouldBe(reason);
     }
 
+    [Theory]
+    [InlineData("fatal: unable to access 'https://ada\r:s3cret@example.com/r.git/': error", "unable to access 'https://example.com/r.git/': error")]
+    [InlineData("fatal: unable to access 'https://ada:s3c\u200Bret@example.com/r.git/': error", "unable to access 'https://example.com/r.git/': error")]
+    [InlineData("fatal: unable to access 'https://ada:s3cret\u0007@example.com/r.git/': error", "unable to access 'https://example.com/r.git/': error")]
+    public void A_hidden_character_inside_the_user_info_does_not_keep_the_password(string error, string reason)
+    {
+        // Infosec over feature 0035, L-2: characters that draw as nothing are dropped before the user information is looked for.
+        PushPorcelain.Refusal(status: null, error).Reason.ShouldBe(reason);
+    }
+
+    [Theory]
+    [InlineData("fatal: unable to access 'https://example.com/r.git?access_token=abc123&x=1': 403", "unable to access 'https://example.com/r.git?access_token=***&x=1': 403")]
+    [InlineData("fatal: unable to access 'https://example.com/r?X-Amz-Signature=f00&api_key=k3y': 403", "unable to access 'https://example.com/r?X-Amz-Signature=***&api_key=***': 403")]
+    [InlineData("fatal: unable to access 'https://example.com/r#secret=s1;password=p2': 403", "unable to access 'https://example.com/r#secret=***;password=***': 403")]
+    [InlineData("fatal: unable to access 'https://example.com/r?ref=main&page=2': 404", "unable to access 'https://example.com/r?ref=main&page=2': 404")]
+    public void A_query_or_fragment_value_named_as_a_token_key_signature_secret_or_password_is_hidden(string error, string reason)
+    {
+        PushPorcelain.Refusal(status: null, error).Reason.ShouldBe(reason);
+    }
+
     [Fact]
     public void A_rejected_refs_reason_is_cleaned_the_same_way()
     {

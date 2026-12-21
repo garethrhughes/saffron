@@ -100,17 +100,21 @@ public sealed partial class GitArgumentsTests
     /// <summary>
     /// Feature 0035, AC-7: Saffron never forces a push in any form. None of git's forcing, mirroring, every-branch, tag or deletion
     /// switches is written anywhere in Saffron.Git, nor a refspec that starts with <c>+</c>. The one <c>--force</c> is
-    /// <c>worktree remove</c>'s, on Saffron's own worktree.
+    /// <c>worktree remove</c>'s, on Saffron's own worktree. The one <c>--all</c> is <c>remote get-url --push --all</c>'s, which reads every
+    /// URL a push goes to and sends nothing (infosec over feature 0035, M-2 and L-4).
     /// </summary>
     [Fact]
     public void No_push_can_be_forced_widened_or_made_a_deletion()
     {
         string[] lines = [.. SourceFiles(RepositoryRoot.Combine("src", GitProject)).SelectMany(File.ReadAllLines)];
 
-        foreach (string forbidden in (string[])["\"--force-with-lease", "\"--force-if-includes", "\"--mirror", "\"--all\"", "\"--branches\"", "\"--tags\"", "\"--delete\"", "\"-f\"", "\"-d\"", "\"--prune\"", "\"--follow-tags\"", "\"+refs/", "\"+\" +"])
+        foreach (string forbidden in (string[])["\"--force-with-lease", "\"--force-if-includes", "\"--mirror", "\"--branches\"", "\"--tags\"", "\"--delete\"", "\"-f\"", "\"-d\"", "\"--prune\"", "\"--follow-tags\"", "\"+refs/", "\"+\" +"])
         {
             lines.Where(line => line.Contains(forbidden, StringComparison.Ordinal)).ShouldBeEmpty(forbidden);
         }
+
+        lines.Where(line => line.Contains("\"--all\"", StringComparison.Ordinal)).Select(line => line.Trim())
+            .ShouldBe(["? [NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, \"remote\", \"get-url\", \"--push\", \"--all\", EndOfOptions, remote]"]);
 
         lines.Where(line => line.Contains("\"--force\"", StringComparison.Ordinal)).Select(line => line.Trim())
             .ShouldBe(["[NoPager, GitDir + commonDirectory, \"worktree\", \"remove\", \"--force\", path];"]);
@@ -136,6 +140,33 @@ public sealed partial class GitArgumentsTests
         program.ShouldContain("CoreFileLimitSet = CoreFileLimit.SetToZero();");
         File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.App.Linux", "AppLifetime.cs")).ShouldContain("CoreFileLimit.Report(Program.CoreFileLimitSet, logger);");
     }
+
+    /// <summary>
+    /// Infosec over feature 0035, N-2: <c>Saffron.Git</c> allows unsafe code only for the code <c>LibraryImport</c> generates
+    /// (<c>ProcessGroups</c>); nothing written by hand there is unsafe. Comments are left out of the search.
+    /// </summary>
+    [Fact]
+    public void No_hand_written_code_in_Saffron_Git_is_unsafe()
+    {
+        List<string> found = [];
+        foreach (string file in SourceFiles(RepositoryRoot.Combine("src", GitProject)).Where(file => file.EndsWith(".cs", StringComparison.Ordinal)))
+        {
+            string[] lines = File.ReadAllLines(file);
+            for (int index = 0; index < lines.Length; index++)
+            {
+                string code = lines[index].TrimStart();
+                if (!code.StartsWith("//", StringComparison.Ordinal) && Unsafe().IsMatch(code))
+                {
+                    found.Add($"{Path.GetFileName(file)}:{index + 1}: {code}");
+                }
+            }
+        }
+
+        found.ShouldBeEmpty();
+    }
+
+    [GeneratedRegex(@"\bunsafe\b")]
+    private static partial Regex Unsafe();
 
     private static IEnumerable<string> SourceFiles(string project) => SourcePatterns
         .SelectMany(pattern => Directory.EnumerateFiles(project, pattern, SearchOption.AllDirectories))

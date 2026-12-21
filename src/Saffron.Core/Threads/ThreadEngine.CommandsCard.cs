@@ -159,7 +159,8 @@ internal sealed partial class ThreadEngine
         bool refused;
         using (entry.Enter())
         {
-            if (entry.Deleted || entry.Turn is not null || entry is not { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: { Kind: GateCardKind.ProjectCommands } card }
+            if (entry.Deleted || entry.Turn is not null || PushRunning(entry)
+                || entry is not { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: { Kind: GateCardKind.ProjectCommands } card }
                 || card.RequestSeq != requestSeq || entry.CommandsAsked is not CommandsAsked asked || (agentThread && typed is null))
             {
                 return SendBlock.ThreadBusy;

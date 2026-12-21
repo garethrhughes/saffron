@@ -705,6 +705,124 @@ public sealed class PublishTests : IAsyncDisposable
         (await Commits.ReadStateAsync(thread, Token)).Push.SomethingToPush.ShouldBeFalse();
     }
 
+    // Infosec over feature 0035, L-3 and L-1.
+
+    [Fact]
+    public async Task Commit_without_review_never_pushes_even_when_the_request_asks_to()
+    {
+        _world.MakeRepository();
+        AddRemote();
+        ThreadId thread = await OneAgentThreadAsync(SnapshotWorld.Worktree);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        committed.Push.ShouldBeNull();
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_panels_push_facts_name_where_git_pushes_and_no_url()
+    {
+        // L-4: a host alone, or a folder on this computer; never the URL.
+        _world.MakeRepository();
+        AddRemote();
+        _world.PlainGit(_world.Repository, "remote", "add", "spare", "https://ada:s3cret@git.example.org/a/b.git");
+        ThreadId thread = await OneAgentThreadAsync(SnapshotWorld.Worktree);
+
+        PushFacts local = (await Commits.ReadStateAsync(thread, Token)).Push;
+        _world.PlainGit(_world.Repository, "config", "remote.origin.pushurl", "https://ada:s3cret@git.example.org/a/b.git");
+        PushFacts hosted = (await Commits.ReadStateAsync(thread, Token)).Push;
+
+        (local.Host, local.LocalFolder).ShouldBe(((string?)null, true));
+        (hosted.Host, hosted.LocalFolder).ShouldBe(("git.example.org", false));
+    }
+
+    [Fact]
+    public async Task While_a_push_runs_a_message_to_the_thread_is_refused_as_busy()
+    {
+        // A turn could rewrite the hooks after their fingerprint was checked, while git connects.
+        (ThreadId thread, string commit, string started, string release) = await CommittedWithHeldPrePushAsync(SnapshotWorld.Worktree);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Task<PushResult> pushing = Commits.PushAsync(new PushRequest(thread, commit), Token);
+        await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience.Limit, Token);
+
+        SendBlock sent;
+        try
+        {
+            sent = await _world.Threads.SendAsync(thread, "One more thing", Token).WaitAsync(Patience.Limit, Token);
+        }
+        finally
+        {
+            await Task.Run(() => File.WriteAllText(release, "go\n"), Token).WaitAsync(Patience.Limit, Token);
+        }
+
+        sent.ShouldBe(SendBlock.ThreadBusy);
+        (await pushing.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<BranchPushed>();
+    }
+
+    [Fact]
+    public async Task A_turn_in_the_same_folder_waits_until_the_push_is_done()
+    {
+        (ThreadId thread, string commit, string started, string release) = await CommittedWithHeldPrePushAsync(SnapshotWorld.Checkout);
+        Task<PushResult> pushing = Commits.PushAsync(new PushRequest(thread, commit), Token);
+        await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience.Limit, Token);
+        TurnGate other = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(other));
+        TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.CommitInFolderAwaited = () => waiting.TrySetResult();
+
+        Task first;
+        try
+        {
+            (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Another", SnapshotWorld.Checkout, "developer", AgentOrigin.EveryProject, Token))
+                .ShouldBeOfType<ThreadStarted>();
+            first = await Task.WhenAny(waiting.Task, other.Reached).WaitAsync(Patience.Limit, Token);
+        }
+        finally
+        {
+            Fixture.Signals.CommitInFolderAwaited = null;
+            await Task.Run(() => File.WriteAllText(release, "go\n"), Token).WaitAsync(Patience.Limit, Token);
+        }
+
+        first.ShouldBeSameAs(waiting.Task);
+        (await pushing.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<BranchPushed>();
+        await other.Reached.WaitAsync(Patience.Limit, Token);
+        other.Release();
+    }
+
+    /// <summary>
+    /// A one-agent thread's change committed without review, the project's hooks answered Run, and a pre-push hook that says it has
+    /// started through one pipe, then waits on another the test opens to let it go.
+    /// </summary>
+    private async Task<(ThreadId Thread, string Commit, string Started, string Release)> CommittedWithHeldPrePushAsync(Placement placement)
+    {
+        _world.MakeRepository();
+        AddRemote();
+        string started = Path.Combine(_world.Root, "started.fifo");
+        string release = Path.Combine(_world.Root, "release.fifo");
+        MakeFifo(started);
+        MakeFifo(release);
+        StandInExecutable.Write(Path.Combine(_world.Repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\necho go > '{started}'\ncat '{release}' > /dev/null\nexit 0\n");
+        ThreadId thread = await OneAgentThreadAsync(placement);
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        return (thread, committed.Commit.Commit, started, release);
+    }
+
+    /// <summary>A one-agent thread that changed <c>src/a.txt</c> and is done; the repository is made and has its remote.</summary>
+    private async Task<ThreadId> OneAgentThreadAsync(Placement placement)
+    {
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"))
+            .Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", placement, "developer", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForStateAsync(thread, ThreadState.Done);
+        return thread;
+    }
+
     /// <summary>A thread of the workflow held at its publish step with the developer's change; the repository has a remote.</summary>
     private async Task<ThreadId> HeldAsync(bool made = false)
     {

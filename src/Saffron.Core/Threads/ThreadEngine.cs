@@ -970,7 +970,8 @@ internal sealed partial class ThreadEngine(
                     return SendBlock.AwaitingApproval;
                 }
 
-                if (entry.State == ThreadState.Working || entry.Turn is not null)
+                // Infosec over feature 0035, L-1: no turn while the thread's push runs; a turn could rewrite what the push runs.
+                if (entry.State == ThreadState.Working || entry.Turn is not null || PushRunning(entry))
                 {
                     return SendBlock.ThreadBusy;
                 }

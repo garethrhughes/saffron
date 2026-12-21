@@ -82,7 +82,8 @@ internal sealed partial class ThreadEngine
         List<ThreadItem> shown = [];
         using (entry.Enter())
         {
-            if (entry.Deleted || entry.Turn is not null || entry is not { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: GateCard card }
+            if (entry.Deleted || entry.Turn is not null || PushRunning(entry)
+                || entry is not { QuestionUnsaved: false, State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: GateCard card }
                 || card.RequestSeq != requestSeq || entry.Workflow is not { Gate: GateBlock gate } workflow
                 || !(stops || gate.Answers.Contains(answer.Decision, StringComparer.Ordinal)))
             {

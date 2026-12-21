@@ -46,18 +46,28 @@ public sealed partial class GitTool
         }
 
         ConfigFacts config = GitConfigScan.Parse(scanned.Output);
-        return await Task.Run(() => HooksOf(config.HooksPath, place), cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => HooksOf(config.HooksPath, place, config.HasConfigHooks), cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Infosec over feature 0035, M-1: hooks defined in configuration make a commit or push with hooks skipped unsupported, as git offers
+    /// no way to turn them off that Saffron has seen work; with hooks run, one whose command reaches into the work tree is refused too.
+    /// </summary>
+    internal static bool ConfigHooksRefused(ConfigFacts config, bool runHooks, CommitPlace place) =>
+        config.HasConfigHooks && (!runHooks || config.HookCommands.Any(command => WorkTreeReach.CommandReaches(command, place)));
 
     /// <summary>Whether a push with the user's hooks runs their <c>pre-push</c>: an executable one is in the effective hooks folder.</summary>
     internal static bool PrePushRuns(string? hooksPath, CommitPlace place) =>
         IsExecutableFile(Path.Combine(GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder), PrePushHookName));
 
-    /// <summary>What the hooks folder <paramref name="hooksPath"/> names (or the repository's own) holds for a commit or push at <paramref name="place"/>.</summary>
-    internal static HooksFacts HooksOf(string? hooksPath, CommitPlace place)
+    /// <summary>
+    /// What the hooks folder <paramref name="hooksPath"/> names (or the repository's own) holds for a commit or push at <paramref name="place"/>.
+    /// With <paramref name="configHooks"/> (M-1), a hook defined in configuration is taken to run on both, whatever its event.
+    /// </summary>
+    internal static HooksFacts HooksOf(string? hooksPath, CommitPlace place, bool configHooks = false)
     {
         string folder = GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder);
-        bool prePush = IsExecutableFile(Path.Combine(folder, PrePushHookName));
+        bool prePush = configHooks || IsExecutableFile(Path.Combine(folder, PrePushHookName));
         bool willRun = prePush || CommitHookNames.Any(name => IsExecutableFile(Path.Combine(folder, name)));
         string? inside = GitConfigScan.HooksInsideTree(hooksPath, place.WorkTree);
         HooksFacts facts = inside switch

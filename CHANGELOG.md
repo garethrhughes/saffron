@@ -75,6 +75,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Pushes say where they go and run nothing an agent wrote.** The push caption names the host git really pushes to. A push or commit is refused if your git config runs a program, reads a file or pushes to a folder inside the thread's folder, or has config hooks while hooks are skipped.
 - **An agent that can write must read.** An agent file listing Write or Edit without Read no longer loads: it says to add Read to tools, and is not offered in the chip, Add or a workflow. Import shows it in the preview and never adds Read.
 - **Page Down in the file view.** A file that fits no longer loses its first line when a paging key is pressed. In a longer file, Home and Page Up reach the very top, End reaches the end, and Page Down moves by the visible text, so no line is skipped.
 - **The agent list opens at full height.** It no longer shows as a thin strip with a scroll handle: the list is measured at its own width, and again once its rows are laid out.

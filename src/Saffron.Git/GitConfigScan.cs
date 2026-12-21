@@ -30,7 +30,22 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
     /// reads them), as written; null when neither sets it. Never from the repository's own scopes (feature 0005, F-4).
     /// </summary>
     public string? UserExcludesFile { get; init; }
+
+    /// <summary>
+    /// A hook is defined in configuration (git-hook(1): <c>hook.&lt;name&gt;.command</c> and <c>.event</c>), in any scope but Saffron's own
+    /// command line (infosec over feature 0035, M-1). <c>core.hooksPath=/dev/null</c> does not turn such a hook off and <c>--no-verify</c>
+    /// skips only some, so it is taken to run: the hooks question is asked, and a commit or push with hooks skipped is refused.
+    /// </summary>
+    public bool HasConfigHooks { get; init; }
+
+    /// <summary>The <c>hook.&lt;name&gt;.command</c> values of <see cref="HasConfigHooks"/>, as written. Never logged.</summary>
+    public IReadOnlyList<string> HookCommands { get; init; } = [];
 }
+
+/// <summary>One entry of a configuration scan: its scope, the file (or <c>command line:</c>) it came from when asked for, its key and value.</summary>
+/// <param name="Origin">As git prints it with <c>--show-origin</c> (<c>file:/path</c>, <c>command line:</c>, ...); null when not asked for.</param>
+/// <param name="Value">Null for a key with no value.</param>
+public sealed record ConfigEntry(string Scope, string? Origin, string Key, string? Value);
 
 /// <summary>
 /// Reads the output of <c>config --list --includes --show-scope -z</c>: entries of a scope, a NUL, the key, then a
@@ -53,10 +68,34 @@ public static class GitConfigScan
     private static readonly HashSet<string> RepositoryScopes = new(StringComparer.Ordinal) { "local", "worktree" };
     private static readonly HashSet<string> UserScopes = new(StringComparer.Ordinal) { "system", "global" };
 
-    public static ConfigFacts Parse(ReadOnlySpan<byte> output)
+    private const string HookPrefix = "hook.";
+    private const string HookCommandVariable = "command";
+    private const string CommandScope = "command";
+
+    public static ConfigFacts Parse(ReadOnlySpan<byte> output) => Parse(Entries(output, withOrigins: false));
+
+    /// <summary>
+    /// The entries of a scan's output: per entry its scope, with <paramref name="withOrigins"/> its origin (the output of
+    /// <c>--show-origin</c> too), then the key, a newline and the value (or no newline for a key with no value).
+    /// </summary>
+    public static IReadOnlyList<ConfigEntry> Entries(ReadOnlySpan<byte> output, bool withOrigins)
     {
-        string text = Encoding.UTF8.GetString(output);
-        string[] parts = text.Split('\0');
+        string[] parts = Encoding.UTF8.GetString(output).Split('\0');
+        int step = withOrigins ? 3 : 2;
+        List<ConfigEntry> entries = [];
+        for (int index = 0; index + step - 1 < parts.Length; index += step)
+        {
+            string entry = parts[index + step - 1];
+            int newline = entry.IndexOf('\n', StringComparison.Ordinal);
+            entries.Add(new ConfigEntry(parts[index], withOrigins ? parts[index + 1] : null, newline < 0 ? entry : entry[..newline], newline < 0 ? null : entry[(newline + 1)..]));
+        }
+
+        return entries;
+    }
+
+    public static ConfigFacts Parse(IReadOnlyList<ConfigEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
         List<string> drivers = [];
         List<string> everyDriver = [];
         string objectFormat = ConfigFacts.Sha1;
@@ -64,14 +103,19 @@ public static class GitConfigScan
         bool includes = false;
         string? hooksPath = null;
         string? excludesFile = null;
-        for (int index = 0; index + 1 < parts.Length; index += 2)
+        bool configHooks = false;
+        List<string> hookCommands = [];
+        foreach ((string scope, _, string key, string? value) in entries)
         {
-            string scope = parts[index];
-            string entry = parts[index + 1];
-            int newline = entry.IndexOf('\n', StringComparison.Ordinal);
-            string key = newline < 0 ? entry : entry[..newline];
-            string? value = newline < 0 ? null : entry[(newline + 1)..];
             bool repository = RepositoryScopes.Contains(scope);
+            if (scope != CommandScope && key.StartsWith(HookPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                configHooks = true;
+                if (key[(key.LastIndexOf('.') + 1)..].Equals(HookCommandVariable, StringComparison.OrdinalIgnoreCase) && value is not null)
+                {
+                    hookCommands.Add(value);
+                }
+            }
 
             if (repository && (key.StartsWith(IncludePrefix, StringComparison.OrdinalIgnoreCase) || key.StartsWith(IncludeIfPrefix, StringComparison.OrdinalIgnoreCase)))
             {
@@ -104,7 +148,7 @@ public static class GitConfigScan
             {
                 coreWorktree = true;
             }
-            else if (string.Equals(key, HooksPathKey, StringComparison.OrdinalIgnoreCase) && scope != "command")
+            else if (string.Equals(key, HooksPathKey, StringComparison.OrdinalIgnoreCase) && scope != CommandScope)
             {
                 hooksPath = value;
             }
@@ -114,7 +158,14 @@ public static class GitConfigScan
             }
         }
 
-        return new ConfigFacts(drivers, coreWorktree, hooksPath, includes) { AllFilterDrivers = everyDriver, ObjectFormat = objectFormat, UserExcludesFile = excludesFile };
+        return new ConfigFacts(drivers, coreWorktree, hooksPath, includes)
+        {
+            AllFilterDrivers = everyDriver,
+            ObjectFormat = objectFormat,
+            UserExcludesFile = excludesFile,
+            HasConfigHooks = configHooks,
+            HookCommands = hookCommands,
+        };
     }
 
     /// <summary>

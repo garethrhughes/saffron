@@ -127,13 +127,25 @@ public static class CommitSentences
     /// <summary>Provisional (DQ-247): the hooks question has not been answered; it is asked before the push.</summary>
     public const string PrePushAsks = "Your pre-push hook would run, outside Saffron's sandbox. Saffron asks before the first push.";
 
-    /// <summary>Provisional (DQ-244; AC-5): the push switch's caption, WsDone's subtitle shape: "To origin, as saffron/…".</summary>
+    /// <summary>Provisional (DQ-244): where a local remote is, in the caption's brackets.</summary>
+    public const string LocalFolder = "a folder on this computer";
+
+    /// <summary>
+    /// Provisional (DQ-244; AC-5): the push switch's caption, WsDone's subtitle shape: "To origin (github.com), as saffron/…". The
+    /// brackets name where git really pushes, its host alone or <see cref="LocalFolder"/> (infosec over feature 0035, L-4); none when
+    /// neither is known.
+    /// </summary>
     public static string PushCaption(PushFacts push)
     {
         ArgumentNullException.ThrowIfNull(push);
-        return push.Unavailable == PushUnavailable.None
-            ? $"To {Visible(push.Remote ?? string.Empty)}, as {Visible(push.DestinationBranch ?? string.Empty)}"
-            : NoDestination(push.Unavailable);
+        if (push.Unavailable != PushUnavailable.None)
+        {
+            return NoDestination(push.Unavailable);
+        }
+
+        string[] where = [.. new[] { push.Host is string host ? Visible(host) : null, push.LocalFolder ? LocalFolder : null }.OfType<string>()];
+        string bracket = where.Length == 0 ? string.Empty : $" ({string.Join(", ", where)})";
+        return $"To {Visible(push.Remote ?? string.Empty)}{bracket}, as {Visible(push.DestinationBranch ?? string.Empty)}";
     }
 
     /// <summary>Provisional (DQ-244): why the branch has no push destination, in the switch's caption.</summary>

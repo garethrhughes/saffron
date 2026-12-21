@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Saffron.Core.Git;
+using Saffron.Core.Text;
 
 namespace Saffron.Git;
 
@@ -47,7 +48,8 @@ public sealed partial class GitTool
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(options);
         Stopwatch watch = Stopwatch.StartNew();
-        string remote = GitCommands.IsPushName(destination.Remote) ? destination.Remote : "-";
+        // Infosec over feature 0035, N-1: a name git takes may still hold a character that draws as nothing.
+        string remote = GitCommands.IsPushName(destination.Remote) ? HiddenCharacters.Replace(destination.Remote) : "-";
         bool hooksRan = false;
         GitPushOutcome outcome;
         try
@@ -120,6 +122,11 @@ public sealed partial class GitTool
             return (PushRefused(PushCodes.RepositoryUnsupported), false);
         }
 
+        if (ConfigHooksRefused(config, options.RunHooks, place))
+        {
+            return (PushRefused(PushCodes.RepositoryUnsupported), false);
+        }
+
         if (options.RunHooks && hooks is not null)
         {
             string? fingerprint = await Task.Run(() => Fingerprint(Path.Combine(place.WorkTree, hooks)), cancellationToken).ConfigureAwait(false);
@@ -181,14 +188,17 @@ public sealed partial class GitTool
             return (Unavailable(PushUnavailableCodes.RepositoryUnsupported), null);
         }
 
-        GitRun scanned = await _runner.RunAsync(git, "config_scan", GitCommands.ConfigScanAt(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        GitRun scanned = await _runner.RunAsync(
+            git, "config_scan", GitCommands.ConfigScanWithOriginsAt(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!scanned.Succeeded)
         {
             return (Unavailable(scanned.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.RepositoryUnsupported), null);
         }
 
-        ConfigFacts config = GitConfigScan.Parse(scanned.Output);
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
+        IReadOnlyList<ConfigEntry> entries = GitConfigScan.Entries(scanned.Output, withOrigins: true);
+        ConfigFacts config = GitConfigScan.Parse(entries);
+        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers
+            || await Task.Run(() => ConfigReachesTree(entries, place), cancellationToken).ConfigureAwait(false))
         {
             return (Unavailable(PushUnavailableCodes.RepositoryUnsupported), null);
         }
@@ -223,7 +233,7 @@ public sealed partial class GitTool
             return (Unavailable(tip.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.NoCommits), null);
         }
 
-        RemoteConfig remotes = RemoteConfig.Parse(scanned.Output);
+        RemoteConfig remotes = RemoteConfig.Parse(entries);
         (string? remote, string destinationBranch, bool upstreamSet, string? missing) = Choose(remotes, branch);
         bool setsUpstream = remotes.UpstreamRemote(branch) is null;
         if (remote is null)
@@ -236,6 +246,12 @@ public sealed partial class GitTool
             return (Unavailable(PushUnavailableCodes.InvalidName), null);
         }
 
+        (string? where, PushWhere? pushTo) = await PushWhereAsync(git, place, remote, cancellationToken).ConfigureAwait(false);
+        if (pushTo is null)
+        {
+            return (Unavailable(where!), null);
+        }
+
         GitRun tracking = await _runner.RunAsync(git, "push_tracking", GitCommands.RefCommit(place.GitDirectory, RemotesPrefix + remote + "/" + destinationBranch), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string known = tracking.Text.Trim();
         if (tracking.TimedOut)
@@ -246,7 +262,12 @@ public sealed partial class GitTool
         if (!tracking.Succeeded || !IsObjectId(known))
         {
             // No copy of the remote branch: not known to exist yet.
-            return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: false, CommitsAhead: null) { SetsUpstream = setsUpstream }), config);
+            return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: false, CommitsAhead: null)
+            {
+                SetsUpstream = setsUpstream,
+                Host = pushTo.Host,
+                LocalFolder = pushTo.LocalFolder,
+            }), config);
         }
 
         GitRun ahead = await _runner.RunAsync(git, "push_ahead", GitCommands.CommitsAhead(place.GitDirectory, known, commit), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
@@ -255,7 +276,110 @@ public sealed partial class GitTool
             return (Unavailable(ahead.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.Failed), null);
         }
 
-        return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: true, count) { SetsUpstream = setsUpstream }), config);
+        return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: true, count)
+        {
+            SetsUpstream = setsUpstream,
+            Host = pushTo.Host,
+            LocalFolder = pushTo.LocalFolder,
+        }), config);
+    }
+
+    /// <summary>
+    /// Where a push to <paramref name="remote"/> really goes (infosec over feature 0035, M-2 and L-4): every effective push URL, read
+    /// locally. A folder inside the work tree (whose receive hooks would run whatever the hooks answer) or an <c>ext::</c> command that
+    /// reaches into it is refused; otherwise the hosts, distinct and joined, and whether one is a folder on this computer. The URLs are
+    /// never logged or kept. On failure, the unavailable code and a null place.
+    /// </summary>
+    private async Task<(string? Code, PushWhere? Where)> PushWhereAsync(string git, CommitPlace place, string remote, CancellationToken cancellationToken)
+    {
+        GitRun read = await _runner.RunAsync(git, "push_url", GitCommands.PushUrls(place.GitDirectory, place.WorkTree, remote), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        string[] urls = [.. read.Text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0)];
+        if (!read.Succeeded || urls.Length == 0)
+        {
+            return (read.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.Failed, null);
+        }
+
+        foreach (string url in urls)
+        {
+            bool reaches = PushUrls.LocalPath(url) is string local
+                ? WorkTreeReach.PathInside(WorkTreeReach.FullPath(local, place.WorkTree), place)
+                : PushUrls.ExtCommand(url) is string command && WorkTreeReach.CommandReaches(command, place);
+            if (reaches)
+            {
+                return (PushUnavailableCodes.RepositoryUnsupported, null);
+            }
+        }
+
+        PushWhere[] places = [.. urls.Select(PushUrls.Where)];
+        string[] hosts = [.. places.Select(each => each.Host).OfType<string>().Distinct(StringComparer.Ordinal)];
+        return (null, new PushWhere(hosts.Length == 0 ? null : string.Join(", ", hosts), places.Any(each => each.LocalFolder)));
+    }
+
+    /// <summary>
+    /// The configuration reaches into the work tree, which an agent can write (infosec over feature 0035, M-2): a file git read it from is
+    /// there; an include (the user's or the system's) names a file there, read now or not; or a program the push may run is there: a
+    /// credential helper, <c>core.sshCommand</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, a remote's <c>receivepack</c> or
+    /// <c>uploadpack</c>, or a signing program. Saffron's own command-line pairs are not looked at. An origin that is not a full path is
+    /// taken to be inside.
+    /// </summary>
+    internal static bool ConfigReachesTree(IReadOnlyList<ConfigEntry> entries, CommitPlace place)
+    {
+        foreach ((string scope, string? origin, string key, string? value) in entries)
+        {
+            if (scope == "command")
+            {
+                continue;
+            }
+
+            string? file = origin is not null && origin.StartsWith(FileOrigin, StringComparison.Ordinal) ? origin[FileOrigin.Length..] : null;
+            if (file is not null && (!Path.IsPathFullyQualified(file) || WorkTreeReach.PathInside(file, place)))
+            {
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+
+            if (IsIncludePath(key) && WorkTreeReach.PathInside(WorkTreeReach.FullPath(value, file is null ? place.WorkTree : Path.GetDirectoryName(file)!), place))
+            {
+                return true;
+            }
+
+            if (IsProgramKey(key) && WorkTreeReach.CommandReaches(value, place))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private const string FileOrigin = "file:";
+
+    private static readonly string[] ProgramKeys = ["core.sshcommand", "core.askpass", "core.gitproxy", "gpg.program"];
+
+    private static bool IsIncludePath(string key) =>
+        (key.StartsWith("include.", StringComparison.OrdinalIgnoreCase) || key.StartsWith("includeif.", StringComparison.OrdinalIgnoreCase))
+        && key.EndsWith(".path", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A key whose value is a program git may run on a push: by its section and its last part, as git reads it.</summary>
+    private static bool IsProgramKey(string key)
+    {
+        int dot = key.IndexOf('.', StringComparison.Ordinal);
+        int last = key.LastIndexOf('.');
+        if (dot < 0)
+        {
+            return false;
+        }
+
+        string section = key[..dot];
+        string variable = key[(last + 1)..];
+        return ProgramKeys.Contains(key, StringComparer.OrdinalIgnoreCase)
+            || (section.Equals("credential", StringComparison.OrdinalIgnoreCase) && variable.Equals("helper", StringComparison.OrdinalIgnoreCase))
+            || (section.Equals("remote", StringComparison.OrdinalIgnoreCase) && (variable.Equals("receivepack", StringComparison.OrdinalIgnoreCase) || variable.Equals("uploadpack", StringComparison.OrdinalIgnoreCase)))
+            || (section.Equals("gpg", StringComparison.OrdinalIgnoreCase) && variable.Equals("program", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -313,21 +437,16 @@ public sealed partial class GitTool
 
         public string? UpstreamMerge(string branch) => _upstreamMerges.GetValueOrDefault(branch);
 
-        public static RemoteConfig Parse(ReadOnlySpan<byte> output)
+        public static RemoteConfig Parse(IReadOnlyList<ConfigEntry> entries)
         {
             RemoteConfig config = new();
-            string[] parts = Encoding.UTF8.GetString(output).Split('\0');
-            for (int index = 0; index + 1 < parts.Length; index += 2)
+            foreach ((string scope, _, string key, string? value) in entries)
             {
-                string entry = parts[index + 1];
-                int newline = entry.IndexOf('\n', StringComparison.Ordinal);
-                if (parts[index] == "command" || newline < 0)
+                if (scope == "command" || value is null)
                 {
                     continue;
                 }
 
-                string key = entry[..newline];
-                string value = entry[(newline + 1)..];
                 int last = key.LastIndexOf('.');
                 if (key.StartsWith(RemoteSection, StringComparison.OrdinalIgnoreCase) && last > RemoteSection.Length)
                 {

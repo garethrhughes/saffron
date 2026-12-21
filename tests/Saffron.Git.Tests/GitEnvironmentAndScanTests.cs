@@ -50,8 +50,43 @@ public sealed class GitEnvironmentAndScanTests
         Pairs(environment).ShouldBe(
         [
             ("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("submodule.recurse", "false"), ("diff.ignoreSubmodules", "all"), ("gc.auto", "0"),
-            ("maintenance.auto", "false"), ("protocol.allow", "never"), ("credential.helper", string.Empty),
+            ("maintenance.auto", "false"), ("protocol.allow", "never"), .. ProtocolPairs, ("credential.helper", string.Empty),
         ]);
+    }
+
+    /// <summary>Infosec over feature 0035, R-087: a user's own <c>protocol.&lt;name&gt;.allow</c> beats <c>protocol.allow</c>, so each is named.</summary>
+    private static readonly (string, string)[] ProtocolPairs =
+    [
+        ("protocol.file.allow", "never"), ("protocol.git.allow", "never"), ("protocol.ssh.allow", "never"), ("protocol.http.allow", "never"),
+        ("protocol.https.allow", "never"), ("protocol.ext.allow", "never"),
+    ];
+
+    [Fact]
+    public void Every_call_but_the_push_names_each_protocol_never_and_no_lazy_fetch()
+    {
+        Dictionary<string, string> plain = GitEnvironment.Build(Captured, readOnly: true, []);
+        Dictionary<string, string> store = GitEnvironment.Build(Captured, readOnly: false, [], new StoreCall());
+        Dictionary<string, string> commit = GitEnvironment.Build(Captured, readOnly: false, [], userHooks: true);
+        Dictionary<string, string> push = GitEnvironment.Build(Captured, readOnly: false, [], userHooks: true, network: true);
+
+        foreach (Dictionary<string, string> environment in (Dictionary<string, string>[])[plain, store, commit])
+        {
+            ProtocolPairs.ShouldBeSubsetOf(Pairs(environment));
+            environment["GIT_NO_LAZY_FETCH"].ShouldBe("1");
+        }
+
+        Pairs(push).ShouldNotContain(pair => pair.Key.StartsWith("protocol.", StringComparison.Ordinal));
+        push.ShouldNotContainKey("GIT_NO_LAZY_FETCH");
+    }
+
+    [Fact]
+    public void A_skills_clone_keeps_https_its_one_protocol_and_names_every_other_never()
+    {
+        Dictionary<string, string> clone = GitEnvironment.Build(Captured, readOnly: false, [], isolatedHome: "/data/clone-home");
+
+        ProtocolPairs.Where(pair => pair.Item1 != "protocol.https.allow").ShouldBeSubsetOf(Pairs(clone));
+        Pairs(clone).ShouldNotContain(pair => pair.Key == "protocol.https.allow");
+        clone["GIT_NO_LAZY_FETCH"].ShouldBe("1");
     }
 
     [Fact]
@@ -63,7 +98,7 @@ public sealed class GitEnvironmentAndScanTests
         Pairs(environment).ShouldBe(
         [
             ("core.fsmonitor", "false"), ("submodule.recurse", "false"), ("diff.ignoreSubmodules", "all"), ("gc.auto", "0"),
-            ("maintenance.auto", "false"), ("protocol.allow", "never"), ("credential.helper", string.Empty),
+            ("maintenance.auto", "false"), ("protocol.allow", "never"), .. ProtocolPairs, ("credential.helper", string.Empty),
         ]);
         environment.Keys.ShouldNotContain("GIT_CONFIG_GLOBAL");
         environment.Keys.ShouldNotContain("GIT_CONFIG_NOSYSTEM");

@@ -109,6 +109,23 @@ public sealed class PushPanelTests : IDisposable
         _harness.Ui.Run(() => _panel.PushCaption).ShouldBe("To origin, as saffron/provider-interface");
     }
 
+    [Fact]
+    public async Task The_caption_names_the_host_git_really_pushes_to()
+    {
+        // Infosec over feature 0035, L-4 (provisional, DQ-244): the host alone, from the effective push URL.
+        await ShowAsync(WithChanges(ToOrigin with { Host = "github.com" }));
+
+        _harness.Ui.Run(() => _panel.PushCaption).ShouldBe("To origin (github.com), as saffron/provider-interface");
+    }
+
+    [Fact]
+    public async Task The_caption_says_a_local_remote_is_a_folder_on_this_computer()
+    {
+        await ShowAsync(WithChanges(ToOrigin with { LocalFolder = true }));
+
+        _harness.Ui.Run(() => _panel.PushCaption).ShouldBe("To origin (a folder on this computer), as saffron/provider-interface");
+    }
+
     [Theory]
     [InlineData(PushUnavailable.NoRemote, "No remote to push to")]
     [InlineData(PushUnavailable.SeveralRemotes, "Several remotes and none set as this branch's upstream: set one with git branch --set-upstream-to")]

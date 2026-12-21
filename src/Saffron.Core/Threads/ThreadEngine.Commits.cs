@@ -101,7 +101,8 @@ internal sealed partial class ThreadEngine : ICommitService
             return result;
         }
 
-        PushResult? push = request.Push ? await PushCoreAsync(entry, committed.Commit.Commit, cancellationToken).ConfigureAwait(false) : null;
+        // Infosec over feature 0035, L-3: Commit without review never pushes, whatever the request says.
+        PushResult? push = request.Push && !waived ? await PushCoreAsync(entry, committed.Commit.Commit, cancellationToken).ConfigureAwait(false) : null;
         if (push is null or BranchPushed)
         {
             await CompleteHeldPublishAsync(entry, (push as BranchPushed)?.Push).ConfigureAwait(false);

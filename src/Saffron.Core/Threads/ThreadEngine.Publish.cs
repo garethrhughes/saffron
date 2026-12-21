@@ -90,6 +90,10 @@ internal sealed partial class ThreadEngine
                 HiddenCharacters.Replace(destination.DestinationBranch), destination.Commit, destination.SomethingToPush, destination.UpstreamSet)
             {
                 PrePushHookWillRun = hooks.PrePushWillRun,
+
+                // Infosec over feature 0035, L-4: where git really pushes, its host alone; never the URL, which is neither stored nor logged.
+                Host = destination.Host is string host ? HiddenCharacters.Replace(host) : null,
+                LocalFolder = destination.LocalFolder,
             },
             PushDestinationUnavailable { Code: var code } => PushFacts.None with { Unavailable = UnavailableOf(code), PrePushHookWillRun = hooks.PrePushWillRun },
             _ => PushFacts.None,
@@ -122,6 +126,15 @@ internal sealed partial class ThreadEngine
             if (looked.Unavailable != CommitUnavailable.None)
             {
                 return new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.NoCommitPlace);
+            }
+
+            // Infosec over feature 0035, L-1: as a commit (Commits.cs), the folder is held for the whole push, and the thread and any other
+            // thread in the same folder looked at again under it: no turn is given the folder while git runs its hooks and connects, and a
+            // message to this thread is refused while its push gate is held (ContinueAsync).
+            using CommitFolderHold folderHold = await HoldCommitFolderAsync(looked.Place!.WorkTree, cancellationToken).ConfigureAwait(false);
+            if (Working(entry) || AnotherWorkingIn(entry, looked.Place!.WorkTree))
+            {
+                return RefusedBefore(PushRefusal.ThreadWorking);
             }
 
             CommitPlace place = CommitPlaceOf(looked.Workspace!, looked.Place!);

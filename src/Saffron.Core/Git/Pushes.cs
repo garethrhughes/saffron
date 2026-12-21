@@ -28,6 +28,15 @@ public sealed record PushDestination(string Remote, string Branch, string Destin
     /// </summary>
     public bool SetsUpstream { get; init; }
 
+    /// <summary>
+    /// The host of the effective push URL (<c>remote get-url --push --all</c>), lower case, with no user name, port, path or query;
+    /// several joined with ", "; null when no push URL names a host (infosec over feature 0035, L-4). The URL itself is never kept.
+    /// </summary>
+    public string? Host { get; init; }
+
+    /// <summary>A push URL is a folder on this computer: a local path or <c>file://</c>, outside the work tree.</summary>
+    public bool LocalFolder { get; init; }
+
     /// <summary>Something to push, as far as Saffron can tell without the network: ahead of the remote's copy, or no copy known yet.</summary>
     public bool SomethingToPush => !DestinationKnown || CommitsAhead > 0;
 }
@@ -72,7 +81,10 @@ public static class PushUnavailableCodes
     /// <summary>Git is missing, was refused, or changed since it was pinned.</summary>
     public const string GitUnavailable = "git_unavailable";
 
-    /// <summary>The repository's configuration is one Saffron's git refuses (an include, <c>core.worktree</c>), or the worktree's link was rewritten.</summary>
+    /// <summary>
+    /// The repository's configuration is one Saffron's git refuses (an include, <c>core.worktree</c>), or the worktree's link was rewritten;
+    /// or the push would run a program, read a configuration file or push to a folder inside the work tree (infosec over feature 0035, M-2).
+    /// </summary>
     public const string RepositoryUnsupported = "repository_unsupported";
 
     /// <summary>A local git read (the configuration, the branch, a ref) ran past Saffron's command limit and was killed.</summary>

@@ -424,6 +424,16 @@ public sealed record PushFacts(
     /// </summary>
     public bool PrePushHookWillRun { get; init; }
 
+    /// <summary>
+    /// The host git really pushes to, from the effective push URL (pushurl, insteadOf and pushInsteadOf applied; several joined with
+    /// ", "), with no user name, port, path or query; null when there is none to name (infosec over feature 0035, L-4). Shown only:
+    /// never logged, stored or written to an event.
+    /// </summary>
+    public string? Host { get; init; }
+
+    /// <summary>The remote is a folder on this computer (a local path or <c>file://</c>).</summary>
+    public bool LocalFolder { get; init; }
+
     /// <summary>There is a destination and something to send: the panel offers the push.</summary>
     public bool CanPush => Unavailable == PushUnavailable.None && SomethingToPush;
 
@@ -462,7 +472,7 @@ public enum PushRefusal
     /// <summary>The branch is not ahead of the remote's copy as last fetched.</summary>
     NothingToPush,
 
-    /// <summary>A turn is running or queued, or another commit or push of the thread is under way.</summary>
+    /// <summary>A turn is running or queued, another commit or push of the thread is under way, or another thread is working in the same folder.</summary>
     ThreadWorking,
 
     /// <summary>The user's <c>pre-push</c> hook would run and the project's hooks answer has not been given: ask, then push again.</summary>

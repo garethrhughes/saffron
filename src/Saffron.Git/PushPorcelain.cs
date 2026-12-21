@@ -78,13 +78,29 @@ internal static partial class PushPorcelain
 
     /// <summary>
     /// One line of <paramref name="text"/> for the panel (the commit's rule: the first <c>fatal:</c> or <c>error:</c> line, else the last
-    /// that says anything), with the user name and password of every URL removed before it is cut to the bound.
+    /// that says anything). Characters that draw as nothing or move text go first, every line break but a line feed among them, so none
+    /// can split a URL's user information from its <c>@</c>; then the user name and password of every URL, and any query or fragment
+    /// value whose name says it is a token, key, signature, secret or password, are removed; then the line is cut to the bound
+    /// (infosec over feature 0035, L-2).
     /// </summary>
-    public static string? Reason(string text) => GitTool.ReasonOf(WithoutUserInfo(text), PushCodes.MostReasonCharacters);
+    public static string? Reason(string text) => GitTool.ReasonOf(WithoutSecretParameters(WithoutUserInfo(Drawable(text))), PushCodes.MostReasonCharacters);
 
     /// <summary>Every <c>scheme://user:password@</c> and <c>scheme://user@</c> becomes <c>scheme://</c>, up to the last <c>@</c> before the host.</summary>
     public static string WithoutUserInfo(string text) => UserInfo().Replace(text, "${scheme}");
 
+    /// <summary>Each <c>?</c>, <c>&amp;</c>, <c>#</c> or <c>;</c> parameter whose name holds token, key, sig, secret or password keeps its name and loses its value.</summary>
+    public static string WithoutSecretParameters(string text) => SecretParameter().Replace(text, "${name}=" + Hidden);
+
+    /// <summary>What a secret parameter's value becomes.</summary>
+    public const string Hidden = "***";
+
+    /// <summary><paramref name="text"/> without control characters (a line feed kept) and format characters.</summary>
+    private static string Drawable(string text) =>
+        new([.. text.Where(character => character == '\n' || (!char.IsControl(character) && char.GetUnicodeCategory(character) is not System.Globalization.UnicodeCategory.Format))]);
+
     [GeneratedRegex(@"(?<scheme>\b[A-Za-z][A-Za-z0-9+.\-]*://)[^\s/'""]*@", RegexOptions.CultureInvariant)]
     private static partial Regex UserInfo();
+
+    [GeneratedRegex(@"(?<=[?&#;])(?<name>[^=&#;\s'""]*(?:token|key|sig|secret|password)[^=&#;\s'""]*)=[^&#;\s'""]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex SecretParameter();
 }
