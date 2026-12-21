@@ -45,7 +45,13 @@ only for the push.
      2. otherwise, the only remote;
      3. otherwise, `origin`, to a branch of the same name.
    - With several remotes, no upstream and no `origin`, push is unavailable, and a sentence says to set an upstream.
-   - The first push sets the branch's upstream.
+   - *Amended while building (2026-12-21, decided on record, pending the owner):* an upstream whose `merge` branch has
+     another name than the local branch (for example `feature` tracking `origin/main`) makes push unavailable
+     (`upstream_name_differs`), as git's own `push.default=simple` refuses it. Saffron never pushes to a branch of another
+     name. An upstream that is the repository itself (`.`) or a URL is passed over. The reviewer of stream A found the
+     rule as first written would push a My checkout branch onto `main`.
+   - The first push sets the branch's upstream, only when the branch has no `branch.<name>.remote` at all; an upstream the
+     user set is never overwritten.
    - The refspec is explicit (`refs/heads/<branch>:refs/heads/<dest>`). Saffron never passes `--force` in any form, a `+`
      refspec, `--mirror`, `--all` or tags.
    - A rejected push (non-fast-forward, a protected branch, a hook) fails with a sentence and is never retried.

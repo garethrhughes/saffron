@@ -46,7 +46,8 @@ first and remembered per project.
   - Commit, or Commit and push, completes the step after the commit (and the push, if chosen) succeeds. A refused commit or
     push leaves the stop in place, with its sentence.
   - With nothing to commit, Push completes the step after the push.
-  - *Finish without publishing* completes the step with `committed: false, pushed: false`.
+  - *Finish without publishing* completes the step with `pushed: false` and with what was committed at this stop (so
+    `committed: false` unless a commit was made there and its push refused). It is refused while a push is in flight.
   - *Stop* stops the thread, as the gate's Stop does.
   - The step returns `{committed, commit, pushed, remote, branch}`. Later conditions and `with:` read them.
   - A restart in the middle of a stop restores it: the stop holds no in-memory state that is not in the store.
@@ -58,6 +59,10 @@ first and remembered per project.
   - the current branch's `branch.<b>.remote` and `branch.<b>.merge`;
   - otherwise the remotes list: the only remote, or `origin`;
   - otherwise unavailable, with a reason (no remote, or several and none chosen).
+  - An upstream branch of another name than the local branch is unavailable (`upstream_name_differs`; amended while
+    building, ADR 0075 point 2, pending the owner). An upstream of `.` or a URL is passed over.
+  - Unavailable codes (each needs a sentence, DQ-244): `no_remote`, `several_remotes`, `upstream_name_differs`, `detached`,
+    `not_on_branch`, `no_commits`, `invalid_name`, `git_unavailable`, `repository_unsupported`, `timed_out`, `failed`.
   - The panel's switch caption names it: "To origin, as saffron/…" (WsDone's subtitle shape, DQ-244).
   - A detached HEAD, or a branch that is not `refs/heads/…`, cannot be pushed.
   - Each case has a test against a real repository with bare remotes in a temp folder.
@@ -70,7 +75,10 @@ first and remembered per project.
   - The limit is 10 minutes (`GitOptions.PushTimeout`). Cancelling from the panel kills git.
   - `--porcelain` output is parsed for the ref's status (`=`, ` `, `!` and the reason).
   - Refusal codes: `rejected_non_fast_forward`, `rejected_remote` (hook or protection), `auth_failed`, `unreachable`,
-    `timed_out`, `cancelled`, `no_destination`, `failed`.
+    `timed_out`, `cancelled`, `no_destination`, `failed`; and, added while building (each needs a sentence, DQ-246),
+    `branch_moved` (the branch moved since the panel read it), `hooks_changed` (the in-tree hooks fingerprint),
+    `git_unavailable` (git, or `/usr/bin/setsid`, cannot start) and `repository_unsupported`. The call takes
+    `PushOptions(RunHooks, HooksBaseline)` rather than a bare `runHooks`, for the fingerprint check.
   - The reason shown has URL userinfo removed, is at most 300 characters, and is never logged.
   - Tests use a local bare remote (a `file://` URL or a path) with a pre-receive hook that refuses, a non-fast-forward
     remote, and an unreachable remote. The test environment sets `protocol.file.allow`, because git's default for `file` is
