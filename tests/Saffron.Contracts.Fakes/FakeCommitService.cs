@@ -154,12 +154,54 @@ public sealed class FakeCommitService : ICommitService
         }
     }
 
-    public Task<PushResult> PushAsync(PushRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Holds the next push (the Push offer's, alone) until it is completed or the push's token is cancelled, which refuses it
+    /// with <see cref="PushRefusal.Cancelled"/>, as git killed would (feature 0035, AC-6).
+    /// </summary>
+    public TaskCompletionSource? PushHold { get; set; }
+
+    /// <summary>Completed when a held push has started, with the token it was given.</summary>
+    public TaskCompletionSource<CancellationToken> PushStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Every push switch the panel set, in order.</summary>
+    public IReadOnlyList<bool> PushSwitches
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _pushSwitches];
+            }
+        }
+    }
+
+    private readonly List<bool> _pushSwitches = [];
+
+    public async Task<PushResult> PushAsync(PushRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (PushHold is TaskCompletionSource hold)
+        {
+            PushHold = null;
+            PushStarted.TrySetResult(cancellationToken);
+            try
+            {
+                await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                lock (_gate)
+                {
+                    _pushes.Add(request);
+                }
+
+                return new PushRefused(PushRefusal.Cancelled);
+            }
+        }
+
         lock (_gate)
         {
-            return Task.FromResult(Push(request));
+            return Push(request);
         }
     }
 
@@ -205,6 +247,7 @@ public sealed class FakeCommitService : ICommitService
     {
         lock (_gate)
         {
+            _pushSwitches.Add(pushOn);
             if (_states.TryGetValue(thread, out CommitState? state))
             {
                 _states[thread] = state with { PushOn = pushOn };

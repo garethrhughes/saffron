@@ -191,3 +191,20 @@ public sealed class CommitRow(CommitItem item, string time) : TranscriptRow(item
 
     public string AccessibleName => string.Join(", ", new[] { Committed, FirstLine, "on " + Branch, WithoutReview, ChangedByHooks, Steps, Time }.Where(part => part.Length > 0));
 }
+
+/// <summary>
+/// A push Saffron made from the Commit panel (feature 0035, AC-11): a divider with the up arrow in ok, "Pushed to origin as
+/// saffron/…", the short commit in mono, and the time. The remote is named, never its URL. Provisional (DQ-245): drawn as the commit
+/// row is, whose nearest frame is the Retried divider.
+/// </summary>
+public sealed class PushRow(PushItem item, string time) : TranscriptRow(item.Seq)
+{
+    /// <summary>"Pushed to origin as saffron/…" (DQ-245).</summary>
+    public string Pushed { get; } = item.Sentence;
+
+    public string Commit { get; } = item.ShortCommit;
+
+    public string Time { get; } = time;
+
+    public string AccessibleName => string.Join(", ", new[] { Pushed, Commit, Time }.Where(part => part.Length > 0));
+}

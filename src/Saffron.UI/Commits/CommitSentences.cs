@@ -53,12 +53,15 @@ public static class CommitSentences
 
     public const string Cancel = "Cancel";
 
-    /// <summary>Provisional (DQ-214): asked once per project, before the first commit whose hooks would run.</summary>
-    public const string HooksQuestion = "Run my git hooks on Saffron's commits?";
+    /// <summary>
+    /// Provisional (DQ-214; DQ-247, feature 0035, AC-8): asked once per project, before the first commit or push whose hooks would
+    /// run. One answer covers both (ADR 0075, point 6).
+    /// </summary>
+    public const string HooksQuestion = "Run my git hooks on Saffron's commits and pushes?";
 
-    /// <summary>Provisional (DQ-214).</summary>
+    /// <summary>Provisional (DQ-214; DQ-247).</summary>
     public const string HooksQuestionBody =
-        "This repository has git hooks. If they run, they run as you, outside Saffron's sandbox, on the changes being committed. Saffron asks once for this project.";
+        "This repository has git hooks. If they run, they run as you, outside Saffron's sandbox, on the changes being committed or pushed. Saffron asks once for this project.";
 
     public const string SkipHooks = "Skip my hooks";
 
@@ -82,7 +85,7 @@ public static class CommitSentences
     public const string TouchesProjectCommands =
         $"These changes include {AppIdentity.ProjectFolderName}/commands.yml, which says what commands agents can be allowed to run for a whole thread.";
 
-    /// <summary>WsDone's three switches, drawn off: publishing is slice 5b's (DQ-216).</summary>
+    /// <summary>WsDone's three switches: Push the branch works from slice 5b (feature 0035); the other two are 5c's (DQ-216).</summary>
     public const string Push = "Push the branch";
 
     public const string OpenPullRequest = "Open a pull request";
@@ -91,6 +94,113 @@ public static class CommitSentences
 
     /// <summary>Provisional (DQ-216): why the switches are off.</summary>
     public const string ComesLater = "Comes in a later update";
+
+    // Feature 0035 (slice 5b): every sentence below is provisional until the designer answers DQ-243 to DQ-248.
+
+    /// <summary>WsDone's primary button with the push switch on and something to commit (AC-9).</summary>
+    public const string CommitAndPush = "Commit and push";
+
+    /// <summary>Provisional (DQ-244; AC-10): the primary button with nothing to commit but commits to push.</summary>
+    public const string PushOffer = "Push";
+
+    /// <summary>Provisional (DQ-246): Cancel while a push is under way.</summary>
+    public const string CancelPush = "Cancel";
+
+    /// <summary>What a screen reader says for Cancel while a push is under way.</summary>
+    public const string CancelPushName = "Cancel the push";
+
+    /// <summary>Provisional (DQ-248): the publish stop's answer that sends nothing and lets the workflow go on.</summary>
+    public const string FinishWithoutPublishing = "Finish without publishing";
+
+    /// <summary>The publish stop's Stop: the gate's word and look (ThreadCards).</summary>
+    public const string Stop = "Stop";
+
+    /// <summary>Provisional (DQ-243; AC-1): why a thread held at a <c>publish</c> step needs you, in the side panel and the header.</summary>
+    public const string HeldPublish = "Waiting for you to publish";
+
+    /// <summary>Provisional (DQ-247; AC-8): a pre-push hook will run on the push.</summary>
+    public const string PrePushRuns = "Your pre-push hook will run, outside Saffron's sandbox.";
+
+    /// <summary>Provisional (DQ-247).</summary>
+    public const string PrePushSkipped = "Your pre-push hook is skipped on Saffron's pushes in this project.";
+
+    /// <summary>Provisional (DQ-247): the hooks question has not been answered; it is asked before the push.</summary>
+    public const string PrePushAsks = "Your pre-push hook would run, outside Saffron's sandbox. Saffron asks before the first push.";
+
+    /// <summary>Provisional (DQ-244; AC-5): the push switch's caption, WsDone's subtitle shape: "To origin, as saffron/…".</summary>
+    public static string PushCaption(PushFacts push)
+    {
+        ArgumentNullException.ThrowIfNull(push);
+        return push.Unavailable == PushUnavailable.None
+            ? $"To {Visible(push.Remote ?? string.Empty)}, as {Visible(push.DestinationBranch ?? string.Empty)}"
+            : NoDestination(push.Unavailable);
+    }
+
+    /// <summary>Provisional (DQ-244): why the branch has no push destination, in the switch's caption.</summary>
+    public static string NoDestination(PushUnavailable why) => why switch
+    {
+        Contracts.Commits.PushUnavailable.NoRemote => "No remote to push to",
+        Contracts.Commits.PushUnavailable.SeveralRemotes => "Several remotes and none set as this branch's upstream: set one with git branch --set-upstream-to",
+        Contracts.Commits.PushUnavailable.UpstreamNameDiffers => "This branch tracks a branch of another name: push it by hand",
+        Contracts.Commits.PushUnavailable.Detached => "Not on a branch",
+        Contracts.Commits.PushUnavailable.NotOnBranch => "The folder isn't on the thread's branch",
+        Contracts.Commits.PushUnavailable.NoCommits => "The branch has no commit to push yet",
+        Contracts.Commits.PushUnavailable.InvalidName => "The remote's or the branch's name is one Saffron won't hand to git",
+        Contracts.Commits.PushUnavailable.GitUnavailable => "Saffron can't run git here",
+        Contracts.Commits.PushUnavailable.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with",
+        Contracts.Commits.PushUnavailable.TimedOut => "Git took too long to say where this branch would go",
+        Contracts.Commits.PushUnavailable.Failed => "Saffron couldn't read where this branch would go",
+        Contracts.Commits.PushUnavailable.NoCommitPlace => "This thread has no branch to push",
+        _ => string.Empty,
+    };
+
+    /// <summary>Provisional (DQ-246): while a push is under way.</summary>
+    public static string Pushing(string remote) => $"Pushing to {Visible(remote)}…";
+
+    /// <summary>Provisional (DQ-245): the panel's line once a push is made; the transcript's row says it too.</summary>
+    public static string Pushed(PushMade made)
+    {
+        ArgumentNullException.ThrowIfNull(made);
+        return $"Pushed to {Visible(made.Remote)} as {Visible(made.DestinationBranch)}.";
+    }
+
+    /// <summary>
+    /// Provisional (DQ-246): one line for each refused push. Git's own reason (already redacted, at most 300 characters) is drawn under
+    /// it, never in it, and never logged.
+    /// </summary>
+    public static string RefusedPush(PushRefused refused)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return refused.Reason switch
+        {
+            Contracts.Commits.PushRefusal.Unavailable => $"Nothing was pushed: {NoDestination(refused.Unavailable)}.",
+            Contracts.Commits.PushRefusal.NothingToPush => "There's nothing to push: the remote has this branch as it is.",
+            Contracts.Commits.PushRefusal.ThreadWorking => "The thread is working; push when it has finished.",
+            Contracts.Commits.PushRefusal.HooksNotAnswered => "Say whether your git hooks run, then push again.",
+            Contracts.Commits.PushRefusal.BranchMoved => "The branch moved since you looked. Check it, then push again.",
+            Contracts.Commits.PushRefusal.RejectedNonFastForward => "The remote has commits this branch doesn't. Saffron never forces a push: bring them in by hand, then push again.",
+            Contracts.Commits.PushRefusal.RejectedRemote => "The remote refused the push: a hook there, or a protected branch.",
+            Contracts.Commits.PushRefusal.AuthFailed => "The remote didn't accept your credentials, or needed a terminal to ask for them.",
+            Contracts.Commits.PushRefusal.Unreachable => "Saffron couldn't reach the remote. Nothing was pushed.",
+            Contracts.Commits.PushRefusal.TimedOut => "The push took more than 10 minutes, so Saffron stopped it.",
+            Contracts.Commits.PushRefusal.Cancelled => "You cancelled the push.",
+            Contracts.Commits.PushRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed.",
+            Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
+            Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
+            _ => "Git didn't push.",
+        };
+    }
+
+    /// <summary>Provisional (DQ-248): an answer at the publish stop the engine did not take.</summary>
+    public static string PublishAnswerRefused(SendBlock block) => block switch
+    {
+        SendBlock.ThreadBusy => "The thread isn't waiting to publish any more.",
+        SendBlock.NotSaved => "Saffron couldn't save your answer. Try again.",
+        _ => "Saffron couldn't take your answer.",
+    };
+
+    /// <summary>What a screen reader says for the push switch: "Push the branch, on. To origin, as saffron/…".</summary>
+    public static string PushSwitchName(bool on, string caption) => $"{Push}, {(on ? "on" : "off")}. {caption}";
 
     /// <summary>Provisional (DQ-210): the panel when everything is committed.</summary>
     public const string NothingToCommit = "Nothing left to commit.";

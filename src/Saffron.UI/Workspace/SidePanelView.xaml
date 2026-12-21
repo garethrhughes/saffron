@@ -64,7 +64,7 @@
                         <c:StatusMark Grid.Column="2" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
                                       Margin="{Binding MarkMargin}"
                                       d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
-                                      SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
+                                      SemanticProperties.Description="{Binding MarkName}" c:Tooltip.Text="{Binding ReasonText}" VerticalOptions="Center" />
                     </Grid>
                 </Border>
             </c:ContentButton>
@@ -137,7 +137,7 @@
                         <c:StatusMark Grid.Column="1" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
                                       Margin="{Binding MarkMargin}"
                                       d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
-                                      SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
+                                      SemanticProperties.Description="{Binding MarkName}" c:Tooltip.Text="{Binding ReasonText}" VerticalOptions="Center" />
                     </Grid>
                 </Border>
             </c:ContentButton>

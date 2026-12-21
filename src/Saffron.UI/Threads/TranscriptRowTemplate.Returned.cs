@@ -459,4 +459,47 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(this, row?.AccessibleName);
         }
     }
+
+    /// <summary>A push (feature 0035, AC-11; DQ-245): the up arrow in ok, "Pushed to origin as saffron/…", the short commit in mono, the time.</summary>
+    private sealed class PushRowView : ContentView
+    {
+        private readonly Label _pushed = DividerWords("Color.TitleInk");
+        private readonly Label _commit = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
+
+        public PushRowView()
+        {
+            _pushed.LineBreakMode = LineBreakMode.TailTruncation;
+            _pushed.MaxLines = 1;
+            _commit.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _commit.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Send, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Padding = Metrics.Transcript.RowPadding;
+
+            // The sentence takes the room the rest leave and is cut at its end, as the commit row's first line is.
+            Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
+            View[] parts = [icon, _pushed, _commit, _time];
+            foreach (View part in parts)
+            {
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == _pushed ? GridLength.Star : GridLength.Auto));
+                line.Add(part, line.ColumnDefinitions.Count - 1, 0);
+            }
+
+            Content = line;
+            DesignId.SetId(line, "div:push row");
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            PushRow? row = BindingContext as PushRow;
+            _pushed.Text = row?.Pushed ?? string.Empty;
+            _commit.Text = row?.Commit ?? string.Empty;
+            _time.Text = row?.Time ?? string.Empty;
+            SemanticProperties.SetDescription(this, row?.AccessibleName);
+        }
+    }
 }

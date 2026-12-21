@@ -23,6 +23,9 @@ public sealed record ReviewerLine(string Text, bool Passed);
 /// review rule stands for that very tree, the message drafted from the diff, Commit and "Commit without review", the hooks
 /// question, a line for each refusal, the rule and the repository's suggestion, and saving the workflow's report. Every engine
 /// call runs off the UI thread and what it gives back is applied in one post. The message is the user's text: never logged.
+/// Feature 0035 (slice 5b) adds the push: the switch, remembered per project, "Commit and push", a Push offer with nothing to
+/// commit, progress with Cancel, a sentence for each refusal with git's own reason under it (never logged), and the publish stop's
+/// answers.
 /// </summary>
 public sealed partial class CommitViewModel : ObservableObject, IDisposable
 {
@@ -40,6 +43,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private bool _shown;
     private bool _disposed;
     private bool _savingReport;
+    private CancellationTokenSource? _pushCancel;
 
     // A draft in flight belongs to this round; Withdraw or a new tree starts another, and the old draft is then dropped.
     private int _draftRound;
@@ -77,7 +81,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>There is something to commit.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStatus))]
+    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStatus), nameof(CommitButtonText))]
     public partial bool HasChanges { get; private set; }
 
     /// <summary>The file name of the report the workflow wrote, in the thread's reports folder; set by the thread. Null: none.</summary>
@@ -91,7 +95,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// The panel has something to show in place of the diff: changes to commit, a commit just made, or a report to save. A Scratchpad
     /// or non-git thread has none of these (AC-9).
     /// </summary>
-    public bool IsOffered => HasChanges || CommittedLine.Length > 0 || HasReport;
+    /// <remarks>Feature 0035: also a publish stop, which offers its answers with nothing to commit (AC-1), and a Push offer (AC-10).</remarks>
+    public bool IsOffered => HasChanges || CommittedLine.Length > 0 || HasReport || IsPublishStop || CanOfferPush || PushedLine.Length > 0;
 
     public bool ShowsNothingToCommit => !HasChanges;
 
@@ -125,7 +130,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool ShowsRuleLine => HasChanges && !RuleMet;
 
     /// <summary>The strip over the footer has something to say.</summary>
-    public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsRefusal || ShowsCommitted;
+    public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsRefusal
+        || ShowsRefusalDetail || ShowsCommitted || ShowsPushed || IsPushing;
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
@@ -175,6 +181,80 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public partial string RefusalLine { get; private set; } = string.Empty;
 
     public bool ShowsRefusal => RefusalLine.Length > 0;
+
+    /// <summary>
+    /// Git's own reason for a refused push, under its sentence (DQ-246): already stripped of any URL's user name and password and at
+    /// most 300 characters by the engine. Shown, never logged.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsRefusalDetail), nameof(ShowsStatus))]
+    public partial string RefusalDetail { get; private set; } = string.Empty;
+
+    public bool ShowsRefusalDetail => RefusalDetail.Length > 0;
+
+    /// <summary>"Pushed to origin as saffron/…." once a push is made (DQ-245).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPushed), nameof(ShowsStatus), nameof(IsOffered))]
+    public partial string PushedLine { get; private set; } = string.Empty;
+
+    public bool ShowsPushed => PushedLine.Length > 0;
+
+    /// <summary>The branch has a push destination (AC-5): the push switch works. Otherwise its caption says why.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffSwitch), nameof(CommitButtonText))]
+    public partial bool ShowsPushSwitch { get; private set; }
+
+    /// <summary>No destination: the switch is drawn off and takes no press, as the other two (DQ-244).</summary>
+    public bool ShowsPushOffSwitch => !ShowsPushSwitch;
+
+    /// <summary>The push switch, as the user last left it in this project (AC-9); off the first time.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CommitButtonText), nameof(PushSwitchName))]
+    public partial bool PushOn { get; private set; }
+
+    /// <summary>"To origin, as saffron/…", or why there is nowhere to push (DQ-244).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PushSwitchName))]
+    public partial string PushCaption { get; private set; } = string.Empty;
+
+    /// <summary>The push switch's accessible name: its words, whether it is on, and its caption.</summary>
+    public string PushSwitchName => CommitSentences.PushSwitchName(PushOn && ShowsPushSwitch, PushCaption);
+
+    /// <summary>WsDone's primary button: "Commit and push" with the switch on and something to commit; "Commit" otherwise (AC-9).</summary>
+    public string CommitButtonText => HasChanges && PushOn && ShowsPushSwitch ? CommitSentences.CommitAndPush : CommitSentences.Commit;
+
+    /// <summary>Nothing to commit, but commits the remote has not got (AC-10): the panel offers Push, at a publish stop or not.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(IsOffered))]
+    public partial bool CanOfferPush { get; private set; }
+
+    /// <summary>The Push button is drawn: offered and no push under way.</summary>
+    public bool ShowsPushOffer => CanOfferPush && !IsPushing;
+
+    /// <summary>The Commit button is drawn: always, but where Push takes its place or a push is under way.</summary>
+    public bool ShowsCommitButton => !CanOfferPush && !IsPushing;
+
+    /// <summary>A push is under way: the footer shows its progress and Cancel (DQ-246).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus))]
+    [NotifyCanExecuteChangedFor(nameof(CancelPushCommand))]
+    public partial bool IsPushing { get; private set; }
+
+    /// <summary>"Pushing to origin…" while a push is under way.</summary>
+    [ObservableProperty]
+    public partial string PushProgressLine { get; private set; } = string.Empty;
+
+    /// <summary>When the user's pre-push hook will run on a push, and whether it runs (AC-8, DQ-247).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPrePushLine), nameof(ShowsStatus))]
+    public partial string PrePushLine { get; private set; } = string.Empty;
+
+    public bool ShowsPrePushLine => PrePushLine.Length > 0;
+
+    /// <summary>The thread is held at a workflow's <c>publish</c> step (AC-1): Finish without publishing and Stop are offered (DQ-248).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOffered))]
+    public partial bool IsPublishStop { get; private set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsCommitted), nameof(IsOffered), nameof(ShowsStatus))]
@@ -294,6 +374,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         CommittedLine = string.Empty;
         RefusalLine = string.Empty;
+        RefusalDetail = string.Empty;
+        PushedLine = string.Empty;
         DropDraft();
         Apply(CommitState.Without(_thread, CommitUnavailable.ThreadWorking));
     }
@@ -385,6 +467,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         };
         AttributesWarning = state.TouchesHooksOrAttributes ? CommitSentences.TouchesHooksOrAttributes : string.Empty;
         CommandsWarning = state.TouchesProjectCommands ? CommitSentences.TouchesProjectCommands : string.Empty;
+        ApplyPush(state);
         HasChanges = state.HasChanges;
         OnPropertyChanged(nameof(HasReport));
         OnPropertyChanged(nameof(IsOffered));
@@ -392,6 +475,23 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             OfferChanged?.Invoke();
         }
+    }
+
+    /// <summary>Feature 0035: the switch, its caption, the Push offer, the pre-push line and the publish stop, from the state read.</summary>
+    private void ApplyPush(CommitState state)
+    {
+        bool reachable = state.Unavailable == CommitUnavailable.None;
+        ShowsPushSwitch = reachable && state.Push.Unavailable == PushUnavailable.None;
+        PushOn = state.PushOn;
+        PushCaption = reachable ? CommitSentences.PushCaption(state.Push) : string.Empty;
+        CanOfferPush = reachable && !state.HasChanges && state.Push.CanPush && state.Push.Commit is not null;
+        PrePushLine = !ShowsPushSwitch || !state.Push.PrePushHookWillRun ? string.Empty : state.Hooks switch
+        {
+            HooksAnswer.Run => CommitSentences.PrePushRuns,
+            HooksAnswer.Skip => CommitSentences.PrePushSkipped,
+            _ => CommitSentences.PrePushAsks,
+        };
+        IsPublishStop = state.PublishStep is not null;
     }
 
     private void ApplyRule(ReviewRuleView? rule)
@@ -458,39 +558,235 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         string message = Message;
+        bool push = PushOn && ShowsPushSwitch;
         IsBusy = true;
+        ClearOutcome();
+        CancellationTokenSource? cancel = null;
         try
         {
-            if (state.HooksWillRun && state.Hooks == HooksAnswer.NotAsked)
+            if (await AnswerHooksIfAskedAsync(_commits, state, push) is not { } answered)
             {
-                int hooks = await _dialogs.ShowFromAnyThreadAsync(_ui, HooksDialog()).ConfigureAwait(false);
-                if (hooks is not (1 or 2))
-                {
-                    return;
-                }
-
-                HooksAnswer answer = await Task.Run(() => _commits.SetHooksAnswerAsync(_thread, runHooks: hooks == 2, CancellationToken.None)).ConfigureAwait(false);
-                state = state with { Hooks = answer };
-                _ui.Post(() => _state = state);
+                return;
             }
 
+            state = answered;
             if (withoutReview && await _dialogs.ShowFromAnyThreadAsync(_ui, WithoutReviewDialog(state)).ConfigureAwait(false) != 1)
             {
                 return;
             }
 
-            CommitRequest request = new(_thread, tree, message);
+            // Commit and push (AC-9): the push's progress and Cancel show from the start, as the call is one; Cancel kills git.
+            cancel = push ? StartPushing(state.Push.Remote) : null;
+            CancellationToken token = cancel?.Token ?? CancellationToken.None;
+            CommitRequest request = new(_thread, tree, message) { Push = push };
             CommitResult result = await Task.Run(() => withoutReview
-                ? _commits.CommitWithoutReviewAsync(request, CancellationToken.None)
-                : _commits.CommitAsync(request, CancellationToken.None)).ConfigureAwait(false);
+                ? _commits.CommitWithoutReviewAsync(request, token)
+                : _commits.CommitAsync(request, token)).ConfigureAwait(false);
             _ui.Post(() => ApplyResult(result));
         }
         finally
         {
-            _ui.Post(() => IsBusy = false);
+            _ui.Post(() =>
+            {
+                IsBusy = false;
+                StopPushing(cancel);
+            });
         }
 
         await RefreshAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asks the hooks question first when a hook would run and the project has not answered (ADR 0063 point 9; ADR 0075 point 6):
+    /// a commit's hooks, or the pre-push hook when the branch is pushed too. The state with the answer; null when the user cancelled.
+    /// </summary>
+    private async Task<CommitState?> AnswerHooksIfAskedAsync(ICommitService commits, CommitState state, bool push)
+    {
+        bool asks = (state.HooksWillRun || (push && state.Push.PrePushHookWillRun)) && state.Hooks == HooksAnswer.NotAsked;
+        if (!asks)
+        {
+            return state;
+        }
+
+        int hooks = await _dialogs.ShowFromAnyThreadAsync(_ui, HooksDialog()).ConfigureAwait(false);
+        if (hooks is not (1 or 2))
+        {
+            return null;
+        }
+
+        HooksAnswer answer = await Task.Run(() => commits.SetHooksAnswerAsync(_thread, runHooks: hooks == 2, CancellationToken.None)).ConfigureAwait(false);
+        CommitState answered = state with { Hooks = answer };
+        _ui.Post(() => _state = answered);
+        return answered;
+    }
+
+    /// <summary>Clears the last action's lines before another (on the UI thread).</summary>
+    private void ClearOutcome()
+    {
+        RefusalLine = string.Empty;
+        RefusalDetail = string.Empty;
+        PushedLine = string.Empty;
+    }
+
+    /// <summary>Shows "Pushing to origin…" and Cancel (on the UI thread); the token source is the call's.</summary>
+    private CancellationTokenSource StartPushing(string? remote)
+    {
+        CancellationTokenSource cancel = new();
+        _ui.Post(() =>
+        {
+            _pushCancel = cancel;
+            PushProgressLine = CommitSentences.Pushing(remote ?? string.Empty);
+            IsPushing = true;
+        });
+        return cancel;
+    }
+
+    /// <summary>The push is over (on the UI thread): Cancel goes, and its token source with it.</summary>
+    private void StopPushing(CancellationTokenSource? cancel)
+    {
+        if (cancel is null)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_pushCancel, cancel))
+        {
+            _pushCancel = null;
+            IsPushing = false;
+            PushProgressLine = string.Empty;
+        }
+
+        cancel.Dispose();
+    }
+
+    /// <summary>The push switch (AC-9): turned at once, then kept for the project, which says what it kept.</summary>
+    [RelayCommand]
+    private async Task TogglePushAsync()
+    {
+        if (_commits is null || !ShowsPushSwitch)
+        {
+            return;
+        }
+
+        bool wanted = !PushOn;
+        PushOn = wanted;
+        bool kept = await Task.Run(() => _commits.SetPushSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+        _ui.Post(() =>
+        {
+            PushOn = kept;
+            if (_state is { } state)
+            {
+                _state = state with { PushOn = kept };
+            }
+        });
+    }
+
+    /// <summary>
+    /// Push (AC-10): the branch as the panel showed it, with nothing to commit first. Asks the hooks question first when the user's
+    /// pre-push hook would run and the project has not answered. Cancel cancels the call's token, which kills git.
+    /// </summary>
+    [RelayCommand]
+    private async Task PushAsync()
+    {
+        if (_commits is null || _state is not { Push: { CanPush: true, Commit: { } head } } state || IsBusy || IsPushing)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        ClearOutcome();
+        CancellationTokenSource? cancel = null;
+        try
+        {
+            if (await AnswerHooksIfAskedAsync(_commits, state, push: true) is null)
+            {
+                return;
+            }
+
+            cancel = StartPushing(state.Push.Remote);
+            CancellationToken token = cancel.Token;
+            PushRequest request = new(_thread, head);
+            PushResult result = await Task.Run(() => _commits.PushAsync(request, token)).ConfigureAwait(false);
+            _ui.Post(() => ApplyPushResult(result));
+        }
+        finally
+        {
+            _ui.Post(() =>
+            {
+                IsBusy = false;
+                StopPushing(cancel);
+            });
+        }
+
+        await RefreshAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Cancel while a push is under way (DQ-246): git is killed and the push is refused as cancelled.</summary>
+    [RelayCommand(CanExecute = nameof(IsPushing))]
+    private void CancelPush() => _pushCancel?.Cancel();
+
+    /// <summary>"Finish without publishing" at a publish stop (AC-2): the step completes with nothing sent.</summary>
+    [RelayCommand]
+    private Task FinishWithoutPublishingAsync() => AnswerPublishAsync(stop: false);
+
+    /// <summary>Stop at a publish stop (AC-2): the thread stops, as a gate's Stop stops it, with no question first.</summary>
+    [RelayCommand]
+    private Task StopAtPublishAsync() => AnswerPublishAsync(stop: true);
+
+    private async Task AnswerPublishAsync(bool stop)
+    {
+        if (_commits is null || !IsPublishStop || IsBusy || IsPushing)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        ClearOutcome();
+        SendBlock block = SendBlock.None;
+        try
+        {
+            block = await Task.Run(() => stop
+                ? _commits.StopAtPublishAsync(_thread, CancellationToken.None)
+                : _commits.FinishWithoutPublishingAsync(_thread, CancellationToken.None)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ui.Post(() =>
+            {
+                IsBusy = false;
+                if (block != SendBlock.None)
+                {
+                    RefusalLine = CommitSentences.PublishAnswerRefused(block);
+                    Announced?.Invoke(RefusalLine);
+                }
+            });
+        }
+
+        // Taken: the thread's header moves it on and the panel is read again then. Not taken: look again now.
+        if (block != SendBlock.None)
+        {
+            await RefreshAsync().ConfigureAwait(false);
+        }
+    }
+
+    private void ApplyPushResult(PushResult result)
+    {
+        switch (result)
+        {
+            case BranchPushed pushed:
+                RefusalLine = string.Empty;
+                RefusalDetail = string.Empty;
+                PushedLine = CommitSentences.Pushed(pushed.Push);
+                Announced?.Invoke(PushedLine);
+                break;
+            case PushRefused refused:
+                RefusalLine = CommitSentences.RefusedPush(refused);
+                RefusalDetail = refused.GitReason ?? string.Empty;
+                Announced?.Invoke(RefusalLine);
+                break;
+            default:
+                break;
+        }
     }
 
     private void ApplyResult(CommitResult result)
@@ -508,6 +804,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 _draftAsked = false;
                 _draftTree = null;
                 DraftLine = string.Empty;
+                if (committed.Push is { } push)
+                {
+                    // A push refused after the commit leaves the commit made: both lines show (AC-9).
+                    ApplyPushResult(push);
+                }
+
                 break;
             case CommitRefused refused:
                 RefusalLine = CommitSentences.Refusal(refused);
@@ -643,6 +945,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _pushCancel?.Cancel();
         _life.Cancel();
         _life.Dispose();
     }

@@ -126,6 +126,7 @@ public static class ButtonStates
         new(ButtonVariant.PopoverRow, "popover-row", Metrics.Popover.RowRadius, ButtonKind.Transparent, DisabledOpacity: 1),
         // A command row that cannot open (refused or denied) looks as any tool row; off, it is not a tab stop.
         new(ButtonVariant.CommandRow, "command-row", Metrics.ToolBox.OutputRadius, ButtonKind.Transparent, DisabledOpacity: 1),
+        new(ButtonVariant.Switch, "switch", Metrics.CommitPanel.SwitchRadius, ButtonKind.Transparent),
     ];
 
     /// <summary>The stylesheet class of each text-only button kind. None may repeat a name in <see cref="Shapes"/>.</summary>

@@ -67,8 +67,20 @@ public static partial class Fixtures
         new(FileId(2), ChangeKind.Added, CancelTestPath),
     ];
 
+    /// <summary>The commit WsDone's branch is at, for its push (feature 0035).</summary>
+    public const string WsDoneHead = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
+
+    /// <summary>
+    /// WsDone's push (feature 0035, AC-5 and AC-9; lines 132 and 138): the switch on, "To origin, as feat/provider-interface", so the
+    /// footer reads Commit and push.
+    /// </summary>
     private static CommitState DoneState(IReadOnlyList<ChangedFile> files, ReviewCheck review) =>
-        new(MainThread, CommitUnavailable.None, WsDoneTree, files, MoreFiles: 0, review, LastCommit: null) { ProjectId = ProjectSaffron };
+        new(MainThread, CommitUnavailable.None, WsDoneTree, files, MoreFiles: 0, review, LastCommit: null)
+        {
+            ProjectId = ProjectSaffron,
+            Push = new PushFacts(PushUnavailable.None, "origin", WorktreeBranch, WorktreeBranch, WsDoneHead, SomethingToPush: true, UpstreamSet: false),
+            PushOn = true,
+        };
 
     private static FakeWorld DoneWithWarnings(TimeProvider? time)
     {
@@ -85,6 +97,9 @@ public static partial class Fixtures
             TouchesHooksOrAttributes = true,
             TouchesProjectCommands = true,
             Steps = [new StepRan("infosec", StepRanStatus.NotRun), new StepRan("developer", StepRanStatus.Ran), new StepRan("reviewer", StepRanStatus.Ran)],
+
+            // The guard is the warnings' over a footer that says Commit (slice 5a); with push on it says Commit and push.
+            PushOn = false,
         });
         return world;
     }
