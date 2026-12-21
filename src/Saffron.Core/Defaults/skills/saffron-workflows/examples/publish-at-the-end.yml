@@ -1,0 +1,22 @@
+# A publish step: once the reviewer passes, the thread stops for the user to commit, and push, what it changed.
+# Saffron never commits or pushes by itself; with nothing to commit or push the step is passed over.
+name: Build, review and publish
+description: The developer builds the task and the reviewer reviews it until it passes, then the thread stops for you to commit and push.
+steps:
+  - loop:
+      until: reviewer.verdict in ["pass", "pass_with_comments"]
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - agent: developer
+          context: continue
+          with:
+            findings: reviewer.findings
+        - agent: reviewer
+          context: fresh
+          with:
+            request: thread.task
+            diff: thread.diff
+  - id: publish
+    publish: {}
+  - report: { from: all }

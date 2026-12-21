@@ -251,6 +251,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         {
             ReviewRules = _reviewRules,
             HooksAnswers = new Commits.HooksAnswers(store, time),
+            PushSwitches = new Commits.PushSwitches(store, time),
             Signals = options.Signals,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,

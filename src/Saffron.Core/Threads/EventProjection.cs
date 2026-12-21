@@ -98,6 +98,8 @@ public static class EventProjection
                     return NotRecordedOf(stored);
                 case EventKinds.CommitMade:
                     return CommitOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.CommitMadePayload)!, stored.At);
+                case EventKinds.BranchPushed:
+                    return PushOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.BranchPushedPayload)!, stored.At);
                 default:
                     return null;
             }
@@ -140,6 +142,17 @@ public static class EventProjection
         {
             Steps = [.. (payload.Steps ?? []).Select(step => new StepRan(HiddenCharacters.Replace(step.Name), step.Status))],
         };
+    }
+
+    /// <summary>A push's row (feature 0035, AC-11): the remote's name, the branch and its destination, as the event holds them.</summary>
+    public static PushItem PushOf(long seq, BranchPushedPayload payload, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        string shortCommit = payload.Commit.Length <= CommitRowLength ? payload.Commit : payload.Commit[..CommitRowLength];
+        // The names are the repository's: drawn with each hidden character as U+FFFD, as a commit's branch is.
+        return new PushItem(
+            seq, HiddenCharacters.Replace(payload.Remote), HiddenCharacters.Replace(payload.Branch), HiddenCharacters.Replace(payload.Destination), shortCommit,
+            payload.HooksRan, payload.SetUpstream, at);
     }
 
     /// <summary>
@@ -641,6 +654,12 @@ public static class EventProjection
                         fields.Add(Number("problems", problems.Count));
                     }
 
+                    if (finished.Skipped is string skippedFor)
+                    {
+                        // Feature 0035, AC-3: a step Saffron passed over once begun, as a code.
+                        fields.Add(new EventLogField("skipped", skippedFor));
+                    }
+
                     break;
                 case EventKinds.Handoff:
                     // Feature 0013, AC-11: the two step ids, nothing else.
@@ -672,6 +691,14 @@ public static class EventProjection
                     fields.Add(Number("message_chars", made.Message.Length));
                     fields.Add(Flag("hooks_ran", made.HooksRan == true));
                     fields.Add(Flag("changed_by_hooks", made.ChangedByHooks == true));
+                    break;
+                case EventKinds.BranchPushed:
+                    // Feature 0035, AC-11 and AC-14: the remote's name, the commit's short id, hooks and upstream; never a URL or a branch.
+                    BranchPushedPayload pushed = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.BranchPushedPayload)!;
+                    fields.Add(new EventLogField("remote", HiddenCharacters.Replace(pushed.Remote)));
+                    fields.Add(new EventLogField("commit", pushed.Commit.Length <= ShownCommitLength ? pushed.Commit : pushed.Commit[..ShownCommitLength]));
+                    fields.Add(Flag("hooks_ran", pushed.HooksRan));
+                    fields.Add(Flag("set_upstream", pushed.SetUpstream));
                     break;
                 case EventKinds.ReviewWaived:
                     // Feature 0020, AC-5: that the user chose it; the tree is the thread's own and not shown.

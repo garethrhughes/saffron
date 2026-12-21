@@ -9,7 +9,8 @@ Go through these in order. For each, check the file; do not assume. `format.md` 
 - Every `<id>` a reference or `is skipped` names is a step in the file; every `inputs.<name>` is declared.
 - Strings in conditions are in double quotes: `reviewer.verdict == "pass"`, never `== pass`.
 - A `with:` value that is meant as text but has a dot after a word (`v1.2`, `notes.md`) is quoted twice: `'"v1.2"'`.
-- It uses no `publish` or `call` block, unless it is meant for a later version of Saffron: those cannot run yet.
+- It uses no `call` block, unless it is meant for a later version of Saffron: it cannot run yet. A `publish` step's
+  `body_from`, if any, is one field of a step before it, which that step returns.
 
 ## 2. Every field read is returned
 

@@ -1,0 +1,571 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Commits;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Git;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Core.Text;
+using Saffron.Core.Workflows;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// Feature 0035 (slice 5b; ADR 0075): pushing the thread's branch from the Commit panel, and a workflow's <c>publish</c> step.
+/// The push is Saffron's own git with the user's credentials, never forced, and only on the user's press: agents never push
+/// (ADR 0012). A <c>publish</c> step holds the thread at <c>needs_you</c> (<c>held_publish</c>) with its step open, and the
+/// user's commit, push, "Finish without publishing" or "Stop" ends it. The hold keeps nothing in memory that is not in the
+/// store: a restart reads the open step again. Logs codes, the remote's name, whether hooks ran and durations only: never a
+/// URL, a credential, a branch, git's words or a hook's output.
+/// </summary>
+internal sealed partial class ThreadEngine
+{
+    /// <summary>The outcome word a held publish step's turn end logs: it writes no <c>step_finished</c>.</summary>
+    private const string HeldOutcome = "held";
+
+    /// <summary>One push at a time per thread (feature 0035): a second press while git runs is refused, never queued.</summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _pushes = new(StringComparer.Ordinal);
+
+    public async Task<PushResult> PushAsync(PushRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (catalog.Find(request.Thread) is not ThreadEntry entry)
+        {
+            return new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.NoCommitPlace);
+        }
+
+        PushResult result = await PushCoreAsync(entry, request.Commit, cancellationToken).ConfigureAwait(false);
+        if (result is BranchPushed pushed)
+        {
+            // AC-2: with nothing to commit, Push completes the publish step the thread is held at.
+            await CompleteHeldPublishAsync(entry, pushed.Push).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    public async Task<bool> SetPushSwitchAsync(ThreadId thread, bool pushOn, CancellationToken cancellationToken)
+    {
+        string? projectId = catalog.Find(thread) is ThreadEntry entry ? ProjectOf(entry) : null;
+        if (projectId is null || PushSwitches is null)
+        {
+            return false;
+        }
+
+        await PushSwitches.SetAsync(projectId, pushOn, cancellationToken).ConfigureAwait(false);
+        PushSwitchSet(logger, pushOn);
+        return pushOn;
+    }
+
+    public Task<SendBlock> FinishWithoutPublishingAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        return catalog.Find(thread) is ThreadEntry entry
+            ? CompletePublishAsync(entry, pushed: null, cancellationToken)
+            : Task.FromResult(SendBlock.ThreadBusy);
+    }
+
+    public Task<SendBlock> StopAtPublishAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        return catalog.Find(thread) is ThreadEntry entry ? StopPublishAsync(entry) : Task.FromResult(SendBlock.ThreadBusy);
+    }
+
+    /// <summary>
+    /// The <c>publish</c> step the thread is held at, or null. Under the thread's lock. Not until the store holds the stop, as a
+    /// gate's card is shown only then: an answer before it could not be kept.
+    /// </summary>
+    private static PublishBlock? HeldPublishStep(ThreadEntry entry) =>
+        entry is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.HeldPublish, QuestionUnsaved: false, Workflow: { Current: PublishBlock step } } ? step : null;
+
+    /// <summary>
+    /// Where the thread's branch would be pushed (AC-5), read locally, and whether the user's <c>pre-push</c> hook would run. The
+    /// names are drawn with each hidden character as U+FFFD; the commit is handed back as it is.
+    /// </summary>
+    private async Task<PushFacts> ReadPushFactsAsync(CommitPlace place, HooksFacts hooks, CancellationToken cancellationToken)
+    {
+        PushDestinationRead read = await git.ReadPushDestinationAsync(place, cancellationToken).ConfigureAwait(false);
+        return read switch
+        {
+            PushDestinationFound { Destination: var destination } => new PushFacts(
+                PushUnavailable.None, HiddenCharacters.Replace(destination.Remote), HiddenCharacters.Replace(destination.Branch),
+                HiddenCharacters.Replace(destination.DestinationBranch), destination.Commit, destination.SomethingToPush, destination.UpstreamSet)
+            {
+                PrePushHookWillRun = hooks.PrePushWillRun,
+            },
+            PushDestinationUnavailable { Code: var code } => PushFacts.None with { Unavailable = UnavailableOf(code), PrePushHookWillRun = hooks.PrePushWillRun },
+            _ => PushFacts.None,
+        };
+    }
+
+    /// <summary>
+    /// The push itself (AC-6): the thread's place looked at again, its destination read again, then Saffron's git. Refused,
+    /// sending nothing, when the thread is working or pushing already, the branch moved from <paramref name="expectedCommit"/>,
+    /// there is nothing to push, or a <c>pre-push</c> hook would run unanswered (AC-8). On success, <c>branch_pushed</c> is
+    /// written in one flushed write (AC-11).
+    /// </summary>
+    private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, CancellationToken cancellationToken)
+    {
+        SemaphoreSlim gate = _pushes.GetOrAdd(entry.Id, _ => new SemaphoreSlim(1, 1));
+        if (!await gate.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
+        {
+            return new PushRefused(PushRefusal.ThreadWorking);
+        }
+
+        long started = time.GetTimestamp();
+        try
+        {
+            Looked looked = await LookAsync(entry, cancellationToken).ConfigureAwait(false);
+            if (looked.Unavailable == CommitUnavailable.ThreadWorking)
+            {
+                return RefusedBefore(PushRefusal.ThreadWorking);
+            }
+
+            if (looked.Unavailable != CommitUnavailable.None)
+            {
+                return new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.NoCommitPlace);
+            }
+
+            CommitPlace place = CommitPlaceOf(looked.Workspace!, looked.Place!);
+            PushDestinationRead read = await git.ReadPushDestinationAsync(place, cancellationToken).ConfigureAwait(false);
+            if (read is not PushDestinationFound { Destination: PushDestination destination })
+            {
+                PushUnavailable why = read is PushDestinationUnavailable { Code: var code } ? UnavailableOf(code) : PushUnavailable.Failed;
+                return new PushRefused(PushRefusal.Unavailable, Unavailable: why);
+            }
+
+            if (!string.Equals(destination.Commit, expectedCommit, StringComparison.Ordinal))
+            {
+                return RefusedBefore(PushRefusal.BranchMoved);
+            }
+
+            if (!destination.SomethingToPush)
+            {
+                return RefusedBefore(PushRefusal.NothingToPush);
+            }
+
+            // ADR 0075, point 6: the project's one hooks answer covers the push; asked first when a pre-push hook would run.
+            HooksFacts hooks = await git.ReadHooksAsync(place, cancellationToken).ConfigureAwait(false);
+            HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
+            if (hooks.PrePushWillRun && answer == HooksAnswer.NotAsked)
+            {
+                return RefusedBefore(PushRefusal.HooksNotAnswered);
+            }
+
+            string remote = HiddenCharacters.Replace(destination.Remote);
+            GitPushOutcome outcome = await git.PushAsync(place, destination, new PushOptions(answer == HooksAnswer.Run, looked.History?.HooksBaseline), cancellationToken).ConfigureAwait(false);
+            long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
+            if (outcome is not GitPushed pushed)
+            {
+                GitPushRefused refused = (GitPushRefused)outcome;
+                PushNotMade(logger, refused.Code, remote, answer == HooksAnswer.Run, milliseconds);
+                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason);
+            }
+
+            PushMade made = await RecordPushAsync(entry, pushed).ConfigureAwait(false);
+            PushWritten(logger, made.Remote, pushed.HooksRan, pushed.SetUpstream, milliseconds);
+            return new BranchPushed(made);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancelled before git started, or while the place was read: nothing was sent.
+            return RefusedBefore(PushRefusal.Cancelled);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        PushRefused RefusedBefore(PushRefusal reason)
+        {
+            PushNotMade(logger, CodeOf(reason), remote: string.Empty, hooksRan: false, (long)time.GetElapsedTime(started).TotalMilliseconds);
+            return new PushRefused(reason);
+        }
+    }
+
+    /// <summary>Writes <c>branch_pushed</c> in one flushed command, after git reported success (AC-11), and shows its row.</summary>
+    private async Task<PushMade> RecordPushAsync(ThreadEntry entry, GitPushed pushed)
+    {
+        BranchPushedPayload payload = new(pushed.Remote, pushed.Branch, pushed.DestinationBranch, pushed.Commit, pushed.HooksRan, pushed.SetUpstream);
+        ValueTask stored;
+        DateTimeOffset at;
+        using (entry.Enter())
+        {
+            StoredEvent push = NewEvent(entry, EventKinds.BranchPushed, JsonSerializer.Serialize(payload, EventJson.Default.BranchPushedPayload), null);
+            at = push.At;
+            Post(entry, new ItemsAppended([EventProjection.PushOf(push.Seq, payload, push.At)]));
+            stored = Queue(new WriteCommand([new AppendEvent(push)], Flush: true, entry.Id));
+        }
+
+        try
+        {
+            await stored.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            // The push is made on the remote and cannot be taken back: it is reported; the thread could not record it.
+            PushNotRecorded(logger);
+        }
+
+        PushItem row = EventProjection.PushOf(0, payload, at);
+        return new PushMade(row.Remote, row.Branch, row.Destination, pushed.Commit, row.ShortCommit, pushed.HooksRan, pushed.SetUpstream, at);
+    }
+
+    /// <summary>
+    /// A publish step, run as Saffron's own step (AC-1, AC-3): skipped with <c>nothing_to_publish</c> when the thread has nothing
+    /// to commit and nothing to push (or no remote); otherwise the thread is held for the user. A thread with no commit to offer
+    /// at all (the Scratchpad, a folder that is not a repository) has nothing to publish either; any other reason the state
+    /// cannot be read holds the thread, so the panel can say why.
+    /// </summary>
+    private async Task<TurnEnd> RunPublishStepAsync(ThreadEntry entry, ActiveTurn turn)
+    {
+        Looked looked = await LookAsync(entry, turn.Token, withinTurn: true).ConfigureAwait(false);
+        CommitState state;
+        if (looked.Unavailable != CommitUnavailable.None)
+        {
+            state = CommitState.Without(new ThreadId(entry.Id), looked.Unavailable);
+        }
+        else
+        {
+            await entry.SnapshotGate.WaitAsync(turn.Token).ConfigureAwait(false);
+            try
+            {
+                state = (await PrepareAsync(entry, looked, turn.Token).ConfigureAwait(false)).State;
+            }
+            finally
+            {
+                entry.SnapshotGate.Release();
+            }
+        }
+
+        bool nothing = state.Unavailable switch
+        {
+            CommitUnavailable.Scratchpad or CommitUnavailable.NotARepository => true,
+            CommitUnavailable.None => !state.HasChanges
+                && (state.Push.Unavailable == PushUnavailable.NoRemote || (state.Push.Unavailable == PushUnavailable.None && !state.Push.SomethingToPush)),
+            _ => false,
+        };
+        PublishStepReached(logger, nothing ? SkipReasons.NothingToPublish : HeldOutcome);
+        return nothing ? new Completed(Returned: PublishOutput.Nothing) { Skipped = SkipReasons.NothingToPublish } : new HeldAtPublish();
+    }
+
+    /// <summary>
+    /// After a commit or push the panel made: when the thread is held at a publish step, the step completes with what was done
+    /// (AC-2). A completion the store refuses leaves the stop in place, and is logged.
+    /// </summary>
+    private async Task CompleteHeldPublishAsync(ThreadEntry entry, PushMade? pushed)
+    {
+        bool held;
+        lock (entry.Gate)
+        {
+            held = HeldPublishStep(entry) is not null;
+        }
+
+        if (held && lifecycle.IsReady)
+        {
+            SendBlock block = await CompletePublishAsync(entry, pushed, CancellationToken.None).ConfigureAwait(false);
+            if (block != SendBlock.None)
+            {
+                PublishNotCompleted(logger, block);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The publish step the thread is held at completes (AC-2): its <c>step_finished</c> with <c>{ committed, commit, pushed,
+    /// remote, branch }</c>, the walk on and the cursor, in one command, as a gate's answer is. The next step begins at once; when
+    /// it could not start now (the provider or the folder blocks it) the thread stops before it, as a handoff does. Shown, and
+    /// the next turn run, only once the store holds it; a refused write puts memory back and returns <see cref="SendBlock.NotSaved"/>.
+    /// </summary>
+    /// <param name="pushed">The push that ends the stop; null for a commit alone or "Finish without publishing".</param>
+    private async Task<SendBlock> CompletePublishAsync(ThreadEntry entry, PushMade? pushed, CancellationToken cancellationToken)
+    {
+        JsonElement output = await PublishOutputAsync(entry, pushed, cancellationToken).ConfigureAwait(false);
+        await MeasureRoundAsync(entry, workflow => workflow.Current is PublishBlock ? workflow.AfterStep(output) : null, cancellationToken).ConfigureAwait(false);
+        (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
+
+        ActiveTurn? turn = null;
+        string sent = string.Empty;
+        string stepExecutionId = string.Empty;
+        RunId runId = default;
+        ValueTask written;
+        RoundsUndo undo;
+        long firstSeq;
+        string? withdrawn;
+        string? execution;
+        List<ThreadItem> shown = [];
+        StepHeaderItem? handedOff = null;
+        using (entry.Enter())
+        {
+            if (entry.Deleted || entry.Turn is not null || HeldPublishStep(entry) is not PublishBlock step || entry.Workflow is not ThreadWorkflow workflow)
+            {
+                return SendBlock.ThreadBusy;
+            }
+
+            Walk walk = workflow.AfterStep(output);
+            ThreadState from = entry.State;
+            undo = new RoundsUndo(entry, workflow);
+            firstSeq = entry.NextSeq;
+            execution = entry.PublishExecution;
+            withdrawn = entry.QuestionNotification;
+            List<WriteOp> ops = [];
+            StepFinishedPayload finished = new(StepOutcomes.Completed, output, new Dictionary<string, string>(PublishOutput.Types, StringComparer.Ordinal), Step: step.StepId);
+            StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution);
+            ops.Add(new AppendEvent(stepEnd));
+            if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem returned)
+            {
+                shown.Add(returned);
+            }
+
+            entry.PublishExecution = null;
+            entry.QuestionNotification = null;
+            if (walk.Stop == WalkStop.Step)
+            {
+                WriteHandOff(entry, workflow, walk, output, execution ?? string.Empty, ops, out handedOff);
+                if (block != SendBlock.None)
+                {
+                    // As a handoff whose next step is blocked (infosec I-3): the thread stops before it, and a message or Run
+                    // it again begins it.
+                    SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
+                }
+                else
+                {
+                    turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                    entry.Turn = turn;
+                    entry.State = ThreadState.Working;
+                    entry.Reason = ThreadStateReason.None;
+
+                    // A run or report step is sent nothing; Saffron runs it as the turn goes on.
+                    sent = workflow.Running is null ? string.Empty : workflow.Compose();
+                    (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length);
+                    ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+                    if (workflow.Running is not null)
+                    {
+                        shown.Add(workflow.Header!);
+                    }
+                }
+            }
+            else
+            {
+                workflow.Apply(walk, output);
+                AppendWalk(entry, walk, execution, ops);
+                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, execution, ops, shown);
+                SetRestingState(entry, from, to, reason, ops);
+            }
+
+            written = Queue(new WriteCommand(ops, Flush: true));
+        }
+
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            using (entry.Enter())
+            {
+                undo.Apply();
+                entry.PublishExecution = execution;
+                PrepareStep(entry, begins: false, ops: null);
+            }
+
+            if (turn is not null)
+            {
+                turn.MarkDone();
+                turn.Dispose();
+            }
+
+            return SendBlock.NotSaved;
+        }
+
+        ShowAnswered(entry, undo, shown, firstSeq, turn);
+        if (handedOff is not null)
+        {
+            using (entry.Enter())
+            {
+                Post(entry, new ItemReplaced(handedOff));
+            }
+        }
+
+        Withdraw(withdrawn);
+        NotifyQuestion(entry);
+        PublishCompleted(logger, pushed is not null);
+        catalog.RowChanged(entry);
+        if (turn is not null)
+        {
+            ActiveTurn running = turn;
+            _ = Task.Run(() => RunTurnAsync(entry, running, sent, stepExecutionId, runId), CancellationToken.None);
+        }
+
+        return SendBlock.None;
+    }
+
+    /// <summary>
+    /// "Stop" at a publish stop (AC-2): the step ends interrupted and the thread stops at it, as a gate's Stop does. Run it again
+    /// holds it there once more.
+    /// </summary>
+    private async Task<SendBlock> StopPublishAsync(ThreadEntry entry)
+    {
+        ValueTask written;
+        RoundsUndo undo;
+        string? withdrawn;
+        string? execution;
+        using (entry.Enter())
+        {
+            if (entry.Deleted || entry.Turn is not null || HeldPublishStep(entry) is not PublishBlock step || entry.Workflow is not ThreadWorkflow workflow)
+            {
+                return SendBlock.ThreadBusy;
+            }
+
+            undo = new RoundsUndo(entry, workflow);
+            execution = entry.PublishExecution;
+            withdrawn = entry.QuestionNotification;
+            List<WriteOp> ops = [];
+            StepFinishedPayload finished = new(StepOutcomes.Interrupted, Step: step.StepId);
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution)));
+            entry.PublishExecution = null;
+            entry.QuestionNotification = null;
+            SetRestingState(entry, entry.State, ThreadState.Stopped, ThreadStateReason.None, ops);
+            written = Queue(new WriteCommand(ops, Flush: true));
+        }
+
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            using (entry.Enter())
+            {
+                undo.Apply();
+                entry.PublishExecution = execution;
+            }
+
+            return SendBlock.NotSaved;
+        }
+
+        ShowAnswered(entry, undo, [], firstSeq: long.MaxValue, turn: null);
+        Withdraw(withdrawn);
+        PublishStopped(logger);
+        catalog.RowChanged(entry);
+        return SendBlock.None;
+    }
+
+    /// <summary>
+    /// The step's output (AC-2): whether a commit was made since the step began (the newest <c>commit_made</c> after its
+    /// <c>step_started</c>), and the push that ends it. Read from the store, so a commit whose push was refused still counts.
+    /// </summary>
+    private async Task<JsonElement> PublishOutputAsync(ThreadEntry entry, PushMade? pushed, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoredEvent> started = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.StepStarted], cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<StoredEvent> commits = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.CommitMade], cancellationToken).ConfigureAwait(false);
+        CommitMadePayload? made = started.Count == 1 && commits.Count == 1 && commits[0].Seq > started[0].Seq
+            ? ReadPayload(commits[0].PayloadJson, EventJson.Default.CommitMadePayload)
+            : null;
+        return pushed is null
+            ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch)
+            : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch);
+    }
+
+    /// <summary>
+    /// A thread held at a publish step when the app stopped (AC-2): the step's execution again, from its <c>step_started</c>.
+    /// False when the cursor is not at a publish step or that is not the last step begun, and the thread is recovered as any
+    /// other thread that needed the user.
+    /// </summary>
+    private async Task<bool> LoadPublishAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    {
+        if (entry.Workflow is not { Current: PublishBlock step })
+        {
+            return false;
+        }
+
+        IReadOnlyList<StoredEvent> started = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.StepStarted], cancellationToken).ConfigureAwait(false);
+        if (started.Count == 0 || ReadPayload(started[0].PayloadJson, EventJson.Default.StepStartedPayload) is not { Step: string begun } || begun != step.StepId)
+        {
+            return false;
+        }
+
+        entry.PublishExecution = started[0].StepExecutionId;
+        return true;
+    }
+
+    /// <summary>
+    /// Stream A's <c>PushUnavailableCodes.UpstreamNameDiffers</c>, written out until that constant is merged here; it holds the
+    /// thread, as every unavailable reason but no remote does.
+    /// </summary>
+    private const string UpstreamNameDiffersCode = "upstream_name_differs";
+
+    private static PushUnavailable UnavailableOf(string code) => code switch
+    {
+        PushUnavailableCodes.NoRemote => PushUnavailable.NoRemote,
+        PushUnavailableCodes.SeveralRemotes => PushUnavailable.SeveralRemotes,
+        UpstreamNameDiffersCode => PushUnavailable.UpstreamNameDiffers,
+        PushUnavailableCodes.Detached => PushUnavailable.Detached,
+        PushUnavailableCodes.NotOnBranch => PushUnavailable.NotOnBranch,
+        PushUnavailableCodes.NoCommits => PushUnavailable.NoCommits,
+        PushUnavailableCodes.InvalidName => PushUnavailable.InvalidName,
+        PushUnavailableCodes.GitUnavailable => PushUnavailable.GitUnavailable,
+        PushUnavailableCodes.RepositoryUnsupported => PushUnavailable.RepositoryUnsupported,
+        PushUnavailableCodes.TimedOut => PushUnavailable.TimedOut,
+        _ => PushUnavailable.Failed,
+    };
+
+    private static PushRefusal PushRefusalOf(string code) => code switch
+    {
+        PushCodes.RejectedNonFastForward => PushRefusal.RejectedNonFastForward,
+        PushCodes.RejectedRemote => PushRefusal.RejectedRemote,
+        PushCodes.AuthFailed => PushRefusal.AuthFailed,
+        PushCodes.Unreachable => PushRefusal.Unreachable,
+        PushCodes.TimedOut => PushRefusal.TimedOut,
+        PushCodes.Cancelled => PushRefusal.Cancelled,
+        PushCodes.NoDestination => PushRefusal.Unavailable,
+        PushCodes.BranchMoved => PushRefusal.BranchMoved,
+        PushCodes.HooksChanged => PushRefusal.HooksChanged,
+        PushCodes.GitUnavailable => PushRefusal.GitUnavailable,
+        PushCodes.RepositoryUnsupported => PushRefusal.RepositoryUnsupported,
+        _ => PushRefusal.Failed,
+    };
+
+    /// <summary>The fixed code a refusal Saffron made itself is logged under, before git ran.</summary>
+    private static string CodeOf(PushRefusal reason) => reason switch
+    {
+        PushRefusal.Unavailable => "unavailable",
+        PushRefusal.NothingToPush => "nothing_to_push",
+        PushRefusal.ThreadWorking => "thread_working",
+        PushRefusal.HooksNotAnswered => "hooks_not_answered",
+        PushRefusal.BranchMoved => PushCodes.BranchMoved,
+        PushRefusal.Cancelled => PushCodes.Cancelled,
+        _ => PushCodes.Failed,
+    };
+
+    // Feature 0035, AC-14: outcome codes, the remote's name, whether hooks ran and milliseconds; never a URL, a credential, a
+    // branch, git's words or a hook's output.
+    [LoggerMessage(EventId = 1253, Level = LogLevel.Information, Message = "Branch pushed to remote {Remote}: hooks ran {HooksRan}, set upstream {SetUpstream}, {Milliseconds} ms")]
+    private static partial void PushWritten(ILogger logger, string remote, bool hooksRan, bool setUpstream, long milliseconds);
+
+    [LoggerMessage(EventId = 1254, Level = LogLevel.Warning, Message = "Branch not pushed: {Code}, remote {Remote}, hooks ran {HooksRan}, {Milliseconds} ms")]
+    private static partial void PushNotMade(ILogger logger, string code, string remote, bool hooksRan, long milliseconds);
+
+    [LoggerMessage(EventId = 1255, Level = LogLevel.Error, Message = "A branch was pushed and the thread could not record it")]
+    private static partial void PushNotRecorded(ILogger logger);
+
+    [LoggerMessage(EventId = 1256, Level = LogLevel.Information, Message = "Push switch set for a project: {On}")]
+    private static partial void PushSwitchSet(ILogger logger, bool on);
+
+    [LoggerMessage(EventId = 1257, Level = LogLevel.Information, Message = "A publish step was reached: {Outcome}")]
+    private static partial void PublishStepReached(ILogger logger, string outcome);
+
+    [LoggerMessage(EventId = 1258, Level = LogLevel.Information, Message = "A publish step completed: pushed {Pushed}")]
+    private static partial void PublishCompleted(ILogger logger, bool pushed);
+
+    [LoggerMessage(EventId = 1259, Level = LogLevel.Information, Message = "A publish step was stopped")]
+    private static partial void PublishStopped(ILogger logger);
+
+    [LoggerMessage(EventId = 1260, Level = LogLevel.Warning, Message = "A publish step held after a commit or push could not complete: {Block}")]
+    private static partial void PublishNotCompleted(ILogger logger, SendBlock block);
+}

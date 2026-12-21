@@ -1,0 +1,439 @@
+using System.Runtime.Versioning;
+using System.Text.Json;
+using Saffron.Contracts.Commits;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
+using Saffron.Engine.Testing;
+using Saffron.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests.Integrated;
+
+/// <summary>
+/// Feature 0035 (slice 5b): a workflow's <c>publish</c> step and the push, through the engine, against a real SQLite file, the
+/// fake provider and Saffron's real git in a real repository, with a bare repository in the same temporary folder as its remote.
+/// Never a real network. Git's <c>file</c> protocol is allowed in the test home's own configuration only, never by Saffron.
+/// </summary>
+[SupportedOSPlatform("linux")]
+[HostOnly(HostNeed.RealGit)]
+public sealed class PublishTests : IAsyncDisposable
+{
+    private const string Built = """{"summary":"Made it."}""";
+    private const string Passed = """{"verdict":"pass","summary":"Fine."}""";
+    private const string Message = "Change a\n\nWhy it changed.";
+    private const string Nothing = """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""";
+
+    private readonly RealGitWorld _world = new();
+
+    public PublishTests()
+    {
+        Fixture.HomeDirectory = Path.Combine(_world.Root, "user");
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: one_of, values: [pass, pass_with_comments, block] }\n  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Published
+            steps:
+              - agent: developer
+              - agent: reviewer
+              - id: publish
+                publish: {}
+              - if: publish.pushed == true
+                steps:
+                  - agent: reviewer
+            """);
+        File.WriteAllText(Path.Combine(_world.Home, ".gitconfig"), "[protocol \"file\"]\n\tallow = always\n[user]\n\tname = Ada Example\n\temail = ada@example.invalid\n");
+    }
+
+    private EngineFixture Fixture => _world.Fixture;
+
+    private ICommitService Commits => Fixture.Engine.Commits;
+
+    private string HomeRoot => Path.Combine(Fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+
+    private string Remote => Path.Combine(_world.Root, "origin.git");
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public ValueTask DisposeAsync() => _world.DisposeAsync();
+
+    // AC-1: the stop.
+
+    [Fact]
+    public async Task A_workflow_reaching_publish_with_changes_stops_needing_the_user_at_that_step()
+    {
+        ThreadId thread = await HeldAsync();
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+
+        (view.Header!.State, view.Header.Reason, view.Header.PublishStep).ShouldBe((ThreadState.NeedsYou, ThreadStateReason.HeldPublish, "publish"));
+        (state.PublishStep, state.HasChanges, state.PushOn).ShouldBe(("publish", true, false));
+        (state.Push.Unavailable, state.Push.Remote, state.Push.SomethingToPush).ShouldBe((PushUnavailable.None, "origin", true));
+        Fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_thread_held_at_publish_is_held_there_again_after_a_restart_and_can_be_answered()
+    {
+        ThreadId thread = await HeldAsync();
+
+        await Fixture.RestartAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        SendBlock finished = await Commits.FinishWithoutPublishingAsync(thread, Token);
+
+        state.PublishStep.ShouldBe("publish");
+        finished.ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Done);
+        PublishOutputOf().ShouldBe(Nothing);
+    }
+
+    // AC-2: the answers.
+
+    [Fact]
+    public async Task A_commit_at_the_stop_completes_the_step_with_what_was_committed_and_the_workflow_goes_on()
+    {
+        ThreadId thread = await HeldAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        await WaitForStateAsync(thread, ThreadState.Done);
+        committed.Push.ShouldBeNull();
+        JsonElement output = JsonElement.Parse(PublishOutputOf());
+        (output.GetProperty("committed").GetBoolean(), output.GetProperty("commit").GetString(), output.GetProperty("pushed").GetBoolean(), output.GetProperty("branch").GetString())
+            .ShouldBe((true, committed.Commit.Commit, false, committed.Commit.Branch));
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Commit_and_push_at_the_stop_pushes_the_branch_records_it_and_completes_the_step()
+    {
+        ThreadId thread = await HeldAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        PushMade push = committed.Push.ShouldBeOfType<BranchPushed>().Push;
+        (push.Remote, push.Branch, push.DestinationBranch, push.Commit, push.HooksRan, push.SetUpstream)
+            .ShouldBe(("origin", committed.Commit.Branch, committed.Commit.Branch, committed.Commit.Commit, false, true));
+        RemoteTip(committed.Commit.Branch).ShouldBe(committed.Commit.Commit);
+        await WaitForStateAsync(thread, ThreadState.Done);
+
+        // AC-2: the condition after the step read pushed: true, so the second reviewer ran.
+        Fixture.Provider.Requests.Count.ShouldBe(3);
+        JsonElement output = JsonElement.Parse(PublishOutputOf());
+        (output.GetProperty("pushed").GetBoolean(), output.GetProperty("remote").GetString(), output.GetProperty("commit").GetString()).ShouldBe((true, "origin", committed.Commit.Commit));
+    }
+
+    [Fact]
+    public async Task A_push_is_recorded_as_one_event_with_no_url_and_shown_as_its_row_live_and_when_opened_again()
+    {
+        // AC-11 and DQ-245.
+        ThreadId thread = await HeldAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed;
+        await using (ThreadView live = Fixture.Observe(thread))
+        {
+            await live.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+            committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+            await live.WaitForAsync(seen => seen.Items.OfType<PushItem>().Any());
+            live.Items.OfType<PushItem>().Single().Sentence.ShouldBe("Pushed to origin as " + committed.Commit.Branch);
+        }
+
+        StoredEvent pushed = (await EventsAsync(thread, EventKinds.BranchPushed)).Single();
+        BranchPushedPayload payload = JsonSerializer.Deserialize(pushed.PayloadJson, EventJson.Default.BranchPushedPayload)!;
+        payload.ShouldBe(new BranchPushedPayload("origin", committed.Commit.Branch, committed.Commit.Branch, committed.Commit.Commit, HooksRan: false, SetUpstream: true));
+        pushed.PayloadJson.ShouldNotContain(Remote);
+        pushed.PayloadJson.ShouldNotContain("file:");
+
+        await WaitForStateAsync(thread, ThreadState.Done);
+        await using ThreadView reopened = Fixture.Observe(thread);
+        await reopened.WaitForStateAsync(ThreadState.Done);
+        PushItem row = reopened.Items.OfType<PushItem>().Single();
+        (row.Remote, row.Destination, row.ShortCommit, row.SetUpstream).ShouldBe(("origin", committed.Commit.Branch, committed.Commit.Commit[..7], true));
+    }
+
+    [Fact]
+    public async Task A_push_refused_after_a_commit_reports_the_commit_and_the_refusal_and_leaves_the_stop()
+    {
+        ThreadId thread = await HeldAsync();
+        StandInExecutable.Write(Path.Combine(Remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n");
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        committed.Push.ShouldBeOfType<PushRefused>().Reason.ShouldBe(PushRefusal.RejectedRemote);
+        _world.PlainGit(_world.WorkingDirectory(thread), "rev-parse", "HEAD").Trim().ShouldBe(committed.Commit.Commit);
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+        (await EventsAsync(thread, EventKinds.BranchPushed)).ShouldBeEmpty();
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.PublishStep, after.HasChanges, after.Push.SomethingToPush).ShouldBe(("publish", false, true));
+    }
+
+    [Fact]
+    public async Task Push_alone_at_the_stop_pushes_what_was_committed_and_completes_the_step()
+    {
+        // AC-2 and AC-10: a commit whose push was refused, then Push once the remote takes it.
+        ThreadId thread = await HeldAsync();
+        string hook = Path.Combine(Remote, "hooks", "pre-receive");
+        StandInExecutable.Write(hook, "#!/bin/sh\nexit 1\n");
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        File.Delete(hook);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
+
+        pushed.ShouldBeOfType<BranchPushed>().Push.Commit.ShouldBe(committed.Commit.Commit);
+        RemoteTip(committed.Commit.Branch).ShouldBe(committed.Commit.Commit);
+        await WaitForStateAsync(thread, ThreadState.Done);
+        JsonElement output = JsonElement.Parse(PublishOutputOf());
+        (output.GetProperty("committed").GetBoolean(), output.GetProperty("pushed").GetBoolean()).ShouldBe((true, true));
+    }
+
+    [Fact]
+    public async Task A_push_naming_a_commit_the_branch_has_moved_from_is_refused_and_sends_nothing()
+    {
+        ThreadId thread = await HeldAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, new string('0', 40)), Token);
+
+        pushed.ShouldBe(new PushRefused(PushRefusal.BranchMoved));
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Finish_without_publishing_completes_the_step_with_nothing_committed_or_pushed()
+    {
+        ThreadId thread = await HeldAsync();
+
+        SendBlock finished = await Commits.FinishWithoutPublishingAsync(thread, Token);
+
+        finished.ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Done);
+        PublishOutputOf().ShouldBe(Nothing);
+        (await Commits.ReadStateAsync(thread, Token)).HasChanges.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Stop_at_the_stop_stops_the_thread_at_the_step()
+    {
+        ThreadId thread = await HeldAsync();
+
+        SendBlock stopped = await Commits.StopAtPublishAsync(thread, Token);
+
+        stopped.ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Stopped);
+        Fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'")
+            .ShouldBe(["interrupted"]);
+        (await Commits.ReadStateAsync(thread, Token)).PublishStep.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task An_answer_when_the_thread_is_not_held_at_publish_is_refused()
+    {
+        ThreadId thread = await HeldAsync();
+        (await Commits.FinishWithoutPublishingAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Done);
+
+        (await Commits.FinishWithoutPublishingAsync(thread, Token), await Commits.StopAtPublishAsync(thread, Token)).ShouldBe((SendBlock.ThreadBusy, SendBlock.ThreadBusy));
+    }
+
+    [Fact]
+    public async Task A_push_and_its_refusal_are_logged_by_code_and_remote_name_never_the_url_the_branch_or_gits_words()
+    {
+        // AC-14. The remote's hook prints a canary, which git passes on as the remote's words.
+        const string Canary = "remote-words-canary-6c1e";
+        ThreadId thread = await HeldAsync();
+        string hook = Path.Combine(Remote, "hooks", "pre-receive");
+        StandInExecutable.Write(hook, $"#!/bin/sh\necho {Canary} >&2\nexit 1\n");
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+        File.Delete(hook);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token)).ShouldBeOfType<BranchPushed>();
+        await WaitForStateAsync(thread, ThreadState.Done);
+
+        await Fixture.CloseAsync();
+        string logs = string.Concat(Directory.EnumerateFiles(Fixture.LogDirectory, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+        logs.ShouldContain("Branch not pushed");
+        logs.ShouldContain("Branch pushed to remote");
+        logs.ShouldNotContain(Canary);
+        logs.ShouldNotContain(Remote);
+        logs.ShouldNotContain(committed.Commit.Branch);
+    }
+
+    // AC-3.
+
+    [Fact]
+    public async Task With_nothing_to_commit_and_no_remote_the_step_is_skipped_as_nothing_to_publish()
+    {
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        ThreadId thread = await StartAsync();
+
+        await WaitForStateAsync(thread, ThreadState.Done);
+        Fixture.Column("SELECT json_extract(payload_json, '$.skipped') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'")
+            .ShouldBe(["nothing_to_publish"]);
+        PublishOutputOf().ShouldBe(Nothing);
+    }
+
+    [Fact]
+    public async Task With_nothing_to_commit_and_the_branch_already_on_its_remote_the_step_is_skipped()
+    {
+        _world.MakeRepository();
+        AddRemote();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        // The thread works in the checkout, whose branch is on the remote already.
+        _world.PlainGit(_world.Repository, "push", "-q", "-u", "origin", "main");
+        ThreadId thread = await StartAsync(SnapshotWorld.Checkout);
+
+        await WaitForStateAsync(thread, ThreadState.Done);
+        Fixture.Column("SELECT json_extract(payload_json, '$.skipped') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'")
+            .ShouldBe(["nothing_to_publish"]);
+    }
+
+    // AC-8.
+
+    [Fact]
+    public async Task A_pre_push_hook_with_the_projects_hooks_unanswered_refuses_the_push_until_answered()
+    {
+        // The commit is made before the hook is there; the user's pre-push hook then appears in the repository's hooks folder.
+        ThreadId thread = await HeldAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        _world.MarkerScript("pre-push", Path.Combine(_world.Repository, ".git", "hooks", "pre-push"));
+        CommitState held = await Commits.ReadStateAsync(thread, Token);
+
+        PushResult unanswered = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
+        await Commits.SetHooksAnswerAsync(thread, runHooks: false, Token);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        PushResult answered = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
+
+        (held.Hooks, held.HooksWillRun, held.Push.PrePushHookWillRun).ShouldBe((HooksAnswer.NotAsked, true, true));
+        unanswered.ShouldBe(new PushRefused(PushRefusal.HooksNotAnswered));
+        answered.ShouldBeOfType<BranchPushed>().Push.HooksRan.ShouldBeFalse();
+        Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pre_push_hook_runs_when_the_project_answered_to_run_hooks()
+    {
+        _world.MakeRepository();
+        _world.MarkerScript("pre-push", Path.Combine(_world.Repository, ".git", "hooks", "pre-push"));
+        ThreadId thread = await HeldAsync(made: true);
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        committed.Push.ShouldBeOfType<BranchPushed>().Push.HooksRan.ShouldBeTrue();
+        File.Exists(Path.Combine(_world.Markers, "pre-push")).ShouldBeTrue();
+    }
+
+    // AC-9.
+
+    [Fact]
+    public async Task The_push_switch_is_off_at_first_and_remembered_for_the_project_across_a_restart()
+    {
+        ThreadId thread = await HeldAsync();
+        bool before = (await Commits.ReadStateAsync(thread, Token)).PushOn;
+
+        bool set = await Commits.SetPushSwitchAsync(thread, pushOn: true, Token);
+        await Fixture.RestartAsync();
+
+        (before, set, (await Commits.ReadStateAsync(thread, Token)).PushOn).ShouldBe((false, true, true));
+        Fixture.Column("SELECT value_json FROM setting WHERE key LIKE 'commit.push.%'").ShouldBe(["true"]);
+    }
+
+    // AC-10: outside a workflow.
+
+    [Fact]
+    public async Task Push_alone_on_a_one_agent_thread_pushes_its_committed_branch()
+    {
+        _world.MakeRepository();
+        AddRemote();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"))
+            .Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "developer", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForStateAsync(thread, ThreadState.Done);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
+        PushResult again = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
+
+        pushed.ShouldBeOfType<BranchPushed>();
+        again.ShouldBe(new PushRefused(PushRefusal.NothingToPush));
+        RemoteTip(committed.Commit.Branch).ShouldBe(committed.Commit.Commit);
+        (await Commits.ReadStateAsync(thread, Token)).Push.SomethingToPush.ShouldBeFalse();
+    }
+
+    /// <summary>A thread of the workflow held at its publish step with the developer's change; the repository has a remote.</summary>
+    private async Task<ThreadId> HeldAsync(bool made = false)
+    {
+        if (!made)
+        {
+            _world.MakeRepository();
+        }
+
+        AddRemote();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"))
+            .Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(
+            seen => seen.Header?.PublishStep is not null,
+            refuted: seen => seen.Header?.State is ThreadState.Done or ThreadState.Failed or ThreadState.Stopped ? $"Came to rest as {seen.Header.State}." : null);
+        return thread;
+    }
+
+    private async Task<ThreadId> StartAsync(Placement? placement = null) =>
+        (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", placement ?? SnapshotWorld.Worktree, "workflow:flow", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+
+    private void AddRemote()
+    {
+        _world.PlainGit(_world.Root, "init", "-q", "--bare", "-b", "main", Remote);
+        _world.PlainGit(_world.Repository, "remote", "add", "origin", Remote);
+    }
+
+    private string? RemoteTip(string branch)
+    {
+        (int exit, string output, _) = _world.TryPlainGit(Remote, "rev-parse", "--verify", "-q", "refs/heads/" + branch);
+        return exit == 0 ? output.Trim() : null;
+    }
+
+    private async Task WaitForStateAsync(ThreadId thread, ThreadState state)
+    {
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(state);
+    }
+
+    /// <summary>The publish step's completed output as stored, its keys in order.</summary>
+    private string PublishOutputOf() =>
+        Fixture.Column("SELECT json_extract(payload_json, '$.output') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'").Single();
+
+    private async Task<IReadOnlyList<StoredEvent>> EventsAsync(ThreadId thread, string kind) =>
+        await Fixture.Store.ReadEventsAfterAsync(thread.Value, 0, 1000, [kind], Token);
+}

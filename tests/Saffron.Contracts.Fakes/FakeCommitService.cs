@@ -13,8 +13,37 @@ public sealed class FakeCommitService : ICommitService
     private readonly Lock _gate = new();
     private readonly Dictionary<ThreadId, CommitState> _states = [];
     private readonly List<(CommitRequest Request, bool WithoutReview)> _requests = [];
+    private readonly List<PushRequest> _pushes = [];
+    private readonly List<(ThreadId Thread, string Answer)> _publishAnswers = [];
     private int _made;
     private int _reads;
+
+    /// <summary>The next push is refused with this, once (feature 0035).</summary>
+    public PushRefused? NextPushRefusal { get; set; }
+
+    /// <summary>Every push asked for, alone or after a commit, in order.</summary>
+    public IReadOnlyList<PushRequest> Pushes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _pushes];
+            }
+        }
+    }
+
+    /// <summary>Every answer given at a publish stop: <c>finish</c> or <c>stop</c>, in order.</summary>
+    public IReadOnlyList<(ThreadId Thread, string Answer)> PublishAnswers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _publishAnswers];
+            }
+        }
+    }
 
     /// <summary>How many times the state was read.</summary>
     public int Reads => Volatile.Read(ref _reads);
@@ -115,7 +144,93 @@ public sealed class FakeCommitService : ICommitService
                 HooksRan = state.Hooks == HooksAnswer.Run,
             };
             _states[request.Thread] = state with { Files = [], MoreFiles = 0, LastCommit = made };
-            return Task.FromResult<CommitResult>(new Committed(made));
+            if (!request.Push)
+            {
+                return Task.FromResult<CommitResult>(new Committed(made));
+            }
+
+            _states[request.Thread] = _states[request.Thread] with { Push = state.Push with { Commit = commit, SomethingToPush = true } };
+            return Task.FromResult<CommitResult>(new Committed(made) { Push = Push(new PushRequest(request.Thread, commit)) });
+        }
+    }
+
+    public Task<PushResult> PushAsync(PushRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        lock (_gate)
+        {
+            return Task.FromResult(Push(request));
+        }
+    }
+
+    /// <summary>A push in memory, under the lock: refused as the engine refuses it, else the state has nothing left to push.</summary>
+    private PushResult Push(PushRequest request)
+    {
+        _pushes.Add(request);
+        if (NextPushRefusal is PushRefused refused)
+        {
+            NextPushRefusal = null;
+            return refused;
+        }
+
+        if (!_states.TryGetValue(request.Thread, out CommitState? state) || state.Push.Unavailable != PushUnavailable.None)
+        {
+            return new PushRefused(PushRefusal.Unavailable, Unavailable: state?.Push.Unavailable ?? PushUnavailable.NoCommitPlace);
+        }
+
+        if (state.Push.Commit != request.Commit)
+        {
+            return new PushRefused(PushRefusal.BranchMoved);
+        }
+
+        if (!state.Push.SomethingToPush)
+        {
+            return new PushRefused(PushRefusal.NothingToPush);
+        }
+
+        if (state.Push.PrePushHookWillRun && state.Hooks == HooksAnswer.NotAsked)
+        {
+            return new PushRefused(PushRefusal.HooksNotAnswered);
+        }
+
+        PushFacts facts = state.Push;
+        _states[request.Thread] = state with { Push = facts with { SomethingToPush = false, UpstreamSet = true } };
+        return new BranchPushed(new PushMade(
+            facts.Remote!, facts.Branch!, facts.DestinationBranch!, request.Commit, request.Commit[..Math.Min(7, request.Commit.Length)],
+            state.Hooks == HooksAnswer.Run, SetUpstream: !facts.UpstreamSet, DateTimeOffset.UnixEpoch.AddDays(_pushes.Count)));
+    }
+
+    /// <summary>Keeps the switch on every state of the thread's, as the engine keeps it for the project.</summary>
+    public Task<bool> SetPushSwitchAsync(ThreadId thread, bool pushOn, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (_states.TryGetValue(thread, out CommitState? state))
+            {
+                _states[thread] = state with { PushOn = pushOn };
+            }
+        }
+
+        return Task.FromResult(pushOn);
+    }
+
+    public Task<SendBlock> FinishWithoutPublishingAsync(ThreadId thread, CancellationToken cancellationToken) => AnswerPublish(thread, "finish");
+
+    public Task<SendBlock> StopAtPublishAsync(ThreadId thread, CancellationToken cancellationToken) => AnswerPublish(thread, "stop");
+
+    /// <summary>Recorded; the stop goes from the thread's state. ThreadBusy when the state set names no publish step.</summary>
+    private Task<SendBlock> AnswerPublish(ThreadId thread, string answer)
+    {
+        lock (_gate)
+        {
+            _publishAnswers.Add((thread, answer));
+            if (!_states.TryGetValue(thread, out CommitState? state) || state.PublishStep is null)
+            {
+                return Task.FromResult(SendBlock.ThreadBusy);
+            }
+
+            _states[thread] = state with { PublishStep = null };
+            return Task.FromResult(SendBlock.None);
         }
     }
 

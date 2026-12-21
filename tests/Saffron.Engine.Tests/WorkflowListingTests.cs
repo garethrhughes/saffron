@@ -101,14 +101,14 @@ public sealed class WorkflowListingTests : IAsyncDisposable
     {
         await _fixture.StartAsync();
         WorkflowFiles.Agent(HomeRoot, "developer");
-        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "gated.yml"), "name: Gated\nsteps:\n  - agent: developer\n  - id: ship\n    publish: {}\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "gated.yml"), "name: Gated\nsteps:\n  - agent: developer\n  - call: other\n");
 
         AgentChoice workflow = (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Single(choice => choice.Kind == AgentChoiceKind.Workflow);
 
         workflow.CanChoose.ShouldBeFalse();
         workflow.Title.ShouldBe("Gated");
         // DQ-146: the row says why in the designer's words; the file and line are for a file with a real problem.
-        workflow.Unavailable.ShouldBe("Uses a publish block, which this version of Saffron can't run yet.");
+        workflow.Unavailable.ShouldBe("Uses a call block, which this version of Saffron can't run yet.");
     }
 
     [Fact]

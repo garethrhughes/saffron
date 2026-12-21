@@ -1102,11 +1102,13 @@ internal sealed partial class ThreadEngine
     /// next step's header are shown, and the handoff logged, only once the store holds them (infosec N-1, N-3).
     /// </summary>
     /// <param name="approval">The check made for the next step: it runs on this approval.</param>
-    private async Task<AfterStep> HandOffAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, JsonElement returned, RuntimeApproval approval, SendBlock block)
+    /// <param name="skipped">Feature 0035, AC-3: the step that ends was passed over once begun, with this reason; null when it ran.</param>
+    private async Task<AfterStep> HandOffAsync(
+        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, JsonElement returned, RuntimeApproval approval, SendBlock block, string? skipped = null)
     {
         string nextStep = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
-        Completed completed = new(Returned: returned);
+        Completed completed = new(Returned: returned) { Skipped = skipped };
         string text;
         ValueTask written;
         HandOffUndo undo;
@@ -1142,7 +1144,7 @@ internal sealed partial class ThreadEngine
             CloseOpenCalls(entry, stepExecutionId, closes);
             List<WriteOp> ops = [.. closes];
             undo = new HandOffUndo(workflow, entry, turn);
-            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry)).WithDiff(turn.TakeGivenDiff()));
+            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry), Skipped: skipped).WithDiff(turn.TakeGivenDiff()));
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
             ops.Add(new AppendEvent(stepEnd));
             firstSeq = stepEnd.Seq;

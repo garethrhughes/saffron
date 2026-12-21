@@ -787,7 +787,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         }
 
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') FROM event WHERE kind = 'step_started' ORDER BY seq")
-            .ShouldBe(["baseline:", "baseline-gate:", "developer:1", "check:1", "developer:2", "check:2", "reviewer:2", "report:"]);
+            .ShouldBe(["baseline:", "baseline-gate:", "developer:1", "check:1", "developer:2", "check:2", "reviewer:2", "publish:", "report:"]);
         _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'skipped'").ShouldBe(["reviewer"]);
         string report = Path.Combine(_fixture.Paths.ReportDirectory(_fixture.Column("SELECT thread_id FROM event WHERE kind = 'report_written'").Single()), _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single());
         File.Exists(report).ShouldBeTrue(report);
@@ -819,7 +819,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         await WaitForAsync(thread, ThreadState.Done);
 
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || coalesce(json_extract(payload_json, '$.round'), '') FROM event WHERE kind = 'step_started' ORDER BY seq")
-            .ShouldBe(["developer:1", "reviewer:1", "report:"]);
+            .ShouldBe(["developer:1", "reviewer:1", "publish:", "report:"]);
         _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.reason') FROM event WHERE kind = 'skipped'").ShouldBe(["check:no_command"]);
         string report = _fixture.Column("SELECT json_extract(payload_json, '$.path') FROM event WHERE kind = 'report_written'").Single();
         string written = await File.ReadAllTextAsync(Path.Combine(_fixture.Paths.ReportDirectory(thread.Value), report), Token);
@@ -829,6 +829,11 @@ public sealed class SaffronRootTests : IAsyncDisposable
         (await views.MoveNextAsync()).ShouldBeTrue();
         StageRow check = views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "check");
         (check.Mark, check.Note).ShouldBe((StageMark.Skipped, "No check command; no tests ran."));
+
+        // Feature 0035, AC-3 and AC-13: the folder is no repository, so there is nothing to publish and the step is passed over.
+        StageRow publish = views.Current.Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
+        (publish.Kind, publish.Mark, publish.RightLabel).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, nothing to publish"));
+        written.ShouldContain("publish\n\npublish, skipped\n");
     }
 
     [Fact]

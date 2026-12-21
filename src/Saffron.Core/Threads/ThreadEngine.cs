@@ -73,7 +73,17 @@ internal sealed partial class ThreadEngine(
 
     /// <param name="Output">The provider's structured result, raw, when it sent one (feature 0008).</param>
     /// <param name="Returned">The result once checked against the agent's declaration, its fields in declaration order.</param>
-    private sealed record Completed(string? Output = null, JsonElement? Returned = null) : TurnEnd;
+    private sealed record Completed(string? Output = null, JsonElement? Returned = null) : TurnEnd
+    {
+        /// <summary>Feature 0035, AC-3: the step Saffron began was passed over, with this reason (<see cref="SkipReasons"/>); null when it ran.</summary>
+        public string? Skipped { get; init; }
+    }
+
+    /// <summary>
+    /// Feature 0035, AC-1: a <c>publish</c> step that has something to publish holds the thread at <c>needs_you</c>
+    /// (<c>held_publish</c>) with its step open; the user's answer in the Commit panel ends it.
+    /// </summary>
+    private sealed record HeldAtPublish : TurnEnd;
 
     private sealed record Stopped : TurnEnd;
 
@@ -136,7 +146,11 @@ internal sealed partial class ThreadEngine(
             // Section 5: a gate waits for its answer across a restart too, with its card again.
             bool awaitsGate = !awaitsCommands && record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
                 && await LoadGateAsync(entry, cancellationToken).ConfigureAwait(false);
-            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds && !awaitsGate && !awaitsCommands))
+
+            // Feature 0035, AC-2: a publish step holds the thread across a restart; its open step is read again from the store.
+            bool awaitsPublish = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.HeldPublish } && cutOff.Count == 0
+                && await LoadPublishAsync(entry, cancellationToken).ConfigureAwait(false);
+            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds && !awaitsGate && !awaitsCommands && !awaitsPublish))
             {
                 await RecoverAsync(entry, cutOff, cancellationToken).ConfigureAwait(false);
                 recovered++;
@@ -429,8 +443,12 @@ internal sealed partial class ThreadEngine(
 
     private ThreadHeader Header(ThreadEntry entry) => new(
         new ThreadId(entry.Id), entry.Title, Location(entry), entry.State, entry.Reason,
-        // Review of stream B, Minor 4: a workflow's own question has no turn to pause.
-        CanPause: entry.State is ThreadState.Working || (entry.State is ThreadState.NeedsYou && entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted)));
+        // Review of stream B, Minor 4: a workflow's own question has no turn to pause; nor has a publish step's hold (feature 0035).
+        CanPause: entry.State is ThreadState.Working
+            || (entry.State is ThreadState.NeedsYou && entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish)))
+    {
+        PublishStep = HeldPublishStep(entry)?.StepId,
+    };
 
     private ComposerState Composer(ThreadEntry entry) => new(
         entry.State switch
@@ -1115,11 +1133,11 @@ internal sealed partial class ThreadEngine(
                     await MeasureRoundAsync(entry, workflow => workflow.Current is null ? null : workflow.AfterStep(measured), CancellationToken.None).ConfigureAwait(false);
                 }
 
-                if (run.End is Completed { Returned: JsonElement returned } && HasNextStep(entry, returned))
+                if (run.End is Completed { Returned: JsonElement returned } stepEnd && HasNextStep(entry, returned))
                 {
                     // Infosec, review of 4a, I-3: the next step is checked as a turn's start is, before it begins.
                     (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, CancellationToken.None).ConfigureAwait(false);
-                    AfterStep after = await HandOffAsync(entry, turn, executionId, returned, approval, block).ConfigureAwait(false);
+                    AfterStep after = await HandOffAsync(entry, turn, executionId, returned, approval, block, stepEnd.Skipped).ConfigureAwait(false);
                     if (after is NextStepBegun next)
                     {
                         (stepExecutionId, runId, text) = (next.StepExecutionId, next.RunId, next.Text);
@@ -1868,6 +1886,8 @@ internal sealed partial class ThreadEngine(
             ThreadState from = entry.State;
             (string outcome, ThreadState to, ThreadStateReason reason) = end switch
             {
+                // Feature 0035, AC-1: a publish step holds the thread; its step stays open until the user answers.
+                HeldAtPublish => (HeldOutcome, ThreadState.NeedsYou, ThreadStateReason.HeldPublish),
                 // Feature 0034, AC-7 and AC-8: a step of Saffron's own handed off to a step that waits on the acceptance card.
                 Completed when asksCard => (StepOutcomes.Completed, ThreadState.NeedsYou, ThreadStateReason.Gate),
                 Completed when between is ThreadStateReason stopped => (StepOutcomes.Completed, ThreadState.Stopped, stopped),
@@ -1900,19 +1920,27 @@ internal sealed partial class ThreadEngine(
 
             StepFinishedPayload ending = end switch
             {
-                Completed { Returned: JsonElement returned } when entry.Agent is not null =>
-                    new StepFinishedPayload(outcome, returned, ReturnedTypes(entry)),
+                Completed { Returned: JsonElement returned } completedEnd when entry.Agent is not null =>
+                    new StepFinishedPayload(outcome, returned, ReturnedTypes(entry), Skipped: completedEnd.Skipped),
                 Failed { Problems: { } problems } => new StepFinishedPayload(outcome, Problems: problems),
                 _ => new StepFinishedPayload(outcome),
             };
 
             // Feature 0018, DQ-195: the size of the diff the step was sent, known only once its start snapshot was read.
             StepFinishedPayload finished = WithStep(entry, ending.WithDiff(turn.TakeGivenDiff()));
-            StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
-            ops.Add(new AppendEvent(stepEnd));
-            if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)
+            if (end is HeldAtPublish)
             {
-                Post(entry, new ItemsAppended([shown]));
+                // Feature 0035, AC-1: no step_finished yet; the answer writes it under this execution.
+                entry.PublishExecution = stepExecutionId;
+            }
+            else
+            {
+                StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
+                ops.Add(new AppendEvent(stepEnd));
+                if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)
+                {
+                    Post(entry, new ItemsAppended([shown]));
+                }
             }
 
             if (entry.Workflow is { Current: WorkflowBlock running } workflow)
@@ -1994,7 +2022,7 @@ internal sealed partial class ThreadEngine(
             OweAfterTurnSnapshot(entry, turn);
 
             // Review of stream B, Minor 1: a question's card is shown only once the store holds it (below).
-            asks = to == ThreadState.NeedsYou && reason is ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted;
+            asks = to == ThreadState.NeedsYou && reason is ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish;
             entry.QuestionUnsaved = asks;
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
@@ -2062,6 +2090,12 @@ internal sealed partial class ThreadEngine(
                 if (!entry.Deleted && entry.GateCard is GateCard gateCard)
                 {
                     Post(entry, new GateCardChanged(gateCard));
+                }
+
+                if (!entry.Deleted && HeldPublishStep(entry) is not null)
+                {
+                    // Feature 0035: the header names the publish step only now, so the Commit panel's answers can be kept.
+                    Post(entry, new HeaderChanged(Header(entry)));
                 }
             }
 
