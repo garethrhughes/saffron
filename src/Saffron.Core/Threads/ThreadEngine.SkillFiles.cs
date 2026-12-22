@@ -55,7 +55,7 @@ internal sealed partial class ThreadEngine
                 try
                 {
                     Directory.CreateDirectory(root);
-                    await ImportWriter.WriteSkillAsync(root, name, [(SkillParser.FileName, bytes)], replacing: null, cancellationToken).ConfigureAwait(false);
+                    await ImportWriter.WriteSkillAsync(root, name, [(SkillParser.FileName, bytes)], replacing: null, projects.RegularFileOpener, cancellationToken).ConfigureAwait(false);
                     DefinitionSavedLog(logger, DefinitionKind.Skill);
                     return new DefinitionSaved(new DefinitionRef(DefinitionKind.Skill, name, target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject), DefinitionStore.Hash(bytes));
                 }

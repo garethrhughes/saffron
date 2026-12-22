@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Saffron.Core.Definitions;
+using Saffron.Core.Definitions.Import;
 using Saffron.Core.Diagnostics;
 using Saffron.Platform.Linux.Files;
 using Saffron.Yaml;
@@ -47,6 +48,54 @@ public sealed class DefinitionReadTests : IDisposable
         }
     }
 
+    /// <summary>The import reads what is there before and as it replaces it: a pipe put there after its looks holds neither, and nothing is lost.</summary>
+    [Theory]
+    [InlineData("agents/helper.md", "agents/helper.md", false)]
+    [InlineData("skills/notes", "skills/notes/SKILL.md", true)]
+    public async Task A_pipe_swapped_in_while_an_import_decides_is_kept_and_never_waited_for(string target, string swapped, bool skill)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "mkfifo is Linux here.");
+        string file = Write(swapped, "x");
+        string place = Path.Combine(Root.Path, target);
+        File.Delete(file);
+        Pipe(file);
+        try
+        {
+            ImportAction action = await Task.Run(() => ImportWriter.DecideAsync(place, skill, new Dictionary<string, string> { [place] = "hash" }, Open, Token), Token)
+                .WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+            action.ShouldBe(ImportAction.KeepChanged);
+        }
+        finally
+        {
+            using FileStream writer = new(file, FileMode.Open, FileAccess.ReadWrite);
+        }
+    }
+
+    [Fact]
+    public async Task A_pipe_in_a_skill_an_import_replaces_is_put_back_and_never_waited_for()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "mkfifo is Linux here.");
+        string file = Write("skills/notes/SKILL.md", "x");
+        File.Delete(file);
+        Pipe(file);
+        Task<string> writing = Task.Run(() => ImportWriter.WriteSkillAsync(Root.Path, "notes", [("SKILL.md", "theirs"u8.ToArray())], replacing: "hash", Open, Token), Token);
+        try
+        {
+            (await Should.ThrowAsync<IOException>(() => writing.WaitAsync(TimeSpan.FromSeconds(20), Token))).Message.ShouldBe("The skill folder changed after it was looked at.");
+
+            File.Exists(file).ShouldBeTrue();
+        }
+        finally
+        {
+            // Where the old copy is while the import waits, if it does.
+            foreach (string pipe in Directory.EnumerateFiles(Root.Path, "SKILL.md", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+            {
+                using FileStream writer = new(pipe, FileMode.Open, FileAccess.ReadWrite);
+            }
+        }
+    }
+
     [Fact]
     public async Task A_skill_of_more_folders_than_the_limit_is_refused()
     {
@@ -72,6 +121,9 @@ public sealed class DefinitionReadTests : IDisposable
         File.CreateSymbolicLink(Path.Combine(Root.Path, "skills", "notes", "one", "link"), "/nowhere");
         await Should.ThrowAsync<OperationCanceledException>(() => DefinitionStore.ReadSkillFilesAsync(Path.Combine(Root.Path, "skills", "notes"), stopped.Token));
     }
+
+    private static FileOpening Open(string root, string relative) =>
+        OperatingSystem.IsLinux() ? new StatxFileIdentityReader().OpenRegularFile(root, relative) : throw new PlatformNotSupportedException();
 
     private static void Pipe(string path)
     {

@@ -197,8 +197,8 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         Directory.GetFiles(Path.Combine(target, "agents")).Length.ShouldBe(1);
 
         Write("target/skills/ci-local/SKILL.md", "mine");
-        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: null, Token));
-        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", Token));
+        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: null, openRegular: null, Token));
+        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", openRegular: null, Token));
         File.ReadAllText(Path.Combine(target, "skills", "ci-local", "SKILL.md")).ShouldBe("mine");
         Directory.GetFileSystemEntries(Path.Combine(target, "skills")).Length.ShouldBe(1);
     }
@@ -253,7 +253,7 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         try
         {
             await Should.ThrowAsync<UnauthorizedAccessException>(
-                () => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "its-hash", Token));
+                () => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "its-hash", openRegular: null, Token));
 
             File.ReadAllText(Path.Combine(skill, "SKILL.md")).ShouldBe("mine");
             Directory.GetFileSystemEntries(Path.Combine(target, "skills")).Select(Path.GetFileName).ShouldBe(["ci-local"]);
@@ -277,7 +277,7 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         EventLogger logger = new();
 
         IOException thrown = await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(
-            target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", Token, logger,
+            target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", openRegular: null, Token, logger,
             putBack: (_, _) => throw new IOException("The put-back failed.")));
         ImportWriter.SweepLeftovers(target);
 

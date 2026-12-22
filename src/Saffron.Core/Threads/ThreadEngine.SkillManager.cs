@@ -264,7 +264,7 @@ internal sealed partial class ThreadEngine
             SkillParser.Parse(yaml, name, renamed);
             byte[] bytes = Encoding.UTF8.GetBytes(renamed);
             await ImportWriter.WriteSkillAsync(
-                root, name, [.. files.Select(file => (file.Path, file.Path == SkillParser.FileName ? bytes : file.Bytes))], replacing: null, cancellationToken).ConfigureAwait(false);
+                root, name, [.. files.Select(file => (file.Path, file.Path == SkillParser.FileName ? bytes : file.Bytes))], replacing: null, projects.RegularFileOpener, cancellationToken).ConfigureAwait(false);
             return new DefinitionSaved(new DefinitionRef(DefinitionKind.Skill, name, skill.Origin), DefinitionStore.Hash(bytes));
         }
         catch (DefinitionFormatException problem)

@@ -52,7 +52,7 @@ public sealed class RepositoryAgentsImportTests : IDisposable
 
         foreach (PlannedSkill skill in plan.Skills)
         {
-            await ImportWriter.WriteSkillAsync(_target, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing: null, Token);
+            await ImportWriter.WriteSkillAsync(_target, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing: null, openRegular: null, Token);
         }
 
         foreach (PlannedAgent agent in plan.Agents)

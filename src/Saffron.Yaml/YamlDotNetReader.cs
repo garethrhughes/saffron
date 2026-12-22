@@ -1,9 +1,13 @@
 using Saffron.Core.Definitions;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
+using YamlDotNet.Core.Tokens;
 using YamlDotNet.RepresentationModel;
+using AnchorAlias = YamlDotNet.Core.Events.AnchorAlias;
 using CoreYamlNode = Saffron.Core.Definitions.YamlNode;
+using DocumentStart = YamlDotNet.Core.Events.DocumentStart;
 using DotNetYamlNode = YamlDotNet.RepresentationModel.YamlNode;
+using Scalar = YamlDotNet.Core.Events.Scalar;
 
 namespace Saffron.Yaml;
 
@@ -13,6 +17,7 @@ namespace Saffron.Yaml;
 /// aliases of aliases would be walked as a tree of billions); so is nesting deeper than <see cref="MaxDepth"/>, and more
 /// than <see cref="MaxNodes"/> nodes. All three are refused from the text's events, before the model is built: the model hashes
 /// each key with all that is under it, so an alias as a key cost it time without end, which nothing could stop.
+/// Directives and tags are refused as well: nothing here reads them, and each value a <c>%TAG</c> names keeps a copy of its whole prefix.
 /// </summary>
 public sealed class YamlDotNetReader : IYamlReader
 {
@@ -68,6 +73,8 @@ public sealed class YamlDotNetReader : IYamlReader
     private const string Unread = "The YAML cannot be read.";
     private const string TooDeep = "The YAML is nested too deeply.";
     private const string AnchorOrAlias = "YAML anchors and aliases are not allowed.";
+    private const string Directive = "YAML directives are not allowed.";
+    private const string Tag = "YAML tags are not allowed.";
     private const string TooMany = "The YAML has too many values.";
     private const string NotAPlainKey = "A key is not a plain value.";
     private const string MoreThanOne = "More than one YAML document.";
@@ -76,14 +83,15 @@ public sealed class YamlDotNetReader : IYamlReader
 
     /// <summary>
     /// The text's events, one at a time and with nothing kept but how deep they are, so its cost is the text's length. Too deep and
-    /// too many end it at once. An anchor, an alias or a key that is no plain value is thrown once the text is read to its end, as a
+    /// too many end it at once, and a directive before the parser has read it. An anchor, an alias, a tag or a key that is no plain value is thrown once the text is read to its end, as a
     /// text that is not YAML at all says that instead (the importer then reads it line by line).
     /// </summary>
     private static class Scan
     {
         public static void Check(string yaml)
         {
-            Parser parser = new(new StringReader(yaml));
+            RefuseLeadingDirective(yaml);
+            Parser parser = new(new NoDirectives(yaml));
 
             // For each open list or map: null in a list, else whether what comes next is a key.
             Stack<bool?> open = new();
@@ -132,6 +140,10 @@ public sealed class YamlDotNetReader : IYamlReader
                 {
                     problem ??= new YamlReadException(line, duplicateKey: false, AnchorOrAlias, null);
                 }
+                else if (next is NodeEvent { Tag.IsEmpty: false })
+                {
+                    problem ??= new YamlReadException(line, duplicateKey: false, Tag, null);
+                }
                 else if (isKey && next is not Scalar)
                 {
                     problem ??= new YamlReadException(line, duplicateKey: false, NotAPlainKey, null);
@@ -158,6 +170,50 @@ public sealed class YamlDotNetReader : IYamlReader
                 throw problem;
             }
         }
+    }
+
+    /// <summary>
+    /// Refuses a line that starts with <c>%</c> before the document's first line, of any name: the library passes over a directive it
+    /// does not know. One inside the document, in a text of several lines, is that text's.
+    /// </summary>
+    private static void RefuseLeadingDirective(string yaml)
+    {
+        int number = 0;
+        foreach (ReadOnlySpan<char> line in yaml.AsSpan().TrimStart('\uFEFF').EnumerateLines())
+        {
+            number++;
+            if (line.StartsWith('%'))
+            {
+                throw new YamlReadException(number, duplicateKey: false, Directive, null);
+            }
+
+            ReadOnlySpan<char> text = line.Trim();
+            if (!text.IsEmpty && text[0] != '#')
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>The library's scanner, ended at the first <c>%TAG</c> or <c>%YAML</c> it finds anywhere: the parser never has one to apply.</summary>
+    private sealed class NoDirectives(string yaml) : IScanner
+    {
+        private readonly Scanner _scanner = new(new StringReader(yaml));
+
+        public Mark CurrentPosition => _scanner.CurrentPosition;
+
+        public Token? Current => _scanner.Current;
+
+        public bool MoveNext() => Checked(_scanner.MoveNext());
+
+        public bool MoveNextWithoutConsuming() => Checked(_scanner.MoveNextWithoutConsuming());
+
+        public void ConsumeCurrent() => _scanner.ConsumeCurrent();
+
+        private bool Checked(bool moved) =>
+            moved && _scanner.Current is Token found and (TagDirective or VersionDirective)
+                ? throw new YamlReadException(Line(found.Start), duplicateKey: false, Directive, null)
+                : moved;
     }
 
     /// <summary>One conversion: every node it has met, so a node met twice (an alias) is refused.</summary>

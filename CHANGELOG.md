@@ -82,6 +82,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Tags and directives in definition files.** An agent, skill, workflow or `commands.yml` that uses a YAML tag (`!name`) or starts with a `%` directive no longer loads, and says why with its line. Saffron never used either: remove it, or put quotes around the value.
 - **One bad file no longer empties a list.** An agent, skill or workflow file nested too deep is shown as a problem on its own row, with its line; the other agents and workflows are still listed, and threads start.
 - **Fewer ordinary git settings are refused.** ssh options such as `-o IdentityFile=~/.ssh/work`, `pass show` helpers and paths with an escaped space are allowed, and a commit no longer checks what only a push runs. A refusal says what works instead: for Python, a missing program or changed hooks.
 - **Large files go where you expect.** With your git hooks on, Saffron won't push when the thread changed where the project's .lfsconfig sends git-lfs files; it names the host. If your home folder is the project, the refusal to commit or push now says what to do instead.

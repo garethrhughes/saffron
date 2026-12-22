@@ -18,6 +18,8 @@ public sealed class YamlLimitsTests : IDisposable
 
     private const string Anchors = "YAML anchors and aliases are not allowed.";
     private const string TooDeep = "The YAML is nested too deeply.";
+    private const string Directives = "YAML directives are not allowed.";
+    private const string Tags = "YAML tags are not allowed.";
     private const string Unread = "The YAML cannot be read.";
 
     /// <summary>On a thread of its own that ends with the test process: a reader that builds the model first would never come back.</summary>
@@ -50,6 +52,73 @@ public sealed class YamlLimitsTests : IDisposable
     /// <summary>An imported file whose text only looks like an alias (<c>*bold*</c>) is read line by line instead, which the inner exception decides.</summary>
     [Fact]
     public void An_alias_of_nothing_is_still_a_text_the_importer_reads_loosely() => Refused("a: *x\n").InnerException.ShouldNotBeNull();
+
+    /// <summary>
+    /// Every value a <c>%TAG</c> names keeps its own copy of the whole prefix, so a small file would take gigabytes. This one would
+    /// take under 10 MiB, so that a failure is only a failure.
+    /// </summary>
+    [Theory]
+    [InlineData("%TAG !a! {0}\n--- [{1}]\n")]
+    [InlineData("a: 1\n...\n%TAG !a! {0}\n--- [{1}]\n")]
+    public void A_tag_prefix_is_refused_before_any_value_copies_it(string shape)
+    {
+        string yaml = shape.Replace("{0}", new string('x', 4_000), StringComparison.Ordinal)
+            .Replace("{1}", string.Join(",", Enumerable.Repeat("!a!x 1", 1_000)), StringComparison.Ordinal);
+        Refused(yaml);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        YamlReadException problem = Refused(yaml);
+
+        problem.Message.ShouldBe(Directives);
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(512 * 1024);
+    }
+
+    [Theory]
+    [InlineData("%YAML 1.2\n---\na: 1\n", 1)]
+    [InlineData("\uFEFF%YAML 1.2\n---\na: 1\n", 1)]
+    [InlineData("# note\n\n%TAG !a! x\n---\na: 1\n", 3)]
+    [InlineData("# note\r\n%TAG !a! x\r\n---\r\na: 1\r\n", 2)]
+    [InlineData("%FOO bar\n---\na: 1\n", 1)]
+    [InlineData("% foo\n---\na: 1\n", 1)]
+    [InlineData("a: 1\n...\n%YAML 1.2\n---\nb: 1\n", 3)]
+    [InlineData("a: 1\n%TAG !a! x\n", 2)]
+    public void A_directive_is_refused_wherever_it_stands(string yaml, int line)
+    {
+        YamlReadException problem = Refused(yaml);
+
+        (problem.Line, problem.Message, problem.InnerException).ShouldBe((line, Directives, null));
+    }
+
+    [Theory]
+    [InlineData("a: 1\nb: !important x\n", 2)]
+    [InlineData("a: 1\nb: !!str 5\n", 2)]
+    [InlineData("a: !<tag:x> [1]\n", 1)]
+    [InlineData("a: ! x\n", 1)]
+    [InlineData("a: 1\n!!str b: 2\n", 2)]
+    public void A_tag_is_refused(string yaml, int line)
+    {
+        YamlReadException problem = Refused(yaml);
+
+        (problem.Line, problem.Message, problem.InnerException).ShouldBe((line, Tags, null));
+    }
+
+    [Theory]
+    [InlineData("a: |\n  %TAG !a! x\n  %y\n", "%TAG !a! x\n%y\n")]
+    [InlineData("a: x\n  %y\n", "x %y")]
+    [InlineData("a: \"%TAG x\n  %y\"\n", "%TAG x %y")]
+    [InlineData("a: 5!x !y\n", "5!x !y")]
+    public void A_percent_or_an_exclamation_mark_in_a_value_loads(string yaml, string value) =>
+        new YamlDotNetReader().Read(yaml).ShouldBeOfType<YamlMap>().Entries[0].Value.ShouldBeOfType<YamlScalar>().Value.ShouldBe(value);
+
+    /// <summary>A block text at the top may hold such a line where a directive would stand.</summary>
+    [Fact]
+    public void A_line_of_a_text_at_the_very_start_of_a_line_loads() =>
+        new YamlDotNetReader().Read("--- |\n%TAG x\n").ShouldBeOfType<YamlScalar>().Value.ShouldBe("%TAG x\n");
+
+    [Fact]
+    public void Front_matter_with_a_directive_says_so() =>
+        Should.Throw<DefinitionFormatException>(() => AgentParser.Parse(new YamlDotNetReader(), "a.md", "---\n%TAG !a! x\n--- [1]\n---\nBody\n"))
+            .Message.ShouldBe("The front matter is refused: YAML directives are not allowed.");
 
     [Theory]
     [InlineData(33)]
