@@ -204,13 +204,32 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
     - No token is stored, and no title or body.
     - The two switches are settings: `commit.pull_request.<projectId>` and `commit.draft.<projectId>`.
 15. **Logs** record codes, the host, the pull request's number, counts and milliseconds only. They never record an address
-    beyond its host, a repository name, a title, body, token, check name or response body. Event ids: Core 1271 to 1289,
+    beyond its host, a repository name, a title, body, token, check name or response body. Event ids: Core 1271 to 1291,
     `Saffron.Git` 6019 to 6024, and `Saffron.Hosts.GitHub` 8000 to 8019 (a new range). `LogEventIdTests` gains the new assembly.
 16. **The panel warns about GitHub Actions files.** When the changes include a file under `.github/workflows/` or
     `.github/actions/`, the panel says so, beside its hooks warning. Such a file runs on GitHub, with the repository's secrets, once
     it is pushed or opened as a pull request, and an agent may have written it.
 17. **Agents still never open pull requests.** `GitGuard` still refuses `gh` and git's publishing commands. Saffron never runs
     `gh`. The token never enters a thread's sandbox, a step's message or a provider's turn.
+18. *As built (stream B, after its review; accepted on record):*
+    - "Remove the worktree once merged" set before the opening is held in memory for the thread and written with the opening's
+      row. A restart before the opening loses it; the panel then shows it off.
+    - "Couldn't check" (a checks read or a merge check that failed) is held in memory only; a restart shows the last line the store
+      has.
+    - The merge check made when the user opens a thread is quiet, as every check of the watch is.
+    - `thread_pull_request` gained `already_open` (the opening found one with the same head), and `pull_request_opened`'s payload
+      gained `host` and `already_open`. Its `state` is one of `open`, `closed`, `removed` and `kept`: a merge seen while a turn
+      runs changes nothing, and the next check tries again.
+    - At a step whose `pull_request:` asks for one, the PR switch and the push switch are on for that stop, unsaved. A user who
+      turns the PR switch off and pushes leaves the step held: "Finish without publishing" ends it.
+    - A quiet checks wait (one resumed at start) with no token reads again at the next interval, until its 60 minutes are up. A
+      wait the user started ends, and asks for a token; saving one begins it again.
+    - The Actions warning (point 16) also reads the names the commits waiting to be pushed change, from the remote's copy of the
+      destination branch, else the worktree's base, to the tip (`IGitTool.ReadNamesChangedAsync`, `git diff-tree`). Names that
+      cannot be read warn.
+    - A push that goes to several URLs on one host offers no PR switch (`PushDestination.SeveralPushUrls`).
+    - A merge check or a checks wait that throws is logged by its type (1290, 1291); the round, the watch and the engine's stop go
+      on. Core's ids are 1271 to 1291; `Saffron.Git`'s new one is 6022.
 
 ## Consequences
 
