@@ -363,6 +363,22 @@ public static class GitCommands
     public static IReadOnlyList<string> RefCommit(string gitDirectory, string reference) =>
         [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", "-q", EndOfOptions, reference + "^{commit}"];
 
+    // Slice 5c (feature 0036, AC-2 and AC-5): the credential fill, and the message of the branch's tip.
+
+    /// <summary>
+    /// <c>git credential fill</c> in the thread's work tree, its git folder and work tree named, so it asks the helpers the push would. The
+    /// request comes on standard input. The one credential verb Saffron runs: never <c>approve</c> or <c>reject</c>.
+    /// </summary>
+    public static IReadOnlyList<string> CredentialFill(string gitDirectory, string workTree) =>
+        [NoPager, In, workTree, GitDir + gitDirectory, WorkTree + workTree, "credential", "fill"];
+
+    /// <summary>
+    /// The whole message of <paramref name="reference"/>'s commit (a full ref, or <c>HEAD</c>), as UTF-8 whatever the user's output encoding:
+    /// no signature shown (which would run the user's signing program), no notes, no mail map. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> TipMessage(string gitDirectory, string reference) =>
+        [NoPager, GitDir + gitDirectory, "log", "-1", "--no-show-signature", "--no-notes", "--no-mailmap", "--encoding=UTF-8", "--format=%B", EndOfOptions, reference];
+
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];
 }

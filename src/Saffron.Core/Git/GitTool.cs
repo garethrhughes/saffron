@@ -194,6 +194,32 @@ public interface IGitTool
     /// work tree changed. Cancelling kills git and answers <see cref="PushCodes.Cancelled"/>. Never throws for git's answer.
     /// </summary>
     Task<GitPushOutcome> PushAsync(CommitPlace place, PushDestination destination, PushOptions options, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Asks the user's git credential helper for an https credential (feature 0036, AC-2; ADR 0076, point 3): <c>git credential fill</c>
+    /// in the place's repository, so it asks the helper the push uses. Its standard input is <c>protocol=https</c>, the host and the path,
+    /// then a blank line, and is then closed. The one call besides the push that keeps the user's <c>credential.helper</c>; every
+    /// <c>protocol.*.allow=never</c> pair and <c>GIT_NO_LAZY_FETCH</c> stay, so git itself transfers nothing. It runs in a session of its
+    /// own with no terminal, <c>GIT_TERMINAL_PROMPT=0</c> and <c>GIT_ASKPASS</c> empty (so no askpass program answers in a helper's place),
+    /// with the variables a helper needs to reach the user's keyring or show its own window, never <c>SSH_AUTH_SOCK</c>. Refused before git
+    /// runs when the configuration it would use reaches into the work tree. Only <c>password</c> is taken, and only when the reply is for the
+    /// host asked about, over https. Saffron never runs <c>approve</c> or <c>reject</c>: it never stores or erases the user's credentials. Never
+    /// throws for git's answer or the caller's cancellation.
+    /// </summary>
+    /// <param name="quiet">
+    /// A check the user did not start (the merge watch's timer): none of <c>DISPLAY</c>, <c>WAYLAND_DISPLAY</c>,
+    /// <c>DBUS_SESSION_BUS_ADDRESS</c> or <c>XDG_RUNTIME_DIR</c>, so a helper can neither draw a window nor ask the keyring to unlock (whose
+    /// prompter would), <c>GCM_INTERACTIVE=never</c>, and a shorter limit. A helper that needs the session then has no token, and the
+    /// caller falls back to the saved one or says it could not check.
+    /// </param>
+    Task<CredentialFill> FillCredentialAsync(CommitPlace place, CredentialRequest request, bool quiet, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The whole message of the commit the place's branch is at (feature 0036, AC-5): what a pull request's title and body are drafted from
+    /// when there is nothing to commit and the thread made no commit. Read locally, as UTF-8, with the trailing line ends removed. Null
+    /// when it cannot be read. Never logged.
+    /// </summary>
+    Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken);
 }
 
 /// <summary>

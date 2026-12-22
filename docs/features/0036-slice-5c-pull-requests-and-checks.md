@@ -60,13 +60,23 @@ request and, once it merges, removes the worktree and local branch if neither ch
     - `no_push_destination` (5b's reason, shown as for the push switch).
   - Each URL shape and each refusal has a test in `Saffron.Hosts.GitHub.Tests`. Look-alikes have tests too: `github.com.evil.example`,
     `githhub.com`, `xn--gthub-…`, `GITHUB.COM`, and a user name or port in the URL.
+  - *As built (stream A1):*
+    - `PushAddress(Scheme, Host, Port, Path)` is in Core. The scheme is lower case, and the scp form reads as `ssh`. The port is
+      null when the URL names none. The path is as written, without the `/` that ends a URL's authority. The user name and
+      password are dropped, and `ToString` leaves the path out.
+    - The address is also null for a query, a fragment, a host that is not a plain name, an authority with more than one `@`,
+      and a bad port.
+    - `://` starts a scheme only after a scheme name, as git's `is_url` asks, so `tools/r://x` is a local path (a 5b fix).
 - **AC-2. `git credential fill`** (ADR 0076 point 3). This is a new `IGitTool.FillCredentialAsync(place, request, quiet, ct)`. Its
   arguments are built only in `GitCommands`: `credential fill`. Standard input is `protocol=https`, `host=github.com`,
   `path=<owner>/<repo>.git`, then a blank line, and is then closed.
   - A `GitCall` flag `Credential` drops only the `credential.helper=` pair. Every `protocol.*.allow=never` pair and
     `GIT_NO_LAZY_FETCH=1` stay.
   - It passes `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR`, never `SSH_AUTH_SOCK`. With `quiet`,
-    it passes neither `DISPLAY` nor `WAYLAND_DISPLAY`.
+    it passes none of the four, and sets `GCM_INTERACTIVE=never` (review of stream A1, Major 2: a keyring unlock over D-Bus draws a
+    window, and libwayland finds `$XDG_RUNTIME_DIR/wayland-0` by itself).
+  - Every fill sets `GIT_ASKPASS` empty, so the user's `core.askPass` or `SSH_ASKPASS` never answers in a helper's place (review of
+    stream A1, Major 1). The push is unchanged.
   - It runs under `/usr/bin/setsid --wait`, with `GIT_TERMINAL_PROMPT=0`. The limit is 2 minutes (`GitOptions.CredentialTimeout`),
     or 20 seconds when quiet (`QuietCredentialTimeout`). Cancel and the limit kill the process group.
   - Before the fill, 5b's configuration scan runs (`ConfigReachesTree`). A helper, include or configuration file in the work tree
@@ -81,6 +91,12 @@ request and, once it merges, removes the worktree and local branch if neither ch
     carries every protocol pair.
   - The strings `credential approve` and `credential reject` (and `approve`/`reject` as git verbs) appear nowhere in `src`. An
     architecture test holds this.
+  - *As built (stream A1):*
+    - A request whose host or path git could misread is refused before git runs, with an eighth outcome, `invalid_request`.
+    - The reply's host is checked against the host asked for, not a fixed `github.com`. Core asks for `github.com`.
+    - The reply is parsed from its bytes, and the runner zeroes its own buffers and the copy it hands back.
+    - Log ids: 6019 is the fill's runner line, with no byte count. 6020 is its outcome, whether it was quiet, and milliseconds.
+      6021 is a tip message that could not be read.
 - **AC-3. Which token** (ADR 0076 point 3). Core's `HostTokens` gets a token for one action, in this order:
   1. the helper's;
   2. on `none`, `helper_failed`, a 401, a 403 that is not a rate limit, or a 404 when reading the repository: the saved token
@@ -115,6 +131,9 @@ request and, once it merges, removes the worktree and local branch if neither ch
     `body_from`, a blank line and that value's text: a string as it is, anything else as compact JSON.
   - The message is the one in the panel's box when committing. Otherwise it is the thread's last `commit_made` message, or else
     the branch tip's (`log -1 --format=%B`, a new read in `GitCommands`).
+    - *As built (stream A1):* `IGitTool.ReadTipMessageAsync(place)` reads `refs/heads/<branch>` when the place names its branch, and
+      `HEAD` otherwise. It adds `--no-show-signature` (which would run the user's signing program), `--no-notes`, `--no-mailmap`
+      and `--encoding=UTF-8`. It removes the trailing line ends, and gives null when the message cannot be read.
   - Control and format characters other than `\n` and `\t` are removed before the draft is shown. Edited text that holds any is
     refused (`hidden_characters`).
   - Limits: the title is 1 to 256 characters, and the body at most 64 KiB (`title_empty`, `title_too_long`, `body_too_long`).

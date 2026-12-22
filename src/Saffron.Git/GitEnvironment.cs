@@ -11,7 +11,10 @@ public static class GitEnvironment
     public const string HomeVariable = "HOME";
     public const string ConfigHomeVariable = "XDG_CONFIG_HOME";
 
-    /// <summary>The variables every call is given, by name, from what the head captured. Nothing else reaches git but the push's <see cref="NetworkPassThroughNames"/>.</summary>
+    /// <summary>
+    /// The variables every call is given, by name, from what the head captured. Nothing else reaches git but the push's
+    /// <see cref="NetworkPassThroughNames"/> and the credential fill's <see cref="CredentialPassThroughNames"/>.
+    /// </summary>
     public static IReadOnlyList<string> PassThroughNames { get; } = [PathVariable, HomeVariable, ConfigHomeVariable];
 
     /// <summary>
@@ -19,6 +22,32 @@ public static class GitEnvironment
     /// SSH agent, credential helper or askpass needs to reach their session. No other call ever carries them.
     /// </summary>
     public static IReadOnlyList<string> NetworkPassThroughNames { get; } = ["SSH_AUTH_SOCK", "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
+
+    /// <summary>
+    /// What the credential fill alone is given more (feature 0036, AC-2; ADR 0076, point 3), by name, when the head captured them: what the
+    /// user's credential helper needs to reach their keyring or show its own window. Never <c>SSH_AUTH_SOCK</c>: the fill needs no network.
+    /// </summary>
+    public static IReadOnlyList<string> CredentialPassThroughNames { get; } = ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
+
+    /// <summary>
+    /// What a quiet fill (a check the user did not start) is given more: nothing (review of stream A1, Major 2, decided on record). Not the
+    /// display, not the session bus (a Secret Service helper asks the keyring to unlock over it, and the system prompter draws a window),
+    /// and not <c>XDG_RUNTIME_DIR</c> (libwayland finds <c>$XDG_RUNTIME_DIR/wayland-0</c> by itself). A helper that needs any of them has
+    /// no token for a quiet fill.
+    /// </summary>
+    public static IReadOnlyList<string> QuietCredentialPassThroughNames { get; } = [];
+
+    /// <summary>
+    /// Set empty on every credential fill (review of stream A1, Major 1): git reads it before <c>core.askPass</c> and <c>SSH_ASKPASS</c>, and
+    /// runs nothing for an empty one, so no askpass program answers the fill in place of a helper. The push is unchanged.
+    /// </summary>
+    public const string AskPassVariable = "GIT_ASKPASS";
+
+    /// <summary>Git Credential Manager's switch: on a quiet fill it is <c>never</c>, so the manager does not ask the user anything.</summary>
+    public const string CredentialManagerInteractiveVariable = "GCM_INTERACTIVE";
+
+    /// <summary>The one pair the credential fill leaves out: Saffron's empty helper list, so the user's own helpers apply.</summary>
+    private const string CredentialHelperKey = "credential.helper";
 
     /// <summary>Every variable the head reads at start-up for Saffron's git, by name: <see cref="PassThroughNames"/>, then <see cref="NetworkPassThroughNames"/>.</summary>
     public static IReadOnlyList<string> CapturedNames { get; } = [.. PassThroughNames, .. NetworkPassThroughNames];
@@ -30,7 +59,7 @@ public static class GitEnvironment
     private static readonly HashSet<string> NetworkWallKeys = new(StringComparer.Ordinal)
     {
         "protocol.allow", "protocol.file.allow", "protocol.git.allow", "protocol.ssh.allow", "protocol.http.allow", "protocol.https.allow", "protocol.ext.allow",
-        "credential.helper",
+        CredentialHelperKey,
     };
 
     /// <summary>The one protocol a skill's clone uses on purpose (feature 0012, section 3): its own command line allows it.</summary>
@@ -57,7 +86,7 @@ public static class GitEnvironment
         new("protocol.http.allow", "never"),
         new(CloneProtocolKey, "never"),
         new("protocol.ext.allow", "never"),
-        new("credential.helper", string.Empty),
+        new(CredentialHelperKey, string.Empty),
     ];
 
     /// <summary>
@@ -130,9 +159,20 @@ public static class GitEnvironment
     /// <c>pushurl</c> and <c>core.sshCommand</c> apply, and <see cref="NetworkPassThroughNames"/> pass through. <c>GIT_TERMINAL_PROMPT=0</c> stays. Never with <paramref name="store"/> or
     /// <paramref name="isolatedHome"/>.
     /// </param>
+    /// <param name="credential">
+    /// <c>git credential fill</c> (feature 0036, AC-2; ADR 0076, point 3): only the empty <c>credential.helper</c> pair is left out, so the
+    /// user's own helpers apply. Every <c>protocol.*.allow=never</c> pair and <c>GIT_NO_LAZY_FETCH</c> stay: git itself transfers nothing.
+    /// <see cref="CredentialPassThroughNames"/> pass through, never <c>SSH_AUTH_SOCK</c>. Never with <paramref name="network"/>,
+    /// <paramref name="store"/>, <paramref name="isolatedHome"/> or <paramref name="userHooks"/>. Every fill sets <see cref="AskPassVariable"/>
+    /// empty, so no askpass program runs.
+    /// </param>
+    /// <param name="quiet">
+    /// A fill the user did not start: none of <see cref="CredentialPassThroughNames"/> (<see cref="QuietCredentialPassThroughNames"/> is
+    /// empty), and <c>GCM_INTERACTIVE=never</c>. Only with <paramref name="credential"/>.
+    /// </param>
     public static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
-        bool userHooks = false, bool network = false)
+        bool userHooks = false, bool network = false, bool credential = false, bool quiet = false)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -150,14 +190,22 @@ public static class GitEnvironment
             throw new ArgumentException("Only the user's own push has the network.", nameof(network));
         }
 
-        if (network)
+        if (credential && (network || userHooks || store is not null || isolatedHome is not null))
         {
-            foreach (string name in NetworkPassThroughNames)
+            throw new ArgumentException("The credential fill is a call of its own.", nameof(credential));
+        }
+
+        if (quiet && !credential)
+        {
+            throw new ArgumentException("Only the credential fill is quiet.", nameof(quiet));
+        }
+
+        IReadOnlyList<string> session = network ? NetworkPassThroughNames : credential ? (quiet ? QuietCredentialPassThroughNames : CredentialPassThroughNames) : [];
+        foreach (string name in session)
+        {
+            if (passThrough.TryGetValue(name, out string? value) && value.Length > 0)
             {
-                if (passThrough.TryGetValue(name, out string? value) && value.Length > 0)
-                {
-                    environment[name] = value;
-                }
+                environment[name] = value;
             }
         }
 
@@ -168,6 +216,15 @@ public static class GitEnvironment
         if (readOnly)
         {
             environment["GIT_OPTIONAL_LOCKS"] = "0";
+        }
+
+        if (credential)
+        {
+            environment[AskPassVariable] = string.Empty;
+            if (quiet)
+            {
+                environment[CredentialManagerInteractiveVariable] = "never";
+            }
         }
 
         if (!network)
@@ -184,7 +241,7 @@ public static class GitEnvironment
         List<KeyValuePair<string, string>> pairs =
         [
             .. FixedPairs.Where(pair => (!userHooks || pair.Key != HooksPathKey) && (!network || !NetworkWallKeys.Contains(pair.Key))
-                && (isolatedHome is null || pair.Key != CloneProtocolKey)),
+                && (!credential || pair.Key != CredentialHelperKey) && (isolatedHome is null || pair.Key != CloneProtocolKey)),
         ];
         if (isolatedHome is not null)
         {

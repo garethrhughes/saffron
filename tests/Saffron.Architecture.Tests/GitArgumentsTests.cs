@@ -23,7 +23,7 @@ public sealed partial class GitArgumentsTests
 
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.txt", "*.json"];
 
-    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=|no-verify|set-upstream|no-follow-tags|no-recurse-submodules|force-with-lease|mirror)|""push""|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
+    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=|no-verify|set-upstream|no-follow-tags|no-recurse-submodules|force-with-lease|mirror|no-show-signature)|""push""|""credential"",\s*""(fill|approve|reject|store|erase|capability)""|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
     private static partial Regex GitArgument();
 
     [Fact]
@@ -89,6 +89,13 @@ public sealed partial class GitArgumentsTests
             git.ShouldContain(written);
         }
 
+        // Feature 0036: the credential fill and the tip's message, as GitCommands writes them.
+        foreach (string written in (string[])["\"credential\", \"fill\"", "\"--no-show-signature\""])
+        {
+            GitArgument().IsMatch(written).ShouldBeTrue(written);
+            git.ShouldContain(written);
+        }
+
         // Feature 0020: the user's commit takes its paths and message on standard input.
         foreach (string written in (string[])["\"--pathspec-from-file=-\"", "\"--pathspec-file-nul\"", "\"--cleanup=verbatim\"", "\"--no-verify\""])
         {
@@ -118,6 +125,38 @@ public sealed partial class GitArgumentsTests
 
         lines.Where(line => line.Contains("\"--force\"", StringComparison.Ordinal)).Select(line => line.Trim())
             .ShouldBe(["[NoPager, GitDir + commonDirectory, \"worktree\", \"remove\", \"--force\", path];"]);
+    }
+
+    /// <summary>
+    /// Feature 0036, AC-2: Saffron asks the user's credential helper and never tells it anything. Neither <c>credential approve</c> nor
+    /// <c>credential reject</c> (nor <c>store</c> or <c>erase</c>, a helper's names for them) is written anywhere in <c>src</c>, and
+    /// <c>approve</c> and <c>reject</c> are no strings in Saffron.Git. The one credential verb there is <c>fill</c>.
+    /// </summary>
+    [Fact]
+    public void No_credential_is_ever_approved_rejected_stored_or_erased()
+    {
+        // The search can find what it is for, however the words are spaced or quoted (review of stream A1).
+        foreach (string written in (string[])["credential approve", "credential\treject", "\"credential\",  \"store\"", "\"credential\",\n            \"erase\"", "CREDENTIAL REJECT"])
+        {
+            ForbiddenCredentialVerb().IsMatch(written).ShouldBeTrue(written);
+        }
+
+        ForbiddenCredentialVerb().IsMatch("\"credential\", \"fill\"").ShouldBeFalse();
+
+        List<string> found = [];
+        foreach (string file in SourceFiles(RepositoryRoot.Combine("src")))
+        {
+            found.AddRange(ForbiddenCredentialVerb().Matches(File.ReadAllText(file)).Select(match => $"{Path.GetRelativePath(RepositoryRoot.Path, file)}: {match.Value}"));
+        }
+
+        string[] git = [.. SourceFiles(RepositoryRoot.Combine("src", GitProject)).SelectMany(File.ReadAllLines)];
+        foreach (string verb in (string[])["\"approve\"", "\"reject\""])
+        {
+            found.AddRange(git.Where(line => line.Contains(verb, StringComparison.Ordinal)).Select(line => verb + ": " + line.Trim()));
+        }
+
+        found.ShouldBeEmpty();
+        git.Count(line => line.Contains("\"credential\", \"fill\"", StringComparison.Ordinal)).ShouldBe(1);
     }
 
     /// <summary>
@@ -164,6 +203,10 @@ public sealed partial class GitArgumentsTests
 
         found.ShouldBeEmpty();
     }
+
+    /// <summary><c>credential</c>, then <c>approve</c>, <c>reject</c>, <c>store</c> or <c>erase</c>: in prose, or as two quoted arguments, with any spacing.</summary>
+    [GeneratedRegex(@"credential(?:\s+|""\s*,\s*"")(?:approve|reject|store|erase)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ForbiddenCredentialVerb();
 
     [GeneratedRegex(@"\bunsafe\b")]
     private static partial Regex Unsafe();

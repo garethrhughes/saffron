@@ -119,6 +119,22 @@ public sealed class PushReachTests : IDisposable
         await RefusedAsync(repository, inner, () => _sandbox.Git(repository, "remote", "set-url", "origin", "./inner.git"));
     }
 
+    /// <summary>
+    /// Review of stream A1, Minor 6: git's <c>is_url</c> says <c>tools/r://x</c> is no URL, since <c>tools/r</c> is no scheme name, so it
+    /// names the folder <c>tools/r:/x</c> under the work tree. Saffron read it as a URL with the host <c>x</c> and let the push go to git.
+    /// (Git 2.53's push then refuses it itself, "protocol 'tools/r' is not supported", so the folder was not reached there; Saffron no
+    /// longer leans on that.) Now it is a folder inside the tree, refused before git runs.
+    /// </summary>
+    [Fact]
+    public async Task A_remote_whose_url_only_looks_like_a_url_but_is_a_folder_in_the_tree_refuses_the_push()
+    {
+        (string repository, _) = Repository();
+        string inner = Bare(Path.Combine(repository, "tools", "r:", "x"));
+        _sandbox.MarkerScript("inner-receive", Path.Combine(inner, "hooks", "pre-receive"));
+
+        await RefusedAsync(repository, inner, () => _sandbox.Git(repository, "remote", "set-url", "origin", "tools/r://x"));
+    }
+
     [Fact]
     public async Task A_push_url_that_is_a_file_url_into_the_tree_refuses_the_push()
     {

@@ -5,7 +5,8 @@ public sealed record GitOptions
 {
     /// <summary>
     /// The variables of <see cref="GitEnvironment.CapturedNames"/> the head captured. PATH is where git is looked for. Every call is given
-    /// <see cref="GitEnvironment.PassThroughNames"/> of them; only the push is given <see cref="GitEnvironment.NetworkPassThroughNames"/>.
+    /// <see cref="GitEnvironment.PassThroughNames"/> of them; only the push is given <see cref="GitEnvironment.NetworkPassThroughNames"/>, and
+    /// only the credential fill <see cref="GitEnvironment.CredentialPassThroughNames"/>.
     /// </summary>
     public required IReadOnlyDictionary<string, string> PassThroughEnvironment { get; init; }
 
@@ -38,6 +39,18 @@ public sealed record GitOptions
     /// started, after this.
     /// </summary>
     public TimeSpan PushTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// <c>git credential fill</c> when the user pressed something (feature 0036, AC-2): the user's helper may show its own window and wait
+    /// for them. Killed, with every process it started, after this.
+    /// </summary>
+    public TimeSpan CredentialTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// <c>git credential fill</c> for a check the user did not start (the merge watch's timer). It reaches none of the user's session (no
+    /// display, session bus or runtime folder) and tells Git Credential Manager never to ask, so a helper has nothing to wait for the user on.
+    /// </summary>
+    public TimeSpan QuietCredentialTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// The program that starts the push in a session of its own, with no controlling terminal (feature 0035, AC-6): util-linux's
@@ -106,6 +119,12 @@ public sealed record GitOptions
     /// only (issue #19: the point a test waits on instead of a pause). Carries nothing. The heads never set it.
     /// </summary>
     internal Action? ObservingStreams { get; init; }
+
+    /// <summary>
+    /// Called once a run is done with its standard output (taken on completion or the limit, or let go on cancel), with how many bytes the
+    /// output's reader still keeps, for tests only (review of stream A1: the credential fill's are zeroed). The heads never set it.
+    /// </summary>
+    internal Action<int>? OutputKept { get; init; }
 
     /// <summary>Called once that wait is over, before the cancelled run returns, for tests only. Carries nothing. The heads never set it.</summary>
     internal Action? StreamsObserved { get; init; }

@@ -1,15 +1,19 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
+using Saffron.Core.Git;
 
 namespace Saffron.Git;
 
 /// <summary>Where one push URL goes: its host, lower case, with no user name or port; or a folder on this computer.</summary>
-internal sealed record PushWhere(string? Host, bool LocalFolder);
+/// <param name="Address">For a remote with exactly one push URL, that URL's <see cref="PushUrls.Address"/>; otherwise null.</param>
+internal sealed record PushWhere(string? Host, bool LocalFolder, PushAddress? Address = null);
 
 /// <summary>
 /// Reads a push URL as <c>remote get-url --push</c> prints it (infosec over feature 0035, M-2 and L-4), by git's own rules: a
-/// <c>&lt;transport&gt;::&lt;address&gt;</c> is a remote helper's; a URL with <c>://</c> has a scheme, <c>file</c> a local one; otherwise a
-/// colon before any slash makes it ssh's <c>[user@]host:path</c>, and anything else is a local path. The URL is never logged or kept:
-/// only a host that is plainly a host name or an address is handed on.
+/// <c>&lt;transport&gt;::&lt;address&gt;</c> is a remote helper's; a URL has a scheme name (a letter, then letters, digits, <c>+</c>,
+/// <c>-</c> or <c>.</c>) right before <c>://</c>, as git's <c>is_url</c> asks, and <c>file</c> is a local one; otherwise a colon before any
+/// slash makes it ssh's <c>[user@]host:path</c>, and anything else is a local path. The URL is never logged or kept: only a host that is
+/// plainly a host name or an address, in an authority with at most one <c>@</c>, is handed on.
 /// </summary>
 internal static partial class PushUrls
 {
@@ -17,7 +21,9 @@ internal static partial class PushUrls
     private const string HelperMark = "::";
     private const string FileScheme = "file";
     private const string ExtTransport = "ext";
+    private const string SshScheme = "ssh";
     private const int MostHostCharacters = 253;
+    private const int MostPort = 65535;
 
     public static PushWhere Where(string url)
     {
@@ -26,6 +32,7 @@ internal static partial class PushUrls
         {
             return new PushWhere(null, false);
         }
+
         if (Helper(url) is (string transport, string address))
         {
             return transport.Equals(ExtTransport, StringComparison.OrdinalIgnoreCase) ? new PushWhere(null, false) : Where(address);
@@ -36,17 +43,46 @@ internal static partial class PushUrls
             return new PushWhere(null, true);
         }
 
-        int scheme = url.IndexOf(SchemeMark, StringComparison.Ordinal);
+        int scheme = SchemeEnd(url);
         if (scheme >= 0)
         {
             string rest = url[(scheme + SchemeMark.Length)..];
             int end = rest.IndexOfAny(['/', '?', '#']);
-            string authority = end < 0 ? rest : rest[..end];
-            return new PushWhere(HostOf(authority[(authority.LastIndexOf('@') + 1)..]), false);
+            return new PushWhere(HostOf(WithoutUser(end < 0 ? rest : rest[..end])), false);
         }
 
         string before = url[..url.IndexOf(':', StringComparison.Ordinal)];
-        return new PushWhere(HostOf(before[(before.LastIndexOf('@') + 1)..].Trim('[', ']')), false);
+        return new PushWhere(HostOf(WithoutUser(before)?.Trim('[', ']')), false);
+    }
+
+    /// <summary>
+    /// The scheme, host, port and path of a push URL (feature 0036, AC-1), for a host adapter to read the repository from; any user name and
+    /// password dropped. Null for a folder on this computer, a remote helper's URL (<c>ext::</c> among them), a URL with a query or a
+    /// fragment, one whose host is not plainly a host name or an address, whose authority holds more than one <c>@</c>, or whose port is
+    /// not a port.
+    /// </summary>
+    public static PushAddress? Address(string url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (url.Length == 0 || Helper(url) is not null || LocalPath(url) is not null || url.IndexOfAny(['?', '#']) >= 0)
+        {
+            return null;
+        }
+
+        int scheme = SchemeEnd(url);
+        if (scheme >= 0)
+        {
+            string rest = url[(scheme + SchemeMark.Length)..];
+            int slash = rest.IndexOf('/', StringComparison.Ordinal);
+            string? authority = WithoutUser(slash < 0 ? rest : rest[..slash]);
+            string path = slash < 0 ? string.Empty : rest[(slash + 1)..];
+            return authority is null ? null : Address(url[..scheme].ToLowerInvariant(), authority, path);
+        }
+
+        // git's scp-like form, [user@]host:path, which is ssh.
+        int colon = url.IndexOf(':', StringComparison.Ordinal);
+        string? host = WithoutUser(url[..colon]);
+        return host is null ? null : Address(SshScheme, host, url[(colon + 1)..], scpLike: true);
     }
 
     /// <summary>The folder a local push URL names, as written (relative to where git runs, the work tree's top); null for any other URL.</summary>
@@ -57,12 +93,13 @@ internal static partial class PushUrls
         {
             return null;
         }
+
         if (Helper(url) is (string transport, string address))
         {
             return transport.Equals(ExtTransport, StringComparison.OrdinalIgnoreCase) ? null : LocalPath(address);
         }
 
-        int scheme = url.IndexOf(SchemeMark, StringComparison.Ordinal);
+        int scheme = SchemeEnd(url);
         if (scheme >= 0)
         {
             if (!url[..scheme].Equals(FileScheme, StringComparison.OrdinalIgnoreCase))
@@ -87,6 +124,52 @@ internal static partial class PushUrls
             ? address
             : null;
 
+    /// <summary>
+    /// Where the scheme of a URL ends (the index of its <c>://</c>), or -1 when the text is no URL: as git's <c>is_url</c>, only a scheme name
+    /// right before <c>://</c> makes one (review of stream A1, Minor 6). <c>tools/r://x</c> is no URL but a local path.
+    /// </summary>
+    private static int SchemeEnd(string url)
+    {
+        int mark = url.IndexOf(SchemeMark, StringComparison.Ordinal);
+        return mark > 0 && SchemeName().IsMatch(url[..mark]) ? mark : -1;
+    }
+
+    /// <summary>
+    /// An authority with its user information dropped; null when it holds more than one <c>@</c> (review of stream A1, Minor 5): git, curl
+    /// and ssh do not agree where such a host begins, so it names none Saffron trusts.
+    /// </summary>
+    private static string? WithoutUser(string authority)
+    {
+        int first = authority.IndexOf('@', StringComparison.Ordinal);
+        int last = authority.LastIndexOf('@');
+        return first != last ? null : authority[(last + 1)..];
+    }
+
+    /// <param name="authority">The host, an address in brackets, either with <c>:port</c>; the user name already dropped.</param>
+    private static PushAddress? Address(string scheme, string authority, string path, bool scpLike = false)
+    {
+        string hostPart = authority;
+        string? portText = null;
+        int close = authority.StartsWith('[') ? authority.IndexOf(']', StringComparison.Ordinal) : -1;
+        int colon = authority.IndexOf(':', close + 1);
+        if (colon >= 0)
+        {
+            hostPart = authority[..colon];
+            portText = authority[(colon + 1)..];
+        }
+
+        string? host = HostOf(hostPart);
+        if (host is null || (portText is not null && (scpLike || !IsPort(portText))))
+        {
+            return null;
+        }
+
+        return new PushAddress(scheme, host, portText is null ? null : int.Parse(portText, CultureInfo.InvariantCulture), path);
+    }
+
+    private static bool IsPort(string text) =>
+        text.Length is > 0 and <= 5 && text.All(char.IsAsciiDigit) && int.Parse(text, CultureInfo.InvariantCulture) is > 0 and <= MostPort;
+
     private static (string Transport, string Address)? Helper(string url)
     {
         int mark = url.IndexOf(HelperMark, StringComparison.Ordinal);
@@ -94,8 +177,13 @@ internal static partial class PushUrls
     }
 
     /// <summary>A host name or address plainly written, lower case, the port dropped; null for anything else.</summary>
-    private static string? HostOf(string hostAndPort)
+    private static string? HostOf(string? hostAndPort)
     {
+        if (hostAndPort is null)
+        {
+            return null;
+        }
+
         string host = hostAndPort.StartsWith('[')
             ? hostAndPort[..(hostAndPort.IndexOf(']', StringComparison.Ordinal) + 1)]
             : hostAndPort.Split(':')[0];
@@ -105,6 +193,10 @@ internal static partial class PushUrls
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9+.\-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex Transport();
+
+    /// <summary>git's <c>is_urlschemechar</c>: a letter first, then letters, digits, <c>+</c>, <c>-</c> or <c>.</c>.</summary>
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex SchemeName();
 
     [GeneratedRegex(@"^[a-z0-9]([a-z0-9_.\-]*[a-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex HostName();
