@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -118,78 +117,70 @@ internal sealed partial class ThreadEngine
             }
 
             undo = new RoundsUndo(entry, workflow);
-            firstSeq = entry.NextSeq;
-            entry.RoundsRequestSeq = null;
-            List<WriteOp> ops = [];
-            if (caller == RoundsCaller.Answer)
+            try
             {
-                DecisionPayload decision = new(CallId: null, requestSeq, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.RoundsExhausted);
-                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId: null)));
-            }
-
-            // The card goes only once the store holds the move (below).
-            entry.Failure = null;
-            if (walk is null)
-            {
-                // Stop: the thread stops where it is; a later message runs one more round.
-                SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
-            }
-            else
-            {
-                workflow.Apply(walk, returned: null);
-                if (walk.Stop == WalkStop.Step)
+                firstSeq = entry.NextSeq;
+                entry.RoundsRequestSeq = null;
+                List<WriteOp> ops = [];
+                if (caller == RoundsCaller.Answer)
                 {
-                    turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
-                    entry.Turn = turn;
-                    entry.State = ThreadState.Working;
-                    entry.Reason = ThreadStateReason.None;
-                    PrepareStep(entry, begins: true, ops);
-                    ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                    string composed = workflow.Compose();
-                    sent = string.IsNullOrEmpty(message) ? composed : composed + "\n\n" + message;
-                    long userSeq = entry.NextSeq;
-                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, message, from, ops, origin, note, given: sent.Length, walked: walk);
-                    ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-                    if (message is not null)
-                    {
-                        shown.Add(origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, message));
-                    }
+                    DecisionPayload decision = new(CallId: null, requestSeq, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.RoundsExhausted);
+                    ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId: null)));
+                }
 
-                    shown.Add(workflow.Header!);
+                // The card goes only once the store holds the move (below).
+                entry.Failure = null;
+                if (walk is null)
+                {
+                    // Stop: the thread stops where it is; a later message runs one more round.
+                    SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
                 }
                 else
                 {
-                    AppendWalk(entry, walk, stepExecutionId: null, ops);
-                    ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                    (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, stepExecutionId: null, ops, shown);
-                    SetRestingState(entry, from, to, reason, ops);
+                    workflow.Apply(walk, returned: null);
+                    if (walk.Stop == WalkStop.Step)
+                    {
+                        turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                        entry.Turn = turn;
+                        entry.State = ThreadState.Working;
+                        entry.Reason = ThreadStateReason.None;
+                        PrepareStep(entry, begins: true, ops);
+                        ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                        string composed = workflow.Compose();
+                        sent = string.IsNullOrEmpty(message) ? composed : composed + "\n\n" + message;
+                        long userSeq = entry.NextSeq;
+                        (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, message, from, ops, origin, note, given: sent.Length, walked: walk);
+                        ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+                        if (message is not null)
+                        {
+                            shown.Add(origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, message));
+                        }
+
+                        shown.Add(workflow.Header!);
+                    }
+                    else
+                    {
+                        AppendWalk(entry, walk, stepExecutionId: null, ops);
+                        ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                        (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, stepExecutionId: null, ops, shown);
+                        SetRestingState(entry, from, to, reason, ops);
+                    }
                 }
-            }
 
-            owed = OweNotification(entry);
-            written = Queue(new WriteCommand(ops, Flush: true));
+                owed = OweNotification(entry);
+                written = Queue(new WriteCommand(ops, Flush: true));
+            }
+#pragma warning disable CA1031 // As in HeldStepWrittenAsync: whatever was thrown, the thread waits as it did (issue #56). Under the lock, so no other answer comes between.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                PutBackHeldStep(entry, undo.Apply, turn, failure);
+                return SendBlock.NotSaved;
+            }
         }
 
-        try
+        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn).ConfigureAwait(false))
         {
-            await written.ConfigureAwait(false);
-        }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
-        {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-            using (entry.Enter())
-            {
-                undo.Apply();
-                PrepareStep(entry, begins: false, ops: null);
-            }
-
-            if (turn is not null)
-            {
-                turn.MarkDone();
-                turn.Dispose();
-            }
-
-            // Feature 0016, stream B: the caller is told the answer was not saved, as a block, not an exception.
             return SendBlock.NotSaved;
         }
 
@@ -224,7 +215,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// What a move of a thread at rest at a workflow's question (a loop whose rounds ran out, or a gate) changes, as it was
+    /// What a move of a thread at rest at a workflow's question (a loop whose rounds ran out, a gate or a publish step) changes, as it was
     /// before, to put back when the store refuses it.
     /// </summary>
     private sealed class RoundsUndo(ThreadEntry entry, ThreadWorkflow workflow)
@@ -235,6 +226,7 @@ internal sealed partial class ThreadEngine
         private readonly FailureCard? _failure = entry.Failure;
         private readonly GateCard? _gate = entry.GateCard;
         private readonly string? _gateExecution = entry.GateExecution;
+        private readonly string? _publishExecution = entry.PublishExecution;
         private readonly long? _roundsRequest = entry.RoundsRequestSeq;
         private readonly string? _notification = entry.Notification;
 
@@ -249,6 +241,7 @@ internal sealed partial class ThreadEngine
             entry.Failure = _failure;
             entry.GateCard = _gate;
             entry.GateExecution = _gateExecution;
+            entry.PublishExecution = _publishExecution;
             entry.RoundsRequestSeq = _roundsRequest;
             entry.Notification = _notification;
             entry.Turn = null;

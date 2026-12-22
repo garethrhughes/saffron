@@ -1069,34 +1069,48 @@ internal sealed partial class ThreadEngine(
                     return refusal;
                 }
 
-                turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
-                entry.Turn = turn;
-                ThreadState from = entry.State;
-                entry.State = ThreadState.Working;
-                entry.Reason = ThreadStateReason.None;
-                notification = TakeNotification(entry);
-                ClearFailure(entry);
-                long userSeq = entry.NextSeq;
-
-                // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
-                bool begins = entry.Workflow is { RunningBegun: false };
-                (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null);
-                ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-                if (entry.Workflow?.Running is not null && !begins)
+                CommandsUndo undo = new(entry);
+                try
                 {
-                    // Section 6: the step runs again; its header shows nothing until it ends.
-                    MarkHeader(entry, StepOutcome.None);
+                    turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                    entry.Turn = turn;
+                    ThreadState from = entry.State;
+                    entry.State = ThreadState.Working;
+                    entry.Reason = ThreadStateReason.None;
+                    notification = TakeNotification(entry);
+                    ClearFailure(entry);
+                    long userSeq = entry.NextSeq;
+
+                    // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
+                    bool begins = entry.Workflow is { RunningBegun: false };
+                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null);
+                    ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+                    if (entry.Workflow?.Running is not null && !begins)
+                    {
+                        // Section 6: the step runs again; its header shows nothing until it ends.
+                        MarkHeader(entry, StepOutcome.None);
+                    }
+
+                    Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, text)]));
+                    if (begins && entry.Workflow?.Header is StepHeaderItem header)
+                    {
+                        Post(entry, new ItemsAppended([header]));
+                    }
+
+                    Post(entry, new HeaderChanged(Header(entry)));
+                    Post(entry, new ComposerChanged(Composer(entry)));
+                    written = Queue(new WriteCommand(ops, Flush: true));
+                }
+#pragma warning disable CA1031 // As in HeldStepWrittenAsync: whatever was thrown, the thread rests as it did, and the message is the user's to send again (issue #56).
+                catch (Exception failure)
+#pragma warning restore CA1031
+                {
+                    // Nothing of the turn was handed to the store, so nothing of it is shown.
+                    entry.Outbox.Clear();
+                    PutBackHeldStep(entry, undo.Apply, entry.Turn, failure);
+                    return SendBlock.NotSaved;
                 }
 
-                Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, text)]));
-                if (begins && entry.Workflow?.Header is StepHeaderItem header)
-                {
-                    Post(entry, new ItemsAppended([header]));
-                }
-
-                Post(entry, new HeaderChanged(Header(entry)));
-                Post(entry, new ComposerChanged(Composer(entry)));
-                written = Queue(new WriteCommand(ops, Flush: true));
                 if (!lifecycle.IsReady)
                 {
                     turn.Stop(StopReason.Pause);
@@ -1115,8 +1129,16 @@ internal sealed partial class ThreadEngine(
                 {
                     await written.ConfigureAwait(false);
                 }
-                catch (StoreWriteException)
+#pragma warning disable CA1031 // Issue #56: a turn that never ran would leave the thread working for ever; it runs to its end as failed, which can be retried.
+                catch (Exception failure)
+#pragma warning restore CA1031
                 {
+                    if (failure is not StoreWriteException)
+                    {
+                        // The store tells the engine of its own refusals; nothing else has logged this one.
+                        HeldStepThrew(logger, failure.GetType().Name);
+                    }
+
                     turn.Stop(StopReason.StorageFailed);
                 }
 

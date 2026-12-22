@@ -432,6 +432,43 @@ public sealed class PublishTests : IAsyncDisposable
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'").ShouldBe(["0"]);
     }
 
+    [Theory]
+    [InlineData("handed over")]
+    [InlineData("on its way")]
+    public async Task An_answer_whose_write_throws_what_no_catch_names_leaves_the_stop_and_can_be_given_again(string when)
+    {
+        // Issue #56: the step after the stop begins with the answer; a thread left working with no turn would keep its slot and hold up the quit.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Published\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: publish\n    publish: {}\n  - agent: reviewer\n    id: after\n");
+        ThreadId thread = await HeldAsync();
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(1, Token);
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<UpdateThreadState>().Any(op => op.State == ThreadState.Working))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            return when == "handed over" ? throw new TimeoutException() : Task.FromException(new TimeoutException());
+        };
+
+        (await Commits.FinishWithoutPublishingAsync(thread, Token)).ShouldBe(SendBlock.NotSaved);
+
+        (await Commits.ReadStateAsync(thread, Token)).PublishStep.ShouldBe("publish");
+        TurnGate other = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(other).Emit(new TurnCompleted()));
+        ThreadId working = await Fixture.StartThreadAsync("Takes the one slot");
+        await other.Reached.WaitAsync(Patience.Limit, Token);
+        other.Release();
+        await WaitForStateAsync(working, ThreadState.Done);
+
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        (await Commits.FinishWithoutPublishingAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Done);
+        PublishOutputOf().ShouldBe(Nothing);
+        Fixture.Column($"SELECT count(*) FROM event WHERE thread_id = '{thread.Value}' AND kind = 'step_started'").ShouldBe(["4"]);
+    }
+
     [Fact]
     public async Task Stopped_at_publish_then_run_again_the_thread_holds_at_publish_once_more()
     {
