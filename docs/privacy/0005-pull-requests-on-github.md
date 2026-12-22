@@ -17,7 +17,7 @@ GitHub's API itself, over HTTPS. Until now the only network calls it made were g
 | Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
 |---|---|---|---|---|---|---|---|
 | Sent to GitHub to open: owner and repository name, branch name, base branch, title, body, draft flag | confidential (code-related text, which can say anything); the owner is often the user's own GitHub login (pii) | the effective push URL (AC-1); the thread's branch; the title and body drafted from the commit message and a step's `body_from`, then edited by the user (AC-5) | to open the pull request the user asked for | whoever can read the repository on GitHub; anyone @mentioned in the body is notified | GitHub (the user's repository) | GitHub's; a pull request can be closed and its title and body edited, but its author cannot delete it | sent only on the user's press, over HTTPS to the fixed `api.github.com`; the user sees and can edit every word first; hidden characters refused |
-| Sent to GitHub to read: owner and repository, the head commit id, the pull request number, the branch (in the open-PR lookup) | internal | the thread's pull request record (AC-13) | the checks wait and the merge watch | GitHub | GitHub's request logs | GitHub's | only for a pull request the user opened; checks every 30 s for at most 60 minutes; the merge every 10 minutes for at most 14 days, and only with the switch on |
+| Sent to GitHub to read: owner and repository, the head commit id, the pull request number, the branch (in the open-PR lookup) | internal | the thread's pull request record (AC-13) | the checks wait and the merge watch | GitHub | GitHub's request logs | GitHub's | only for a pull request the user opened; checks every 30 s for at most 60 minutes, a quiet wait (one the user did not start, such as after a restart) backing off to every 10 minutes after reads with no token; the merge every 10 minutes for at most 14 days, and only with the switch on, plus one quiet merge check when the user opens a watched thread; a quiet check uses the saved token, if there is one, without asking the user's credential helper (infosec L-1) |
 | The token, in each request's header | confidential | the user's credential helper (`git credential fill`), or the keychain | to authenticate the user to GitHub | GitHub | not stored by Saffron; GitHub knows the token | a helper's token is dropped after one action; a pasted one stays until Replace or Remove | never logged, stored in a file or the database, put on a command line or given to an agent; sent only to `api.github.com`, redirects off |
 | The pasted token | confidential | the user's paste in the token dialog (AC-3) | when the helper has none | the user (never shown back) | the OS keychain, `kind=host-token`, `id=github.com` | until the user removes or replaces it; no expiry kept by Saffron (the token's own expiry applies) | `ISecretStore`, no fallback (ADR 0007); checked against the repository before it is saved |
 | Read back from GitHub: the pull request's number, state, whether it merged, head commit, default branch; each check's name, status and conclusion | internal (check names can name the project's jobs) | GitHub's API | the panel's lines; the merge watch | the user | memory; the number, state and head commit in `thread_pull_request` | names are shown only and never stored; the row goes with the thread | names drawn with hidden characters replaced, and cut to 80 characters |
@@ -39,9 +39,14 @@ GitHub's API itself, over HTTPS. Until now the only network calls it made were g
 ## Transparency
 
 - In the UI:
-  - the PR switch names the repository;
-  - the title and body are shown and can be edited before opening (DQ-250);
-  - the draft switch is beside the PR switch;
+  - the PR switch's caption names the repository, `owner/repo` on github.com ("In octo-org/hello.world on github.com: you check the
+    title and body first", provisional DQ-249), so the user sees where the text goes before pressing (built 2026-12-22, infosec H-1;
+    `src/Saffron.UI/Commits/CommitSentences.cs`, `PullRequestCaption`; test `UI/PullRequestPanelTests.cs`
+    `On_github_the_pr_switch_is_offered_off_the_first_time_with_its_caption`);
+  - the title and body are shown and can be edited before opening (DQ-250); an agent's `body_from` text has no trailing white space
+    and no run of more than one blank line, is cut at 8 KiB with a line that says so, and the hint says how many lines it added
+    ("+ 42 lines from developer.pr_draft"; infosec M-2);
+  - the draft switch sits under the editor, as built (DQ-251);
   - the token dialog says which permissions are needed and that the token stays in the keychain (DQ-253);
   - a saved token is shown as saved, with Replace and Remove;
   - the checks and merge lines say when Saffron is asking GitHub;

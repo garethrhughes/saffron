@@ -232,13 +232,33 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
       cannot be read warn.
     - A push that goes to several URLs on one host offers no PR switch (`PushDestination.SeveralPushUrls`).
     - A merge check or a checks wait that throws is logged by its type (1290, 1291); the round, the watch and the engine's stop go
-      on. Core's ids are 1271 to 1291; `Saffron.Git`'s new one is 6022. The per-thread catch (1290) and the wait's catch (1291) are
+      on. Core's ids are 1271 to 1291; `Saffron.Git`'s new one is 6022 (and 6023 after infosec's review, below). The per-thread catch (1290) and the wait's catch (1291) are
       tested. The watch's round-level catch and the stop's tolerance of a faulted task are untested on purpose: every task they
       guard already catches its own failures, so neither can be reached without a seam whose only job is to throw. They are a
       second guard, kept so a fault in a later change still cannot end the watch or the engine's stop.
     - A removal after a merge looks for a deletion under the thread's lock, then releases the lock before `git worktree remove`. A
       deletion that begins in that gap is not looked for again. Accepted on record: nothing can be lost, because the removal has
       already found the branch at the pushed commit and the tree clean, and the deletion then finds the worktree gone.
+    - *After infosec's review (BLOCK on H-1, M-1 and M-2, 2026-12-22; fixed and decided on record; for re-review):*
+      - **The removal after a merge never forces (M-1).** It is its own removal, `IGitTool.RemoveCleanAsync`: `git worktree remove`
+        without `--force`, so git refuses a worktree with changes, untracked files or a submodule itself, and ignored files still go.
+        A configuration Saffron refuses, a rewritten link, an unreachable repository, or an admin folder with `modules/` is refused
+        before git runs. Nothing falls back to deleting the folder directly. Every refusal puts the lock back and is recorded as
+        `removal_failed`, with everything kept. Thread deletion's own forced removal is unchanged. `Saffron.Git`'s ids are 6019 to
+        6023.
+      - **The pull request's head must be the commit last pushed (L-3).** A merged pull request whose head differs is kept as
+        `branch_moved`.
+      - **An agent's body text cannot hide below the fold (M-2).** The `body_from` part loses trailing white space and runs of blank
+        lines, and adds at most 8 KiB, cut with "(cut at 8 KiB)". The hint says "+ N lines from <step.field>" (provisional,
+        DQ-250).
+      - **The PR switch's caption names the repository (H-1).** "In owner/repo on github.com: you check the title and body first"
+        (provisional, DQ-249), so the user sees where the text goes before pressing.
+      - **Quiet checks use the saved token first (L-1).** With one saved, a quiet check never asks the credential helper, which may
+        prompt (a gpg-agent-backed helper can raise pinentry).
+      - **A secondary rate limit named only in the body (L-2)** is `rate_limited`, with at least 60 seconds to wait.
+      - **The PR text is drafted again when the commit box loses the keyboard, or the editor takes it,** not on every keystroke
+        (review of stream C). No timer.
+      - `PushUrls` refuses a non-ASCII host before lower-casing it. Conditional requests (ETag) for the checks reads are not built.
 
 ## Consequences
 

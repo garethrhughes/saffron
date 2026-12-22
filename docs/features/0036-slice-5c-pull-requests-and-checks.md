@@ -320,12 +320,36 @@ is accepted (nothing is lost); the merge watch's round-level catch and the stop'
 - The WsDone fixture carries pull request facts (GitHub, the PR switch off, removal offered), so WsDone's second and third switches
   are working switches; its footer still reads "Commit and push". `WsDonePullRequest` turns the PR switch on.
 - The title and body editor (the owner's "Shown, editable") is not in WsDone's frame. It sits between "Open a pull request" and
-  "Remove the worktree once merged". Its draft comes from the message in the commit box, follows it as it changes, and stops once
-  the user edits the title or body. With the box empty, no draft is asked for, and the hint says it waits for a message.
+  "Remove the worktree once merged". Its draft comes from the message in the commit box, follows it when the box loses the keyboard
+  or the editor takes it (changed after infosec's review, below), and stops once the user edits the title or body. With the box empty, no draft is asked for, and the hint says it waits for a message.
 - "Open as a draft" sits under the editor, not beside the PR switch (DQ-251 asks where the designer wants it).
 - For the owner: at the minimum window, 960 by 640, the fullest panel (`WsDonePullRequestFullMinimum`: nine files, five warnings,
   the link, five failed checks and an ended merge watch) leaves the scrolling body 49 px high. Every warning and line stays
   wholly in view, as decision (b) keeps them.
+
+*As built (after infosec's review, 2026-12-22; BLOCK on H-1, M-1 and M-2, fixed; decided on record, ADR 0076 point 18):*
+- **M-1.** The removal after a merge is `IGitTool.RemoveCleanAsync`: `git worktree remove` without `--force`, so git itself refuses a
+  worktree with changes, untracked files or a submodule, and ignored files go. A configuration Saffron refuses, a rewritten link, an
+  unreachable repository or a worktree whose admin folder has `modules/` is refused before git runs. Nothing is ever deleted
+  directly; every refusal puts the lock back and is `worktree_kept` `removal_failed`. Thread deletion's forced removal is unchanged.
+  New: `GitCommands.RemoveIfClean` and `GitCommands.Lock`, log 6023, the test seam `EngineSignals.BeforeMergeRemovalGit`.
+- **L-3.** A merged pull request whose head is not the commit Saffron last pushed is kept as `branch_moved`.
+- **M-2.** A `body_from` value loses trailing white space on each line and runs of blank lines (one is kept), and adds at most 8 KiB
+  (UTF-8, never splitting a character), cut with the line "(cut at 8 KiB)". `PullRequestText.BodyFromLines` gives the hint its
+  "+ 42 lines from developer.pr_draft" (provisional, DQ-250).
+- **H-1.** `PullRequestFacts.Repository` (`owner/name`) names the repository in the PR switch's caption: "In owner/repo on github.com:
+  you check the title and body first" (provisional, DQ-249). The privacy inventory's 5c rows are marked built, with evidence.
+- **L-1.** A quiet action (a merge round, a resumed checks wait, the check on opening a thread) takes the saved token first, and with
+  one never asks the credential helper, even if GitHub refuses it.
+- **L-2.** A 403 or 429 whose message names a secondary rate limit is `rate_limited`, waiting at least 60 seconds.
+- **L-4.** The AC-18 canary test runs an agent turn in the thread while a checks wait holds the helper's token, and searches the log
+  folder. The fake provider records no environment: `TurnRequest` carries none, so Core has no way to hand the CLI a token.
+- **Nits.** `PushUrls` refuses a host that is not ASCII before lower-casing it (a Kelvin sign became `k`). `PullRequestText`'s
+  description is tested to give lengths only. Conditional requests (ETag) for the checks reads are not built: the reads page
+  through check runs and statuses, so a cache would need per-page tags held per thread; left for a later change.
+- **Review of stream C (UI).** A keystroke in the commit message box no longer asks for a new draft (it turned the primary button
+  off and on as the user typed). The title and body are drafted again when the box loses the keyboard or the editor takes it. No
+  timer. A title or body the user typed is still never replaced. What is sent is always the editor's text as shown.
 
 ## Designer questions
 
