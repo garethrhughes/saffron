@@ -37,7 +37,17 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
 /// (<see cref="GitEnvironment.Build"/>), and git starts in a session of its own through <see cref="GitOptions.NewSessionProgram"/>, so it
 /// has no controlling terminal and a helper or ssh that would ask there fails instead of waiting.
 /// </param>
-internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false);
+/// <param name="Credential">
+/// <c>git credential fill</c> (feature 0036, AC-2): the user's credential helpers apply and the session variables a helper needs pass
+/// through (<see cref="GitEnvironment.Build"/>), every protocol wall kept; git starts in a session of its own, as the push does; and the
+/// size of what it printed, the credential, is not logged.
+/// </param>
+/// <param name="Quiet">A credential fill the user did not start: no display variables.</param>
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false, bool Credential = false, bool Quiet = false)
+{
+    /// <summary>Git starts through <see cref="GitOptions.NewSessionProgram"/>, with no controlling terminal, and is killed by its process group.</summary>
+    public bool OwnSession => Network || Credential;
+}
 
 /// <summary>
 /// Starts git (feature 0004, section 3.3): the pinned target, an argument list (no shell), the environment of section
@@ -63,7 +73,8 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
 
         bool network = call?.Network ?? false;
-        ProcessStartInfo start = new(network ? options.NewSessionProgram : executable)
+        bool ownSession = call?.OwnSession ?? false;
+        ProcessStartInfo start = new(ownSession ? options.NewSessionProgram : executable)
         {
             UseShellExecute = false,
             RedirectStandardInput = true,
@@ -72,7 +83,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             CreateNoWindow = true,
             WorkingDirectory = AppContext.BaseDirectory,
         };
-        if (network)
+        if (ownSession)
         {
             // setsid(1) makes git a session leader with no controlling terminal; --wait keeps it the process Saffron waits on and kills
             // should it have to fork. Its own options end at "--": git's path and arguments are never read as setsid's.
@@ -88,7 +99,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false))
         {
             start.Environment[name] = value;
         }
@@ -124,7 +135,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
         catch (OperationCanceledException)
         {
-            Kill(process, network);
+            Kill(process, ownSession);
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested)
             {
@@ -147,7 +158,16 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         (byte[] bytes, bool tooLarge) = output.Taken();
         (byte[] errorBytes, _) = error.Taken();
         GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge) { OutputIncomplete = !output.Ended };
-        Ran(logger, verb, run.ExitCode, watch.ElapsedMilliseconds, bytes.Length);
+        if (call?.Credential ?? false)
+        {
+            // Feature 0036, AC-2: what the fill printed is the credential; not even its size is logged.
+            RanQuietly(logger, verb, run.ExitCode, watch.ElapsedMilliseconds);
+        }
+        else
+        {
+            Ran(logger, verb, run.ExitCode, watch.ElapsedMilliseconds, bytes.Length);
+        }
+
         if (timedOut)
         {
             Failed(logger, verb, "timed_out");
@@ -285,6 +305,9 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
     [LoggerMessage(EventId = 6001, Level = LogLevel.Debug, Message = "Git {Verb}: exit {ExitCode} in {ElapsedMilliseconds} ms, {OutputBytes} bytes out")]
     private static partial void Ran(ILogger logger, string verb, int exitCode, long elapsedMilliseconds, int outputBytes);
+
+    [LoggerMessage(EventId = 6019, Level = LogLevel.Debug, Message = "Git {Verb}: exit {ExitCode} in {ElapsedMilliseconds} ms")]
+    private static partial void RanQuietly(ILogger logger, string verb, int exitCode, long elapsedMilliseconds);
 
     [LoggerMessage(EventId = 6002, Level = LogLevel.Warning, Message = "Git {Verb} failed: {Code}")]
     public static partial void Failed(ILogger logger, string verb, string code);

@@ -66,4 +66,9 @@ public sealed class UnavailableGitTool : IGitTool
 
     public Task<GitPushOutcome> PushAsync(CommitPlace place, PushDestination destination, PushOptions options, CancellationToken cancellationToken) =>
         Task.FromResult<GitPushOutcome>(new GitPushRefused(PushCodes.GitUnavailable, Reason: null));
+
+    public Task<CredentialFill> FillCredentialAsync(CommitPlace place, CredentialRequest request, bool quiet, CancellationToken cancellationToken) =>
+        Task.FromResult<CredentialFill>(new CredentialNotFound(CredentialCodes.GitUnavailable));
+
+    public Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 }
