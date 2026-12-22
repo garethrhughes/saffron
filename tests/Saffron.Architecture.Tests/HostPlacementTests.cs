@@ -17,7 +17,11 @@ public sealed partial class HostPlacementTests
 
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.json"];
 
-    [GeneratedRegex(@"api\.github\.com|application/vnd\.github|X-GitHub-Api-Version|""default_branch""|""check_runs""|""merged""", RegexOptions.IgnoreCase)]
+    /// <summary>
+    /// The API's address and headers, and GitHub's JSON field names where they are used as fields (a property name, or a property read):
+    /// a plain <c>"merged"</c> string elsewhere, such as the engine's pull request state, is not GitHub's JSON (review of stream A2, m-2).
+    /// </summary>
+    [GeneratedRegex(@"api\.github\.com|application/vnd\.github|X-GitHub-Api-Version|JsonPropertyName\(""(?:default_branch|check_runs|merged)""\)|GetProperty\(""(?:default_branch|check_runs|merged)""\)", RegexOptions.IgnoreCase)]
     private static partial Regex HostWord();
 
     [Fact]
@@ -48,11 +52,21 @@ public sealed partial class HostPlacementTests
     {
         string host = string.Concat(SourceFiles(RepositoryRoot.Combine("src", HostProject)).Select(File.ReadAllText));
 
-        foreach (string written in (string[])["api.github.com", "application/vnd.github", "X-GitHub-Api-Version", "\"default_branch\"", "\"check_runs\"", "\"merged\""])
+        foreach (string written in (string[])["api.github.com", "application/vnd.github", "X-GitHub-Api-Version", "JsonPropertyName(\"default_branch\")", "JsonPropertyName(\"check_runs\")", "JsonPropertyName(\"merged\")"])
         {
             HostWord().IsMatch(written).ShouldBeTrue(written);
             host.ShouldContain(written, Case.Sensitive);
         }
+
+        HostWord().IsMatch("element.GetProperty(\"merged\")").ShouldBeTrue();
+    }
+
+    /// <summary>A state the engine names in its own words is not GitHub's JSON, so it is not searched for.</summary>
+    [Fact]
+    public void A_plain_merged_state_outside_a_json_field_is_allowed()
+    {
+        HostWord().IsMatch("public const string Merged = \"merged\";").ShouldBeFalse();
+        HostWord().IsMatch("state is \"merged\" or \"closed\"").ShouldBeFalse();
     }
 
     private static IEnumerable<string> SourceFiles(string project) =>

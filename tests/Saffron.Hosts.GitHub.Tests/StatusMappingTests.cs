@@ -36,9 +36,9 @@ public sealed class StatusMappingTests
             }
         });
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostFailed<RepositoryFacts>(code));
+        result.ShouldBe(new HostFailed<HostedRepository>(code));
     }
 
     [Fact]
@@ -136,6 +136,39 @@ public sealed class StatusMappingTests
     }
 
     [Fact]
+    public async Task An_already_exists_refusal_whose_lookup_fails_gives_the_lookups_code()
+    {
+        using HostFixture fixture = new();
+        DateTimeOffset reset = fixture.Time.GetUtcNow().AddMinutes(3);
+        fixture.Handler.Answer(HttpStatusCode.OK, Json.Repository)
+            .Answer(HttpStatusCode.OK, Json.PullRequestList())
+            .Answer(HttpStatusCode.UnprocessableEntity, Json.Error("Validation Failed", "A pull request already exists for octo-org:feature."))
+            .Answer(HttpStatusCode.Forbidden, """{"message":"API rate limit exceeded"}""", response =>
+            {
+                response.Headers.Add("x-ratelimit-remaining", "0");
+                response.Headers.Add("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            });
+
+        HostResult<OpenedPullRequest> result = await fixture.Host.OpenAsync(HostFixture.Repository, Draft, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new HostFailed<OpenedPullRequest>(PullRequestCodes.RateLimited, DateTimeOffset.FromUnixTimeSeconds(reset.ToUnixTimeSeconds())));
+    }
+
+    [Fact]
+    public async Task An_already_exists_refusal_whose_lookup_finds_none_is_invalid()
+    {
+        using HostFixture fixture = new();
+        fixture.Handler.Answer(HttpStatusCode.OK, Json.Repository)
+            .Answer(HttpStatusCode.OK, Json.PullRequestList())
+            .Answer(HttpStatusCode.UnprocessableEntity, Json.Error("Validation Failed", "A pull request already exists for octo-org:feature."))
+            .Answer(HttpStatusCode.OK, Json.PullRequestList());
+
+        HostResult<OpenedPullRequest> result = await fixture.Host.OpenAsync(HostFixture.Repository, Draft, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new HostFailed<OpenedPullRequest>(PullRequestCodes.Invalid));
+    }
+
+    [Fact]
     public async Task A_failure_before_the_opening_stops_it()
     {
         using HostFixture fixture = new();
@@ -153,9 +186,9 @@ public sealed class StatusMappingTests
         using HostFixture fixture = new();
         fixture.Handler.Answer(HttpStatusCode.BadGateway, "").Answer(HttpStatusCode.ServiceUnavailable, "");
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.Unreachable));
+        result.ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.Unreachable));
     }
 
     [Fact]
@@ -164,9 +197,9 @@ public sealed class StatusMappingTests
         using HostFixture fixture = new();
         fixture.Handler.Throw(new HttpRequestException(HttpRequestError.NameResolutionError, "No such host"));
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.Unreachable));
+        result.ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.Unreachable));
         fixture.Handler.Requests.ShouldHaveSingleItem();
     }
 }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Saffron.Core.PullRequests;
+using Saffron.Engine.Testing;
 using Saffron.Hosts.GitHub.Tests.Support;
 using Shouldly;
 using Xunit;
@@ -22,9 +23,9 @@ public sealed class RetryAndLimitTests
         using HostFixture fixture = new();
         fixture.Handler.Answer(HttpStatusCode.InternalServerError, "").Answer(HttpStatusCode.OK, Json.Repository);
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostSucceeded<RepositoryFacts>(new RepositoryFacts("main")));
+        result.ShouldBe(new HostSucceeded<HostedRepository>(new HostedRepository("main")));
         fixture.Handler.Requests.Count.ShouldBe(2);
     }
 
@@ -34,9 +35,9 @@ public sealed class RetryAndLimitTests
         using HostFixture fixture = new();
         fixture.Handler.Throw(Reset()).Answer(HttpStatusCode.OK, Json.Repository);
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostSucceeded<RepositoryFacts>(new RepositoryFacts("main")));
+        result.ShouldBe(new HostSucceeded<HostedRepository>(new HostedRepository("main")));
         fixture.Handler.Requests.Count.ShouldBe(2);
     }
 
@@ -46,9 +47,9 @@ public sealed class RetryAndLimitTests
         using HostFixture fixture = new();
         fixture.Handler.Throw(Reset()).Throw(Reset());
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.Unreachable));
+        result.ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.Unreachable));
         fixture.Handler.Requests.Count.ShouldBe(2);
     }
 
@@ -101,10 +102,10 @@ public sealed class RetryAndLimitTests
         using HostFixture fixture = new();
         fixture.Handler.Hang();
 
-        Task<HostResult<RepositoryFacts>> reading = fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        Task<HostResult<HostedRepository>> reading = fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
         await PassFiveSecondsOnceItWaitsAsync(fixture, reading);
 
-        (await reading).ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.TimedOut));
+        (await reading).ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.TimedOut));
         fixture.Handler.Requests.ShouldHaveSingleItem();
     }
 
@@ -147,14 +148,54 @@ public sealed class RetryAndLimitTests
         using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         fixture.Handler.Hang();
 
-        Task<HostResult<RepositoryFacts>> reading = fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, cancel.Token);
-        if (await Task.WhenAny(reading, fixture.Handler.Waiting.Task) != reading)
+        Task<HostResult<HostedRepository>> reading = fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, cancel.Token);
+        if (await WithinPatienceAsync(Task.WhenAny(reading, fixture.Handler.Waiting.Task), "the call to send its request or end") != reading)
         {
             await cancel.CancelAsync();
         }
 
 
-        (await reading).ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.Cancelled));
+        (await reading).ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.Cancelled));
+    }
+
+    [Fact]
+    public async Task A_get_is_retried_once_after_a_reset_while_its_body_is_read()
+    {
+        using HostFixture fixture = new();
+        fixture.Handler.Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new ResettingStream()) }))
+            .Answer(HttpStatusCode.OK, Json.Repository);
+
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new HostSucceeded<HostedRepository>(new HostedRepository("main")));
+        fixture.Handler.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_get_whose_body_read_is_reset_twice_is_unreachable()
+    {
+        using HostFixture fixture = new();
+        fixture.Handler.Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new ResettingStream()) }))
+            .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new ResettingStream()) }));
+
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.Unreachable));
+        fixture.Handler.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task The_opening_post_is_never_retried_after_a_reset_while_its_body_is_read()
+    {
+        using HostFixture fixture = new();
+        fixture.Handler.Answer(HttpStatusCode.OK, Json.Repository)
+            .Answer(HttpStatusCode.OK, Json.PullRequestList())
+            .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created) { Content = new StreamContent(new ResettingStream()) }));
+
+        HostResult<OpenedPullRequest> result = await fixture.Host.OpenAsync(HostFixture.Repository, Draft, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new HostFailed<OpenedPullRequest>(PullRequestCodes.Unreachable));
+        fixture.Handler.Requests.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -164,9 +205,9 @@ public sealed class RetryAndLimitTests
         string padding = new('x', 1024 * 1024);
         fixture.Handler.Answer(HttpStatusCode.OK, $$"""{"default_branch":"main","pad":"{{padding}}"}""");
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.ResponseTooLarge));
+        result.ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.ResponseTooLarge));
     }
 
     [Fact]
@@ -176,9 +217,9 @@ public sealed class RetryAndLimitTests
         byte[] bytes = Encoding.UTF8.GetBytes($$"""{"default_branch":"main","pad":"{{new string('x', 1024 * 1024)}}"}""");
         fixture.Handler.Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new UnknownLengthStream(bytes)) }));
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.ResponseTooLarge));
+        result.ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.ResponseTooLarge));
     }
 
     [Fact]
@@ -190,9 +231,9 @@ public sealed class RetryAndLimitTests
         Encoding.UTF8.GetByteCount(json).ShouldBe(1024 * 1024);
         fixture.Handler.Answer(HttpStatusCode.OK, json);
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostSucceeded<RepositoryFacts>(new RepositoryFacts("main")));
+        result.ShouldBe(new HostSucceeded<HostedRepository>(new HostedRepository("main")));
     }
 
     /// <summary>
@@ -201,13 +242,78 @@ public sealed class RetryAndLimitTests
     /// </summary>
     private static async Task PassFiveSecondsOnceItWaitsAsync(HostFixture fixture, Task call)
     {
-        if (await Task.WhenAny(call, fixture.Handler.Waiting.Task) == call)
+        if (await WithinPatienceAsync(Task.WhenAny(call, fixture.Handler.Waiting.Task), "the call to send its request or end") == call)
         {
             return;
         }
 
-        await fixture.Time.ArmedAtAsync(TimeSpan.FromSeconds(5).Ticks, TestContext.Current.CancellationToken);
+        await WithinPatienceAsync(fixture.Time.ArmedAtAsync(TimeSpan.FromSeconds(5).Ticks, TestContext.Current.CancellationToken), "the call's 5 s limit to be armed on the clock it was given");
         fixture.Time.Advance(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>A wait on a definite signal, bounded by <see cref="Patience"/> so a wrong clock fails the test rather than hanging it.</summary>
+    private static async Task<T> WithinPatienceAsync<T>(Task<T> signal, string what)
+    {
+        TimeSpan limit = Patience.Limit;
+        try
+        {
+            return await signal.WaitAsync(limit, TestContext.Current.CancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            throw Patience.RanOut(what, limit);
+        }
+    }
+
+    private static async Task WithinPatienceAsync(Task signal, string what)
+    {
+        TimeSpan limit = Patience.Limit;
+        try
+        {
+            await signal.WaitAsync(limit, TestContext.Current.CancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            throw Patience.RanOut(what, limit);
+        }
+    }
+
+    /// <summary>A body whose connection is reset part way: the first read gives a little, the next throws.</summary>
+    private sealed class ResettingStream : Stream
+    {
+        private bool _gave;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_gave)
+            {
+                throw new IOException("reset", new SocketException((int)SocketError.ConnectionReset));
+            }
+
+            _gave = true;
+            buffer[offset] = (byte)'{';
+            return 1;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>A stream that cannot say its length, so the response has no Content-Length.</summary>

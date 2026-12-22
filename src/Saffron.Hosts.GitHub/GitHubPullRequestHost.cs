@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Common;
+using Saffron.Core.Git;
 using Saffron.Core.PullRequests;
 
 namespace Saffron.Hosts.GitHub;
@@ -31,7 +32,7 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
 
     public string LinkPrefix => GitHubApi.LinkPrefix;
 
-    public AddressRecognition Recognise(string pushAddress) => GitHubAddress.Recognise(pushAddress);
+    public AddressRecognition Recognise(PushAddress address) => GitHubAddress.Recognise(address);
 
     public Uri LinkFor(PullRequestRepository repository, int number)
     {
@@ -40,19 +41,24 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
         return new Uri(string.Create(CultureInfo.InvariantCulture, $"{GitHubApi.LinkPrefix}{repository.Owner}/{repository.Name}/pull/{number}"));
     }
 
-    public async Task<HostResult<RepositoryFacts>> ReadRepositoryAsync(PullRequestRepository repository, SecretText token, CancellationToken cancellationToken)
+    public async Task<HostResult<HostedRepository>> ReadRepositoryAsync(PullRequestRepository repository, SecretText token, CancellationToken cancellationToken)
     {
         GitHubNames.CheckRepository(repository);
         ArgumentNullException.ThrowIfNull(token);
+        if (!GitHubNames.IsTokenShape(token.Reveal()))
+        {
+            return new HostFailed<HostedRepository>(PullRequestCodes.TokenRefused);
+        }
+
         Reply<RepositoryJson> reply = await Client().GetAsync(RepositoryOperation, RepositoryPath(repository), GitHubJsonContext.Default.RepositoryJson, token, cancellationToken);
         if (reply.Value is not { } value)
         {
-            return reply.AsFailed<RepositoryFacts>();
+            return reply.AsFailed<HostedRepository>();
         }
 
         return GitHubNames.IsBranch(value.DefaultBranch)
-            ? new HostSucceeded<RepositoryFacts>(new RepositoryFacts(value.DefaultBranch))
-            : new HostFailed<RepositoryFacts>(PullRequestCodes.UnexpectedResponse);
+            ? new HostSucceeded<HostedRepository>(new HostedRepository(value.DefaultBranch))
+            : new HostFailed<HostedRepository>(PullRequestCodes.UnexpectedResponse);
     }
 
     public async Task<HostResult<OpenedPullRequest>> OpenAsync(PullRequestRepository repository, PullRequestDraft draft, SecretText token, CancellationToken cancellationToken)
@@ -63,11 +69,15 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
         ArgumentNullException.ThrowIfNull(draft.Body);
         ArgumentNullException.ThrowIfNull(token);
         GitHubNames.CheckBranch(draft.Branch);
-
-        HostResult<RepositoryFacts> facts = await ReadRepositoryAsync(repository, token, cancellationToken);
-        if (facts is not HostSucceeded<RepositoryFacts> { Value.DefaultBranch: { } defaultBranch })
+        if (!GitHubNames.IsTokenShape(token.Reveal()))
         {
-            return Carry<RepositoryFacts, OpenedPullRequest>(facts);
+            return new HostFailed<OpenedPullRequest>(PullRequestCodes.TokenRefused);
+        }
+
+        HostResult<HostedRepository> facts = await ReadRepositoryAsync(repository, token, cancellationToken);
+        if (facts is not HostSucceeded<HostedRepository> { Value.DefaultBranch: { } defaultBranch })
+        {
+            return Carry<HostedRepository, OpenedPullRequest>(facts);
         }
 
         if (string.Equals(defaultBranch, draft.Branch, StringComparison.Ordinal))
@@ -106,6 +116,10 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
         GitHubNames.CheckRepository(repository);
         GitHubNames.CheckCommit(commit);
         ArgumentNullException.ThrowIfNull(token);
+        if (!GitHubNames.IsTokenShape(token.Reveal()))
+        {
+            return new HostFailed<ChecksReport>(PullRequestCodes.TokenRefused);
+        }
         GitHubClient client = Client();
 
         List<CheckResult> checks = [];
@@ -142,15 +156,7 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
             return combined.AsFailed<ChecksReport>();
         }
 
-        foreach (CommitStatusJson status in statuses.Statuses)
-        {
-            if (StatusState(status.State) is not { } state)
-            {
-                return new HostFailed<ChecksReport>(PullRequestCodes.UnexpectedResponse);
-            }
-
-            checks.Add(new CheckResult(status.Context, state));
-        }
+        checks.AddRange(statuses.Statuses.Select(status => new CheckResult(status.Context, StatusState(status.State))));
 
         bool moreThanRead = total > runCount;
         Log.ChecksRead(logger, runCount, pages, statuses.Statuses.Count, moreThanRead);
@@ -162,6 +168,11 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
         GitHubNames.CheckRepository(repository);
         GitHubNames.CheckNumber(number);
         ArgumentNullException.ThrowIfNull(token);
+        if (!GitHubNames.IsTokenShape(token.Reveal()))
+        {
+            return new HostFailed<PullRequestStatus>(PullRequestCodes.TokenRefused);
+        }
+
         string path = string.Create(CultureInfo.InvariantCulture, $"{PullsPath(repository)}/{number}");
         Reply<PullRequestJson> reply = await Client().GetAsync(ReadOperation, path, GitHubJsonContext.Default.PullRequestJson, token, cancellationToken);
         if (reply.Value is not { } value)
@@ -233,14 +244,21 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
             return new HostFailed<OpenedPullRequest>(PullRequestCodes.DraftsUnavailable);
         }
 
-        if (errorText.Contains(GitHubApi.AlreadyExists, StringComparison.Ordinal)
-            && await FindOpenAsync(repository, branch, token, cancellationToken) is HostSucceeded<OpenedPullRequest?> { Value: { } found })
+        if (!errorText.Contains(GitHubApi.AlreadyExists, StringComparison.Ordinal))
         {
-            Log.Opened(logger, found.Number, alreadyOpen: true);
-            return new HostSucceeded<OpenedPullRequest>(found);
+            return new HostFailed<OpenedPullRequest>(PullRequestCodes.Invalid);
         }
 
-        return new HostFailed<OpenedPullRequest>(PullRequestCodes.Invalid);
+        switch (await FindOpenAsync(repository, branch, token, cancellationToken))
+        {
+            case HostFailed<OpenedPullRequest?> failed:
+                return new HostFailed<OpenedPullRequest>(failed.Code, failed.RetryAt);
+            case HostSucceeded<OpenedPullRequest?> { Value: { } found }:
+                Log.Opened(logger, found.Number, alreadyOpen: true);
+                return new HostSucceeded<OpenedPullRequest>(found);
+            default:
+                return new HostFailed<OpenedPullRequest>(PullRequestCodes.Invalid);
+        }
     }
 
     private HostSucceeded<OpenedPullRequest> Succeeded(OpenedPullRequest opened)
@@ -261,12 +279,12 @@ public sealed class GitHubPullRequestHost(IHttpClientFactory clients, ITypedHttp
         : PassedConclusions.Contains(run.Conclusion) ? CheckState.Passed
         : CheckState.Running;
 
-    private static CheckState? StatusState(string state) => state switch
+    /// <summary>A commit status: <c>success</c> passed, <c>failure</c> or <c>error</c> failed, anything else running (AC-10).</summary>
+    private static CheckState StatusState(string state) => state switch
     {
         "success" => CheckState.Passed,
         "failure" or "error" => CheckState.Failed,
-        "pending" => CheckState.Running,
-        _ => null,
+        _ => CheckState.Running,
     };
 
     private static string RepositoryPath(PullRequestRepository repository) => $"repos/{repository.Owner}/{repository.Name}";

@@ -18,9 +18,9 @@ public sealed class EndpointRequestTests
         using HostFixture fixture = new();
         fixture.Handler.Answer(HttpStatusCode.OK, Json.Repository);
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostSucceeded<RepositoryFacts>(new RepositoryFacts("main")));
+        result.ShouldBe(new HostSucceeded<HostedRepository>(new HostedRepository("main")));
         RecordedRequest request = fixture.Handler.Requests.ShouldHaveSingleItem();
         request.Method.ShouldBe(HttpMethod.Get);
         request.Uri.ShouldBe(new Uri("https://api.github.com/repos/octo-org/hello.world"));
@@ -157,6 +157,7 @@ public sealed class EndpointRequestTests
     [InlineData("failure", CheckState.Failed)]
     [InlineData("error", CheckState.Failed)]
     [InlineData("pending", CheckState.Running)]
+    [InlineData("weird", CheckState.Running)]
     public async Task A_commit_status_counts_as_its_state_says(string state, CheckState expected)
     {
         using HostFixture fixture = new();

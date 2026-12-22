@@ -5,10 +5,10 @@ namespace Saffron.Hosts.GitHub.Tests.Support;
 /// <summary>Keeps every log line at every level, with its category and event id, so a test can search what would be logged.</summary>
 public sealed class CapturingLoggerProvider : ILoggerProvider
 {
-    private readonly List<(string Category, int EventId, string Message)> _lines = [];
+    private readonly List<(string Category, int EventId, string Message, LogLevel Level)> _lines = [];
     private readonly Lock _gate = new();
 
-    public IReadOnlyList<(string Category, int EventId, string Message)> Lines
+    public IReadOnlyList<(string Category, int EventId, string Message, LogLevel Level)> Lines
     {
         get
         {
@@ -42,7 +42,7 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
 
             lock (owner._gate)
             {
-                owner._lines.Add((category, eventId.Id, message));
+                owner._lines.Add((category, eventId.Id, message, logLevel));
             }
         }
     }

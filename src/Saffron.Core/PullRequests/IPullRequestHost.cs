@@ -1,4 +1,5 @@
 using Saffron.Contracts.Common;
+using Saffron.Core.Git;
 
 namespace Saffron.Core.PullRequests;
 
@@ -14,10 +15,10 @@ public interface IPullRequestHost
     string Host { get; }
 
     /// <summary>
-    /// Whether <paramref name="pushAddress"/>, the one effective push URL held in memory (never stored or logged), is this host's, and
-    /// if so which repository it names. Reads nothing from the network.
+    /// Whether <paramref name="address"/>, the one effective push URL as <c>Saffron.Git</c> read it (<see cref="PushDestination.Address"/>,
+    /// held in memory only, never stored or logged), is this host's, and if so which repository it names. Reads nothing from the network.
     /// </summary>
-    AddressRecognition Recognise(string pushAddress);
+    AddressRecognition Recognise(PushAddress address);
 
     /// <summary>
     /// The pull request's own address, built from checked parts (ADR 0076, point 9), never taken from the host's reply. The engine
@@ -29,7 +30,7 @@ public interface IPullRequestHost
     string LinkPrefix { get; }
 
     /// <summary>Reads the repository: its default branch. Also checks a pasted token before it is saved (feature 0036, AC-3).</summary>
-    Task<HostResult<RepositoryFacts>> ReadRepositoryAsync(PullRequestRepository repository, SecretText token, CancellationToken cancellationToken);
+    Task<HostResult<HostedRepository>> ReadRepositoryAsync(PullRequestRepository repository, SecretText token, CancellationToken cancellationToken);
 
     /// <summary>
     /// Opens a pull request from <see cref="PullRequestDraft.Branch"/> into the repository's default branch, or returns the one already
@@ -50,6 +51,9 @@ public sealed record PullRequestRepository(string Host, string Owner, string Nam
 {
     /// <summary><c>owner/name</c>.</summary>
     public string FullName => Owner + "/" + Name;
+
+    /// <summary>The host only: a repository's name is never logged (feature 0036, AC-15).</summary>
+    public override string ToString() => $"PullRequestRepository {{ Host = {Host} }}";
 }
 
 /// <summary>What <see cref="IPullRequestHost.Recognise"/> found.</summary>
@@ -62,7 +66,10 @@ public sealed record NotThisHost : AddressRecognition;
 public sealed record NoRepository : AddressRecognition;
 
 /// <summary>The address is this host's and names <paramref name="Repository"/>.</summary>
-public sealed record RepositoryRecognised(PullRequestRepository Repository) : AddressRecognition;
+public sealed record RepositoryRecognised(PullRequestRepository Repository) : AddressRecognition
+{
+    public override string ToString() => $"RepositoryRecognised {{ Repository = {Repository} }}";
+}
 
 /// <summary>What a host call came to: a value, or a fixed code.</summary>
 public abstract record HostResult<T>;
@@ -76,11 +83,19 @@ public sealed record HostSucceeded<T>(T Value) : HostResult<T>;
 public sealed record HostFailed<T>(string Code, DateTimeOffset? RetryAt = null) : HostResult<T>;
 
 /// <summary>What Saffron reads about a repository.</summary>
-public sealed record RepositoryFacts(string DefaultBranch);
+public sealed record HostedRepository(string DefaultBranch)
+{
+    /// <summary>No branch name.</summary>
+    public override string ToString() => "HostedRepository";
+}
 
 /// <summary>What is sent to open a pull request (ADR 0076, point 10): exactly the editor's text, the pushed branch and the draft flag.</summary>
 /// <param name="Branch">The pushed branch, on the same repository. It passed git's ref-name rules.</param>
-public sealed record PullRequestDraft(string Branch, string Title, string Body, bool Draft);
+public sealed record PullRequestDraft(string Branch, string Title, string Body, bool Draft)
+{
+    /// <summary>The draft flag only: never the branch, title or body.</summary>
+    public override string ToString() => $"PullRequestDraft {{ Draft = {Draft} }}";
+}
 
 /// <summary>A pull request opened, or found already open with that head.</summary>
 /// <param name="HeadCommit">The commit the pull request's head is at, as the host reports it.</param>
@@ -110,7 +125,11 @@ public enum CheckState
 }
 
 /// <summary>One check run or commit status. The name is for the panel only: never stored, logged or written to an event.</summary>
-public sealed record CheckResult(string Name, CheckState State);
+public sealed record CheckResult(string Name, CheckState State)
+{
+    /// <summary>The state only: never the check's name.</summary>
+    public override string ToString() => $"CheckResult {{ State = {State} }}";
+}
 
 /// <summary>The checks for a commit.</summary>
 /// <param name="MoreThanRead">The host reported more checks than Saffron reads (feature 0036, AC-10: at most 300 check runs).</param>

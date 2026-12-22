@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.PullRequests;
 using Saffron.Hosts.GitHub.Tests.Support;
 using Shouldly;
@@ -21,6 +22,58 @@ public sealed class SecrecyAndCompositionTests
 
         handler.AllowAutoRedirect.ShouldBeFalse();
     }
+
+    /// <summary>The handler the factory really builds, walked to the end: the network's handler, with redirects off.</summary>
+    [Fact]
+    public void The_composed_primary_handler_never_follows_a_redirect()
+    {
+        ServiceCollection services = new();
+        services.AddGitHubPullRequestHost();
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        HttpMessageHandler handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(GitHubClient));
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler!;
+        }
+
+        handler.ShouldBeOfType<SocketsHttpHandler>().AllowAutoRedirect.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_call_never_puts_the_token_in_the_clients_defaults()
+    {
+        RecordingHandler handler = new();
+        handler.Answer(HttpStatusCode.OK, Json.Repository);
+        using HttpClient http = new(handler) { BaseAddress = new Uri("https://api.github.com/") };
+        GitHubClient client = new(http, NullLogger<GitHubClient>.Instance, TimeProvider.System);
+
+        await client.GetAsync("repository", "repos/octo-org/hello.world", GitHubJsonContext.Default.RepositoryJson, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        handler.Requests.ShouldHaveSingleItem().Headers["Authorization"].ShouldBe("Bearer " + HostFixture.TokenValue);
+        http.DefaultRequestHeaders.Authorization.ShouldBeNull();
+        http.DefaultRequestHeaders.SelectMany(header => header.Value).ShouldNotContain(value => value.Contains(HostFixture.TokenValue, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_successful_call_logs_at_debug_and_a_failure_above_it()
+    {
+        using HostFixture fixture = new();
+        fixture.Handler.Answer(HttpStatusCode.OK, Json.Repository).Answer(HttpStatusCode.NotFound, """{"message":"Not Found"}""");
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, cancellationToken);
+        (string Category, int EventId, string Message, LogLevel Level)[] succeeded = [.. Own(fixture)];
+        await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, cancellationToken);
+        (string Category, int EventId, string Message, LogLevel Level)[] failed = [.. Own(fixture).Skip(succeeded.Length)];
+
+        succeeded.ShouldNotBeEmpty();
+        succeeded.ShouldAllBe(line => line.Level == LogLevel.Debug);
+        failed.ShouldContain(line => line.Level >= LogLevel.Information);
+    }
+
+    private static IEnumerable<(string Category, int EventId, string Message, LogLevel Level)> Own(HostFixture fixture) =>
+        fixture.Logs.Lines.Where(line => line.Category.StartsWith("Saffron.", StringComparison.Ordinal));
 
     [Fact]
     public void The_client_has_the_fixed_address_the_limit_and_no_token_in_its_defaults()
@@ -69,7 +122,7 @@ public sealed class SecrecyAndCompositionTests
 
         await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        (string Category, int EventId, string Message)[] own = [.. fixture.Logs.Lines.Where(line => line.Category.StartsWith("Saffron.", StringComparison.Ordinal))];
+        (string Category, int EventId, string Message, LogLevel Level)[] own = [.. fixture.Logs.Lines.Where(line => line.Category.StartsWith("Saffron.", StringComparison.Ordinal))];
         own.ShouldNotBeEmpty();
         own.ShouldAllBe(line => line.EventId >= 8000 && line.EventId <= 8019);
         fixture.Logs.Lines.ShouldNotContain(line => line.Category.StartsWith("System.Net.Http", StringComparison.Ordinal));
@@ -83,7 +136,7 @@ public sealed class SecrecyAndCompositionTests
             .Throw(new HttpRequestException(HttpRequestError.NameResolutionError, "No such host"));
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
-        HostResult<RepositoryFacts> refused = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, cancellationToken);
+        HostResult<HostedRepository> refused = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, cancellationToken);
         HostResult<PullRequestStatus> failed = await fixture.Host.ReadPullRequestAsync(HostFixture.Repository, 1, HostFixture.Token, cancellationToken);
 
         refused.ToString().ShouldNotContain(HostFixture.TokenValue);

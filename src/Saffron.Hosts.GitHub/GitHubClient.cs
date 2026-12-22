@@ -68,12 +68,13 @@ public sealed class GitHubClient(HttpClient http, ILogger<GitHubClient> logger, 
         {
             using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             long elapsed = (long)time.GetElapsedTime(started).TotalMilliseconds;
-            Log.Answered(logger, operation, (int)response.StatusCode, elapsed);
             if (response.StatusCode == expected)
             {
+                Log.Answered(logger, operation, (int)response.StatusCode, elapsed);
                 return await ReadAsync(response, type, linked.Token);
             }
 
+            Log.Refused(logger, operation, (int)response.StatusCode, elapsed);
             return await RefusalAsync<T>(response, linked.Token);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -91,7 +92,8 @@ public sealed class GitHubClient(HttpClient http, ILogger<GitHubClient> logger, 
         }
         catch (IOException)
         {
-            return Reply<T>.Failed(PullRequestCodes.Unreachable);
+            // The connection broke while the body was read: as a reset, a GET may try once more.
+            return Reply<T>.Failed(PullRequestCodes.Unreachable, retryable: true);
         }
     }
 

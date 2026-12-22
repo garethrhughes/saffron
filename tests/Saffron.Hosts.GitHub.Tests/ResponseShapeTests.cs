@@ -25,9 +25,9 @@ public sealed class ResponseShapeTests
         using HostFixture fixture = new();
         fixture.Handler.Answer(HttpStatusCode.OK, json);
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostFailed<RepositoryFacts>(PullRequestCodes.UnexpectedResponse));
+        result.ShouldBe(new HostFailed<HostedRepository>(PullRequestCodes.UnexpectedResponse));
     }
 
     [Theory]
@@ -110,7 +110,6 @@ public sealed class ResponseShapeTests
     [InlineData("""{"state":"pending"}""")]
     [InlineData("""{"statuses":[{"state":"success"}]}""")]
     [InlineData("""{"statuses":[{"context":"x"}]}""")]
-    [InlineData("""{"statuses":[{"context":"x","state":"weird"}]}""")]
     public async Task An_odd_combined_status_is_unexpected(string json)
     {
         using HostFixture fixture = new();
@@ -138,8 +137,8 @@ public sealed class ResponseShapeTests
         using HostFixture fixture = new();
         fixture.Handler.Answer(HttpStatusCode.OK, """{"default_branch":"trunk","surprise":{"nested":[1,2,3]},"has_downloads":true}""");
 
-        HostResult<RepositoryFacts> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
+        HostResult<HostedRepository> result = await fixture.Host.ReadRepositoryAsync(HostFixture.Repository, HostFixture.Token, TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new HostSucceeded<RepositoryFacts>(new RepositoryFacts("trunk")));
+        result.ShouldBe(new HostSucceeded<HostedRepository>(new HostedRepository("trunk")));
     }
 }

@@ -54,4 +54,14 @@ internal static partial class GitHubNames
     }
 
     public static void CheckNumber(int number) => ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
+
+    /// <summary>The longest token Saffron sends.</summary>
+    public const int MostTokenCharacters = 255;
+
+    /// <summary>
+    /// A token's shape (feature 0036, AC-3): 1 to 255 printable ASCII characters, with no space or control character, so it can only ever be
+    /// one header value. Checked before any request; the value is never named.
+    /// </summary>
+    public static bool IsTokenShape(string token) =>
+        token.Length is > 0 and <= MostTokenCharacters && token.All(character => character is > ' ' and <= '~');
 }
