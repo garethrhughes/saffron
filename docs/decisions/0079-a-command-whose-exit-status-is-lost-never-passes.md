@@ -70,7 +70,7 @@ Issue #34. .NET's runtime ignores SIGPIPE, and what a program is started with ig
    which becomes that shell. A shell cannot do this itself, and changing it in Saffron's own process would change it for the whole app
    while anything starts. All of them, not SIGPIPE alone: SIGHUP, ignored when Saffron was started under `nohup`, is put back too.
    Nothing blocked is unblocked, as nothing was. `env` is coreutils, which the self-test and any Linux system already need; the option
-   came in 8.31 (2019). It is tried first on `true` (about 2 ms a command), so an older `env` leaves the signals as before.
+   came in 8.31 (2019). It is tried first on `true` (about 4 ms a command, as the review measured it), so an older `env` leaves the signals as before.
 2. **The outer shell goes on ignoring SIGPIPE**, said in its own script now. At its default, a control stream no one reads would end it
    before it exits with the command's status. The command's shell ignores it only while it writes the folder it ended in.
 3. **What changes.** Every command, an agent's and a workflow's (project commands), with or without the network or registries. The

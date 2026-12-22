@@ -136,21 +136,45 @@ without the guard: the sandbox makes the repository read-only and gives commands
 Issue #35. Point 3's rule on command words also refused any command with a `[ … ]` test or a `{ …; }` group, with no git in it, the
 owner's own check among them. Now:
 
-1. **`[` is an ordinary command word, and a group is the commands inside it**, each looked at as any other. A group must open where
-   bash reads a command and be closed; `{g,}it`, `[[ … ]]` and an unclosed group are unsure, as before.
-2. **With a mention of git, nothing is let through that was not.** Such a command beside a test or in a group stays refused, even
-   `{ git status; }`. Only the words change: one that commits or publishes in a group is now `git_publish`.
-3. **With no mention, everything in the command must be read for certain**, or it is unsure. The brace or bracket used to refuse these
-   by accident, and what the guard does not look at elsewhere must not get through with it: a command that is not on a short list of
-   those that run no argument may expand nothing (`env "$G" push`); a shell may only run a script by its name; `eval`, `source`,
-   `alias`, `trap`, `xargs`, `case` and the like, functions, here-documents, arithmetic, and quoting this reader may end elsewhere than
-   bash does are unsure. So `[ -f x ] && npm test -- "$name"` is still refused, wrongly but safely.
-4. **A command with neither form is read exactly as before**, with its known limits (point 8): `env $G push` alone still says nothing.
-   So does a script the command itself wrote (`echo … > x.sh; bash x.sh`), beside a test or not.
+1. **With a mention of git, nothing changes.** Such a command beside a test or in a group is refused as it was, even
+   `{ git status; }`.
+2. **With no mention, a command with a test or a group is let through only when a second, small reader (`PlainCommand`) reads all of
+   it and every part is on its list.** Anything not listed stays unsure, as before. The first version of this amendment listed what
+   to refuse instead, and its review found some forty commands past it.
+3. **What is on the list:**
+   - Text: plain characters, single and double quotes, `$name`, `$1`, `$?`, `$#`, `$@`, `${name}`, `${#name}`, a plain default or
+     pattern (`${x:-a}`, `${x%b*}`), `${PIPESTATUS[0]}` with a number, and `$( … )` read the same way. No backslash but a line
+     continuation after a blank; no backquotes, `$(( ))`, `${x@P}`, `${!x}`, `$' '`, here-document, `<( )`, function, array or `case`.
+   - Structure: `;`, line breaks, `&`, `&&`, `||`, `|`, `( )`, `{ }`, `if`, `while`, `until`, `for … in`, and redirections to or from a
+     file.
+   - Assignments: on their own, to a lower-case name, as no such name is a setting of bash's (upper-case names are unsure); never
+     before a command, as MSBuild reads any variable as a property.
+   - `[` and `test` with one, two or three words after any `!`, the operator written out, no `-v`, `-R`, `-a` or `-o`, and each operand
+     one word. bash does not evaluate an operand there, even of `-eq`. `printf` with its format written out, no option, no `%n`.
+   - `echo`, `true`, `false`, `:`, `cd`, `pwd`, `exit`, `return`, `break`, `continue`, `set -euo pipefail`, and `cat`, `head`, `tail`, `wc`, `ls`,
+     `cut`, `tr`, `basename`, `dirname`, `realpath`, `readlink`, `stat`, `date`, `sleep`, `seq`, `mkdir`, `rmdir`, `touch`, `rm`, `tee` and
+     `mktemp` with any arguments; the other reading programs only in the forms
+     [0072](0072-allow-reading-and-builds-for-a-thread.md) lists; `cp`, `mv`, `ln` and `chmod` with plain words.
+   - `dotnet` (build, test, restore, format, run, a `.dll`), `npm` (ci, install, test, run, ls), `npx`, `node` with a file, `cargo`, `go`,
+     `pytest`, and `make` with targets only. Their arguments are single words of letters, digits and `_ . / : = , @ + -`: no expansion, no
+     space, no `%`, so none holds a command with arguments. The one that may expand is the file of `node` or `dotnet`, when it cannot
+     become an option.
 
-The allowance for reading and builds ([0072](0072-allow-reading-and-builds-for-a-thread.md)) has a reader of its own, which refuses both
-forms; it is unchanged, so such a command is still asked about each time.
 
-Checked by `GitGuardTests`, which also puts every command it refuses beside a test and in a group, and once by comparing the old and new
-guard on 1.9 million random commands: none with a mention of git was let through, and about 9,000 of those newly let through, run in
-bash with a stand-in `git`, never reached it.
+   So `bash build.sh`, `python3 x.py`, `npm test -- "$name"` and `N=1; [ … ]` are still refused beside a test or in a group, wrongly but
+   safely.
+4. **The limits accepted.** The reader sees the command, not what a listed program goes on to run: a project's own scripts, targets and
+   packages, a program named in an option (`go test -exec=x`), or a file the command itself wrote and then ran
+   (`printf … > a.mjs; node a.mjs`). A command with neither a test nor a group is read exactly as before, so `env $G push` alone still
+   says nothing.
+5. **The guard is not the lock.** It says what a command is about; the sandbox is what keeps git's settings and the network from it.
+
+The allowance for reading and builds (0072) has a reader of its own, which refuses both forms; it is unchanged, so such a command is
+still asked about each time.
+
+Checked by `GitGuardTests`, which holds every form the review found, puts every command the guard refuses beside a test and in a group,
+and so holds those forms fixed. By hand, 5,757 commands newly
+let through, made by cutting up and joining those forms, were run twice each in bash with a stand-in `git`, and none reached it; of those
+the first version let through, 387 did. The build programs themselves were not started with a stand-in, so what is said of their
+arguments is from how they read them. The random comparison made for the first version is no evidence for any of this: it did not
+build the forms that got through.

@@ -90,6 +90,29 @@ public sealed class CommandExitTests : IDisposable
         (await RunAsync("kill -HUP $$; echo not reached")).ExitCode.ShouldBe(129);
     }
 
+    [Fact]
+    public async Task What_puts_the_signals_back_leaves_nothing_in_the_commands_environment()
+    {
+        // Issue #34: uutils' env, asked for the default signals, says so to what it starts in RUST_SIGPIPE; GNU's does not, so it
+        // is set here, and the test holds under either.
+        ProcessStartInfo info = new(CommandRunner.Shell, CommandRunner.Arguments(Work, Work, "env"))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.Environment["RUST_SIGPIPE"] = "default";
+        info.Environment["KEPT"] = "yes";
+
+        using Process process = Process.Start(info)!;
+        Task<string> error = process.StandardError.ReadToEndAsync(Token);
+        string output = await process.StandardOutput.ReadToEndAsync(Token);
+        await error;
+        await process.WaitForExitAsync(Token);
+
+        output.ShouldContain("KEPT=yes");
+        output.ShouldNotContain("RUST_SIGPIPE");
+    }
+
     [Theory]
     [InlineData("kill -PIPE $$; exit 0")]
     [InlineData("set -o pipefail; yes | head -1")]

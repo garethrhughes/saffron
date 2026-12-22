@@ -85,6 +85,10 @@ public static partial class CommandAllowances
         return result;
     }
 
+    /// <summary>Whether <paramref name="program"/> is a listed reading program and <paramref name="arguments"/> a listed form of it, by their text alone (issue #35: the git guard's question, not an allowance).</summary>
+    internal static bool IsReading(string program, IReadOnlyList<ShellWord> arguments) =>
+        ReadingPrograms.TryGetValue(program, out Func<IReadOnlyList<ShellWord>, bool>? accepts) && accepts(arguments);
+
     /// <summary>The part's words after a leading <c>timeout &lt;duration&gt;</c>, or the part itself; null when the timeout has anything else.</summary>
     private static IReadOnlyList<ShellWord>? WithoutTimeout(IReadOnlyList<ShellWord> words)
     {
