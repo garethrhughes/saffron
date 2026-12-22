@@ -21,8 +21,11 @@
          repositories, and read files through the Linux statx reader. They are skipped off Linux. -->
     <ProjectReference Include="..\..\src\Saffron.Git\Saffron.Git.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.UI\Saffron.UI.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Feature 0037: the view models on the real engine. The UI thread's stand-in is shared as source, so that it stays one file. -->
+    <Compile Include="..\Saffron.UI.Tests\Support\UiDoubles.cs" Link="Integrated\UiDoubles.cs" />
     <!-- Stream A's proof of "byte for byte" (section 3.7), shared as source so that it stays one file. -->
     <Compile Include="..\Saffron.Git.Tests\RepositoryState.cs" Link="Integrated\RepositoryState.cs" />
   </ItemGroup>

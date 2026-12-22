@@ -589,6 +589,63 @@ public sealed class SettingsAndSessionTests
         harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
     }
 
+    /// <summary>Feature 0037, the join of streams B and C: from All threads and from a queued thread too, on any destination, and the rows are read no more.</summary>
+    [Theory]
+    [InlineData(false, RailDestination.Workspace)]
+    [InlineData(false, RailDestination.Settings)]
+    [InlineData(true, RailDestination.Workspace)]
+    [InlineData(true, RailDestination.Settings)]
+    public async Task Opened_from_a_notification_over_all_threads_or_a_queued_thread_the_draft_still_waits(bool overAQueuedThread, RailDestination destination)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        ThreadHeader queued = harness.World.Threads.HeaderOf(Fixtures.MainThread)! with { Id = Fixtures.QueuedThread, Title = "Waits", State = ThreadState.Queued, CanPause = false };
+        harness.World.Threads.AddThread(queued, [new UserMessageItem(1, "Waits")], new ComposerState(SendBlock.Queued, []));
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+        await harness.Ui.RunAsync(() => shell.Workspace!.ShowAllThreadsAsync());
+        await harness.Ui.Until(() => shell.Workspace!.AllThreads.HasCap);
+        if (overAQueuedThread)
+        {
+            harness.World.Workspace.Publish(new SelectionChanged(new ThreadSelected(Fixtures.QueuedThread)));
+            await harness.Ui.Until(() => shell.Workspace?.OpenThread is { IsQueued: true });
+        }
+
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+        harness.Ui.Post(() => shell.SelectedDestination = destination);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.MainThread));
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit: { HasArrived: true, HasChanges: true } } open && open.Id == Fixtures.MainThread);
+
+        await harness.World.Workspace.AllThreadsLeft.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.Ui.Run(() => (shell.ShowsWorkspace, shell.Workspace!.AllThreads.IsShown, shell.Workspace.OpenThread!.Commit.IsDrafting)).ShouldBe((true, false, false));
+        harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+        harness.Ui.Post(shell.UserActed);
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
+    /// <summary>
+    /// The thread the user opens by the rail and a row is asked for at once: only an opening from outside waits.
+    /// </summary>
+    [Fact]
+    public async Task Opened_from_its_row_in_all_threads_it_is_drafted_for_at_once()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        harness.World.Workspace.PublishAllThreads(new AllThreadsRowChanged(new AllThreadsRow(Fixtures.MainThread, "Model calls behind a Provider", null, ThreadState.Done, ThreadStateReason.None, DateTimeOffset.UnixEpoch)));
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+        await harness.Ui.RunAsync(() => shell.Workspace!.ShowAllThreadsAsync());
+        await harness.Ui.Until(() => shell.Workspace!.AllThreads.Rows.Count > 0);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+
+        await harness.Ui.RunAsync(() => shell.Workspace!.AllThreads.Rows.Rows.OfType<AllThreadsThread>().Single().OpenCommand.ExecuteAsync(null));
+
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
     /// <summary>The thread was on screen already, so nothing is held: neither then, nor when the user comes back to it.</summary>
     [Fact]
     public async Task A_notifications_click_on_the_open_thread_holds_no_draft_when_the_user_opens_it_again()

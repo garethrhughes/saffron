@@ -619,9 +619,14 @@ public sealed class FakeThreadService : IThreadService
                 return Task.FromResult(SendBlock.Queued);
             }
 
-            if (!_threads.TryGetValue(thread, out Record? record) || record.Header.State != ThreadState.Failed || record.Failure is not { CanRetry: true })
+            if (!_threads.TryGetValue(thread, out Record? record))
             {
                 return Task.FromResult(SendBlock.None);
+            }
+
+            if (record.Header.State != ThreadState.Failed || record.Failure is not { CanRetry: true })
+            {
+                return Task.FromResult(SendBlock.ThreadBusy);
             }
 
             header = record.Header with { State = ThreadState.Working, Reason = ThreadStateReason.None, CanPause = true };
@@ -649,7 +654,12 @@ public sealed class FakeThreadService : IThreadService
         lock (_gate)
         {
             _nowStarts.Add(thread);
-            if (!_threads.TryGetValue(thread, out Record? record) || record.Header.State != ThreadState.Queued)
+            if (!_threads.TryGetValue(thread, out Record? record))
+            {
+                return Task.FromResult(SendBlock.None);
+            }
+
+            if (record.Header.State != ThreadState.Queued)
             {
                 return Task.FromResult(SendBlock.ThreadBusy);
             }
@@ -660,7 +670,7 @@ public sealed class FakeThreadService : IThreadService
             }
 
             header = record.Header with { State = ThreadState.Working, CanPause = true };
-            composer = record.Composer with { Block = SendBlock.ThreadBusy };
+            composer = record.Composer with { Block = SendBlock.ThreadBusy, QueueBlock = SendBlock.None };
         }
 
         Publish(thread, new HeaderChanged(header), new ComposerChanged(composer));

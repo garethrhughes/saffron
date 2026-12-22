@@ -20,7 +20,7 @@ public enum FixtureScreen
 /// <summary>
 /// The fakes joined the way the engine joins its services: a started thread gets a side-panel row and
 /// becomes the selection, a changed header changes its row, a deleted thread loses its row and the selection
-/// falls back to a new Scratchpad thread, and an accepted turn plays the fixture's reply.
+/// falls back to All threads, or to a new Scratchpad thread when none is left, and an accepted turn plays the fixture's reply.
 /// </summary>
 public sealed class FakeWorld
 {
@@ -135,9 +135,10 @@ public sealed class FakeWorld
         if (header is null)
         {
             List<WorkspaceDelta> removal = [new ThreadRowRemoved(id)];
+            bool others = snapshot.Scratchpad.Concat(snapshot.Projects.SelectMany(candidate => candidate.Threads)).Any(thread => thread.Id != id) || Workspace.AllThreads.Any(thread => thread.Id != id);
             if (snapshot.Selection is ThreadSelected selected && selected.Id == id)
             {
-                removal.Add(new SelectionChanged(new NewThreadSelected(new ScratchpadSource())));
+                removal.Add(new SelectionChanged(others ? new AllThreadsSelected() : new NewThreadSelected(new ScratchpadSource())));
             }
 
             Workspace.Publish([.. removal]);
@@ -151,7 +152,7 @@ public sealed class FakeWorld
 
         ThreadRow row = new(id, header.Title, header.State, header.Reason);
         ProjectRow? project = snapshot.Projects.FirstOrDefault(candidate => candidate.Threads.Any(thread => thread.Id == id))
-            ?? (header.Location.Kind == ThreadLocationKind.Project ? snapshot.Projects.FirstOrDefault(candidate => candidate.Name == header.Location.Label) : null);
+            ?? (header.Location.Kind == ThreadLocationKind.Project ? snapshot.Projects.FirstOrDefault(candidate => candidate.Name == header.Location.Label || candidate.Id == header.Location.Label) : null);
         IReadOnlyList<ThreadRow> list = project?.Threads ?? snapshot.Scratchpad;
         int existing = list.ToList().FindIndex(thread => thread.Id == id);
         AllThreadsRow? listed = Workspace.AllThreads.FirstOrDefault(candidate => candidate.Id == id);
@@ -167,6 +168,13 @@ public sealed class FakeWorld
             Workspace.ClearDraft(header.Location.Kind == ThreadLocationKind.Project ? new ProjectSource(project?.Id ?? header.Location.Label) : new ScratchpadSource());
         }
 
+        // As the engine: a thread that begins to wait for the user goes to the end of the list, and leaves it once it no longer does.
+        bool waits = header.State == ThreadState.NeedsYou;
+        if (waits != snapshot.NeedsYou.Contains(id))
+        {
+            deltas.Add(new NeedsYouChanged(waits ? [.. snapshot.NeedsYou, id] : [.. snapshot.NeedsYou.Where(waiting => waiting != id)]));
+        }
+
         Workspace.Publish([.. deltas]);
         bool failed = header.State == ThreadState.Failed;
         AllThreadsRow after = (listed ?? new AllThreadsRow(id, header.Title, project?.Id, header.State, header.Reason, _time.GetUtcNow())) with
@@ -174,7 +182,10 @@ public sealed class FakeWorld
             Title = header.Title,
             State = header.State,
             Reason = header.Reason,
-            LatestActivity = _time.GetUtcNow(),
+            // A queued thread keeps its place, whatever changes in it; what holds it and what it asks for go with the state.
+            LatestActivity = header.State == ThreadState.Queued && listed is not null ? listed.LatestActivity : _time.GetUtcNow(),
+            QueueBlock = header.State == ThreadState.Queued && listed is not null ? listed.QueueBlock : SendBlock.None,
+            Asks = header.State == ThreadState.NeedsYou && listed is not null ? listed.Asks : WaitingFor.None,
             Failure = failed ? listed?.Failure : null,
             CanRetry = failed && listed is { CanRetry: true },
         };

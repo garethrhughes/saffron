@@ -27,6 +27,10 @@ data folder:
           own check before the change runs first and fails (tests.sh needs the greet.sh still to build), its question is
           answered Carry on (feature 0023, AC-8, AC-9), then each workflow gate is approved as a person would, the
           project's check command allowed once each time it runs; the strip and Stages are looked at on the way (S4c-1)
+  many    slice 5d (feature 0037), on the same data folder: with the cap at two, two threads work on a loop each while a third
+          waits in Queued, and it starts by itself when one is paused; Start now begins another over the cap; one more is
+          left in Queued and the window is closed (S5d-1, S5d-2, S5d-3's first half)
+  reopen  the next launch: Saffron opens on All threads and the thread left in Queued starts with no press (S5d-3)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
@@ -1738,12 +1742,107 @@ def phase_workflows():
     ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
 
 
+# ---- phases: many, reopen (slice 5d, feature 0037) --------------------------------------------------------------------
+# No thread here is asked twice of the model: a thread works while its allowed loop runs, waiting for an approval holds no slot,
+# and what a queued thread has done is read from its events. A notification cannot be looked at: the private bus has no server.
+
+def start_loop(tag, start_now=False):
+    """A thread that works until it is paused: a loop, allowed. With start_now it is begun from its own view, over the cap."""
+    baseline = sleepers()
+    tid = start_thread(f"{tag} " + run_task("for i in $(seq 300); do sleep 1; done", "Wait for it to finish. Then stop."))
+    if tid is None:
+        raise ModelMiss("the thread did not start")
+    if start_now and not (wait_for(lambda: state_of(tid)[0] == "queued", 10) and answer("Start now")):
+        return tid, False
+    if wait_request(tid) is None or not answer(ALLOW) or not wait_for(lambda: sleepers() > baseline, 20):
+        raise ModelMiss("the loop did not start")
+    return tid, state_of(tid)[0] == "working"
+
+
+def pause_thread(tid):
+    return open_thread(tid) and press("Pause") and wait_state(tid, ("stopped",), 20)
+
+
+def has_begun(tid):
+    return len(step_started(tid)) > 0
+
+
+def s5d1(attempt):
+    first, first_works = start_loop("S5DA")
+    second, second_works = start_loop("S5DB")
+    third = start_thread("S5DC " + run_task(f"echo s5d{TAG}"))
+    queued = third is not None and wait_for(lambda: state_of(third)[0] == "queued", 10)
+    offered = wait_for(lambda: find("Start now") is not None, 10)
+    ok("S5d-1", "with two threads working a third waits in Queued, has begun nothing, and its view offers Start now (feature 0037, AC-1, AC-2, AC-13)",
+       first_works and second_works and queued and not has_begun(third) and offered,
+       f"first {state_of(first)[0]}; second {state_of(second)[0]}; third queued {queued}, begun {has_begun(third)}; Start now offered {offered}")
+    paused = pause_thread(first)
+    begun = wait_for(lambda: has_begun(third), 20)
+    ok("S5d-1", "one of the two stops and the third starts by itself (AC-4)", paused and begun, f"first paused {paused}; third {state_of(third)[0]}, begun {begun}")
+    if begun and wait_request(third) is not None and open_thread(third):
+        press(DENY)
+        wait_state(third, ("done", "failed", "stopped"))
+    STATE["s5d"] = {"working": [second], "ended": [first, third]}
+
+
+def s5d2(attempt):
+    # Two work again; the next one is begun over the cap from its own view.
+    info = STATE["s5d"]
+    if len(info["working"]) < 2:
+        filled, works = start_loop("S5DD")
+        info["working"].append(filled)
+        if not works:
+            raise ModelMiss("the second thread did not work")
+    over, works = start_loop("S5DE", start_now=True)
+    ok("S5d-2", "Start now begins a queued thread at once while two are working (AC-5)", works and all(state_of(tid)[0] == "working" for tid in info["working"]),
+       f"the thread {state_of(over)[0]}; the two {[state_of(tid)[0] for tid in info['working']]}")
+    info["working"].append(over)
+
+
+def s5d3_leave(attempt):
+    left = start_thread("S5DF " + run_task(f"echo left{TAG}"))
+    queued = left is not None and wait_for(lambda: state_of(left)[0] == "queued", 10)
+    STATE["s5d"]["left"] = left
+    ok("S5d-3", "a thread is in Queued when the window is closed (AC-6)", queued and not has_begun(left), f"state {state_of(left)[0]}")
+
+
+def phase_many():
+    pump(3)
+    make_runtime_usable()
+    scenario("S5d-1", "a third thread waits, then starts", s5d1)
+    if STATE.get("s5d"):
+        scenario("S5d-2", "Start now", s5d2)
+        scenario("S5d-3", "quit with one queued", s5d3_leave)
+    STATE["usageAfterMany"] = usage_totals()
+    press("Close")
+    ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
+
+
+def phase_reopen():
+    pump(3)
+    left = (STATE.get("s5d") or {}).get("left")
+    ok("S5d-3", "Saffron opens on All threads (AC-10)", wait_for(lambda: has_label("All threads"), 10), "")
+    if left is None:
+        skip("S5d-3", "the thread left in Queued starts by itself", "the launch before left none")
+    else:
+        begun = wait_for(lambda: has_begun(left), 30)
+        ok("S5d-3", "the thread left in Queued starts by itself, with no press (AC-6)", begun, f"state {state_of(left)[0]}; begun {begun}")
+        if begun and wait_request(left) is not None and open_thread(left):
+            press(DENY)
+            wait_state(left, ("done", "failed", "stopped"))
+    others = [state_of(tid)[0] for tid in (STATE.get("s5d") or {}).get("working", [])]
+    ok("S5d-3", "the threads that were working at the quit are stopped, not started again", "working" not in others, f"states {others}")
+    STATE["usageAfterReopen"] = usage_totals()
+    press("Close")
+    ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
+
+
 Atspi.init()
 listener = Atspi.EventListener.new(on_event)
 listener.register("object:announcement")
 try:
     {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents, "workflows": phase_workflows,
-     "feature": phase_feature}[PHASE]()
+     "feature": phase_feature, "many": phase_many, "reopen": phase_reopen}[PHASE]()
 except Exception as failure:  # noqa: BLE001  a broken phase is a failed check, with its screen
     record("DRIVER", f"the {PHASE} phase ran to its end", "fail", repr(failure))
 finally:

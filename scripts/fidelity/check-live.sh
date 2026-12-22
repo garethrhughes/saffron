@@ -5,6 +5,7 @@
 #
 #   [PHASES="first second third agents workflows"] scripts/fidelity/check-live.sh <empty out-dir>
 #   PHASES=feature scripts/fidelity/check-live.sh <empty out-dir>
+#   PHASES="many reopen" scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
@@ -33,6 +34,10 @@
 # AC-9), then approves each workflow gate as a person would and allows the check each time it runs (S4c-1). Its
 # developer and reviewer are Saffron's shipped ones, not ones written for the check, so it costs the most of the six
 # launches. It runs only when PHASES names it.
+# S5d is slice 5d (feature 0037): many, then reopen, one after the other on the same data folder. With two threads working a
+# third waits and then starts, Start now begins one over the cap, and one left in Queued at the quit starts at the next
+# launch. They too run only when PHASES names them: written 2026-12-22 and not yet run. A notification is not checked, as the
+# private bus has no notification server: that is tried on a real desktop.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -330,7 +335,7 @@ for phase in $PHASES; do
       pick="$AGENTS"
       [ "$phase" = feature ] && pick="$FEATURE"
       launch "$phase" "$pick" "$private" ;;
-    first|second|third) launch "$phase" ;;
+    first|second|third|many|reopen) launch "$phase" ;;
     *) fail "unknown phase $phase" ;;
   esac
 done
@@ -389,7 +394,7 @@ python3 - "$OUT" "$STATE_DIR" "$STARTED" "$ROOT" "$HOME" << 'EOF'
 import json, os, sqlite3, sys, time
 out, state_dir, started, root, home = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 checks, announcements = [], []
-for phase in ("first", "second", "third", "agents", "workflows", "feature", "disk"):
+for phase in ("first", "second", "third", "agents", "workflows", "feature", "many", "reopen", "disk"):
     path = os.path.join(state_dir, f"checks-{phase}.json")
     if os.path.exists(path):
         data = json.load(open(path))

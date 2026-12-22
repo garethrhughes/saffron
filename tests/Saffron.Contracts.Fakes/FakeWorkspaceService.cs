@@ -262,16 +262,25 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     public IAsyncEnumerable<WorkspaceDeltaBatch> ObserveAsync(CancellationToken cancellationToken) =>
         _feed.ReadAsync(() => new WorkspaceDeltaBatch([new WorkspaceReset(_snapshot)]), cancellationToken);
 
+    /// <summary>As the engine: a thread it does not list is not selected.</summary>
     public Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             _selections.Add(selection);
+            if (selection is ThreadSelected thread && !Lists(thread.Id))
+            {
+                return Task.CompletedTask;
+            }
         }
 
         Publish(new SelectionChanged(selection));
         return Task.CompletedTask;
     }
+
+    /// <summary>The thread has a row in the side panel or in All threads (a frame may list it in one only). Under the lock.</summary>
+    private bool Lists(ThreadId thread) =>
+        _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).Any(row => row.Id == thread) || _allThreads.Any(row => row.Id == thread);
 
     public IAsyncEnumerable<NewThreadState> ObserveNewThreadAsync(ThreadSource source, CancellationToken cancellationToken)
     {

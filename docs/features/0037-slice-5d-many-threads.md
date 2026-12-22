@@ -148,10 +148,20 @@ Each goes through `create-feature`: the developer, then the reviewer, then infos
 
 B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a turn ends (`FinishAsync`): C merges after A.
 
-## As built: stream B (2026-12-22)
+## As built: stream A, the engine (2026-12-22)
 
-Built on the fakes; the real engine's `StartNowAsync`, `ObserveAllThreadsAsync` and `RunSettings` come with stream A. The Linux head
-composes `SaffronEngine.RunSettings`.
+- **The queue's loop and Start now begin a thread the same way** (`ThreadEngine.Queue.cs`), and the project-commands card shares the step that
+  begins a held thread. Whatever a begin throws before the store holds it, the thread is queued again, with no slot.
+- **What the review changed is in ADR 0077**, marked as added: a thread whose check in a worktree cannot be made is passed over (points 2 and
+  7), the engine looks again for a keychain unlocked elsewhere (point 7), and Start now refuses a project folder that is gone but fails a
+  worktree that is (point 9).
+- **A failure that the store refuses** leaves the thread queued and is not tried again until the next wake.
+- **`AllThreadsRow.Asks` and `ComposerState.QueueBlock`** were added for stream B: codes only. An open queued thread is told of its block when only that changes.
+- **A setting left over from before** (`workspace.selection`) is deleted at the start as well as by the migration.
+
+## As built: stream B, the screens (2026-12-22)
+
+Built on the fakes, then joined to the engine: see [the join](#as-built-the-join-2026-12-22). The Linux head composes `SaffronEngine.RunSettings`.
 
 - **The way back is in one place:** `ShellViewModel.PressRail`. The screen lives as long as the window, so its filter is kept; it reads the
   engine's rows only while it is shown.
@@ -188,7 +198,7 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 | DQ-265 | "Waits in Queued until a running thread finishes."; "Waits in Queued behind the threads before it." |
 | DQ-267 | "Couldn't read these settings."; "Couldn't save the change."; the footer's "Settings, General" is text, not a link |
 
-## As built: stream C, notifications
+## As built: stream C, notifications (2026-12-22)
 
 - **One slot a thread.** `ThreadEngine.Notifications.cs` reserves a thread's notification under its lock where the state changes, and sends it
   once the store holds the state. Notifications are numbered in the order they were reserved, and `NotificationSlots`, which the desktop's
@@ -217,6 +227,17 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 - **A quit** ends the queue's loop first and closes the notifier next, also when the wait for the loop is given up.
 - **The window gaining focus** makes the queue's quiet look (AC-4): `Gtk4WindowChrome.FocusGained`, joined to the engine in `Gtk4Shell`.
 - **Left as is:** a thread already open, with the window behind another, keeps its notification until it is answered, run or opened again.
+
+## As built: the join (2026-12-22)
+
+- **The real engine and the real view models are tested together** (`tests/Saffron.Engine.Tests/Integrated/ManyThreadsTests.cs`), composed as the
+  Linux head composes them, with no view: what Saffron opens on, a third thread that waits and then starts, Start now from the row and from
+  the thread, a locked keychain, the cap changed in Settings, a notification clicked from All threads, a queued thread or Settings, and a
+  quit with one queued. That test project now references `Saffron.UI`.
+- **The fakes now answer as the engine does:** an unlisted thread is not selected; when the open thread goes, All threads is shown; a thread
+  leaves the waiting list, and its row what it asked for and what held it, once its state changes; Retry of a thread that has not failed says it is
+  busy. The fakes still never queue a new thread: a fixture says which thread is queued.
+- **`S5d` in `check-live.sh`** is `PHASES="many reopen"`, on request. It has not been run: it needs the CLI signed in.
 
 ## Designer questions
 

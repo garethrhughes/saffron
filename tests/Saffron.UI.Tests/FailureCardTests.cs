@@ -230,6 +230,7 @@ public sealed class FailureCardTests : IDisposable
     [Fact]
     public async Task While_the_card_shows_the_composer_takes_a_note_and_sending_it_is_a_retry()
     {
+        _harness.World.Threads.AddThread(Failed, [new UserMessageItem(1, "Tidy my notes")], Free, failure: Card());
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
 
         _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe("Add a note for when it resumes");

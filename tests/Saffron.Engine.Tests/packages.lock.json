@@ -489,12 +489,26 @@
           "xunit.v3.extensibility.core": "[4.0.3, )"
         }
       },
+      "saffron.ui": {
+        "type": "Project",
+        "dependencies": {
+          "CommunityToolkit.Mvvm": "[8.4.2, )",
+          "Microsoft.Maui.Controls": "[11.0.10, )",
+          "Saffron.Contracts": "[0.1.0, )"
+        }
+      },
       "saffron.yaml": {
         "type": "Project",
         "dependencies": {
           "Saffron.Core": "[0.1.0, )",
           "YamlDotNet": "[18.1.2, )"
         }
+      },
+      "CommunityToolkit.Mvvm": {
+        "type": "CentralTransitive",
+        "requested": "[8.4.2, )",
+        "resolved": "8.4.2",
+        "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
       },
       "Microsoft.Data.Sqlite": {
         "type": "CentralTransitive",
