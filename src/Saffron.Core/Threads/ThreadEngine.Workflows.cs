@@ -70,8 +70,8 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>
     /// Issue #36 (ADR 0069, amendment 5): the user's messages that began a loop's next round, oldest first, for the next agent step
     /// to run: that round's first, or a later one when the round's steps so far ran no agent. Kept until that step completes, so a
-    /// step begun again in a new session is sent them again. When no agent step runs after them, they go ahead of the next message
-    /// to the step that ran last (<see cref="AheadOfMessage"/>). Confidential: never logged.
+    /// step begun again in a new session is sent them again. When the workflow ends with no agent step after them, they go ahead of
+    /// the next message to the step that ran last (<see cref="AheadOfMessage"/>). Confidential: never logged.
     /// </summary>
     public IReadOnlyList<RoundNote> Notes { get; set; } = [];
 
@@ -274,13 +274,19 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// </summary>
     public string ToSend() => Running is null ? string.Empty : string.Join("\n\n", [Compose(), .. Notes.Select(note => note.Text)]);
 
-    /// <summary>Notes wait for an agent, and none runs: past the end, or at a gate or a loop's question. A message to the last agent takes them.</summary>
-    public bool NotesWaitForMessage => Current is null && Notes.Count > 0 && !NotesGiven;
+    /// <summary>
+    /// Notes wait and the workflow has ended, so no agent step will run for them: a message to the last agent takes them. Not at a
+    /// gate, stopped or not: the workflow can go on from it, and they are for the agent step after it.
+    /// </summary>
+    public bool NotesWaitForMessage => Place.Kind == PlaceKind.Ended && Notes.Count > 0 && !NotesGiven;
+
+    /// <summary>The turn that runs was sent <see cref="Notes"/>, and no session has recorded that it has them.</summary>
+    public bool SendsNotes => NotesWaitForMessage || (Running is not null && Notes.Count > 0 && !NotesGiven);
 
     /// <summary><see cref="Notes"/>, then <paramref name="text"/>: what a message to the agent that ran last sends while they wait.</summary>
     public string AheadOfMessage(string? text) => string.Join("\n\n", [.. Notes.Select(note => note.Text), .. string.IsNullOrEmpty(text) ? (string[])[] : [text]]);
 
-    /// <summary>The session has begun with <see cref="Notes"/>: a running step keeps them until it completes; after a message they are done with.</summary>
+    /// <summary>The session has begun with <see cref="Notes"/>: a running step keeps them until it completes; past the end they are done with.</summary>
     public void GaveNotes() => (Notes, NotesGiven) = Running is null ? ([], false) : (Notes, true);
 
     /// <summary>A reference's value as an agent step is given it: <see cref="GivenValues.ForAgent"/> for a step's, else <see cref="Resolve"/>.</summary>
@@ -943,8 +949,8 @@ internal sealed partial class ThreadEngine
     /// what it is given, then the words; anything else, the words alone. Under the thread's lock.
     /// </summary>
     /// <remarks>
-    /// Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too; while no agent step
-    /// runs, notes that still wait go ahead of the words to the step that ran last.
+    /// Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too; past the
+    /// workflow's end, notes that still wait go ahead of the words to the step that ran last.
     /// </remarks>
     private static string? StepText(ThreadEntry entry, string? text)
     {

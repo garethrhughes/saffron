@@ -564,24 +564,42 @@ public sealed class RoundNoteTests : IAsyncDisposable
         Cursor().ShouldNotContain("notes");
     }
 
-    [Fact]
-    public async Task A_message_at_a_sign_off_that_was_stopped_takes_the_waiting_note_with_it()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_message_at_a_stopped_sign_off_goes_alone_and_the_note_to_the_next_agent_step_or_past_the_end_the_next_message(bool agentAfter)
     {
-        ThreadId thread = await AskAsync(CommandsLast + "  - id: ok\n    gate: {}\n", Built);
+        // The workflow can still go on from a sign-off, so the note is not the last agent's to have.
+        ThreadId thread = await AskAsync(CommandsLast + "  - id: ok\n    gate: {}\n" + (agentAfter ? "  - agent: closer\n" : string.Empty), Built);
         await AnswerAsync(thread, Note);
         await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
         (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
-        await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Gate is not null);
-        long first = view.Gate!.RequestSeq;
-        (await Threads.AnswerGateAsync(thread, first, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
-        await view.WaitForStateAsync(ThreadState.Stopped);
-        Enqueue(Built);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+            (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+        }
 
-        (await Threads.SendAsync(thread, "FOLLOW", Token)).ShouldBe(SendBlock.None);
-        await view.WaitForAsync(seen => seen.Gate is GateCard again && again.RequestSeq != first);
+        await _fixture.RestartAsync();
+        int before = Sent().Length;
+        Enqueue(Built, Built);
+        (await Threads.SendAsync(thread, "An aside", Token)).ShouldBe(SendBlock.None);
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Gate is not null);
+        Sent()[before..].ShouldBe(["An aside"]);
+        Cursor().ShouldContain("\"notes\"");
+        Cursor().ShouldNotContain("notes_given");
 
-        Sent()[1..].ShouldBe([Note + "\n\nFOLLOW"]);
+        await SignAsync(thread, again);
+        await again.WaitForStateAsync(ThreadState.Done);
+        if (!agentAfter)
+        {
+            Sent().Length.ShouldBe(before + 1);
+            await FollowAsync(thread, "FOLLOW");
+        }
+
+        Sent()[(before + 1)..].ShouldBe([agentAfter ? Task + "\n\n" + Note : Note + "\n\nFOLLOW"]);
         Cursor().ShouldNotContain("notes");
     }
 

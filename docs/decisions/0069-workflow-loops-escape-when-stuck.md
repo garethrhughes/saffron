@@ -135,12 +135,13 @@ It adds no setting and changes no workflow file.
 2. **It goes to the next agent step to run,** after what that step is given and its task, as the user's own words and never in the fenced
    data. That is the round's first agent step. When the round begins with a command or a sign-off, the note waits for the agent after it.
    When a round runs no agent at all, it goes on to the next agent step that does run, even after the loop: the transcript shows it as
-   sent, so it is not dropped. Two such notes both go, oldest first. When no agent step runs after it (the last loop runs commands
-   alone, or an `if` passes its agent over), it goes ahead of the next message to the agent that ran last, and is done with in the write
-   that records that agent's session; until then a Retry sends it again, with the message. So does a message at a sign-off that was
-   stopped. A workflow always has an agent step (a start without one is refused), so there is always one to send to; at a stopped or
-   failed command or report a message is refused, in words, as before. The next agent may be a reviewer after the loop: the note reaches
-   it like any other, and its review still counts for the commit rule.
+   sent, so it is not dropped. Two such notes both go, oldest first. When the workflow ends with no agent step after it (the last loop runs
+   commands alone, or an `if` passes its agent over), it goes ahead of the next message to the agent that ran last, and is done with in the write
+   that records that agent's session; until then a Retry sends it again, with the message. At a sign-off that was stopped the workflow
+   can still go on: a message there goes to the last agent alone, and the note waits. A workflow always has an agent step (a start
+   without one is refused), so there is always one to send to; at a stopped or failed command or report a message is refused, in words,
+   as before. The next agent may be a reviewer after the loop: the note reaches it like any other, and its review still counts for the
+   commit rule.
 3. **One write.** The `decision` (with `note_chars`, never the text), the user's `message`, the cursor and the step's start are one
    command. The cursor names the message by its seq (`notes`) until the step it went to completes, and says `notes_given` once that
    step's session has begun. So a step begun again in a session without the note (a kill, a quit, a lost session) is sent it again, and

@@ -1644,7 +1644,7 @@ internal sealed partial class ThreadEngine(
                 ops.Add(SessionOp(entry, handle));
             }
 
-            if (handle is not null && entry.Workflow is { Notes.Count: > 0, NotesGiven: false } workflow)
+            if (handle is not null && entry.Workflow is { SendsNotes: true } workflow)
             {
                 // Issue #36: the session has the round's notes now. In the session's own command, so that a restart sends them if and
                 // only if it did not.
