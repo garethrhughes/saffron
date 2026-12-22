@@ -1,6 +1,9 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -69,10 +72,12 @@ public sealed class NoAgentYetTests : IAsyncDisposable
             id: again
         """;
 
-    private readonly EngineFixture _fixture = new();
+    private readonly EngineFixture _fixture;
+    private InterceptingStore? _store;
 
     public NoAgentYetTests()
     {
+        _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) };
         _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
         WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
     }
@@ -245,20 +250,121 @@ public sealed class NoAgentYetTests : IAsyncDisposable
     // --- a thread an earlier build marked Failed
 
     [Fact]
-    public async Task A_loop_an_earlier_build_failed_at_a_restart_runs_one_more_round_with_Retry()
+    public async Task Retry_at_a_loop_an_earlier_build_failed_asks_again_and_runs_no_round()
     {
         ThreadId thread = await StartAsync(LoopFirst);
         await RunCommandsAsync(thread, seen => seen.Rounds is not null);
-        await FailAsAnEarlierBuildDidAsync();
+        await FailAsAnEarlierBuildDidAsync(thread);
+        int steps = StepsStarted();
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await _fixture.StartAfterAKillAsync();
 
         await using (ThreadView view = _fixture.Observe(thread))
         {
-            await view.WaitForAsync(seen => seen.Failure is not null);
-            view.Failure!.CanRetry.ShouldBeTrue();
+            await view.WaitForAsync(seen => seen.Header is not null);
+            view.Rounds.ShouldNotBeNull().Reason.ShouldBe(LoopEndReason.Rounds);
+            view.Failure.ShouldBeNull();
         }
 
+        StepsStarted().ShouldBe(steps);
+        Enqueue();
+        await AnswerRoundsAsync(thread, RoundsAnswer.Accept);
+        await StateAsync(thread, ThreadState.Done);
+        Sent().ShouldBe([Task]);
+    }
+
+    /// <summary>The decision of 2026-12-23: no agent starts before the sign-off that stands before it, whatever made the thread Failed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retry_at_a_sign_off_an_earlier_build_failed_asks_again_and_starts_no_agent(bool agentRan)
+    {
+        ThreadId thread = await StartAsync(agentRan ? AgentThenSign : SignFirst, returns: agentRan);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        long asked = await AskedAsync(thread);
+        await FailAsAnEarlierBuildDidAsync(thread);
+        int before = Sent().Length;
+
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
-        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+            (view.Header!.State, view.Header.Reason, view.Failure).ShouldBe((ThreadState.NeedsYou, ThreadStateReason.Gate, null));
+            view.Gate!.RequestSeq.ShouldBeGreaterThan(asked);
+        }
+
+        Sent().Length.ShouldBe(before);
+        await _fixture.StartAfterAKillAsync();
+        await _fixture.RestartAsync();
+        (await AskedAsync(thread)).ShouldBeGreaterThan(asked);
+        Sent().Length.ShouldBe(before);
+
+        Enqueue();
+        await AnswerGateAsync(thread, GateAnswers.Accept);
+        await StateAsync(thread, ThreadState.Done);
+        Sent().Length.ShouldBe(before + 1);
+        Sent()[^1].ShouldEndWith(Task);
+    }
+
+    [Fact]
+    public async Task Retry_after_a_message_at_a_stopped_sign_off_failed_asks_again_and_its_note_goes_to_the_next_agent()
+    {
+        ThreadId thread = await StartAsync(SignFirst);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        await AnswerGateAsync(thread, GateAnswers.Stop);
+        await StateAsync(thread, ThreadState.Stopped);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new TurnFailed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, "test")));
+        (await Threads.SendAsync(thread, "An aside", Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Failed);
+
+        (await Threads.RetryAsync(thread, Note, Token)).ShouldBe(SendBlock.None);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+            view.Items.OfType<UserMessageItem>().Select(item => (item.Text, item.IsRetry)).ShouldBe([(Task, false), ("An aside", false), (Note, true)]);
+        }
+
+        Sent().ShouldBe(["An aside"]);
+        await _fixture.RestartAsync();
+        Enqueue();
+        await AnswerGateAsync(thread, GateAnswers.Accept);
+        await StateAsync(thread, ThreadState.Done);
+        Sent()[1..].ShouldBe([Task + "\n\n" + Note]);
+    }
+
+    [Fact]
+    public async Task Retry_at_a_sign_off_whose_question_the_store_refuses_changes_nothing_and_can_be_pressed_again()
+    {
+        ThreadId thread = await StartAsync(SignFirst);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        await FailAsAnEarlierBuildDidAsync(thread);
+        string cursor = Cursor();
+        bool refused = false;
+        _store!.HoldWrite = command =>
+        {
+            if (refused || !command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Request))
+            {
+                return null;
+            }
+
+            refused = true;
+            return System.Threading.Tasks.Task.FromException(new TimeoutException());
+        };
+
+        (await Threads.RetryAsync(thread, Note, Token)).ShouldBe(SendBlock.NotSaved);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Header is not null);
+            (view.Header!.State, view.Gate, view.Failure!.CanRetry).ShouldBe((ThreadState.Failed, null, true));
+        }
+
+        Cursor().ShouldBe(cursor);
+        (await Threads.RetryAsync(thread, Note, Token)).ShouldBe(SendBlock.None);
+        Enqueue();
+        await AnswerGateAsync(thread, GateAnswers.Accept);
+        await StateAsync(thread, ThreadState.Done);
+        Sent().ShouldBe([Task + "\n\n" + Note]);
     }
 
     // --- a damaged cursor
@@ -314,10 +420,11 @@ public sealed class NoAgentYetTests : IAsyncDisposable
     }
 
     /// <summary>What an earlier build left: it could not read the cursor at a restart, and closed the thread as interrupted.</summary>
-    private async Task FailAsAnEarlierBuildDidAsync()
+    private async Task FailAsAnEarlierBuildDidAsync(ThreadId thread)
     {
         string cursor = Cursor();
         await DamageAsync("json_set(cursor, '$.last_ran', json('[]'))");
+        await StateAsync(thread, ThreadState.Failed);
         await _fixture.Engine.StopAsync(Token);
         _fixture.Execute($"UPDATE thread_workflow SET cursor = '{cursor}'");
         await _fixture.StartAsync();
@@ -373,6 +480,16 @@ public sealed class NoAgentYetTests : IAsyncDisposable
         view.Gate.ShouldNotBeNull();
         (await Threads.AnswerGateAsync(thread, view.Gate.RequestSeq, new GateAnswer(answer), Token)).ShouldBe(SendBlock.None);
     }
+
+    /// <summary>The request the sign-off card names now.</summary>
+    private async Task<long> AskedAsync(ThreadId thread)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header is not null);
+        return view.Gate.ShouldNotBeNull().RequestSeq;
+    }
+
+    private int StepsStarted() => _fixture.Column("SELECT seq FROM event WHERE kind = 'step_started'").Count;
 
     private async Task StateAsync(ThreadId thread, ThreadState state)
     {

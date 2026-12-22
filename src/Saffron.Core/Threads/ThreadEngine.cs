@@ -906,6 +906,11 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, string? note, CancellationToken cancellationToken)
     {
         bool noted = !string.IsNullOrWhiteSpace(note);
+        if (FailedAtAQuestion(entry))
+        {
+            return await AskAgainAsync(entry, noted ? note! : string.Empty, cancellationToken).ConfigureAwait(false);
+        }
+
         if (RoundsRanOut(entry, retry: true))
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.

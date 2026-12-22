@@ -145,15 +145,7 @@ internal sealed partial class ThreadEngine
                     workflow.Apply(walk, returned: null);
                     if (message is not null)
                     {
-                        bool retried = origin == MessageOrigins.Retry;
-                        MessagePayload words = new(MessageRoles.User, message, Origin: origin, Note: retried ? message : null);
-                        StoredEvent said = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(words, EventJson.Default.MessagePayload), stepExecutionId: null);
-                        ops.Add(new AppendEvent(said));
-                        shown.Add(retried ? new UserMessageItem(said.Seq, message, IsRetry: true, said.At) : new UserMessageItem(said.Seq, message));
-                        if (!string.IsNullOrWhiteSpace(message))
-                        {
-                            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(said.Seq, message)], false);
-                        }
+                        SayForNextAgent(entry, workflow, message, origin, ops, shown);
                     }
 
                     if (walk.Stop == WalkStop.Step)
@@ -226,6 +218,108 @@ internal sealed partial class ThreadEngine
             _ = Task.Run(() => RunTurnAsync(entry, running, sent, stepExecutionId, runId), CancellationToken.None);
         }
 
+        return SendBlock.None;
+    }
+
+    /// <summary>
+    /// The user's words as a message, which wait as a note for the next agent step to run (issue #36); empty ones are shown and sent
+    /// to none. The caller writes the cursor. Under the thread's lock.
+    /// </summary>
+    private void SayForNextAgent(ThreadEntry entry, ThreadWorkflow workflow, string message, string? origin, List<WriteOp> ops, List<ThreadItem> shown)
+    {
+        bool retried = origin == MessageOrigins.Retry;
+        MessagePayload words = new(MessageRoles.User, message, Origin: origin, Note: retried ? message : null);
+        StoredEvent said = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(words, EventJson.Default.MessagePayload), stepExecutionId: null);
+        ops.Add(new AppendEvent(said));
+        shown.Add(retried ? new UserMessageItem(said.Seq, message, IsRetry: true, said.At) : new UserMessageItem(said.Seq, message));
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(said.Seq, message)], false);
+        }
+    }
+
+    /// <summary>
+    /// ADR 0069, amendment 6: the thread is Failed where the user's answer is due, whatever made it so: at a gate, or at a loop
+    /// that asks. A loop whose file says <c>on_exhausted: fail</c> asks nothing: its card's Retry is one more round.
+    /// </summary>
+    private static bool FailedAtAQuestion(ThreadEntry entry)
+    {
+        lock (entry.Gate)
+        {
+            return MayAskAgain(entry);
+        }
+    }
+
+    /// <summary>As <see cref="FailedAtAQuestion"/>, under the thread's lock.</summary>
+    private static bool MayAskAgain(ThreadEntry entry) =>
+        !entry.Deleted && !PushRunning(entry) && entry is { Turn: null, State: ThreadState.Failed, Workflow: ThreadWorkflow workflow }
+        && (workflow.Gate is not null || (workflow.AwaitsRounds && entry.Failure is { Kind: not RunErrorKind.RoundsExhausted }));
+
+    /// <summary>
+    /// ADR 0069, amendment 6: Retry where the user's answer is due asks again, with a new <c>request</c>, and starts nothing: no
+    /// agent begins before the sign-off that stands before it. The note is for the next agent step to run. In one write; one the
+    /// store refuses leaves the thread as it was.
+    /// </summary>
+    private async Task<SendBlock> AskAgainAsync(ThreadEntry entry, string note, CancellationToken cancellationToken)
+    {
+        (long, RequestPayload Request)? last = await LastRoundsRequestAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+        ValueTask written;
+        RoundsUndo undo;
+        long firstSeq;
+        OwedNotification owed;
+        List<ThreadItem> shown = [];
+        using (entry.Enter())
+        {
+            if (!MayAskAgain(entry) || entry.Workflow is not ThreadWorkflow workflow)
+            {
+                return SendBlock.ThreadBusy;
+            }
+
+            undo = new RoundsUndo(entry, workflow);
+            try
+            {
+                firstSeq = entry.NextSeq;
+                List<WriteOp> ops = [];
+                SayForNextAgent(entry, workflow, note, MessageOrigins.Retry, ops, shown);
+                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                entry.Failure = null;
+                ThreadStateReason reason = ThreadStateReason.Gate;
+                if (workflow.Gate is not null)
+                {
+                    EnterGate(entry, workflow, ops);
+                }
+                else
+                {
+                    if (last is not null)
+                    {
+                        TakeLoopEnd(workflow, last.Value.Request);
+                    }
+
+                    AskRounds(entry, stepExecutionId: null, ops);
+                    reason = ThreadStateReason.RoundsExhausted;
+                }
+
+                SetRestingState(entry, ThreadState.Failed, ThreadState.NeedsYou, reason, ops);
+                owed = OweNotification(entry);
+                written = Queue(new WriteCommand(ops, Flush: true));
+            }
+#pragma warning disable CA1031 // As in ResumeRoundsAsync: whatever was thrown, the thread stays as it was (issue #56).
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                PutBackHeldStep(entry, undo.Apply, turn: null, failure);
+                return SendBlock.NotSaved;
+            }
+        }
+
+        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn: null).ConfigureAwait(false))
+        {
+            return SendBlock.NotSaved;
+        }
+
+        ShowAnswered(entry, undo, shown, firstSeq, turn: null);
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
+        catalog.RowChanged(entry);
         return SendBlock.None;
     }
 

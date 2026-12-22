@@ -82,7 +82,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **A workflow that asks early survives a restart.** A workflow that waited for you, or ended, before any of its agents had run showed Failed when Saffron was opened again, and its card was gone. The card is there again, and its answers work.
+- **A workflow that asks early survives a restart.** A workflow that waited for you, or ended, before any of its agents had run showed Failed when Saffron was opened again, and its card was gone. The card is there again. Retry on a failed thread at a sign-off asks again, and starts no agent.
 - **Tags and directives in definition files.** An agent, skill, workflow or `commands.yml` that uses a YAML tag (`!name`) or starts with a `%` directive no longer loads, and says why with its line. Saffron never used either: remove it, or put quotes around the value.
 - **One bad file no longer empties a list.** An agent, skill or workflow file nested too deep is shown as a problem on its own row, with its line; the other agents and workflows are still listed, and threads start.
 - **A command refused for a socket says which one.** Its row says which process is in the way and what to do; opened, it names the socket. Names are quoted as the program's own words. The agent isn't told the name or program. The log counts refusals.

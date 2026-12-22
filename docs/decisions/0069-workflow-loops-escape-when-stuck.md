@@ -157,3 +157,17 @@ It adds no setting and changes no workflow file.
 Found on the way and fixed: at a loop that begins with a command or a report, One more round, Retry and a message were always refused with
 "Saffron couldn't save that"; at one that begins with a sign-off, a message's or a Retry's words were neither stored nor sent; and
 the last step's header was shown a second time when a sign-off went on to a command.
+
+## Amendment 6 (accepted on record, 2026-12-23): Retry never goes past a question
+
+Issue #76. An older build could not read a workflow that asked before any agent had run, and left it Failed. Retry there would have
+sent the task to the first agent ahead of the sign-off.
+
+1. **Retry starts no agent before the sign-off that stands before it.** On a Failed thread whose cursor is at a gate, whatever made it
+   Failed, Retry asks that gate again: a new `request`, back to Needs you. That includes a message after Stop whose turn failed: the
+   message is not sent again.
+2. **The same at a loop that asks:** Retry asks again and runs no round. `on_exhausted: fail` is unchanged: its Retry is one more round.
+3. A note typed with Retry is the user's message and waits for the next agent step to run (amendment 5, point 2). Message, cursor,
+   request and state are one write.
+4. Nothing is reopened when Saffron starts: such a thread stays Failed until Retry. A message at a gate after Stop, or in a thread
+   Failed there, still goes to the agent that ran last, or to the first in the file when none has (feature 0016, section 5).

@@ -454,21 +454,36 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private async Task<bool> LoadRoundsAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
-        IReadOnlyList<StoredEvent> asked = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.Request], cancellationToken).ConfigureAwait(false);
-        if (asked.Count == 0 || ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload) is not { Kind: WorkflowDecisions.RoundsExhausted } request)
+        if (await LastRoundsRequestAsync(entry.Id, cancellationToken).ConfigureAwait(false) is not (long seq, RequestPayload request))
         {
             return false;
         }
 
-        entry.RoundsRequestSeq = asked[0].Seq;
+        entry.RoundsRequestSeq = seq;
         if (entry.Workflow is ThreadWorkflow workflow)
         {
-            workflow.LoopEnd = EndedOf(request.Ended) ?? LoopEndReason.Rounds;
-            workflow.BlockedBy = workflow.LoopEnd == LoopEndReason.Blocked ? request.Step : null;
-            workflow.BlockedRoundRan = workflow.LoopEnd == LoopEndReason.Blocked && request.RoundRan == true;
-            workflow.BlockedRoundMet = workflow.BlockedRoundRan && request.Met == true;
+            TakeLoopEnd(workflow, request);
         }
+
         return true;
+    }
+
+    /// <summary>The thread's last <c>request</c> when it is a loop's; null otherwise.</summary>
+    private async Task<(long Seq, RequestPayload Request)?> LastRoundsRequestAsync(string threadId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoredEvent> asked = await store.ReadEventsAsync(threadId, long.MaxValue, 1, [EventKinds.Request], cancellationToken).ConfigureAwait(false);
+        return asked.Count > 0 && ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload) is { Kind: WorkflowDecisions.RoundsExhausted } request
+            ? (asked[0].Seq, request)
+            : null;
+    }
+
+    /// <summary>Why the loop ended, as its stored <paramref name="request"/> says.</summary>
+    private static void TakeLoopEnd(ThreadWorkflow workflow, RequestPayload request)
+    {
+        workflow.LoopEnd = EndedOf(request.Ended) ?? LoopEndReason.Rounds;
+        workflow.BlockedBy = workflow.LoopEnd == LoopEndReason.Blocked ? request.Step : null;
+        workflow.BlockedRoundRan = workflow.LoopEnd == LoopEndReason.Blocked && request.RoundRan == true;
+        workflow.BlockedRoundMet = workflow.BlockedRoundRan && request.Met == true;
     }
 
     // Feature 0016, AC-12: accept, revise, stop or other; never a gate's own word, the feedback, a step id or a value.
