@@ -52,7 +52,11 @@ public sealed record NotUsable(WorktreeUnavailable Reason, string Code) : ProbeR
 
 /// <summary>A worktree Saffron made for a thread, as recorded with it (feature 0004, section 4.1).</summary>
 /// <param name="BranchTip">The branch's commit when the user chose Remove (review E): the branch is deleted only while it is still there. Null: not known.</param>
-public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, string Path, string Branch, string BaseCommit, string? BranchTip = null);
+public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, string Path, string Branch, string BaseCommit, string? BranchTip = null)
+{
+    /// <summary>The project's top folder, as <see cref="CommitPlace.Checkout"/>.</summary>
+    public string? Checkout { get; init; }
+}
 
 /// <summary>Fixed codes of the worktree calls that the engine answers in its own way.</summary>
 public static class WorktreeCodes

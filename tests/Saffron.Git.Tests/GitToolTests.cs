@@ -232,7 +232,7 @@ public sealed class GitToolTests : IDisposable
 
         WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", path, "saffron/tidy-0193a6", "refs/heads/main", Token);
 
-        made.ShouldBe(new WorktreeRecord("t1", facts.CommonDirectory, path, "saffron/tidy-0193a6", baseSha));
+        made.ShouldBe(new WorktreeRecord("t1", facts.CommonDirectory, path, "saffron/tidy-0193a6", baseSha) { Checkout = repository });
         File.ReadAllText(Path.Combine(path, "README.md")).ShouldBe("hello\n");
         _sandbox.Git(repository, "rev-parse", "saffron/tidy-0193a6").Trim().ShouldBe(baseSha);
         string list = _sandbox.Git(repository, "worktree", "list", "--porcelain");

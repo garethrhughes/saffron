@@ -30,7 +30,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The worktree a workspace row names, for git.</summary>
     private static WorktreeRecord WorktreeOf(WorkspaceRecord workspace) =>
-        new(workspace.ThreadId, workspace.CommonDirectory!, WorktreeRoot(workspace), workspace.Branch!, workspace.BaseCommit!);
+        new(workspace.ThreadId, workspace.CommonDirectory!, WorktreeRoot(workspace), workspace.Branch!, workspace.BaseCommit!) { Checkout = workspace.RepositoryRoot };
 
     /// <summary>The worktree's root: the working folder less the project's folder under the top level (D-14).</summary>
     internal static string WorktreeRoot(WorkspaceRecord workspace)

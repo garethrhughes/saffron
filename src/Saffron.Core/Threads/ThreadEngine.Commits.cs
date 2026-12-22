@@ -288,7 +288,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
     /// <summary>Where the thread's commit is made: its work tree, its git folders, and for a worktree its branch.</summary>
     private static CommitPlace CommitPlaceOf(WorkspaceRecord workspace, SnapshotPlace place) =>
-        new(place.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null);
+        new(place.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null) { Checkout = workspace.RepositoryRoot };
 
     /// <summary>Whether a thread other than <paramref name="entry"/> is working, or about to, in <paramref name="workTree"/>.</summary>
     private bool AnotherWorkingIn(ThreadEntry entry, string workTree) =>

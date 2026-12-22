@@ -11,7 +11,14 @@ namespace Saffron.Core.Git;
 /// The thread's branch, without <c>refs/heads/</c>, for a worktree: the commit is refused when another is checked out. Null
 /// for My checkout: whichever branch the user has checked out, never a detached <c>HEAD</c>.
 /// </param>
-public sealed record CommitPlace(string WorkTree, string GitDirectory, string CommonDirectory, string? Branch);
+public sealed record CommitPlace(string WorkTree, string GitDirectory, string CommonDirectory, string? Branch)
+{
+    /// <summary>
+    /// The project's own top folder when this is a thread's worktree of it: another thread can write there. Git cannot always name it (a
+    /// repository whose git folder is kept elsewhere), so the caller says. Null: not known, or this place itself.
+    /// </summary>
+    public string? Checkout { get; init; }
+}
 
 /// <summary>How the user's commit is made (ADR 0063, point 9; risk R-073).</summary>
 /// <param name="RunHooks">The user's answer for the project: their git hooks run. False: none runs, a post-commit included.</param>
@@ -35,14 +42,14 @@ public sealed record CommitOptions(bool RunHooks, string? HooksBaseline = null)
 /// outside Saffron's sandbox. The hooks question is asked when this is true.
 /// </param>
 /// <param name="Fingerprint">
-/// <see cref="Outside"/> when the hooks folder is not inside the work tree; otherwise a digest of everything in it (names, kinds,
+/// <see cref="Outside"/> when an agent can write neither the hooks folder nor a file a hook in it links to; otherwise a digest of everything in it (names, kinds,
 /// modes, contents, link targets). Null when it could not be read.
 /// </param>
-/// <param name="WholeTree"><c>core.hooksPath</c> names the work tree's own root: every file of it is a hook. Commits are refused.</param>
+/// <param name="WholeTree"><c>core.hooksPath</c> names the top of the work tree, the checkout or another worktree: every file of it is a hook. Commits are refused.</param>
 /// <param name="InsideTree">The hooks folder's path relative to the work tree, with <c>/</c>, when it is inside it; else null.</param>
 public sealed record HooksFacts(bool WillRun, string? Fingerprint, bool WholeTree = false, string? InsideTree = null)
 {
-    /// <summary>The fingerprint of a hooks folder outside the work tree, which an agent cannot write.</summary>
+    /// <summary>The fingerprint of hooks an agent cannot write.</summary>
     public const string Outside = "outside";
 
     /// <summary>Nothing known: hooks are taken to run, and nothing matches a baseline.</summary>

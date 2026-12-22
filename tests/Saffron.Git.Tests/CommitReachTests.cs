@@ -240,7 +240,7 @@ public sealed class CommitReachTests : IDisposable
         File.WriteAllText(Path.Combine(repository, "clean"), "#!/bin/sh\n");
 
         TreeReach found = GitTool.ConfigReachesTree(
-            [new ConfigEntry("global", "file:" + UserConfigFile, "filter.lfs.clean", command.Replace("TREE", repository, StringComparison.Ordinal))], Checkout(repository));
+            [new ConfigEntry("global", "file:" + UserConfigFile, "filter.lfs.clean", command.Replace("TREE", repository, StringComparison.Ordinal))], AgentTrees.Of(Checkout(repository)));
 
         found.ShouldBe(reaches ? TreeReach.Program : TreeReach.None);
     }
@@ -285,7 +285,7 @@ public sealed class CommitReachTests : IDisposable
     {
         string repository = Changed();
 
-        TreeReach found = GitTool.ConfigReachesTree([new ConfigEntry("global", "file:" + UserConfigFile, key, command)], Checkout(repository));
+        TreeReach found = GitTool.ConfigReachesTree([new ConfigEntry("global", "file:" + UserConfigFile, key, command)], AgentTrees.Of(Checkout(repository)));
 
         found.ShouldBe(reaches ? TreeReach.Program : TreeReach.None);
     }

@@ -97,7 +97,7 @@ public sealed class ConfigHookTests : IDisposable
         Directory.CreateDirectory(Path.Combine(repository, "scripts"));
         File.WriteAllText(Path.Combine(repository, "hook.sh"), "#!/bin/sh\n");
 
-        WorkTreeReach.CommandReaches(command.Replace("TREE", repository, StringComparison.Ordinal), Checkout(repository)).ShouldBe(reaches);
+        WorkTreeReach.CommandReaches(command.Replace("TREE", repository, StringComparison.Ordinal), AgentTrees.Of(Checkout(repository))).ShouldBe(reaches);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class ConfigHookTests : IDisposable
     {
         (string repository, _) = Repository();
 
-        WorkTreeReach.CommandReaches(Path.Combine(repository, ".git", "hooks", "lint"), Checkout(repository)).ShouldBeFalse();
+        WorkTreeReach.CommandReaches(Path.Combine(repository, ".git", "hooks", "lint"), AgentTrees.Of(Checkout(repository))).ShouldBeFalse();
     }
 
     // The facts the panel and the hooks question read.

@@ -61,7 +61,7 @@ public sealed partial class GitTool
         }
 
         // As before the push (ADR 0075's amendment, point 8): a helper, include or configuration file in the work tree refuses the fill.
-        (string? refused, _, _) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (string? refused, _, _, _) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
             return NotFound(refused == PushUnavailableCodes.TimedOut ? CredentialCodes.TimedOut : CredentialCodes.RepositoryUnsupported);

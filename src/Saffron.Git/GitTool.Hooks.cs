@@ -51,14 +51,13 @@ public sealed partial class GitTool
 
     /// <summary>
     /// Infosec over feature 0035, M-1: hooks defined in configuration make a commit or push with hooks skipped unsupported, as git offers
-    /// no way to turn them off that Saffron has seen work; with hooks run, one whose command reaches into the work tree is refused too.
+    /// no way to turn them off that Saffron has seen work; with hooks run, one whose command reaches where an agent can write is refused too.
     /// </summary>
-    internal static bool ConfigHooksRefused(ConfigFacts config, bool runHooks, CommitPlace place) =>
-        config.HasConfigHooks && (!runHooks || config.HookCommands.Any(command => WorkTreeReach.CommandReaches(command, place)));
+    internal static bool ConfigHooksRefused(ConfigFacts config, bool runHooks, AgentTrees trees) =>
+        config.HasConfigHooks && (!runHooks || config.HookCommands.Any(command => WorkTreeReach.CommandReaches(command, trees)));
 
     /// <summary>Whether a push with the user's hooks runs their <c>pre-push</c>: an executable one is in the effective hooks folder.</summary>
-    internal static bool PrePushRuns(string? hooksPath, CommitPlace place) =>
-        IsExecutableFile(Path.Combine(GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder), PrePushHookName));
+    internal static bool PrePushRuns(string? hooksPath, CommitPlace place) => IsExecutableFile(Path.Combine(HooksFolder(hooksPath, place), PrePushHookName));
 
     /// <summary>
     /// What the hooks folder <paramref name="hooksPath"/> names (or the repository's own) holds for a commit or push at <paramref name="place"/>.
@@ -66,17 +65,64 @@ public sealed partial class GitTool
     /// </summary>
     internal static HooksFacts HooksOf(string? hooksPath, CommitPlace place, bool configHooks = false)
     {
-        string folder = GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder);
+        string folder = HooksFolder(hooksPath, place);
         bool prePush = configHooks || IsExecutableFile(Path.Combine(folder, PrePushHookName));
         bool willRun = prePush || CommitHookNames.Any(name => IsExecutableFile(Path.Combine(folder, name)));
-        string? inside = GitConfigScan.HooksInsideTree(hooksPath, place.WorkTree);
-        HooksFacts facts = inside switch
+        HooksReachable reachable = ReachableHooks(folder, AgentTrees.Of(place));
+        return new HooksFacts(
+            willRun, reachable switch
+            {
+                HooksReachable.No => HooksFacts.Outside,
+                HooksReachable.WholeTree => null,
+                _ => Fingerprint(folder),
+            },
+            WholeTree: reachable == HooksReachable.WholeTree,
+            InsideTree: GitConfigScan.HooksInsideTree(hooksPath, place.WorkTree) is string inside && inside != GitConfigScan.WholeTree ? inside.Replace('\\', '/') : null)
         {
-            null => new HooksFacts(willRun, HooksFacts.Outside),
-            GitConfigScan.WholeTree => new HooksFacts(willRun, Fingerprint: null, WholeTree: true),
-            _ => new HooksFacts(willRun, Fingerprint(Path.Combine(place.WorkTree, inside)), InsideTree: inside.Replace('\\', '/')),
+            PrePushWillRun = prePush,
         };
-        return facts with { PrePushWillRun = prePush };
+    }
+
+    /// <summary>
+    /// Whether the user's hooks may run at <paramref name="place"/>, as the commit and the push both ask: null, or
+    /// <see cref="CommitCodes.RepositoryUnsupported"/> for a hooks folder that is a whole tree (every file of it is then a hook, an agent's
+    /// included: refused even with hooks skipped), or <see cref="CommitCodes.HooksChanged"/> when hooks are to run and an agent can write
+    /// them, unless they are as they were when the thread started.
+    /// </summary>
+    private static string? HooksRefused(string? hooksPath, CommitPlace place, AgentTrees trees, bool runHooks, string? baseline)
+    {
+        string folder = HooksFolder(hooksPath, place);
+        HooksReachable reachable = ReachableHooks(folder, trees);
+        if (reachable == HooksReachable.WholeTree)
+        {
+            return CommitCodes.RepositoryUnsupported;
+        }
+
+        return runHooks && reachable == HooksReachable.Yes && (baseline is null || Fingerprint(folder) is not string now || !string.Equals(now, baseline, StringComparison.Ordinal))
+            ? CommitCodes.HooksChanged
+            : null;
+    }
+
+    private static string HooksFolder(string? hooksPath, CommitPlace place) =>
+        GitConfigScan.EffectiveHooksFolder(hooksPath, place.WorkTree) ?? Path.Combine(place.CommonDirectory, DefaultHooksFolder);
+
+    /// <summary>
+    /// Whether an agent can write the hooks: the folder is in one of <paramref name="trees"/>, the thread's own or not, or a hook in it is a
+    /// link to a file there (<c>.git/hooks/pre-commit</c> to <c>scripts/pre-commit</c>, as projects without a hook manager do it).
+    /// </summary>
+    private static HooksReachable ReachableHooks(string folder, AgentTrees trees) =>
+        trees.IsTop(folder) ? HooksReachable.WholeTree
+        : trees.Contains(folder) || CommitHookNames.Append(PrePushHookName).Any(name => new FileInfo(Path.Combine(folder, name)).LinkTarget is not null && trees.Contains(Path.Combine(folder, name)))
+            ? HooksReachable.Yes
+        : HooksReachable.No;
+
+    private enum HooksReachable
+    {
+        No,
+        Yes,
+
+        /// <summary>The hooks folder is the top of a tree.</summary>
+        WholeTree,
     }
 
     private static bool IsExecutableFile(string path)

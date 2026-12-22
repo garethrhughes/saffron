@@ -33,7 +33,7 @@ public sealed partial class GitTool
             return new PushDestinationUnavailable(PushUnavailableCodes.GitUnavailable);
         }
 
-        (PushDestinationRead read, _) = await ReadDestinationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (PushDestinationRead read, _, _) = await ReadDestinationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (read is PushDestinationUnavailable unavailable)
         {
             PushUnavailableLog(_logger, unavailable.Code);
@@ -92,7 +92,7 @@ public sealed partial class GitTool
         }
 
         // What the panel named is what is sent: the same remote and branches, the branch still checked out and at the same commit.
-        (PushDestinationRead read, ConfigFacts? config) = await ReadDestinationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (PushDestinationRead read, ConfigFacts? config, AgentTrees? found) = await ReadDestinationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (read is PushDestinationUnavailable unavailable)
         {
             return (PushRefused(unavailable.Code switch
@@ -123,28 +123,19 @@ public sealed partial class GitTool
             return (PushRefused(PushCodes.BranchMoved), false);
         }
 
-        // As for the commit: a hooks path that is the tree's root is refused; one inside the tree runs only as it was at the start.
-        string? hooks = GitConfigScan.HooksInsideTree(config!.HooksPath, place.WorkTree);
-        if (hooks == GitConfigScan.WholeTree)
+        // As for the commit: hooks an agent can write run only as they were at the start.
+        AgentTrees trees = found!;
+        if (ConfigHooksRefused(config!, options.RunHooks, trees))
         {
             return (PushRefused(PushCodes.RepositoryUnsupported), false);
         }
 
-        if (ConfigHooksRefused(config, options.RunHooks, place))
+        if (await Task.Run(() => HooksRefused(config!.HooksPath, place, trees, options.RunHooks, options.HooksBaseline), cancellationToken).ConfigureAwait(false) is string hooksRefused)
         {
-            return (PushRefused(PushCodes.RepositoryUnsupported), false);
+            return (PushRefused(hooksRefused == CommitCodes.HooksChanged ? PushCodes.HooksChanged : PushCodes.RepositoryUnsupported), false);
         }
 
-        if (options.RunHooks && hooks is not null)
-        {
-            string? fingerprint = await Task.Run(() => Fingerprint(Path.Combine(place.WorkTree, hooks)), cancellationToken).ConfigureAwait(false);
-            if (fingerprint is null || options.HooksBaseline is null || !string.Equals(fingerprint, options.HooksBaseline, StringComparison.Ordinal))
-            {
-                return (PushRefused(PushCodes.HooksChanged), false);
-            }
-        }
-
-        bool hooksRan = options.RunHooks && PrePushRuns(config.HooksPath, place);
+        bool hooksRan = options.RunHooks && PrePushRuns(config!.HooksPath, place);
         GitRun pushed = await _runner.RunAsync(
             git, "push", GitCommands.Push(place.GitDirectory, place.WorkTree, now.Remote, now.Branch, now.DestinationBranch, options.RunHooks, now.SetsUpstream),
             readOnly: false, [], _options.PushTimeout, cancellationToken, new GitCall(UserHooks: options.RunHooks, Network: true)).ConfigureAwait(false);
@@ -184,17 +175,17 @@ public sealed partial class GitTool
     /// The destination by ADR 0075's rule, and the configuration it was read from; null configuration when unavailable. Reads only:
     /// the configuration scan, <c>symbolic-ref</c>, and <c>rev-parse</c> and <c>rev-list</c> of local refs.
     /// </summary>
-    private async Task<(PushDestinationRead Read, ConfigFacts? Config)> ReadDestinationAsync(string git, CommitPlace place, CancellationToken cancellationToken)
+    private async Task<(PushDestinationRead Read, ConfigFacts? Config, AgentTrees? Trees)> ReadDestinationAsync(string git, CommitPlace place, CancellationToken cancellationToken)
     {
         if (!IsUsable(place))
         {
-            return (Unavailable(PushUnavailableCodes.Failed), null);
+            return (Unavailable(PushUnavailableCodes.Failed), null, null);
         }
 
-        (string? refused, IReadOnlyList<ConfigEntry> entries, ConfigFacts? scannedConfig) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (string? refused, IReadOnlyList<ConfigEntry> entries, ConfigFacts? scannedConfig, AgentTrees? trees) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
-            return (Unavailable(refused), null);
+            return (Unavailable(refused), null, null);
         }
 
         ConfigFacts config = scannedConfig!;
@@ -203,30 +194,30 @@ public sealed partial class GitTool
         string reference = current.Text.Trim();
         if (current.TimedOut)
         {
-            return (Unavailable(PushUnavailableCodes.TimedOut), null);
+            return (Unavailable(PushUnavailableCodes.TimedOut), null, null);
         }
 
         if (!current.Succeeded || !reference.StartsWith(HeadsPrefix, StringComparison.Ordinal))
         {
-            return (Unavailable(PushUnavailableCodes.Detached), null);
+            return (Unavailable(PushUnavailableCodes.Detached), null, null);
         }
 
         string branch = reference[HeadsPrefix.Length..];
         if (place.Branch is string expected && !string.Equals(expected, branch, StringComparison.Ordinal))
         {
-            return (Unavailable(PushUnavailableCodes.NotOnBranch), null);
+            return (Unavailable(PushUnavailableCodes.NotOnBranch), null, null);
         }
 
         if (!GitCommands.IsPushName(branch))
         {
-            return (Unavailable(PushUnavailableCodes.InvalidName), null);
+            return (Unavailable(PushUnavailableCodes.InvalidName), null, null);
         }
 
         GitRun tip = await _runner.RunAsync(git, "push_tip", GitCommands.RefCommit(place.GitDirectory, reference), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string commit = tip.Text.Trim();
         if (!tip.Succeeded || !IsObjectId(commit))
         {
-            return (Unavailable(tip.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.NoCommits), null);
+            return (Unavailable(tip.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.NoCommits), null, null);
         }
 
         RemoteConfig remotes = RemoteConfig.Parse(entries);
@@ -234,25 +225,25 @@ public sealed partial class GitTool
         bool setsUpstream = remotes.UpstreamRemote(branch) is null;
         if (remote is null)
         {
-            return (Unavailable(missing!), null);
+            return (Unavailable(missing!), null, null);
         }
 
         if (!GitCommands.IsPushName(remote) || !GitCommands.IsPushName(destinationBranch))
         {
-            return (Unavailable(PushUnavailableCodes.InvalidName), null);
+            return (Unavailable(PushUnavailableCodes.InvalidName), null, null);
         }
 
-        (string? where, PushWhere? pushTo) = await PushWhereAsync(git, place, remote, cancellationToken).ConfigureAwait(false);
+        (string? where, PushWhere? pushTo) = await PushWhereAsync(git, place, trees!, remote, cancellationToken).ConfigureAwait(false);
         if (pushTo is null)
         {
-            return (Unavailable(where!), null);
+            return (Unavailable(where!), null, null);
         }
 
         GitRun tracking = await _runner.RunAsync(git, "push_tracking", GitCommands.RefCommit(place.GitDirectory, RemotesPrefix + remote + "/" + destinationBranch), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string known = tracking.Text.Trim();
         if (tracking.TimedOut)
         {
-            return (Unavailable(PushUnavailableCodes.TimedOut), null);
+            return (Unavailable(PushUnavailableCodes.TimedOut), null, null);
         }
 
         if (!tracking.Succeeded || !IsObjectId(known))
@@ -265,13 +256,13 @@ public sealed partial class GitTool
                 LocalFolder = pushTo.LocalFolder,
                 Address = pushTo.Address,
                 SeveralPushUrls = pushTo.Several,
-            }), config);
+            }), config, trees);
         }
 
         GitRun ahead = await _runner.RunAsync(git, "push_ahead", GitCommands.CommitsAhead(place.GitDirectory, known, commit), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!ahead.Succeeded || !int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int count))
         {
-            return (Unavailable(ahead.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.Failed), null);
+            return (Unavailable(ahead.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.Failed), null, null);
         }
 
         return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: true, count)
@@ -282,52 +273,59 @@ public sealed partial class GitTool
             LocalFolder = pushTo.LocalFolder,
             Address = pushTo.Address,
             SeveralPushUrls = pushTo.Several,
-        }), config);
+        }), config, trees);
     }
 
     /// <summary>
     /// The scan before a call that runs the user's own programs (the commit, the push, the credential fill): the worktree's link is git's, and the
     /// configuration, read with each entry's origin, has no include in the repository's own scopes, no <c>core.worktree</c>, not too many
-    /// filter drivers, and nothing that reaches into the work tree (<see cref="ConfigReachesTree"/>). A refusal is one of
+    /// filter drivers, and nothing that reaches where an agent can write (<see cref="ConfigReachesTree"/>, <see cref="AgentTrees"/>). A refusal is one of
     /// <see cref="PushUnavailableCodes"/>, with no entries.
     /// </summary>
-    private async Task<(string? Refused, IReadOnlyList<ConfigEntry> Entries, ConfigFacts? Config)> ScanUserConfigurationAsync(string git, CommitPlace place, CancellationToken cancellationToken)
+    private async Task<(string? Refused, IReadOnlyList<ConfigEntry> Entries, ConfigFacts? Config, AgentTrees? Trees)> ScanUserConfigurationAsync(string git, CommitPlace place, CancellationToken cancellationToken)
     {
         if (!SamePath(place.GitDirectory, place.CommonDirectory) && !LinkIntactAt(place))
         {
-            return (PushUnavailableCodes.RepositoryUnsupported, [], null);
+            return (PushUnavailableCodes.RepositoryUnsupported, [], null, null);
         }
 
         GitRun scanned = await _runner.RunAsync(
             git, "config_scan", GitCommands.ConfigScanWithOriginsAt(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!scanned.Succeeded)
         {
-            return (scanned.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.RepositoryUnsupported, [], null);
+            return (scanned.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.RepositoryUnsupported, [], null, null);
         }
 
         IReadOnlyList<ConfigEntry> entries = GitConfigScan.Entries(scanned.Output, withOrigins: true);
         ConfigFacts config = GitConfigScan.Parse(entries);
         if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
         {
-            return (PushUnavailableCodes.RepositoryUnsupported, [], null);
+            return (PushUnavailableCodes.RepositoryUnsupported, [], null, null);
         }
 
-        return await Task.Run(() => ConfigReachesTree(entries, place), cancellationToken).ConfigureAwait(false) switch
+        (TreeReach reach, AgentTrees trees) = await Task.Run(
+            () =>
+            {
+                AgentTrees found = AgentTrees.Of(place);
+                return (ConfigReachesTree(entries, found), found);
+            },
+            cancellationToken).ConfigureAwait(false);
+        return reach switch
         {
-            TreeReach.None => (null, entries, config),
-            TreeReach.Configuration => (PushUnavailableCodes.ConfigurationInTree, [], null),
-            _ => (PushUnavailableCodes.ProgramInTree, [], null),
+            TreeReach.None => (null, entries, config, trees),
+            TreeReach.Configuration => (PushUnavailableCodes.ConfigurationInTree, [], null, null),
+            _ => (PushUnavailableCodes.ProgramInTree, [], null, null),
         };
     }
 
     /// <summary>
     /// Where a push to <paramref name="remote"/> really goes (infosec over feature 0035, M-2 and L-4): every effective push URL, read
-    /// locally. A folder inside the work tree (whose receive hooks would run whatever the hooks answer) or an <c>ext::</c> command that
+    /// locally. A folder an agent can write (whose receive hooks would run whatever the hooks answer) or an <c>ext::</c> command that
     /// reaches into it is refused; otherwise the hosts, distinct and joined, and whether one is a folder on this computer. The URLs are
     /// never logged or kept; with exactly one, its parts are handed on in memory (<see cref="PushDestination.Address"/>). On failure, the
     /// unavailable code and a null place.
     /// </summary>
-    private async Task<(string? Code, PushWhere? Where)> PushWhereAsync(string git, CommitPlace place, string remote, CancellationToken cancellationToken)
+    private async Task<(string? Code, PushWhere? Where)> PushWhereAsync(string git, CommitPlace place, AgentTrees trees, string remote, CancellationToken cancellationToken)
     {
         GitRun read = await _runner.RunAsync(git, "push_url", GitCommands.PushUrls(place.GitDirectory, place.WorkTree, remote), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string[] urls = [.. read.Text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0)];
@@ -339,8 +337,8 @@ public sealed partial class GitTool
         foreach (string url in urls)
         {
             bool reaches = PushUrls.LocalPath(url) is string local
-                ? WorkTreeReach.PathInside(WorkTreeReach.FullPath(local, place.WorkTree), place)
-                : PushUrls.ExtCommand(url) is string command && WorkTreeReach.CommandReaches(command, place);
+                ? trees.Contains(WorkTreeReach.FullPath(local, trees.RunsIn))
+                : PushUrls.ExtCommand(url) is string command && WorkTreeReach.CommandReaches(command, trees);
             if (reaches)
             {
                 return (PushUnavailableCodes.RepositoryUnsupported, null);
@@ -355,14 +353,14 @@ public sealed partial class GitTool
     }
 
     /// <summary>
-    /// The configuration reaches into the work tree, which an agent can write (infosec over feature 0035, M-2): a file git read it from is
+    /// The configuration reaches into a folder an agent can write, the thread's own or not (infosec over feature 0035, M-2): a file git read it from is
     /// there; an include (the user's or the system's) names a file there, read now or not; or a program the commit or the push may run is there: a
     /// credential helper, <c>core.sshCommand</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, a remote's <c>receivepack</c> or
     /// <c>uploadpack</c>, a signing program, or a filter's <c>clean</c>, <c>smudge</c> or <c>process</c> (issue #47); or such a program takes its code from the
     /// folder it runs in (<see cref="FolderSearch"/>). Saffron's own command-line pairs are not looked at. An origin that is not a full path
     /// is taken to be inside.
     /// </summary>
-    internal static TreeReach ConfigReachesTree(IReadOnlyList<ConfigEntry> entries, CommitPlace place)
+    internal static TreeReach ConfigReachesTree(IReadOnlyList<ConfigEntry> entries, AgentTrees trees)
     {
         foreach ((string scope, string? origin, string key, string? value) in entries)
         {
@@ -372,7 +370,7 @@ public sealed partial class GitTool
             }
 
             string? file = origin is not null && origin.StartsWith(FileOrigin, StringComparison.Ordinal) ? origin[FileOrigin.Length..] : null;
-            if (file is not null && (!Path.IsPathFullyQualified(file) || WorkTreeReach.PathInside(file, place)))
+            if (file is not null && (!Path.IsPathFullyQualified(file) || trees.Contains(file)))
             {
                 return TreeReach.Configuration;
             }
@@ -382,13 +380,13 @@ public sealed partial class GitTool
                 continue;
             }
 
-            if (IsIncludePath(key) && WorkTreeReach.PathInside(WorkTreeReach.FullPath(value, file is null ? place.WorkTree : Path.GetDirectoryName(file)!), place))
+            if (IsIncludePath(key) && trees.Contains(WorkTreeReach.FullPath(value, file is null ? trees.RunsIn : Path.GetDirectoryName(file)!)))
             {
                 return TreeReach.Configuration;
             }
 
             bool filter = IsFilterProgramKey(key);
-            if ((filter && WorkTreeReach.FilterReaches(value, place)) || (IsProgramKey(key) && WorkTreeReach.CommandReaches(value, place))
+            if ((filter && WorkTreeReach.FilterReaches(value, trees)) || (IsProgramKey(key) && WorkTreeReach.CommandReaches(value, trees))
                 || ((filter || IsProgramKey(key)) && FolderSearch.TakesCode(CommandOf(key, value))))
             {
                 return TreeReach.Program;
@@ -540,7 +538,7 @@ public sealed partial class GitTool
     private static partial void PushUnavailableLog(ILogger logger, string code);
 }
 
-/// <summary>How the user's configuration reaches into the work tree, which an agent can write (issue #47).</summary>
+/// <summary>How the user's configuration reaches into a folder an agent can write (issue #47).</summary>
 internal enum TreeReach
 {
     None,

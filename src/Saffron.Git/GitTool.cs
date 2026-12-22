@@ -183,7 +183,7 @@ public sealed partial class GitTool : IGitTool
         string git = Git();
 
         // Issue #48: before anything is made. The preflight canary's repository holds only what Saffron planted: no agent has written there.
-        IReadOnlyList<CommitPlace> trees = threadId == CanaryRepository.WorktreeOwner ? [] : TreesOf(repository.CommonDirectory, path, repository.TopLevel);
+        AgentTrees? trees = threadId == CanaryRepository.WorktreeOwner ? null : TreesOf(new WorktreeRecord(threadId, repository.CommonDirectory, path, branch, string.Empty) { Checkout = repository.TopLevel });
         IReadOnlyList<string> drivers = await ScanAsync(git, GitCommands.ConfigScanAt(repository.CommonDirectory), cancellationToken, trees).ConfigureAwait(false);
         GitRun resolved = await _runner.RunAsync(git, "base_commit", GitCommands.BaseCommit(repository.CommonDirectory, baseRef), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string sha = resolved.Text.Trim();
@@ -202,13 +202,13 @@ public sealed partial class GitTool : IGitTool
             if (code == TimedOutCode)
             {
                 // Git may have made the branch and part of the worktree before it was killed; both are Saffron's.
-                await RemoveAsync(new WorktreeRecord(threadId, repository.CommonDirectory, path, branch, sha), deleteBranch: true, CancellationToken.None).ConfigureAwait(false);
+                await RemoveAsync(new WorktreeRecord(threadId, repository.CommonDirectory, path, branch, sha) { Checkout = repository.TopLevel }, deleteBranch: true, CancellationToken.None).ConfigureAwait(false);
             }
 
             throw Fail("worktree_add", code);
         }
 
-        WorktreeRecord record = new(threadId, repository.CommonDirectory, path, branch, sha);
+        WorktreeRecord record = new(threadId, repository.CommonDirectory, path, branch, sha) { Checkout = repository.TopLevel };
         await CheckOutAsync(git, record, drivers, trees, cancellationToken).ConfigureAwait(false);
         return record;
     }
@@ -218,7 +218,7 @@ public sealed partial class GitTool : IGitTool
     /// include would show), every filter driver found is neutralised with the top level's, and only then are the files
     /// checked out. Anything refused or failed removes the worktree and its branch, both Saffron's.
     /// </summary>
-    private async Task CheckOutAsync(string git, WorktreeRecord record, IReadOnlyList<string> drivers, IReadOnlyList<CommitPlace> trees, CancellationToken cancellationToken)
+    private async Task CheckOutAsync(string git, WorktreeRecord record, IReadOnlyList<string> drivers, AgentTrees? trees, CancellationToken cancellationToken)
     {
         string admin = AdministrativeFolder(record);
         string code;
@@ -477,7 +477,7 @@ public sealed partial class GitTool : IGitTool
         IReadOnlyList<string> drivers;
         try
         {
-            IReadOnlyList<CommitPlace> trees = TreesOf(worktree);
+            AgentTrees trees = TreesOf(worktree);
             drivers = await ScanAsync(git, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken, trees).ConfigureAwait(false);
             if (!LinkIntact(worktree))
             {
@@ -572,28 +572,20 @@ public sealed partial class GitTool : IGitTool
     /// any kind (review A1) or too many drivers refuses the command (<see cref="GitOperationException"/>). With <paramref name="trees"/>,
     /// for a command that makes or removes a worktree or its branch, so does a configuration hook that reaches into one of them (issue #48).
     /// </summary>
-    private async Task<IReadOnlyList<string>> ScanAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken, IReadOnlyList<CommitPlace>? trees = null)
+    private async Task<IReadOnlyList<string>> ScanAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken, AgentTrees? trees = null)
     {
         ConfigFacts config = await ScanConfigAsync(git, scan, cancellationToken).ConfigureAwait(false);
         return trees is not null && HooksReach(config, trees) ? throw Fail("config_scan", WorktreeCodes.HooksReachTree) : config.LocalFilterDrivers;
     }
 
-    /// <summary>Whether a hook of the configuration, whatever its event, names something in one of <paramref name="trees"/>: the commit's and the push's own look.</summary>
-    private static bool HooksReach(ConfigFacts config, IReadOnlyList<CommitPlace> trees) => trees.Any(tree => ConfigHooksRefused(config, runHooks: true, tree));
-
-    private static IReadOnlyList<CommitPlace> TreesOf(WorktreeRecord worktree) => TreesOf(worktree.CommonDirectory, worktree.Path, checkout: null);
-
     /// <summary>
-    /// The folders an agent can write that a hook of the repository could reach: the worktree and the main checkout, which a record does not
-    /// name: it is the folder that holds <c>.git</c>. A repository whose git folder is kept elsewhere has only its worktree looked at then.
+    /// Whether a hook of the configuration, whatever its event, names something in one of <paramref name="trees"/>: the commit's and the push's
+    /// own look. Making and removing a worktree run hooks from the worktree or the checkout, so a relative path is taken from both.
     /// </summary>
-    private static IReadOnlyList<CommitPlace> TreesOf(string commonDirectory, string path, string? checkout)
-    {
-        string common = Path.TrimEndingDirectorySeparator(commonDirectory);
-        CommitPlace worktree = new(path, AdministrativeFolder(new WorktreeRecord(string.Empty, common, path, string.Empty, string.Empty)), common, Branch: null);
-        string? main = checkout ?? (Path.GetFileName(common) == ".git" ? Path.GetDirectoryName(common) : null);
-        return main is null ? [worktree] : [new CommitPlace(main, common, common, Branch: null), worktree];
-    }
+    private static bool HooksReach(ConfigFacts config, AgentTrees trees) =>
+        trees.Checkouts.Prepend(trees.RunsIn).Any(folder => ConfigHooksRefused(config, runHooks: true, trees.At(folder)));
+
+    private static AgentTrees TreesOf(WorktreeRecord worktree) => AgentTrees.Of(worktree.Path, AdministrativeFolder(worktree), worktree.CommonDirectory, worktree.Checkout);
 
     private async Task<ConfigFacts> ScanConfigAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken)
     {

@@ -11,8 +11,8 @@ namespace Saffron.Git;
 /// user's own configuration decides their identity, their signing and their filters. Their hooks run only when they said so for
 /// the project; otherwise <c>--no-verify</c> and the runner's own <c>core.hooksPath=/dev/null</c>, so none runs. What stays from
 /// Saffron's runner: the pin, the environment built from nothing, the push's configuration scan (an include or <c>core.worktree</c>
-/// refuses, and so does a program or a configuration file inside the work tree, issue #47), the worktree's link checked, and no network or credential helper. A hooks folder inside the work tree, which an
-/// agent can write, runs only while it is as it was when the thread started; one that is the tree's root is refused.
+/// refuses, and so does a program or a configuration file inside the work tree, issue #47), the worktree's link checked, and no network or credential helper. A hooks folder an
+/// agent can write (<see cref="AgentTrees"/>) runs only while it is as it was when the thread started; one that is the tree's root is refused.
 /// <para>
 /// Git's reason for a refusal is handed back, one line, for the panel to show (AC-6). It is never logged: it can name paths,
 /// and a hook can print anything.
@@ -56,7 +56,7 @@ public sealed partial class GitTool
         }
 
         // The push's own scan (issue #47), the worktree's link included (review F3 of 2c): the commit runs the user's signing program and filters.
-        (string? refused, _, ConfigFacts? scanned) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (string? refused, _, ConfigFacts? scanned, AgentTrees? found) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
             return Refused(refused switch
@@ -69,25 +69,15 @@ public sealed partial class GitTool
         }
 
         ConfigFacts config = scanned!;
-        if (ConfigHooksRefused(config, options.RunHooks, place))
+        AgentTrees trees = found!;
+        if (ConfigHooksRefused(config, options.RunHooks, trees))
         {
             return Refused(CommitCodes.RepositoryUnsupported);
         }
 
-        // A hooks path that is the tree's root makes every file of it a hook, an agent's included: never run, nor committed past.
-        string? hooks = GitConfigScan.HooksInsideTree(config.HooksPath, place.WorkTree);
-        if (hooks == GitConfigScan.WholeTree)
+        if (await Task.Run(() => HooksRefused(config.HooksPath, place, trees, options.RunHooks, options.HooksBaseline), cancellationToken).ConfigureAwait(false) is string hooksRefused)
         {
-            return Refused(CommitCodes.RepositoryUnsupported);
-        }
-
-        if (options.RunHooks && hooks is not null)
-        {
-            string? now = await Task.Run(() => Fingerprint(Path.Combine(place.WorkTree, hooks)), cancellationToken).ConfigureAwait(false);
-            if (now is null || options.HooksBaseline is null || !string.Equals(now, options.HooksBaseline, StringComparison.Ordinal))
-            {
-                return Refused(CommitCodes.HooksChanged);
-            }
+            return Refused(hooksRefused);
         }
 
         GitRun branch = await _runner.RunAsync(git, "commit_branch", GitCommands.CurrentBranch(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
