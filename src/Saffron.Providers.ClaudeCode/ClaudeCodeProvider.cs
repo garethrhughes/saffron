@@ -560,12 +560,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
                             // Feature 0006, section 3.6: the bridge's run is Core's command tool; the CLI's own Bash is never granted.
                             string name = SpawnContract.CoreName(use.Name);
-                            ToolVerdict verdict = FolderToolPolicy.Verdict(name, use.InputJson, FolderPolicy.For(request), request.GrantedTools);
+                            string inputJson = FolderToolPolicy.Narrowed(name, use.InputJson);
+                            ToolVerdict verdict = FolderToolPolicy.Verdict(name, inputJson, FolderPolicy.For(request), request.GrantedTools);
                             ToolEffect effect = FolderToolPolicy.Effect(name);
                             string loggedName = ToolNames.ForLog(name, KnownToolNames);
-                            open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, use.InputJson), _time.GetTimestamp()));
-                            ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
-                            yield return new ToolCallStarted(use.Id, name, effect, FolderToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
+                            open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, inputJson), inputJson != use.InputJson, _time.GetTimestamp()));
+                            ToolCallSeen(_logger, loggedName, effect, verdict, inputJson.Length);
+                            yield return new ToolCallStarted(use.Id, name, effect, FolderToolPolicy.Target(inputJson, request.WorkingDirectory), inputJson, verdict);
                         }
 
                         break;
@@ -592,7 +593,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             clock.Finished(call.Id);
 
                             // Infosec F4: a listing that names a path outside the folder shows the search left it; Z-4: or went into a git folder.
-                            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, FolderPolicy.For(request), call.Name) : ToolVerdict.Allowed;
+                            ToolVerdict listed = ResultVerdict(call, block, FolderPolicy.For(request));
                             bool listedOutside = listed != ToolVerdict.Allowed;
 
                             // Feature 0003, section 4.5: a success the hub never allowed ran without asking.
@@ -1134,6 +1135,25 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
     }
 
+    /// <summary>
+    /// What a result shows about where its call went: a listing by its paths; a Grep whose input Saffron narrowed (ADR 0081) also by the
+    /// files its matching lines are of, one in a git folder saying the CLI did not take the change.
+    /// </summary>
+    private static ToolVerdict ResultVerdict(OpenCall call, ToolResultBlock block, FolderPolicy folder)
+    {
+        if (block.IsError)
+        {
+            return ToolVerdict.Allowed;
+        }
+
+        if (call.ListsPaths)
+        {
+            return FolderToolPolicy.ListingVerdict(block.Text, folder, call.Name);
+        }
+
+        return call.Narrowed && FolderToolPolicy.PrintsGitFile(block.Text, folder) ? ToolVerdict.Repository : ToolVerdict.Allowed;
+    }
+
     /// <summary>A result in <paramref name="results"/> for an open call that ran outside the policy; logged as a breach.</summary>
     private bool BreachIn(ToolResultLine results, OpenCalls calls)
     {
@@ -1144,7 +1164,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 continue;
             }
 
-            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, calls.Folder, call.Name) : ToolVerdict.Allowed;
+            ToolVerdict listed = ResultVerdict(call, block, calls.Folder);
             bool listedOutside = listed != ToolVerdict.Allowed;
 
             // Feature 0003, section 4.5: a success the hub never allowed ran without asking, here as anywhere.
@@ -1315,5 +1335,5 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     /// <param name="Name">The tool's name as the runtime gave it; compared, never logged.</param>
     /// <param name="LoggedName">The tool's name as the log may carry it (infosec F6).</param>
-    private sealed record OpenCall(string Id, string Name, string LoggedName, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
+    private sealed record OpenCall(string Id, string Name, string LoggedName, ToolVerdict Verdict, bool ListsPaths, bool Narrowed, long OpenedAt);
 }

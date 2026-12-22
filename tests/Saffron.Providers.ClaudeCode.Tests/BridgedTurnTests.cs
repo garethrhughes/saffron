@@ -45,6 +45,47 @@ public sealed class BridgedTurnTests : IDisposable
         events[^1].ShouldBe(new TurnCompleted());
     }
 
+    /// <summary>ADR 0081: the filter a Grep runs with leaves git folders out; Core decides, the CLI is answered with and the row shows that input.</summary>
+    [Fact]
+    public async Task A_grep_with_a_filter_is_allowed_with_git_folders_left_out_and_shown_so()
+    {
+        _fixture.EnqueueBridged(WithFilter(Recorded.Lines("tools")));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        PermissionRequest asked = _fixture.Host.Requests.Single(request => request.Tool == "Grep");
+        ToolCallStarted row = events.OfType<ToolCallStarted>().Single(call => call.Name == "Grep");
+        using JsonDocument reply = JsonDocument.Parse(_fixture.Replies[2].Text!);
+        reply.RootElement.GetProperty("updatedInput").GetRawText().ShouldBe(asked.InputJson);
+        JsonElement.Parse(asked.InputJson).GetProperty("glob").GetString().ShouldBe("* !.git");
+        JsonElement.Parse(asked.InputJson).GetProperty("output_mode").GetString().ShouldBe("content");
+        (row.InputJson, row.Target, row.Verdict).ShouldBe((asked.InputJson, "alpha in * !.git", ToolVerdict.Allowed));
+        asked.Target.ShouldBe(row.Target);
+        _fixture.Replies.Count(static each => each.Text == "{\"behavior\":\"allow\"}").ShouldBe(5);
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
+    /// <summary>ADR 0081: a CLI that searched with its own input after all is a breach, and what it printed is not passed on.</summary>
+    [Fact]
+    public async Task A_cli_that_searched_a_git_folder_with_the_input_unchanged_is_a_breach()
+    {
+        string folder = Path.Combine(_fixture.Root, "searched");
+        Directory.CreateDirectory(Path.Combine(folder, ".git"));
+        await File.WriteAllTextAsync(Path.Combine(folder, ".git", "config"), "alpha line", Token);
+        FakeChildProcess process = _fixture.EnqueueBridged(WithFilter(Recorded.Lines("tools", cwd: folder)).Select(line => line.Replace("a.txt:1:alpha line", ".git/config:1:alpha line", StringComparison.Ordinal)));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest() with { WorkingDirectory = folder });
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+        events.OfType<SessionLost>().ShouldHaveSingleItem();
+        events.OfType<ToolResult>().ShouldNotContain(result => result.Text.Contains(".git/config", StringComparison.Ordinal));
+        process.WasKilled.ShouldBeTrue();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("Tool policy breach: Grep succeeded with verdict Repository", StringComparison.Ordinal));
+    }
+
+    private static IEnumerable<string> WithFilter(IEnumerable<string> lines) =>
+        lines.Select(line => line.Replace("\"output_mode\":\"content\"", "\"output_mode\":\"content\",\"glob\":\"*\"", StringComparison.Ordinal));
+
     /// <summary>X2b-I4: the turn-end kill of a completed turn is logged as completed, not as a failure (found in the integrated run).</summary>
     [Fact]
     public async Task The_turn_end_kill_of_a_completed_turn_is_logged_as_completed()

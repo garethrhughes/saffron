@@ -61,6 +61,7 @@ public sealed class FolderPolicyTests
     [InlineData("*/[.]git/**")]
     [InlineData("{.git,x}/config")]
     [InlineData(".gi?/HEAD")]
+    [InlineData("[!a]git/config")]
     public void A_glob_pattern_any_part_of_which_matches_dot_git_is_refused_as_repository(string pattern)
     {
         // Review D (reviewer 6): X2c-I8 lets a Glob's names through, so the pattern itself must not name the git folder.
@@ -261,41 +262,67 @@ public sealed class FolderPolicyTests
 
     [Theory]
     [InlineData("*")]
-    [InlineData("**")]
     [InlineData("**/*")]
     [InlineData("src/**")]
-    [InlineData("*/**")]
-    [InlineData("src/**/*")]
-    [InlineData("{*,x}")]
-    [InlineData("[!a]*")]
-    [InlineData("[!a]git")]
-    [InlineData(".* config")]
-    [InlineData("config,.*")]
-    [InlineData("{.*,config}")]
-    [InlineData("src/* config")]
-    [InlineData("!x *")]
-    [InlineData("*/")]
-    [InlineData("{a")]
-    public void A_grep_filter_that_brings_git_folders_back_into_the_search_is_refused_as_repository(string glob)
+    [InlineData("**/*.cs")]
+    [InlineData("*.ts, *.tsx")]
+    [InlineData("*\u00a0config")]
+    [InlineData("!*.md")]
+    public void A_grep_with_a_filter_is_searched_with_git_folders_left_out(string glob)
     {
-        // ADR 0081, seen with CLI 2.1.355: its search passes git folders over, until a filter's own match says otherwise.
-        Verdict(InCheckout, "Grep", $$"""{"pattern":"x","output_mode":"content","glob":"{{glob}}"}""").ShouldBe(ToolVerdict.Repository);
+        // ADR 0081, seen with CLI 2.1.355: its search passes .git over, until a filter that matches it says otherwise; the last one decides.
+        string input = $$"""{"pattern":"x","glob":"{{glob}}","-n":true}""";
+
+        string narrowed = FolderToolPolicy.Narrowed("Grep", input);
+
+        System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(narrowed), System.Text.Json.Nodes.JsonNode.Parse($$"""{"pattern":"x","glob":"{{glob}} !.git","-n":true}""")).ShouldBeTrue();
+        Verdict(InCheckout, "Grep", input).ShouldBe(ToolVerdict.Allowed);
+        FolderToolPolicy.Target(narrowed, Checkout).ShouldBe($"x in {glob} !.git");
     }
 
     [Theory]
-    [InlineData("*.cs")]
-    [InlineData("**/*.cs")]
-    [InlineData("*.{ts,tsx}")]
-    [InlineData("*.ts, *.tsx")]
-    [InlineData("src/*")]
-    [InlineData("*/*")]
-    [InlineData("src/**/*.cs")]
-    [InlineData("**/config")]
-    [InlineData("!*.md")]
-    [InlineData("!**/*")]
-    [InlineData("Makefile")]
-    public void Any_other_grep_filter_is_allowed(string glob) =>
-        Verdict(InCheckout, "Grep", $$"""{"pattern":"x","output_mode":"content","glob":"{{glob}}"}""").ShouldBe(ToolVerdict.Allowed);
+    [InlineData("Grep", """{"pattern":"x"}""")]
+    [InlineData("Grep", """{"pattern":"x","glob":" "}""")]
+    [InlineData("Grep", """{"pattern":"x","glob":7}""")]
+    [InlineData("Grep", "not JSON")]
+    [InlineData("Glob", """{"pattern":"x","glob":"*"}""")]
+    public void Any_other_input_stays_as_it_is(string tool, string input) => FolderToolPolicy.Narrowed(tool, input).ShouldBe(input);
+
+    [Theory]
+    [InlineData(".git/config:7:\turl = x", true)]
+    [InlineData("a\n--\nsub/.git/config-6-[remote]", true)]
+    [InlineData(".git/config:url = x", true)]
+    [InlineData("docs/a.md:3:.git/config: the settings", false)]
+    [InlineData("docs/a.md-3-see sub/.git/config: the settings", false)]
+    [InlineData(".git/gone:7:x", false)]
+    [InlineData("No matches found", false)]
+    public void Matching_lines_of_a_file_in_a_git_folder_are_known(string text, bool from)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, ".git", "HEAD", "config");
+        GitFolder(root.Path, "sub/.git", "HEAD", "config");
+
+        FolderToolPolicy.PrintsGitFile(text, FolderPolicy.Scratchpad(root.Path)).ShouldBe(from);
+    }
+
+    [Theory]
+    [InlineData("**/*.cs", ToolVerdict.Allowed)]
+    [InlineData("*.{ts,tsx}", ToolVerdict.Allowed)]
+    [InlineData("*.ts, *.tsx", ToolVerdict.Allowed)]
+    [InlineData("*", ToolVerdict.Repository)]
+    [InlineData("**/*", ToolVerdict.Repository)]
+    [InlineData("in/**", ToolVerdict.Repository)]
+    [InlineData("conf*", ToolVerdict.Repository)]
+    [InlineData("*.cs config", ToolVerdict.Repository)]
+    [InlineData("!*.md", ToolVerdict.Repository)]
+    public void A_filter_of_file_types_keeps_out_of_a_bare_repository_with_a_token(string glob, ToolVerdict expected)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, "in/bare", "HEAD", "objects/", "refs/");
+        File.WriteAllText(Path.Combine(root.Path, "in/bare/config"), "url = https://u:p@h/r.git");
+
+        Asked(FolderPolicy.Scratchpad(root.Path), "Grep", $$"""{"pattern":"x","glob":"{{glob}}"}""").ShouldBe(expected);
+    }
 
     [Theory]
     [InlineData("config", "url = https://u:p@h/r.git", true)]

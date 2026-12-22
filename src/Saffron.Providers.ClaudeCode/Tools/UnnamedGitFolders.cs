@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Enumeration;
 using Saffron.Core.Commands;
 
@@ -18,34 +19,59 @@ internal static class UnnamedGitFolders
 
     private static readonly EnumerationOptions Everything = new() { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
 
+    private static readonly EnumerationOptions OneFolder = new() { IgnoreInaccessible = true, AttributesToSkip = 0 };
+
+    /// <summary>Whether one does. Ends at the first; the folders of one depth are listed side by side, as a large checkout has very many.</summary>
     public static bool HoldSecret(string folder)
     {
-        if (!Directory.Exists(folder))
-        {
-            return false;
-        }
-
         int seen = 0;
-        FileSystemEnumerable<string> heads = new(folder, (ref FileSystemEntry entry) => entry.ToFullPath(), Everything)
+        bool found = false;
+        ConcurrentBag<string> level = Directory.Exists(folder) ? [folder] : [];
+        while (!level.IsEmpty && !found)
         {
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => !IsLink(ref entry) && !entry.FileName.SequenceEqual(".git"),
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => ++seen > MostEntries || entry.FileName.SequenceEqual("HEAD"),
-        };
-        foreach (string head in heads)
-        {
-            if (seen > MostEntries)
+            ConcurrentBag<string> next = [];
+            Parallel.ForEach(level, (each, state) =>
             {
-                return true;
-            }
-
-            string repository = Path.GetDirectoryName(head)!;
-            if (FolderToolPolicy.IsRepository(repository) && (SettingsHoldSecret(Path.Combine(repository, "config")) || AnyReflogHoldsSecret(repository)))
-            {
-                return true;
-            }
+                if (Interlocked.Add(ref seen, Listed(each, next, out bool mayBeRepository)) > MostEntries
+                    || (mayBeRepository && FolderToolPolicy.IsRepository(each) && (SettingsHoldSecret(Path.Combine(each, "config")) || AnyReflogHoldsSecret(each))))
+                {
+                    Volatile.Write(ref found, true);
+                    state.Stop();
+                }
+            });
+            level = next;
         }
 
-        return false;
+        return found;
+    }
+
+    /// <summary>How many entries a folder has; its own folders go to <paramref name="next"/>, and a <c>HEAD</c> in it makes it one to look at.</summary>
+    private static int Listed(string folder, ConcurrentBag<string> next, out bool hasHead)
+    {
+        int count = 0;
+        bool head = false;
+        try
+        {
+            foreach (string inner in new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.ToFullPath(), OneFolder)
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                {
+                    count++;
+                    head |= entry.FileName.SequenceEqual("HEAD");
+                    return entry.IsDirectory && !IsLink(ref entry) && !entry.FileName.SequenceEqual(".git");
+                },
+            })
+            {
+                next.Add(inner);
+            }
+        }
+        catch (IOException)
+        {
+            // Gone since its parent was listed: the search finds nothing in it either.
+        }
+
+        hasHead = head;
+        return count;
     }
 
     private static bool IsLink(ref FileSystemEntry entry) => (entry.Attributes & FileAttributes.ReparsePoint) != 0;

@@ -73,10 +73,17 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    Past 20,000 reflogs, 256 MiB of them, or 200 laid over, and where a reflog's name is not plain text, the repository's whole `logs` folder
    is shown empty. The command is not refused for any of this.
 9. **A Grep does not search git folders.** The CLI's search passes `.git` folders over, but hands the call's `glob` to ripgrep after its own
-   rule, and the last match decides: `*`, `**/*` and `src/**` brought them back (seen with CLI 2.1.355). A Grep whose `glob` can match a
-   folder named `.git` is refused as a path in one is, unless it is a single glob that names a folder by its place (`src/*`), which matches
-   no file in a git folder. And a Grep of a folder that holds a bare repository, whose files are searched as any others, is refused when that
-   repository's `config` or reflogs hold a user name, a password or an `extraHeader`. One without is a project's own to search.
+   rule, and the last match decides: `*`, `**/*` and `src/**` brought them back. Saffron's answer to the permission request may carry a changed
+   input, so every Grep with a `glob` is allowed with ` !.git` after it: the search runs, in a clean project too, without git folders.
+   Proven with CLI 2.1.347, 2.1.353 and 2.1.355, its own ripgrep and a stand-in for the model on the machine; the versions Saffron
+   lists as tested are not on this machine and were not tried. Core decides that input, and the call's row shows it: "alpha in * !.git"
+   (provisional). The CLI checks a changed input against the tool's schema and refuses one it can't read. **If a CLI ignored the change**,
+   a result that names a file in a git folder is a breach: the turn is killed, the result not shown and the session dropped, as for any call that
+   ran outside the policy. That stops the turn after the search; it can't take back what the CLI has already sent to the model.
+   A Grep of a folder that holds a bare repository, whose files are searched as any others, is refused when that repository's `config` or
+   reflogs hold a user name, a password or an `extraHeader`; one without is a project's own to search. A `glob` of file types (`**/*.cs`)
+   reaches neither file and is not looked at. The agent is told (provisional): "This search would reach a git folder, which is out of an
+   agent's reach in Saffron. Name file types in it, as in **/*.cs, or search a folder that holds no git folder."
 
 ## Cost
 
@@ -91,7 +98,8 @@ the search. A whole command, median of 5, with a reflog laid over in each of the
 
 The code review measured 8.5 s for 445 repositories each in a folder of its own; the table is of a machine less busy than that.
 
-A Grep first looks for bare repositories in its folder: 16 ms in a worktree of this repository, 0.9 s in the main checkout.
+A Grep first looks for bare repositories in its folder: 5 ms in a worktree of this repository, 0.2 s in the main checkout (16 cores), and nothing
+with a `glob` of file types.
 
 ## Consequences
 
@@ -117,8 +125,6 @@ A Grep first looks for bare repositories in its folder: 16 ms in a worktree of t
 - An agent can no longer read or edit a bare repository a project keeps as a test fixture with its file tools; a command can read it.
 - **What is left, to write** (R-034): a repository planted in a folder that had none; a hooks folder in the tree that a nested repository's
   settings name, or that its `.git/hooks` is a link to.
-- An agent's Grep with `glob: "**/*"` or `"src/**"` is refused, whether or not a git folder is there; without the `glob`, or with a file's
-  ending, it runs.
 - **What is left, to read** (R-054):
   - **A copy lasts until the user's own git replaces the file it covers.** Git writes a new `config` beside the old and renames it (`git
     config`, `git remote add`, a branch that tracks, `push -u`), and a reflog so when it expires or drops entries. The kernel then takes the cover
@@ -129,6 +135,7 @@ A Grep first looks for bare repositories in its folder: 16 ms in a worktree of t
     backup of `config`; a credential store a user keeps in the git folder; the reflogs of a repository in git's `reftable` format, which is not
     git's default; an `lfs` folder (not checked: git-lfs is not on this machine).
   - Only what stands before the `@` is taken out of a reflog, not a token in an address's query.
+  - A Grep for a file type in a folder that holds a bare repository with a reflog of a branch whose name ends as that type.
   - Checked with git 2.53.0 and an address holding a token: `clone`, `fetch`, `pull` (merge, rebase, squash; done, or stopped at a conflict),
     `push`, `gc`, `pack-refs`, and a remote added, renamed and removed. Only `config` and the reflogs kept the token: not `FETCH_HEAD`, `ORIG_HEAD`,
     `MERGE_MSG`, `SQUASH_MSG`, `packed-refs` or the files of a rebase. Git writes no `remotes/`, `branches/` or backup of `config` today.

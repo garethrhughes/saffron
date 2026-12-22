@@ -39,6 +39,12 @@ public sealed class PermissionEngineTests
         Evaluate(Request("Edit", ToolEffect.Writes, verdict)).ShouldBe(PermissionEvaluation.Deny(rule, message));
     }
 
+    [Theory]
+    [InlineData("Grep")]
+    [InlineData("Glob")]
+    public void A_search_refused_for_a_git_folder_is_told_what_to_do_instead(string tool) =>
+        Evaluate(Request(tool, ToolEffect.Reads, ToolVerdict.Repository)).ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitDir, PermissionMessages.GitDirSearch));
+
     [Fact]
     public void A_command_asking_to_run_outside_the_sandbox_is_denied_even_with_a_matching_rule()
     {

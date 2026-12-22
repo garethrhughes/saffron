@@ -12,7 +12,7 @@ namespace Saffron.Providers.ClaudeCode.Bridge;
 /// The CLI's permission prompt tool, behind the bridge (feature 0003, sections 2.1 and 4.1). The bridge forwards the
 /// <c>tools/call</c> arguments as they are: <c>{tool_name, input, tool_use_id}</c>, the shape S3 and V2b-1 recorded. This
 /// is where they are read, checked against the folder policy (the same verdict the tripwire uses), handed to Core,
-/// and answered <c>{"behavior":"allow"}</c> or <c>{"behavior":"deny","message":…}</c>. It remembers what it allowed
+/// and answered <c>{"behavior":"allow"}</c>, with the changed input for a call Saffron narrows (<see cref="FolderToolPolicy.Narrowed"/>), or <c>{"behavior":"deny","message":…}</c>. It remembers what it allowed
 /// and denied, for the tripwire (section 4.5). Never logs an input, a command or a message.
 ///
 /// Slice 2e (feature 0006, section 3.6): it also serves the bridge's <c>run</c>, Saffron's command tool. The CLI calls
@@ -101,7 +101,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             allowed = decision is PermissionAllowed;
             Remember(asked.CallId, allowed);
 
-            return BridgeReply.Answer(decision is PermissionDenied denied ? DenyText(denied.Message) : Allow);
+            return BridgeReply.Answer(decision is PermissionDenied denied ? DenyText(denied.Message) : AllowText(asked, arguments));
         }
         catch (OperationCanceledException)
         {
@@ -280,7 +280,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         // Feature 0006, section 3.6: the CLI's own Bash is never granted, so an ask for it is refused; the bridge's run is
         // Core's command tool (the CLI does not ask for it: the policy allows it, and the hub decides inside the call).
         tool = SpawnContract.CoreName(tool);
-        string inputJson = input.GetRawText();
+        string inputJson = FolderToolPolicy.Narrowed(tool, input.GetRawText());
         ToolEffect effect = FolderToolPolicy.Effect(tool);
         string? command = effect == ToolEffect.Runs ? StringField(input, "command") : null;
         string? reason = effect == ToolEffect.Runs ? StringField(input, "description") : null;
@@ -299,6 +299,10 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             callId, tool, effect, FolderToolPolicy.Target(inputJson, folder.WorkingDirectory), inputJson, FolderToolPolicy.VerdictWhenAsked(tool, inputJson, folder, granted),
             command, reason, flags);
     }
+
+    /// <summary>The allow answer the CLI reads: with the input Core decided, when Saffron changed it, which the CLI then runs instead of its own.</summary>
+    private static string AllowText(PermissionRequest asked, JsonElement arguments) =>
+        asked.InputJson == arguments.GetProperty("input").GetRawText() ? Allow : $"{{\"behavior\":\"allow\",\"updatedInput\":{asked.InputJson}}}";
 
     /// <summary>The deny answer the CLI reads: the message is what the agent is told.</summary>
     public static string DenyText(string message)
