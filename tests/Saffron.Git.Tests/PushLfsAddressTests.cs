@@ -76,6 +76,8 @@ public sealed class PushLfsAddressTests : IDisposable
     [InlineData(Url, Url + "\turl = https://last.invalid\n", "last.invalid")]
     [InlineData(Url, Url + "[include]\n\tpath = more\n", null)]
     [InlineData("[include]\n\tpath = more\n", "[include]\n\tpath = more\n", null)]
+    [InlineData("[remote \"origin\"]\n\tlfsurl = https://one.invalid\n", "[remote \"origin\"]\n\tlfsurl = https://two.invalid\n", "two.invalid")]
+    [InlineData(Url, Url + "\tgitprotocol = http\n", null)]
     [InlineData(Url, "[lfs\n", null)]
     [InlineData(Url, "[lfs]\n\turl = ../folder\n", null)]
     public async Task A_changed_file_or_one_that_reads_another_refuses_the_push(string atBase, string now, string? host)
@@ -146,6 +148,16 @@ public sealed class PushLfsAddressTests : IDisposable
         {
             outcome.ShouldBe(Refused(null));
         }
+    }
+
+    [Fact]
+    public async Task A_key_the_user_has_set_is_not_compared_beside_an_unchanged_address()
+    {
+        (CommitPlace place, ConfigBaseline from) = Made(Url);
+        _sandbox.Git(place.WorkTree, "config", "--global", "lfs.gitprotocol", "https");
+        Write(place, Url + "\tgitprotocol = http\n");
+
+        (await PushAsync(place, from)).ShouldBeOfType<GitPushed>();
     }
 
     [Fact]

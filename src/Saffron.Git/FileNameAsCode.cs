@@ -6,11 +6,12 @@ namespace Saffron.Git;
 /// Whether a filter's <c>%f</c>, the name of a file an agent makes, could be run (ADR 0075, amendment 5). Git writes it in single quotes of its
 /// own and hands the line to a shell, so a plain one is one word, and most programs take it for a file. A shell or an interpreter may
 /// read it as code, an option, or (perl) a command to open: it gets one only after a script named in full right after it, and <c>sed</c>
-/// only after <c>-e script --</c>. What any other program does with a name is not seen (risk R-086).
+/// only after <c>-e script --</c>. A line whose program or words the shell makes as it runs gets none. What any other program does with a name is not seen (risk R-086).
 /// </summary>
 internal static partial class FileNameAsCode
 {
-    public static bool Reads(string command) => ShellLine.Read(command) is not { } line || line.QuotesFileName || line.Commands.Any(MayRunName);
+    public static bool Reads(string command) => ShellLine.Read(command) is not { } line || line.QuotesFileName
+        || (line.Commands.Any(command => command.Any(word => HasName(word.Text))) && (line.Substitutes || line.Commands.Any(MayRunName)));
 
     public static bool IsQuoted(string command) => ShellLine.Read(command)?.QuotesFileName == true;
 
@@ -23,8 +24,15 @@ internal static partial class FileNameAsCode
             first += words[first] is "<" or ">" ? 2 : 1;
         }
 
+        if (first < words.Length && !command[first].IsPlain)
+        {
+            return true;
+        }
+
+        // Their -c writes to the output, and takes no command.
+        bool isCompressor = first < words.Length && Path.GetFileName(words[first]) is "gzip" or "bzip2" or "xz" or "zstd";
         return Enumerable.Range(first, Math.Max(0, words.Length - first)).Where(at => HasName(words[at])).Any(at =>
-            at == first || CommandOption().IsMatch(words[at - 1]) || CommandOption().IsMatch(words[at]) || Enumerable.Range(first, at - first).Any(by => Path.GetFileName(words[by]) switch
+            at == first || (!isCompressor && (CommandOption().IsMatch(words[at - 1]) || CommandOption().IsMatch(words[at]))) || Enumerable.Range(first, at - first).Any(by => Path.GetFileName(words[by]) switch
             {
                 "eval" or "trap" => true,
                 "sed" => !Enumerable.Range(by, at - by).Any(end => end > by + 2 && words[end] == "--" && words[end - 2] == "-e"),

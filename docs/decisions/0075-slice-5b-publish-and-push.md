@@ -228,10 +228,13 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 ## Amendment 5 (accepted on record, 2026-12-23): a filter's file name, lists of paths, and where git-lfs sends files
 
 1. **`%f` is a file name an agent chooses.** Git writes it in its own single quotes and hands the line to a shell. It is refused inside quotes or
-   after a backslash, as the command itself, and after `-c`. After a shell, an interpreter (Python, perl, ruby, node, php, lua, awk) or a word that starts another
+   after a backslash, as the command itself, after `-c` (but not that of gzip, bzip2, xz or zstd, which takes no command), and in a line with a
+   command substitution or a program the shell works out as it runs (`$P`). After a shell, an interpreter (Python, perl, ruby, node, php, lua, awk) or a word that starts another
    command (`timeout`, `sudo`, `if`), it is allowed only behind a script or program named in full right after that word, and after `sed` only
    behind `-e script --`: `perl -pe s,a,b, %f` would run a file named `x|`, and `sed -e s,a,b, %f` one named `--expression=1e x`. So
    `python -I -m tidy %f` and `awk '{print}' %f` are refused too. Any other program may take a plain `%f`, as in `git-lfs clean -- %f`.
+   This reads the line's words, not what the shell does with them: a name that reaches an interpreter by another route is not seen. R-086 lists the
+   forms known, and a new one is added there.
 2. **A list of paths in one value** is judged as a whole and part by part, at `:`, `,` and `;`. The variables that decide what is loaded
    now include `HOME`, `XDG_CONFIG_HOME`, `GNUPGHOME`, `ENV`, `GIT_CONFIG_SYSTEM`, `LUA_PATH`, `DOTNET_STARTUP_HOOKS`, `JDK_JAVA_OPTIONS`, and `GIT_SSH` and
    `GIT_SSH_COMMAND`, which are read as commands: a bare `ssh` stays allowed.
