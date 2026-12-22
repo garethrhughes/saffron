@@ -229,7 +229,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 
 1. **`%f` is a file name an agent chooses.** Git writes it in its own single quotes and hands the line to a shell, so a filter with `%f`
    inside quotes, after a backslash, or as a shell's script (`sh -c %f`, `eval`) is refused, and so is a `sed` script with any `%`. So is `%f` as the
-   program itself, as the script of a shell, `.`, `source`, Python, perl, ruby, node or awk, or as the code after their `-c`, `-e` and the
+   program itself, as the script of a shell, `.`, `source`, Python, perl, ruby, node, php, lua, awk or sed, or as the code after their `-c`, `-e` and the
    like. A plain `%f`, as in `git-lfs clean -- %f`, is fine.
 2. **A list of paths in one value** is judged as a whole and part by part, at `:`, `,` and `;`. The variables that decide what is loaded
    now include `HOME`, `XDG_CONFIG_HOME`, `GNUPGHOME`, `ENV`, `GIT_CONFIG_SYSTEM`, `LUA_PATH`, `DOTNET_STARTUP_HOOKS`, `JDK_JAVA_OPTIONS`, and `GIT_SSH` and
@@ -248,7 +248,8 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 1. **A commit does not look at `core.sshCommand`, `core.askPass` or `credential.*.helper`,** unless a hook of the user's runs in it. It
    can run none of them itself: `GIT_NO_LAZY_FETCH=1` keeps a partial clone from fetching (tried with git 2.53, whose `git add` does run ssh there
    without it), and git-lfs 3.7.1, run as `clean` and as `filter-process`, started only `git config` and `git rev-parse`. A hook may call a server, so
-   with one they are checked. Another filter that itself reads `core.sshCommand` is not seen. The push and the credential fill check them always.
+   with one they are checked. Another filter that itself reads `core.sshCommand` is not seen. The push and the credential fill check them always,
+   and making a worktree checks `core.sshCommand` and `core.askPass` when a `smudge` or `process` filter is set, as git-lfs may fetch a file there.
 2. **`ssh` is read as ssh reads it:** `-i<path>` and the value of `-o NAME=value` are paths, with `~`, `%d` and `$HOME` the user's home;
    `ProxyCommand`, `LocalCommand`, `RemoteCommand`, `KnownHostsCommand`, `XAuthLocation` and `Match` are judged as commands; `-F`, `-I`, `PKCS11Provider`,
    `SecurityKeyProvider` and `Include` as files ssh loads. A line with anything else a shell acts on is read as any other command.

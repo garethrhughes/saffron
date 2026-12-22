@@ -61,11 +61,14 @@ internal static partial class WorkTreeReach
     }
 
     /// <summary>The words of one command, without their quotes; a space after a backslash is part of its word.</summary>
-    internal static string[] Words(string one) => [.. Word().Matches(one).Select(word => word.Value
-        .Replace("\\ ", " ", StringComparison.Ordinal).Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal))];
+    internal static string[] Words(string one) => [.. Word().Matches(one).Select(word => EscapeOrQuote().Replace(word.Value, "${plain}"))];
 
-    [GeneratedRegex(@"(?:\\ |\S)+", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:\\.|\S)+", RegexOptions.CultureInvariant)]
     private static partial Regex Word();
+
+    /// <summary>A quote, escaped or not, goes; of any other escaped character the backslash does.</summary>
+    [GeneratedRegex("""\\?["']|\\(?<plain>.)""", RegexOptions.CultureInvariant)]
+    private static partial Regex EscapeOrQuote();
 
     /// <summary>
     /// A program setting's value that is not a filter's: as <see cref="CommandReaches"/>, or <see cref="SshCommand"/>'s reading of one <c>ssh</c>

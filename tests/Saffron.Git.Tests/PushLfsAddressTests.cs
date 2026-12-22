@@ -146,6 +146,15 @@ public sealed class PushLfsAddressTests : IDisposable
     }
 
     [Fact]
+    public async Task No_host_is_named_when_the_file_sets_the_scheme_too()
+    {
+        (CommitPlace place, ConfigBaseline from) = Made(atBase: null);
+        Write(place, "[lfs]\n\tgitprotocol = http\n\turl = https://lfs.example.invalid/a\n");
+
+        (await PushAsync(place, from)).ShouldBe(Refused(null));
+    }
+
+    [Fact]
     public async Task A_scheme_with_nothing_to_compare_with_refuses_and_an_include_could_set_one()
     {
         (CommitPlace place, ConfigBaseline from) = Made("[lfs]\n\tgitprotocol = http\n");

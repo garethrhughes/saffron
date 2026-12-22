@@ -426,8 +426,7 @@ public sealed partial class GitTool
     /// (<c>GIT_NO_LAZY_FETCH</c>, in a partial clone too), and git-lfs's filter reads and writes files alone when it cleans one.
     /// </summary>
     private static bool IsServerProgramKey(string key) =>
-        key.Equals("core.sshcommand", StringComparison.OrdinalIgnoreCase) || key.Equals("core.askpass", StringComparison.OrdinalIgnoreCase)
-        || key.StartsWith("credential.", StringComparison.OrdinalIgnoreCase);
+        GitConfigScan.ServerProgramKeys.Contains(key) || key.StartsWith("credential.", StringComparison.OrdinalIgnoreCase);
 
     private const int MostSettingCharacters = 100;
 

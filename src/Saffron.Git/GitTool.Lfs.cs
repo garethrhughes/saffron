@@ -41,7 +41,7 @@ public sealed partial class GitTool
             return null;
         }
 
-        return new GitPushRefused(PushCodes.LfsAddressChanged, Reason: null) { LfsHost = address is null ? null : PushUrls.Where(address).Host };
+        return new GitPushRefused(PushCodes.LfsAddressChanged, Reason: null) { LfsHost = address is null || setsScheme ? null : PushUrls.Where(address).Host };
     }
 
     /// <summary>Whether the project's file decides the address, and the address; null when it cannot be known from the file alone.</summary>

@@ -604,14 +604,25 @@ public sealed partial class GitTool : IGitTool
     /// <summary>
     /// Whether a filter with one of <paramref name="variables"/> is where an agent can write, takes its code from there or is named by a file
     /// there (the commit's own look). A driver the repository defines itself is emptied on every such call, so it is passed over.
+    /// When a checkout runs one, <c>core.sshCommand</c> and <c>core.askPass</c> are looked at too: git-lfs runs them to fetch a file it does not have.
     /// </summary>
-    private static bool FiltersReach(ConfigFacts config, AgentTrees trees, string[] variables) => config.FilterPrograms.Any(entry =>
+    private static bool FiltersReach(ConfigFacts config, AgentTrees trees, string[] variables)
+    {
+        ConfigEntry[] run = [.. config.FilterPrograms.Where(entry => Runs(entry, config, variables))];
+        return run.Any(entry => Reaches(entry, trees, WorkTreeReach.FilterReaches))
+            || (run.Length > 0 && ReferenceEquals(variables, CheckoutFilters)
+                && config.ServerPrograms.Any(entry => Reaches(entry, trees, (value, at) => WorkTreeReach.ProgramReaches(value, at) || FolderSearch.TakesCode(value))));
+    }
+
+    private static bool Reaches(ConfigEntry entry, AgentTrees trees, Func<string, AgentTrees, bool> valueReaches) =>
+        InTree(FileOf(entry.Origin), trees) || trees.Checkouts.Prepend(trees.RunsIn).Any(folder => valueReaches(entry.Value!, trees.At(folder)));
+
+    private static bool Runs(ConfigEntry entry, ConfigFacts config, string[] variables)
     {
         int last = entry.Key.LastIndexOf('.');
         string driver = entry.Key[(entry.Key.IndexOf('.', StringComparison.Ordinal) + 1)..last];
-        return variables.Contains(entry.Key[(last + 1)..], StringComparer.OrdinalIgnoreCase) && !config.LocalFilterDrivers.Contains(driver, StringComparer.Ordinal)
-            && (InTree(FileOf(entry.Origin), trees) || trees.Checkouts.Prepend(trees.RunsIn).Any(folder => WorkTreeReach.FilterReaches(entry.Value!, trees.At(folder))));
-    });
+        return variables.Contains(entry.Key[(last + 1)..], StringComparer.OrdinalIgnoreCase) && !config.LocalFilterDrivers.Contains(driver, StringComparer.Ordinal);
+    }
 
     private static AgentTrees TreesOf(WorktreeRecord worktree) => AgentTrees.Of(worktree.Path, AdministrativeFolder(worktree), worktree.CommonDirectory, worktree.Checkout);
 

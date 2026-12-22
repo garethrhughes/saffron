@@ -47,6 +47,9 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
     /// </summary>
     public IReadOnlyList<ConfigEntry> FilterPrograms { get; init; } = [];
 
+    /// <summary>Every <c>core.sshCommand</c> and <c>core.askPass</c>, as <see cref="FilterPrograms"/>: a filter that calls a server may run them. Never logged.</summary>
+    public IReadOnlyList<ConfigEntry> ServerPrograms { get; init; } = [];
+
     /// <summary>
     /// The keys, <c>lfs.url</c>, <c>lfs.pushurl</c>, <c>lfs.gitprotocol</c> and a remote's <c>lfsurl</c> and <c>lfspushurl</c>, that some file git reads for itself gives
     /// a value (not Saffron's command line): git-lfs takes them before the project's own <c>.lfsconfig</c>.
@@ -88,6 +91,9 @@ public static class GitConfigScan
 
     /// <summary>The variables of a filter driver that name a program.</summary>
     internal static readonly string[] FilterVariables = ["clean", "smudge", "process"];
+
+    /// <summary>What a program calling a server for git runs, besides a credential helper, which Saffron's own pairs empty.</summary>
+    internal static readonly HashSet<string> ServerProgramKeys = new(StringComparer.OrdinalIgnoreCase) { "core.sshcommand", "core.askpass" };
 
     private const string HookPrefix = "hook.";
     private const string HookCommandVariable = "command";
@@ -136,6 +142,7 @@ public static class GitConfigScan
         bool repositoryHooks = false;
         List<string> hookCommands = [];
         List<ConfigEntry> filterPrograms = [];
+        List<ConfigEntry> serverPrograms = [];
         HashSet<string> lfsAddresses = new(StringComparer.Ordinal);
         foreach (ConfigEntry entry in entries)
         {
@@ -144,6 +151,11 @@ public static class GitConfigScan
             if (scope != CommandScope && !string.IsNullOrEmpty(value) && LfsAddressEnds.Any(end => key.EndsWith(end, StringComparison.Ordinal)))
             {
                 lfsAddresses.Add(key);
+            }
+
+            if (scope != CommandScope && !string.IsNullOrEmpty(value) && ServerProgramKeys.Contains(key))
+            {
+                serverPrograms.Add(entry);
             }
 
             if (scope != CommandScope && key.StartsWith(HookPrefix, StringComparison.OrdinalIgnoreCase))
@@ -210,6 +222,7 @@ public static class GitConfigScan
             HasConfigHooks = configHooks,
             HookCommands = hookCommands,
             FilterPrograms = filterPrograms,
+            ServerPrograms = serverPrograms,
             LfsAddressKeys = lfsAddresses,
             RepositoryHasConfigHooks = repositoryHooks,
         };

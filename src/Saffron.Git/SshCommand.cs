@@ -81,7 +81,7 @@ internal static partial class SshCommand
         return false;
     }
 
-    /// <summary><c>NAME=value</c> or <c>NAME value</c>. One that cannot be read reaches.</summary>
+    /// <summary><c>NAME=value</c> or <c>NAME value</c>. One that cannot be read reaches, and so does a file ssh loads whose name it works out itself.</summary>
     private static bool OptionReaches(string option, AgentTrees trees, Func<string, bool> commandReaches)
     {
         Match read = NameAndValue().Match(option);
@@ -94,7 +94,8 @@ internal static partial class SshCommand
         string value = read.Groups["value"].Value;
         return CommandOptions.Contains(name)
             ? commandReaches(name.Equals("Match", StringComparison.OrdinalIgnoreCase) ? value.Replace("exec", ";", StringComparison.OrdinalIgnoreCase) : value)
-            : ValueWord().Matches(value).Select(word => word.Groups["one"].Value).Any(word => LoadedOptions.Contains(name) ? FileReaches(word, trees) : PathReaches(word, trees));
+            : (LoadedOptions.Contains(name) && value.AsSpan().ContainsAny("%$*?["))
+                || ValueWord().Matches(value).Select(word => word.Groups["one"].Value).Any(word => LoadedOptions.Contains(name) ? FileReaches(word, trees) : PathReaches(word, trees));
     }
 
     /// <summary>A path ssh expands itself: <c>~</c>, <c>%d</c> and <c>${HOME}</c> are the user's home folder.</summary>

@@ -136,6 +136,9 @@ internal static partial class FileNameAsCode
                         : program is "." or "source" || Shells.Contains(program) ? TakesName(rest, ShellValue(), ShellCode())
                         : Python().IsMatch(program) ? TakesName(rest, PythonValue(), PythonCode())
                         : program == "perl" ? TakesName(rest, PerlValue(), PerlCode())
+                        : program == "sed" ? TakesName(rest, SedValue(), SedCode())
+                        : program == "php" ? TakesName(rest, PhpValue(), PhpCode())
+                        : Lua().IsMatch(program) ? TakesName(rest, LuaValue(), Never())
                         : program == "ruby" ? TakesName(rest, RubyValue(), RubyCode())
                         : program is "node" or "nodejs" && TakesName(rest, NodeValue(), NodeCode()));
             }
@@ -240,6 +243,28 @@ internal static partial class FileNameAsCode
 
     [GeneratedRegex(@"\A(?:-pe|-e|-p|--eval|--print)(?:=(?<code>.*))?\z", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex NodeCode();
+
+    [GeneratedRegex(@"\A(?:-l|--line-length)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex SedValue();
+
+    [GeneratedRegex(@"\A(?:-[nErsuz]*[ef]|--expression=?|--file=?)(?<code>.*)\z", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex SedCode();
+
+    [GeneratedRegex(@"\A-[dcztS]\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PhpValue();
+
+    [GeneratedRegex(@"\A-[nq]*[rfBRFE](?<code>.*)\z", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex PhpCode();
+
+    [GeneratedRegex(@"\Alua(?:jit)?[0-9.]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Lua();
+
+    /// <summary>Lua's code does not take its script's place: both run.</summary>
+    [GeneratedRegex(@"\A-[el]\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LuaValue();
+
+    [GeneratedRegex(@"(?!)", RegexOptions.CultureInvariant)]
+    private static partial Regex Never();
 
     [GeneratedRegex(@"\A-F\z", RegexOptions.CultureInvariant)]
     private static partial Regex AwkValue();

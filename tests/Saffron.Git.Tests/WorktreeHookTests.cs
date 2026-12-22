@@ -204,6 +204,33 @@ public sealed class WorktreeHookTests : IDisposable
         (Directory.Exists(path), ListedBranches(facts.TopLevel), _sandbox.MarkersLeft().Count).ShouldBe((false, "", 0));
     }
 
+    /// <summary>git-lfs, fetching a file it does not have, runs these; without such a filter a checkout runs neither.</summary>
+    [Theory]
+    [InlineData("core.sshCommand", "smudge", "PLANTED -x", true)]
+    [InlineData("core.askPass", "process", "PLANTED", true)]
+    [InlineData("core.sshCommand", "smudge", "python3 -m x", true)]
+    [InlineData("core.sshCommand", "smudge", "ssh -i ~/.ssh/work", false)]
+    [InlineData("core.sshCommand", "clean", "PLANTED", false)]
+    public async Task What_a_checkouts_filter_uses_to_reach_a_server_is_looked_at_too(string key, string variable, string value, bool isRefused)
+    {
+        (GitTool tool, RepositoryFacts facts, string path) = await FilteredAsync();
+        Filter(variable, variable == "smudge" ? "cat" : _sandbox.MarkerScript("filter-user"));
+        _sandbox.Git(facts.TopLevel, "config", "--global", key, value.Replace("PLANTED", Planted(facts.TopLevel), StringComparison.Ordinal));
+
+        Task<WorktreeRecord> making = tool.AddWorktreeAsync(facts, "t1", path, Branch, "refs/heads/main", Token);
+
+        if (isRefused)
+        {
+            (await Should.ThrowAsync<GitOperationException>(() => making)).Code.ShouldBe(WorktreeCodes.FiltersReachTree);
+        }
+        else
+        {
+            await making;
+        }
+
+        (Directory.Exists(path), _sandbox.MarkersLeft().Count).ShouldBe((!isRefused, 0));
+    }
+
     [Fact]
     public async Task A_clean_filter_a_checkout_never_runs_does_not_refuse_the_new_worktree()
     {
