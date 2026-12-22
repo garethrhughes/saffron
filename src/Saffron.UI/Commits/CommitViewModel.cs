@@ -48,6 +48,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     // Feature 0036: the thread's pull request as last shown, whether a pasted token is saved, and the editor's draft round.
     private PullRequestView? _opened;
+
+    // Issue #53: the newest PullRequestChanged and how many there have been. Written on the UI thread; a read counts from any thread.
+    private PullRequestView? _changedPullRequest;
+    private int _pullRequestChanges;
     private bool _tokenSaved;
     private int _pullRequestDraftRound;
     private bool _pullRequestDraftAsked;
@@ -261,11 +265,19 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The thread's pull request changed (on the UI thread): opened, its checks, its merge watch (feature 0036; the thread's
-    /// <see cref="PullRequestChanged"/>). The panel shows it at once, without reading the state again.
+    /// <see cref="PullRequestChanged"/>). The panel shows it at once, without reading the state again, and a read of the state that
+    /// had already begun does not take it away (issue #53).
     /// </summary>
     public void ShowPullRequest(PullRequestView view)
     {
         ArgumentNullException.ThrowIfNull(view);
+        _changedPullRequest = view;
+        Interlocked.Increment(ref _pullRequestChanges);
+        ShowOpened(view);
+    }
+
+    private void ShowOpened(PullRequestView view)
+    {
         bool offered = IsOffered;
         _opened = view;
         if (_state is { } state)
@@ -585,6 +597,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Counted before the read begins: what changed by then is in it, and what changes from here on may not be.
+        int changesBefore = Volatile.Read(ref _pullRequestChanges);
         CommitState? state = null;
         ReviewRuleView? rule = null;
         HostTokenState? tokenState = null;
@@ -622,7 +636,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
             if (state is not null)
             {
-                Apply(state);
+                // Issue #53: the pull request changed while the state was read, so the read may be older than the change. The change
+                // stays: were the read the newer one, its own change is on its way too.
+                Apply(changesBefore != _pullRequestChanges && _changedPullRequest is { } changed
+                    ? state with { PullRequest = state.PullRequest with { Opened = changed, RemoveWhenMerged = changed.RemoveWhenMerged } }
+                    : state);
             }
 
             ApplyRule(rule);
@@ -1402,7 +1420,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             case PullRequestOpened opened:
                 OpenedLine = opened.PullRequest.AlreadyOpen ? CommitSentences.AlreadyOpen(opened.PullRequest.Number) : CommitSentences.OpenedPullRequest(opened.PullRequest.Number);
-                ShowPullRequest(opened.PullRequest);
+                ShowOpened(opened.PullRequest);
                 Announced?.Invoke(OpenedLine);
                 break;
             case PullRequestRefused refused:

@@ -75,18 +75,39 @@ public sealed class FakeCommitService : ICommitService
         }
     }
 
-    public Task<CommitState> ReadStateAsync(ThreadId thread, CancellationToken cancellationToken)
+    /// <summary>
+    /// Holds the next read, once: it takes the state as it is then, and gives it back only when this completes, as a read that git makes
+    /// slow does (issue #53). <see cref="ReadHeld"/> says when the state was taken.
+    /// </summary>
+    public TaskCompletionSource? ReadHold { get; set; }
+
+    /// <summary>Completed when a held read has taken its state.</summary>
+    public TaskCompletionSource ReadHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<CommitState> ReadStateAsync(ThreadId thread, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _reads);
         if (ReadFailure is { } failure)
         {
-            return Task.FromException<CommitState>(failure);
+            throw failure;
         }
 
+        CommitState read;
+        TaskCompletionSource? hold;
         lock (_gate)
         {
-            return Task.FromResult(_states.TryGetValue(thread, out CommitState? state) ? state : CommitState.Without(thread, CommitUnavailable.NotFound));
+            read = _states.TryGetValue(thread, out CommitState? state) ? state : CommitState.Without(thread, CommitUnavailable.NotFound);
+            hold = ReadHold;
+            ReadHold = null;
         }
+
+        if (hold is not null)
+        {
+            ReadHeld.TrySetResult();
+            await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return read;
     }
 
     /// <summary>The thread's pull request, joined as the engine joins them (feature 0036): a push with a pull request asked for opens it.</summary>

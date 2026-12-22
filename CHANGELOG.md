@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A pull request no longer vanishes from the Commit panel.** If its checks or its merge changed while the panel was still reading the project, the link and checks line could disappear until the thread was read again. The newer news now stays.
 - **A failing check cut short no longer passes.** A check that was killed, timed out or crashed was passed if the failures it had printed were there before your change. Now it isn't, for pytest, Go, cargo, Node, Jest, Vitest and .NET, and its summary says why it wasn't judged against the baseline.
 - **A lost result never passes.** If Saffron can't tell how a command ended, it says so and counts it as failed: the agent is told to run it again, and a workflow's check stops with Retry. A command killed outright or replaced by another program now always reports its own exit code.
 - **A broken emoji in a tool call no longer ends the run.** When the file name, search or command an agent gave held an emoji cut in two, Saffron stopped the run with an error. It now reads the text Claude Code really uses, and the run goes on.

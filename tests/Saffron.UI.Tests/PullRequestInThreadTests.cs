@@ -38,6 +38,45 @@ public sealed class PullRequestInThreadTests
         harness.Ui.Run(() => (thread.Commit.PullRequestLinkText, thread.Commit.ChecksText)).ShouldBe(("#12 on GitHub", "All 3 checks passed"));
     }
 
+    /// <summary>Issue #53: the panel's read of the commit began before the change and ended after it, so what it read is older than the change.</summary>
+    [Fact]
+    public async Task A_read_that_began_before_a_pull_request_change_does_not_take_it_away()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        TaskCompletionSource read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Commits.ReadHold = read;
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await world.Commits.ReadHeld.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        world.Threads.Publish(Fixtures.MainThread, new PullRequestChanged(Open12 with { Checks = new ChecksLine(ChecksStatus.Passed, 3, 3, 0, 0, []) }));
+        await harness.Ui.Until(() => thread.Commit.HasPullRequest);
+        read.SetResult();
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+
+        harness.Ui.Run(() => (thread.Commit.PullRequestLinkText, thread.Commit.ChecksText)).ShouldBe(("#12 on GitHub", "All 3 checks passed"));
+    }
+
+    /// <summary>The other side of issue #53: a read that begins after a change knows at least as much, so what it says is shown.</summary>
+    [Fact]
+    public async Task A_read_that_began_after_a_pull_request_change_is_shown()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+        world.Threads.Publish(Fixtures.MainThread, new PullRequestChanged(Open12));
+        await harness.Ui.Until(() => thread.Commit.HasPullRequest);
+
+        world.Commits.Change(Fixtures.MainThread, state => state with
+        {
+            PullRequest = state.PullRequest with { Opened = Open12 with { Checks = new ChecksLine(ChecksStatus.Passed, 3, 3, 0, 0, []) } },
+        });
+        await harness.Ui.RunAsync(thread.Commit.RefreshAsync);
+
+        harness.Ui.Run(() => thread.Commit.ChecksText).ShouldBe("All 3 checks passed");
+    }
+
     [Fact]
     public async Task An_opened_pull_request_draws_a_row_with_its_number()
     {
