@@ -13,6 +13,9 @@ public sealed partial class GitTool
 {
     private const string LfsConfigFile = ".lfsconfig";
 
+    /// <summary>The scheme git-lfs gives a <c>git://</c> address, whoever set that address; the one other key it takes from the file that moves an upload.</summary>
+    private const string GitScheme = "lfs.gitprotocol";
+
     /// <summary>
     /// The refusal of a push whose large files the project's file sends elsewhere, unless the file says what it said at <paramref name="baseline"/>;
     /// null when the push may be made. An include refuses, changed or not: git-lfs follows it to a file that is not compared.
@@ -26,7 +29,14 @@ public sealed partial class GitTool
         }
 
         (bool chosen, string? address) = LfsAddress(now, config, remote);
-        if (!chosen || (address is not null && await ReadLfsBaselineAsync(git, baseline, cancellationToken).ConfigureAwait(false) is { } before && before.Entries.SequenceEqual(now.Entries)))
+        bool setsScheme = !config.LfsAddressKeys.Contains(GitScheme) && (now.ReadsMore || now.Values(GitScheme).Length > 0);
+        if (!chosen && !setsScheme)
+        {
+            return null;
+        }
+
+        LfsConfig? before = now.ReadsMore ? null : await ReadLfsBaselineAsync(git, baseline, cancellationToken).ConfigureAwait(false);
+        if (before is not null && (chosen ? before.Entries.SequenceEqual(now.Entries) : before.Values(GitScheme).SequenceEqual(now.Values(GitScheme))))
         {
             return null;
         }
@@ -49,7 +59,7 @@ public sealed partial class GitTool
                 return (true, null);
             }
 
-            string?[] set = isFiles ? [.. file.Entries.Where(entry => string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase)).Select(entry => entry.Value)] : [];
+            string?[] set = isFiles ? file.Values(key) : [];
             if (set.Length > 0)
             {
                 return (true, set[^1] ?? string.Empty);
@@ -107,6 +117,8 @@ public sealed partial class GitTool
     /// <param name="ReadsMore">It includes another file, or could not be read here as git-lfs would.</param>
     private sealed record LfsConfig(IReadOnlyList<KeyValuePair<string, string?>> Entries, bool ReadsMore)
     {
+        public string?[] Values(string key) => [.. Entries.Where(entry => string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase)).Select(entry => entry.Value)];
+
         public static LfsConfig Unknown { get; } = new([], ReadsMore: true);
 
         public static LfsConfig Of(GitRun read)

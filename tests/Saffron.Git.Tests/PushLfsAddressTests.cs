@@ -118,6 +118,44 @@ public sealed class PushLfsAddressTests : IDisposable
         (outcome is GitPushed).ShouldBe(isPushed);
     }
 
+    // lfs.gitprotocol is the scheme git-lfs gives a git:// address, wherever that address came from.
+    [Theory]
+    [InlineData(null, "http", null, false)]
+    [InlineData("https", "http", null, false)]
+    [InlineData("http", "http", null, true)]
+    [InlineData(null, "http", "https", true)]
+    public async Task A_scheme_for_git_addresses_that_changed_refuses_the_push_unless_the_user_set_one(string? atBase, string now, string? users, bool isPushed)
+    {
+        static string File(string scheme) => $"[lfs]\n\tgitprotocol = {scheme}\n";
+        (CommitPlace place, ConfigBaseline from) = Made(atBase is null ? null : File(atBase));
+        _sandbox.Git(place.WorkTree, "config", "--global", "lfs.url", "https://mine.invalid/a");
+        if (users is not null)
+        {
+            _sandbox.Git(place.WorkTree, "config", "--global", "lfs.gitprotocol", users);
+        }
+
+        Write(place, File(now) + "\tfetchexclude = a\n");
+
+        GitPushOutcome outcome = await PushAsync(place, from);
+
+        (outcome is GitPushed).ShouldBe(isPushed);
+        if (!isPushed)
+        {
+            outcome.ShouldBe(Refused(null));
+        }
+    }
+
+    [Fact]
+    public async Task A_scheme_with_nothing_to_compare_with_refuses_and_an_include_could_set_one()
+    {
+        (CommitPlace place, ConfigBaseline from) = Made("[lfs]\n\tgitprotocol = http\n");
+        (await PushAsync(place, from: null)).ShouldBe(Refused(null));
+
+        _sandbox.Git(place.WorkTree, "config", "--global", "lfs.pushurl", "https://mine.invalid/a");
+        Write(place, "[include]\n\tpath = more\n");
+        (await PushAsync(place, from)).ShouldBe(Refused(null));
+    }
+
     [Theory]
     [InlineData("index")]
     [InlineData("head")]

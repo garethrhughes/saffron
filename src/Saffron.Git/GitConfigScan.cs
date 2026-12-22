@@ -48,7 +48,7 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
     public IReadOnlyList<ConfigEntry> FilterPrograms { get; init; } = [];
 
     /// <summary>
-    /// The keys, <c>lfs.url</c> and <c>lfs.pushurl</c> and a remote's <c>lfsurl</c> and <c>lfspushurl</c>, that some file git reads for itself gives
+    /// The keys, <c>lfs.url</c>, <c>lfs.pushurl</c>, <c>lfs.gitprotocol</c> and a remote's <c>lfsurl</c> and <c>lfspushurl</c>, that some file git reads for itself gives
     /// a value (not Saffron's command line): git-lfs takes them before the project's own <c>.lfsconfig</c>.
     /// </summary>
     public IReadOnlySet<string> LfsAddressKeys { get; init; } = new HashSet<string>(StringComparer.Ordinal);
@@ -84,7 +84,7 @@ public static class GitConfigScan
     private static readonly HashSet<string> UserScopes = new(StringComparer.Ordinal) { "system", "global" };
 
     /// <summary>How the keys end that say where git-lfs sends files; git prints section and variable in lower case.</summary>
-    private static readonly string[] LfsAddressEnds = ["lfs.url", "lfs.pushurl", ".lfsurl", ".lfspushurl"];
+    private static readonly string[] LfsAddressEnds = ["lfs.url", "lfs.pushurl", "lfs.gitprotocol", ".lfsurl", ".lfspushurl"];
 
     /// <summary>The variables of a filter driver that name a program.</summary>
     internal static readonly string[] FilterVariables = ["clean", "smudge", "process"];

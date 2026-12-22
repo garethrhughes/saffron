@@ -226,8 +226,9 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 ## Amendment 5 (accepted on record, 2026-12-23): a filter's file name, lists of paths, and where git-lfs sends files
 
 1. **`%f` is a file name an agent chooses.** Git writes it in its own single quotes and hands the line to a shell, so a filter with `%f`
-   inside quotes, after a backslash, or as a shell's script (`sh -c %f`, `eval`) is refused, and so is a `sed` script that holds it. A plain `%f`, as in
-   `git-lfs clean -- %f`, is fine.
+   inside quotes, after a backslash, or as a shell's script (`sh -c %f`, `eval`) is refused, and so is a `sed` script with any `%`. So is `%f` as the
+   program itself, as the script of a shell, `.`, `source`, Python, perl, ruby, node or awk, or as the code after their `-c`, `-e` and the
+   like. A plain `%f`, as in `git-lfs clean -- %f`, is fine.
 2. **A list of paths in one value** is judged as a whole and part by part, at `:`, `,` and `;`. The variables that decide what is loaded
    now include `HOME`, `XDG_CONFIG_HOME`, `GNUPGHOME`, `ENV`, `GIT_CONFIG_SYSTEM`, `LUA_PATH`, `DOTNET_STARTUP_HOOKS`, `JDK_JAVA_OPTIONS`, and `GIT_SSH` and
    `GIT_SSH_COMMAND`, which are read as commands: a bare `ssh` stays allowed.
@@ -235,6 +236,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    else `HEAD`, and for each key the user's own configuration wins (its documentation and source; not run here). It uploads to `lfs.pushurl`, else
    `lfs.url`, else the remote's `lfspushurl` (never from this file), else its `lfsurl`. When the project's file decides, its settings must be
    those of the thread's base commit, or of a My checkout thread's first snapshot; else the push is refused with `lfs_address_changed`,
-   naming the host alone. Comments and line ends do not count.
+   naming the host alone. Comments and line ends do not count. `lfs.gitprotocol`, the scheme git-lfs gives a `git://` address, is compared by
+   itself whoever set the address. No other key git-lfs takes from the file moves an upload.
 4. **Refused, changed or not:** a file with an `include`, which git-lfs follows and Saffron does not; a link; one git cannot read. With no
    base to compare with, an address refuses too. A file unchanged since the base is used as in a terminal.

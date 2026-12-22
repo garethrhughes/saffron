@@ -129,66 +129,19 @@ internal static partial class WorkTreeReach
     public static bool FilterReaches(string command, AgentTrees trees)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (ReadsPathAsCode(command))
+        if (FileNameAsCode.Reads(command))
         {
             return true;
         }
 
         Match known = KnownFilter().Match(command);
-        if (!known.Success && Sed().Match(command) is { Success: true } sed && !HasPath(sed.Groups["script"].Value) && Substitution().IsMatch(sed.Groups["script"].Value))
+        if (!known.Success && Sed().Match(command) is { Success: true } sed && !sed.Groups["script"].Value.Contains('%', StringComparison.Ordinal) && Substitution().IsMatch(sed.Groups["script"].Value))
         {
             known = sed;
         }
 
         return known.Success ? CommandReaches(known.Groups["program"].Value, trees) : CommandReaches(command, trees) || FolderSearch.TakesCode(command);
     }
-
-    /// <summary>
-    /// Git writes <c>%f</c>, the file's path, in single quotes of its own and hands the line to a shell. Where the user's quotes are already
-    /// open, or after a backslash, git's close them, and a file's name is read as shell code; the same when a shell is given the path as its
-    /// script (<c>sh -c %f</c>, <c>eval</c>). An agent chooses the name.
-    /// </summary>
-    private static bool ReadsPathAsCode(string command)
-    {
-        char quote = '\0';
-        for (int index = 0; index < command.Length; index++)
-        {
-            char one = command[index];
-            if (one == '%' && index + 1 < command.Length)
-            {
-                if (command[index + 1] == 'f' && quote != '\0')
-                {
-                    return true;
-                }
-
-                index++; // `%%` is one plain percent sign.
-            }
-            else if (one == '\\' && quote != '\'')
-            {
-                if (HasPath(command[(index + 1)..Math.Min(index + 3, command.Length)]))
-                {
-                    return true;
-                }
-
-                index++;
-            }
-            else if (quote == '\0' && one is '\'' or '"')
-            {
-                quote = one;
-            }
-            else if (one == quote)
-            {
-                quote = '\0';
-            }
-        }
-
-        return ShellReadsPath().IsMatch(command);
-    }
-
-    private static bool HasPath(string text) => text.Replace("%%", string.Empty, StringComparison.Ordinal).Contains("%f", StringComparison.Ordinal);
-
-    [GeneratedRegex(@"(?<![\w./-])eval\s.*%f|\s-[A-Za-z]*c\s+%f", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
-    private static partial Regex ShellReadsPath();
 
     [GeneratedRegex("""\A"?(?<program>(?:[A-Za-z0-9._/~-]*/)?git-(?:lfs|crypt))"?(?: +[A-Za-z0-9%=_-]+)*\z""", RegexOptions.CultureInvariant)]
     private static partial Regex KnownFilter();
