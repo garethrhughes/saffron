@@ -17,7 +17,13 @@ public abstract record StreamLine;
 public sealed record InitLine(
     string? Cwd, string? SessionId, string? Version,
     IReadOnlyList<McpServer>? McpServers, IReadOnlyList<string>? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
-    IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null, IReadOnlyList<string>? Agents = null) : StreamLine;
+    IReadOnlyList<PluginEntry>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null, IReadOnlyList<string>? Agents = null) : StreamLine;
+
+/// <summary>
+/// One entry of <c>init.plugins</c> (issue #38). <paramref name="Path"/> is where it was loaded from and <paramref name="Source"/>
+/// its <c>name@origin</c>; each is null when the field is missing or is not a string.
+/// </summary>
+public sealed record PluginEntry(string Name, string? Path, string? Source);
 
 /// <summary>One entry of <c>init.mcp_servers</c>.</summary>
 public sealed record McpServer(string Name, string Status);
@@ -83,12 +89,18 @@ public static class StreamLineParser
 {
     private const string NotLoggedIn = "Not logged in";
 
+    /// <summary>
+    /// A key given twice makes the line unreadable: which of the two counts is a reader's choice, so neither is trusted (issue #38,
+    /// where the last of two plugin paths would have been believed). No recorded line of any tested CLI holds one.
+    /// </summary>
+    private static readonly JsonDocumentOptions LineOptions = new() { AllowDuplicateProperties = false };
+
     public static StreamLine Parse(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
         try
         {
-            using JsonDocument document = JsonDocument.Parse(line);
+            using JsonDocument document = JsonDocument.Parse(line, LineOptions);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
@@ -107,11 +119,17 @@ public static class StreamLineParser
                 _ => new OtherLine(),
             };
         }
-        catch (JsonException)
+        catch (Exception failure) when (IsUnreadable(failure))
         {
             return new UnparseableLine();
         }
     }
+
+    /// <summary>
+    /// Not JSON, JSON with a key given twice, or JSON holding half a surrogate pair, which the reader accepts and then throws
+    /// <see cref="InvalidOperationException"/> for when its text is asked for (issue #38).
+    /// </summary>
+    private static bool IsUnreadable(Exception failure) => failure is JsonException or InvalidOperationException;
 
     /// <summary>The line's <c>type</c>, or null when it is not a JSON object with one.</summary>
     public static string? TypeOf(string line)
@@ -119,10 +137,10 @@ public static class StreamLineParser
         ArgumentNullException.ThrowIfNull(line);
         try
         {
-            using JsonDocument document = JsonDocument.Parse(line);
+            using JsonDocument document = JsonDocument.Parse(line, LineOptions);
             return document.RootElement.ValueKind == JsonValueKind.Object ? Text(document.RootElement, "type") : null;
         }
-        catch (JsonException)
+        catch (Exception failure) when (IsUnreadable(failure))
         {
             return null;
         }
@@ -133,7 +151,7 @@ public static class StreamLineParser
 
     private static InitLine Init(JsonElement root)
     {
-        List<string>? plugins = null;
+        List<PluginEntry>? plugins = null;
         if (root.TryGetProperty("plugins", out JsonElement listed) && listed.ValueKind == JsonValueKind.Array)
         {
             plugins = [];
@@ -146,7 +164,7 @@ public static class StreamLineParser
                     break;
                 }
 
-                plugins.Add(name);
+                plugins.Add(new PluginEntry(name, Text(plugin, "path"), Text(plugin, "source")));
             }
         }
 
@@ -238,7 +256,9 @@ public static class StreamLineParser
                             return new UnparseableLine();
                         }
 
-                        toolUses.Add(new ToolUseBlock(id, name, input.GetRawText()));
+                        // Where the model wrote half a surrogate pair the CLI acts on U+FFFD but writes the half itself here (seen
+                        // on every tested version and 2.1.355, issue #59). The call is judged by the text the CLI acts on.
+                        toolUses.Add(new ToolUseBlock(id, name, WithoutHalfPairs(input.GetRawText())));
                         break;
                     default:
                         break;
@@ -291,7 +311,10 @@ public static class StreamLineParser
         return results.Count == 0 ? new OtherLine() : new ToolResultLine(results);
     }
 
-    /// <summary><c>content</c> as a string, or as a list whose text blocks are joined and whose other blocks are counted.</summary>
+    /// <summary>
+    /// <c>content</c> as a string, or as a list whose text blocks are joined and whose other blocks are counted. Text that holds
+    /// half a surrogate pair is still read (<see cref="ResultText"/>), so the tripwire sees the result it came in.
+    /// </summary>
     private static (string Text, int Omitted) ResultContent(JsonElement block)
     {
         if (!block.TryGetProperty("content", out JsonElement content))
@@ -301,7 +324,7 @@ public static class StreamLineParser
 
         if (content.ValueKind == JsonValueKind.String)
         {
-            return (content.GetString()!, 0);
+            return (ResultText(content), 0);
         }
 
         if (content.ValueKind != JsonValueKind.Array)
@@ -313,9 +336,10 @@ public static class StreamLineParser
         int omitted = 0;
         foreach (JsonElement part in content.EnumerateArray())
         {
-            if (part.ValueKind == JsonValueKind.Object && Text(part, "type") == "text" && Text(part, "text") is string text)
+            if (part.ValueKind == JsonValueKind.Object && part.TryGetProperty("type", out JsonElement type) && type.ValueKind == JsonValueKind.String && ResultText(type) == "text"
+                && part.TryGetProperty("text", out JsonElement text) && text.ValueKind == JsonValueKind.String)
             {
-                parts.Add(text);
+                parts.Add(ResultText(text));
             }
             else
             {
@@ -324,6 +348,59 @@ public static class StreamLineParser
         }
 
         return (string.Join('\n', parts), omitted);
+    }
+
+    /// <summary>
+    /// A JSON string's text, with each half of a surrogate pair that has lost its other half drawn as U+FFFD. The rest is kept as it
+    /// is: a listing is checked for paths outside the folder, so none of it may be dropped.
+    /// </summary>
+    private static string ResultText(JsonElement value)
+    {
+        try
+        {
+            return value.GetString()!;
+        }
+        catch (InvalidOperationException)
+        {
+            using JsonDocument whole = JsonDocument.Parse(WithoutHalfPairs(value.GetRawText()));
+            return whole.RootElement.GetString()!;
+        }
+    }
+
+    /// <summary>The raw JSON with every unpaired surrogate escape made <c>\uFFFD</c>. An escaped backslash before a <c>u</c> is not one.</summary>
+    private static string WithoutHalfPairs(string raw)
+    {
+        const int EscapeLength = 6;
+        if (!raw.Contains("\\u", StringComparison.Ordinal))
+        {
+            return raw;
+        }
+
+        System.Text.StringBuilder readable = new(raw.Length);
+        int at = 0;
+        while (at < raw.Length)
+        {
+            int length = raw[at] != '\\' ? 1 : raw[at + 1] == 'u' ? EscapeLength : 2;
+            if (length == EscapeLength && char.IsSurrogate(Unit(at)))
+            {
+                bool paired = char.IsHighSurrogate(Unit(at)) && raw.AsSpan(at + EscapeLength).StartsWith("\\u", StringComparison.Ordinal) && char.IsLowSurrogate(Unit(at + EscapeLength));
+                if (!paired)
+                {
+                    readable.Append("\\uFFFD");
+                    at += EscapeLength;
+                    continue;
+                }
+
+                length = 2 * EscapeLength;
+            }
+
+            readable.Append(raw, at, length);
+            at += length;
+        }
+
+        return readable.ToString();
+
+        char Unit(int escape) => (char)ushort.Parse(raw.AsSpan(escape + 2, 4), System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>The <c>permission_decision.decision</c> of the line's <c>tool_result_meta</c> entry for the call, if there is one.</summary>

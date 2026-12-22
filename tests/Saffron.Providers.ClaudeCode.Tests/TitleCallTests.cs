@@ -172,6 +172,20 @@ public sealed class TitleCallTests : IDisposable
         _fixture.Launcher.Starts.ShouldBeEmpty();
     }
 
+    /// <summary>Issue #38: the title call's init is held to the same check as a turn's, so a plugin that is not the CLI's own ends it.</summary>
+    [Fact]
+    public async Task A_plugin_that_is_not_the_clis_own_ends_the_title_call()
+    {
+        _fixture.Launcher.EnqueueFor(start =>
+        {
+            string session = SessionOf(start);
+            string init = Recorded.Init(session, start.WorkingDirectory).Replace("\"source\":\"cc-plugin-privacy@builtin\"", "\"source\":\"cc-plugin-privacy@market\"", StringComparison.Ordinal);
+            return [init, .. Recorded.Lines("completed", session, start.WorkingDirectory)];
+        });
+
+        (await CallAsync()).ShouldBe(new TitleReply(null, "init_plugins"));
+    }
+
     [Fact]
     public async Task Cancelling_stops_the_call_and_its_process()
     {
@@ -194,6 +208,6 @@ public sealed class TitleCallTests : IDisposable
 
         await CallAsync();
 
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(11);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(12);
     }
 }

@@ -40,8 +40,9 @@ public static class SpawnContract
     /// instructions with <c>--append-system-prompt-file</c>; its skills with <c>--add-dir</c>, every edit in them denied.
     /// 11: slice 3b (feature 0008, section 4): with a schema, <c>--json-schema</c> on every turn, the CLI's own
     /// <see cref="StructuredOutputTool"/> allowed by name and expected in <c>init</c>.
+    /// 12: issue #38 (ADR 0078): <c>init</c> may list only the CLI's own plugins, and the isolation canary plants two.
     /// </summary>
-    public const int Version = 11;
+    public const int Version = 12;
 
     /// <summary>
     /// The tool the CLI adds of its own when given <c>--json-schema</c>, also under <c>--tools ""</c> (V3b-1). The model

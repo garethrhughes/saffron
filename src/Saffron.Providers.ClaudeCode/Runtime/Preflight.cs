@@ -42,7 +42,7 @@ public sealed partial class ClaudeCodeProvider
     private const string PreflightManagedSettings = "preflight_managed_settings";
     private const string PreflightBridge = "preflight_bridge";
 
-    /// <summary>The prefix of every canary signal's code (section 7.3): <c>hook</c>, <c>mcp</c>, <c>skill</c>, <c>agent</c>, <c>command</c>, <c>env</c>, <c>runtime_files</c>, <c>instructions</c>, <c>wrote_files</c>.</summary>
+    /// <summary>The prefix of every canary signal's code (section 7.3): <c>hook</c>, <c>mcp</c>, <c>skill</c>, <c>agent</c>, <c>command</c>, <c>plugin</c>, <c>env</c>, <c>runtime_files</c>, <c>instructions</c>, <c>wrote_files</c>.</summary>
     public const string IsolationPrefix = "preflight_isolation_";
 
     /// <summary>
@@ -273,6 +273,7 @@ public sealed partial class ClaudeCodeProvider
         try
         {
             PrivateFiles.CreateDirectory(config);
+            canary.TrustIn(config);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
@@ -404,7 +405,8 @@ public sealed partial class ClaudeCodeProvider
 
     /// <summary>
     /// The canary's signals in <c>init</c> (section 7.3), read before the 2b checks so the code says which plant loaded: any MCP
-    /// server but the bridge, any skill or command, a canary agent.
+    /// server but the bridge, any skill or command, a canary plugin, a canary agent. A plugin that is listed loaded, even when its
+    /// hook left no mark (issue #38); any other that is not the CLI's own is the init check's to refuse.
     /// </summary>
     private static string? CanaryInitSignal(InitLine init)
     {
@@ -421,6 +423,11 @@ public sealed partial class ClaudeCodeProvider
         if (init.SlashCommands is > 0)
         {
             return IsolationPrefix + "command";
+        }
+
+        if (init.Plugins is { } plugins && plugins.Any(plugin => plugin.Name.StartsWith(CanaryProject.NamePrefix, StringComparison.Ordinal)))
+        {
+            return IsolationPrefix + "plugin";
         }
 
         return init.Agents is { } agents && agents.Any(agent => agent.StartsWith(CanaryProject.NamePrefix, StringComparison.Ordinal))

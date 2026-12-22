@@ -22,6 +22,22 @@ public sealed class PartsTests : IDisposable
             .ShouldBe(new ResultLine(IsError: false, ApiErrorStatus: null, Text: null, new TurnUsage(3, 5, 0, 0, TimeSpan.FromMilliseconds(10), TimeSpan.Zero)));
     }
 
+    /// <summary>
+    /// Infosec I-1 of issue #38: half of a surrogate pair is legal JSON, but its text cannot be read. The line is one the adapter
+    /// cannot read, as a line that is not JSON is, and nothing is thrown out of the parser.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"type":"\ud800"}""")]
+    [InlineData("""{"type":"system","subtype":"init","plugins":[{"name":"\ud800"}]}""")]
+    [InlineData("""{"type":"system","subtype":"init","tools":["\udc00"]}""")]
+    [InlineData("""{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"\ud83d"}}}""")]
+    public void A_line_with_half_a_surrogate_pair_is_unparseable(string line) =>
+        StreamLineParser.Parse(line).ShouldBeOfType<UnparseableLine>();
+
+    [Fact]
+    public void The_type_of_a_line_with_half_a_surrogate_pair_is_unknown() =>
+        StreamLineParser.TypeOf("""{"type":"\ud800"}""").ShouldBeNull();
+
     [Fact]
     public void The_recorded_init_is_read_field_by_field()
     {
@@ -34,7 +50,12 @@ public sealed class PartsTests : IDisposable
         init.Tools.ShouldBe([]);
         init.PermissionMode.ShouldBe("default");
         init.HasMemoryPaths.ShouldBeFalse();
-        init.Plugins.ShouldBe(["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]);
+        init.Plugins.ShouldBe(
+        [
+            new PluginEntry("cc-plugin-agents-md", "builtin", "cc-plugin-agents-md@builtin"),
+            new PluginEntry("cc-plugin-privacy", "builtin", "cc-plugin-privacy@builtin"),
+            new PluginEntry("cc-plugin-plugin-authoring", "builtin", "cc-plugin-plugin-authoring@builtin"),
+        ]);
         init.AnalyticsDisabled.ShouldBe(true);
         init.SandboxEnabled.ShouldBe(true);
         InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory + "/", Recorded.Session.ToUpperInvariant(), []).ShouldBeNull();
@@ -165,6 +186,46 @@ public sealed class PartsTests : IDisposable
         StreamLineParser.Parse(line).ShouldBeOfType<UnparseableLine>();
     }
 
+    /// <summary>
+    /// JSON can hold half a surrogate pair, which is no character. In a result's text it is drawn as U+FFFD and the rest is kept, so
+    /// the call's id, its error flag and a listing's paths are still read and checked.
+    /// </summary>
+    [Theory]
+    [InlineData(""" "cut \ud83d here\n/etc/passwd" """, "cut \uFFFD here\n/etc/passwd")]
+    [InlineData(""" "\ude00\ud83d" """, "\uFFFD\uFFFD")]
+    [InlineData(""" "\ude00\ude00" """, "\uFFFD\uFFFD")]
+    [InlineData(""" "\ud83d\ud83d\ude00" """, "\uFFFD\U0001F600")]
+    [InlineData(""" "\\ud83d \ud83d\\ude00 \u0041" """, "\\ud83d \uFFFD\\ude00 A")]
+    [InlineData(""" [{"type":"text","text":"one"},{"type":"text","text":"two \uD83D"}] """, "one\ntwo \uFFFD")]
+    public void Half_a_surrogate_pair_in_a_results_text_is_drawn_and_the_result_is_still_read(string content, string text)
+    {
+        string line = """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":""" + content + "}]}}";
+
+        ToolResultBlock block = StreamLineParser.Parse(line).ShouldBeOfType<ToolResultLine>().Results.ShouldHaveSingleItem();
+
+        (block.ToolUseId, block.IsError, block.Text, block.OmittedBlocks).ShouldBe(("t1", true, text, 0));
+    }
+
+    /// <summary>A block of a kind that cannot be read is one that is not text: counted, and the result is still read.</summary>
+    [Fact]
+    public void A_result_block_whose_type_holds_half_a_surrogate_pair_is_counted_and_not_kept()
+    {
+        const string Line = """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"\ud83d","text":"x"},{"type":"text","text":"y"}]}]}}""";
+
+        ToolResultBlock block = StreamLineParser.Parse(Line).ShouldBeOfType<ToolResultLine>().Results.ShouldHaveSingleItem();
+
+        (block.Text, block.OmittedBlocks).ShouldBe(("y", 1));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"user","type":"system","message":{"role":"user","content":[]}}""")]
+    [InlineData("""{"type":"system","subtype":"init","plugins":[{"name":"a","name":"b"}]}""")]
+    public void A_line_that_gives_a_key_twice_is_unparseable(string line)
+    {
+        StreamLineParser.Parse(line).ShouldBeOfType<UnparseableLine>();
+        StreamLineParser.TypeOf(line).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("""{"type":"system","subtype":"status","status":"requesting"}""")]
     [InlineData("""{"type":"control_response","response":{"subtype":"success"}}""")]
@@ -233,6 +294,7 @@ public sealed class PartsTests : IDisposable
     /// <summary>DQ-56: only an isolation canary failure is Blocked; any other failed preflight stays Check failed.</summary>
     [Theory]
     [InlineData("preflight_isolation_hook", true)]
+    [InlineData("preflight_isolation_plugin", true)]
     [InlineData("preflight_isolation_instructions", true)]
     [InlineData("preflight_isolation_mcp", true)]
     [InlineData("preflight_isolation_env", true)]

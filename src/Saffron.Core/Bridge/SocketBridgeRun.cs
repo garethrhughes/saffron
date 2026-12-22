@@ -179,9 +179,10 @@ internal sealed class SocketBridgeRun : BridgeRun
             answer = new AnswerFrame(call.Id, null, BridgeHub.HandlerFailedCode);
         }
 
-        if (answer is not null)
+        if (answer is not null && !await TryWriteAsync(stream, answer).ConfigureAwait(false))
         {
-            await TryWriteAsync(stream, answer).ConfigureAwait(false);
+            // Too large for a frame (issue #59): the runtime is told so, or it would wait. When the connection has gone, this fails as well.
+            await TryWriteAsync(stream, new AnswerFrame(call.Id, null, BridgeHub.HandlerFailedCode)).ConfigureAwait(false);
         }
 
         // Removed only once answered: a revoke waits for every call it finds here before it closes the connection.

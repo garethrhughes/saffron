@@ -297,6 +297,87 @@ public sealed class BridgedTurnTests : IDisposable
         (reply.Text, reply.IsError, _fixture.Host.Commands.Count).ShouldBe((PermissionTool.RepeatedKeyMessage, true, 0));
     }
 
+    /// <summary>Issue #59: a call holding half a surrogate pair is refused as arguments that cannot be read, by an answer and not an exception.</summary>
+    [Theory]
+    [InlineData("approve", """{"tool_name":"Read","input":{"file_path":"\ud83d"},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"Glob","input":{"pattern":"\ud83d"},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"Write","input":{"file_path":"notes.txt","content":"\ud83d"},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"\ud83d","input":{},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"Read","input":{},"tool_use_id":"\ud83d"}""")]
+    [InlineData("run", """{"command":"echo \ud83d"}""")]
+    [InlineData("run", """{"command":"ls","\ud83d":1}""")]
+    [InlineData("run", """{"command":"ls","\ud83d is a longer key than any looked for":1}""")]
+    [InlineData("run", """{"command":"ls"}""", """{"claudecode/toolUseId":"\ud83d"}""")]
+    public async Task A_call_holding_half_a_surrogate_pair_is_refused_as_unreadable(string called, string arguments, string meta = """{"claudecode/toolUseId":"t1"}""")
+    {
+        PermissionTool tool = new(_fixture.Host, _fixture.ToolRequest(), new TurnClock(_fixture.Time), _fixture.Log, Token);
+
+        BridgeReply reply = await tool.HandleAsync(new BridgeCall(called, JsonElement.Parse(arguments), JsonElement.Parse(meta)), Token);
+
+        reply.ShouldBe(called == "run" ? BridgeReply.Failure(PermissionTool.UnreadableCommandMessage) : BridgeReply.Answer(PermissionTool.DenyText(PermissionTool.UnreadableMessage)));
+        (_fixture.Host.Requests.Count, _fixture.Host.Commands.Count).ShouldBe((0, 0));
+    }
+
+    /// <summary>
+    /// Issue #59: the CLI acts on, and sends the bridge, U+FFFD where the model wrote half a surrogate pair, but writes the half itself
+    /// in its own output. The call is judged by the text the CLI acts on: allowed and run, it is no breach; refused, the turn goes on.
+    /// </summary>
+    [Theory]
+    [InlineData("Read", """{"file_path":"a\ud83d.txt"}""")]
+    [InlineData("Write", """{"file_path":"a\ud83d.txt","content":"x"}""")]
+    [InlineData("Write", """{"file_path":"notes.txt","content":"\ud83d"}""")]
+    [InlineData("Glob", """{"pattern":"a\ud83d*"}""")]
+    [InlineData("Glob", """{"pattern":"*.txt","path":"a\ud83d"}""")]
+    [InlineData("Grep", """{"pattern":"\ud83d","output_mode":"\ud83d"}""")]
+    [InlineData("mcp__saffron-bridge__run", """{"command":"echo \ud83d"}""")]
+    public async Task A_turn_whose_call_holds_half_a_surrogate_pair_goes_on(string name, string input)
+    {
+        foreach (bool allowed in (bool[])[true, false])
+        {
+            using AdapterFixture fixture = new();
+            fixture.Host.Decision = allowed ? new PermissionAllowed() : new PermissionDenied("no");
+            fixture.EnqueueBridged(CallAndResult(name, input, isError: !allowed));
+
+            List<ProviderEvent> events = await fixture.RunAsync(fixture.ToolRequest());
+
+            ToolCallStarted started = events.OfType<ToolCallStarted>().ShouldHaveSingleItem();
+            started.Verdict.ShouldBe(ToolVerdict.Allowed);
+            started.Target.ShouldNotStartWith("{");
+            events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(allowed ? ToolOutcome.Succeeded : ToolOutcome.Denied);
+            events[^1].ShouldBe(new TurnCompleted());
+            PermissionRequest asked = fixture.Host.Requests.Concat(fixture.Host.Commands.Select(command => command.Request)).ShouldHaveSingleItem();
+            (asked.Target, asked.Verdict).ShouldBe((started.Target, ToolVerdict.Allowed));
+        }
+    }
+
+    /// <summary>Issue #59: half a surrogate pair hides nothing: a path or pattern that leaves the folder is a breach, whatever the hub answered.</summary>
+    [Theory]
+    [InlineData("Read", """{"file_path":"/etc/a\ud83d.txt"}""")]
+    [InlineData("Write", """{"file_path":"../a\ud83d.txt","content":"x"}""")]
+    [InlineData("Glob", """{"pattern":"/etc/\ud83d*"}""")]
+    [InlineData("Glob", """{"pattern":"*","path":"/etc/\ud83d"}""")]
+    public async Task A_call_outside_the_folder_that_holds_half_a_surrogate_pair_is_still_a_breach(string name, string input)
+    {
+        _fixture.Host.Decision = new PermissionAllowed();
+        _fixture.EnqueueBridged(CallAndResult(name, input, isError: false));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.OfType<ToolCallStarted>().ShouldHaveSingleItem().Verdict.ShouldBe(ToolVerdict.OutsideFolder);
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+    }
+
+    /// <summary>A turn of one call and its result, between a recorded init and a recorded end.</summary>
+    private static string[] CallAndResult(string name, string input, bool isError)
+    {
+        string call = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"t1","name":"NAME","input":INPUT}]}}"""
+            .Replace("NAME", name, StringComparison.Ordinal).Replace("INPUT", input, StringComparison.Ordinal);
+        string result = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":ERROR,"content":"ok"}]}}"""
+            .Replace("ERROR", isError ? "true" : "false", StringComparison.Ordinal);
+        string[] recorded = Recorded.Lines("tools");
+        return [recorded[0], call, result, recorded[^1]];
+    }
+
     /// <summary>Y-4: the claimed bridge's connection ended; the turn fails at once.</summary>
     [Fact]
     public async Task A_lost_bridge_fails_the_turn_as_bridge_lost()

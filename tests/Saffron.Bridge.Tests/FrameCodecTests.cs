@@ -37,6 +37,17 @@ public sealed class FrameCodecTests
         new AnswerFrame(9, Text: "Exit code 2\nno such file", Error: null, IsError: true),
     };
 
+    /// <summary>Issue #59: what the bridge catches when a call's arguments cannot be written. Nothing reaches the stream.</summary>
+    [Fact]
+    public async Task A_call_holding_half_a_surrogate_pair_throws_a_json_exception_and_writes_nothing()
+    {
+        using MemoryStream stream = new();
+
+        await Should.ThrowAsync<JsonException>(() => FrameCodec.WriteAsync(stream, new CallFrame(1, JsonElement.Parse("""{"x":"\ud83d"}"""), "approve"), Cancel).AsTask());
+
+        stream.Length.ShouldBe(0);
+    }
+
     [Fact]
     public async Task A_run_call_names_its_tool_and_carries_its_meta_and_a_failed_answer_says_so()
     {

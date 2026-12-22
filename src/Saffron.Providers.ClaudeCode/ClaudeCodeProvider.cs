@@ -10,6 +10,7 @@ using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
+using Saffron.Core.Text;
 using Saffron.Core.Timing;
 using Saffron.Core.Workspace;
 using Saffron.Providers.ClaudeCode.Bridge;
@@ -1016,12 +1017,27 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
     }
 
+    /// <summary>How many of <c>init</c>'s plugins are named in the log; the total is always logged.</summary>
+    private const int MostLoggedPlugins = 20;
+
+    /// <summary>The longest text of the CLI's own that the init line logs (a plugin's name, the version, the permission mode), in UTF-16 units.</summary>
+    private const int MostLoggedCharacters = 60;
+
+    /// <summary>
+    /// The names only, never a path or a source. A plugin's author chose its name (infosec L-1 of issue #38), so it is made safe and
+    /// cut as a path is, and a comma in it is drawn as a hidden character is, so that one name never reads as two.
+    /// The version and the permission mode are the CLI's own text too, and are made safe the same way.
+    /// </summary>
     private void LogInit(InitLine init, string? mismatch)
     {
-        string plugins = init.Plugins is null ? "unreadable" : string.Join(',', init.Plugins);
+        string plugins = init.Plugins is null
+            ? "unreadable"
+            : string.Join(',', init.Plugins.Take(MostLoggedPlugins).Select(plugin => ShownPaths.Of(plugin.Name, MostLoggedCharacters).Replace(',', '\uFFFD')));
+        string version = ShownPaths.Of(init.Version ?? string.Empty, MostLoggedCharacters);
+        string permissionMode = ShownPaths.Of(init.PermissionMode ?? "missing", MostLoggedCharacters);
         InitChecked(
-            _logger, mismatch ?? "ok", init.Version ?? string.Empty, init.McpServers?.Count ?? -1, init.Tools?.Count ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
-            plugins, init.SandboxEnabled ?? false, init.PermissionMode ?? "missing");
+            _logger, mismatch ?? "ok", version, init.McpServers?.Count ?? -1, init.Tools?.Count ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
+            init.Plugins?.Count ?? -1, plugins, init.SandboxEnabled ?? false, permissionMode);
     }
 
     /// <summary>
@@ -1107,6 +1123,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 case ToolResultLine results when calls is not null && BreachIn(results, calls):
                     return (false, true);
                 default:
+                    // An unreadable line is passed over too. The turn is already ending, and a line may be cut short by the stop
+                    // itself, so counting each as a breach would delete the session of an ordinary stop. What that misses is a
+                    // result in a line of a shape no tested CLI writes (a key given twice, an id that is not text); one whose text
+                    // alone holds half a surrogate pair is read, and checked above. In a running turn such a line ends the turn.
                     break;
             }
 
@@ -1227,8 +1247,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
     [LoggerMessage(EventId = 4002, Level = LogLevel.Information, Message = "CLI process exited with code {ExitCode} after {AliveMilliseconds} ms")]
     private static partial void ProcessExited(ILogger logger, int exitCode, long aliveMilliseconds);
 
-    [LoggerMessage(EventId = 4003, Level = LogLevel.Information, Message = "CLI init check: {Outcome}; version {CliVersion}; mcp_servers {McpServers}, tools {Tools}, skills {Skills}, slash_commands {SlashCommands}; plugins {Plugins}; sandbox_enabled {SandboxEnabled}; permission mode {PermissionMode}")]
-    private static partial void InitChecked(ILogger logger, string outcome, string cliVersion, int mcpServers, int tools, int skills, int slashCommands, string plugins, bool sandboxEnabled, string permissionMode);
+    [LoggerMessage(EventId = 4003, Level = LogLevel.Information, Message = "CLI init check: {Outcome}; version {CliVersion}; mcp_servers {McpServers}, tools {Tools}, skills {Skills}, slash_commands {SlashCommands}; plugins {PluginCount}: {Plugins}; sandbox_enabled {SandboxEnabled}; permission mode {PermissionMode}")]
+    private static partial void InitChecked(ILogger logger, string outcome, string cliVersion, int mcpServers, int tools, int skills, int slashCommands, int pluginCount, string plugins, bool sandboxEnabled, string permissionMode);
 
     [LoggerMessage(EventId = 4004, Level = LogLevel.Information, Message = "First text delta {SinceSpawnMilliseconds} ms after spawn")]
     private static partial void FirstTextDelta(ILogger logger, long sinceSpawnMilliseconds);

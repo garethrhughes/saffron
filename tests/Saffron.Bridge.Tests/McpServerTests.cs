@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Saffron.Bridge.Protocol.Mcp;
 using Saffron.Bridge.Tests.Support;
@@ -234,6 +235,86 @@ public sealed class McpServerTests
         JsonObject reply = await session.ReceiveAsync();
 
         reply["error"]!["code"]!.GetValue<int>().ShouldBe(-32700);
+    }
+
+    /// <summary>Issue #59: whatever part of a message holds half a surrogate pair, the runtime is answered and the server goes on serving.</summary>
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\ud83d","arguments":{}}}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{},"_meta":{"progressToken":"\ud83d"}}}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{},"_meta":{"\ud83d":1}}}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"\ud83d":1,"name":"approve","arguments":{}}}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":"\ud83d","method":"tools/call","params":{"name":"approve","arguments":{}}}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":"\ud83d","method":"ping"}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"\ud83d"}""", "1", -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"ping","\ud83d":1}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"\ud83d"}}""", "1", -32600)]
+    public async Task A_message_holding_half_a_surrogate_pair_is_answered_and_the_next_one_is_served(string line, string? id, int code)
+    {
+        await using McpSession session = new(_hub, progressInterval: TimeSpan.FromMilliseconds(1));
+
+        await session.SendAsync(line);
+        JsonObject reply = await session.ReceiveAsync();
+        await session.SendAsync(McpSession.Request("2", "ping"));
+        JsonObject next = await session.ReceiveAsync();
+
+        (reply["id"]?.ToJsonString(), reply["error"]!["code"]!.GetValue<int>()).ShouldBe((id, code));
+        next["id"]!.GetValue<int>().ShouldBe(2);
+    }
+
+    /// <summary>A message that shows it has no id is a notification: it gets no answer, readable or not.</summary>
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","method":"\ud83d"}""")]
+    [InlineData("""{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"\ud83d"}}""")]
+    public async Task A_notification_holding_half_a_surrogate_pair_gets_no_answer(string line)
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(line);
+        await session.SendAsync(McpSession.Request("2", "ping"));
+
+        (await session.ReceiveAsync())["id"]!.GetValue<int>().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_call_without_params_is_refused_as_an_unknown_tool()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call"}""");
+        JsonObject reply = await session.ReceiveAsync();
+
+        (reply["error"]!["code"]!.GetValue<int>(), reply["error"]!["message"]!.GetValue<string>()).ShouldBe((McpServer.InvalidParams, "unknown_tool"));
+    }
+
+    /// <summary>
+    /// The check in front is not the only guard: a frame that cannot be written is answered all the same. The frame writer throws
+    /// <see cref="JsonException"/> (<see cref="FrameCodecTests"/> holds it), the JSON writer <see cref="InvalidOperationException"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(JsonException))]
+    [InlineData(typeof(InvalidOperationException))]
+    public async Task A_call_whose_frame_cannot_be_written_is_answered_invalid_arguments(Type thrown)
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments, progressToken: 9));
+        (await _hub.NextCallAsync()).Answer.SetException((Exception)Activator.CreateInstance(thrown)!);
+        JsonObject reply = await session.ReceiveAsync();
+
+        (reply["error"]!["code"]!.GetValue<int>(), reply["error"]!["message"]!.GetValue<string>()).ShouldBe((McpServer.InvalidParams, "invalid_arguments"));
+    }
+
+    /// <summary>A notification is never answered, and one that says why in a cut text still cancels its call.</summary>
+    [Fact]
+    public async Task A_cancel_whose_reason_holds_half_a_surrogate_pair_still_cancels()
+    {
+        await using McpSession session = new(_hub);
+        await session.SendAsync(McpSession.ApproveCall("\"c1\"", BashArguments));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+
+        await session.SendAsync(McpSession.Notification("notifications/cancelled", """{"requestId":"c1","reason":"\ud83d"}"""));
+
+        await call.Cancelled.Task.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
     }
 
     [Fact]

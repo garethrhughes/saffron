@@ -47,7 +47,7 @@ public sealed class TurnOutcomeTests : IDisposable
         { "slash_commands", """ "slash_commands":["planted-cmd"] """ },
         { "memory_paths", """ "memory_paths":{"auto":"/somewhere/memory/"} """ },
         { "analytics_disabled", """ "analytics_disabled":false """ },
-        { "plugins", """ "plugins":[{"name":"cc-plugin-agents-md"},{"name":"cc-plugin-telemetry","path":"builtin"}] """ },
+        { "plugins", """ "plugins":[{"name":"cc-plugin-agents-md","path":"builtin","source":"cc-plugin-agents-md@builtin"},{"name":"cc-plugin-telemetry","path":"builtin","source":"cc-plugin-telemetry@builtin"}] """ },
         { "cwd", """ "cwd":"/somewhere/else" """ },
         { "session_id", """ "session_id":"11111111-2222-4333-8444-555555555555" """ },
     };
@@ -85,9 +85,9 @@ public sealed class TurnOutcomeTests : IDisposable
     [InlineData(""" "plugins":null """)]
     [InlineData(""" "plugins":{"cc-plugin-telemetry":true} """)]
     [InlineData(""" "plugins":["cc-plugin-agents-md","cc-plugin-telemetry"] """)]
-    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md"},{"path":"builtin"}] """)]
-    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md"},{"name":{"id":"cc-plugin-telemetry"}}] """)]
-    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md"},"cc-plugin-telemetry"] """)]
+    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md","path":"builtin","source":"cc-plugin-agents-md@builtin"},{"path":"builtin"}] """)]
+    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md","path":"builtin","source":"cc-plugin-agents-md@builtin"},{"name":{"id":"cc-plugin-telemetry"}}] """)]
+    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md","path":"builtin","source":"cc-plugin-agents-md@builtin"},"cc-plugin-telemetry"] """)]
     public async Task A_plugin_list_that_cannot_be_read_in_full_fails_the_telemetry_check(string? replacement)
     {
         string init = WithField(Recorded.Init(), "plugins", replacement?.Trim() ?? "\"plugins_renamed\":[]");
@@ -96,6 +96,92 @@ public sealed class TurnOutcomeTests : IDisposable
         List<ProviderEvent> events = await _fixture.RunAsync();
 
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_plugins")]);
+    }
+
+    /// <summary>
+    /// Issue #38: only a plugin the CLI ships passes, one whose path is exactly <c>builtin</c> and whose source is exactly its own
+    /// name <c>@builtin</c>. A field that is missing or is not a string says nothing of where the plugin came from, so it fails.
+    /// One given twice says two things, and no reader's choice between them is trusted: the line is not read at all.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"name":"someones-plugin","path":"/home/someone/.claude/plugins/cache/market/someones-plugin/1.0.0","source":"someones-plugin@market","version":"1.0.0"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"/home/someone/plugins/cc-plugin-privacy","source":"cc-plugin-privacy@builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"builtin","source":"cc-plugin-privacy@market"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"builtin","source":"cc-plugin-agents-md@builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"Builtin","source":"cc-plugin-privacy@builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"builtin","source":"cc-plugin-privacy@Builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"builtin/","source":"cc-plugin-privacy@builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","source":"cc-plugin-privacy@builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":null,"source":"cc-plugin-privacy@builtin"}""")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"builtin","source":{"id":"cc-plugin-privacy@builtin"}}""")]
+    [InlineData("""{"name":"someones-plugin","name":"cc-plugin-privacy","path":"builtin","source":"cc-plugin-privacy@builtin"}""", "stream_unparseable")]
+    [InlineData("""{"name":"cc-plugin-privacy","path":"/home/someone/plugins/cc-plugin-privacy","path":"builtin","source":"cc-plugin-privacy@builtin"}""", "stream_unparseable")]
+    public async Task A_plugin_that_is_not_shown_to_be_the_clis_own_fails_the_turn(string plugin, string code = "init_plugins")
+    {
+        const string BuiltIn = """{"name":"cc-plugin-agents-md","path":"builtin","source":"cc-plugin-agents-md@builtin"}""";
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), "plugins", "\"plugins\":[" + BuiltIn + "," + plugin + "]"), .. Recorded.Lines("completed")]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync();
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, code)]);
+    }
+
+    /// <summary>Issue #38: the log names the plugin, never the folder it came from.</summary>
+    [Fact]
+    public async Task A_refused_plugin_is_logged_by_name_and_never_by_path()
+    {
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), "plugins", """ "plugins":[{"name":"someones-plugin","path":"/home/quokka/plugins","source":"someones-plugin@wombat"}] """.Trim()), .. Recorded.Lines("completed")]);
+
+        await _fixture.RunAsync();
+
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI init check: plugins", StringComparison.Ordinal) && line.Contains("; plugins 1: someones-plugin;", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("quokka", StringComparison.Ordinal) || line.Contains("wombat", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Infosec L-1 of issue #38: a plugin's author chose its name, so in the log a hidden character is drawn, a comma cannot make one
+    /// name look like two, and a long name is cut in its middle.
+    /// </summary>
+    [Theory]
+    [InlineData("evil\\u202Egnp", "plugins 1: evil\uFFFDgnp;")]
+    [InlineData("line\\nbreak", "plugins 1: line\uFFFDbreak;")]
+    [InlineData("one,cc-plugin-agents-md", "plugins 1: one\uFFFDcc-plugin-agents-md;")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccccccccccc", "plugins 1: aaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026cccccccccccccccccccccccccccccc;")]
+    public async Task A_plugins_name_is_made_safe_before_it_is_logged(string name, string logged)
+    {
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), "plugins", "\"plugins\":[{\"name\":\"" + name + "\"}]"), .. Recorded.Lines("completed")]);
+
+        await _fixture.RunAsync();
+
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI init check: plugins", StringComparison.Ordinal) && line.Contains(logged, StringComparison.Ordinal));
+    }
+
+    /// <summary>The version and the permission mode are the CLI's own text, and go into the log as safely as a plugin's name.</summary>
+    [Theory]
+    [InlineData("claude_code_version", "2.1.332\\n4003 forged", "; version 2.1.332\uFFFD4003 forged; mcp_servers")]
+    [InlineData("permissionMode", "def\\u202Eault", "; permission mode def\uFFFDault")]
+    [InlineData("claude_code_version", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccccccccccc", "; version aaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026cccccccccccccccccccccccccccccc; mcp_servers")]
+    [InlineData("permissionMode", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccccccccccc", "; permission mode aaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026cccccccccccccccccccccccccccccc")]
+    public async Task The_version_and_the_permission_mode_are_made_safe_before_they_are_logged(string field, string value, string logged)
+    {
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), field, "\"" + field + "\":\"" + value + "\""), .. Recorded.Lines("completed")]);
+
+        await _fixture.RunAsync();
+
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI init check: ", StringComparison.Ordinal) && line.Contains(logged, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Only_the_first_twenty_plugins_are_named_in_the_log_with_how_many_there_were()
+    {
+        string many = string.Join(',', Enumerable.Range(1, 500).Select(number => "{\"name\":\"p" + number + "\"}"));
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), "plugins", "\"plugins\":[" + many + "]"), .. Recorded.Lines("completed")]);
+
+        await _fixture.RunAsync();
+
+        string line = _fixture.Log.Lines.Single(line => line.Contains("CLI init check: plugins", StringComparison.Ordinal));
+        line.ShouldContain("; plugins 500: " + string.Join(',', Enumerable.Range(1, 20).Select(number => "p" + number)) + ";");
     }
 
     [Fact]

@@ -147,6 +147,21 @@ public sealed class ToolTurnTests : IDisposable
         log.ShouldNotContain("transcript");
     }
 
+    /// <summary>A result whose text holds half a surrogate pair is still a result: the call it belongs to is checked as any other.</summary>
+    [Fact]
+    public async Task An_out_of_policy_success_whose_result_holds_half_a_surrogate_pair_is_a_breach()
+    {
+        const string Fetch = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_fetch","name":"WebFetch","input":{"url":"https://example.com"}}]}}""";
+        const string Ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fetch","content":"\ud83d"}]}}""";
+        FakeChildProcess process = _fixture.EnqueueBridged([Recorded.Lines("tools")[0], Fetch, Ran]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+        process.WasKilled.ShouldBeTrue();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("4013 Warning Tool policy breach: WebFetch succeeded with verdict NotGranted", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// Infosec F2: after a breach the CLI's transcript holds what the policy should have kept out, so nothing may
     /// resume it. Core is told the session is lost (it forgets the handle, so the next message or Retry starts a new

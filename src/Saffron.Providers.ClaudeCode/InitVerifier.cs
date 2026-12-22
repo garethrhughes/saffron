@@ -26,6 +26,9 @@ public static class InitVerifier
     public const string CodePrefix = "init_";
     public const string TelemetryPlugin = "cc-plugin-telemetry";
 
+    /// <summary>What <c>init</c> gives as the path, and as the origin in the source, of a plugin that is part of the CLI (issue #38).</summary>
+    public const string BuiltInPlugin = "builtin";
+
     /// <summary>
     /// The mode <c>init</c> must report (departure X-1): with the environment scrub on, CLI 2.1.332 forces every
     /// other mode back to this one (V-2), and <c>--permission-prompts none</c> denies whatever would prompt.
@@ -79,13 +82,13 @@ public static class InitVerifier
         // workstream with no token; the plugin is listed and analytics are on without them). A CLI that stops
         // honouring the variables then fails this turn and every later one, instead of going on sending.
         // Both fail closed: a missing flag is not "disabled", and a plugin list that is missing or cannot be
-        // read in full is not a list without the plugin.
+        // read in full is not a list without the plugin. Nor may any plugin be listed that is not the CLI's own (issue #38).
         if (init.AnalyticsDisabled != true)
         {
             return "analytics_disabled";
         }
 
-        if (init.Plugins is null || init.Plugins.Contains(TelemetryPlugin, StringComparer.Ordinal))
+        if (init.Plugins is null || !init.Plugins.All(IsBuiltIn) || init.Plugins.Any(plugin => plugin.Name == TelemetryPlugin))
         {
             return "plugins";
         }
@@ -102,6 +105,14 @@ public static class InitVerifier
 
         return null;
     }
+
+    /// <summary>
+    /// The plugin is part of the CLI (issue #38): its path is exactly <c>builtin</c> and its source exactly its name <c>@builtin</c>.
+    /// Any other brings hooks, tools or instructions Saffron did not choose; one that does not say where it is from is taken as such.
+    /// </summary>
+    private static bool IsBuiltIn(PluginEntry plugin) =>
+        string.Equals(plugin.Path, BuiltInPlugin, StringComparison.Ordinal)
+        && string.Equals(plugin.Source, plugin.Name + "@" + BuiltInPlugin, StringComparison.Ordinal);
 
     /// <summary>Exactly one server, the bridge, and it is connected (V2b-6 b: a bridge that failed to start reads <c>failed</c>).</summary>
     private static bool IsOnlyTheBridge(IReadOnlyList<McpServer> servers) =>
