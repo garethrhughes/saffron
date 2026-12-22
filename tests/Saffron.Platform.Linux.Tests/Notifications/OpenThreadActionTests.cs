@@ -10,6 +10,7 @@ namespace Saffron.Platform.Linux.Tests.Notifications;
 /// given, it presents the window; only the shape of a thread's id goes any further. Activated here in the process, with no
 /// bus and no window.
 /// </summary>
+[Collection(nameof(GLibMainContext))]
 public sealed class OpenThreadActionTests
 {
     private const string Id = "01a29c2dca937ab583fc17921c284204";

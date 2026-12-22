@@ -160,7 +160,7 @@ B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a 
 - **A title that only repeats the first line**, ignoring case and the space around it, is not a name: the thread stays `first_line`.
 - **Turning the switch off** takes down what is up: `SaffronEngine.WithdrawNotifications`, to be called at the merge with stream A.
 - **An opening through `app.open-thread` holds the commit message's and the pull request's drafts** until a key or a pointer button is pressed
-  in the window (`UserInput`, `CommitViewModel.HoldDrafts`). The quiet merge check for a watched pull request still runs, as on any selection.
+  in the window, or one of the panel's commands or its button runs, as from an accessibility tool (`UserInput`, `CommitViewModel.HoldDrafts`). The quiet merge check for a watched pull request still runs, as on any selection.
 - **Log 2200 says `send_queued` or `withdraw_queued`**: the desktop is asked later, on the main loop, always in the order asked. A try at an
   earlier run's notification is not logged, as nothing says there was one.
 - **`app.open-thread` changes nothing under a dialog**, one more guard than AC-15 asks for: the window is presented and the dialog stays.
@@ -170,7 +170,7 @@ B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a 
 
 ## Designer questions
 
-For the designer's note, DQ-260 to DQ-267. Until answered, each is provisional.
+For the designer's note, DQ-260 to DQ-268. Until answered, each is provisional.
 - DQ-260: the sentence on each All threads row, for every state and reason `WsAll` does not show, and for a queue the provider blocks.
 - DQ-261: stopped threads sit under Needs you, with Open. Is that right for one the user stopped on purpose?
 - DQ-262: All threads with nothing in a filter; and that the new-thread form opens when there are no threads at all.
@@ -179,6 +179,8 @@ For the designer's note, DQ-260 to DQ-267. Until answered, each is provisional.
 - DQ-265: the form's line when the thread will queue.
 - DQ-266: the notification's sentences: "Needs you", "Finished", "Failed".
 - DQ-267: Settings, General with only two rows; and whether "Settings, General" in `WsAll`'s footer is a link.
+- DQ-268: what the empty message box says while a draft is held: a thread opened from its notification with the Changes panel open asks for
+  no draft until the user acts in the window. Today the box is empty and nothing says why.
 
 ## Open questions
 

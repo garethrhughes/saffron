@@ -14,6 +14,7 @@ namespace Saffron.Platform.Linux.Tests.Notifications;
 /// place of the thread's earlier one, is withdrawn by its id, and is not sent when the app has no registered id or while the
 /// window has focus. Its log line carries the kind and never the title. Nothing here reaches a desktop.
 /// </summary>
+[Collection(nameof(GLibMainContext))]
 public sealed class GioNotificationsTests
 {
     private const string ThreadTitle = "Titlecanary login redirect";
@@ -209,10 +210,7 @@ public sealed class GioNotificationsTests
         // Infosec over stream C, I-2: from the loop's own thread it used to run at once, ahead of what another thread had queued.
         GLib.Module.Initialize();
         GLib.MainContext loop = GLib.MainContext.Default();
-        if (!loop.Acquire())
-        {
-            Assert.Skip("Another test's main loop is running.");
-        }
+        loop.Acquire().ShouldBeTrue();
 
         try
         {

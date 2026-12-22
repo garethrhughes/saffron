@@ -589,6 +589,25 @@ public sealed class SettingsAndSessionTests
         harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
     }
 
+    /// <summary>The thread was on screen already, so nothing is held: neither then, nor when the user comes back to it.</summary>
+    [Fact]
+    public async Task A_notifications_click_on_the_open_thread_holds_no_draft_when_the_user_opens_it_again()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.MainThread));
+        await harness.Ui.RunAsync(() => shell.Workspace!.NewScratchpadThreadAsync());
+        await harness.Ui.Until(() => shell.Workspace?.Current is not ThreadViewModel);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+        harness.World.Workspace.Publish(new SelectionChanged(new ThreadSelected(Fixtures.MainThread)));
+
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
     [Fact]
     public async Task A_thread_the_user_opens_with_the_panel_open_is_drafted_for_at_once()
     {

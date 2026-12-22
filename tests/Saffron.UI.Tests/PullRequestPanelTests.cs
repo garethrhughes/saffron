@@ -115,6 +115,38 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.World.PullRequests.DraftHold.SetResult();
     }
 
+    public static TheoryData<string> PanelCommands => [.. typeof(CommitViewModel).GetProperties()
+        .Where(property => property.PropertyType.IsAssignableTo(typeof(System.Windows.Input.ICommand))).Select(property => property.Name)];
+
+    /// <summary>A tool that works only through accessibility actions presses no key and no pointer button: every command of the panel lets the drafts go.</summary>
+    [Theory]
+    [MemberData(nameof(PanelCommands))]
+    public async Task Every_command_of_the_panel_starts_a_held_draft(string command)
+    {
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(WithChanges(OnGitHub));
+        _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+
+        _harness.Ui.Post(() => ((System.Windows.Input.ICommand)typeof(CommitViewModel).GetProperty(command)!.GetValue(_panel)!).Execute(null));
+
+        await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Typing_a_message_lets_the_pull_requests_held_draft_follow_it()
+    {
+        _harness.World.PullRequests.DraftHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+
+        _harness.Ui.Post(() => _panel.Message = "Mine");
+        _harness.Ui.Post(_panel.MessageBoxLeft);
+
+        await _harness.World.PullRequests.DraftStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+        _harness.World.PullRequests.DraftHold.SetResult();
+    }
+
     // AC-1, AC-7 (DQ-249): the PR switch.
 
     [Fact]

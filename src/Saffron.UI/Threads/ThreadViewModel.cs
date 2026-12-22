@@ -823,11 +823,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             _wholeDiff = false;
             FollowChangesPanel();
+            Commit.AllowDrafts();
             return;
         }
 
         _wholeDiff = false;
         Toggle(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
+
+        // Last, so that closing the panel asks for no draft (feature 0037, AC-15).
+        Commit.AllowDrafts();
     }
 
     /// <summary>View the whole diff, in the Commit panel's header: the Changes view shows the diff.</summary>

@@ -120,6 +120,20 @@ public sealed class CommitInThreadTests
     }
 
     [Fact]
+    public async Task Opening_the_commit_with_its_button_starts_a_draft_that_was_held()
+    {
+        // Feature 0037, AC-15: the button's accessibility action presses no key and no pointer button.
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        using ThreadViewModel thread = Shown(harness);
+        harness.Ui.Post(thread.Commit.HoldDrafts);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Save_report_names_the_report_by_its_file_alone()
     {
         // Infosec, M-1: the view carries the report's path in Saffron's store; the engine is given its file name, as it requires.
