@@ -10,6 +10,9 @@ public enum FixtureScreen
     Workspace,
     Providers,
 
+    /// <summary>Settings, General (feature 0037, AC-16).</summary>
+    General,
+
     /// <summary>The Agents and skills destination (feature 0010).</summary>
     Agents,
 }

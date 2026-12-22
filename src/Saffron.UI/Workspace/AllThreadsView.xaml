@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- All threads (docs/design/WsAll.dc.html; feature 0037, AC-12): the title, the four filters and New thread; the groups in a
+     virtual list (AllThreadsRowTemplate); the cap in the footer. An empty filter's sentence is provisional (DQ-262). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:w="clr-namespace:Saffron.UI.Workspace"
+             x:Class="Saffron.UI.Workspace.AllThreadsView"
+             x:DataType="w:AllThreadsViewModel">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0">
+        <VerticalStackLayout Grid.Row="0" d:DesignId.Id="header:all threads" Spacing="0">
+        <Grid Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
+              ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+AllThreads.HeaderGap}">
+            <Label Grid.Column="0" d:DesignId.Id="h1:All threads" Text="{x:Static w:AllThreadsSentences.Title}"
+                   Style="{StaticResource Text.PageTitle}" TextColor="{DynamicResource Color.TitleInk}"
+                   MinimumWidthRequest="{x:Static d:Metrics+AllThreads.TitleMinWidth}"
+                   SemanticProperties.HeadingLevel="Level1" VerticalOptions="Center" />
+
+            <Border Grid.Column="1" d:DesignId.Id="div:Filter" StrokeThickness="0" VerticalOptions="Center"
+                    Padding="{x:Static d:Metrics+AllThreads.FilterPadding}" BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                    AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="Filter">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+AllThreads.FilterRadius}" />
+                </Border.StrokeShape>
+                <HorizontalStackLayout Spacing="{x:Static d:Metrics+AllThreads.FilterGap}" BindableLayout.ItemsSource="{Binding Filters}">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="w:AllThreadsFilterItem">
+                            <c:ContentButton Variant="Segment" d:DesignId.Id="{Binding DesignId}"
+                                             SemanticProperties.Description="{Binding AccessibleName}"
+                                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+AllThreads.FilterButtonPadding}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+AllThreads.FilterButtonRadius}" />
+                                    </Border.StrokeShape>
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+                                    <Label Text="{Binding Text}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TitleInk}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="Style" Value="{StaticResource Text.CaptionSemibold}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                </Border>
+                            </c:ContentButton>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </HorizontalStackLayout>
+            </Border>
+
+            <!-- The rail's button has the frame's "button:New thread"; this one's id is its own. -->
+            <c:ContentButton Grid.Column="2" Variant="Primary" d:DesignId.Id="button:header New thread" VerticalOptions="Center"
+                             SemanticProperties.Description="New thread" Command="{Binding NewThreadCommand}">
+                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+AllThreads.NewThreadPadding}"
+                        HeightRequest="{x:Static d:Metrics+AllThreads.NewThreadHeight}"
+                        BackgroundColor="{DynamicResource Color.Primary}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+AllThreads.NewThreadRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="New thread" Style="{StaticResource Text.BodySemibold}" TextColor="{DynamicResource Color.PrimaryFg}" />
+                </Border>
+            </c:ContentButton>
+        </Grid>
+        <BoxView HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" Color="{DynamicResource Color.BorderColor}" />
+        </VerticalStackLayout>
+
+        <c:VirtualList Grid.Row="1" x:Name="Threads" d:DesignId.Id="list:all threads" IsVisible="{Binding IsShown}"
+                       SemanticProperties.Description="{x:Static w:AllThreadsSentences.Title}" Source="{Binding Rows}" />
+        <Label Grid.Row="1" d:DesignId.Id="p:empty filter" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}"
+               Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}"
+               Margin="{x:Static d:Metrics+AllThreads.EmptyMargin}" HorizontalOptions="Start" VerticalOptions="Start" />
+
+        <BoxView Grid.Row="2" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" Color="{DynamicResource Color.BorderColor}"
+                 IsVisible="{Binding HasCap}" />
+        <!-- Three labels, not one of three spans: one that also cuts its end drew only an ellipsis on GTK. -->
+        <HorizontalStackLayout Grid.Row="3" d:DesignId.Id="p:cap" Spacing="0" Padding="{x:Static d:Metrics+AllThreads.FooterPadding}"
+                               IsVisible="{Binding HasCap}">
+            <Label Text="{x:Static w:AllThreadsSentences.FooterLead}" Style="{StaticResource Text.Caption}"
+                   TextColor="{DynamicResource Color.TextSecondary}" />
+            <Label Text="{Binding CapText}" Style="{StaticResource Text.Mono12}" TextColor="{DynamicResource Color.TitleInk}" />
+            <Label Text="{Binding FooterTail}" Style="{StaticResource Text.Caption}"
+                   TextColor="{DynamicResource Color.TextSecondary}" />
+        </HorizontalStackLayout>
+    </Grid>
+</ContentView>

@@ -56,6 +56,14 @@ public sealed partial class Gtk4Shell
         ("main", "surface", palette => palette.Surface, 6, 200),
         ("header:thread", "surface", palette => palette.Surface, -6, 6),
         ("header:providers", "surface", palette => palette.Surface, -6, 6),
+        ("header:all threads", "surface", palette => palette.Surface, -6, 6),
+        ("header:general", "surface", palette => palette.Surface, -6, 6),
+        ("div:Filter", "surface-raised", palette => palette.SurfaceRaised, 120, 1),
+        ("button:header New thread", "primary", palette => palette.Primary, 5, 5),
+        ("mark:Model calls behind a Provider", "warn", palette => palette.Warn, 0, 0),
+        ("mark:Document the workflow file", "warn", palette => palette.Warn, 0, 0),
+        ("action:Model calls behind a Provider", "surface-raised", palette => palette.SurfaceRaised, 4, 14),
+        ("button:Start now", "surface-raised", palette => palette.SurfaceRaised, 4, 14),
         ("span:Working", "warn", palette => palette.Warn, 0, 0),
         ("span:Needs you", "warn", palette => palette.Warn, 0, 0),
         ("span:Connected", "ok", palette => palette.Ok, 0, 0),
@@ -89,6 +97,11 @@ public sealed partial class Gtk4Shell
             {
                 shell.OpenProviders();
             }
+            else if (world?.Screen == FixtureScreen.General)
+            {
+                shell.Settings?.Select(Saffron.UI.Settings.SettingsViewModel.GeneralSection);
+                shell.SelectedDestination = RailDestination.Settings;
+            }
             else if (world?.Screen == FixtureScreen.Agents)
             {
                 shell.Agents?.OpenWhenShown(Fixtures.OpenedDefinition(options.FidelityFixture), Fixtures.EditedDefinition(options.FidelityFixture));
@@ -105,6 +118,13 @@ public sealed partial class Gtk4Shell
             if (world is not null && (options.FidelityFixture == Fixtures.WorkflowMenu || options.FidelityFixture == Fixtures.AgentMenu) && shell.Workspace is { } menuWorkspace)
             {
                 WhenNewThread(menuWorkspace, form => form.ShowAgentsAgain());
+            }
+
+            // All threads with a filter that has nothing in it (feature 0037, DQ-262): Done chosen, as a click would.
+            if (world is not null && options.FidelityFixture == Fixtures.AllThreadsEmpty && shell.Workspace is { } allWorkspace)
+            {
+                Saffron.UI.Workspace.AllThreadsFilterItem done = allWorkspace.AllThreads.Filters.First(item => item.Filter == Saffron.UI.Workspace.AllThreadsFilter.Done);
+                done.SelectCommand.Execute(done);
             }
 
             // ThreadHeader's and Details' ⋯ menu, drawn open on the thread with changes.

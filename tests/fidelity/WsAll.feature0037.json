@@ -1,0 +1,167 @@
+{
+  "frame": "WsAll.dc.html",
+  "note": "Feature 0037, AC-12, on the WsAll fixture. The frame's group boxes (section) are not compared: the groups are lines of one virtual list, so no element is a group; each group's heading, marks and buttons are. The side panel's two marks: y and size only. This frame, as WsApproval and WsRounds, draws them 2 px left of where WsNew and ThreadSingle do, and the panel is built to those. The filter, its buttons and the title beside them are as wide as the words in the header (textSized, DQ-111).",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Projects and threads"
+    },
+    {
+      "id": "span:Needs you",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:Working",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:Connected"
+    },
+    {
+      "id": "main",
+      "reference": "main:All threads AllNeeds youWorkingDone New thread N"
+    },
+    {
+      "id": "header:all threads",
+      "reference": "header:All threads AllNeeds youWorkingDone New thread"
+    },
+    {
+      "id": "h1:All threads",
+      "textSized": true
+    },
+    {
+      "id": "div:Filter",
+      "textSized": true
+    },
+    {
+      "id": "button:All",
+      "textSized": true
+    },
+    {
+      "id": "button:Needs you",
+      "textSized": true
+    },
+    {
+      "id": "button:Working",
+      "textSized": true
+    },
+    {
+      "id": "button:Done",
+      "textSized": true
+    },
+    {
+      "id": "button:header New thread",
+      "reference": "button:New thread#2"
+    },
+    {
+      "id": "mark:Model calls behind a Provider",
+      "reference": "span:Needs you#2"
+    },
+    {
+      "id": "action:Model calls behind a Provider",
+      "reference": "button:Review"
+    },
+    {
+      "id": "mark:Cover photo for the spring issue",
+      "reference": "span:Needs you#3"
+    },
+    {
+      "id": "action:Cover photo for the spring issue",
+      "reference": "button:Review#2"
+    },
+    {
+      "id": "mark:Tighten the storage meter copy",
+      "reference": "svg:Stopped"
+    },
+    {
+      "id": "action:Tighten the storage meter copy",
+      "reference": "button:Retry"
+    },
+    {
+      "id": "mark:Document the workflow file",
+      "reference": "span:Working#2"
+    },
+    {
+      "id": "action:Document the workflow file",
+      "reference": "button:Open"
+    },
+    {
+      "id": "mark:Infosec sweep of the provider layer",
+      "reference": "span:Queued"
+    },
+    {
+      "id": "action:Infosec sweep of the provider layer",
+      "reference": "button:Start now"
+    },
+    {
+      "id": "mark:Print order question",
+      "reference": "svg:Done"
+    },
+    {
+      "id": "action:Print order question",
+      "reference": "button:Open#2"
+    },
+    {
+      "id": "h2:Needs you"
+    },
+    {
+      "id": "h2:Working"
+    },
+    {
+      "id": "h2:Queued"
+    },
+    {
+      "id": "h2:Done"
+    }
+  ]
+}

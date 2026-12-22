@@ -313,7 +313,7 @@
 
             <Grid Grid.Column="2" d:DesignId.Id="main" BackgroundColor="{DynamicResource Color.Surface}">
 
-                <!-- Workspace: a new thread, or the open one. -->
+                <!-- Workspace: a new thread, the open one, or All threads (feature 0037). -->
                 <Grid IsVisible="{Binding ShowsWorkspace}">
                     <Grid BindingContext="{Binding Workspace}" x:DataType="w:WorkspaceViewModel">
                         <Grid IsVisible="{Binding IsNewThread}">
@@ -321,6 +321,9 @@
                         </Grid>
                         <Grid IsVisible="{Binding IsThread}">
                             <t:ThreadView BindingContext="{Binding OpenThread}" />
+                        </Grid>
+                        <Grid IsVisible="{Binding IsAllThreads}">
+                            <w:AllThreadsView BindingContext="{Binding AllThreads}" />
                         </Grid>
                     </Grid>
                 </Grid>
@@ -330,11 +333,14 @@
                     <ag:AgentsView BindingContext="{Binding Agents}" />
                 </Grid>
 
-                <!-- Settings: Providers, or a section that is not built. -->
+                <!-- Settings: Providers, General (feature 0037), or a section that is not built. -->
                 <Grid IsVisible="{Binding ShowsSettings}">
                     <Grid BindingContext="{Binding Settings}" x:DataType="s:SettingsViewModel">
                         <Grid IsVisible="{Binding IsProviders}">
                             <s:ProvidersView />
+                        </Grid>
+                        <Grid IsVisible="{Binding IsGeneral}">
+                            <s:GeneralView BindingContext="{Binding General}" />
                         </Grid>
                         <VerticalStackLayout x:Name="SectionNotBuilt"
                                              Padding="{x:Static d:Metrics+Providers.HeaderPadding}"

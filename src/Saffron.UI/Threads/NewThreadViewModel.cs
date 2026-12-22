@@ -239,7 +239,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     {
         LocationLabel = state.Location.Label;
         Composer.ProjectPath = state.Location.DisplayPath ?? string.Empty;
-        RunsLine = RunSentences.RunsLine(state.OtherWorkingThreads);
+        RunsLine = RunSentences.RunsLine(state.OtherWorkingThreads, state.WouldQueue);
         ApplyOptions(state.Workspace);
         Composer.Apply(state.Composer);
         OnPropertyChanged(nameof(StatusLine));

@@ -180,6 +180,85 @@ public static class Metrics
         public const double EmptyNotePaddingBottom = 2;
     }
 
+    /// <summary>
+    /// Settings, General (SettingsGeneral; feature 0037, AC-16). The page is the Providers page's own; a section is its label and,
+    /// 8 px under it, its card. The stepper is two 30 px buttons with 34 px between them in one border, the switch the skills' 36 by 20.
+    /// </summary>
+    public static class General
+    {
+        public const double SectionGap = 22;
+        public const double LabelGap = 8;
+        public const double RowGap = 16;
+        public const double TextGap = 2;
+        public const double StepperBorder = 1;
+        public const double StepperRadius = 8;
+        public const double StepperButton = 30;
+        public const double StepperValue = 34;
+
+        public static readonly Thickness RowPadding = new(16, 12);
+    }
+
+    /// <summary>
+    /// All threads (WsAll; feature 0037, AC-12). The list is 1040 wide at most inside its 12 px sides; a row is a 1 px line, then
+    /// 10 px, its 27.4 px button and 10 px; its title, project and sentence share the width 2 : 1 : 2 over their own bases.
+    /// </summary>
+    public static class AllThreads
+    {
+        public const double TitleMinWidth = 160;
+        public const double HeaderGap = 12;
+        public const double FilterGap = 2;
+        public const double FilterRadius = 8;
+        public const double FilterButtonRadius = 6;
+        public const double NewThreadRadius = 8;
+
+        /// <summary>13 px text at 1.45 in 7 px above and below: 32.85, whole here, as GTK gives a label whole pixels.</summary>
+        public const double NewThreadHeight = 33;
+
+        public const double ListPaddingVertical = 20;
+        public const double ListPaddingHorizontal = 12;
+        public const double ListMaxWidth = 1040;
+        public const double GroupGap = 24;
+        public const double HeadingLineHeight = 14.5;
+        public const double HeadingGap = 6;
+        public const double HeadingHeight = HeadingLineHeight + HeadingGap;
+
+        public const double RowRule = 1;
+        public const double RowPaddingVertical = 10;
+        public const double RowPaddingHorizontal = 12;
+        public const double RowGap = 12;
+        public const double ActionPaddingVertical = 4;
+        public const double ActionPaddingHorizontal = 10;
+        public const double ActionBorder = 1;
+        public const double ActionRadius = 8;
+
+        /// <summary>One line of 12 px text at 1.45 inside the button's padding and border.</summary>
+        public const double ActionHeight = 17.4 + (2 * ActionPaddingVertical) + (2 * ActionBorder);
+        public const double RowHeight = RowRule + (2 * RowPaddingVertical) + ActionHeight;
+
+        /// <summary>The mark's slot: 7 px with 2 px each side for the diamond, 12 for every other (WsAll).</summary>
+        public const double MarkSlot = 12;
+        public const double DiamondSlot = 11;
+
+        public const double TitleBasis = 220;
+        public const double ProjectBasis = 120;
+        public const double SentenceBasis = 200;
+        public const double WideShare = 2;
+        public const double NarrowShare = 1;
+
+        public const double FooterPaddingVertical = 10;
+        public const double FooterPaddingHorizontal = 24;
+
+        public static readonly Thickness FilterPadding = new(2);
+        public static readonly Thickness FilterButtonPadding = new(10, 4);
+        public static readonly Thickness NewThreadPadding = new(12, 7);
+        public static readonly Thickness HeadingPadding = new(RowPaddingHorizontal, 0);
+        public static readonly Thickness ActionPadding = new(ActionPaddingHorizontal, ActionPaddingVertical);
+        public static readonly Thickness FooterPadding = new(FooterPaddingHorizontal, FooterPaddingVertical);
+
+        /// <summary>The empty filter's sentence sits where the first heading would (DQ-262, provisional).</summary>
+        public static readonly Thickness EmptyMargin = new(ListPaddingHorizontal + RowPaddingHorizontal, ListPaddingVertical);
+    }
+
     public static class ThreadHeader
     {
         public const double PaddingVertical = 12;

@@ -184,6 +184,9 @@ public static class TextStyles
     /// <summary>The file view's title, a path (WorkflowCards; DQ-193, DQ-194): Geist Mono 13 at 500.</summary>
     public const string FileViewTitle = "Text.FileViewTitle";
 
+    /// <summary>The number in General's stepper (SettingsGeneral): Geist Mono 13.</summary>
+    public const string StepperValue = "Text.StepperValue";
+
     /// <summary>Every file in the file view, Markdown or not: the Agents screen's Markdown view, Geist Mono 12.5 at 1.7, wrapped (DQ-198).</summary>
     public const string FileViewText = "Text.FileViewText";
 
@@ -242,6 +245,7 @@ public static class TextStyles
         new(ThreadText, Fonts.Geist400, 14, 1.6, SingleLine: false),
         new(ComposerInput, Fonts.Geist400, 14, InheritedLineHeight),
         new(Mono11, Fonts.GeistMono400, 11, InheritedLineHeight),
+        new(StepperValue, Fonts.GeistMono400, 13, InheritedLineHeight),
         new(Mono12, Fonts.GeistMono400, 12, InheritedLineHeight),
         new(Mono12Wrap, Fonts.GeistMono400, 12, InheritedLineHeight, SingleLine: false),
         new(MonoChip, Fonts.GeistMono400, 12, InheritedLineHeight),

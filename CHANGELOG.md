@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **All threads, on one screen.** Press Workspace in the rail while there to see every thread by what it needs: Needs you, Working, Queued, Done, with filters and Review, Retry, Open or Start now. A queued thread says why it waits. Settings, General sets how many run at once and notifications.
 - **Notifications name the thread.** When Saffron isn't in front, a thread that needs you, finishes or fails sends a notification with its short title; click it to open the thread. Until a thread has a name it says "Saffron", never your task's first line. It goes once opened, answered or you quit.
 - **Open a pull request on GitHub.** Commit and push can open one in the repository the PR switch names, with a title and body you check and edit first, as a draft if you like. Saffron watches its checks and, if asked, removes a clean worktree once it merges. Uses your token.
 - **Push a thread's branch.** The Commit panel's Push the branch pushes with your own git credentials, to the branch's upstream or only remote, never forced; off at first, then as you left it in that project. A workflow's publish step stops for you; Build with review ends with one.

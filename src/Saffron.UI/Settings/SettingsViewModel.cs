@@ -18,27 +18,31 @@ public sealed partial class SettingsSection(string name, IRelayCommand<SettingsS
 }
 
 /// <summary>
-/// Settings (docs/design/Providers.dc.html): six sections, of which slice 1 builds Providers. The others
-/// open the "Not in this version yet." page.
+/// Settings (docs/design/Providers.dc.html): six sections, of which Providers (slice 1) and General (feature 0037) are
+/// built. The others open the "Not in this version yet." page.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
     public const string ProvidersSection = "Providers";
+    public const string GeneralSection = "General";
 
     private readonly ProviderDirectory _directory;
 
     /// <param name="git">The Git line's view model; null draws no Git line.</param>
     /// <param name="toolchains">The toolchain folders commands may read (ADR 0059); null draws no list.</param>
     /// <param name="registries">The package registries commands may reach (feature 0025); null draws no card.</param>
+    /// <param name="general">The General page (feature 0037, AC-16); null leaves it not built.</param>
     public SettingsViewModel(
-        ProviderDirectory directory, GitLineViewModel? git = null, ToolchainFoldersViewModel? toolchains = null, RegistryAccessViewModel? registries = null)
+        ProviderDirectory directory, GitLineViewModel? git = null, ToolchainFoldersViewModel? toolchains = null, RegistryAccessViewModel? registries = null,
+        GeneralSettingsViewModel? general = null)
     {
         _directory = directory;
         Git = git;
         Toolchains = toolchains;
         Registries = registries;
+        General = general;
         RelayCommand<SettingsSection> select = new(section => Select(section!.Name));
-        Sections = [.. new[] { "General", ProvidersSection, "Connections", "Projects", "Appearance", "Keyboard" }.Select(name => new SettingsSection(name, select))];
+        Sections = [.. new[] { GeneralSection, ProvidersSection, "Connections", "Projects", "Appearance", "Keyboard" }.Select(name => new SettingsSection(name, select))];
         Select(ProvidersSection);
         _directory.Changed += OnCardsChanged;
         OnCardsChanged();
@@ -75,23 +79,41 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool HasRegistries => Registries is not null;
 
+    /// <summary>The General page (SettingsGeneral); null when the head gives none.</summary>
+    public GeneralSettingsViewModel? General { get; }
+
+    public bool HasGeneral => General is not null;
+
     /// <summary>The label above Git's card (ProvidersCard), upper case as the frame draws it.</summary>
     public string ToolsTitle { get; } = "TOOLS SAFFRON RUNS";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsProviders))]
+    [NotifyPropertyChangedFor(nameof(IsProviders), nameof(IsGeneral), nameof(IsBuilt))]
     public partial string SelectedSection { get; private set; } = ProvidersSection;
 
     public bool IsProviders => SelectedSection == ProvidersSection;
 
+    public bool IsGeneral => HasGeneral && SelectedSection == GeneralSection;
+
+    /// <summary>False for a section that opens the "Not in this version yet." page.</summary>
+    public bool IsBuilt => IsProviders || IsGeneral;
+
     public void Select(string name)
     {
         SelectedSection = name;
+        if (IsGeneral)
+        {
+            _ = General!.RefreshAsync();
+        }
+
         foreach (SettingsSection section in Sections)
         {
             section.IsSelected = section.Name == name;
         }
     }
+
+    /// <summary>Settings was opened: the page it opens on is read again.</summary>
+    public Task RefreshShownAsync() => IsProviders ? RefreshAsync() : IsGeneral ? General!.RefreshAsync() : Task.CompletedTask;
 
     /// <summary>Providers was opened: look again for each provider's program and keychain, without a prompt.</summary>
     public Task RefreshAsync()

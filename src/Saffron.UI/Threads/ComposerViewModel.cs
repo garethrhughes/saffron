@@ -207,11 +207,17 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// </remarks>
     public string BlockSentence => IsProjectMissing || ShowsFirstRunCard ? string.Empty
         : IsAnswerFirst ? (string.IsNullOrWhiteSpace(Text) ? string.Empty : RunSentences.AnswerTheCardFirst)
+        : Block == SendBlock.Queued ? RunSentences.ForQueuedThread(QueueBlock, _providers.Words)
         : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
 
     public bool HasBlockSentence => BlockSentence.Length > 0;
 
-    public bool OffersProviders => RunSentences.BlockLeadsToProviders(Block);
+    /// <summary>For a queued thread: what holds the queue besides a free slot (feature 0037, AC-13).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BlockSentence), nameof(HasBlockSentence), nameof(OffersProviders))]
+    public partial SendBlock QueueBlock { get; private set; }
+
+    public bool OffersProviders => RunSentences.BlockLeadsToProviders(Block == SendBlock.Queued ? QueueBlock : Block);
 
     /// <summary>Run it again, on the line above a composer at a stopped run or report step (DQ-183): a Retry of that step. Set by the thread.</summary>
     public IAsyncRelayCommand? RunAgainCommand { get; init; }
@@ -220,6 +226,18 @@ public sealed partial class ComposerViewModel : ObservableObject
     public bool OffersRunAgain => Block == SendBlock.RunOwnStepAgain && RunAgainCommand is not null;
 
     public string RunAgainText { get; } = RunSentences.RunItAgain;
+
+    /// <summary>Start now, on the same line of a queued thread (feature 0037, AC-13; DQ-264, provisional). Set by the thread.</summary>
+    public IAsyncRelayCommand? StartNowCommand { get; init; }
+
+    /// <summary>The thread waits in the queue. Its line keeps Start now whatever the block, so a refused one can be pressed again.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersStartNow))]
+    public partial bool IsQueued { get; set; }
+
+    public bool OffersStartNow => IsQueued && StartNowCommand is not null;
+
+    public string StartNowText { get; } = RunSentences.StartNow;
 
     private IReadOnlyList<ComposerChip> _chips = [];
 
@@ -230,6 +248,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(state);
         Block = state.Block;
+        QueueBlock = state.QueueBlock;
         _chips = state.Chips;
         Allowances = state.Allowances;
         AllowancesNotSaved = state.AllowancesNotSaved;

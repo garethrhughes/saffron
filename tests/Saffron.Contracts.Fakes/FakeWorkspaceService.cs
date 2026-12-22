@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 
@@ -167,8 +168,24 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         }
     }
 
-    public IAsyncEnumerable<AllThreadsDeltaBatch> ObserveAllThreadsAsync(CancellationToken cancellationToken) =>
-        _allThreadsFeed.ReadAsync(() => new AllThreadsDeltaBatch([new AllThreadsReset([.. _allThreads], _runningCap)]), cancellationToken);
+    /// <summary>Completes when a reader of All threads' rows has let go: the definite signal that the screen was left.</summary>
+    public TaskCompletionSource AllThreadsLeft { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async IAsyncEnumerable<AllThreadsDeltaBatch> ObserveAllThreadsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (AllThreadsDeltaBatch batch in _allThreadsFeed
+                .ReadAsync(() => new AllThreadsDeltaBatch([new AllThreadsReset([.. _allThreads], _runningCap)]), cancellationToken).ConfigureAwait(false))
+            {
+                yield return batch;
+            }
+        }
+        finally
+        {
+            AllThreadsLeft.TrySetResult();
+        }
+    }
 
     /// <summary>Sets what the new-thread form for <paramref name="state"/>'s source shows, and tells its observers.</summary>
     public void SetNewThread(NewThreadState state)

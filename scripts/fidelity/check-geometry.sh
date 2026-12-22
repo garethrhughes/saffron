@@ -69,6 +69,11 @@
 #     tests/fidelity/<Frame>.reference.json, guards from feature 0036: the pull request's editor and switches in order, the link,
 #     checks and merge watch lines and the GitHub Actions warning wholly over the footer, and the token dialog, DQ-249 to DQ-258
 #     provisional;
+#     WsAll on the WsAll fixture and SettingsGeneral on the SettingsGeneral fixture, tests/fidelity/<Frame>.feature0037.json
+#     against their own references (feature 0037; the rows of General that are not built are not drawn); WsAllMinimum on the
+#     WsAll fixture, AllThreadsEmpty on the all-threads-empty fixture (the Done filter with nothing in it) and ThreadQueued on
+#     the thread-queued fixture (a queued thread's own view), against tests/fidelity/<Frame>.reference.json, guards from feature
+#     0037, DQ-262 and DQ-264 provisional;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -143,6 +148,9 @@ fixture_of() {
     RoundsUnchanged) echo "rounds-unchanged" ;;
     RoundsBlocked|RoundsBlockedMinimum) echo "rounds-blocked" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "card-after-scroll" ;;
+    WsAllMinimum) echo "WsAll" ;;
+    AllThreadsEmpty) echo "all-threads-empty" ;;
+    ThreadQueued) echo "thread-queued" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -171,6 +179,7 @@ expectations_of() {
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.feature0028.json" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "$REPO/tests/fidelity/$1.feature0027.json" ;;
     AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.feature0030.json" ;;
+    WsAll|WsAllMinimum|AllThreadsEmpty|ThreadQueued|SettingsGeneral) echo "$REPO/tests/fidelity/$1.feature0037.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -190,6 +199,7 @@ reference_of() {
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     AgentMenu|AgentMenuMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    WsAllMinimum|AllThreadsEmpty|ThreadQueued) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
@@ -221,6 +231,8 @@ judge_of() {
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo " (REGRESSION GUARD: the unchanged and blocked rounds cards and the blocked field row, DQ-235 and DQ-236 provisional; not a designer frame)" ;;
     CardAfterScroll|CardAfterScrollMinimum) echo " (REGRESSION GUARD: a card that waits for the user, wholly in view after a scroll up, feature 0027; not a designer frame)" ;;
     AgentMenu|AgentMenuMinimum) echo " (REGRESSION GUARD: the agent chip's list as tall as its wrapping rows, not a strip, feature 0030; not a designer frame)" ;;
+    WsAllMinimum|AllThreadsEmpty) echo " (REGRESSION GUARD: All threads at the minimum window, and with a filter that has nothing in it, feature 0037, DQ-262 provisional; not a designer frame)" ;;
+    ThreadQueued) echo " (REGRESSION GUARD: a queued thread's own view, feature 0037, DQ-264 provisional; not a designer frame)" ;;
     StagesHeadline|StagesHeadlineMinimum) echo " (REGRESSION GUARD: the Done row's headline line, provisional until the designer answers; not a designer frame)" ;;
     StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo " (REGRESSION GUARD written from RunView's body padding; not a designer frame)" ;;
     *) echo "" ;;
@@ -228,7 +240,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum WsDonePullRequest WsDonePullRequestMinimum WsDonePullRequestOpen WsDonePullRequestOpenMinimum WsDonePullRequestToken WsDonePullRequestTokenMinimum WsDonePullRequestFullMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum WsDonePullRequest WsDonePullRequestMinimum WsDonePullRequestOpen WsDonePullRequestOpenMinimum WsDonePullRequestToken WsDonePullRequestTokenMinimum WsDonePullRequestFullMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum WsAll WsAllMinimum AllThreadsEmpty ThreadQueued SettingsGeneral}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

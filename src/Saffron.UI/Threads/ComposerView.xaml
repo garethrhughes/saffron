@@ -140,6 +140,11 @@
                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
                         Command="{Binding RunAgainCommand}" IsVisible="{Binding OffersRunAgain}"
                         VerticalOptions="Center" />
+                <!-- Feature 0037, AC-13 (DQ-264, provisional): a queued thread takes no message; this begins it now. -->
+                <Button Text="{Binding StartNowText}" Style="{StaticResource Control.TextButton}"
+                        d:DesignId.Id="button:Start now" c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                        Command="{Binding StartNowCommand}" IsVisible="{Binding OffersStartNow}"
+                        VerticalOptions="Center" />
             </HorizontalStackLayout>
         </Grid>
 

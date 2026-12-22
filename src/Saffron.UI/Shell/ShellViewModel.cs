@@ -52,7 +52,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _windowChrome = windowChrome;
         _clipboard = clipboard;
         CommandBarShortcut = keyboard.Describe(CommandBarChord);
-        RelayCommand<RailItem> select = new(item => Go(item!.Destination));
+        RelayCommand<RailItem> select = new(item => PressRail(item!.Destination));
         Destinations =
         [
             new RailItem(RailDestination.Workspace, "Workspace", IconPaths.Workspace, select),
@@ -211,6 +211,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ThreadsNeedingYou = workspace.NeedsYouCount;
         NeedsYouTooltip = workspace.NextWaitingTitle;
         Stage = AppStage.Ready;
+        workspace.SetShown(ShowsWorkspace);
         UpdateWindowTitle();
     }
 
@@ -295,6 +296,21 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>
+    /// A destination pressed in the rail. The way back to All threads (feature 0037, ADR 0077 point 11): Workspace pressed while
+    /// already in the Workspace. Provisional (DQ-263), and only here: another way in calls <see cref="WorkspaceViewModel.ShowAllThreadsAsync"/>.
+    /// </summary>
+    private void PressRail(RailDestination destination)
+    {
+        if (destination == RailDestination.Workspace && ShowsWorkspace)
+        {
+            _ = Workspace?.ShowAllThreadsAsync();
+            return;
+        }
+
+        Go(destination);
+    }
+
+    /// <summary>
     /// Moves to <paramref name="destination"/>, then runs <paramref name="then"/>; leaving Agents and skills with a file
     /// that has unsaved changes asks first (feature 0010, AC-5). Call on the UI thread.
     /// </summary>
@@ -338,9 +354,10 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(NotBuiltTitle));
         OnPropertyChanged(nameof(NotBuiltIcon));
         UpdateWindowTitle();
-        if (value == RailDestination.Settings && Settings is { IsProviders: true } settings)
+        Workspace?.SetShown(ShowsWorkspace);
+        if (value == RailDestination.Settings)
         {
-            _ = settings.RefreshAsync();
+            _ = Settings?.RefreshShownAsync();
         }
     }
 

@@ -20,14 +20,20 @@ public sealed class PopoverHeightTests
     // The popover's XAML resolves its text styles when it is built, so the application carries them, as the app does.
     static PopoverHeightTests() => Prepare();
 
+    // Test classes run side by side, and the application is one for them all.
+    private static readonly Lock Preparing = new();
+
     internal static void Prepare()
     {
         ManualDispatch.Install();
-        Application app = Application.Current ?? new Application();
-        if (!app.Resources.ContainsKey(TextStyles.Field))
+        lock (Preparing)
         {
-            Themes.Apply(app.Resources, SaffronPalette.Dark);
-            TextStyles.AddTo(app.Resources, TextRendering.Standard);
+            Application app = Application.Current ?? new Application();
+            if (!app.Resources.ContainsKey(TextStyles.Field))
+            {
+                Themes.Apply(app.Resources, SaffronPalette.Dark);
+                TextStyles.AddTo(app.Resources, TextRendering.Standard);
+            }
         }
     }
 
