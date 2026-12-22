@@ -751,6 +751,29 @@ public sealed class SubscriptionTests
 
 public sealed class FakesTests
 {
+    /// <summary>Feature 0037, the join: what the fakes answer where the engine was found to answer otherwise.</summary>
+    [Fact]
+    public async Task The_fakes_select_retry_and_drop_a_thread_as_the_engine_does()
+    {
+        CancellationToken cancel = TestContext.Current.CancellationToken;
+        FakeWorld world = Fixtures.Create(Fixtures.WsAll)!;
+        ThreadId unknown = new("not-listed");
+
+        await world.Workspace.SelectAsync(new ThreadSelected(unknown), cancel);
+        world.Workspace.Snapshot.Selection.ShouldBe(new AllThreadsSelected());
+        (await world.Threads.StartNowAsync(unknown, cancel)).ShouldBe(SendBlock.None);
+        (await world.Threads.RetryAsync(Fixtures.PrintOrderThread, null, cancel)).ShouldBe(SendBlock.ThreadBusy);
+
+        // The waiting thread is no longer waiting: it leaves the list, and its row asks for nothing.
+        world.Threads.Publish(Fixtures.MainThread, new HeaderChanged(world.Threads.HeaderOf(Fixtures.MainThread)! with { State = ThreadState.Working, Reason = ThreadStateReason.None }));
+        world.Workspace.Snapshot.NeedsYou.ShouldBeEmpty();
+        world.Workspace.AllThreads.Single(row => row.Id == Fixtures.MainThread).Asks.ShouldBe(WaitingFor.None);
+
+        await world.Workspace.SelectAsync(new ThreadSelected(Fixtures.MainThread), cancel);
+        await world.Threads.DeleteAsync(Fixtures.MainThread, cancel);
+        world.Workspace.Snapshot.Selection.ShouldBe(new AllThreadsSelected());
+    }
+
     private static readonly ThreadId Unknown = new("nobody");
 
     [Fact]
