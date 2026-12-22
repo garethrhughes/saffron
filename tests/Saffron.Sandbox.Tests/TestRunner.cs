@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Globalization;
+using System.Text;
 
 namespace Saffron.Sandbox.Tests;
 
@@ -27,6 +29,34 @@ internal static class TestRunner
     /// </summary>
     public static HostSocketSources Sources(HostSocketSources sources) =>
         sources with { Processes = static stop => new SystemProcessTable(list: Without(Ancestors.Value), stop: stop) };
+
+    /// <summary>
+    /// <paramref name="sources"/> whose dumps list only the sockets named in <paramref name="folder"/>, for a test that counts
+    /// the listings or says which socket refuses. Another program's socket that cannot be placed refuses first, or has the
+    /// processes read in an earlier listing, though no process is left that holds it: leaving out the runner's is not enough.
+    /// </summary>
+    public static HostSocketSources Only(string folder, HostSocketSources sources) =>
+        sources with { Dump = request => [.. sources.Dump(request).Select(datagram => Named(datagram, Encoding.UTF8.GetBytes(folder + "/")))] };
+
+    /// <summary>The datagram without its messages for sockets that <paramref name="name"/> is not in; every other message, the end among them, as it was.</summary>
+    private static byte[] Named(byte[] datagram, byte[] name)
+    {
+        const ushort SocketMessage = 20;
+        List<byte> kept = [];
+        for (int at = 0; at < datagram.Length;)
+        {
+            int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(datagram.AsSpan(at));
+            byte[] message = datagram[at..Math.Min((at + length + 3) & ~3, datagram.Length)];
+            if (BinaryPrimitives.ReadUInt16LittleEndian(message.AsSpan(4)) != SocketMessage || message.AsSpan().IndexOf(name) >= 0)
+            {
+                kept.AddRange(message);
+            }
+
+            at += message.Length;
+        }
+
+        return [.. kept];
+    }
 
     /// <summary>Each parent of <paramref name="pid"/> in turn, up to init or the first whose parent cannot be read.</summary>
     public static IReadOnlySet<int> AncestorsOf(int pid, Func<int, int?> parentOf)

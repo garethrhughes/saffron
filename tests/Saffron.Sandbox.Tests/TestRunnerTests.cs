@@ -61,6 +61,21 @@ public sealed class TestRunnerTests : IDisposable
             .ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// CI run 51191130585: a test took <see cref="TestRunner.Sources"/> and then gave a process table of its own, which brought
+    /// the runner back. Such a table leaves out the ancestors too, in the same file.
+    /// </summary>
+    [Fact]
+    public void Every_test_file_that_reads_the_hosts_processes_itself_leaves_the_runner_out()
+    {
+        Directory.EnumerateFiles(RepositoryRoot.Combine("tests", "Saffron.Sandbox.Tests"), "*.cs")
+            .Where(file => File.ReadAllText(file) is string text
+                && text.Contains("Processes = ", StringComparison.Ordinal) && text.Contains("new SystemProcessTable(", StringComparison.Ordinal)
+                && !text.Contains("Without(", StringComparison.Ordinal))
+            .Select(Path.GetFileName)
+            .ShouldBeEmpty();
+    }
+
     [Fact]
     public void This_process_has_its_parent_among_its_ancestors()
     {
