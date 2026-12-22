@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Saffron.Core.Permissions;
@@ -11,7 +12,7 @@ namespace Saffron.Core.Permissions;
 /// Read: words of plain characters, single quotes, double quotes, and the expansions of <see cref="Braced"/>, <c>$name</c>,
 /// <c>$1</c>, <c>$?</c>, <c>$#</c>, <c>$@</c> and <c>$( … )</c>, itself read so; <c>; &amp; &amp;&amp; || |</c> and line breaks; groups and
 /// subshells; <c>if</c>, <c>while</c>, <c>until</c> and <c>for … in</c>; redirections to and from a file; a backslash only as a line
-/// continuation after a blank, where it joins nothing. Not: any other escape, backquotes, <c>$(( ))</c>, <c>$' '</c>, here-documents,
+/// continuation after a blank, where it joins nothing. Not: any other escape but <c>\n</c> in double quotes, backquotes, <c>$(( ))</c>, <c>$' '</c>, here-documents,
 /// <c>&lt;( )</c>, brace expansion, functions, arrays, <c>case</c>, <c>[[ ]]</c>.
 /// </para>
 /// </summary>
@@ -23,7 +24,7 @@ internal sealed partial class PlainCommand
     private static readonly HashSet<string> AnyArguments = new(StringComparer.Ordinal)
     {
         "echo", "true", "false", ":", "cd", "pwd", "cat", "head", "tail", "wc", "ls", "cut", "tr", "basename", "dirname", "realpath", "readlink",
-        "stat", "date", "sleep", "seq", "mkdir", "rmdir", "touch", "rm", "tee", "mktemp",
+        "stat", "date", "sleep", "seq", "mkdir", "rmdir", "touch", "rm", "tee", "mktemp", "exit", "return", "break", "continue",
     };
 
     /// <summary>
@@ -44,8 +45,6 @@ internal sealed partial class PlainCommand
     private readonly string _text;
     private readonly List<IReadOnlyList<Word>> _commands = [];
 
-    /// <summary>For each variable the command sets: whether every value it gives it starts as a plain path does, never as an option.</summary>
-    private readonly Dictionary<string, bool> _startsPlain = new(StringComparer.Ordinal);
     private int _at;
     private int _nesting;
     private int _substitutions;
@@ -60,18 +59,12 @@ internal sealed partial class PlainCommand
         return reader.List(inner: false) && reader.SetsOnlyOrdinaryNames() && reader._commands.TrueForAll(reader.IsListed) && reader._hasTestOrGroup;
     }
 
-    /// <summary>A part of a word: text as written, or an expansion with the variable it reads when that is all it does.</summary>
-    private sealed record Part(string Text, bool Expands);
-
     /// <param name="Written">The word as it stands in the command, to see an assignment or a keyword by.</param>
+    /// <param name="Text">What is written in it, without the quotes; an expansion adds nothing.</param>
     /// <param name="Splits">It may become no word or several: an expansion outside quotes that is not a number, or <c>"$@"</c>.</param>
     /// <param name="Globs">It holds a glob, or a tilde, outside quotes.</param>
-    private sealed record Word(string Written, IReadOnlyList<Part> Parts, bool Splits, bool Globs)
+    private sealed record Word(string Written, string Text, bool Expands, bool Splits, bool Globs)
     {
-        public bool Expands => Parts.Any(part => part.Expands);
-
-        public string Text => string.Concat(Parts.Select(part => part.Text));
-
         /// <summary>One word, its value known: nothing in it expands.</summary>
         public bool IsLiteral => !Expands && !Globs;
 
@@ -116,11 +109,7 @@ internal sealed partial class PlainCommand
                     // and is refused as a word.
                     _at += 2;
                     continue;
-                case '\n':
-                    EndCommand();
-                    _at++;
-                    continue;
-                case ';' when Next(1) is not (';' or '&' or '|'):
+                case '\n' or ';':
                     EndCommand();
                     _at++;
                     continue;
@@ -132,13 +121,9 @@ internal sealed partial class PlainCommand
                     }
 
                     continue;
-                case '&' when Next(1) is not ('|' or ';'):
+                case '&' or '|':
                     EndCommand();
-                    _at += Next(1) == '&' ? 2 : 1;
-                    continue;
-                case '|' when Next(1) is not ('&' or ';'):
-                    EndCommand();
-                    _at += Next(1) == '|' ? 2 : 1;
+                    _at++;
                     continue;
                 case '(' when words.Count == 0 && Next(1) != '(':
                     _at++;
@@ -219,7 +204,7 @@ internal sealed partial class PlainCommand
         return read;
     }
 
-    /// <summary><c>&lt; file</c>, <c>&gt; file</c>, <c>&gt;&gt; file</c>, <c>&gt;| file</c> and <c>&gt;&amp;1</c>; nothing else that starts with either.</summary>
+    /// <summary><c>&lt; file</c>, <c>&gt; file</c>, <c>&gt;&gt; file</c>, <c>&gt;| file</c>, <c>&gt;&amp; file</c> and <c>&gt;&amp;1</c>; nothing else that starts with either.</summary>
     private bool Redirection()
     {
         char first = Next();
@@ -229,19 +214,7 @@ internal sealed partial class PlainCommand
             return Target();
         }
 
-        if (Next() == '&')
-        {
-            _at++;
-            int from = _at;
-            while (char.IsAsciiDigit(Next()) || Next() == '-')
-            {
-                _at++;
-            }
-
-            return _at > from && EndsWord(Next());
-        }
-
-        _at += Next() is '>' or '|' ? 1 : 0;
+        _at += Next() is '>' or '|' or '&' ? 1 : 0;
         return Target();
     }
 
@@ -252,7 +225,7 @@ internal sealed partial class PlainCommand
             _at++;
         }
 
-        return !EndsWord(Next()) && Read() is not null;
+        return Read() is not null;
     }
 
     // --- one word
@@ -260,7 +233,8 @@ internal sealed partial class PlainCommand
     private Word? Read()
     {
         int start = _at;
-        List<Part> parts = [];
+        StringBuilder text = new();
+        bool expands = false;
         bool splits = false;
         bool globs = false;
         while (!EndsWord(Next()))
@@ -275,19 +249,19 @@ internal sealed partial class PlainCommand
                         return null;
                     }
 
-                    parts.Add(new Part(_text[(_at + 1)..close], Expands: false));
+                    text.Append(_text, _at + 1, close - _at - 1);
                     _at = close + 1;
                     break;
                 case '"':
                     _at++;
-                    if (!Quoted(parts, ref splits))
+                    if (!Quoted(text, ref expands, ref splits))
                     {
                         return null;
                     }
 
                     break;
                 case '$':
-                    if (Expansion(parts) is not Kind kind)
+                    if (Expansion(ref expands) is not Kind kind)
                     {
                         return null;
                     }
@@ -295,15 +269,16 @@ internal sealed partial class PlainCommand
                     splits |= kind != Kind.Number;
                     break;
                 case '{' or '}' or '[' when _at == start && EndsWord(Next(1)):
-                    parts.Add(new Part(c.ToString(), Expands: false));
+                    text.Append(c);
                     _at++;
                     break;
                 case '#' when _at == start:
                     // A comment inside a substitution: where that then ends is not worth deciding.
                     return null;
+                // Only ASCII: what else bash takes for a blank depends on the locale.
                 case > ' ' and <= '~' and not ('\\' or '`' or '{' or '}'):
                     globs |= c is '*' or '?' or '[' or '~';
-                    parts.Add(new Part(c.ToString(), Expands: false));
+                    text.Append(c);
                     _at++;
                     break;
                 default:
@@ -312,15 +287,14 @@ internal sealed partial class PlainCommand
         }
 
         // Nothing read: an operator that is not a listed one stands here.
-        return _at == start ? null : new Word(_text[start.._at], parts, splits, globs);
+        return _at == start ? null : new Word(_text[start.._at], text.ToString(), expands, splits, globs);
     }
 
     private static readonly System.Buffers.SearchValues<char> Unreadable = System.Buffers.SearchValues.Create("\0\r\a\b\f\v\u001b\u007f");
 
-    /// <summary>From after the opening double quote to after the closing one. No backslash and no backquote.</summary>
-    private bool Quoted(List<Part> parts, ref bool splits)
+    /// <summary>From after the opening double quote to after the closing one. No backslash but in <c>\n</c>, and no backquote.</summary>
+    private bool Quoted(StringBuilder text, ref bool expands, ref bool splits)
     {
-        parts.Add(new Part(string.Empty, Expands: false));
         while (true)
         {
             char c = Next();
@@ -329,10 +303,15 @@ internal sealed partial class PlainCommand
                 case '"':
                     _at++;
                     return true;
+                case '\\' when Next(1) == 'n':
+                    // Inside double quotes bash leaves these two as they are: a line break to printf.
+                    text.Append("\\n");
+                    _at += 2;
+                    break;
                 case '\0' or '\\' or '`':
                     return false;
                 case '$':
-                    if (Expansion(parts) is not Kind kind)
+                    if (Expansion(ref expands) is not Kind kind)
                     {
                         return false;
                     }
@@ -345,7 +324,7 @@ internal sealed partial class PlainCommand
                         return false;
                     }
 
-                    parts.Add(new Part(c.ToString(), Expands: false));
+                    text.Append(c);
                     _at++;
                     break;
             }
@@ -362,7 +341,7 @@ internal sealed partial class PlainCommand
     }
 
     /// <summary>One expansion from its <c>$</c>; null when it is not a listed one.</summary>
-    private Kind? Expansion(List<Part> parts)
+    private Kind? Expansion(ref bool expands)
     {
         _at++;
         char c = Next();
@@ -377,7 +356,7 @@ internal sealed partial class PlainCommand
             _substitutions++;
             bool read = Nested();
             _substitutions--;
-            parts.Add(new Part(string.Empty, Expands: true));
+            expands = true;
             return read ? Kind.Text : null;
         }
 
@@ -390,14 +369,14 @@ internal sealed partial class PlainCommand
             }
 
             _at += braced.Length;
-            parts.Add(new Part(string.Empty, Expands: true));
+            expands = true;
             return braced.Groups["number"].Success ? Kind.Number : Kind.Text;
         }
 
         if (c is '?' or '#' or '@' or '*' || char.IsAsciiDigit(c))
         {
             _at++;
-            parts.Add(new Part(string.Empty, Expands: true));
+            expands = true;
             return c is '?' or '#' ? Kind.Number : c is '@' or '*' ? Kind.Words : Kind.Text;
         }
 
@@ -408,7 +387,7 @@ internal sealed partial class PlainCommand
         }
 
         _at += name.Length;
-        parts.Add(new Part(name.Value, Expands: true));
+        expands = true;
         return Kind.Text;
     }
 
@@ -438,7 +417,7 @@ internal sealed partial class PlainCommand
     [GeneratedRegex("^(?!npm_)[a-z][a-z0-9_]*$", RegexOptions.CultureInvariant)]
     private static partial Regex OrdinaryName();
 
-    /// <summary>Every variable the command sets, by assignment or by <c>for</c>, has an ordinary name; and what each value starts with is kept.</summary>
+    /// <summary>Every variable the command sets, by assignment or by <c>for</c>, has an ordinary name.</summary>
     private bool SetsOnlyOrdinaryNames()
     {
         foreach (IReadOnlyList<Word> words in _commands)
@@ -446,15 +425,15 @@ internal sealed partial class PlainCommand
             foreach (Word word in words.TakeWhile(word => AnyAssignment().IsMatch(word.Written)))
             {
                 Match assignment = OrdinaryAssignment().Match(word.Written);
-                if (!assignment.Success || !Sets(assignment.Groups["name"].Value, StartsPlain(word.Text, word.Parts, assignment.Length)))
+                if (!assignment.Success || SpecialNames.Contains(assignment.Groups["name"].Value))
                 {
                     return false;
                 }
             }
 
             if (words[0].Written == "for"
-                && (words.Count < 3 || words[2].Written != "in" || !OrdinaryName().IsMatch(words[1].Written)
-                    || !Sets(words[1].Written, words.Skip(3).All(value => StartsPlain(value.Text, value.Parts, 0)))))
+                && (words.Count < 2 || !OrdinaryName().IsMatch(words[1].Written)
+                    || SpecialNames.Contains(words[1].Written)))
             {
                 return false;
             }
@@ -463,22 +442,6 @@ internal sealed partial class PlainCommand
         return true;
     }
 
-    private bool Sets(string name, bool startsPlain)
-    {
-        _startsPlain[name] = startsPlain && _startsPlain.GetValueOrDefault(name, true);
-        return !SpecialNames.Contains(name);
-    }
-
-    /// <summary>The word from <paramref name="from"/> on starts with a character written there that starts a name or a relative path.</summary>
-    private static bool StartsPlain(string text, IReadOnlyList<Part> parts, int from)
-    {
-        // Each part before the first expansion is text, so an index in the word's text is one in theirs.
-        int written = parts.TakeWhile(part => !part.Expands).Sum(part => part.Text.Length);
-        return from < written && IsPlainStart(text[from]);
-    }
-
-    private static bool IsPlainStart(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '.';
-
     private bool IsListed(IReadOnlyList<Word> words)
     {
         if (words.All(word => AnyAssignment().IsMatch(word.Written)))
@@ -486,13 +449,15 @@ internal sealed partial class PlainCommand
             return true;
         }
 
-        // An assignment before a command is no listed name, and so is refused: MSBuild for one reads any variable as a property.
-        if (words[0].Written != words[0].Text)
+        if (words is [{ Written: "timeout" }, { IsLiteral: true } limit, _, ..] && CommandAllowances.Duration().IsMatch(limit.Text))
         {
-            return false;
+            words = [.. words.Skip(2)];
         }
 
         IReadOnlyList<Word> arguments = [.. words.Skip(1)];
+
+        // As written, so a name with a quote or an expansion in it is not listed. Nor is an assignment before a command: MSBuild for
+        // one reads any variable as a property.
         string name = words[0].Written;
         switch (name)
         {
@@ -500,29 +465,27 @@ internal sealed partial class PlainCommand
                 return true;
             case "[":
                 _hasTestOrGroup = true;
-                return arguments.Count > 0 && arguments[^1] is { IsLiteral: true, Text: "]" } && IsPlainTest([.. arguments.SkipLast(1)]);
+                return arguments.Count > 0 && arguments[^1].Text == "]" && IsPlainTest([.. arguments.SkipLast(1)]);
             case "test":
                 return IsPlainTest(arguments);
             case "printf":
                 return arguments.Count > 0 && arguments[0].IsLiteral && PlainFormat().IsMatch(arguments[0].Text);
             case "set":
                 return PlainSet().IsMatch(string.Join(' ', arguments.Select(argument => argument.Written)));
-            case "exit" or "return" or "break" or "continue":
-                return arguments.Count == 0 || arguments is [{ IsOne: true }];
             case "cp" or "mv" or "ln" or "chmod":
                 return arguments.All(argument => IsPlainArgument(argument));
             case "make":
                 return arguments.All(argument => argument.IsLiteral && PlainTarget().IsMatch(argument.Text));
             case "pytest":
-                return arguments.All(argument => IsPlainArgument(argument));
+                // Its debugger, by an option or in a setting's value, runs what it is sent.
+                return arguments.All(argument => IsPlainArgument(argument) && !Debugger().IsMatch(argument.Text));
             case "node":
                 IReadOnlyList<Word> file = arguments is [{ IsLiteral: true, Text: "--test" or "--check" }, ..] ? [.. arguments.Skip(1)] : arguments;
-                return IsFile(file);
-            case "npx":
-                IReadOnlyList<Word> package = [.. arguments.SkipWhile(argument => argument.Written is "--no-install" or "--no" or "--yes" or "-y")];
-                return package.Count > 0 && package.All(argument => IsPlainArgument(argument, scoped: true)) && !package[0].Text.StartsWith('-');
-            case "dotnet" when arguments.Count > 0 && arguments[0].Text.EndsWith(".dll", StringComparison.Ordinal) && !arguments[0].Parts[^1].Expands:
-                return IsFile(arguments);
+                // Written as a path: "inspect" is a debugger, which runs what it is sent.
+                return file.Count > 0 && !file[0].Text.StartsWith('-') && file[0].Text.AsSpan().ContainsAny('.', '/') && file.All(argument => IsPlainArgument(argument));
+            case "dotnet" when arguments is [{ IsOne: true } program, ..] && PlainAssembly().IsMatch(program.Written):
+                // Whatever its start becomes, one word that ends so is no command or option of dotnet's that takes a value (tried with SDK 11).
+                return arguments.Skip(1).All(argument => IsPlainArgument(argument));
             case var _ when Subcommands.TryGetValue(name, out HashSet<string>? subcommands):
                 return arguments.Count > 0 && subcommands.Contains(arguments[0].Written) && arguments.All(argument => IsPlainArgument(argument, scoped: name == "npm"));
             default:
@@ -557,22 +520,6 @@ internal sealed partial class PlainCommand
         };
     }
 
-    /// <summary>A program's file, by a word that cannot be an option, and then only plain arguments.</summary>
-    private bool IsFile(IReadOnlyList<Word> arguments) =>
-        arguments.Count > 0 && arguments[0] is { IsOne: true } file && !IsStream().IsMatch(file.Text)
-        && (IsPlainArgument(file) ? !file.Text.StartsWith('-') : PlainFile().IsMatch(file.Text) && StartsAsAFile(file))
-        && arguments.Skip(1).All(argument => IsPlainArgument(argument));
-
-    /// <summary>It starts with plain text, or with a variable whose every value in this command does and, for when that is empty, plain text after it.</summary>
-    private bool StartsAsAFile(Word file)
-    {
-        IReadOnlyList<Part> parts = [.. file.Parts.SkipWhile(part => !part.Expands && part.Text.Length == 0)];
-        return parts.Count > 0
-            && (parts[0].Expands
-                ? _startsPlain.GetValueOrDefault(parts[0].Text) && (parts.Count == 1 || (!parts[1].Expands && (parts[1].Text is "/" || StartsPlain(parts[1].Text, [parts[1]], 0))))
-                : IsPlainStart(parts[0].Text[0]));
-    }
-
     /// <summary>One word as written, of characters that make no command, no glob and no escape to any of the listed programs.</summary>
     private static bool IsPlainArgument(Word word, bool scoped = false) =>
         word.IsLiteral && PlainArgument().IsMatch(word.Text) && !IsStream().IsMatch(word.Text) && (scoped || !word.Text.StartsWith('@'));
@@ -580,14 +527,18 @@ internal sealed partial class PlainCommand
     [GeneratedRegex(@"^[A-Za-z0-9_./:=,@+-]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex PlainArgument();
 
-    [GeneratedRegex(@"^[A-Za-z0-9_./-]*\z", RegexOptions.CultureInvariant)]
-    private static partial Regex PlainFile();
+    [GeneratedRegex(@"\.dll""?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PlainAssembly();
 
-    [GeneratedRegex(@"^[A-Za-z0-9_.][A-Za-z0-9_./-]*\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("pdb|--tr", RegexOptions.CultureInvariant)]
+    private static partial Regex Debugger();
+
+    /// <summary>A target, or how many to make at once.</summary>
+    [GeneratedRegex(@"^(-j[0-9]+|[A-Za-z0-9_.][A-Za-z0-9_./-]*)\z", RegexOptions.CultureInvariant)]
     private static partial Regex PlainTarget();
 
-    /// <summary>Its input, by a path or as <c>-</c>: what is there is text the command could have made.</summary>
-    [GeneratedRegex(@"^-\z|(^|[=:/])(dev|proc)/", RegexOptions.CultureInvariant)]
+    /// <summary>Its input, by a path: what is there is text the command could have made.</summary>
+    [GeneratedRegex(@"(^|/)(dev|proc)/", RegexOptions.CultureInvariant)]
     private static partial Regex IsStream();
 
     /// <summary>A format of text and the usual conversions; never one that starts as an option, nor <c>%n</c>, which names a variable.</summary>

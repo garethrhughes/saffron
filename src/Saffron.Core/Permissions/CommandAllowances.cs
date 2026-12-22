@@ -106,7 +106,7 @@ public static partial class CommandAllowances
     private static bool IsProgramName(ShellWord word) => word is { Quoted: false, HasGlob: false } && ProgramName().IsMatch(word.Text);
 
     [GeneratedRegex(@"^[0-9]+(\.[0-9]+)?[smhd]?$", RegexOptions.CultureInvariant)]
-    private static partial Regex Duration();
+    internal static partial Regex Duration();
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9._+-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex ProgramName();
@@ -192,7 +192,8 @@ public static partial class CommandAllowances
     [GeneratedRegex("^-[A-Za-z]+$", RegexOptions.CultureInvariant)]
     private static partial Regex ShortOption();
 
-    // Reading programs (feature 0031, the table "Reading programs and forms"). Each is a positive rule.
+    // Reading programs (feature 0031, the table "Reading programs and forms"). Each is a positive rule. One added here is also let
+    // through by the git guard beside a test or in a group (PlainCommand, ADR 0030 amendment 1).
 
     private static readonly Dictionary<string, Func<IReadOnlyList<ShellWord>, bool>> ReadingPrograms = new(StringComparer.Ordinal)
     {
