@@ -9,6 +9,7 @@ using Saffron.Core.Hosting;
 using Saffron.Core.Projects;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 using Saffron.Core.Threads;
 
 namespace Saffron.Core.Workspace;
@@ -249,11 +250,13 @@ internal sealed partial class WorkspaceService : IWorkspaceService
             return (new ThreadLocation(ThreadLocationKind.Scratchpad, ThreadEngine.ScratchpadLabel), null);
         }
 
-        string display = _projects.DisplayPath(project.Path);
+        // Drawn, and nothing is found by them: the folder's name, which anyone may have made, with its hidden characters as U+FFFD.
+        string name = ThreadTitles.Shown(project.Name);
+        string display = HiddenCharacters.Replace(_projects.DisplayPath(project.Path));
         if (!_projects.IsAvailable(project))
         {
             WorktreeNotOffered(_logger, "project_missing");
-            return (new ThreadLocation(ThreadLocationKind.Project, project.Name, WorkspaceKind.Checkout, DisplayPath: display), CheckoutOnly(WorktreeUnavailable.ProjectMissing));
+            return (new ThreadLocation(ThreadLocationKind.Project, name, WorkspaceKind.Checkout, DisplayPath: display), CheckoutOnly(WorktreeUnavailable.ProjectMissing));
         }
 
         ProbeResult probe = await _git.ProbeAsync(project.Path, cancellationToken).ConfigureAwait(false);
@@ -261,13 +264,13 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         {
             NotUsable reason = (NotUsable)probe;
             WorktreeNotOffered(_logger, reason.Code);
-            return (new ThreadLocation(ThreadLocationKind.Project, project.Name, WorkspaceKind.Checkout, DisplayPath: display), CheckoutOnly(reason.Reason));
+            return (new ThreadLocation(ThreadLocationKind.Project, name, WorkspaceKind.Checkout, DisplayPath: display), CheckoutOnly(reason.Reason));
         }
 
         IReadOnlyList<BaseBranch> bases = await _git.ListBasesAsync(repository, cancellationToken).ConfigureAwait(false);
         string? defaultBase = WorktreeBranches.DefaultBase(repository, bases);
         WorkspaceOptions options = new([WorkspaceKind.Worktree, WorkspaceKind.Checkout], WorkspaceKind.Worktree, bases, defaultBase, Unavailable: null);
-        return (new ThreadLocation(ThreadLocationKind.Project, project.Name, WorkspaceKind.Worktree, BaseBranch: defaultBase, DisplayPath: display), options);
+        return (new ThreadLocation(ThreadLocationKind.Project, name, WorkspaceKind.Worktree, BaseBranch: defaultBase, DisplayPath: display), options);
     }
 
     private static WorkspaceOptions CheckoutOnly(WorktreeUnavailable reason) => new([WorkspaceKind.Checkout], WorkspaceKind.Checkout, [], DefaultBase: null, reason);

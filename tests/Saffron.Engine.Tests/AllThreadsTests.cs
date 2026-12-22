@@ -1,6 +1,7 @@
 using System.Text;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Git;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
@@ -97,6 +98,37 @@ public sealed class AllThreadsTests : IAsyncDisposable
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Header is not null);
         view.Header!.Title.ShouldBe(Drawn);
+    }
+
+    [Theory]
+    [InlineData("a repository")]
+    [InlineData("not a repository")]
+    [InlineData("gone")]
+    public async Task A_hidden_character_in_a_projects_folder_is_drawn_in_the_new_thread_form_and_in_a_threads_header(string kind)
+    {
+        // Infosec's re-review: these two had the name, and the form the path too, as the folder has them.
+        await _world.StartAsync();
+        string folder = Path.Combine(Fixture.Root, "projects", "pay\u202Ecod\u0007e");
+        Directory.CreateDirectory(folder);
+        if (kind == "a repository")
+        {
+            string common = Path.Combine(folder, ".git");
+            Fixture.Git.AddRepository(folder, new RepositoryFacts(folder, common, common, string.Empty, "main", null), [new BaseBranch("main", false)]);
+        }
+
+        string project = ((ProjectAdded)await Fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), "The task", new Placement(WorkspaceKind.Checkout, null));
+        if (kind == "gone")
+        {
+            Directory.Move(folder, Path.Combine(Fixture.Root, "elsewhere"));
+        }
+
+        const string Name = "pay\uFFFDcod\uFFFDe";
+        NewThreadState form = await TurnTests.FirstAsync(Fixture.Engine.Workspace.ObserveNewThreadAsync(new ProjectSource(project), Token));
+        (form.Location.Label, form.Location.DisplayPath).ShouldBe((Name, Path.Combine(Fixture.Root, "projects", Name)));
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header is not null);
+        (view.Header!.Location.Label, view.Header.Location.DisplayPath).ShouldBe((Name, Path.Combine(Fixture.Root, "projects", Name)));
     }
 
     // --- AC-11

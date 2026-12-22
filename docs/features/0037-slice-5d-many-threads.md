@@ -252,7 +252,7 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 - **Left as is:** a thread already open, with the window behind another, keeps its notification until it is answered, run or opened again.
 
 - **Every row and header draws a title, and every row a project's name, with hidden characters as U+FFFD** (`ThreadTitles.Shown`), and a
-  first-line title is stored that way. The worktree's branch is unchanged: its slug keeps letters and digits only.
+  first-line title is stored that way. The new-thread form and a thread's header draw the project's name and path the same way. The worktree's branch is unchanged: its slug keeps letters and digits only.
 
 ## As built: paused after reopening (2026-12-22)
 

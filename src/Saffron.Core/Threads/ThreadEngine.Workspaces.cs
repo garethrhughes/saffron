@@ -51,12 +51,12 @@ internal sealed partial class ThreadEngine
             return new ThreadLocation(ThreadLocationKind.Scratchpad, ScratchpadLabel);
         }
 
-        // The base a repository named and the folder's path are shown in the chip's tooltip: a character that draws as
+        // The project's name, the base a repository named and the folder's path are shown in the header and the chip's tooltip: a character that draws as
         // nothing or turns the text around is drawn as U+FFFD (infosec review of the third round, L-3).
         WorkspaceRecord? workspace = entry.Workspace;
         string? baseRef = workspace?.BaseRef is { } named ? HiddenCharacters.Replace(named) : null;
         return new ThreadLocation(
-            ThreadLocationKind.Project, project.Name, workspace?.Kind ?? WorkspaceKind.Checkout, workspace?.Branch, baseRef,
+            ThreadLocationKind.Project, ThreadTitles.Shown(project.Name), workspace?.Kind ?? WorkspaceKind.Checkout, workspace?.Branch, baseRef,
             HiddenCharacters.Replace(projects.DisplayPath(project.Path)));
     }
 

@@ -674,13 +674,15 @@ public sealed class SettingsAndSessionTests
     }
 
     /// <summary>
-    /// What ends the hold for the threads opened after it: a key or a press in the window, a command of the Commit panel, or a thread
+    /// What ends the hold for the threads opened after it: a key or a press in the window, a command of the Commit panel, text put in its
+    /// message box, or a thread
     /// picked in the side panel by a tool that presses nothing.
     /// </summary>
     [Theory]
     [InlineData("press")]
     [InlineData("press on all threads")]
     [InlineData("panel command")]
+    [InlineData("typed text")]
     [InlineData("side panel")]
     public async Task Once_the_user_acts_the_next_thread_opened_is_drafted_for_at_once(string act)
     {
@@ -708,7 +710,12 @@ public sealed class SettingsAndSessionTests
                 await harness.Ui.Until(() => shell.Workspace!.IsAllThreads);
             }
 
-            harness.Ui.Post(act.StartsWith("press", StringComparison.Ordinal) ? shell.UserActed : () => shell.Workspace!.OpenThread!.Commit.ViewWholeDiffCommand.Execute(null));
+            harness.Ui.Post(act switch
+            {
+                "panel command" => () => shell.Workspace!.OpenThread!.Commit.ViewWholeDiffCommand.Execute(null),
+                "typed text" => () => shell.Workspace!.OpenThread!.Commit.Message = "My own message",
+                _ => shell.UserActed,
+            });
             harness.World.Workspace.Publish(new SelectionChanged(new ThreadSelected(Fixtures.MainThread)));
         }
 

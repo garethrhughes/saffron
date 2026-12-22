@@ -61,6 +61,29 @@ public sealed class StoreCloseTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_read_asked_for_while_the_last_write_is_on_its_way_is_refused()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BatchCommitted = _ =>
+        {
+            writing.TrySetResult();
+            Patience.Block(_letGo.Task, "the writer was let go", Token);
+        };
+        ValueTask written = store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t"))], Flush: true), Token);
+        await writing.Task.WaitAsync(Patience.Limit, Token);
+
+        Task close = store.DisposeAsync().AsTask();
+        await Should.ThrowAsync<OperationCanceledException>(() => store.ReadThreadsAsync(Token));
+        close.IsCompleted.ShouldBeFalse();
+
+        _letGo.SetResult();
+        await written;
+        await close.WaitAsync(Patience.Limit, Token);
+        _fixture.Count("thread").ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_read_that_never_ends_holds_the_close_up_for_a_moment_only()
     {
         SqliteThreadStore store = await ReadingAsync();
