@@ -8,7 +8,8 @@
 
 An agent, and a workflow's check, read a command's exit status to decide whether a build or test passed. Two things tell it: the
 sandbox process's own code, and a line the command's shell wrote from its EXIT trap. .NET once reported 0 for a shell that exited 1
-(feature 0028), so a non-zero from either was taken. But a 0 with no line was still read as success.
+(feature 0028), so a non-zero from either was taken. Measured in review (2026-12-22): of 19,200 runs of `exit 7` under load, the
+runtime's code was wrong 9 times and the status line was right every time. But a 0 with no line was still read as success.
 
 - **The trap's line is often missing.** A shell killed by SIGKILL or SIGSEGV, replaced with `exec`, given its own EXIT trap, or whose
   copy of the control stream was closed writes none. With a wrong 0 from the runtime each of those failures read as a pass (reproduced
@@ -56,5 +57,5 @@ sandbox process's own code, and a line the command's shell wrote from its EXIT t
   shell leaves no status line and still reads as refused, although it ran.
 - Not changed: Saffron started under `nohup` passes the ignored SIGHUP to commands, as any program does.
 - Not changed here: a check with a real non-zero status is still judged against its baseline by 0069's rules. Since
-  [0069's amendment 3](0069-workflow-loops-escape-when-stuck.md#amendment-3-accepted-on-record-2026-12-22-a-check-that-was-cut-short-is-never-judged-as-0)
+  [0069's amendment 3](0069-workflow-loops-escape-when-stuck.md#amendment-3-accepted-on-record-2026-12-22-a-failing-check-that-was-cut-short-is-never-judged-as-0)
   a signal's status never judges as 0 (issue #60).

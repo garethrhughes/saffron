@@ -242,7 +242,7 @@ public sealed class CommandTests : IAsyncDisposable
     [Fact]
     public async Task A_command_whose_status_was_lost_is_an_error_to_the_agent_and_its_row_says_so()
     {
-        _fixture.CommandSandbox.ReportsExitZero = true;
+        _fixture.CommandSandbox.ReportsExit = 0;
         _fixture.CommandSandbox.Control = _ => Stream.Null;
         TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeTurn turn = Running((Command("c1", "echo one"), first));

@@ -197,7 +197,7 @@ internal sealed partial class ThreadEngine
                 before = entry.Workflow is ThreadWorkflow workflow && !workflow.IsSkipped(baseline) && workflow.Outputs.TryGetValue(baseline, out JsonElement kept) ? kept : null;
             }
 
-            returned = RunStepOutput.WithBaseline(returned, before);
+            returned = RunStepOutput.WithBaseline(returned, before, tail.WasCut);
         }
 
         return new Completed(Returned: returned);

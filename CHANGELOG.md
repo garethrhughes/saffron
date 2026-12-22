@@ -80,7 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **A check cut short never passes.** A check that was killed, timed out or crashed no longer passes because the failures it had printed were there before your change. This covers pytest, Go, cargo, Node, Jest, Vitest and .NET runs, and a later step killed under make or a shell script.
+- **A failing check cut short no longer passes.** A check that was killed, timed out or crashed was passed if the failures it had printed were there before your change. Now it isn't, for pytest, Go, cargo, Node, Jest, Vitest and .NET, and its summary says why it wasn't judged against the baseline.
 - **A lost result never passes.** If Saffron can't tell how a command ended, it says so and counts it as failed: the agent is told to run it again, and a workflow's check stops with Retry. A command killed outright or replaced by another program now always reports its own exit code.
 - **Pushes say where they go and run nothing an agent wrote.** The push caption names the host git really pushes to. A push or commit is refused if your git config runs a program, reads a file or pushes to a folder inside the thread's folder, or has config hooks while hooks are skipped.
 - **An agent that can write must read.** An agent file listing Write or Edit without Read no longer loads: it says to add Read to tools, and is not offered in the chip, Add or a workflow. Import shows it in the preview and never adds Read.

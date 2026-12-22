@@ -50,10 +50,10 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     }
 
     /// <summary>
-    /// When set, every program the engine starts, the self-test aside, is reported to have exited 0 whatever its own status:
-    /// as .NET's <c>Process.ExitCode</c> once did for a shell that exited 1 (feature 0028, round 5).
+    /// When set, every program the engine starts, the self-test aside, is reported to have exited with this code whatever its own status:
+    /// 0 as .NET's <c>Process.ExitCode</c> once did for a shell that exited 1 (feature 0028, round 5).
     /// </summary>
-    public bool ReportsExitZero { get; set; }
+    public int? ReportsExit { get; set; }
 
     /// <summary>
     /// When set, what stands between each program's control stream and the engine, the self-test aside (issue #58): a stream
@@ -158,7 +158,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
-        Running running = new(process, selfTest ? SelfTestDiesReportedAsZero : ReportsExitZero, selfTest ? null : Control);
+        Running running = new(process, selfTest ? (SelfTestDiesReportedAsZero ? 0 : null) : ReportsExit, selfTest ? null : Control);
         if (!selfTest && NextProgram is { } next)
         {
             NextProgram = null;
@@ -223,15 +223,15 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         return ToolchainRefusals.TryGetValue(folder, out ToolchainRefusal? refusal) ? refusal : null;
     }
 
-    private sealed class Running(Process process, bool reportsExitZero, Func<Stream, Stream>? control) : ISandboxProcess
+    private sealed class Running(Process process, int? reportsExit, Func<Stream, Stream>? control) : ISandboxProcess
     {
         /// <summary>The exit code once the process has ended and been reaped.</summary>
-        public Task<int> Exited { get; } = ExitOf(process, reportsExitZero);
+        public Task<int> Exited { get; } = ExitOf(process, reportsExit);
 
-        private static async Task<int> ExitOf(Process process, bool reportsExitZero)
+        private static async Task<int> ExitOf(Process process, int? reportsExit)
         {
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            return reportsExitZero ? 0 : process.ExitCode;
+            return reportsExit ?? process.ExitCode;
         }
 
         public Stream Output => process.StandardOutput.BaseStream;
@@ -241,7 +241,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         public async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
         {
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            return reportsExitZero ? 0 : process.ExitCode;
+            return reportsExit ?? process.ExitCode;
         }
 
         public void Kill()

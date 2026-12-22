@@ -408,6 +408,9 @@ public sealed class TestFailuresTests
     [InlineData("make: *** [Makefile:10: m] Error 2", true)]
     [InlineData("make: *** [Makefile:10: test] Error 101", true)]
     [InlineData("the worker was Killed by the test, as it should be", true)]
+    [InlineData("make: *** [Makefile:4: s] Terminated", false)]
+    [InlineData("Terminated", true)]
+    [InlineData("check.sh: line 4: 3750889 Terminated              python3 -m http.server", true)]
     public void Only_a_wrappers_own_line_about_a_signal_counts(string line, bool known)
     {
         TestFailures.Of(2, Sample("pytest-known-failure") + line + "\n").Known.ShouldBe(known);
@@ -424,6 +427,90 @@ public sealed class TestFailuresTests
         output = without.Length == 0 ? output : output.Replace(without, string.Empty, StringComparison.Ordinal);
 
         TestFailures.Of(101, Cargo("test tests::refuses ... FAILED") + output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("still workingFAIL\n", true)]
+    [InlineData("still workingFAIL\nmore\n", false)]
+    [InlineData("still working\n", false)]
+    public void A_go_test_that_printed_with_no_line_end_does_not_hide_the_end_of_its_package(string end, bool known)
+    {
+        // Go writes its FAIL straight after a passing test's own text; only the line right before the package's counts so.
+        TestFailures.Of(1, "--- FAIL: TestA (0.00s)\n" + end + "FAIL\tdemo\t0.01s\nFAIL\n").Known.ShouldBe(known);
+    }
+
+    [Theory]
+    [InlineData("!!! careful !!!", true)]
+    [InlineData("we saw it stopping after 2 failures, and Interrupted: by hand", true)]
+    [InlineData("!!!!!!!!!!!!!!!!!!!!!!!!!! the plugin says no more of this !!!!!!!!!!!!!!!!!!!!!!!!!", false)]
+    [InlineData("! the plugin says no more of this, and says it at such a length that no room is left !", false)]
+    [InlineData("!!!!! KeyboardInterrupt !!!!!", false)]
+    [InlineData("!!!!! xdist.dsession.Interrupted: stopping after 1 failures !!!!!", false)]
+    public void Only_pytests_own_banner_says_it_stopped(string line, bool known)
+    {
+        // Its own is as wide as its other banners, 80 here, or says one of its own texts.
+        TestFailures.Of(1, Sample("pytest-known-failure") + line + "\n").Known.ShouldBe(known);
+    }
+
+    [Fact]
+    public void A_pytest_banner_is_measured_by_the_width_of_its_others()
+    {
+        string narrow = Sample("pytest-known-failure").Replace("=========================== short test summary info ============================", "======= short test summary info ========", StringComparison.Ordinal);
+
+        TestFailures.Of(1, narrow + "!!!!!!!!!! the plugin says no !!!!!!!!!!!\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void Another_programs_exit_code_line_is_not_the_testing_platforms()
+    {
+        TestFailures.Of(1, "Exit code: 1\n" + Sample("pytest-known-failure")).Known.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_vitest_file_in_no_count_did_not_run()
+    {
+        string output = Sample("vitest-complete").Replace("1 failed | 1 passed (2)", "1 failed | 1 passed (3)", StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    // --- Infosec G-3: numbers are ASCII digits; one that does not fit makes the run unknown, and never throws
+
+    [Theory]
+    [InlineData("xunit-v3-in-process", "Failed: 3,")]
+    [InlineData("xunit-v3-in-process", "Errors: 0,")]
+    [InlineData("mtp-complete", "  failed: 1")]
+    [InlineData("mtp-complete", "  total: 3")]
+    [InlineData("pytest-known-failure", "1 failed, 2 passed")]
+    [InlineData("node-complete", "ℹ fail 1")]
+    [InlineData("node-complete", "ℹ tests 4")]
+    [InlineData("node-complete", "ℹ cancelled 0")]
+    [InlineData("cargo-no-fail-fast", "1 passed; 1 failed;")]
+    [InlineData("jest-two-files", "2 failed, 2 total")]
+    [InlineData("jest-two-files", "Tests:       2 failed")]
+    [InlineData("vitest-complete", "1 failed | 3 passed (4)")]
+    [InlineData("vitest-complete", "1 failed | 1 passed (2)")]
+    public void A_count_that_does_not_fit_or_is_not_in_ascii_digits_is_unknown_or_unread(string sample, string count)
+    {
+        string output = Sample(sample);
+        output.ShouldContain(count);
+        string huge = output.Replace(count, System.Text.RegularExpressions.Regex.Replace(count, "[0-9]+", "99999999999"), StringComparison.Ordinal);
+        string arabic = output.Replace(count, System.Text.RegularExpressions.Regex.Replace(count, "[0-9]", "\u0663"), StringComparison.Ordinal);
+
+        TestFailures.Of(1, huge).ShouldBe(Unknown, Comparer.Instance);
+        Should.NotThrow(() => TestFailures.Of(1, arabic));
+        Should.NotThrow(() => (TestFailures.LessThan(huge, output), TestFailures.LessThan(output, huge), TestFailures.LessThan(arabic, output)));
+    }
+
+    [Fact]
+    public void Counts_that_fit_alone_but_not_together_saturate()
+    {
+        const string Half = "2000000000";
+        string twice = string.Concat(Enumerable.Repeat($"ℹ tests {Half}\nℹ fail {Half}\nTest Suites: {Half} failed, {Half} total\nTest Suites: {Half} failed, {Half} passed, {Half} total\n Test Files  {Half} failed | {Half} passed (2)\nTest run summary: Failed!\n  total: {Half}\n  failed: {Half}\n\n", 2));
+
+        TestFailures.Of(1, twice).ShouldBe(Unknown, Comparer.Instance);
+        TestFailures.LessThan(twice, Sample("node-complete")).ShouldBe(RanLess.No);
+        TestFailures.LessThan(Sample("node-complete"), twice).ShouldNotBe(RanLess.No);
     }
 
     [Fact]

@@ -373,7 +373,7 @@ returned `blocked` over two review findings it left. The loop stopped before the
 
 ## Amended by ADR 0069's amendment 3 (issue #60)
 
-A check that was cut short is never judged as 0: an exit code of 124 or more, or a runner's, make's or the shell's own sign of it.
+A failing check that was cut short is never judged as 0: an exit code of 124 or more, or a runner's, make's or the shell's own sign of it.
 The table of runners is in [0069](../decisions/0069-workflow-loops-escape-when-stuck.md). Recorded output is in
 `tests/Saffron.Core.Tests/Workflows/TestOutputs`; one case goes through a loop (`LoopEscapeTests`).
 
@@ -388,3 +388,7 @@ For the designer's note, each a placeholder until answered:
 - DQ-270: the sentences for a command whose status was lost. The row and the agent: "Saffron couldn't read how this command ended, so
   it doesn't count as passed. Run it again." The workflow's error card: "Saffron couldn't read how the workflow's command ended, so it
   doesn't count as passed. Retry runs it again." All threads: "stopped, how its command ended couldn't be read".
+  And why a check was not judged against its baseline (issue #60), after the step's "Exited 1 after 3 s.": "Not judged against the
+  baseline: " and one of "the run was cut short", "its output was too long to keep whole", "its failing tests couldn't all be read",
+  "the baseline has no result", "the baseline's failing tests couldn't all be read", "fewer test suites than the baseline",
+  "fewer tests than the baseline".

@@ -228,7 +228,7 @@ public sealed class RunStepTests : IAsyncDisposable
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Approval is not null);
-        _fixture.CommandSandbox.ReportsExitZero = true;
+        _fixture.CommandSandbox.ReportsExit = 0;
         _fixture.CommandSandbox.Control = _ => Stream.Null;
         (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForAsync(seen => seen.Header?.State is ThreadState.Failed or ThreadState.Done);

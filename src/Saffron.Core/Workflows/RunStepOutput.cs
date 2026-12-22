@@ -111,6 +111,16 @@ public static class RunStepOutput
     /// </summary>
     private const int FirstCodeOfACutRun = 124;
 
+    // PLACEHOLDER wording (DQ-270): why a check was not judged against its baseline. Saffron's own fixed words, never the output's.
+    private const string NotJudged = " Not judged against the baseline: ";
+    private const string RunCutShort = "the run was cut short";
+    private const string OutputTooLong = "its output was too long to keep whole";
+    private const string FailuresUnread = "its failing tests couldn't all be read";
+    private const string NoBaselineResult = "the baseline has no result";
+    private const string BaselineUnread = "the baseline's failing tests couldn't all be read";
+    private const string FewerSuites = "fewer test suites than the baseline";
+    private const string FewerTests = "fewer tests than the baseline";
+
     /// <summary>
     /// Feature 0028, AC-3: <paramref name="own"/> (what <see cref="Of"/> made) judged against <paramref name="baseline"/>, the
     /// named earlier run step's latest output, or null when it has none. <c>new_exit_code</c> is 0 when the command exited 0,
@@ -118,25 +128,42 @@ public static class RunStepOutput
     /// by its runner's own counts, nothing aborted, nothing cut) and as many suites and tests reported as the baseline did, so a
     /// command that stopped early is not judged; otherwise it is the command's own exit code, so a timeout is never 0. An exit
     /// code from <see cref="FirstCodeOfACutRun"/> up is never judged as 0. Saffron never guesses a pass (ADR 0069, point 2 and
-    /// amendment 3).
+    /// amendment 3). A failing check that was not judged says why in its <c>summary</c>, which is what an agent step reads.
+    /// <paramref name="cut"/>: the kept output is the end of a longer one.
     /// </summary>
-    public static JsonElement WithBaseline(JsonElement own, JsonElement? baseline)
+    public static JsonElement WithBaseline(JsonElement own, JsonElement? baseline, bool cut = false)
     {
         int? exitCode = own.TryGetProperty(ExitCode, out JsonElement code) && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out int exit) ? exit : null;
         (List<string> ownFailures, bool ownKnown) = FailuresOf(own);
         (List<string> before, bool beforeKnown) = baseline is JsonElement ran ? FailuresOf(ran) : ([], false);
         HashSet<string> earlier = new(before, StringComparer.Ordinal);
         List<string> added = [.. ownFailures.Where(name => !earlier.Contains(name))];
-        int? judged = exitCode switch
+        string? unjudged = exitCode switch
         {
-            0 => 0,
-            < FirstCodeOfACutRun when ownKnown && beforeKnown && ownFailures.Count > 0 && added.Count == 0 && !RanLess(own, baseline) => 0,
-            _ => exitCode,
+            null or 0 => null,
+            >= FirstCodeOfACutRun => RunCutShort,
+            _ when !ownKnown => cut ? OutputTooLong : TestFailures.SaysCutShort(OutputOf(own)) ? RunCutShort : FailuresUnread,
+            _ when baseline is null => NoBaselineResult,
+            _ when !beforeKnown => BaselineUnread,
+            _ when added.Count > 0 => null,
+            _ => TestFailures.LessThan(OutputOf(own), OutputOf(baseline.Value)) switch
+            {
+                RanLess.Suites => FewerSuites,
+                RanLess.Tests => FewerTests,
+                _ => null,
+            },
         };
+        int? judged = unjudged is null && added.Count == 0 && exitCode is not null ? 0 : exitCode;
         return Written(writer =>
         {
             foreach (JsonProperty property in own.EnumerateObject())
             {
+                if (unjudged is not null && property.NameEquals(SummaryField))
+                {
+                    writer.WriteString(SummaryField, property.Value.GetString() + NotJudged + unjudged + ".");
+                    continue;
+                }
+
                 property.WriteTo(writer);
             }
 
@@ -145,10 +172,6 @@ public static class RunStepOutput
             WriteExit(writer, NewExitCode, judged);
         });
     }
-
-    /// <summary>Whether <paramref name="own"/> reports results for less than <paramref name="baseline"/> did, or there is no baseline.</summary>
-    private static bool RanLess(JsonElement own, JsonElement? baseline) =>
-        baseline is not JsonElement ran || TestFailures.RanLess(OutputOf(own), OutputOf(ran));
 
     private static string OutputOf(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object && output.TryGetProperty(OutputField, out JsonElement text) && text.ValueKind == JsonValueKind.String

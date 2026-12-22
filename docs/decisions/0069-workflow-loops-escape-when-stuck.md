@@ -72,22 +72,24 @@ answered "Yes".
    the thread's tree, the rest of the round (its checks and review) still runs, and the loop ends and asks only after
    that, with the agent's reason on the card. `blocked` ends a round at once only when the round changed nothing.
 
-## Amendment 3 (accepted on record, 2026-12-22): a check that was cut short is never judged as 0
+## Amendment 3 (accepted on record, 2026-12-22): a failing check that was cut short is never judged as 0
 
 Issue #60. Point 2 says a crash or an early stop is never judged. It was, when the runner had already accounted for its known
 failures: `pytest` finished and the shell, a later stage or `pytest` itself was then killed (137, 139); and `go test` exits 1 when a
 test kills its own process, so a new failure that never ran was judged 0. This narrows what passes; it lets nothing new pass.
+It is about non-zero exit codes only: a run that ends with 0 passes, as before, even one a test ended itself with 0.
 
 1. **An exit code of 124 or more is never judged as 0.** `timeout` uses 124 and 125, a shell 126 and 127 for a program it could not
    start, and 128 and more for one a signal ended. No runner Saffron reads uses any of them for a failed test. The issue asked for
-   128; the four below it also mean that something did not run to its end.
+   128; the four below it also mean that something did not run to its end. A script's `|| exit -1` gives 255, so it is not judged as
+   passed either.
 2. **Each runner's own sign that it was cut short makes the failures unknown.** Checked on 2026-12-22 against each runner's
    documentation or source, and by running each with a test that kills or exits its process:
 
 | Runner | Exit code for a failed test | What it prints when cut short |
 |---|---|---|
-| Go 1.26 | 1, for everything | `signal: killed`; and, for `os.Exit` in a test too, no bare `FAIL` line between the failed tests and the package's line |
-| pytest 9 | 1 (0 to 6 documented) | A banner of `!`, `Fatal Python error:`, `INTERNALERROR>`, or an xdist `node down:`; killed outright, no count at all |
+| Go 1.26 | 1, for everything | `signal: killed`; and, for `os.Exit` in a test too, no `FAIL` between the failed tests and the package's line: a line of its own, or the end of the line right before the package's |
+| pytest 9 | 1 (0 to 6 documented) | Its banner of `!`, by its own texts or its full width; `Fatal Python error:`, `INTERNALERROR>`, or an xdist `node down:`; killed outright, no count at all |
 | cargo 1.94 | 101 | `process didn't exit successfully:`, or a `running N tests` with no `test result:` |
 | `node --test` 25 | 1 | A file as its own failure, `'test failed'`. **Nothing** when a test in that file had already failed: only its count of tests is lower |
 | Jest 30 | 1 (`testFailureExitCode` may change it) | `Test suite failed to run` for a lost worker; with `--bail`, counts that do not add up to the total |
@@ -100,7 +102,16 @@ test kills its own process, so a new failure that never ran was judged 0. This n
    change that removes tests while others still fail from before therefore keeps the check's own exit code.
 4. **make's and the shell's own line about a signal** (`make: *** [Makefile:2: check] Killed`, `... Error 137`,
    `check.sh: line 2: 4021 Killed ...`, `Killed`) makes the failures unknown: they turn a killed stage's 137 into their own 1 or 2.
-   bash prints such a line for a background program the check stops itself, too, so such a check is not judged while tests fail.
+   `Terminated` is read from make only. For a background program the check stops itself, `sh` (dash) prints it when the check then waits
+   for it (`kill $p; wait $p`), and such a check did run to its end; bash 5.3 prints nothing there, nor for a plain `kill`. So a
+   later stage ended by SIGTERM under a shell script that then exits 1 is not seen.
+5. **Go's `FAIL` may end another line.** A passing test that prints with no line end has it written straight after its text, so the end
+   of the line right before the package's counts too. What is lost: a test that prints a line ending in `FAIL` and then calls
+   `os.Exit` is taken for a package that ended.
+6. **A count must be ASCII digits and fit.** One that does not fit counts as cut short; totals stop at the largest number.
+7. **The step says why it was not judged.** A failing check with a `baseline:` that was not judged ends its `summary`, which the shipped
+   workflows give their agents as `check`, with "Not judged against the baseline: " and one of seven fixed reasons (placeholders,
+   DQ-270, listed in feature 0028). Nothing from the output is in it.
 
 A check that ran to its end with only known failures is still judged as 0; each runner has a test for it on recorded output. A test
-that prints one of these lines itself makes the run unknown, which never passes. What is still not seen is in R-082 (4) and (5).
+that prints one of the cut-short lines itself makes the run unknown, which never passes. What is still not seen is in R-082 (4) and (5).

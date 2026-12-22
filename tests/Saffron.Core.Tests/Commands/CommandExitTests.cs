@@ -41,7 +41,7 @@ public sealed class CommandExitTests : IDisposable
     [Fact]
     public async Task A_failing_command_fails_when_the_process_is_reported_to_have_exited_0()
     {
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
 
         CommandResult result = await RunAsync("exit 1");
 
@@ -51,7 +51,7 @@ public sealed class CommandExitTests : IDisposable
     [Fact]
     public async Task A_passing_command_passes_when_the_process_is_reported_to_have_exited_0()
     {
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
 
         CommandResult result = await RunAsync("true");
 
@@ -70,7 +70,7 @@ public sealed class CommandExitTests : IDisposable
     public async Task A_command_that_exits_from_inside_its_own_shell_still_says_its_status(string command, int status)
     {
         // Review of round 5: an exit inside the wrapper's group ran the trap with the control stream closed.
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
 
         CommandResult result = await RunAsync(command);
 
@@ -83,7 +83,7 @@ public sealed class CommandExitTests : IDisposable
         // Issue #58, its likely cause: a full run started under nohup. Bash can neither trap nor die of a signal ignored when it
         // starts, so "kill -HUP $$" does nothing and the command goes on to its own end: the 0 seen was its true status.
         _sandbox.SignalOption = "--ignore-signal=HUP";
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
 
         (await RunAsync("kill -HUP $$")).ExitCode.ShouldBe(0);
         (await RunAsync("kill -HUP $$; exit 5")).ExitCode.ShouldBe(5);
@@ -101,7 +101,7 @@ public sealed class CommandExitTests : IDisposable
     public async Task A_command_whose_shell_never_writes_its_status_still_fails(string command, int status)
     {
         // Issue #58: the shell's own trap wrote the status, so a shell killed outright, replaced or with its own trap wrote none.
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
 
         CommandResult result = await RunAsync(command);
 
@@ -123,7 +123,7 @@ public sealed class CommandExitTests : IDisposable
     [Fact]
     public async Task A_status_that_never_comes_is_not_success()
     {
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
         _sandbox.Control = _ => Stream.Null;
 
         CommandResult result = await RunAsync("echo out");
@@ -242,12 +242,23 @@ public sealed class CommandExitTests : IDisposable
         (_sandbox.ReasonAskedOf!.StartsWith("bwrap: first\n", StringComparison.Ordinal), _sandbox.ReasonAskedOf.Length <= 64 * 1024).ShouldBe((true, true));
     }
 
+    [Fact]
+    public void A_line_that_never_ends_is_not_kept_whole()
+    {
+        // Its start is given up once the line is past the bound, so a folder line begun there is not one when it ends at last.
+        ControlText control = new();
+        control.Append(CommandRunner.DirectoryMarker + "/" + new string('x', ControlText.Kept));
+        control.Append(new string('x', ControlText.Kept));
+        control.Append("\n");
+        control.Directory.ShouldBeNull();
+    }
+
     private Task<CommandResult> ControlledAsync(string control) => ControlledAsync([Encoding.UTF8.GetBytes(control)]);
 
     /// <summary>A command that says nothing, its process reported to have exited 0, and whose control stream is exactly <paramref name="pieces"/>.</summary>
     private Task<CommandResult> ControlledAsync(byte[][] pieces)
     {
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
         _sandbox.Control = _ => new PiecesStream(pieces);
         return RunAsync("true");
     }
@@ -255,7 +266,9 @@ public sealed class CommandExitTests : IDisposable
     [Fact]
     public async Task A_failure_the_process_tells_needs_no_status_line()
     {
+        // A fixed code: the runtime's own is what cannot be trusted (ADR 0079, wrong 9 times in 19,200 under load).
         _sandbox.Control = _ => Stream.Null;
+        _sandbox.ReportsExit = 7;
 
         CommandResult result = await RunAsync("exit 7");
 
@@ -267,7 +280,7 @@ public sealed class CommandExitTests : IDisposable
     {
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<Task<int>> program = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
         _sandbox.NextProgram = program;
         _sandbox.Control = stream => new HeldStream(stream, release.Task);
 
@@ -293,7 +306,7 @@ public sealed class CommandExitTests : IDisposable
     public async Task A_command_s_own_fd_3_never_gets_saffron_s_lines()
     {
         // Review of the follow-up: on an exit inside the group, the trap wrote to the fd 3 the command had opened.
-        _sandbox.ReportsExitZero = true;
+        _sandbox.ReportsExit = 0;
 
         CommandResult result = await RunAsync("exec 3>mine.txt; f() { exit 1; }; f");
 

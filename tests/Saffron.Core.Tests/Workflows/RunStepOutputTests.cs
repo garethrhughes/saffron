@@ -211,6 +211,46 @@ public sealed class RunStepOutputTests
         JudgedAgainst(1, own, Sample("node-complete") + Sample("mtp-complete")).ShouldBe(1);
     }
 
+    // --- Issue #60, code review: the summary says why a check was not judged, in Saffron's own fixed words (DQ-270)
+
+    [Theory]
+    [InlineData(137, "pytest-known-failure", "pytest-known-failure", "the run was cut short")]
+    [InlineData(1, "go-killed", "go-killed", "the run was cut short")]
+    [InlineData(1, "pytest-then-sh-killed", "pytest-known-failure", "the run was cut short")]
+    [InlineData(1, "go-build-failed", "go-two-packages", "its failing tests couldn't all be read")]
+    [InlineData(1, "pytest-known-failure", "pytest-interrupted", "the baseline's failing tests couldn't all be read")]
+    [InlineData(1, "node-killed", "node-complete", "fewer tests than the baseline")]
+    public void A_check_that_was_not_judged_says_why(int exitCode, string own, string baseline, string reason)
+    {
+        SummaryOf(RunStepOutput.WithBaseline(RunStepOutput.Of(exitCode, "Exited.", Sample(own)), RunStepOutput.Of(1, "Exited 1.", Sample(baseline))))
+            .ShouldBe($"Exited. Not judged against the baseline: {reason}.");
+    }
+
+    [Fact]
+    public void A_check_with_fewer_suites_with_cut_output_or_with_no_baseline_says_so()
+    {
+        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", TwoFail + "ok  \tother\t0.01s\n");
+        JsonElement own = RunStepOutput.Of(1, "Exited 1.", FailB);
+
+        SummaryOf(RunStepOutput.WithBaseline(own, baseline)).ShouldBe("Exited 1. Not judged against the baseline: fewer test suites than the baseline.");
+        SummaryOf(RunStepOutput.WithBaseline(own, baseline: null)).ShouldBe("Exited 1. Not judged against the baseline: the baseline has no result.");
+        SummaryOf(RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", FailB, cut: true), baseline, cut: true))
+            .ShouldBe("Exited 1. Not judged against the baseline: its output was too long to keep whole.");
+    }
+
+    [Fact]
+    public void A_check_that_passed_was_judged_or_timed_out_keeps_its_summary()
+    {
+        JsonElement baseline = RunStepOutput.Of(1, "Exited 1.", FailA);
+
+        SummaryOf(RunStepOutput.WithBaseline(RunStepOutput.Of(0, "Exited 0.", "ok\n"), baseline: null)).ShouldBe("Exited 0.");
+        SummaryOf(RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", FailA), baseline)).ShouldBe("Exited 1.");
+        SummaryOf(RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", TwoFail), baseline)).ShouldBe("Exited 1.");
+        SummaryOf(RunStepOutput.WithBaseline(RunStepOutput.Of(null, "Timed out after 600 s.", FailA), baseline)).ShouldBe("Timed out after 600 s.");
+    }
+
+    private static string SummaryOf(JsonElement output) => output.GetProperty("summary").GetString()!;
+
     private static string Sample(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Workflows", "TestOutputs", name + ".txt"));
 
     /// <summary>The <c>new_exit_code</c> of a check with this output, against a baseline that exited 1 with the other.</summary>
