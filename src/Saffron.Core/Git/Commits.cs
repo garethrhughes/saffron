@@ -109,6 +109,12 @@ public static class CommitCodes
     /// <summary>As <see cref="PushUnavailableCodes.ProgramInTree"/>.</summary>
     public const string ProgramInTree = "program_in_tree";
 
+    /// <summary>
+    /// A program git or a filter runs was not found, and folders of the user's PATH had been left out: relative ones and those an agent can
+    /// write, where a planted program would be found first.
+    /// </summary>
+    public const string ProgramLeftOut = "program_left_out";
+
     /// <summary><c>core.hooksPath</c> names a folder inside the work tree and something there differs from when the thread started: an agent could have written it.</summary>
     public const string HooksChanged = "hooks_changed";
 

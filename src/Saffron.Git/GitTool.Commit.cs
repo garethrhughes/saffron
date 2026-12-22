@@ -124,12 +124,12 @@ public sealed partial class GitTool
             return Refused(CommitCodes.AlreadyStaged);
         }
 
-        return await StageAndCommitAsync(git, place, paths, message, branchName, before, options, cancellationToken).ConfigureAwait(false);
+        return await StageAndCommitAsync(git, place, trees, paths, message, branchName, before, options, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Stages the paths, checks that only they are staged, and commits; anything refused after staging is unstaged.</summary>
     private async Task<GitCommitOutcome> StageAndCommitAsync(
-        string git, CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, string branchName, string before, CommitOptions options,
+        string git, CommitPlace place, AgentTrees trees, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, string branchName, string before, CommitOptions options,
         CancellationToken cancellationToken)
     {
         // A path no longer in the work tree is staged as a removal: `add` refuses a path that matches nothing.
@@ -141,14 +141,14 @@ public sealed partial class GitTool
         }
 
         // Staging can run hooks too (post-index-change), so it follows the user's answer as the commit does.
-        GitCall user = new(UserHooks: options.RunHooks);
+        GitCall user = new(UserHooks: options.RunHooks, Trees: trees);
         GitCall staging = user with { Staging = true };
         if (present.Count > 0)
         {
             GitRun added = await _runner.RunAsync(
                 git, "commit_add", GitCommands.StagePaths(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, cancellationToken,
                 staging with { Input = NulJoined(present) }).ConfigureAwait(false);
-            if (!added.Succeeded)
+            if (!added.Succeeded || added.ProgramLeftOut)
             {
                 return await UnstageAsync(git, place, paths, Classified(added)).ConfigureAwait(false);
             }
@@ -253,7 +253,7 @@ public sealed partial class GitTool
         // Not the caller's token: once staged, the index is put back whatever happened to the request.
         GitRun reset = await _runner.RunAsync(
             git, "commit_unstage", GitCommands.UnstagePaths(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, CancellationToken.None,
-            new GitCall(Input: NulJoined(paths))).ConfigureAwait(false);
+            new GitCall(Input: NulJoined(paths), Trees: AgentTrees.Of(place))).ConfigureAwait(false);
         if (!reset.Succeeded)
         {
             GitRunner.Failed(_logger, "commit_unstage", Code(reset));
@@ -271,7 +271,8 @@ public sealed partial class GitTool
         }
 
         string error = run.ErrorText;
-        string code = error.Contains("index.lock", StringComparison.Ordinal) ? CommitCodes.IndexLocked
+        string code = run.ProgramLeftOut ? CommitCodes.ProgramLeftOut
+            : error.Contains("index.lock", StringComparison.Ordinal) ? CommitCodes.IndexLocked
             : error.Contains("Please tell me who you are", StringComparison.Ordinal) || error.Contains("Author identity unknown", StringComparison.Ordinal)
                 || error.Contains("empty ident name", StringComparison.Ordinal) || error.Contains("unable to auto-detect email address", StringComparison.Ordinal) ? CommitCodes.NoIdentity
             : error.Contains("unmerged", StringComparison.OrdinalIgnoreCase) ? CommitCodes.Conflict

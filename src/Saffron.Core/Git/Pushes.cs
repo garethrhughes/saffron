@@ -228,6 +228,9 @@ public static class PushCodes
     /// <summary>As <see cref="PushUnavailableCodes.ProgramInTree"/>.</summary>
     public const string ProgramInTree = "program_in_tree";
 
+    /// <summary>As <see cref="CommitCodes.ProgramLeftOut"/>.</summary>
+    public const string ProgramLeftOut = "program_left_out";
+
     /// <summary>A hooks folder inside the work tree differs from the thread's start, with hooks set to run (as <see cref="CommitCodes.HooksChanged"/>).</summary>
     public const string HooksChanged = "hooks_changed";
 

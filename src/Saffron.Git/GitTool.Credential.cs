@@ -61,7 +61,7 @@ public sealed partial class GitTool
         }
 
         // As before the push (ADR 0075's amendment, point 8): a helper, include or configuration file in the work tree refuses the fill.
-        (string? refused, _, _, _, _) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (string? refused, _, _, AgentTrees? trees, _) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
             return NotFound(refused == PushUnavailableCodes.TimedOut ? CredentialCodes.TimedOut : CredentialCodes.RepositoryUnsupported);
@@ -70,7 +70,7 @@ public sealed partial class GitTool
         byte[] input = Encoding.UTF8.GetBytes($"protocol={HttpsProtocol}\nhost={request.Host}\npath={request.Path}\n\n");
         GitRun run = await _runner.RunAsync(
             git, "credential_fill", GitCommands.CredentialFill(place.GitDirectory, place.WorkTree), readOnly: true, [], quiet ? _options.QuietCredentialTimeout : _options.CredentialTimeout,
-            cancellationToken, new GitCall(Input: input, MostOutputBytes: MostCredentialBytes, Credential: true, Quiet: quiet)).ConfigureAwait(false);
+            cancellationToken, new GitCall(Input: input, MostOutputBytes: MostCredentialBytes, Credential: true, Quiet: quiet, Trees: trees)).ConfigureAwait(false);
         return FillResult(run, request.Host);
     }
 

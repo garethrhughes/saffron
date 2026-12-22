@@ -139,7 +139,7 @@ public sealed partial class GitTool
         bool hooksRan = options.RunHooks && PrePushRuns(config!.HooksPath, place);
         GitRun pushed = await _runner.RunAsync(
             git, "push", GitCommands.Push(place.GitDirectory, place.WorkTree, now.Remote, now.Branch, now.DestinationBranch, options.RunHooks, now.SetsUpstream),
-            readOnly: false, [], _options.PushTimeout, cancellationToken, new GitCall(UserHooks: options.RunHooks, Network: true)).ConfigureAwait(false);
+            readOnly: false, [], _options.PushTimeout, cancellationToken, new GitCall(UserHooks: options.RunHooks, Network: true, Trees: trees)).ConfigureAwait(false);
         return (PushResult(pushed, now, hooksRan, now.SetsUpstream), hooksRan && !pushed.NotStarted);
     }
 
@@ -169,7 +169,9 @@ public sealed partial class GitTool
             return PushRefused(PushCodes.GitUnavailable);
         }
 
-        return run.TimedOut ? PushRefused(PushCodes.TimedOut) : PushPorcelain.Refusal(status, run.ErrorText);
+        return run.TimedOut ? PushRefused(PushCodes.TimedOut)
+            : run.ProgramLeftOut ? new GitPushRefused(PushCodes.ProgramLeftOut, PushPorcelain.Reason(run.ErrorText))
+            : PushPorcelain.Refusal(status, run.ErrorText);
     }
 
     /// <summary>

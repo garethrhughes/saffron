@@ -343,6 +343,9 @@ public enum CommitRefusal
     /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
     ProgramInTree,
 
+    /// <summary>A program git runs was not found, and Saffron had left folders of the PATH out: relative ones and those an agent can write.</summary>
+    ProgramLeftOut,
+
     GitUnavailable,
 
     TimedOut,
@@ -558,6 +561,9 @@ public enum PushRefusal
 
     /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
     ProgramInTree,
+
+    /// <summary>A program git runs was not found, and Saffron had left folders of the PATH out: relative ones and those an agent can write.</summary>
+    ProgramLeftOut,
 
     /// <summary>Where the push goes changed while it was being made: another host or repository (issue #47).</summary>
     DestinationChanged,

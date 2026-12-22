@@ -236,6 +236,7 @@ public sealed class CommitPanelTests : IDisposable
     [InlineData(CommitRefusal.TreeChanged, null, "The files changed since you looked. Check them, then commit again.")]
     [InlineData(CommitRefusal.AnotherThreadWorking, null, "Another thread is working in this folder. Commit when it has finished.")]
     [InlineData(CommitRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed.")]
+    [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Nothing was committed. Git: cannot run gpg: No such file or directory")]
     [InlineData(CommitRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit.")]
     [InlineData(CommitRefusal.NoIdentity, null, "Git has no name or email for you. Set user.name and user.email, then commit again.")]
     [InlineData(CommitRefusal.Failed, "pre-commit: lint failed", "Git didn't commit: pre-commit: lint failed")]

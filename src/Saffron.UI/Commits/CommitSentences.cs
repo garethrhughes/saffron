@@ -184,6 +184,10 @@ public static class CommitSentences
 
     private const string ProgramWayOut = "Use a script outside the project instead; for sed, a delimiter other than /.";
 
+    /// <summary>Provisional: git could not find a program, and Saffron had left folders of the PATH out.</summary>
+    private const string ProgramNotFound =
+        "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name.";
+
     /// <summary>Provisional (DQ-246): while a push is under way.</summary>
     public static string Pushing(string remote) => $"Pushing to {Visible(remote)}…";
 
@@ -233,6 +237,7 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
             Contracts.Commits.PushRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't push. {ProgramWayOut}",
+            Contracts.Commits.PushRefusal.ProgramLeftOut => ProgramNotFound + " Nothing was pushed.",
             Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push.",
             Contracts.Commits.PushRefusal.DestinationChanged => "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.",
             _ => "Git didn't push.",
@@ -612,6 +617,7 @@ public static class CommitSentences
             CommitRefusal.SigningFailed => WithGit("Git couldn't sign the commit.", refused.GitReason),
             CommitRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't commit with.",
             CommitRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't commit. {ProgramWayOut}",
+            CommitRefusal.ProgramLeftOut => WithGit(ProgramNotFound + " Nothing was committed.", refused.GitReason),
             CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit.",
             CommitRefusal.GitUnavailable => "Saffron can't run git, so nothing was committed.",
             CommitRefusal.TimedOut => "Git took too long, so Saffron stopped it. Nothing was committed.",

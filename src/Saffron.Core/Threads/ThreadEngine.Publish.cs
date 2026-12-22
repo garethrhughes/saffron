@@ -552,6 +552,7 @@ internal sealed partial class ThreadEngine
         PushCodes.RepositoryUnsupported => PushRefusal.RepositoryUnsupported,
         PushCodes.ConfigurationInTree => PushRefusal.ConfigurationInTree,
         PushCodes.ProgramInTree => PushRefusal.ProgramInTree,
+        PushCodes.ProgramLeftOut => PushRefusal.ProgramLeftOut,
         PushCodes.DestinationChanged => PushRefusal.DestinationChanged,
         _ => PushRefusal.Failed,
     };

@@ -182,9 +182,10 @@ public static class GitEnvironment
     /// empty), and <c>GCM_INTERACTIVE=never</c>. Only with <paramref name="credential"/>.
     /// </param>
     /// <param name="staging">With <paramref name="userHooks"/>, a call that stages: <see cref="PythonSafePathVariable"/> is set even so.</param>
-    public static Dictionary<string, string> Build(
+    /// <param name="trees">The folders an agent can write, when the call may run a program of the user's: none is searched for one (<see cref="SearchPath"/>).</param>
+    internal static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
-        bool userHooks = false, bool network = false, bool credential = false, bool quiet = false, bool staging = false)
+        bool userHooks = false, bool network = false, bool credential = false, bool quiet = false, bool staging = false, AgentTrees? trees = null)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -195,6 +196,11 @@ public static class GitEnvironment
             {
                 environment[name] = value;
             }
+        }
+
+        if (environment.TryGetValue(SearchPath.Variable, out string? path))
+        {
+            environment[SearchPath.Variable] = SearchPath.Clean(path, trees);
         }
 
         if (network && (store is not null || isolatedHome is not null))
