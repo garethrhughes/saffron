@@ -87,10 +87,25 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         ThreadId thread = await StartAsync();
         await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
 
-        (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.OneMoreRound, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.OneMoreRound, note: null, Token)).ShouldBe(SendBlock.None);
         await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
 
         Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2", "developer:3", "check:3"]);
+    }
+
+    [Fact]
+    public async Task A_note_after_unchanged_goes_to_the_next_rounds_developer()
+    {
+        // Issue #36.
+        await StartProjectAsync(LoopFlow(FailsA));
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.OneMoreRound, "The test is in demo.", Token)).ShouldBe(SendBlock.None);
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
+
+        _fixture.Provider.Requests.Select(request => request.AfterPreamble()).ShouldBe([Task, Task, Task + "\n\nThe test is in demo."]);
     }
 
     [Fact]
@@ -272,7 +287,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         ThreadId thread = await StartAsync();
         await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou);
 
-        (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, AskedSeq(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
         await AnswerEveryApprovalAsync(thread, ThreadState.Done);
 
         Steps().ShouldBe(["change", "developer", "check", "reviewer", "closer"]);
@@ -363,7 +378,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         await again.WaitForAsync(seen => seen.Rounds is not null);
         again.Rounds!.Blocked.ShouldBe("The three failing tests are outside this task.");
 
-        (await Threads.AnswerRoundsAsync(thread, again.Rounds.RequestSeq, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, again.Rounds.RequestSeq, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
         await again.WaitForStateAsync(ThreadState.Done);
         Steps().ShouldBe(["intake", "closer"]);
     }
@@ -380,7 +395,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
 
-        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, note: null, Token)).ShouldBe(SendBlock.None);
         await view.WaitForStateAsync(ThreadState.Done);
 
         Steps().ShouldBe(["intake", "intake", "closer"]);

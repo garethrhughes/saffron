@@ -216,7 +216,7 @@ card's question shows no card and takes no answer until its `request` is written
 refused write leaves no card. Pause is not offered at a gate or a rounds card (the thread is not working). Only Request
 changes takes the composer's text: Approve, Stop and a gate's own words send no feedback and leave the draft. A refused
 answer's line is announced to screen readers. At a rounds card, and at a gate that does not list `revise`, the composer
-cannot send and says "Answer the card above first" (placeholder, DQ-176). The earlier rounds fold into one row ("Rounds 1
+cannot send and says "Answer the card above first" (placeholder, DQ-176; at a rounds card it takes a note since issue #36, ADR 0069, amendment 5). The earlier rounds fold into one row ("Rounds 1
 and 2", "2 rounds"; WsRounds) that opens to show them and folds again; a new round extends it (its wording beyond the
 frame's, DQ-175). The sign-off card has the frame's line under its fields in a loop ("Request changes sends your message
 to the architect and goes round again: round 1 of 3.", or "round 2." with no cap; `GateCard.Agent`, `Round`,

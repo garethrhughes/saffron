@@ -12,6 +12,9 @@ using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
 
+/// <summary>Issue #36: one of the user's messages a workflow's next agent step is sent: its event's seq, and its text (confidential).</summary>
+internal sealed record RoundNote(long Seq, string Text);
+
 /// <summary>
 /// A workflow thread as it runs (feature 0013, section 4.1; feature 0016, section 2): parsed from the thread's copy, never
 /// from the files on disk. The cursor is a path of frames the <see cref="WorkflowWalker"/> moves. Its fields change only
@@ -63,6 +66,16 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
     /// <summary>The header row of the step that runs now, or ran last, to draw its outcome in place (section 6).</summary>
     public StepHeaderItem? Header { get; set; }
+
+    /// <summary>
+    /// Issue #36 (ADR 0069, amendment 5): the user's messages that began a loop's next round, oldest first, for the next agent step
+    /// to run: that round's first, or a later one when the round's steps so far ran no agent. Kept until that step completes, so a
+    /// step begun again in a new session is sent them again. Confidential: never logged.
+    /// </summary>
+    public IReadOnlyList<RoundNote> Notes { get; set; } = [];
+
+    /// <summary>The session of the step at the cursor holds <see cref="Notes"/>: they are not sent to it again.</summary>
+    public bool NotesGiven { get; set; }
 
     /// <summary>What the cursor points at; the copy is refused at load when it points at nothing.</summary>
     public WorkflowPlace Place => Walker.Place(Frames) ?? throw new InvalidOperationException("The cursor does not resolve.");
@@ -217,7 +230,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     public string CursorJson() => JsonSerializer.Serialize(
         new WorkflowCursor(
             Frames: Stored(Frames), LastRan: Running is null && LastRan is not null ? Stored(LastRan) : null, Baseline: HasBaseline ? true : null, Held: Held ? true : null,
-            Finder: FindsCommands ? true : null),
+            Finder: FindsCommands ? true : null, Notes: Notes.Count > 0 ? [.. Notes.Select(note => note.Seq)] : null, NotesGiven: NotesGiven ? true : null),
         EventJson.Default.WorkflowCursor);
 
     /// <summary>
@@ -253,6 +266,12 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         { Own: true } => Projects.CommandFinder.Task,
         AgentBlock step => StepMessage.Compose(Task, step, ResolveForAgent),
     };
+
+    /// <summary>
+    /// What a turn that begins the step at the cursor sends: <see cref="Compose"/>, then <see cref="Notes"/> as the user's own words;
+    /// empty for a run or report step, which Saffron runs itself.
+    /// </summary>
+    public string ToSend() => Running is null ? string.Empty : string.Join("\n\n", [Compose(), .. Notes.Select(note => note.Text)]);
 
     /// <summary>A reference's value as an agent step is given it: <see cref="GivenValues.ForAgent"/> for a step's, else <see cref="Resolve"/>.</summary>
     private JsonElement? ResolveForAgent(Reference reference) => reference.Kind == ReferenceKind.Step
@@ -347,6 +366,7 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
             {
                 // Feature 0016, as built: the step whose agent owns a message after the end is the last agent step.
                 LastRan = Frames;
+                (Notes, NotesGiven) = ([], false);
             }
         }
 
@@ -835,6 +855,8 @@ internal sealed partial class ThreadEngine
         }
 
         entry.Workflow = workflow;
+        workflow.Notes = await NotesFromStoreAsync(entry.Id, stored.Copy.CursorJson, cancellationToken).ConfigureAwait(false);
+        workflow.NotesGiven = workflow.Notes.Count > 0 && ReadPayload(stored.Copy.CursorJson, EventJson.Default.WorkflowCursor)?.NotesGiven == true;
         workflow.Header = lastHeader is null ? null : await HeaderAsync(entry.Id, lastHeader, cancellationToken).ConfigureAwait(false);
         workflow.BegunAt = begun switch
         {
@@ -843,6 +865,22 @@ internal sealed partial class ThreadEngine
             _ => null,
         };
         PrepareStep(entry, begins: false, ops: null);
+    }
+
+    /// <summary>The messages the stored cursor names as its notes (issue #36), in its order.</summary>
+    private async Task<IReadOnlyList<RoundNote>> NotesFromStoreAsync(string threadId, string cursorJson, CancellationToken cancellationToken)
+    {
+        List<RoundNote> notes = [];
+        foreach (long seq in ReadPayload(cursorJson, EventJson.Default.WorkflowCursor)?.Notes ?? [])
+        {
+            IReadOnlyList<StoredEvent> found = await store.ReadEventsAfterAsync(threadId, seq - 1, 1, [EventKinds.Message], cancellationToken).ConfigureAwait(false);
+            if (found is [StoredEvent message] && message.Seq == seq && ReadPayload(message.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } payload)
+            {
+                notes.Add(new RoundNote(seq, payload.Text));
+            }
+        }
+
+        return notes;
     }
 
     /// <summary>
@@ -893,15 +931,16 @@ internal sealed partial class ThreadEngine
     /// What a turn sends when the user sends <paramref name="text"/> (section 4.4): a workflow step with no session yet is sent
     /// what it is given, then the words; anything else, the words alone. Under the thread's lock.
     /// </summary>
+    /// <remarks>Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too.</remarks>
     private static string? StepText(ThreadEntry entry, string? text)
     {
-        if (entry.Workflow is not { Running: AgentBlock } workflow || entry.Session is not null)
+        if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
         {
             return null;
         }
 
-        string composed = workflow.Compose();
-        return string.IsNullOrEmpty(text) ? composed : composed + "\n\n" + text;
+        string given = workflow.ToSend();
+        return string.IsNullOrEmpty(text) ? given : given + "\n\n" + text;
     }
 
     /// <summary>A <c>step_started</c>'s payload: the workflow step's id and place when one runs, and on its first start the size it was sent.</summary>
@@ -1164,7 +1203,7 @@ internal sealed partial class ThreadEngine
                 entry.DeniedTails.Clear();
                 entry.SandboxTails.Clear();
                 // Feature 0016: a run or report step is sent nothing; Saffron runs it as the turn goes on.
-                text = workflow.Running is null ? string.Empty : workflow.Compose();
+                text = workflow.ToSend();
                 StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: workflow.Running is null ? null : text.Length), nextStep);
                 ops.Add(new AppendEvent(started));
                 if (workflow.Running is not null)
@@ -1309,7 +1348,8 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// What a move of the cursor changes in a workflow's memory, as it was before, to put back when the store refuses the
     /// command that moves it (review of 4a, item 5; review of feature 0016's stream A, Major 1): the cursor, the step that ran
-    /// last, the latest header and where it began, the outputs and their rounds, the skips, the sessions, and why a loop ended.
+    /// last, the latest header and where it began, the outputs and their rounds, the skips, the sessions, why a loop ended, and the
+    /// user's notes for its next round.
     /// </summary>
     private sealed class WorkflowMemory(ThreadWorkflow workflow)
     {
@@ -1322,6 +1362,7 @@ internal sealed partial class ThreadEngine
         private readonly Dictionary<string, string> _sessions = new(workflow.Sessions, StringComparer.Ordinal);
         private readonly Dictionary<string, RoundMark> _rounds = new(workflow.Rounds, StringComparer.Ordinal);
         private readonly bool _held = workflow.Held;
+        private readonly (IReadOnlyList<RoundNote>, bool) _notes = (workflow.Notes, workflow.NotesGiven);
         private readonly LoopEndReason? _loopEnd = workflow.LoopEnd;
         private readonly string? _blockedBy = workflow.BlockedBy;
         private readonly string? _roundDiff = workflow.RoundDiff;
@@ -1334,6 +1375,7 @@ internal sealed partial class ThreadEngine
         {
             Put(workflow.Rounds, _rounds);
             workflow.Held = _held;
+            (workflow.Notes, workflow.NotesGiven) = _notes;
             workflow.LoopEnd = _loopEnd;
             workflow.BlockedBy = _blockedBy;
             workflow.RoundDiff = _roundDiff;

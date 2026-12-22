@@ -84,7 +84,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
 
         // The notification goes out just after the card: wait for it, so the answer's withdraw is what takes it away (ADR 0056).
         await _fixture.Notifier.SentAsync(1, Token);
-        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, note: null, Token)).ShouldBe(SendBlock.None);
         await view.WaitForAsync(rested => rested.Header?.State == ThreadState.Stopped);
 
         view.Rounds.ShouldBeNull();
@@ -124,7 +124,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         await view.WaitForAsync(rested => rested.Rounds is not null);
         await _fixture.Notifier.SentAsync(1, Token);
 
-        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
 
         _fixture.Notifier.Sent.Select(sent => sent.Kind).ShouldBe([NotificationKind.NeedsYou, kind]);
         _fixture.Notifier.Showing.ShouldHaveSingleItem().Kind.ShouldBe(kind);
@@ -152,7 +152,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForStateAsync(ThreadState.NeedsYou);
 
-        (await Threads.AnswerRoundsAsync(thread, refused, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.ThreadBusy);
+        (await Threads.AnswerRoundsAsync(thread, refused, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.ThreadBusy);
         view.Rounds.ShouldBeNull();
         _fixture.Notifier.Showing.ShouldBeEmpty();
     }
@@ -226,7 +226,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     {
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
 
-        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, note: null, Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Stopped);
 
         _fixture.Provider.Requests.Count.ShouldBe(4);
@@ -238,10 +238,10 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     public async Task An_answer_when_the_thread_is_not_waiting_for_one_is_refused()
     {
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
-        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, note: null, Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Stopped);
 
-        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.ThreadBusy);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.ThreadBusy);
 
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'decision'").ShouldBe(["1"]);
     }
@@ -299,7 +299,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         string cursor = Cursor();
         RefuseNext(EventKinds.Decision, failure);
 
-        (await Threads.AnswerRoundsAsync(thread, Asked(), answer, Token)).ShouldBe(SendBlock.NotSaved);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), answer, note: null, Token)).ShouldBe(SendBlock.NotSaved);
 
         await using (ThreadView view = _fixture.Observe(thread))
         {
@@ -323,7 +323,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         // Review of stream A, Major 1: before the fix, a Retry after the restart ran a round the user had declined.
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
         RefuseNext(EventKinds.Decision, failure: 0);
-        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.NotSaved);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.NotSaved);
 
         await _fixture.RestartAsync();
 
@@ -364,7 +364,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     public async Task A_message_to_a_thread_stopped_at_an_exhausted_loop_runs_one_more_round_and_is_sent_after_the_steps_message()
     {
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
-        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Stop, note: null, Token)).ShouldBe(SendBlock.None);
         await WaitForAsync(thread, ThreadState.Stopped);
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
@@ -480,7 +480,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
         await AnswerAndWaitAsync(thread, RoundsAnswer.OneMoreRound, ThreadState.NeedsYou, steps: 6);
 
-        SendBlock stale = await Threads.AnswerRoundsAsync(thread, first, RoundsAnswer.Accept, Token);
+        SendBlock stale = await Threads.AnswerRoundsAsync(thread, first, RoundsAnswer.Accept, note: null, Token);
 
         (stale, _fixture.Column("SELECT count(*) FROM event WHERE kind = 'decision'").Single()).ShouldBe((SendBlock.ThreadBusy, "1"));
     }
@@ -494,8 +494,8 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
 
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(rested => rested.Rounds is not null);
-        SendBlock other = await Threads.AnswerRoundsAsync(thread, asked - 1, RoundsAnswer.Stop, Token);
-        SendBlock named = await Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.Stop, Token);
+        SendBlock other = await Threads.AnswerRoundsAsync(thread, asked - 1, RoundsAnswer.Stop, note: null, Token);
+        SendBlock named = await Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.Stop, note: null, Token);
 
         (view.Rounds!.RequestSeq, other, named).ShouldBe((asked, SendBlock.ThreadBusy, SendBlock.None));
     }
@@ -569,7 +569,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
     {
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(rested => rested.Rounds is not null);
-        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, answer, Token)).ShouldBe(SendBlock.None);
+        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, answer, note: null, Token)).ShouldBe(SendBlock.None);
         await view.WaitForAsync(rested => rested.Items.OfType<StepHeaderItem>().Count() == steps && rested.Header?.State == state && rested.Header.State != ThreadState.Working);
     }
 

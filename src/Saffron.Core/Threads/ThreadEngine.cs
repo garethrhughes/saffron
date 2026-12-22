@@ -876,7 +876,7 @@ internal sealed partial class ThreadEngine(
     /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
         RoundsRanOut(entry, retry: false)
-            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, note: null, cancellationToken)
+            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, cancellationToken)
             : ContinueAsync(
                 entry,
                 (current, block) => OwnStepBlock(current) is var own && own != SendBlock.None
@@ -901,7 +901,7 @@ internal sealed partial class ThreadEngine(
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
-                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, noted ? note : string.Empty, cancellationToken).ConfigureAwait(false);
+                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, cancellationToken).ConfigureAwait(false);
         }
 
         string? typed = entry.Session is null ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
@@ -924,6 +924,12 @@ internal sealed partial class ThreadEngine(
                     return (block, hasNote ? note! : string.Empty, null);
                 }
 
+                if (StepText(current, hasNote ? note : null) is string step)
+                {
+                    // Feature 0013, section 4.4: a workflow step is sent what it is given again; only the note is stored.
+                    return (block, hasNote ? note! : string.Empty, step);
+                }
+
                 if (current.Session is not null && current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null)
                 {
                     // Feature 0008, AC-4: the agent is sent the fixed message again, as a new step.
@@ -934,12 +940,6 @@ internal sealed partial class ThreadEngine(
                 if (current.Session is not null)
                 {
                     return (block, hasNote ? note! : RetryText, null);
-                }
-
-                if (StepText(current, hasNote ? note : null) is string step)
-                {
-                    // Feature 0013, section 4.4: a workflow step is sent what it is given again; only the note is stored.
-                    return (block, hasNote ? note! : string.Empty, step);
                 }
 
                 return typed is null ? (SendBlock.ThreadBusy, string.Empty, null) : (block, hasNote ? typed + "\n\n" + note : typed, null);
@@ -1625,15 +1625,29 @@ internal sealed partial class ThreadEngine(
         ValueTask written;
         using (entry.Enter())
         {
-            if (string.Equals(entry.Session, handle, StringComparison.Ordinal))
+            List<WriteOp> ops = [];
+            if (!string.Equals(entry.Session, handle, StringComparison.Ordinal))
+            {
+                entry.Session = handle;
+
+                // Feature 0013, section 4.1: a workflow thread keeps a session per step.
+                ops.Add(SessionOp(entry, handle));
+            }
+
+            if (handle is not null && entry.Workflow is { Running: not null, Notes.Count: > 0, NotesGiven: false } workflow)
+            {
+                // Issue #36: the session has the round's notes now. In the session's own command, so that a restart sends them if and
+                // only if it did not.
+                workflow.NotesGiven = true;
+                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+            }
+
+            if (ops.Count == 0)
             {
                 return;
             }
 
-            entry.Session = handle;
-
-            // Feature 0013, section 4.1: a workflow thread keeps a session per step.
-            written = Queue(new WriteCommand([SessionOp(entry, handle)], Flush: true, entry.Id));
+            written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
         }
 
         await written.ConfigureAwait(false);

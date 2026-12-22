@@ -504,32 +504,113 @@ public sealed class QuestionCardTests : IDisposable
         said.ShouldBe([RunSentences.WorkflowWaiting]);
     }
 
-    [Fact]
-    public void At_a_rounds_card_the_composer_cannot_send_and_says_to_answer_the_card_first()
+    [Theory]
+    [InlineData(false, "Add a note to go with One more round")]
+    [InlineData(true, "Add a note to go with Try again")]
+    public void At_a_rounds_card_the_composer_says_a_note_goes_with_the_next_round(bool outsideLoop, string placeholder)
     {
-        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
-        _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
+        // Issue #36. Outside a loop the button is Try again.
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer") { OutsideLoop = outsideLoop }));
 
-        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeFalse();
-        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe(RunSentences.AnswerTheCardFirst);
+        _harness.Ui.Run(() => (thread.Composer.Placeholder, thread.Composer.HasBlockSentence, thread.Composer.CanSubmit)).ShouldBe((placeholder, false, false));
+        _harness.Ui.Run(() => thread.Composer.InputLabel).ShouldBe("Message this thread");
     }
 
     [Fact]
-    public void A_draft_typed_while_a_card_waits_is_told_why_it_cannot_be_sent()
+    public void A_note_typed_at_a_rounds_card_is_told_which_answer_sends_it()
     {
-        // Re-review of stream B, Minor 4: the placeholder is hidden once there is text, so the line above says it.
+        // The placeholder is hidden once there is text, so the line above says it.
+        List<string?> changed = [];
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.PropertyChanged += (_, args) => changed.Add(args.PropertyName));
         _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
 
-        _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe(RunSentences.AnswerTheCardFirst);
+        _harness.Ui.Run(() => (thread.Composer.BlockSentence, thread.Composer.CanSubmit))
+            .ShouldBe(("This goes with One more round. Accept as it is and Stop leave it here, not sent.", true));
+        changed.ShouldContain(nameof(ComposerViewModel.BlockSentence));
+    }
+
+    [Theory]
+    [InlineData("One more round")]
+    [InlineData("send")]
+    [InlineData("Enter")]
+    public async Task One_more_round_or_send_takes_the_note_and_clears_it(string how)
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.Text = "Use the tokens");
+
+        switch (how)
+        {
+            case "send":
+                await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
+                break;
+            case "Enter":
+                _harness.Ui.Run(() => thread.Composer.HandleKey(ComposerViewModel.Enter)).ShouldBeTrue();
+                break;
+            default:
+                await Press(Card<RoundsCardRow>(thread), how);
+                break;
+        }
+
+        await _harness.Ui.Until(() => thread.Composer.Text.Length == 0);
+
+        Threads.RoundsAnswers.ShouldBe([(Id, 40L, RoundsAnswer.OneMoreRound)]);
+        Threads.RoundsNotes.ShouldBe(["Use the tokens"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  \n ")]
+    public async Task One_more_round_with_no_words_carries_no_note(string text)
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.Text = text);
+
+        await Press(Card<RoundsCardRow>(thread), "One more round");
+        await _harness.Ui.Until(() => Threads.RoundsAnswers.Count == 1);
+
+        Threads.RoundsNotes.ShouldBe([null]);
+    }
+
+    [Theory]
+    [InlineData("Accept as it is")]
+    [InlineData("Stop")]
+    public async Task Accept_and_Stop_send_no_note_and_leave_it_in_the_composer(string label)
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.Text = "half a thought");
+
+        await Press(Card<RoundsCardRow>(thread), label);
+
+        Threads.RoundsNotes.ShouldBe([null]);
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("half a thought");
     }
 
     [Fact]
-    public void Without_a_draft_the_placeholder_alone_says_to_answer_the_card_first()
+    public async Task A_note_not_saved_stays_in_the_composer_and_the_card_says_so()
     {
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
+        _harness.Ui.Post(() => thread.Composer.Text = "Use the tokens");
+        RoundsCardRow card = Card<RoundsCardRow>(thread);
+        Threads.NextAnswerBlock = SendBlock.NotSaved;
 
-        _harness.Ui.Run(() => thread.Composer.HasBlockSentence).ShouldBeFalse();
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
+        await _harness.Ui.Until(() => card.IsPending);
+
+        _harness.Ui.Run(() => (card.Problem, thread.Composer.Text, thread.Composer.CanSubmit)).ShouldBe((RunSentences.NotSaved, "Use the tokens", true));
+    }
+
+    [Fact]
+    public async Task Send_while_an_answer_is_on_its_way_sends_nothing_and_keeps_the_text()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")));
+        _harness.Ui.Run(() => Card<RoundsCardRow>(thread).TryTakeAnswer(nameof(RoundsAnswer.Accept))).ShouldBeTrue();
+        _harness.Ui.Post(() => thread.Composer.Text = "Too late");
+
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
+
+        (Threads.RoundsAnswers.Count, Threads.Sends.Count).ShouldBe((0, 0));
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("Too late");
     }
 
     [Fact]
@@ -551,7 +632,8 @@ public sealed class QuestionCardTests : IDisposable
         _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new RoundsCardChanged(null)])));
 
         _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeTrue();
-        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldNotBe(RunSentences.AnswerTheCardFirst);
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldNotContain("One more round");
+        _harness.Ui.Run(() => thread.Composer.HasBlockSentence).ShouldBeFalse();
     }
 
     [Fact]

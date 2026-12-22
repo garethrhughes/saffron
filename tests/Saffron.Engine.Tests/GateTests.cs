@@ -483,7 +483,7 @@ public sealed class GateTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(rested => rested.Rounds is not null);
         long asked = view.Rounds!.RequestSeq;
-        SendBlock answered = await Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.Stop, Token);
+        SendBlock answered = await Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.Stop, note: null, Token);
 
         (asked > gate, asked, answered).ShouldBe((true, RequestSeq(), SendBlock.None));
     }

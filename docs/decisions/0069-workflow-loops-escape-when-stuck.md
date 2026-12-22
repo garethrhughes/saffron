@@ -117,3 +117,26 @@ It is about non-zero exit codes only: a run that ends with 0 passes, as before, 
 
 A check that ran to its end with only known failures is still judged as 0; each runner has a test for it on recorded output. A test
 that prints one of the cut-short lines itself makes the run unknown, which never passes. What is still not seen is in R-082 (4) and (5).
+
+## Amendment 5 (accepted on record, 2026-12-23): One more round takes a note
+
+Issue #36, asked for by the owner. The card's answers could carry no words, so steering the next round meant Stop, then a message.
+It adds no setting and changes no workflow file.
+
+1. **One more round takes an optional note** (Try again too, the same button at a blocked step outside a loop), whichever of the three
+   reasons ended the loop. It is what is in the composer, taken by the button or by Send, as Retry's note is. White space only is none.
+2. **It goes to the next agent step to run,** after what that step is given and its task, as the user's own words and never in the fenced
+   data. That is the round's first agent step. When the round begins with a command or a sign-off, the note waits for the agent after it.
+   When a round runs no agent at all, it goes on to the next agent step that does run, even after the loop: the transcript shows it as
+   sent, so it is not dropped. Two such notes both go, oldest first.
+3. **One write.** The `decision` (with `note_chars`, never the text), the user's `message`, the cursor and the step's start are one
+   command. The cursor names the message by its seq (`notes`) until the step it went to completes, and says `notes_given` once that
+   step's session has begun. So a step begun again in a session without the note (a kill, a quit, a lost session) is sent it again, and
+   one whose session has it is not. Memory goes back with a refused write. A message or a Retry that runs one more round does the same.
+4. **Accept as it is and Stop send no note,** and leave the text in the composer. After Stop, sending it runs one more round, as before.
+   The line above the composer says which answer sends it as soon as something is typed.
+5. This replaces "Answer the card above first" at a rounds card (DQ-176, answered "As built"); a gate that takes no Request changes keeps it.
+
+Found on the way and fixed: at a loop that begins with a command or a report, One more round, Retry and a message were always refused with
+"Saffron couldn't save that"; at one that begins with a sign-off, a message's or a Retry's words were neither stored nor sent; and
+the last step's header was shown a second time when a sign-off went on to a command.
