@@ -25,7 +25,7 @@ public sealed class PublishTests : IAsyncDisposable
     private const string Built = """{"summary":"Made it."}""";
     private const string Passed = """{"verdict":"pass","summary":"Fine."}""";
     private const string Message = "Change a\n\nWhy it changed.";
-    private const string Nothing = """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""";
+    private const string Nothing = """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""";
 
     private readonly RealGitWorld _world;
 

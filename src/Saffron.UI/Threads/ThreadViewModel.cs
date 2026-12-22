@@ -38,6 +38,9 @@ public sealed record ThreadServices(
 
     /// <summary>The project's review rule, read and changed in the Commit panel's rule section.</summary>
     public IReviewRules? ReviewRules { get; init; }
+
+    /// <summary>A thread's pull request, for its Commit panel (feature 0036); null: the PR switch is drawn off.</summary>
+    public IPullRequestService? PullRequests { get; init; }
 }
 
 /// <summary>
@@ -108,7 +111,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
-        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id) { Rules = services.ReviewRules, ThreadFiles = services.Files };
+        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests };
         Commit.WholeDiffRequested += ShowWholeDiff;
         Commit.OfferChanged += OnCommitOfferChanged;
         Commit.Announced += OnChangesAnnounced;
@@ -498,6 +501,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     break;
                 case ComposerChanged changed:
                     Composer.Apply(changed.Composer);
+                    break;
+                case PullRequestChanged changed:
+                    // Feature 0036 (AC-10, AC-11): the checks and the merge watch reach the Commit panel without another read.
+                    Commit.ShowPullRequest(changed.PullRequest);
                     break;
                 case ItemsAppended appended:
                     // The cards are always the last rows: items that arrive while one shows go above it.
@@ -1358,6 +1365,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 break;
             case PushItem push:
                 yield return new PushRow(push, RunSentences.ClockTime(push.At, _services.Time.LocalTimeZone));
+                break;
+            case PullRequestItem pullRequest:
+                yield return new PullRequestRow(pullRequest, RunSentences.ClockTime(pullRequest.At, _services.Time.LocalTimeZone));
+                break;
+            case MergeOutcomeItem outcome:
+                yield return new MergeOutcomeRow(outcome, RunSentences.ClockTime(outcome.At, _services.Time.LocalTimeZone));
                 break;
             case ChangesNotRecordedItem notRecorded:
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);

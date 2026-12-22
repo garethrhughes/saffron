@@ -99,6 +99,7 @@ internal sealed partial class ThreadEngine(
         IReadOnlyList<ThreadRecord> records = await store.ReadThreadsAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<InFlightMessage> inFlight = await store.ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<string, long> highest = await store.ReadHighestSeqAsync(cancellationToken).ConfigureAwait(false);
+        Dictionary<string, PullRequestRecord> pullRequests = (await store.ReadPullRequestsAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(row => row.ThreadId, StringComparer.Ordinal);
         List<(ThreadEntry Entry, DateTimeOffset UpdatedAt)> entries = [];
         int recovered = 0;
         foreach (ThreadRecord record in records)
@@ -128,6 +129,12 @@ internal sealed partial class ThreadEngine(
             else if (await store.ReadThreadCopyAsync(record.Id, cancellationToken).ConfigureAwait(false) is ThreadCopyRecord copy)
             {
                 ApplyCopy(entry, copy);
+            }
+
+            // Feature 0036: its pull request, the line its last wait ended with, and why its watch kept everything.
+            if (pullRequests.TryGetValue(record.Id, out PullRequestRecord? pullRequest))
+            {
+                await LoadPullRequestAsync(entry, pullRequest, cancellationToken).ConfigureAwait(false);
             }
 
             // Feature 0031, AC-6: the allowances the user gave it and has not withdrawn.
@@ -2138,8 +2145,10 @@ internal sealed partial class ThreadEngine(
         long watermark;
         bool removed;
         bool changesNotRecorded;
+        Contracts.Commits.PullRequestView? pullRequest;
         lock (entry.Gate)
         {
+            pullRequest = ViewOf(entry);
             removed = entry.Deleted;
             changesNotRecorded = entry.ChangesNotRecorded;
             header = Header(entry);
@@ -2190,8 +2199,11 @@ internal sealed partial class ThreadEngine(
                     }
                 }
 
-                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded, rounds, gate))]);
+                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded, rounds, gate, pullRequest))]);
                 subscription.MarkSent();
+
+                // Feature 0036, AC-11: opening a watched thread checks its pull request once.
+                CheckMergeSoon(entry);
             }
             else
             {

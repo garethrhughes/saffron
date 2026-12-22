@@ -45,6 +45,9 @@ public sealed class ThreadView : IAsyncDisposable
 
     public ComposerState? Composer { get; private set; }
 
+    /// <summary>The thread's pull request as the panel would draw it (feature 0036): from the snapshot, then each PullRequestChanged.</summary>
+    public Saffron.Contracts.Commits.PullRequestView? PullRequest { get; private set; }
+
     /// <summary>The failure card as the view would draw it: from the snapshot, then each FailureChanged.</summary>
     public FailureCard? Failure { get; private set; }
 
@@ -310,6 +313,7 @@ public sealed class ThreadView : IAsyncDisposable
                 Approval = reset.Snapshot.Approval;
                 Rounds = reset.Snapshot.Rounds;
                 Gate = reset.Snapshot.Gate;
+                PullRequest = reset.Snapshot.PullRequest;
                 HasOlder = reset.Snapshot.HasOlder;
                 _items.Clear();
                 _items.AddRange(reset.Snapshot.Items);
@@ -338,6 +342,9 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case ComposerChanged composer:
                 Composer = composer.Composer;
+                break;
+            case PullRequestChanged pullRequest:
+                PullRequest = pullRequest.PullRequest;
                 break;
             case ItemsAppended appended:
                 _items.AddRange(appended.Items);

@@ -308,6 +308,7 @@ public sealed class Harness : IDisposable
             Commits = World.Commits,
             CommitDrafts = World.CommitDrafts,
             ReviewRules = World.ReviewRules,
+            PullRequests = World.PullRequests,
         };
     }
 

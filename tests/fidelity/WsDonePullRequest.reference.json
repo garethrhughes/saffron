@@ -1,0 +1,115 @@
+{
+ "frame": "WsDone with the pull request editor (no frame)",
+ "title": "The Commit panel with the PR switch on at 1440 by 900: the title and body editor, Open as a draft, Remove the worktree once merged, and the GitHub Actions warning over the footer.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 144.4,
+   "w": 420,
+   "h": 755
+  },
+  {
+   "tag": "button",
+   "label": "switch 1",
+   "x": 1390,
+   "y": 513.3,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "switch 2",
+   "x": 1390,
+   "y": 564.55,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "input",
+   "label": "pull request title",
+   "x": 1037,
+   "y": 639.8,
+   "w": 387,
+   "h": 34
+  },
+  {
+   "tag": "textarea",
+   "label": "pull request body",
+   "x": 1037,
+   "y": 703.2,
+   "w": 387,
+   "h": 98
+  },
+  {
+   "tag": "span",
+   "label": "pull request hint",
+   "x": 1037,
+   "y": 807.2,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "button",
+   "label": "draft switch",
+   "x": 1390,
+   "y": 856.2,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "switch 3",
+   "x": 1390,
+   "y": 908.05,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "span",
+   "label": "commit actions line",
+   "x": 1037,
+   "y": 801,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 845,
+   "w": 419,
+   "h": 55
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 187.9,
+   "w": 419,
+   "h": 605
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 1021,
+   "y": 793,
+   "w": 419,
+   "h": 51
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 1233,
+   "y": 856,
+   "w": 191,
+   "h": 33
+  }
+ ]
+}

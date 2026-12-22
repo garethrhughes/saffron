@@ -525,6 +525,7 @@ public static class WorkflowParser
                     Known(publish, [.. InnerKeys["publish"]]);
                     string? bodyFrom = null;
                     int? bodyFromLine = null;
+                    bool pullRequest = publish.Find("pull_request") is not null;
                     if (publish.Find("pull_request") is { } pr)
                     {
                         YamlMap request = Map(pr, "pull_request");
@@ -541,7 +542,7 @@ public static class WorkflowParser
                         }
                     }
 
-                    PublishBlock built = new(block.Id!, line, bodyFrom);
+                    PublishBlock built = new(block.Id!, line, bodyFrom) { PullRequest = pullRequest };
                     if (bodyFromLine is int at)
                     {
                         state.BodyFromLines[built] = at;

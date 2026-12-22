@@ -135,6 +135,32 @@ public sealed class AllowancePermissionTests
         }
     }
 
+    /// <summary>
+    /// Feature 0036, AC-18 (review of stream B, M2): Saffron asks the user's credential helper for a host token, and an agent never does.
+    /// Every spelling is refused under every thread allowance, an exact Always-allow rule for the same text, the network flag, a workflow's
+    /// own run and a project command.
+    /// </summary>
+    [Theory]
+    [InlineData("git credential fill")]
+    [InlineData("printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill")]
+    [InlineData("git -C x credential fill")]
+    [InlineData("git -c credential.helper=store credential fill")]
+    [InlineData("ls && git credential fill < req.txt")]
+    public void An_agents_credential_fill_is_refused_under_every_allowance_and_rule(string command)
+    {
+        IReadOnlyCollection<ThreadAllowance>[] held = [[], [ThreadAllowance.Reading], [ThreadAllowance.BuildsAndTests], Enum.GetValues<ThreadAllowance>()];
+        CommandRule always = CommandRule.Exact("r1", "Bash", command);
+        foreach (IReadOnlyCollection<ThreadAllowance> allowances in held)
+        {
+            foreach (PermissionFlags flags in (PermissionFlags[])[PermissionFlags.None, PermissionFlags.Network])
+            {
+                Evaluate(Command(command, flags), Granted, [always], allowances: allowances).Outcome.ShouldBe(PermissionOutcome.Deny, $"{allowances.Count} {flags}");
+                Evaluate(Command(command, flags), Granted, [always], workflowRun: true, projectCommand: "test", allowances: allowances).Outcome
+                    .ShouldBe(PermissionOutcome.Deny, $"run {allowances.Count} {flags}");
+            }
+        }
+    }
+
     [Fact]
     public void A_covered_command_leaving_the_working_folder_is_still_refused()
     {

@@ -45,6 +45,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private bool _savingReport;
     private CancellationTokenSource? _pushCancel;
 
+    // Feature 0036: the thread's pull request as last shown, whether a pasted token is saved, and the editor's draft round.
+    private PullRequestView? _opened;
+    private bool _tokenSaved;
+    private int _pullRequestDraftRound;
+    private bool _pullRequestDraftAsked;
+    private string? _pullRequestDraftMessage;
+    private bool _settingPullRequestText;
+    private bool _pullRequestTyped;
+
     // A draft in flight belongs to this round; Withdraw or a new tree starts another, and the old draft is then dropped.
     private int _draftRound;
     private string? _draftTree;
@@ -62,6 +71,213 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The project's rule, read and changed in the panel's rule section; null: the section is not drawn.</summary>
     public IReviewRules? Rules { get; init; }
+
+    /// <summary>The thread's pull request (feature 0036); null: the PR switch is drawn off.</summary>
+    public IPullRequestService? PullRequests { get; init; }
+
+    /// <summary>The title and body are being drafted (DQ-250): nothing can be sent until the draft is in.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSendPullRequest), nameof(CanCommit))]
+    public partial bool IsDraftingPullRequest { get; private set; }
+
+    // Review of stream C, minor: the editor's problem is said once the draft is in, and never while it is coming.
+    partial void OnIsDraftingPullRequestChanged(bool value) => PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
+
+    /// <summary>The PR switch's row is drawn: with something to commit or to push, and no pull request yet (AC-7).</summary>
+    [ObservableProperty]
+    public partial bool ShowsPullRequestRow { get; private set; }
+
+    /// <summary>The working PR switch: the branch's push destination is a repository on a host Saffron opens pull requests on (AC-1).</summary>
+    [ObservableProperty]
+    public partial bool ShowsPullRequestToggle { get; private set; }
+
+    /// <summary>The PR switch drawn off, its caption saying why (DQ-249).</summary>
+    [ObservableProperty]
+    public partial bool ShowsPullRequestOffToggle { get; private set; }
+
+    /// <summary>The PR switch, as the project last left it, or on at a publish step that asks for one (AC-7, AC-9).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PullRequestSwitchName))]
+    public partial bool PullRequestOn { get; private set; }
+
+    /// <summary>"On github.com: you check the title and body first", or why there is no PR switch (DQ-249).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PullRequestSwitchName))]
+    public partial string PullRequestCaption { get; private set; } = string.Empty;
+
+    public string PullRequestSwitchName => CommitSentences.PullRequestSwitchName(PullRequestOn && ShowsPullRequestToggle, PullRequestCaption);
+
+    /// <summary>
+    /// The primary button opens a pull request: the PR switch on with a commit and push to make, or a push to make, or everything pushed
+    /// and the Open offer (AC-7). The editor and the draft switch show while it does.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool WantsPullRequest { get; private set; }
+
+    public bool ShowsPullRequestEditor => WantsPullRequest;
+
+    public bool ShowsDraftRow => WantsPullRequest;
+
+    /// <summary>Everything is pushed, the thread committed, and it has no pull request: the panel offers "Open a pull request" (AC-7).</summary>
+    [ObservableProperty]
+    public partial bool CanOfferOpen { get; private set; }
+
+    /// <summary>The Open offer is drawn: offered and nothing under way.</summary>
+    public bool ShowsOpenOffer => CanOfferOpen && !IsPushing;
+
+    /// <summary>The Push button's words: "Push and open PR" with the PR switch on (DQ-252), else "Push".</summary>
+    public string PushButtonText => WantsPullRequest && CanOfferPush ? CommitSentences.PushAndOpen : CommitSentences.PushOffer;
+
+    /// <summary>The Push button's accessible name: "Push and open PR, …" with the PR switch on, else the push's own name.</summary>
+    public string PushPrimaryName => WantsPullRequest && CanOfferPush ? $"{CommitSentences.PushAndOpen}. {PushOfferName}" : PushOfferName;
+
+    /// <summary>Push and Open take a press: no pull request text to send, or text that can be sent.</summary>
+    public bool CanSendPullRequest => !WantsPullRequest || (PullRequestProblem.Length == 0 && !IsDraftingPullRequest);
+
+    /// <summary>The editor's title: drafted, then the user's. Sent exactly as it is (AC-5).</summary>
+    [ObservableProperty]
+    public partial string PullRequestTitle { get; set; } = string.Empty;
+
+    /// <summary>The editor's body: drafted, then the user's. Sent exactly as it is (AC-5).</summary>
+    [ObservableProperty]
+    public partial string PullRequestBody { get; set; } = string.Empty;
+
+    partial void OnPullRequestTitleChanged(string value) => PullRequestEdited();
+
+    partial void OnPullRequestBodyChanged(string value) => PullRequestEdited();
+
+    /// <summary>"Drafted from the commit message…", or "Drafting…" (DQ-250).</summary>
+    [ObservableProperty]
+    public partial string PullRequestHint { get; private set; } = string.Empty;
+
+    /// <summary>Why the editor's text cannot be sent as it is: an empty or long title, a long body (AC-5); empty when it can.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPullRequestProblem), nameof(CanSendPullRequest), nameof(CanCommit))]
+    public partial string PullRequestProblem { get; private set; } = string.Empty;
+
+    public bool ShowsPullRequestProblem => PullRequestProblem.Length > 0;
+
+    /// <summary>"Open as a draft", as the project last left it (AC-6).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DraftSwitchName))]
+    public partial bool DraftOn { get; private set; }
+
+    public string DraftSwitchName => CommitSentences.DraftSwitchName(DraftOn);
+
+    /// <summary>"Opened pull request #12", or "A pull request is already open: #12", once an opening from this panel succeeded (DQ-255).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsOpenedLine), nameof(ShowsStatus), nameof(ShowsAlreadyOpenLine))]
+    public partial string OpenedLine { get; private set; } = string.Empty;
+
+    public bool ShowsOpenedLine => OpenedLine.Length > 0;
+
+    /// <summary>The thread has a pull request: its link, checks and merge watch show over the footer (AC-8, AC-10, AC-11).</summary>
+    [ObservableProperty]
+    public partial bool HasPullRequest { get; private set; }
+
+    /// <summary>"#12 on GitHub" (DQ-255).</summary>
+    [ObservableProperty]
+    public partial string PullRequestLinkText { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string PullRequestLinkName { get; private set; } = string.Empty;
+
+    /// <summary>The pull request was opened as a draft: "draft" beside its link.</summary>
+    [ObservableProperty]
+    public partial bool IsDraftPullRequest { get; private set; }
+
+    /// <summary>"A pull request is already open: #12" (DQ-254).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsAlreadyOpenLine))]
+    public partial string AlreadyOpenLine { get; private set; } = string.Empty;
+
+    /// <summary>Drawn unless this panel's own opening already said it (<see cref="OpenedLine"/>).</summary>
+    public bool ShowsAlreadyOpenLine => AlreadyOpenLine.Length > 0 && OpenedLine.Length == 0;
+
+    /// <summary>The checks line (DQ-256).</summary>
+    [ObservableProperty]
+    public partial string ChecksText { get; private set; } = string.Empty;
+
+    public bool ShowsChecksLine => HasPullRequest;
+
+    [ObservableProperty]
+    public partial bool ChecksPassed { get; private set; }
+
+    [ObservableProperty]
+    public partial bool ChecksFailed { get; private set; }
+
+    /// <summary>"Wait again": Saffron stopped waiting after 60 minutes (AC-10).</summary>
+    [ObservableProperty]
+    public partial bool CanWaitAgain { get; private set; }
+
+    /// <summary>The remove switch's row: offered with the PR switch, the Open offer or the pull request, until the watch has ended (AC-11).</summary>
+    [ObservableProperty]
+    public partial bool ShowsRemoveRow { get; private set; }
+
+    [ObservableProperty]
+    public partial bool ShowsRemoveToggle { get; private set; }
+
+    [ObservableProperty]
+    public partial bool ShowsRemoveOffToggle { get; private set; }
+
+    /// <summary>WsDone's "The thread and its history stay", or why the switch is not offered (DQ-257).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemoveSwitchName))]
+    public partial string RemoveCaption { get; private set; } = string.Empty;
+
+    /// <summary>"Remove the worktree once merged", for this thread only; never remembered (AC-11).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemoveSwitchName))]
+    public partial bool RemoveOn { get; private set; }
+
+    public string RemoveSwitchName => CommitSentences.RemoveSwitchName(RemoveOn && ShowsRemoveToggle, RemoveCaption);
+
+    /// <summary>The merge watch's line (DQ-257); empty when nothing is watched.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsMergeWatchLine))]
+    public partial string MergeWatchText { get; private set; } = string.Empty;
+
+    public bool ShowsMergeWatchLine => MergeWatchText.Length > 0;
+
+    /// <summary>The watch ended and kept the worktree, or could not check: the line is drawn as a warning.</summary>
+    [ObservableProperty]
+    public partial bool MergeWatchKept { get; private set; }
+
+    /// <summary>The changes touch GitHub Actions files (AC-17; DQ-258).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsActionsWarning), nameof(ShowsStatus))]
+    public partial string ActionsWarning { get; private set; } = string.Empty;
+
+    public bool ShowsActionsWarning => ActionsWarning.Length > 0;
+
+    /// <summary>A pasted token is saved for the host, and the pull request part shows: its line, Replace and Remove (DQ-253).</summary>
+    [ObservableProperty]
+    public partial bool ShowsTokenLine { get; private set; }
+
+    /// <summary>Cancel's accessible name: the push's, or the opening's (DQ-252).</summary>
+    [ObservableProperty]
+    public partial string CancelName { get; private set; } = CommitSentences.CancelPushName;
+
+    /// <summary>
+    /// The thread's pull request changed (on the UI thread): opened, its checks, its merge watch (feature 0036; the thread's
+    /// <see cref="PullRequestChanged"/>). The panel shows it at once, without reading the state again.
+    /// </summary>
+    public void ShowPullRequest(PullRequestView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        bool offered = IsOffered;
+        _opened = view;
+        if (_state is { } state)
+        {
+            _state = state with { PullRequest = state.PullRequest with { Opened = view, RemoveWhenMerged = view.RemoveWhenMerged } };
+        }
+
+        ShowPullRequestPart();
+        if (offered != IsOffered)
+        {
+            OfferChanged?.Invoke();
+        }
+    }
 
     /// <summary>Saves the workflow's report into the project; null: the report row is not drawn.</summary>
     public IThreadFiles? ThreadFiles { get; init; }
@@ -97,7 +313,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// or non-git thread has none of these (AC-9).
     /// </summary>
     /// <remarks>Feature 0035: also a publish stop, which offers its answers with nothing to commit (AC-1), and a Push offer (AC-10).</remarks>
-    public bool IsOffered => HasChanges || CommittedLine.Length > 0 || HasReport || IsPublishStop || CanOfferPush || PushedLine.Length > 0;
+    /// <remarks>Feature 0036: also the Open offer (AC-7), and a thread's pull request, whose lines the panel shows (AC-8).</remarks>
+    public bool IsOffered => HasChanges || CommittedLine.Length > 0 || HasReport || IsPublishStop || CanOfferPush || PushedLine.Length > 0
+        || CanOfferOpen || HasPullRequest || OpenedLine.Length > 0;
 
     public bool ShowsNothingToCommit => !HasChanges;
 
@@ -132,7 +350,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The strip over the footer has something to say.</summary>
     public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsRefusal
-        || ShowsRefusalDetail || ShowsCommitted || ShowsPushed || IsPushing;
+        || ShowsRefusalDetail || ShowsCommitted || ShowsPushed || IsPushing || ShowsActionsWarning || ShowsOpenedLine || HasPullRequest;
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
@@ -149,6 +367,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 DraftLine = CommitSentences.OwnMessage;
             }
         }
+
+        // Review of stream C, Major 2 (AC-5): the pull request's draft follows the message in the box, drafted or typed, until the
+        // user edits the title or the body.
+        StartPullRequestDraftIfWanted();
     }
 
     [ObservableProperty]
@@ -235,8 +457,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>The push switch's accessible name: its words, whether it is on, and its caption.</summary>
     public string PushSwitchName => CommitSentences.PushSwitchName(PushOn && ShowsPushSwitch, PushCaption);
 
-    /// <summary>WsDone's primary button: "Commit and push" with the switch on and something to commit; "Commit" otherwise (AC-9).</summary>
-    public string CommitButtonText => HasChanges && PushOn && ShowsPushSwitch ? CommitSentences.CommitAndPush : CommitSentences.Commit;
+    /// <summary>
+    /// WsDone's primary button: "Commit and push" with the switch on and something to commit; "Commit" otherwise (AC-9). Feature 0036
+    /// (AC-7): "Commit, push and open PR" with the PR switch on too.
+    /// </summary>
+    public string CommitButtonText => !(HasChanges && PushOn && ShowsPushSwitch) ? CommitSentences.Commit
+        : WantsPullRequest ? CommitSentences.CommitPushAndOpen : CommitSentences.CommitAndPush;
 
     /// <summary>Nothing to commit, but commits the remote has not got (AC-10): the panel offers Push, at a publish stop or not.</summary>
     [ObservableProperty]
@@ -247,11 +473,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public bool ShowsPushOffer => CanOfferPush && !IsPushing;
 
     /// <summary>The Commit button is drawn: always, but where Push takes its place or a push is under way.</summary>
-    public bool ShowsCommitButton => !CanOfferPush && !IsPushing;
+    public bool ShowsCommitButton => !CanOfferPush && !CanOfferOpen && !IsPushing;
 
     /// <summary>A push is under way: the footer shows its progress and Cancel (DQ-246).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus), nameof(CanAnswerPublish))]
+    [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus), nameof(CanAnswerPublish), nameof(ShowsOpenOffer))]
     [NotifyCanExecuteChangedFor(nameof(CancelPushCommand))]
     public partial bool IsPushing { get; private set; }
 
@@ -292,7 +518,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public partial bool IsBusy { get; private set; }
 
     /// <summary>Commit: the rule met for this very tree and a message to commit with (AC-3).</summary>
-    public bool CanCommit => HasChanges && RuleMet && HasMessage && !IsBusy;
+    /// <remarks>Feature 0036: and, when it opens a pull request, a title and body that can be sent (AC-5).</remarks>
+    public bool CanCommit => HasChanges && RuleMet && HasMessage && !IsBusy && CanSendPullRequest;
 
     /// <summary>"Commit without review": only while the rule is not met (AC-5).</summary>
     public bool CanCommitWithoutReview => HasChanges && !RuleMet && HasMessage && !IsBusy;
@@ -351,6 +578,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         CommitState? state = null;
         ReviewRuleView? rule = null;
+        HostTokenState? tokenState = null;
         try
         {
             CancellationToken stopped = _life.Token;
@@ -358,6 +586,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             rule = Rules is not null && state.ProjectId is { } project
                 ? await Task.Run(() => Rules.ReadAsync(project, stopped), stopped).ConfigureAwait(false)
                 : null;
+            if (PullRequests is { } pullRequests && state.PullRequest.Unavailable == PullRequestUnavailable.None)
+            {
+                // Feature 0036, AC-3: whether a pasted token is saved, read without the keychain's own prompt and never its value.
+                tokenState = await Task.Run(() => pullRequests.ReadTokenStateAsync(_thread, stopped), stopped).ConfigureAwait(false);
+            }
         }
 #pragma warning disable CA1031 // Whatever the service throws, the panel outlives it: the type is logged by the head, and the panel says what it had.
         catch (Exception failure)
@@ -373,6 +606,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            if (tokenState is { } token)
+            {
+                _tokenSaved = token == HostTokenState.Saved;
+            }
+
             if (state is not null)
             {
                 Apply(state);
@@ -381,6 +619,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             ApplyRule(rule);
             HasArrived = true;
             StartDraftIfWanted();
+            StartPullRequestDraftIfWanted();
         });
     }
 
@@ -392,6 +631,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         _shown = shown;
         StartDraftIfWanted();
+        StartPullRequestDraftIfWanted();
     }
 
     /// <summary>The thread is working again: nothing is offered until it stops and the state is read again. On the UI thread.</summary>
@@ -401,6 +641,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         RefusalLine = string.Empty;
         RefusalDetail = string.Empty;
         PushedLine = string.Empty;
+        OpenedLine = string.Empty;
         DropDraft();
         Apply(CommitState.Without(_thread, CommitUnavailable.ThreadWorking));
     }
@@ -494,6 +735,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         CommandsWarning = state.TouchesProjectCommands ? CommitSentences.TouchesProjectCommands : string.Empty;
         ApplyPush(state);
         HasChanges = state.HasChanges;
+        ApplyPullRequest(state.PullRequest);
         OnPropertyChanged(nameof(HasReport));
         OnPropertyChanged(nameof(IsOffered));
         if (offered != IsOffered)
@@ -578,6 +820,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             DraftLine = CommitSentences.NotDrafted;
         }
+
+        // Feature 0036, AC-5: the pull request's title and body follow the drafted message, until the user edits them.
+        StartPullRequestDraftIfWanted();
     }
 
     [RelayCommand]
@@ -598,9 +843,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             return;
         }
 
+        PullRequestRefused? refused = null;
+
         string message = Message;
         // Decided on record (review of stream C, Major 2): Commit without review never pushes; the Push offer follows the commit.
         bool push = !withoutReview && PushOn && ShowsPushSwitch;
+
+        // Feature 0036, AC-7: so it never opens a pull request either. What is opened is exactly the editor's text (AC-5).
+        PullRequestEdit? pullRequest = push && WantsPullRequest ? EditorText() : null;
         IsBusy = true;
         ClearOutcome();
         CancellationTokenSource? cancel = null;
@@ -618,13 +868,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             }
 
             // Commit and push (AC-9): the push's progress and Cancel show from the start, as the call is one; Cancel kills git.
-            cancel = push ? StartPushing(state.Push.Remote) : null;
+            cancel = push ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
             CancellationToken token = cancel?.Token ?? CancellationToken.None;
-            CommitRequest request = new(_thread, tree, message) { Push = push };
+            CommitRequest request = new(_thread, tree, message) { Push = push, PullRequest = pullRequest };
             CommitResult result = await Task.Run(() => withoutReview
                 ? _commits.CommitWithoutReviewAsync(request, token)
                 : _commits.CommitAsync(request, token)).ConfigureAwait(false);
             _ui.Post(() => ApplyResult(result));
+            refused = (result as Committed)?.PullRequest as PullRequestRefused;
         }
         finally
         {
@@ -635,6 +886,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             });
         }
 
+        await AskForTokenIfNeededAsync(refused).ConfigureAwait(false);
         await RefreshAsync().ConfigureAwait(false);
     }
 
@@ -668,16 +920,26 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         RefusalLine = string.Empty;
         RefusalDetail = string.Empty;
         PushedLine = string.Empty;
+        OpenedLine = string.Empty;
     }
 
-    /// <summary>Shows "Pushing to origin…" and Cancel (on the UI thread); the token source is the call's.</summary>
-    private CancellationTokenSource StartPushing(string? remote)
+    /// <summary>
+    /// Shows "Pushing to origin…" and Cancel (on the UI thread); the token source is the call's. With a pull request opened after the
+    /// push (feature 0036), "Pushing to origin, then opening the pull request…" (DQ-252).
+    /// </summary>
+    private CancellationTokenSource StartPushing(string? remote, bool opens = false) => StartProgress(
+        opens ? CommitSentences.PushingAndOpening(remote ?? string.Empty) : CommitSentences.Pushing(remote ?? string.Empty),
+        CommitSentences.CancelPushName);
+
+    /// <summary>Shows the progress line and Cancel, named <paramref name="cancelName"/> (on the UI thread); the token source is the call's.</summary>
+    private CancellationTokenSource StartProgress(string line, string cancelName)
     {
         CancellationTokenSource cancel = new();
         _ui.Post(() =>
         {
             _pushCancel = cancel;
-            PushProgressLine = CommitSentences.Pushing(remote ?? string.Empty);
+            PushProgressLine = line;
+            CancelName = cancelName;
             IsPushing = true;
             CancelPushFocusRequested?.Invoke();
         });
@@ -714,12 +976,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         bool wanted = !PushOn;
         PushOn = wanted;
         bool kept = await Task.Run(() => _commits.SetPushSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+
+        // Feature 0036, AC-7: a pull request is opened only from a pushed branch, so turning push off turns the PR switch off.
+        bool pullRequestKept = PullRequestOn;
+        if (!kept && PullRequestOn && PullRequests is { } pullRequests)
+        {
+            pullRequestKept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, pullRequestOn: false, CancellationToken.None)).ConfigureAwait(false);
+        }
+
         _ui.Post(() =>
         {
             PushOn = kept;
             if (_state is { } state)
             {
-                _state = state with { PushOn = kept };
+                _state = state with { PushOn = kept, PullRequest = state.PullRequest with { On = pullRequestKept } };
+                ApplyPullRequest(_state.PullRequest);
             }
         });
     }
@@ -736,6 +1007,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (!CanSendPullRequest)
+        {
+            return;
+        }
+
+        // Feature 0036, AC-7: "Push and open PR" opens from exactly the editor's text once pushed.
+        PullRequestEdit? pullRequest = WantsPullRequest ? EditorText() : null;
+        PullRequestRefused? refused = null;
         IsBusy = true;
         ClearOutcome();
         CancellationTokenSource? cancel = null;
@@ -746,11 +1025,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            cancel = StartPushing(state.Push.Remote);
+            cancel = StartPushing(state.Push.Remote, opens: pullRequest is not null);
             CancellationToken token = cancel.Token;
-            PushRequest request = new(_thread, head);
+            PushRequest request = new(_thread, head) { PullRequest = pullRequest };
             PushResult result = await Task.Run(() => _commits.PushAsync(request, token)).ConfigureAwait(false);
             _ui.Post(() => ApplyPushResult(result));
+            refused = (result as BranchPushed)?.PullRequest as PullRequestRefused;
         }
         finally
         {
@@ -761,6 +1041,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             });
         }
 
+        await AskForTokenIfNeededAsync(refused).ConfigureAwait(false);
         await RefreshAsync().ConfigureAwait(false);
     }
 
@@ -821,6 +1102,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 RefusalDetail = string.Empty;
                 PushedLine = CommitSentences.Pushed(pushed.Push);
                 Announced?.Invoke(PushedLine);
+                if (pushed.PullRequest is { } pullRequest)
+                {
+                    // Each part stands (AC-7): a failed opening leaves the push made, and its sentence shows under it.
+                    ApplyPullRequestResult(pullRequest);
+                }
+
                 break;
             case PushRefused refused:
                 RefusalLine = CommitSentences.RefusedPush(refused);
@@ -853,6 +1140,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                     ApplyPushResult(push);
                 }
 
+                if (committed.PullRequest is { } pullRequest)
+                {
+                    // Feature 0036, AC-7: each part stands; a failed opening leaves the commit and the push made.
+                    ApplyPullRequestResult(pullRequest);
+                }
+
                 break;
             case CommitRefused refused:
                 RefusalLine = CommitSentences.Refusal(refused);
@@ -862,6 +1155,413 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 break;
         }
     }
+
+    /// <summary>Feature 0036: the pull request part of a state read (on the UI thread).</summary>
+    private void ApplyPullRequest(PullRequestFacts facts)
+    {
+        _opened = facts.Opened;
+        PullRequestOn = facts.On;
+        DraftOn = facts.Draft;
+        RemoveOn = facts.Opened?.RemoveWhenMerged ?? facts.RemoveWhenMerged;
+        ActionsWarning = facts.TouchesActions ? CommitSentences.TouchesActions : string.Empty;
+        ShowPullRequestPart();
+    }
+
+    /// <summary>
+    /// What the pull request part draws, from the state and the pull request last shown (on the UI thread; AC-1, AC-7, AC-11): the PR
+    /// switch or its reason, the editor and the draft switch while the primary button opens one, the Open offer, the remove switch,
+    /// and the pull request's link, checks and merge watch once it has one.
+    /// </summary>
+    private void ShowPullRequestPart()
+    {
+        CommitState? state = _state;
+        PullRequestFacts facts = state?.PullRequest ?? PullRequestFacts.None;
+        bool reachable = state?.Unavailable == CommitUnavailable.None;
+        bool available = reachable && PullRequests is not null && facts.Unavailable == PullRequestUnavailable.None;
+        PullRequestView? opened = _opened;
+        string reason = PullRequests is null ? CommitSentences.ComesLater : CommitSentences.NoPullRequest(facts.Unavailable, state?.Push.Unavailable ?? PushUnavailable.NoCommitPlace);
+
+        HasPullRequest = opened is not null;
+        CanOfferOpen = available && opened is null && state is { HasChanges: false, Push: { Unavailable: PushUnavailable.None, CanPush: false, Commit: not null } } pushed
+            && (pushed.LastCommit is not null || facts.StepAsks);
+        ShowsPullRequestRow = reachable && (HasChanges || CanOfferPush) && opened is null;
+        ShowsPullRequestToggle = ShowsPullRequestRow && available;
+        ShowsPullRequestOffToggle = ShowsPullRequestRow && !available;
+        PullRequestCaption = !reachable ? string.Empty : available ? CommitSentences.PullRequestCaption(facts.Host ?? string.Empty) : reason;
+        WantsPullRequest = available && opened is null
+            && ((PullRequestOn && ((HasChanges && PushOn && ShowsPushSwitch) || CanOfferPush)) || CanOfferOpen);
+        PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
+
+        bool ended = opened?.Watch.Status is MergeWatchStatus.Removed or MergeWatchStatus.KeptBranchMoved or MergeWatchStatus.KeptWorkTreeChanged
+            or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed;
+        ShowsRemoveRow = reachable && (ShowsPullRequestRow || CanOfferOpen || opened is not null) && !ended;
+        ShowsRemoveToggle = ShowsRemoveRow && facts.RemoveWhenMergedOffered && (available || opened is not null);
+        ShowsRemoveOffToggle = ShowsRemoveRow && !ShowsRemoveToggle;
+        RemoveCaption = ShowsRemoveToggle ? CommitSentences.RemoveCaption : !facts.RemoveWhenMergedOffered && PullRequests is not null ? CommitSentences.RemoveNotOffered : reason;
+        ShowsTokenLine = _tokenSaved && (WantsPullRequest || opened is not null);
+
+        PullRequestLinkText = opened is null ? string.Empty : CommitSentences.PullRequestLink(opened.Number, opened.Host);
+        PullRequestLinkName = opened is null ? string.Empty : CommitSentences.PullRequestLinkName(opened.Number, opened.Host);
+        IsDraftPullRequest = opened?.Draft == true;
+        AlreadyOpenLine = opened is { AlreadyOpen: true } found ? CommitSentences.AlreadyOpen(found.Number) : string.Empty;
+        ChecksText = opened is null ? string.Empty : CommitSentences.Checks(opened.Checks);
+        ChecksPassed = opened?.Checks.Status == ChecksStatus.Passed;
+        ChecksFailed = opened?.Checks.Status == ChecksStatus.Failed;
+        CanWaitAgain = opened?.Checks.Status == ChecksStatus.StoppedWaiting;
+        MergeWatchText = opened is null ? string.Empty : CommitSentences.MergeWatch(opened.Watch);
+        MergeWatchKept = opened?.Watch.Status is not (null or MergeWatchStatus.Off or MergeWatchStatus.Watching or MergeWatchStatus.Removed);
+
+        OnPropertyChanged(nameof(ShowsPullRequestEditor));
+        OnPropertyChanged(nameof(ShowsDraftRow));
+        OnPropertyChanged(nameof(ShowsChecksLine));
+        OnPropertyChanged(nameof(CommitButtonText));
+        OnPropertyChanged(nameof(PushButtonText));
+        OnPropertyChanged(nameof(PushPrimaryName));
+        OnPropertyChanged(nameof(CanSendPullRequest));
+        OnPropertyChanged(nameof(CanCommit));
+        OnPropertyChanged(nameof(ShowsCommitButton));
+        OnPropertyChanged(nameof(ShowsOpenOffer));
+        OnPropertyChanged(nameof(PullRequestSwitchName));
+        OnPropertyChanged(nameof(RemoveSwitchName));
+        OnPropertyChanged(nameof(ShowsStatus));
+        OnPropertyChanged(nameof(IsOffered));
+        StartPullRequestDraftIfWanted();
+    }
+
+    /// <summary>The editor's text exactly as it is, with the draft switch (AC-5, AC-6).</summary>
+    private PullRequestEdit EditorText() => new(PullRequestTitle, PullRequestBody, DraftOn);
+
+    /// <summary>The limits the panel can tell before sending (AC-5); a hidden character is the engine's to refuse.</summary>
+    private string ProblemOfEditor()
+    {
+        PullRequestRefusal? problem = string.IsNullOrWhiteSpace(PullRequestTitle) ? PullRequestRefusal.TitleEmpty
+            : PullRequestTitle.Length > PullRequestText.MostTitleCharacters ? PullRequestRefusal.TitleTooLong
+            : PullRequestBody.Length > PullRequestText.MostBodyCharacters ? PullRequestRefusal.BodyTooLong
+            : null;
+        return problem is { } reason && !IsDraftingPullRequest ? CommitSentences.RefusedPullRequest(new PullRequestRefused(reason)) : string.Empty;
+    }
+
+    /// <summary>The user changed the title or the body: a later draft never replaces it, and the limits are checked again.</summary>
+    private void PullRequestEdited()
+    {
+        if (!_settingPullRequestText)
+        {
+            _pullRequestTyped = true;
+        }
+
+        PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
+        OnPropertyChanged(nameof(CommitButtonText));
+    }
+
+    /// <summary>
+    /// Drafts the title and body once the editor shows (AC-5), from the message in the box when committing and the engine's own
+    /// choice otherwise; never over what the user typed, and not while the commit message is still being drafted.
+    /// </summary>
+    private void StartPullRequestDraftIfWanted()
+    {
+        if (!_shown || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
+        {
+            return;
+        }
+
+        // With something to commit the draft comes only from the message in the box (AC-5; review of stream C, Major 2): none is
+        // asked for while the box is empty or its own draft is coming. With nothing to commit, the engine drafts from the branch.
+        string? message = HasChanges ? Message : null;
+        if (HasChanges && (IsDrafting || Message.Trim().Length == 0))
+        {
+            PullRequestHint = IsDrafting ? CommitSentences.DraftingPullRequest : CommitSentences.PullRequestWaitsForMessage;
+            return;
+        }
+
+        if (_pullRequestDraftAsked && string.Equals(message, _pullRequestDraftMessage, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _pullRequestDraftAsked = true;
+        _pullRequestDraftMessage = message;
+        IsDraftingPullRequest = true;
+        PullRequestHint = CommitSentences.DraftingPullRequest;
+        _ = DraftPullRequestAsync(pullRequests, message, ++_pullRequestDraftRound);
+    }
+
+    private async Task DraftPullRequestAsync(IPullRequestService pullRequests, string? message, int round)
+    {
+        PullRequestText? drafted = null;
+        try
+        {
+            CancellationToken stopped = _life.Token;
+            drafted = await Task.Run(() => pullRequests.DraftAsync(_thread, message, stopped), stopped).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // A draft that fails leaves the editor empty, to be written: "Drafting…" never stays.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            Report(failure);
+        }
+        finally
+        {
+            _ui.Post(() => ApplyPullRequestDraft(round, drafted));
+        }
+    }
+
+    private void ApplyPullRequestDraft(int round, PullRequestText? drafted)
+    {
+        if (round != _pullRequestDraftRound || _disposed)
+        {
+            return;
+        }
+
+        IsDraftingPullRequest = false;
+        if (drafted is not null && !_pullRequestTyped)
+        {
+            _settingPullRequestText = true;
+            PullRequestTitle = drafted.Title;
+            PullRequestBody = drafted.Body;
+            _settingPullRequestText = false;
+        }
+
+        PullRequestHint = CommitSentences.PullRequestDrafted(drafted?.BodyFrom);
+        PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
+    }
+
+    /// <summary>What an opening came to (on the UI thread): its line and the pull request, or its sentence (DQ-252, DQ-255).</summary>
+    private void ApplyPullRequestResult(PullRequestResult result)
+    {
+        switch (result)
+        {
+            case PullRequestOpened opened:
+                OpenedLine = opened.PullRequest.AlreadyOpen ? CommitSentences.AlreadyOpen(opened.PullRequest.Number) : CommitSentences.OpenedPullRequest(opened.PullRequest.Number);
+                ShowPullRequest(opened.PullRequest);
+                Announced?.Invoke(OpenedLine);
+                break;
+            case PullRequestRefused refused:
+                RefusalLine = CommitSentences.RefusedPullRequest(refused, _state?.Push.Unavailable ?? PushUnavailable.None);
+                Announced?.Invoke(RefusalLine);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// <summary>The PR switch (AC-7): turned at once, then kept for the project. Turning it on turns push on, and keeps that too.</summary>
+    [RelayCommand]
+    private async Task TogglePullRequestAsync()
+    {
+        if (_commits is null || PullRequests is not { } pullRequests || !ShowsPullRequestToggle)
+        {
+            return;
+        }
+
+        bool wanted = !PullRequestOn;
+        bool pushWanted = wanted && !PushOn && ShowsPushSwitch;
+        PullRequestOn = wanted;
+        if (pushWanted)
+        {
+            PushOn = true;
+        }
+
+        bool pushKept = pushWanted ? await Task.Run(() => _commits.SetPushSwitchAsync(_thread, pushOn: true, CancellationToken.None)).ConfigureAwait(false) : PushOn;
+        bool kept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+        _ui.Post(() =>
+        {
+            PushOn = pushKept;
+            if (_state is { } state)
+            {
+                _state = state with { PushOn = pushKept, PullRequest = state.PullRequest with { On = kept } };
+                ApplyPullRequest(_state.PullRequest);
+            }
+        });
+    }
+
+    /// <summary>"Open as a draft" (AC-6): turned at once, then kept for the project.</summary>
+    [RelayCommand]
+    private async Task ToggleDraftAsync()
+    {
+        if (PullRequests is not { } pullRequests || !WantsPullRequest)
+        {
+            return;
+        }
+
+        bool wanted = !DraftOn;
+        DraftOn = wanted;
+        bool kept = await Task.Run(() => pullRequests.SetDraftSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+        _ui.Post(() =>
+        {
+            DraftOn = kept;
+            if (_state is { } state)
+            {
+                _state = state with { PullRequest = state.PullRequest with { Draft = kept } };
+            }
+        });
+    }
+
+    /// <summary>"Remove the worktree once merged" (AC-11): for this thread only. The engine says what it holds, and the panel reads it again.</summary>
+    [RelayCommand]
+    private async Task ToggleRemoveWhenMergedAsync()
+    {
+        if (PullRequests is not { } pullRequests || !ShowsRemoveToggle)
+        {
+            return;
+        }
+
+        bool wanted = !RemoveOn;
+        RemoveOn = wanted;
+        bool kept = await Task.Run(() => pullRequests.SetRemoveWhenMergedAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+        _ui.Post(() => RemoveOn = kept);
+        await RefreshAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>"Open a pull request" (AC-7, AC-8): everything is pushed; the pull request is opened from exactly the editor's text.</summary>
+    [RelayCommand]
+    private async Task OpenPullRequestAsync()
+    {
+        if (PullRequests is not { } pullRequests || !CanOfferOpen || !CanSendPullRequest || IsBusy || IsPushing)
+        {
+            return;
+        }
+
+        PullRequestEdit edit = EditorText();
+        PullRequestRefused? refused = null;
+        IsBusy = true;
+        ClearOutcome();
+        CancellationTokenSource cancel = StartProgress(CommitSentences.OpeningPullRequest, CommitSentences.CancelOpeningName);
+        try
+        {
+            CancellationToken token = cancel.Token;
+            PullRequestResult result = await Task.Run(() => pullRequests.OpenAsync(new OpenPullRequestRequest(_thread, edit), token)).ConfigureAwait(false);
+            _ui.Post(() => ApplyPullRequestResult(result));
+            refused = result as PullRequestRefused;
+        }
+        finally
+        {
+            _ui.Post(() =>
+            {
+                IsBusy = false;
+                StopPushing(cancel);
+            });
+        }
+
+        await AskForTokenIfNeededAsync(refused).ConfigureAwait(false);
+        await RefreshAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The link (AC-14): the engine opens the address it built, through the platform's launcher. The UI starts no process.</summary>
+    [RelayCommand]
+    private async Task OpenLinkAsync()
+    {
+        if (PullRequests is not { } pullRequests || !HasPullRequest)
+        {
+            return;
+        }
+
+        LinkOpening opening = await Task.Run(() => pullRequests.OpenLinkAsync(_thread, CancellationToken.None)).ConfigureAwait(false);
+        if (opening != LinkOpening.Opened)
+        {
+            _ui.Post(() =>
+            {
+                RefusalLine = CommitSentences.LinkNotOpened;
+                Announced?.Invoke(RefusalLine);
+            });
+        }
+    }
+
+    /// <summary>"Wait again" (AC-10): another 60 minutes of waiting for the checks.</summary>
+    [RelayCommand]
+    private async Task WaitAgainAsync()
+    {
+        if (PullRequests is not { } pullRequests || !CanWaitAgain)
+        {
+            return;
+        }
+
+        CanWaitAgain = false;
+        await Task.Run(() => pullRequests.WaitForChecksAgainAsync(_thread, CancellationToken.None)).ConfigureAwait(false);
+        await RefreshAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The saved token's Replace (AC-3): the same dialog as a paste.</summary>
+    [RelayCommand]
+    private Task ReplaceTokenAsync() => AskForTokenAsync(CommitSentences.ReplaceTokenTitle, []);
+
+    /// <summary>The saved token's Remove (AC-3).</summary>
+    [RelayCommand]
+    private async Task RemoveTokenAsync()
+    {
+        if (PullRequests is not { } pullRequests)
+        {
+            return;
+        }
+
+        TokenSaveResult result = await Task.Run(() => pullRequests.RemoveTokenAsync(_thread, CancellationToken.None)).ConfigureAwait(false);
+        _ui.Post(() =>
+        {
+            if (result == TokenSaveResult.Removed)
+            {
+                _tokenSaved = false;
+                ShowsTokenLine = false;
+                Announced?.Invoke(CommitSentences.TokenRemoved);
+            }
+            else
+            {
+                RefusalLine = CommitSentences.TokenNotSaved(result);
+                Announced?.Invoke(RefusalLine);
+            }
+        });
+    }
+
+    /// <summary>An opening refused for want of a token (AC-3): the paste is asked for, saying first when the host refused the one Saffron had.</summary>
+    private Task AskForTokenIfNeededAsync(PullRequestRefused? refused) => refused is { NeedsToken: true }
+        ? AskForTokenAsync(CommitSentences.TokenTitle, refused.Reason == PullRequestRefusal.TokenRefused ? [CommitSentences.TokenAskedAgain] : [])
+        : Task.CompletedTask;
+
+    /// <summary>
+    /// The token dialog (AC-3; DQ-253): a password field, Save and Cancel. A token not kept asks again with the reason, the field empty;
+    /// the token is never shown back, and is handed only to the engine.
+    /// </summary>
+    private async Task AskForTokenAsync(string title, IReadOnlyList<string> warnings)
+    {
+        if (PullRequests is not { } pullRequests)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> said = warnings;
+        while (!_disposed)
+        {
+            DialogAnswer answer = await _dialogs.AskFromAnyThreadAsync(_ui, TokenDialog(title, said)).ConfigureAwait(false);
+            if (answer.Button != TokenSaveButton || answer.Field is not { } token)
+            {
+                return;
+            }
+
+            TokenSaveResult result = await Task.Run(() => pullRequests.SaveTokenAsync(_thread, token, CancellationToken.None)).ConfigureAwait(false);
+            if (result == TokenSaveResult.Saved)
+            {
+                _ui.Post(() =>
+                {
+                    _tokenSaved = true;
+                    ShowsTokenLine = WantsPullRequest || HasPullRequest;
+                    Announced?.Invoke(CommitSentences.TokenKept);
+                });
+                return;
+            }
+
+            said = [CommitSentences.TokenNotSaved(result)];
+        }
+    }
+
+    private const int TokenSaveButton = 1;
+
+    private static DialogRequest TokenDialog(string title, IReadOnlyList<string> warnings) => new(
+        title,
+        [new DialogRun(CommitSentences.TokenBody)],
+        [.. warnings.Select(warning => (IReadOnlyList<DialogRun>)[new DialogRun(warning)])],
+        [new DialogButton(CommitSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(CommitSentences.SaveToken, DialogButtonKind.Filled)],
+        FocusedButton: 0,
+        CancelButton: 0,
+        DialogWidth.Wide,
+        Field: new DialogField(CommitSentences.TokenField, IsPassword: true, SubmitButton: TokenSaveButton));
 
     private static DialogRequest HooksDialog() => new(
         CommitSentences.HooksQuestion,

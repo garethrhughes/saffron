@@ -26,7 +26,8 @@ public sealed class ReferenceGraphTests
         ["Saffron.Platform"] = ["Saffron.Core"],
         ["Saffron.Platform.Linux"] = ["Saffron.Core"],
         ["Saffron.UI"] = ["Saffron.Contracts"],
-        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.Sandbox", "Saffron.UI"],
+        // Feature 0036: the Linux head composes the GitHub pull request host. src/Saffron.App does not yet (its lockfiles restore only on Windows and macOS).
+        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Hosts.GitHub", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.Sandbox", "Saffron.UI"],
         ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.UI"],
         ["Saffron.Tokens.Generator"] = [],
         ["Saffron.Fidelity.Compare"] = [],

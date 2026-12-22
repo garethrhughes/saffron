@@ -129,6 +129,21 @@ public sealed class PushDestinationAddressTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_push_urls_on_one_host_are_said_to_be_several_and_give_no_address()
+    {
+        // Review of stream B, AC-1: the host joined is one name when both URLs are on it, so the count is its own fact.
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "origin", "https://github.com/octo/widgets.git");
+        _sandbox.Git(repository, "remote", "set-url", "--add", "--push", "origin", "https://github.com/octo/widgets.git");
+        _sandbox.Git(repository, "remote", "set-url", "--add", "--push", "origin", "https://github.com/octo/other.git");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        PushDestination destination = (await tool.ReadPushDestinationAsync(Checkout(repository), GitSandbox.Token)).ShouldBeOfType<PushDestinationFound>().Destination;
+
+        (destination.SeveralPushUrls, destination.Host, destination.Address).ShouldBe((true, "github.com", (PushAddress?)null));
+    }
+
+    [Fact]
     public async Task The_address_is_where_git_really_pushes_after_insteadof()
     {
         string repository = _sandbox.Repository();

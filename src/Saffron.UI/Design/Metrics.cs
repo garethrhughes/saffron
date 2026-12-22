@@ -1396,6 +1396,13 @@ public static class Metrics
         /// <summary>PLACEHOLDER: no frame draws the dialog in a window narrower than it; it keeps this much room each side.</summary>
         public const double WindowMargin = 16;
 
+        /// <summary>
+        /// Provisional (DQ-253, feature 0036): a field's label over its box, 6 apart, the commit message's gap; the box the Providers
+        /// page's field, 34 high.
+        /// </summary>
+        public const double FieldGap = 6;
+        public const double FieldHeight = 34;
+
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);
         public static readonly Thickness WarningIconMargin = new(0, WarningIconTop, 0, 0);
@@ -1740,5 +1747,14 @@ public static class Metrics
         public const double SectionGap = 4;
         public const double RuleEditorHeight = 90;
         public const double SectionButtonsGap = 8;
+
+        /// <summary>
+        /// Provisional (DQ-250, feature 0036): the pull request's body box, as the commit message's but shorter, 80 inside its padding,
+        /// so the editor and its switches fit beside a message on the panel.
+        /// </summary>
+        public const double PullRequestBodyHeight = 80 + (2 * 8) + (2 * MessageBorder);
+
+        /// <summary>Provisional (DQ-250): the pull request's title field, the Providers page's field, 34 high.</summary>
+        public const double PullRequestTitleHeight = 34;
     }
 }

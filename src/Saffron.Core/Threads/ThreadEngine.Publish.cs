@@ -35,6 +35,12 @@ internal sealed partial class ThreadEngine
         PushResult result = await PushCoreAsync(entry, request.Commit, cancellationToken).ConfigureAwait(false);
         if (result is BranchPushed pushed)
         {
+            // Feature 0036, AC-7: "Push and open PR" opens it once the push is made; the push stands whatever the opening comes to.
+            if (request.PullRequest is PullRequestEdit edit)
+            {
+                result = pushed with { PullRequest = await OpenAfterPushAsync(entry, edit, cancellationToken).ConfigureAwait(false) };
+            }
+
             // AC-2: with nothing to commit, Push completes the publish step the thread is held at.
             await CompleteHeldPublishAsync(entry, pushed.Push).ConfigureAwait(false);
         }
@@ -80,10 +86,10 @@ internal sealed partial class ThreadEngine
     /// Where the thread's branch would be pushed (AC-5), read locally, and whether the user's <c>pre-push</c> hook would run. The
     /// names are drawn with each hidden character as U+FFFD; the commit is handed back as it is.
     /// </summary>
-    private async Task<PushFacts> ReadPushFactsAsync(CommitPlace place, HooksFacts hooks, CancellationToken cancellationToken)
+    private async Task<(PushFacts Facts, PushDestinationRead Read)> ReadPushFactsAsync(CommitPlace place, HooksFacts hooks, CancellationToken cancellationToken)
     {
         PushDestinationRead read = await git.ReadPushDestinationAsync(place, cancellationToken).ConfigureAwait(false);
-        return read switch
+        return (read switch
         {
             PushDestinationFound { Destination: var destination } => new PushFacts(
                 PushUnavailable.None, HiddenCharacters.Replace(destination.Remote), HiddenCharacters.Replace(destination.Branch),
@@ -97,7 +103,7 @@ internal sealed partial class ThreadEngine
             },
             PushDestinationUnavailable { Code: var code } => PushFacts.None with { Unavailable = UnavailableOf(code), PrePushHookWillRun = hooks.PrePushWillRun },
             _ => PushFacts.None,
-        };
+        }, read);
     }
 
     /// <summary>
@@ -227,6 +233,12 @@ internal sealed partial class ThreadEngine
             PushNotRecorded(logger);
         }
 
+        // Feature 0036, AC-12: the commit Saffron last pushed for the thread is the one a removal after the merge checks the branch against.
+        if (PullRequestOf(entry) is { State: PullRequestStates.Open })
+        {
+            await SavePullRequestAsync(entry, record => record with { PushedCommit = pushed.Commit }).ConfigureAwait(false);
+        }
+
         PushItem row = EventProjection.PushOf(0, payload, at);
         return new PushMade(row.Remote, row.Branch, row.Destination, pushed.Commit, row.ShortCommit, pushed.HooksRan, pushed.SetUpstream, at);
     }
@@ -278,7 +290,8 @@ internal sealed partial class ThreadEngine
         bool held;
         lock (entry.Gate)
         {
-            held = HeldPublishStep(entry) is not null;
+            // Feature 0036, AC-9: a step that asks for a pull request completes only once the thread has one.
+            held = HeldPublishStep(entry) is not null && !PublishWaitsForPullRequest(entry);
         }
 
         if (held && lifecycle.IsReady)
@@ -485,9 +498,25 @@ internal sealed partial class ThreadEngine
         CommitMadePayload? made = started.Count == 1 && commits.Count == 1 && commits[0].Seq > started[0].Seq
             ? ReadPayload(commits[0].PayloadJson, EventJson.Default.CommitMadePayload)
             : null;
+
+        // Feature 0036, AC-9: a push made at the stop before an opening that was refused still counts, as does a pull request opened there.
+        if (pushed is null && started.Count == 1)
+        {
+            IReadOnlyList<StoredEvent> pushes = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.BranchPushed], cancellationToken).ConfigureAwait(false);
+            if (pushes.Count == 1 && pushes[0].Seq > started[0].Seq && ReadPayload(pushes[0].PayloadJson, EventJson.Default.BranchPushedPayload) is BranchPushedPayload payload)
+            {
+                PushItem row = EventProjection.PushOf(0, payload, pushes[0].At);
+                pushed = new PushMade(row.Remote, row.Branch, row.Destination, payload.Commit, row.ShortCommit, payload.HooksRan, payload.SetUpstream, pushes[0].At);
+            }
+        }
+
+        IReadOnlyList<StoredEvent> openings = started.Count == 1
+            ? await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.PullRequestOpened], cancellationToken).ConfigureAwait(false)
+            : [];
+        PublishedPullRequest? pullRequest = PublishedOf(entry, openedAtStop: openings.Count == 1 && openings[0].Seq > started[0].Seq);
         return pushed is null
-            ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch)
-            : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch);
+            ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch, pullRequest)
+            : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch, pullRequest);
     }
 
     /// <summary>

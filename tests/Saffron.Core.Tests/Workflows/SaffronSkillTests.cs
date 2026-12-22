@@ -71,6 +71,20 @@ public sealed partial class SaffronSkillTests
     }
 
     [Fact]
+    public void Format_md_says_a_publish_step_opens_the_pull_request_and_names_every_field_it_returns()
+    {
+        // Feature 0036, AC-9: pull_request: runs, and the step's output names the pull request.
+        string publish = Section(FormatText, "### `publish`");
+
+        publish.ShouldSatisfyAllConditions(
+            () => publish.ShouldNotContain("later version"),
+            () => publish.ShouldContain("opens the pull request"),
+            () => PublishOutput.Types.Keys.Where(name => !name.Contains('.', StringComparison.Ordinal)).ShouldAllBe(name => publish.Contains("`" + name + "`", StringComparison.Ordinal)),
+            () => publish.ShouldContain("`pull_request.number`"),
+            () => publish.ShouldContain("`pull_request.url`"));
+    }
+
+    [Fact]
     public void Every_example_file_parses_as_a_workflow_or_as_commands_yml()
     {
         foreach (string file in Examples())

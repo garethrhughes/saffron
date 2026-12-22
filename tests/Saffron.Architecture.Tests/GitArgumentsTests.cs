@@ -23,7 +23,7 @@ public sealed partial class GitArgumentsTests
 
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.txt", "*.json"];
 
-    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=|no-verify|set-upstream|no-follow-tags|no-recurse-submodules|force-with-lease|mirror|no-show-signature)|""push""|""credential"",\s*""(fill|approve|reject|store|erase|capability)""|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
+    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign|pathspec-from-file=|pathspec-file-nul|cleanup=|ignored=|no-verify|set-upstream|no-follow-tags|no-recurse-submodules|force-with-lease|mirror|no-show-signature|name-only)|""push""|""credential"",\s*""(fill|approve|reject|store|erase|capability)""|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
     private static partial Regex GitArgument();
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed partial class GitArgumentsTests
             git.ShouldContain(written);
         }
 
-        // Feature 0036: the credential fill and the tip's message, as GitCommands writes them.
-        foreach (string written in (string[])["\"credential\", \"fill\"", "\"--no-show-signature\""])
+        // Feature 0036: the credential fill, the tip's message and the names to push, as GitCommands writes them.
+        foreach (string written in (string[])["\"credential\", \"fill\"", "\"--no-show-signature\"", "\"--name-only\""])
         {
             GitArgument().IsMatch(written).ShouldBeTrue(written);
             git.ShouldContain(written);

@@ -89,6 +89,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);
+        services.AddSingleton<Saffron.Contracts.Commits.IPullRequestService>(world.PullRequests);
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder });
         added = true;
     }
@@ -142,5 +143,6 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Commits);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ReviewRules);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
     }
 }

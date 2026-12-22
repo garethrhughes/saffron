@@ -32,11 +32,14 @@ internal sealed class RealGitWorld : IAsyncDisposable
 
     /// <param name="change">Changes the options Saffron's git is made with: a stand-in git, for a test that needs git to die or to wait.</param>
     /// <param name="wrapStore">Stands between the engine and its store, as <see cref="EngineFixture.WrapStore"/>.</param>
-    public RealGitWorld(Func<GitOptions, GitOptions>? change = null, ChangesOptions? changes = null, Func<Saffron.Core.Storage.IThreadStore, Saffron.Core.Storage.IThreadStore>? wrapStore = null)
+    /// <param name="time">The engine's clock: a manual one for the waits of feature 0036; the system's by default.</param>
+    public RealGitWorld(
+        Func<GitOptions, GitOptions>? change = null, ChangesOptions? changes = null, Func<Saffron.Core.Storage.IThreadStore, Saffron.Core.Storage.IThreadStore>? wrapStore = null,
+        TimeProvider? time = null)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Saffron's git is built and run on Linux in slice 2d.");
         _change = change;
-        Fixture = new EngineFixture { RealGit = MakeGit, RealFiles = new StatxFileIdentityReader(), WrapStore = wrapStore };
+        Fixture = new EngineFixture(time) { RealGit = MakeGit, RealFiles = new StatxFileIdentityReader(), WrapStore = wrapStore };
         if (changes is not null)
         {
             Fixture.Changes = changes;

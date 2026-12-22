@@ -9,8 +9,11 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
 using Saffron.Core.Notifications;
 using Saffron.Core.Providers;
+using Saffron.Core.PullRequests;
 using Saffron.Core.Secrets;
+using Saffron.Hosts.GitHub;
 using Saffron.Platform.Linux.Files;
+using Saffron.Platform.Linux.Links;
 using Saffron.Platform.Linux.Secrets;
 using Saffron.Platform.Logging;
 using Saffron.Providers.ClaudeCode;
@@ -58,6 +61,11 @@ public static class EngineServices
         services.AddSingleton<ISecretStore>(_ => new LibsecretSecretStore(sessionBus));
         services.AddSingleton<IFileIdentityReader, StatxFileIdentityReader>();
         services.AddSaffronBridge(paths);
+
+        // Feature 0036: the hosts Saffron opens pull requests on (GitHub.com, its one typed HTTP client), and the browser launcher the
+        // link goes through, attached to the window by the shell.
+        services.AddGitHubPullRequestHost();
+        services.AddSingleton<Gtk4LinkOpener>();
         services.AddSingleton(provider =>
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
@@ -140,6 +148,10 @@ public static class EngineServices
                 // R-056 (ADR 0046): AppArmor's user-namespace restriction, and the profile beside the app, for the one-time notice.
                 AppArmorRestrictsUserNamespaces = Saffron.Platform.Linux.Sandbox.AppArmorUserNamespaces.Restricted,
                 AppArmorProfileFile = Saffron.Platform.Linux.Sandbox.AppArmorUserNamespaces.ShippedProfile(AppContext.BaseDirectory),
+
+                // Feature 0036 (AC-4, AC-14): pull requests on GitHub.com, and their link opened through GTK's URI launcher.
+                PullRequestHosts = [.. provider.GetServices<IPullRequestHost>()],
+                LinkOpener = provider.GetRequiredService<Gtk4LinkOpener>(),
             };
             return new SaffronEngine(options, store, engineProvider, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });
@@ -155,6 +167,7 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Commits);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ReviewRules);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
         return services;
     }
 }

@@ -9,15 +9,25 @@ namespace Saffron.Core.Commits;
 /// project, then as the user last left it there. Kept in the user's own Saffron settings beside the hooks answer, never in a
 /// project file a repository could carry. A value that cannot be read is taken as off.
 /// </summary>
-internal sealed class PushSwitches(IThreadStore store, TimeProvider time)
+/// <remarks>
+/// Feature 0036 keeps the PR switch (<c>commit.pull_request.</c>, AC-7) and "Open as a draft" (<c>commit.draft.</c>, AC-6) the same way,
+/// each under its own prefix.
+/// </remarks>
+internal sealed class PushSwitches(IThreadStore store, TimeProvider time, string prefix = PushSwitches.SettingPrefix)
 {
-    /// <summary>The setting's key, before the project's id.</summary>
+    /// <summary>The push switch's key, before the project's id.</summary>
     public const string SettingPrefix = "commit.push.";
+
+    /// <summary>The PR switch's key, before the project's id (feature 0036, AC-7).</summary>
+    public const string PullRequestPrefix = "commit.pull_request.";
+
+    /// <summary>"Open as a draft"'s key, before the project's id (feature 0036, AC-6).</summary>
+    public const string DraftPrefix = "commit.draft.";
 
     public async Task<bool> ReadAsync(string projectId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectId);
-        string? json = await store.ReadSettingAsync(SettingPrefix + projectId, cancellationToken).ConfigureAwait(false);
+        string? json = await store.ReadSettingAsync(prefix + projectId, cancellationToken).ConfigureAwait(false);
         if (json is null)
         {
             return false;
@@ -37,7 +47,7 @@ internal sealed class PushSwitches(IThreadStore store, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(projectId);
         await store.WriteAsync(
-            new WriteCommand([new SetSetting(SettingPrefix + projectId, JsonSerializer.Serialize(on, PushSwitchJson.Default.Boolean), time.GetUtcNow())], Flush: true),
+            new WriteCommand([new SetSetting(prefix + projectId, JsonSerializer.Serialize(on, PushSwitchJson.Default.Boolean), time.GetUtcNow())], Flush: true),
             cancellationToken).ConfigureAwait(false);
     }
 }

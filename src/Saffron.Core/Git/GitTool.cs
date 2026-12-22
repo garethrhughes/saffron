@@ -220,6 +220,13 @@ public interface IGitTool
     /// when it cannot be read. Never logged.
     /// </summary>
     Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Every name the commits from <paramref name="fromCommit"/> to <paramref name="toCommit"/> change, a rename by both its names (feature 0036,
+    /// AC-17): read locally, so the panel can warn when the commits waiting to be pushed touch GitHub Actions. Both must be object ids.
+    /// Null when they are not, or the names cannot be read. Never logged.
+    /// </summary>
+    Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken);
 }
 
 /// <summary>

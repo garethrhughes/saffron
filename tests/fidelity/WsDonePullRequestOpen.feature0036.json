@@ -1,0 +1,42 @@
+{
+  "frame": "WsDone with an open pull request (no frame)",
+  "note": "Feature 0036 (DQ-253 to DQ-257; all provisional), on the changes-ws-done-pull-request-open fixture: everything committed and pushed, pull request #12 open with its checks running and the merge watch on, a token saved. The link line, the checks line and the merge watch line stay wholly over the footer and under the body ('above', 'below'); the saved token's line follows Remove the worktree once merged. A REGRESSION GUARD, not a designer frame.",
+  "elements": [
+    {
+      "id": "aside:Commit"
+    },
+    {
+      "id": "button:switch 3"
+    },
+    {
+      "id": "div:token line",
+      "below": "button:switch 3"
+    },
+    {
+      "id": "div:pull request link line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:checks line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "span:merge watch line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "button:pull request link"
+    },
+    {
+      "id": "div:commit status",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:commit footer"
+    }
+  ]
+}

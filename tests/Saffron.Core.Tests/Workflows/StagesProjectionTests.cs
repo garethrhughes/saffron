@@ -128,10 +128,14 @@ public sealed class StagesProjectionTests
     [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b"}""", "committed and pushed")]
     [InlineData("""{"committed":true,"commit":"abc","pushed":false,"remote":null,"branch":"b"}""", "committed")]
     [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b"}""", "pushed")]
-    [InlineData("""{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""", "not published")]
+    [InlineData("""{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""", "not published")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","opened":true,"pull_request":{"number":12,"url":"https://github.com/o/r/pull/12"}}""", "committed, pushed and opened #12")]
+    [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b","opened":true,"pull_request":{"number":12,"url":"https://github.com/o/r/pull/12"}}""", "pushed and opened #12")]
+    [InlineData("""{"committed":false,"commit":"abc","pushed":false,"remote":null,"branch":"b","opened":true,"pull_request":{"number":7,"url":"https://github.com/o/r/pull/7"}}""", "opened #7")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","opened":false,"pull_request":null}""", "committed and pushed")]
     public void A_completed_publish_step_is_a_numbered_row_saying_what_it_published(string output, string label)
     {
-        // Feature 0035, AC-1.
+        // Feature 0035, AC-1; feature 0036 (DQ-259) with a pull request.
         Log log = new();
         log.State("working");
         log.Step("e1", "developer", [new(0)], begins: true);
@@ -156,7 +160,7 @@ public sealed class StagesProjectionTests
         log.End("e1", "developer", Developer, DeveloperTypes);
         log.Handoff("e1", "developer", "publish");
         log.Step("e2", "publish", [new(1)], begins: null, agent: string.Empty);
-        log.End("e2", "publish", """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""", PublishOutput.Types, skipped: SkipReasons.NothingToPublish);
+        log.End("e2", "publish", """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""", PublishOutput.Types, skipped: SkipReasons.NothingToPublish);
         log.State("done");
 
         StageRow row = StagesProjection.Build(log.Events, Parse(Published)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");

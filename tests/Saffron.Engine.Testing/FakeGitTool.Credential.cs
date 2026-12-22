@@ -13,6 +13,12 @@ public sealed partial class FakeGitTool
     /// <summary>What <see cref="FillCredentialAsync"/> answers: by default no helper.</summary>
     public CredentialFill Credential { get; set; } = new CredentialNotFound(CredentialCodes.None);
 
+    /// <summary>
+    /// When set, what <see cref="FillCredentialAsync"/> answers in place of <see cref="Credential"/>, made afresh for each fill: a test that
+    /// proves the engine lets a helper's token go must not hold it itself.
+    /// </summary>
+    public Func<CredentialFill>? CredentialAnswer { get; set; }
+
     /// <summary>What <see cref="ReadTipMessageAsync"/> answers: by default nothing could be read.</summary>
     public string? TipMessage { get; set; }
 
@@ -27,12 +33,18 @@ public sealed partial class FakeGitTool
         {
             _calls.Add("credential_fill");
             _credentialAsks.Add(new FakeCredentialAsk(place, request, quiet));
-            return Task.FromResult(Credential);
+            return Task.FromResult(CredentialAnswer?.Invoke() ?? Credential);
         }
     }
 
     public Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken) =>
         Task.FromResult(Locked(() => TipMessage));
+
+    /// <summary>What <see cref="ReadNamesChangedAsync"/> answers: by default no name.</summary>
+    public IReadOnlyList<string> NamesChanged { get; set; } = [];
+
+    public Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>?>(Locked(() => NamesChanged.Select(name => (ReadOnlyMemory<byte>)System.Text.Encoding.UTF8.GetBytes(name)).ToList()));
 }
 
 /// <summary>A credential the fake was asked for: where, for what, and whether quietly.</summary>

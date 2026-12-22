@@ -117,21 +117,98 @@
                                 <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 1" VerticalOptions="Start" IsVisible="{Binding ShowsPushOffToggle}"
                                              SemanticProperties.Description="{Binding PushSwitchName}" />
                             </Grid>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}" IsVisible="{Binding HasChanges}">
+                            <!-- Feature 0036 (AC-1, AC-7; DQ-249): Open a pull request, when the push destination is a repository on GitHub;
+                                 drawn off, its caption saying why, otherwise. Turning it on turns push on. -->
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}" IsVisible="{Binding ShowsPullRequestRow}">
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
                                     <Label Text="{x:Static m:CommitSentences.OpenPullRequest}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
-                                    <Label Text="{x:Static m:CommitSentences.ComesLater}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                    <Label d:DesignId.Id="span:pull request caption" Text="{Binding PullRequestCaption}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                                 </VerticalStackLayout>
-                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 2" VerticalOptions="Start" />
-                            </Grid>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}" IsVisible="{Binding HasChanges}">
-                                <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
-                                    <Label Text="{x:Static m:CommitSentences.RemoveWorktree}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
-                                    <Label Text="{x:Static m:CommitSentences.ComesLater}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
-                                </VerticalStackLayout>
-                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 3" VerticalOptions="Start" />
+                                <c:ContentButton Grid.Column="1" Variant="Switch" d:DesignId.Id="button:switch 2" VerticalOptions="Start"
+                                                 IsVisible="{Binding ShowsPullRequestToggle}" Command="{Binding TogglePullRequestCommand}"
+                                                 SemanticProperties.Description="{Binding PullRequestSwitchName}">
+                                    <m:SwitchFace IsOn="{Binding PullRequestOn}" />
+                                </c:ContentButton>
+                                <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 2" VerticalOptions="Start" IsVisible="{Binding ShowsPullRequestOffToggle}"
+                                             SemanticProperties.Description="{Binding PullRequestSwitchName}" />
                             </Grid>
                         </VerticalStackLayout>
+
+                        <!-- Feature 0036 (AC-5, AC-6; DQ-250, DQ-251, provisional): the pull request's title and body, drafted by the engine and
+                             sent exactly as they are here, and Open as a draft; while the primary button opens a pull request. -->
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.MessageGap}" IsVisible="{Binding ShowsPullRequestEditor}"
+                                             d:DesignId.Id="div:pull request editor">
+                            <Label Text="{x:Static m:CommitSentences.PullRequestTitleLabel}" Style="{StaticResource Text.CaptionMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                            <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                            <Grid d:DesignId.Id="input:pull request title" HeightRequest="{x:Static d:Metrics+CommitPanel.PullRequestTitleHeight}">
+                                <Entry x:Name="PullRequestTitleEntry" Text="{Binding PullRequestTitle, Mode=TwoWay}" Style="{StaticResource Control.Field}"
+                                       TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                       c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                       SemanticProperties.Description="{x:Static m:CommitSentences.PullRequestTitleLabel}" />
+                            </Grid>
+                            <Label Text="{x:Static m:CommitSentences.PullRequestBodyLabel}" Style="{StaticResource Text.CaptionMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                            <Border d:DesignId.Id="textarea:pull request body" StrokeThickness="{x:Static d:Metrics+CommitPanel.MessageBorder}"
+                                    Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceAlt}"
+                                    Padding="{x:Static d:Metrics+CommitPanel.MessagePadding}"
+                                    HeightRequest="{x:Static d:Metrics+CommitPanel.PullRequestBodyHeight}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.MessageRadius}" />
+                                </Border.StrokeShape>
+                                <Editor x:Name="PullRequestBodyEditor" Text="{Binding PullRequestBody, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}"
+                                        TextColor="{DynamicResource Color.TitleInk}" AutoSize="Disabled"
+                                        IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.CommitMessage}"
+                                        SemanticProperties.Description="{x:Static m:CommitSentences.PullRequestBodyLabel}" />
+                            </Border>
+                            <Label d:DesignId.Id="span:pull request hint" Text="{Binding PullRequestHint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <Label d:DesignId.Id="span:pull request problem" Text="{Binding PullRequestProblem}" IsVisible="{Binding ShowsPullRequestProblem}"
+                                   Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
+                        </VerticalStackLayout>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}" IsVisible="{Binding ShowsDraftRow}">
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
+                                <Label Text="{x:Static m:CommitSentences.OpenAsDraft}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Label Text="{x:Static m:CommitSentences.DraftCaption}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            </VerticalStackLayout>
+                            <c:ContentButton Grid.Column="1" Variant="Switch" d:DesignId.Id="button:draft switch" VerticalOptions="Start"
+                                             Command="{Binding ToggleDraftCommand}" SemanticProperties.Description="{Binding DraftSwitchName}">
+                                <m:SwitchFace IsOn="{Binding DraftOn}" />
+                            </c:ContentButton>
+                        </Grid>
+
+                        <!-- Feature 0036 (AC-11; DQ-257): Remove the worktree once merged, for this thread only; drawn off, saying why, for
+                             a thread with no worktree. -->
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SwitchRowGap}" IsVisible="{Binding ShowsRemoveRow}">
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SwitchWordsGap}">
+                                <Label Text="{x:Static m:CommitSentences.RemoveWorktree}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Label d:DesignId.Id="span:remove caption" Text="{Binding RemoveCaption}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            </VerticalStackLayout>
+                            <c:ContentButton Grid.Column="1" Variant="Switch" d:DesignId.Id="button:switch 3" VerticalOptions="Start"
+                                             IsVisible="{Binding ShowsRemoveToggle}" Command="{Binding ToggleRemoveWhenMergedCommand}"
+                                             SemanticProperties.Description="{Binding RemoveSwitchName}">
+                                <m:SwitchFace IsOn="{Binding RemoveOn}" />
+                            </c:ContentButton>
+                            <m:OffSwitch Grid.Column="1" d:DesignId.Id="button:switch 3" VerticalOptions="Start" IsVisible="{Binding ShowsRemoveOffToggle}"
+                                         SemanticProperties.Description="{Binding RemoveSwitchName}" />
+                        </Grid>
+
+                        <!-- Feature 0036 (AC-3; DQ-253): a pasted token is saved, with Replace and Remove. The token is never shown. -->
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}" IsVisible="{Binding ShowsTokenLine}"
+                              d:DesignId.Id="div:token line">
+                            <Label Text="{x:Static m:CommitSentences.TokenSaved}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}"
+                                   VerticalOptions="Center" />
+                            <c:ContentButton Grid.Column="1" Variant="Link" Command="{Binding ReplaceTokenCommand}" VerticalOptions="Center"
+                                             SemanticProperties.Description="{x:Static m:CommitSentences.ReplaceTokenName}">
+                                <Label Text="{x:Static m:CommitSentences.ReplaceToken}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                            </c:ContentButton>
+                            <c:ContentButton Grid.Column="2" Variant="Link" Command="{Binding RemoveTokenCommand}" VerticalOptions="Center"
+                                             SemanticProperties.Description="{x:Static m:CommitSentences.RemoveTokenName}">
+                                <Label Text="{x:Static m:CommitSentences.RemoveToken}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                            </c:ContentButton>
+                        </Grid>
 
                         <!-- DQ-211: where each reviewer of the rule stands, in plain words; DQ-218: the rule and the suggestion. -->
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}">
@@ -218,8 +295,49 @@
                 <Label d:DesignId.Id="span:pre-push line" Text="{Binding PrePushLine}" IsVisible="{Binding ShowsPrePushLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label d:DesignId.Id="span:commit attributes line" Text="{Binding AttributesWarning}" IsVisible="{Binding ShowsAttributesWarning}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label d:DesignId.Id="span:commit commands line" Text="{Binding CommandsWarning}" IsVisible="{Binding ShowsCommandsWarning}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
+                <!-- Feature 0036 (AC-17; DQ-258): the changes hold GitHub Actions files. -->
+                <Label d:DesignId.Id="span:commit actions line" Text="{Binding ActionsWarning}" IsVisible="{Binding ShowsActionsWarning}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label Text="{Binding CommittedLine}" IsVisible="{Binding ShowsCommitted}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
                 <Label Text="{Binding PushedLine}" IsVisible="{Binding ShowsPushed}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
+                <!-- Feature 0036 (DQ-254, DQ-255): the pull request opened or found, its link, opened through the engine (AC-14). -->
+                <Label d:DesignId.Id="span:pull request opened line" Text="{Binding OpenedLine}" IsVisible="{Binding ShowsOpenedLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
+                <Label d:DesignId.Id="span:pull request already open" Text="{Binding AlreadyOpenLine}" IsVisible="{Binding ShowsAlreadyOpenLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+                <HorizontalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}" IsVisible="{Binding HasPullRequest}" d:DesignId.Id="div:pull request link line">
+                    <c:ContentButton Variant="Link" d:DesignId.Id="button:pull request link" Command="{Binding OpenLinkCommand}" VerticalOptions="Center"
+                                     SemanticProperties.Description="{Binding PullRequestLinkName}">
+                        <Label Text="{Binding PullRequestLinkText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                    </c:ContentButton>
+                    <Label Text="{x:Static m:CommitSentences.DraftMark}" IsVisible="{Binding IsDraftPullRequest}" Style="{StaticResource Text.Mono11}"
+                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+                <!-- Feature 0036 (AC-10; DQ-256): where the checks stand, with Wait again after 60 minutes. -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}" IsVisible="{Binding ShowsChecksLine}"
+                      d:DesignId.Id="div:checks line">
+                    <Label d:DesignId.Id="span:checks line" Text="{Binding ChecksText}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}"
+                           VerticalOptions="Center">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding ChecksPassed}" Value="True">
+                                <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                            </DataTrigger>
+                            <DataTrigger TargetType="Label" Binding="{Binding ChecksFailed}" Value="True">
+                                <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                    <c:ContentButton Grid.Column="1" Variant="Link" Command="{Binding WaitAgainCommand}" IsVisible="{Binding CanWaitAgain}" VerticalOptions="Center"
+                                     SemanticProperties.Description="{x:Static m:CommitSentences.WaitAgainName}">
+                        <Label Text="{x:Static m:CommitSentences.WaitAgain}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                    </c:ContentButton>
+                </Grid>
+                <!-- Feature 0036 (AC-11; DQ-257): the merge watch; a kept worktree in warn. -->
+                <Label d:DesignId.Id="span:merge watch line" Text="{Binding MergeWatchText}" IsVisible="{Binding ShowsMergeWatchLine}" Style="{StaticResource Text.CaptionWrap}"
+                       TextColor="{DynamicResource Color.TextSecondary}">
+                    <Label.Triggers>
+                        <DataTrigger TargetType="Label" Binding="{Binding MergeWatchKept}" Value="True">
+                            <Setter Property="TextColor" Value="{DynamicResource Color.Warn}" />
+                        </DataTrigger>
+                    </Label.Triggers>
+                </Label>
                 <Label d:DesignId.Id="span:commit refusal line" Text="{Binding RefusalLine}" IsVisible="{Binding ShowsRefusal}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
                 <!-- DQ-246: git's own reason for a refused push, under its sentence; redacted by the engine, never logged. -->
                 <Label d:DesignId.Id="span:push git reason" Text="{Binding RefusalDetail}" IsVisible="{Binding ShowsRefusalDetail}" Style="{StaticResource Text.Mono12Wrap}"
@@ -258,7 +376,7 @@
                 <!-- DQ-246: Cancel while a push is under way, in the primary button's place. -->
                 <Button x:Name="CancelPushButton" Grid.Column="2" Text="{x:Static m:CommitSentences.CancelPush}" Command="{Binding CancelPushCommand}"
                         IsVisible="{Binding IsPushing}" VerticalOptions="Center" d:DesignId.Id="button:Cancel push"
-                        SemanticProperties.Description="{x:Static m:CommitSentences.CancelPushName}"
+                        SemanticProperties.Description="{Binding CancelName}"
                         Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
                 <c:ContentButton Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Commit primary" VerticalOptions="Center"
                                  IsEnabled="{Binding CanCommit}" IsVisible="{Binding ShowsCommitButton}"
@@ -275,14 +393,28 @@
                 </c:ContentButton>
                 <!-- Feature 0035, AC-10 (DQ-244): nothing to commit, but commits to push. -->
                 <c:ContentButton Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Push primary" VerticalOptions="Center"
-                                 IsVisible="{Binding ShowsPushOffer}" SemanticProperties.Description="{Binding PushOfferName}"
+                                 IsVisible="{Binding ShowsPushOffer}" IsEnabled="{Binding CanSendPullRequest}" SemanticProperties.Description="{Binding PushPrimaryName}"
                                  Command="{Binding PushCommand}">
                     <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+CommitPanel.PrimaryPadding}"
                             HeightRequest="{x:Static d:Metrics+CommitPanel.PrimaryHeight}">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.ButtonRadius}" />
                         </Border.StrokeShape>
-                        <Label Text="{x:Static m:CommitSentences.PushOffer}" Style="{StaticResource Text.BodySemibold}" TextColor="{DynamicResource Color.PrimaryFg}"
+                        <Label Text="{Binding PushButtonText}" Style="{StaticResource Text.BodySemibold}" TextColor="{DynamicResource Color.PrimaryFg}"
+                               VerticalOptions="Center" />
+                    </Border>
+                </c:ContentButton>
+                <!-- Feature 0036 (AC-7; DQ-252): everything pushed, and the thread has no pull request. -->
+                <c:ContentButton Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Open PR primary" VerticalOptions="Center"
+                                 IsVisible="{Binding ShowsOpenOffer}" IsEnabled="{Binding CanSendPullRequest}"
+                                 SemanticProperties.Description="{x:Static m:CommitSentences.OpenPullRequest}"
+                                 Command="{Binding OpenPullRequestCommand}">
+                    <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+CommitPanel.PrimaryPadding}"
+                            HeightRequest="{x:Static d:Metrics+CommitPanel.PrimaryHeight}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.ButtonRadius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{x:Static m:CommitSentences.OpenPullRequest}" Style="{StaticResource Text.BodySemibold}" TextColor="{DynamicResource Color.PrimaryFg}"
                                VerticalOptions="Center" />
                     </Border>
                 </c:ContentButton>

@@ -82,8 +82,15 @@ public sealed record DialogFinding(DialogFindingMark Mark, int Count, string Tex
 /// <param name="IsChecked">Whether it starts on.</param>
 public sealed record DialogCheck(string Text, string Detail, bool IsChecked = true);
 
+/// <summary>
+/// A text field in a dialog (feature 0036, the token dialog; DQ-253): its label and, for a secret, a password field that never shows
+/// what was typed. It is the first keyboard stop, and Enter there chooses <paramref name="SubmitButton"/>.
+/// </summary>
+public sealed record DialogField(string Label, bool IsPassword, int SubmitButton);
+
 /// <summary>The button chosen, and whether the dialog's checkbox was on when it was (false when there is none).</summary>
-public readonly record struct DialogAnswer(int Button, bool Checked);
+/// <param name="Field">What the dialog's field held when a button other than its cancel button was chosen; null otherwise.</param>
+public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Contracts.Common.SecretText? Field = null);
 
 /// <summary>
 /// What a dialog shows: a title, a body, warning rows with the warn triangle, and buttons. <paramref name="Buttons"/>
@@ -108,7 +115,8 @@ public sealed record DialogRequest(
     DialogCheck? Check = null,
     bool LiteralTitle = false,
     DialogFile? File = null,
-    string? TitleMark = null)
+    string? TitleMark = null,
+    DialogField? Field = null)
 {
     public IReadOnlyList<DialogFinding> FindingRows => Findings ?? [];
 }
@@ -165,6 +173,38 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     [ObservableProperty]
     public partial bool IsChecked { get; private set; }
 
+    // What the dialog's field holds (feature 0036, the token dialog): kept here only until a button is chosen, never shown back.
+    private string _fieldText = string.Empty;
+
+    /// <summary>Whether the dialog's field has keyboard focus (feature 0036): it is the first stop.</summary>
+    [ObservableProperty]
+    public partial bool FieldFocused { get; private set; }
+
+    /// <summary>The field's text changed (the host's entry, or a test standing in for it).</summary>
+    public void SetFieldText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (Current?.Field is not null)
+        {
+            _fieldText = text;
+        }
+    }
+
+    /// <summary>The field holds nothing: it is emptied whenever a dialog opens or a button is chosen.</summary>
+    public bool FieldIsEmpty => _fieldText.Length == 0;
+
+    /// <summary>Keyboard focus moved to the field by other means (a click).</summary>
+    public void FieldFocusMoved()
+    {
+        if (Current?.Field is not null)
+        {
+            FocusIndex = -1;
+            FocusedFinding = -1;
+            CheckFocused = false;
+            FieldFocused = true;
+        }
+    }
+
     /// <summary>Turns the checkbox on or off.</summary>
     public void ToggleCheck()
     {
@@ -181,6 +221,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         {
             FocusIndex = -1;
             FocusedFinding = -1;
+            FieldFocused = false;
             CheckFocused = true;
         }
     }
@@ -238,12 +279,20 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         FocusedFinding = -1;
         CheckFocused = false;
         IsChecked = request.Check?.IsChecked == true;
-        FocusIndex = request.FocusedButton;
+        _fieldText = string.Empty;
+
+        // Feature 0036: a dialog with a field starts there, as it is what the dialog asks for.
+        FieldFocused = request.Field is not null;
+        FocusIndex = request.Field is null ? request.FocusedButton : -1;
         Current = request;
         _keys.Add(keyboard.Register(Escape, () => Take(() => Choose(request.CancelButton))));
         _keys.Add(keyboard.Register(Enter, () => Take(() =>
         {
-            if (FocusedFinding >= 0)
+            if (FieldFocused && request.Field is { } field)
+            {
+                Choose(field.SubmitButton);
+            }
+            else if (FocusedFinding >= 0)
             {
                 ToggleFinding(FocusedFinding);
             }
@@ -310,8 +359,13 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         _keys.Clear();
         _answer = null;
         bool on = Current.Check is not null && IsChecked;
+        Saffron.Contracts.Common.SecretText? field = Current.Field is not null && index != Current.CancelButton
+            ? new Saffron.Contracts.Common.SecretText(_fieldText)
+            : null;
+        _fieldText = string.Empty;
+        FieldFocused = false;
         Current = null;
-        answer.TrySetResult(new DialogAnswer(index, on));
+        answer.TrySetResult(new DialogAnswer(index, on, field));
     }
 
     /// <summary>Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one.</summary>
@@ -321,6 +375,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         {
             FocusedFinding = -1;
             CheckFocused = false;
+            FieldFocused = false;
             FocusIndex = index;
         }
     }
@@ -332,11 +387,12 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         {
             FocusIndex = -1;
             CheckFocused = false;
+            FieldFocused = false;
             FocusedFinding = index;
         }
     }
 
-    // The stops are the findings, the checkbox, then the buttons; Tab goes round them and never leaves the dialog.
+    // The stops are the field, the findings, the checkbox, then the buttons; Tab goes round them and never leaves the dialog.
     private void MoveFocus(int step)
     {
         if (Current is not { } request || request.Buttons.Count == 0)
@@ -344,14 +400,16 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
             return;
         }
 
+        int fields = request.Field is null ? 0 : 1;
         int findings = request.FindingRows.Count;
         int checks = request.Check is null ? 0 : 1;
-        int count = findings + checks + request.Buttons.Count;
-        int stop = FocusedFinding >= 0 ? FocusedFinding : CheckFocused ? findings : findings + checks + FocusIndex;
+        int count = fields + findings + checks + request.Buttons.Count;
+        int stop = FieldFocused ? 0 : FocusedFinding >= 0 ? fields + FocusedFinding : CheckFocused ? fields + findings : fields + findings + checks + FocusIndex;
         stop = (((stop + step) % count) + count) % count;
-        FocusedFinding = stop < findings ? stop : -1;
-        CheckFocused = checks == 1 && stop == findings;
-        FocusIndex = stop >= findings + checks ? stop - findings - checks : -1;
+        FieldFocused = fields == 1 && stop == 0;
+        FocusedFinding = stop >= fields && stop < fields + findings ? stop - fields : -1;
+        CheckFocused = checks == 1 && stop == fields + findings;
+        FocusIndex = stop >= fields + findings + checks ? stop - fields - findings - checks : -1;
     }
 
     private bool Take(Action action)

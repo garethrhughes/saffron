@@ -240,7 +240,7 @@ request and, once it merges, removes the worktree and local branch if neither ch
   is called only from the user's click, through the engine, which checks the `https://github.com/` prefix again first. The UI
   never starts a process.
 - **AC-15. Logging.** Log codes, the host, the pull request's number, counts and milliseconds only. Never an address beyond its
-  host, a repository or branch name, a title, a body, a token, a check name or a response body. Event ids: Core 1271 to 1289,
+  host, a repository or branch name, a title, a body, a token, a check name or a response body. Event ids: Core 1271 to 1291,
   `Saffron.Git` 6019 to 6024, `Saffron.Hosts.GitHub` 8000 to 8019. A test runs a full open, wait and merge against the fake
   handler, and searches the log for each of those values.
 - **AC-16. Placement.**
@@ -300,10 +300,32 @@ Each stream goes through `create-feature`: the developer works test first, then 
 |---|---|---|
 | **A1, Git** | `FillCredentialAsync`, the `Credential` and `quiet` environment, `PushDestination.Address`, the commit-message read, `GitArgumentsTests` | — |
 | **A2, the GitHub adapter** | `Saffron.Hosts.GitHub`: the typed client, the repository parse, each endpoint, status mapping, `HostPlacementTests`, the log range 8000 to 8019 | the `IPullRequestHost` contract (written first, in B's first commit or A2's) |
-| **B, Engine** | `IPullRequestHost` and `ILinkOpener` in Core, `HostTokens`, opening, the publish output, the checks wait, the merge watch, removal, migration 0015, events, settings, logs 1271 to 1289; the Contracts types the panel reads | A1; A2 for its fake's shape |
+| **B, Engine** | `IPullRequestHost` and `ILinkOpener` in Core, `HostTokens`, opening, the publish output, the checks wait, the merge watch, removal, migration 0015, events, settings, logs 1271 to 1291; the Contracts types the panel reads | A1; A2 for its fake's shape |
 | **C, UI and platform** | The panel's switches, editor, dialog, lines, buttons and Actions warning; `ILinkOpener` in `Saffron.Platform.Linux`; the composition in the heads; the guard frames | B's contracts |
 
 A1 and A2 run side by side. C can start on B's contracts with a fake engine, as 5b's stream C did.
+
+*As built (stream B, after its review; accepted on record, ADR 0076 point 18):* "remove once merged" before the opening, and
+"couldn't check", are held in memory only (a restart loses them); the merge check on opening a thread is quiet;
+`thread_pull_request.already_open` and the payload's `host` were added, and the state `merged` was dropped; at a step asking for a
+pull request the push switch is on too, unsaved, and a step whose PR switch the user turned off stays held after the push until
+"Finish without publishing"; a quiet checks wait with no token tries again each interval, and every 10 minutes after its second miss in a row; AC-17 also reads the commits waiting to
+be pushed; several push URLs on one host give `several_push_urls`; a deletion that begins between a removal's last look and `git worktree remove`
+is accepted (nothing is lost); the merge watch's round-level catch and the stop's tolerance are untested on purpose.
+
+*As built (stream C, after its review; accepted on record):*
+- `src/Saffron.App` (Windows and macOS) is not wired: its lockfiles restore only on Windows and macOS, so its head has no pull
+  request service and draws the PR switch off with "comes in a later update" (issue #50). The Linux head composes the GitHub host
+  and `Gtk4LinkOpener`, which opens only `https://github.com/<owner>/<repo>/pull/<n>` with no query or fragment.
+- The WsDone fixture carries pull request facts (GitHub, the PR switch off, removal offered), so WsDone's second and third switches
+  are working switches; its footer still reads "Commit and push". `WsDonePullRequest` turns the PR switch on.
+- The title and body editor (the owner's "Shown, editable") is not in WsDone's frame. It sits between "Open a pull request" and
+  "Remove the worktree once merged". Its draft comes from the message in the commit box, follows it as it changes, and stops once
+  the user edits the title or body. With the box empty, no draft is asked for, and the hint says it waits for a message.
+- "Open as a draft" sits under the editor, not beside the PR switch (DQ-251 asks where the designer wants it).
+- For the owner: at the minimum window, 960 by 640, the fullest panel (`WsDonePullRequestFullMinimum`: nine files, five warnings,
+  the link, five failed checks and an ended merge watch) leaves the scrolling body 49 px high. Every warning and line stays
+  wholly in view, as decision (b) keeps them.
 
 ## Designer questions
 
@@ -312,7 +334,8 @@ These go in the designer's note as DQ-249 to DQ-259 (2026-12-22). Until they are
   unavailable reasons, among them the other-host sentence, "Pull requests for this host come in a later update".
 - DQ-250: the title and body editor: labels, the hint ("Drafted from the commit message", "and from developer.pr_draft"), the
   limits, and the hidden-character refusal.
-- DQ-251: the "Open as a draft" switch and its caption.
+- DQ-251: the "Open as a draft" switch and its caption, and where it sits: as built it is under the title and body editor, not beside
+  the PR switch. Should it sit with the other switches instead?
 - DQ-252: the buttons ("Commit, push and open PR", "Push and open PR", "Open a pull request"), "Opening the pull request…",
   Cancel, and one refusal sentence per code in AC-8.
 - DQ-253: the token dialog: its title, the body naming the four permissions and suggesting an expiry, the field, Save, Cancel and

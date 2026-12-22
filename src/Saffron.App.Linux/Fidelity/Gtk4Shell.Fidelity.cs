@@ -137,6 +137,12 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(fullWorkspace, thread => WhenCanCommit(thread.Commit, () => thread.Commit.CommitCommand.Execute(null)));
             }
 
+            // Feature 0036 (DQ-253): Open a pull request pressed once the title is drafted; the fixture refuses it for want of a token.
+            if (world is not null && options.FidelityFixture == Fixtures.WsDonePullRequestToken && shell.Workspace is { } tokenWorkspace)
+            {
+                WhenOpenThread(tokenWorkspace, thread => WhenCanOpen(thread.Commit, () => thread.Commit.OpenPullRequestCommand.Execute(null)));
+            }
+
             // WorkflowCards' file view (DQ-193, DQ-194): the sign-off card's plan link opened, as a click would.
             if (world is not null && (options.FidelityFixture == Fixtures.FileView || options.FidelityFixture == Fixtures.FileViewRefused
                 || options.FidelityFixture == Fixtures.FileViewLarge)
@@ -256,6 +262,28 @@ public sealed partial class Gtk4Shell
         void OnChanged(object? sender, PropertyChangedEventArgs args)
         {
             if (args.PropertyName == nameof(CommitViewModel.CanCommit) && panel.CanCommit)
+            {
+                panel.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        panel.PropertyChanged += OnChanged;
+    }
+
+    // The Open offer with its title drafted, as a person would press it.
+    private static void WhenCanOpen(CommitViewModel panel, Action action)
+    {
+        bool Ready() => panel.ShowsOpenOffer && panel.CanSendPullRequest && !panel.IsDraftingPullRequest && panel.PullRequestTitle.Length > 0;
+        if (Ready())
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (Ready())
             {
                 panel.PropertyChanged -= OnChanged;
                 action();

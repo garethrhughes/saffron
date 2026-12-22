@@ -1,0 +1,43 @@
+{
+ "frame": "The token dialog (no frame)",
+ "title": "The token dialog at 1440 by 900: its title, the four permissions, the password field, Cancel and Save.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "dialog",
+   "x": 460,
+   "y": 318.925,
+   "w": 520,
+   "h": 262
+  },
+  {
+   "tag": "input",
+   "label": "dialog field",
+   "x": 481,
+   "y": 479.075,
+   "w": 478,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "dialog Cancel",
+   "x": 825,
+   "y": 529.075,
+   "w": 69,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "dialog Save",
+   "x": 902,
+   "y": 529.075,
+   "w": 57,
+   "h": 33
+  }
+ ]
+}

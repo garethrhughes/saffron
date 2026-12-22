@@ -58,8 +58,10 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Section 2.5: a My checkout thread of a project that moved or vanished cannot be sent to.</summary>
+    /// <remarks>Feature 0036, AC-12: a thread whose worktree was removed after its pull request merged can be read, not sent to.</remarks>
     private SendBlock WorkspaceBlock(ThreadEntry entry) =>
-        entry.Workspace is { Kind: WorkspaceKind.Checkout } && (projects.Find(entry.ProjectId) is not ProjectRecord project || !projects.IsAvailable(project))
+        entry.PullRequest is { State: PullRequestStates.Removed } ? SendBlock.WorktreeRemoved
+        : entry.Workspace is { Kind: WorkspaceKind.Checkout } && (projects.Find(entry.ProjectId) is not ProjectRecord project || !projects.IsAvailable(project))
             ? SendBlock.ProjectMissing
             : SendBlock.None;
 

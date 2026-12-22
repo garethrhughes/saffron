@@ -1,0 +1,91 @@
+{
+ "frame": "WsDone with an open pull request (no frame)",
+ "title": "Everything pushed and pull request #12 open at 1440 by 900: its link, checks and merge watch lines over the footer, and the saved token's line.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 144.4,
+   "w": 420,
+   "h": 755
+  },
+  {
+   "tag": "button",
+   "label": "switch 3",
+   "x": 1390,
+   "y": 230.3,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "label": "token line",
+   "x": 1037,
+   "y": 282.15,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "div",
+   "label": "pull request link line",
+   "x": 1037,
+   "y": 776.6,
+   "w": 387,
+   "h": 17
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 847,
+   "w": 419,
+   "h": 53
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 1021,
+   "y": 187.9,
+   "w": 419,
+   "h": 580
+  },
+  {
+   "tag": "div",
+   "label": "checks line",
+   "x": 1037,
+   "y": 798,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "merge watch line",
+   "x": 1037,
+   "y": 820,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "pull request link",
+   "x": 1037,
+   "y": 776.6,
+   "w": 75,
+   "h": 17
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 1021,
+   "y": 768.6,
+   "w": 419,
+   "h": 77
+  }
+ ]
+}

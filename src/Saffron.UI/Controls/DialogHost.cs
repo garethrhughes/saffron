@@ -25,6 +25,7 @@ public sealed class DialogHost : ContentView
     private readonly List<View> _buttons = [];
     private readonly List<FindingRow> _findings = [];
     private CheckRow? _check;
+    private Entry? _field;
     private VirtualList? _fileList;
     private Action? _restoreFocus;
 
@@ -107,7 +108,8 @@ public sealed class DialogHost : ContentView
         {
             Show(Presenter?.Current);
         }
-        else if (args.PropertyName is nameof(DialogPresenter.FocusIndex) or nameof(DialogPresenter.FocusedFinding) or nameof(DialogPresenter.CheckFocused))
+        else if (args.PropertyName is nameof(DialogPresenter.FocusIndex) or nameof(DialogPresenter.FocusedFinding) or nameof(DialogPresenter.CheckFocused)
+            or nameof(DialogPresenter.FieldFocused))
         {
             FocusButton();
         }
@@ -132,6 +134,7 @@ public sealed class DialogHost : ContentView
                 _buttons.Clear();
                 _findings.Clear();
                 _check = null;
+                DropField();
                 _fileList = null;
                 Action? restore = _restoreFocus;
                 _restoreFocus = null;
@@ -159,6 +162,7 @@ public sealed class DialogHost : ContentView
         _buttons.Clear();
         _findings.Clear();
         _check = null;
+        DropField();
         _fileList = null;
         _box.WidthRequest = request.Width switch
         {
@@ -183,6 +187,11 @@ public sealed class DialogHost : ContentView
         foreach (IReadOnlyList<DialogRun> warning in request.Warnings)
         {
             _parts.Add(WarningRow(warning));
+        }
+
+        if (request.Field is { } field)
+        {
+            _parts.Add(FieldFor(field));
         }
 
         if (request.FindingRows.Count > 0)
@@ -357,7 +366,11 @@ public sealed class DialogHost : ContentView
             return;
         }
 
-        if (presenter.FocusedFinding >= 0 && presenter.FocusedFinding < _findings.Count)
+        if (presenter.FieldFocused && _field is not null)
+        {
+            _field.Focus();
+        }
+        else if (presenter.FocusedFinding >= 0 && presenter.FocusedFinding < _findings.Count)
         {
             _findings[presenter.FocusedFinding].Button.Focus();
         }
@@ -368,6 +381,55 @@ public sealed class DialogHost : ContentView
         else if (presenter.FocusIndex >= 0 && presenter.FocusIndex < _buttons.Count)
         {
             _buttons[presenter.FocusIndex].Focus();
+        }
+    }
+
+    /// <summary>The design id of a dialog's field.</summary>
+    public const string FieldId = "input:dialog field";
+
+    /// <summary>The dialog's field while one shows, for the UI's tests only: nothing else may read what is typed in it.</summary>
+    internal Entry? Field => _field;
+
+    /// <summary>
+    /// A dialog's field (feature 0036, the token dialog; DQ-253): its label in caption medium over the Providers page's field, a
+    /// password field for a secret, which never shows what was typed. What is typed goes only to the presenter.
+    /// </summary>
+    private VerticalStackLayout FieldFor(DialogField spec)
+    {
+        Label label = new() { Text = spec.Label };
+        label.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
+        label.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+        Entry entry = new()
+        {
+            IsPassword = spec.IsPassword,
+            IsSpellCheckEnabled = false,
+            IsTextPredictionEnabled = false,
+        };
+        entry.SetDynamicResource(StyleProperty, TextStyles.Field);
+        entry.SetDynamicResource(Entry.TextColorProperty, "Color.TitleInk");
+        ControlClasses.SetClass(entry, ControlClasses.Field);
+        SemanticProperties.SetDescription(entry, spec.Label);
+        entry.TextChanged += (_, args) => Presenter?.SetFieldText(args.NewTextValue ?? string.Empty);
+        entry.Focused += (_, _) => Presenter?.FieldFocusMoved();
+        _field = entry;
+
+        // The height is on a layout: the backend's entry reports its natural size whatever is asked of it (ProvidersView).
+        Grid box = new() { HeightRequest = Metrics.Dialog.FieldHeight };
+        box.Add(entry);
+        DesignId.SetId(box, FieldId);
+        VerticalStackLayout part = new() { Spacing = Metrics.Dialog.FieldGap };
+        part.Add(label);
+        part.Add(box);
+        return part;
+    }
+
+    /// <summary>The field goes with its dialog, emptied first, so nothing typed stays in a view.</summary>
+    private void DropField()
+    {
+        if (_field is not null)
+        {
+            _field.Text = string.Empty;
+            _field = null;
         }
     }
 

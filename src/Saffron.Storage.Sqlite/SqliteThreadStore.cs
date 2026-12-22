@@ -326,6 +326,26 @@ public sealed partial class SqliteThreadStore : IThreadStore
         },
         cancellationToken);
 
+    public Task<IReadOnlyList<PullRequestRecord>> ReadPullRequestsAsync(CancellationToken cancellationToken) => Read<IReadOnlyList<PullRequestRecord>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT thread_id, host, repository, number, url, head_commit, pushed_commit, opened_at, draft, already_open, remove_when_merged, checks_until, watch_until, state FROM thread_pull_request ORDER BY thread_id";
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<PullRequestRecord> rows = [];
+            while (reader.Read())
+            {
+                rows.Add(new PullRequestRecord(
+                    reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), reader.GetString(4), reader.GetString(5), reader.GetString(6),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(7)), reader.GetInt64(8) == 1, reader.GetInt64(9) == 1, reader.GetInt64(10) == 1,
+                    reader.IsDBNull(11) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(12)),
+                    reader.GetString(13)));
+            }
+
+            return rows;
+        },
+        cancellationToken);
+
     public Task<IReadOnlyList<ImportOriginRecord>> ReadImportOriginsAsync(string root, CancellationToken cancellationToken) => Read(
         connection =>
         {
@@ -1190,6 +1210,13 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     workspace.ThreadId, workspace.Kind == WorkspaceKind.Worktree ? KindWorktree : workspace.Kind == WorkspaceKind.Checkout ? KindCheckout : workspace.Kind.ToString(),
                     workspace.WorkingDirectory, workspace.RepositoryRoot, workspace.GitDirectory, workspace.CommonDirectory, workspace.Branch, workspace.BaseRef, workspace.BaseCommit,
                     workspace.CreatedAt.ToUnixTimeMilliseconds());
+                break;
+            case SetThreadPullRequest { PullRequest: var pull }:
+                Execute(
+                    transaction,
+                    "INSERT INTO thread_pull_request (thread_id, host, repository, number, url, head_commit, pushed_commit, opened_at, draft, already_open, remove_when_merged, checks_until, watch_until, state) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k, $l, $m, $n) ON CONFLICT (thread_id) DO UPDATE SET host = excluded.host, repository = excluded.repository, number = excluded.number, url = excluded.url, head_commit = excluded.head_commit, pushed_commit = excluded.pushed_commit, opened_at = excluded.opened_at, draft = excluded.draft, already_open = excluded.already_open, remove_when_merged = excluded.remove_when_merged, checks_until = excluded.checks_until, watch_until = excluded.watch_until, state = excluded.state",
+                    pull.ThreadId, pull.Host, pull.Repository, pull.Number, pull.Url, pull.HeadCommit, pull.PushedCommit, pull.OpenedAt.ToUnixTimeMilliseconds(), pull.Draft ? 1 : 0,
+                    pull.AlreadyOpen ? 1 : 0, pull.RemoveWhenMerged ? 1 : 0, pull.ChecksUntil?.ToUnixTimeMilliseconds(), pull.WatchUntil.ToUnixTimeMilliseconds(), pull.State);
                 break;
             case InsertSnapshot { Snapshot: var snapshot }:
                 Execute(

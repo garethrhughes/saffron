@@ -156,6 +156,44 @@ public sealed record ReplaceThreadProjectCommands(string ThreadId, IReadOnlyList
 public sealed record InsertWorkspace(WorkspaceRecord Workspace) : WriteOp;
 
 /// <summary>
+/// A thread's pull request (feature 0036, AC-13; ADR 0076, point 14): the <c>thread_pull_request</c> row, one per thread, deleted with
+/// it. No token, title or body. <see cref="ToString"/> names no repository or address.
+/// </summary>
+/// <param name="Repository">The repository as <c>owner/name</c>. Kept here, never logged.</param>
+/// <param name="Url">The address Saffron built itself (ADR 0076, point 9), never the host's reply. Never logged.</param>
+/// <param name="HeadCommit">The commit the pull request's head was at when it was opened or found, as the host reported it.</param>
+/// <param name="PushedCommit">The commit Saffron last pushed for the thread: the merge watch removes nothing if the branch moved from it.</param>
+/// <param name="AlreadyOpen">It was open before Saffron asked; Saffron opened nothing.</param>
+/// <param name="ChecksUntil">When the wait for checks ends; null before one started. A wait with time left resumes at start.</param>
+/// <param name="WatchUntil">When the merge watch ends: 14 days after the pull request opened.</param>
+/// <param name="State">One of <see cref="PullRequestStates"/>.</param>
+public sealed record PullRequestRecord(
+    string ThreadId, string Host, string Repository, int Number, string Url, string HeadCommit, string PushedCommit, DateTimeOffset OpenedAt, bool Draft,
+    bool AlreadyOpen, bool RemoveWhenMerged, DateTimeOffset? ChecksUntil, DateTimeOffset WatchUntil, string State)
+{
+    public override string ToString() => $"PullRequestRecord {{ Host = {Host}, Number = {Number}, State = {State} }}";
+}
+
+/// <summary>Where a thread's pull request stands, as <c>thread_pull_request.state</c> holds it (feature 0036, AC-13).</summary>
+public static class PullRequestStates
+{
+    /// <summary>Open on the host, as far as Saffron last read.</summary>
+    public const string Open = "open";
+
+    /// <summary>Closed without merging: the watch ended and everything was kept.</summary>
+    public const string Closed = "closed";
+
+    /// <summary>Merged, and the worktree (and the local branch, if unchanged) removed.</summary>
+    public const string Removed = "removed";
+
+    /// <summary>The watch ended and everything was kept: <c>worktree_kept</c> says why.</summary>
+    public const string Kept = "kept";
+}
+
+/// <summary>Writes the thread's <c>thread_pull_request</c> row, in place of any it had (feature 0036, AC-13).</summary>
+public sealed record SetThreadPullRequest(PullRequestRecord PullRequest) : WriteOp;
+
+/// <summary>
 /// A row of <c>git_snapshot</c>: one snapshot of a thread's files (feature 0005, section 7.1). Ids, times and counts only;
 /// no path. Goes with its thread (cascade).
 /// </summary>
@@ -371,6 +409,9 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>Where the thread runs, or null for a Scratchpad thread (feature 0004, section 2.1).</summary>
     Task<WorkspaceRecord?> ReadWorkspaceAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>Every thread's pull request (feature 0036, AC-13), read once at load.</summary>
+    Task<IReadOnlyList<PullRequestRecord>> ReadPullRequestsAsync(CancellationToken cancellationToken);
 
     /// <summary>A thread's snapshots, in <c>n</c> order (feature 0005, section 7.1). Empty for a thread with none.</summary>
     Task<IReadOnlyList<SnapshotRecord>> ReadSnapshotsAsync(string threadId, CancellationToken cancellationToken);

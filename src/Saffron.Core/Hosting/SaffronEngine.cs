@@ -109,6 +109,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// Saffron's own detector over <see cref="Files"/>; a test gives a fake.
     /// </summary>
     public Projects.IProjectCommandDetector? CommandDetector { get; init; }
+
+    /// <summary>The hosts Saffron opens pull requests on (feature 0036, AC-1): the head composes GitHub.com's. None: no PR switch is offered.</summary>
+    public IReadOnlyList<PullRequests.IPullRequestHost> PullRequestHosts { get; init; } = [];
+
+    /// <summary>Opens a pull request's link in the user's browser (feature 0036, AC-14); null: links are not opened.</summary>
+    public PullRequests.ILinkOpener? LinkOpener { get; init; }
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -252,6 +258,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             ReviewRules = _reviewRules,
             HooksAnswers = new Commits.HooksAnswers(store, time),
             PushSwitches = new Commits.PushSwitches(store, time),
+            PullRequestSwitches = new Commits.PushSwitches(store, time, Saffron.Core.Commits.PushSwitches.PullRequestPrefix),
+            DraftSwitches = new Commits.PushSwitches(store, time, Saffron.Core.Commits.PushSwitches.DraftPrefix),
+            PullRequestHosts = options.PullRequestHosts,
+            LinkOpener = options.LinkOpener,
             Signals = options.Signals,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
@@ -299,6 +309,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     /// <summary>The commit message drafted from a thread's diff (feature 0020, AC-4).</summary>
     public Contracts.Commits.ICommitMessageDrafts CommitDrafts => _threads;
 
+    /// <summary>A thread's pull request: its text, the opening, its checks, the merge watch and the host token (feature 0036).</summary>
+    public Contracts.Commits.IPullRequestService PullRequests => _threads;
+
     public async Task<EngineStart> StartAsync(CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref _started, 1) != 0)
@@ -323,6 +336,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             // Stopped first, so no call starts a turn after the running ones have been paused.
             _lifecycle.MarkStopped();
             await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            // Feature 0036: the checks waits and the merge watch end before the store closes; a wait with time left resumes next start.
+            await _threads.EndPullRequestWorkAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
             // Feature 0005, section 6.1: a snapshot that is running is given a moment, then killed; the next start catches up.
             await _threads.EndSnapshotsAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -404,6 +420,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         // Feature 0005, section 6.1: the snapshots the last run left untaken, one thread at a time, waited for by nobody
         // but those threads' next turns.
         _catchUp = Task.Run(_threads.CatchUpSnapshotsAsync, CancellationToken.None);
+
+        // Feature 0036, AC-10 and AC-11: checks waits with time left resume, quietly, and the merge watch begins with a round at once.
+        _threads.StartPullRequestWork();
         return EngineStartOutcome.Ready;
     }
 

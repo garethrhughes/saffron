@@ -502,4 +502,91 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(this, row?.AccessibleName);
         }
     }
+
+    /// <summary>
+    /// A pull request opened or taken (feature 0036; DQ-255), drawn as the push row is: the branch mark in ok, the sentence cut at its
+    /// end, "draft" when it was opened as one, and the time. Provisional: no frame draws it.
+    /// </summary>
+    private sealed class PullRequestRowView : ContentView
+    {
+        private readonly Label _opened = DividerWords("Color.TitleInk");
+        private readonly Label _draft = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
+
+        public PullRequestRowView()
+        {
+            _opened.LineBreakMode = LineBreakMode.TailTruncation;
+            _opened.MaxLines = 1;
+            _draft.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _draft.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Branch, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.Ok");
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Padding = Metrics.Transcript.RowPadding;
+            Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
+            View[] parts = [icon, _opened, _draft, _time];
+            foreach (View part in parts)
+            {
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == _opened ? GridLength.Star : GridLength.Auto));
+                line.Add(part, line.ColumnDefinitions.Count - 1, 0);
+            }
+
+            Content = line;
+            DesignId.SetId(line, "div:pull request row");
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            PullRequestRow? row = BindingContext as PullRequestRow;
+            _opened.Text = row?.Opened ?? string.Empty;
+            _draft.Text = row is { Draft: true } ? PullRequestRow.DraftMark : string.Empty;
+            _draft.IsVisible = row?.Draft == true;
+            _time.Text = row?.Time ?? string.Empty;
+            SemanticProperties.SetDescription(this, row?.AccessibleName);
+        }
+    }
+
+    /// <summary>
+    /// What the merge watch came to (feature 0036; DQ-257), drawn as the push row is: the check mark in ok when the worktree was
+    /// removed, the warn mark in warn when it was kept, the sentence and the time. Provisional: no frame draws it.
+    /// </summary>
+    private sealed class MergeOutcomeRowView : ContentView
+    {
+        private readonly Label _outcome = DividerWords("Color.TitleInk");
+        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly ContentView _mark = new() { VerticalOptions = LayoutOptions.Center };
+
+        public MergeOutcomeRowView()
+        {
+            _outcome.LineBreakMode = LineBreakMode.TailTruncation;
+            _outcome.MaxLines = 1;
+            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Padding = Metrics.Transcript.RowPadding;
+            Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
+            View[] parts = [_mark, _outcome, _time];
+            foreach (View part in parts)
+            {
+                line.ColumnDefinitions.Add(new ColumnDefinition(part == _outcome ? GridLength.Star : GridLength.Auto));
+                line.Add(part, line.ColumnDefinitions.Count - 1, 0);
+            }
+
+            Content = line;
+            DesignId.SetId(line, "div:merge outcome row");
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            MergeOutcomeRow? row = BindingContext as MergeOutcomeRow;
+            bool kept = row?.Kept == true;
+            _mark.Content = TranscriptIcon(kept ? IconPaths.Warn : IconPaths.Check, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, kept ? "Color.Warn" : "Color.Ok");
+            _outcome.Text = row?.Outcome ?? string.Empty;
+            _time.Text = row?.Time ?? string.Empty;
+            SemanticProperties.SetDescription(this, row?.AccessibleName);
+        }
+    }
 }

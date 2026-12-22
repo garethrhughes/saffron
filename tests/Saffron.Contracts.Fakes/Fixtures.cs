@@ -127,6 +127,10 @@ public static partial class Fixtures
         WsDoneWarningsPush,
         WsDoneWarningsStop,
         WsDoneWarningsStopFull,
+        WsDonePullRequest,
+        WsDonePullRequestOpen,
+        WsDonePullRequestToken,
+        WsDonePullRequestFull,
         CommitRowLong,
     ];
 
@@ -179,6 +183,10 @@ public static partial class Fixtures
             WsDoneWarningsPush => DoneWithPushWarnings(time),
             WsDoneWarningsStop => DoneWithWarningsAtPublish(time),
             WsDoneWarningsStopFull => DoneWithEverythingAtPublish(time),
+            WsDonePullRequest => DoneWithPullRequest(time),
+            WsDonePullRequestOpen => DoneWithOpenPullRequest(time),
+            WsDonePullRequestToken => DoneAskingForToken(time),
+            WsDonePullRequestFull => DoneWithEverythingAndPullRequest(time),
             CommitRowLong => DoneWithLongCommitRow(time),
             ChangesScratchpad => ScratchpadChanges(time),
             ChangesNothingYet => NothingRecordedYet(time),

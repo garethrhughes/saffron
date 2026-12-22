@@ -69,4 +69,28 @@ public sealed class EngineSignals
     /// failed and stored nothing. Called once per added project, last. The engine does not wait here: adding never waits on it.
     /// </summary>
     public Action? CommandsDetected { get; set; }
+
+    /// <summary>
+    /// One read of a pull request's checks (feature 0036, AC-10) is over and its line is shown, however it ended. Called once per read,
+    /// last. The engine does not wait here.
+    /// </summary>
+    public Action? ChecksRead { get; set; }
+
+    /// <summary>
+    /// One round of the merge watch (feature 0036, AC-11) is over, every thread it checked recorded, however each ended. Called once per
+    /// round, last, also for a round that found nothing to check. The engine does not wait here.
+    /// </summary>
+    public Action? MergeRoundEnded { get; set; }
+
+    /// <summary>
+    /// A removal after a pull request's merge (feature 0036, AC-12) has made its first checks and is about to take the commit folder: the
+    /// engine waits for the task before taking it. Only a test sets it, to delete the thread in that window (review of stream B).
+    /// </summary>
+    public Func<Task>? BeforeMergeRemovalHold { get; set; }
+
+    /// <summary>
+    /// A checks wait the user started (feature 0036, AC-10) found no token and has shown the line that asks for one, and is about to end:
+    /// the engine waits for the task first. Only a test sets it, to save a token in that window (re-review of stream B).
+    /// </summary>
+    public Func<Task>? ChecksAskedForToken { get; set; }
 }
