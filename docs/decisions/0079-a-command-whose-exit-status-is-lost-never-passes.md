@@ -54,7 +54,8 @@ runtime's code was wrong 9 times and the status line was right every time. But a
   bash's saved copy, fd 10. Any program it starts can open that copy through `/proc/<its shell's pid>/fd/10`, as it always could, and
   now the outer shell's as well, `/proc/<outer pid>/fd/3`. A non-zero from the process still wins over a forged 0.
 - So point 6 narrows a false "did not start"; it does not close it. A command that writes the sandbox's words and also kills the outer
-  shell leaves no status line and still reads as refused, although it ran.
+  shell leaves no status line and still reads as refused, although it ran. (Closed by [0080](0080-a-host-socket-that-closes-as-a-command-starts.md),
+  point 2: the outer shell's first line says the command's shell was started.)
 - Not changed: Saffron started under `nohup` passes the ignored SIGHUP to commands, as any program does.
 - Not changed here: a check with a real non-zero status is still judged against its baseline by 0069's rules. Since
   [0069's amendment 3](0069-workflow-loops-escape-when-stuck.md#amendment-3-accepted-on-record-2026-12-22-a-failing-check-that-was-cut-short-is-never-judged-as-0)

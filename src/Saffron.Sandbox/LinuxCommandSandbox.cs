@@ -643,7 +643,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.BwrapMissing, failure);
         }
 
-        return new BwrapProcess(process);
+        // A folder pinned above a covered socket may go with it.
+        List<string> sockets = [.. toolchains.CoveredSockets.Select(cover => cover.Path)];
+        return new BwrapProcess(process, [.. sockets, .. toolchains.Pinned.Where(folder => sockets.Any(socket => BwrapArguments.IsInside(socket, folder)))]);
     }
 
     /// <summary>How every line <see cref="ScopedExec"/> writes begins.</summary>
@@ -996,8 +998,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);
 
-    private sealed class BwrapProcess(Process process) : ISandboxProcess
+    /// <summary>
+    /// Issue #63: the covered socket whose place bwrap says it could not mount on. bwrap dies at its first failure, before its
+    /// program: "Can't mkdir parents for", "Can't create file at" or "Can't bind mount ... on /newroot", and the place; or
+    /// "Can't find source path", and a folder pinned above it.
+    /// </summary>
+    internal static string? CoverIn(string controlText, IReadOnlyList<string> covered) =>
+        controlText.Split('\n').FirstOrDefault(line => line.StartsWith("bwrap: ", StringComparison.Ordinal)) is string said && said.StartsWith("bwrap: Can't ", StringComparison.Ordinal)
+            ? covered.FirstOrDefault(path => said.Contains(' ' + path + ": ", StringComparison.Ordinal) || said.Contains(" on /newroot" + path + ": ", StringComparison.Ordinal))
+            : null;
+
+    private sealed class BwrapProcess(Process process, IReadOnlyList<string> covered) : ISandboxProcess
     {
+        public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered);
+
         public Stream Output => process.StandardOutput.BaseStream;
 
         public Stream Control => process.StandardError.BaseStream;

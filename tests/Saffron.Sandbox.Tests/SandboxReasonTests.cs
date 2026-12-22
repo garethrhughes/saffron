@@ -44,6 +44,22 @@ public sealed class SandboxReasonTests
         _sandbox.ReasonFor("bwrap: Can't mount proc on /newroot/proc: Device or resource busy\n").ShouldBe(SandboxReasons.StartFailed);
     }
 
+    // Issue #63: bwrap 0.11.1's lines, as printed when a covered host socket closed before its cover was laid (load runs, 2026-12-23).
+    [Theory]
+    [InlineData("bwrap: Can't mkdir parents for /shown/a/s.sock: Read-only file system\n", "/shown/a/s.sock")]
+    [InlineData("bwrap: Can't create file at /shown/a/s.sock: Read-only file system\n", "/shown/a/s.sock")]
+    [InlineData("bwrap: Can't bind mount /bindfileqDaUfS on /newroot/shown/a/s.sock: Unable to find \"/newroot/shown/a/s.sock\" in mount table\n", "/shown/a/s.sock")]
+    [InlineData("bwrap: Can't bind mount /bindfileqDaUfS on /newroot/shown/a/s.sock: Unable to remount destination \"/newroot/shown/a/s.sock\" with correct flags: No such file or directory\n", "/shown/a/s.sock")]
+    [InlineData("bwrap: Can't find source path /work/run: No such file or directory\n", "/work/run")]
+    [InlineData("bwrap: Can't create file at /shown/a/s.sock.d: Read-only file system\n", null)]
+    [InlineData("bwrap: Can't create file at /etc/other: Read-only file system\n", null)]
+    [InlineData("bwrap: Creating new namespace failed: Operation not permitted\nbwrap: Can't create file at /shown/a/s.sock: Read-only file system\n", null)]
+    [InlineData("said by a command: Can't create file at /shown/a/s.sock: Read-only file system\n", null)]
+    public void Only_bwraps_own_first_line_naming_a_covered_socket_says_it_stopped_there(string control, string? path)
+    {
+        LinuxCommandSandbox.CoverIn(control, ["/shown/a/s.sock", "/work/run"]).ShouldBe(path);
+    }
+
     [Fact]
     public void A_control_stream_without_a_message_of_bwrap_names_no_reason()
     {

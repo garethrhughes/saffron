@@ -1,0 +1,289 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Core.Commands;
+using Saffron.Core.Commands.Registry;
+using Saffron.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Sandbox.Tests;
+
+/// <summary>
+/// Issue #63, against the real bwrap: a host socket that closes between Saffron's look at it and bwrap's cover of it. bwrap then
+/// has nothing to lay the cover over and starts nothing; another process's run ending is enough, when its proxy socket is in a
+/// shown folder. The socket is closed here at exactly that moment, by the look itself, never by a delay. And two runs with
+/// registry access at once, in one app and across two processes, each held running while the other goes from start to end.
+/// </summary>
+[HostOnly(HostNeed.BwrapAndNetwork)]
+[Collection(nameof(HostSocketMaking))]
+public sealed class ClosingSocketProbeTests : IDisposable
+{
+    // /var/tmp is shown here, so the rig's other folders are shown folders outside the working folder.
+    private readonly SandboxRig _rig = new(hideSharedFolders: false);
+    private readonly Dictionary<string, Socket> _listening = new(StringComparer.Ordinal);
+    private readonly string _shown;
+
+    public ClosingSocketProbeTests()
+    {
+        _shown = Directory.CreateDirectory(Path.Combine(_rig.Root, "shown")).FullName;
+    }
+
+    public void Dispose()
+    {
+        foreach (Socket socket in _listening.Values)
+        {
+            socket.Dispose();
+        }
+
+        _rig.Dispose();
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private string Listen(string name)
+    {
+        string path = Path.Combine(_shown, name);
+        Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        _listening.Add(path, socket);
+        socket.Bind(new UnixDomainSocketEndPoint(path));
+        socket.Listen();
+        return path;
+    }
+
+    private void Close(string path)
+    {
+        if (_listening.Remove(path, out Socket? socket))
+        {
+            socket.Dispose();
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>A runner whose sandbox tells <paramref name="looked"/> of each path it looks at, once it has the answer.</summary>
+    private CommandRunner Runner(Action<string> looked)
+    {
+        HostSocketSources host = TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] });
+        HostSocketSources sources = host with { Files = table => new LookedAtFiles(host.Files(table), looked) };
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, sources, Landlock.Abi, SandboxRig.BuiltAppWrapper.Value, SandboxRig.BuiltAppForwarder.Value);
+        return new CommandRunner(sandbox, NullLogger.Instance) { Registries = new RegistryRoutes(Path.Combine(_rig.Root, "run"), new SystemRegistryNetwork(), TimeProvider.System) };
+    }
+
+    private Task<CommandResult> RunAsync(CommandRunner runner, string command) =>
+        runner.RunAsync(_rig.Policy, command, _rig.Work, TimeSpan.FromSeconds(60), live: null, Token);
+
+    private static string Kind(string path) => $"if [ -S '{path}' ]; then echo SOCKET; elif [ -f '{path}' ] && [ ! -s '{path}' ]; then echo covered; else echo none; fi";
+
+    [Fact]
+    public async Task A_command_runs_when_a_host_socket_closes_as_it_starts()
+    {
+        string closing = Listen("closing.sock");
+
+        CommandResult result = await RunAsync(Runner(path => Close(path == closing ? path : string.Empty)), "echo ran; exit 7");
+
+        File.Exists(closing).ShouldBeFalse();
+        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 7, "ran\n"), result.ForModel);
+    }
+
+    [Fact]
+    public async Task Every_socket_still_there_is_covered_when_one_closes_as_the_command_starts()
+    {
+        // No looser: the sockets that stay, and one that came with the close, are laid over as at any start.
+        string closing = Listen("closing.sock");
+        string staying = Listen("staying.sock");
+        string? come = null;
+        CommandRunner runner = Runner(path =>
+        {
+            if (path == closing && come is null)
+            {
+                Close(closing);
+                come = Listen("come.sock");
+            }
+        });
+
+        CommandResult result = await RunAsync(runner, Kind(staying) + "; " + Kind(Path.Combine(_shown, "come.sock")) + "; " + Kind(closing));
+
+        result.Kept.ShouldBe("covered\ncovered\nnone\n", result.ForModel);
+    }
+
+    [Fact]
+    public async Task The_self_test_passes_when_a_host_socket_closes_as_it_starts()
+    {
+        // Looked at once for the masks it checks, and again for its mounts: it closes after the second.
+        string closing = Listen("closing.sock");
+        int looks = 0;
+        CommandRunner runner = Runner(path =>
+        {
+            if (path == closing && ++looks == 2)
+            {
+                Close(path);
+            }
+        });
+
+        SandboxCheck check = await runner.CheckedAsync(() => (_rig.Policy, [_rig.Database]));
+
+        (looks, check.Reason).ShouldBe((2, null));
+    }
+
+    [Fact]
+    public async Task Sockets_that_never_stop_closing_refuse_the_command_and_do_not_say_commands_cannot_run_here()
+    {
+        int made = 0;
+        string current = Listen("0.sock");
+        CommandRunner runner = Runner(path =>
+        {
+            if (path == current)
+            {
+                Close(current);
+                current = Listen(++made + ".sock");
+            }
+        });
+
+        CommandResult result = await RunAsync(runner, "echo ran");
+
+        (result.SandboxFailure, result.ForModel, result.Kept).ShouldBe(
+            (SandboxReasons.HostSocketsClosing, SandboxMessages.For(SandboxReasons.HostSocketsClosing), string.Empty));
+        made.ShouldBe(CommandRunner.MostStarts);
+    }
+
+    [Fact]
+    public async Task A_socket_that_closes_in_the_working_folder_as_a_command_starts_does_not_stop_it()
+    {
+        string path = Path.Combine(_rig.Work, "server.sock");
+        using Socket server = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        server.Bind(new UnixDomainSocketEndPoint(path));
+        server.Listen();
+
+        CommandResult result = await RunAsync(Runner(looked => (looked == path ? server : null)?.Dispose()), "echo ran");
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForModel);
+    }
+
+    [Fact]
+    public async Task A_command_runs_when_a_socket_in_its_folder_goes_with_its_own_folder_as_it_starts()
+    {
+        // As a self-test's host socket does, which is made in a folder of its own beside another self-test's.
+        string folder = Directory.CreateDirectory(Path.Combine(_rig.Work, "gone")).FullName;
+        string path = Path.Combine(folder, "s");
+        using Socket server = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        server.Bind(new UnixDomainSocketEndPoint(path));
+        server.Listen();
+
+        CommandResult result = await RunAsync(
+            Runner(looked =>
+            {
+                if (looked == path && Directory.Exists(folder))
+                {
+                    server.Dispose();
+                    Directory.Delete(folder, recursive: true);
+                }
+            }), "echo ran");
+
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForModel);
+    }
+
+    // --- two runs with registry access at once
+
+    /// <summary>A run with registry access that says it has started, waits on <paramref name="pipe"/>, then uses its proxy.</summary>
+    private async Task<(Task<CommandResult> Running, Task Started)> HeldRunAsync(CommandRunner runner, SandboxPolicy policy, string pipe)
+    {
+        (await runner.CheckedAsync(() => (policy, [_rig.Database]), registries: true)).Reason.ShouldBeNull();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<CommandResult> running = runner.RunAsync(
+            policy, $"echo started; read -r line < '{pipe}'; {AskProxy}", policy.WorkingDirectory, TimeSpan.FromMinutes(2), _ => started.TrySetResult(), Token);
+        return (running, started.Task);
+    }
+
+    private const string AskProxy =
+        "exec 4<>/dev/tcp/127.0.0.1/39119; printf 'CONNECT saffron-self-test.invalid:443 HTTP/1.1\\r\\n\\r\\n' >&4; IFS= read -r -t 10 line <&4; printf '%s\\n' \"${line%$'\\r'}\"";
+
+    private const string Answered = "HTTP/1.1 403 Forbidden\n";
+
+    private string Pipe()
+    {
+        string pipe = Path.Combine(_rig.Work, "go");
+        using Process mkfifo = Process.Start("mkfifo", [pipe]);
+        mkfifo.WaitForExit();
+        mkfifo.ExitCode.ShouldBe(0);
+        return pipe;
+    }
+
+    private SandboxPolicy Registries => _rig.Policy with { Registries = ["registry.npmjs.org"] };
+
+    private static void SkipWithoutForwarder() =>
+        Assert.SkipWhen(SandboxRig.BuiltAppForwarder.Value is null, "The app head is not built, so there is no forwarder: build Saffron.slnx first.");
+
+    [Fact]
+    public async Task Two_commands_with_registry_access_run_at_once_in_one_app()
+    {
+        SkipWithoutForwarder();
+        string pipe = Pipe();
+        string other = Directory.CreateDirectory(Path.Combine(_rig.Root, "other")).FullName;
+        SandboxPolicy second = CommandPolicy.For(other, [], Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), _rig.Data, null, null) with { Registries = Registries.Registries };
+        (Task<CommandResult> running, Task started) = await HeldRunAsync(_rig.Runner, Registries, pipe);
+        await Task.WhenAny(started, running);
+
+        CommandResult beside = await _rig.Runner.RunAsync(second, AskProxy, other, TimeSpan.FromSeconds(60), live: null, Token);
+        running.IsCompleted.ShouldBeFalse();
+        await File.WriteAllTextAsync(pipe, "go\n", Token);
+        CommandResult held = await running;
+
+        (beside.SandboxFailure, beside.ExitCode, beside.Kept, beside.Registry?.RefusedCount).ShouldBe((null, 0, Answered, 1), beside.ForModel);
+        (held.SandboxFailure, held.ExitCode, held.Kept, held.Registry?.RefusedCount).ShouldBe((null, 0, "started\n" + Answered, 1), held.ForModel);
+    }
+
+    [Fact]
+    public async Task Two_commands_with_registry_access_run_at_once_in_two_processes()
+    {
+        SkipWithoutForwarder();
+        string pipe = Pipe();
+        (Task<CommandResult> running, Task started) = await HeldRunAsync(_rig.Runner, Registries, pipe);
+        await Task.WhenAny(started, running);
+
+        // The other process is this test program again, running one probe with a rig, a proxy and a sandbox of its own.
+        (int exit, string said) = await OtherProcessAsync(nameof(RegistryProbeTests) + "." + nameof(RegistryProbeTests.A_host_not_on_the_list_and_a_private_address_are_refused_through_the_forwarder_without_the_internet));
+        running.IsCompleted.ShouldBeFalse();
+        await File.WriteAllTextAsync(pipe, "go\n", Token);
+        CommandResult held = await running;
+
+        exit.ShouldBe(0, said);
+        said.ShouldContain("Total: 1, Errors: 0, Failed: 0, Skipped: 0");
+        (held.SandboxFailure, held.ExitCode, held.Kept, held.Registry?.RefusedCount).ShouldBe((null, 0, "started\n" + Answered, 1), held.ForModel);
+    }
+
+    private static async Task<(int Exit, string Said)> OtherProcessAsync(string method)
+    {
+        string runtime = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory().TrimEnd('/');
+        ProcessStartInfo info = new(Path.GetFullPath(Path.Combine(runtime, "..", "..", "..", "dotnet"))) { UseShellExecute = false, RedirectStandardOutput = true, KillOnParentExit = true };
+        foreach (string argument in (string[])[typeof(ClosingSocketProbeTests).Assembly.Location, "-method", typeof(ClosingSocketProbeTests).Namespace + "." + method, "-noColor"])
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using Process other = Process.Start(info)!;
+        string said = await other.StandardOutput.ReadToEndAsync(Token);
+        await other.WaitForExitAsync(Token);
+        return (other.ExitCode, said);
+    }
+
+    /// <summary>The host's files, telling of each path looked at once its answer is had.</summary>
+    private sealed class LookedAtFiles(IHostFiles host, Action<string> looked) : IHostFiles
+    {
+        public EntryStat? Lstat(string path)
+        {
+            EntryStat? found = host.Lstat(path);
+            looked(path);
+            return found;
+        }
+
+        public EntryStat? Lstat(byte[] path) => host.Lstat(path);
+
+        public string? Resolved(string folder) => host.Resolved(folder);
+
+        public EntryStat? Blocking(string path) => host.Blocking(path);
+
+        public uint User => host.User;
+
+        public IReadOnlyList<(byte[] Name, EntryStat Stat)> EntriesOf(string folder) => host.EntriesOf(folder);
+    }
+}

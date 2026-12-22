@@ -32,6 +32,19 @@ public sealed class SandboxMessagesTests
         message.ShouldContain("held by evil\uFFFDname" + new string('x', 23) + ";");
     }
 
+    [Theory]
+    [InlineData(SandboxReasons.HostSocketsClosing)]
+    [InlineData(SandboxReasons.SelfTestTimedOut)]
+    public void A_start_that_may_work_the_next_time_never_says_commands_cannot_run_here(string reason)
+    {
+        // Issue #63.
+        string message = SandboxMessages.For(reason);
+
+        message.ShouldStartWith("Saffron didn't run this command: ");
+        message.ShouldEndWith("ry it again.");
+        SandboxMessages.Cause(reason).ShouldBe(message);
+    }
+
     [Fact]
     public void A_refusal_with_no_program_known_reads_as_before()
     {

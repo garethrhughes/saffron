@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using Saffron.Core.Commands;
 using Saffron.Core.Commands.Registry;
+using Saffron.Core.Diagnostics;
 using Saffron.Testing;
 using Shouldly;
 using Xunit;
@@ -28,7 +29,9 @@ public sealed class RegistryProbeTests : IDisposable
     /// <summary>Only turns a connection that never answers into a skip; nothing is timed against the sandbox.</summary>
     private static readonly TimeSpan HostGuard = TimeSpan.FromSeconds(15);
 
-    private readonly SandboxRig _rig = new(hideSharedFolders: false);
+    // Issue #63: the rig as every command is, with /var/tmp hidden. The app's proxy sockets lie in a folder no command is shown; with
+    // /var/tmp shown, each of these runs would see the proxies of every other test process, and start again as each one closed.
+    private readonly SandboxRig _rig = new();
 
     public RegistryProbeTests()
     {
@@ -120,11 +123,15 @@ public sealed class RegistryProbeTests : IDisposable
     [Fact]
     public async Task The_runs_socket_is_covered_at_its_own_path_and_reached_only_in_run()
     {
+        // The run's socket folder shown, as it never is in the app: the cover alone keeps the socket out of reach there.
+        // Shown alone, as a toolchain folder listed in a home folder at the root is, so no other test process's sockets are.
         string socketFolder = Path.Combine(_rig.Root, "run");
+        PrivateFiles.CreateDirectory(socketFolder);
+        SandboxPolicy policy = WithRegistries() with { Toolchains = new ToolchainRequest(_rig.Root, _rig.Data, [socketFolder]) };
 
-        CommandResult result = await RunAsync(WithRegistries(), $"for s in {socketFolder}/*.sock; do test -S \"$s\" && echo SOCKET-SEEN; done; test -S {RegistrySandbox.SocketInSandbox} && echo PROXY");
+        CommandResult result = await RunAsync(policy, $"ls {socketFolder} | grep -c '\\.sock$'; for s in {socketFolder}/*.sock; do test -S \"$s\" && echo SOCKET-SEEN; done; test -S {RegistrySandbox.SocketInSandbox} && echo PROXY");
 
-        result.Kept.ShouldBe("PROXY\n", result.ForModel);
+        result.Kept.ShouldBe("1\nPROXY\n", result.ForModel);
     }
 
     [Fact]

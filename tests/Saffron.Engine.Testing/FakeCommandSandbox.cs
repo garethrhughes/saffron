@@ -158,7 +158,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
-        Running running = new(process, selfTest ? (SelfTestDiesReportedAsZero ? 0 : null) : ReportsExit, selfTest ? null : Control);
+        Running running = new(process, selfTest ? (SelfTestDiesReportedAsZero ? 0 : null) : ReportsExit, selfTest ? null : Control, StoppedAtCover);
         if (!selfTest && NextProgram is { } next)
         {
             NextProgram = null;
@@ -173,6 +173,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         ReasonAskedOf = controlText;
         return ControlReason;
     }
+
+    /// <summary>What each program's <see cref="ISandboxProcess.StoppedAtCover"/> answers for its control text (issue #63): nothing, unless a test plays the real sandbox's reading.</summary>
+    public Func<string, string?>? StoppedAtCover { get; set; }
 
     /// <summary>The control text <see cref="ReasonFor"/> was last given.</summary>
     public string? ReasonAskedOf { get; private set; }
@@ -223,8 +226,10 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         return ToolchainRefusals.TryGetValue(folder, out ToolchainRefusal? refusal) ? refusal : null;
     }
 
-    private sealed class Running(Process process, int? reportsExit, Func<Stream, Stream>? control) : ISandboxProcess
+    private sealed class Running(Process process, int? reportsExit, Func<Stream, Stream>? control, Func<string, string?>? stoppedAtCover) : ISandboxProcess
     {
+        public string? StoppedAtCover(string controlText) => stoppedAtCover?.Invoke(controlText);
+
         /// <summary>The exit code once the process has ended and been reaped.</summary>
         public Task<int> Exited { get; } = ExitOf(process, reportsExit);
 

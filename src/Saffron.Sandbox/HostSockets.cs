@@ -70,7 +70,7 @@ internal static class HostSockets
         IReadOnlyList<DiagSocket> sockets,
         IReadOnlySet<HostDevice> visibleDevices,
         IHostFiles files,
-        Func<uint, HostDevice, bool>? stillListed = null,
+        Func<DiagSocket, bool>? stillListed = null,
         IProcessTable? processes = null)
     {
         ArgumentNullException.ThrowIfNull(mounts);
@@ -100,12 +100,12 @@ internal static class HostSockets
             if (Hidden(raw, name))
             {
                 DiagSocket hidden = socket;
-                covers.UnionWith(Unless(() => ThroughHidden(laid, hidden, files, processes), inode, device, stillListed));
+                covers.UnionWith(Unless(() => ThroughHidden(laid, hidden, files, processes), hidden, stillListed));
                 continue;
             }
 
             DiagSocket listed = socket;
-            covers.UnionWith(Unless(() => Places(laid, Readable(name), listed, files, processes), inode, device, stillListed));
+            covers.UnionWith(Unless(() => Places(laid, Readable(name), listed, files, processes), listed, stillListed));
         }
 
         return [.. covers];
@@ -317,13 +317,13 @@ internal static class HostSockets
     }
 
     /// <summary>Where the socket is covered; none when it cannot be placed and has closed since the dump.</summary>
-    private static IEnumerable<string> Unless(Func<IEnumerable<string>> places, uint inode, HostDevice device, Func<uint, HostDevice, bool>? stillListed)
+    private static IEnumerable<string> Unless(Func<IEnumerable<string>> places, DiagSocket socket, Func<DiagSocket, bool>? stillListed)
     {
         try
         {
             return [.. places()];
         }
-        catch (SandboxStartException) when (stillListed is not null && !stillListed(inode, device))
+        catch (SandboxStartException) when (stillListed is not null && !stillListed(socket))
         {
             return [];
         }

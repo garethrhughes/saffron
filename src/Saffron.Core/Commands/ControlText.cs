@@ -30,6 +30,9 @@ internal sealed class ControlText
     /// </summary>
     public int? Status { get; private set; }
 
+    /// <summary>Saffron's own outer shell started (issue #63): a sandbox that stopped before its program never says so.</summary>
+    public bool Started { get; private set; }
+
     /// <summary>The folder on the last folder line, when it is absolute.</summary>
     public string? Directory { get; private set; }
 
@@ -78,6 +81,7 @@ internal sealed class ControlText
             Status = status;
         }
 
+        Started |= ended && line.SequenceEqual(CommandRunner.StartMarker);
         int folder = ended ? line.IndexOf(CommandRunner.DirectoryMarker, StringComparison.Ordinal) : -1;
         if (folder >= 0 && line[(folder + CommandRunner.DirectoryMarker.Length)..] is ['/', ..] directory)
         {

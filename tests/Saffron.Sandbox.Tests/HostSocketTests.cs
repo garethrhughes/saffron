@@ -190,7 +190,7 @@ public sealed class HostSocketTests : IDisposable
     {
         FakeFiles files = new FakeFiles().Folder("/home/u/staging");
 
-        HostSockets.Covers(Mounts, [Socket("/home/u/staging/s.sock", 11, Root)], new HashSet<HostDevice> { Root }, files, stillListed: (_, _) => false).ShouldBeEmpty();
+        HostSockets.Covers(Mounts, [Socket("/home/u/staging/s.sock", 11, Root)], new HashSet<HostDevice> { Root }, files, stillListed: _ => false).ShouldBeEmpty();
     }
 
     [Fact]
@@ -288,8 +288,8 @@ public sealed class HostSocketTests : IDisposable
         // A second dump, taken only then, no longer lists it: nothing is left to reach.
         FakeFiles files = new FakeFiles().Folder("/var/lib/thing");
 
-        HostSockets.Covers(Mounts, [Socket("/var/lib/thing/s.sock", 11, Root)], new HashSet<HostDevice> { Root }, files, stillListed: (_, _) => false).ShouldBeEmpty();
-        Should.Throw<SandboxStartException>(() => HostSockets.Covers(Mounts, [Socket("/var/lib/thing/s.sock", 11, Root)], new HashSet<HostDevice> { Root }, files, stillListed: (_, _) => true));
+        HostSockets.Covers(Mounts, [Socket("/var/lib/thing/s.sock", 11, Root)], new HashSet<HostDevice> { Root }, files, stillListed: _ => false).ShouldBeEmpty();
+        Should.Throw<SandboxStartException>(() => HostSockets.Covers(Mounts, [Socket("/var/lib/thing/s.sock", 11, Root)], new HashSet<HostDevice> { Root }, files, stillListed: _ => true));
     }
 
     [Fact]
@@ -718,7 +718,7 @@ public sealed class HostSocketTests : IDisposable
         SocketDumps dumps = Dumps([], [], [], [PathSocket("/srv/a.sock"u8.ToArray(), 1, Root)]);
         _ = dumps.Listed();
 
-        dumps.StillListed(1, Root).ShouldBeTrue();
+        dumps.StillListed(Socket("/srv/a.sock", 1, Root)).ShouldBeTrue();
     }
 
     [Fact]
@@ -727,7 +727,30 @@ public sealed class HostSocketTests : IDisposable
         SocketDumps dumps = Dumps([], [], [PathSocket("/srv/b.sock"u8.ToArray(), 2, Root)], []);
         _ = dumps.Listed();
 
-        dumps.StillListed(1, Root).ShouldBeFalse();
+        dumps.StillListed(Socket("/srv/a.sock", 1, Root)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_closed_socket_whose_files_number_went_to_a_new_one_has_closed()
+    {
+        // Issue #63: ext4 gives a removed file's inode to the next file made, so another program's new socket, seconds old, was
+        // taken for the closed one, whose name was gone: every command was refused as unsafe (9 of 9 such refusals under load).
+        SocketDumps dumps = Dumps([], [], [PathSocket("/srv/new.sock"u8.ToArray(), 1, Root, socket: 9002)], [PathSocket("/srv/new.sock"u8.ToArray(), 1, Root, socket: 9002)]);
+        _ = dumps.Listed();
+
+        dumps.StillListed(Socket("/srv/a.sock", 1, Root)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_socket_that_closes_after_a_further_dump_made_for_another_has_closed()
+    {
+        // The first question's two further dumps list both; by the second question the other has closed as well.
+        byte[][] both = [PathSocket("/srv/a.sock"u8.ToArray(), 1, Root), PathSocket("/srv/b.sock"u8.ToArray(), 2, Root, socket: 9002)];
+        SocketDumps dumps = Dumps([], [], both, both, [], []);
+        _ = dumps.Listed();
+
+        dumps.StillListed(Socket("/srv/a.sock", 1, Root)).ShouldBeTrue();
+        dumps.StillListed(Socket("/srv/b.sock", 2, Root) with { SocketInode = 9002 }).ShouldBeFalse();
     }
 
     [Fact]
@@ -737,7 +760,7 @@ public sealed class HostSocketTests : IDisposable
         SocketDumps dumps = new(request => ++made > 2 ? throw new IOException("gone") : [Dump(RequestSequence(request), [])], () => (uint)made + 1);
         _ = dumps.Listed();
 
-        dumps.StillListed(1, Root).ShouldBeTrue();
+        dumps.StillListed(Socket("/srv/a.sock", 1, Root)).ShouldBeTrue();
     }
 
     // --- the folders anyone may write
@@ -837,12 +860,12 @@ public sealed class HostSocketTests : IDisposable
     private static byte[] Dump(uint sequence, ushort flags, byte[][] sockets) =>
         [.. sockets.SelectMany(body => Message(20, body, flags, sequence)), .. Message(3, new byte[4], 0x2, sequence)];
 
-    private static byte[] Socket(byte family = 1, byte[]? attributes = null)
+    private static byte[] Socket(byte family = 1, byte[]? attributes = null, uint socket = SocketInodeOf)
     {
         byte[] message = new byte[16];
         message[0] = family;
         message[1] = 1;
-        BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(4), SocketInodeOf);
+        BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(4), socket);
         return [.. message, .. attributes ?? []];
     }
 
@@ -863,7 +886,7 @@ public sealed class HostSocketTests : IDisposable
         return value;
     }
 
-    private static byte[] PathSocket(byte[] name, uint inode, HostDevice device) => Socket(attributes: [.. Attribute(0, [.. name, 0]), .. Attribute(1, FileOf(inode, device))]);
+    private static byte[] PathSocket(byte[] name, uint inode, HostDevice device, uint socket = SocketInodeOf) => Socket(socket: socket, attributes: [.. Attribute(0, [.. name, 0]), .. Attribute(1, FileOf(inode, device))]);
 
     private static byte[] Named(string name) => Socket(attributes: Attribute(0, [.. Encoding.UTF8.GetBytes(name), 0]));
 

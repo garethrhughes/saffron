@@ -160,6 +160,12 @@ public interface ISandboxProcess : IAsyncDisposable
     /// <summary>The program's exit code; a program killed by signal N reads 128 + N.</summary>
     Task<int> WaitForExitAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Issue #63: the host socket's path the sandbox could not lay its cover over, when <paramref name="controlText"/> says that is
+    /// where it stopped, before its program: the socket closed after Saffron had looked. Null when it says anything else.
+    /// </summary>
+    string? StoppedAtCover(string controlText) => null;
+
     /// <summary>Ends the sandbox and everything in it at once. Harmless once it has ended.</summary>
     void Kill();
 }
@@ -238,6 +244,18 @@ public static class SandboxReasons
     public const string HostSocketUnsafe = "host_socket_unsafe";
 
     /// <summary>
+    /// Issue #63: host sockets kept closing between Saffron's look at them and the sandbox's cover of them, at every one of
+    /// <see cref="CommandRunner.MostStarts"/> starts. Nothing ran. It says nothing of this machine: the next command is started anew.
+    /// </summary>
+    public const string HostSocketsClosing = "host_sockets_closing";
+
+    /// <summary>
+    /// Issue #63: the self-test did not end in its time, and no probe had failed: a computer too busy, as far as is known, never a
+    /// sandbox that cannot work. The next command runs it again.
+    /// </summary>
+    public const string SelfTestTimedOut = "self_test_timed_out";
+
+    /// <summary>
     /// ADR 0067, point 2: a folder a command may write, or the rest of its work tree, holds more entries, or nests deeper,
     /// than Saffron walks for sockets before each command (accepted by the owner, 2026-12-15). The command is refused.
     /// </summary>
@@ -266,6 +284,14 @@ public static class SandboxMessages
     private const string FolderTooLargeText =
         "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.";
 
+    /// <summary>PLACEHOLDER wording (issue #63). The row and the agent read the same sentence.</summary>
+    private const string HostSocketsClosingText =
+        "Saffron didn't run this command: other programs' sockets on this computer kept closing while it was starting. Commands can still run; try it again.";
+
+    /// <summary>PLACEHOLDER wording (issue #63). The row and the agent read the same sentence.</summary>
+    private const string SelfTestTimedOutText =
+        "Saffron didn't run this command: the check of its sandbox took too long, which can happen when this computer is very busy. Try it again.";
+
     /// <summary>The most characters of a program's name a refusal shows.</summary>
     public const int LongestProgramName = 32;
 
@@ -293,6 +319,8 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.ScopeUnavailable =>
             "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
+        SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
+        SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.ScopeWrapperWritable =>
             "Saffron didn't run this command with the network: Saffron's own files are in a folder commands can write, so it can't start a network run safely. Run it without the network; other commands and the file tools still work.",
         _ => Lead + Cause(reason) + Tail,
@@ -311,6 +339,8 @@ public static class SandboxMessages
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
         SandboxReasons.HostSocketUnsafe => "a socket on this machine is at a path Saffron can't cover safely.",
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
+        SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.ScopeUnavailable => "Saffron couldn't keep a network run from this computer's desktop sockets.",
         SandboxReasons.ScopeWrapperWritable => "Saffron's own files are in a folder commands can write.",
         _ => "Saffron's sandbox couldn't start.",

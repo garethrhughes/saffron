@@ -60,6 +60,12 @@ public sealed partial class CommandRunner
     public const string ExitMarker = "SAFFRON-EXIT:";
 
     /// <summary>
+    /// The first line on the control stream (issue #63): Saffron's outer shell started. It is written before anything of the
+    /// command's, which cannot take it back, so a command that writes the sandbox's own words there is never started again.
+    /// </summary>
+    public const string StartMarker = "SAFFRON-START";
+
+    /// <summary>
     /// The wrapper (feature 0006, section 3.4): <c>$1</c> the folder to start in, <c>$2</c> the working folder to fall back
     /// to, <c>$3</c> the command. Passed as arguments, never pasted into the script, so no folder name or command text can
     /// change it. Fd 3 is the control stream; the command runs with it closed, which stops a stray write, not a command
@@ -107,6 +113,7 @@ public sealed partial class CommandRunner
     /// </summary>
     private const string Wrapper =
         "exec 3>&2 2>/dev/null\n"
+        + "printf \"\\n" + StartMarker + "\\n\" >&3\n"
         + "trap : HUP INT QUIT USR1 USR2 ALRM TERM\n"
         + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3\n"
         + "s=$?\n"
@@ -172,7 +179,23 @@ public sealed partial class CommandRunner
     /// <summary>In the self-test's arguments, the mark before the host sockets it must fail to connect to (ADR 0067, point 2).</summary>
     public const string SelfTestUnreachableMark = "--unreachable";
 
-    private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
+    /// <summary>
+    /// Issue #63: how many times one command is started when each start stops at a host socket that closed meanwhile. Each start
+    /// lists the host's sockets anew, so one is enough unless sockets close all the time.
+    /// </summary>
+    public const int MostStarts = 10;
+
+    /// <summary>How long the self-test may take; past it, with no probe failed, <see cref="SandboxReasons.SelfTestTimedOut"/>.</summary>
+    internal TimeSpan SelfTestLimit { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// How often a session waits out <see cref="SelfTestLimit"/> for registry access: a forwarder that never answers takes it away
+    /// from then on, as one that fails does, and does not hold up every command.
+    /// </summary>
+    private const int MostRegistryTimeouts = 2;
+
+    private int _registryTimeouts;
+
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
     private readonly ICommandSandbox? _sandbox;
@@ -232,7 +255,8 @@ public sealed partial class CommandRunner
     /// <summary>
     /// The self-test, once per app session (the first caller runs it; every later one gets its answer): null when commands
     /// may run, else one of <see cref="SandboxReasons"/>. A refusal for a host socket (<see cref="SandboxReasons.HostSocketUnsafe"/>)
-    /// is not kept: the socket may be gone, so the next caller runs the self-test again. <paramref name="probe"/> is a policy whose working folder exists
+    /// is not kept: the socket may be gone, so the next caller runs the self-test again. Nor is one that says nothing of this machine
+    /// (issue #63: <see cref="SandboxReasons.HostSocketsClosing"/>, <see cref="SandboxReasons.SelfTestTimedOut"/>). <paramref name="probe"/> is a policy whose working folder exists
     /// and may be written; <paramref name="hiddenPaths"/> paths that exist and that it must not be able to see.
     /// </summary>
     public Task<string?> CheckAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
@@ -278,7 +302,13 @@ public sealed partial class CommandRunner
     /// A self-test with registries that the forwarder may have failed: its probe failed, or the sandbox read a start failure (the
     /// forwarder's refusal). Any other reason (a host socket, the platform) is the sandbox's own, and refuses commands as ever.
     /// </summary>
-    private static bool IsForwarderFailure(string? reason) => reason is SandboxReasons.SelfTestFailed or SandboxReasons.StartFailed or RegistryRefusals.ProxyFailed;
+    private static bool IsForwarderFailure(string? reason) =>
+        reason is SandboxReasons.SelfTestFailed or SandboxReasons.SelfTestTimedOut or SandboxReasons.StartFailed or RegistryRefusals.ProxyFailed;
+
+    /// <summary>A self-test's reason that may be gone by the next command, which then runs the self-test again.</summary>
+    private bool MayPass(int key, string? reason) =>
+        reason is SandboxReasons.HostSocketUnsafe or SandboxReasons.HostSocketsClosing
+        || (reason is SandboxReasons.SelfTestTimedOut && (key != RegistriesCheck || ++_registryTimeouts < MostRegistryTimeouts));
 
     /// <summary>The log code for a registries self-test that failed with <paramref name="reason"/>: the proxy's, or the forwarder's.</summary>
     private static string RegistriesFailure(string? reason) => reason == RegistryRefusals.ProxyFailed ? RegistryRefusals.ProxyFailed : RegistryRefusals.ForwarderFailed;
@@ -309,7 +339,7 @@ public sealed partial class CommandRunner
         bool registries = key == RegistriesCheck;
         lock (_gate)
         {
-            if (_checks[key] is { IsCompletedSuccessfully: true, Result.Reason: SandboxReasons.HostSocketUnsafe })
+            if (_checks[key] is { IsCompletedSuccessfully: true } done && MayPass(key, done.Result.Reason))
             {
                 _checks[key] = null;
             }
@@ -364,7 +394,10 @@ public sealed partial class CommandRunner
         }
     }
 
-    private static async Task<(string? Reason, string? HeldBy)> ProbedAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
+    /// <summary>Issue #63: out of time with no probe failed says that the computer is slow, not that the sandbox cannot work.</summary>
+    internal static bool RanOutOfTime(int? exit, string output) => exit is null && !output.Contains(SelfTestFail, StringComparison.Ordinal);
+
+    private async Task<(string? Reason, string? HeldBy)> ProbedAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         // Host sockets, made first so the probe's mounts cover them, that it must fail to reach (ADR 0067, point 2).
         SelfTestListeners listeners;
@@ -395,7 +428,7 @@ public sealed partial class CommandRunner
         }
 
         (string output, ControlText control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
-            sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
+            sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestLimit, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)
         {
             return (failure, heldBy);
@@ -411,6 +444,11 @@ public sealed partial class CommandRunner
         if (probe.RegistrySocket is not null && output.Contains(RegistrySandbox.SelfTestRefusalFailed, StringComparison.Ordinal))
         {
             return (RegistryRefusals.ProxyFailed, null);
+        }
+
+        if (RanOutOfTime(exit, output))
+        {
+            return (SandboxReasons.SelfTestTimedOut, null);
         }
 
         // The program never ran (the sandbox said why on its control stream), or a probe did not hold or was not reached.
@@ -484,10 +522,10 @@ public sealed partial class CommandRunner
         bool timedOut = exit is null;
         exit = ExitOf(exit, control.Status);
         string? directory = control.Directory;
-        if (!timedOut && directory is null && control.Status is null)
+        if (!timedOut && directory is null && control.Status is null && !control.Started)
         {
-            // The sandbox's own words mean a command that never ran only when no status line says one did (infosec, issue #58): a
-            // command can write them on the control stream. One that also kills the outer shell still reads as refused.
+            // The sandbox's own words mean a command that never ran only when no line of the outer shell's says one did (infosec,
+            // issue #58; issue #63): a command can write them on the control stream.
             if (_sandbox.ReasonFor(control.Start) is string reason && output.TotalCharacters == 0)
             {
                 CommandFailedToStart(_logger, reason, milliseconds);
@@ -595,10 +633,41 @@ public sealed partial class CommandRunner
     /// <param name="told">What the control stream's status lines tell (<see cref="ControlText.Status"/>).</param>
     internal static int? ExitOf(int? process, int? told) => process is 0 ? told : process;
 
-    /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
-    /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, and the program holding a host socket it refused for.</returns>
-    private static async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy)> StartAndReadAsync(
+    /// <summary>
+    /// As <see cref="StartedOnceAsync"/>, started again when the sandbox stopped at the cover of a host socket that had closed since
+    /// Saffron looked (issue #63). Each start looks at the host's sockets anew and covers every one of them, so none has a looser
+    /// sandbox than the first would have. Never when the program may have run: its first line, or any output, says it did. A
+    /// socket named at two starts together is there and cannot be covered: that is the sandbox's own failure, as any other.
+    /// </summary>
+    private async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy)> StartAndReadAsync(
         ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout);
+        string? before = null;
+        for (int start = 1; ; start++)
+        {
+            (string output, ControlText control, int? exit, string? failure, string? heldBy, string? stoppedAt) =
+                await StartedOnceAsync(sandbox, policy, arguments, live, limit, cancellationToken).ConfigureAwait(false);
+            if (stoppedAt is null || string.Equals(stoppedAt, before, StringComparison.Ordinal))
+            {
+                return (output, control, exit, failure, heldBy);
+            }
+
+            if (start == MostStarts)
+            {
+                return (output, control, null, SandboxReasons.HostSocketsClosing, null);
+            }
+
+            before = stoppedAt;
+            StartedAgain(_logger, start);
+        }
+    }
+
+    /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
+    /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, the program holding a host socket it refused for, and the closed host socket it stopped at before the program ran.</returns>
+    private static async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy, string? StoppedAt)> StartedOnceAsync(
+        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, Action<string>? live, CancellationTokenSource limit, CancellationToken cancellationToken)
     {
         ISandboxProcess process;
         try
@@ -607,17 +676,20 @@ public sealed partial class CommandRunner
         }
         catch (SandboxStartException problem)
         {
-            return (string.Empty, new ControlText(), null, problem.Reason, problem.HeldBy);
+            return (string.Empty, new ControlText(), null, problem.Reason, problem.HeldBy, null);
         }
 
         await using (process.ConfigureAwait(false))
         {
             StringBuilder collected = new();
-            Task reading = ReadTextAsync(process.Output, live ?? (chunk => collected.Append(chunk)));
+            bool said = false;
+            Task reading = ReadTextAsync(process.Output, chunk =>
+            {
+                said = true;
+                (live ?? (text => collected.Append(text)))(chunk);
+            });
             ControlText controlText = new();
             Task control = ReadTextAsync(process.Control, controlText.Append);
-            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(timeout);
             int? exit;
             try
             {
@@ -638,7 +710,8 @@ public sealed partial class CommandRunner
                 controlText.End();
             }
 
-            return (collected.ToString(), controlText, exit, null, null);
+            string? stoppedAt = exit is null || said || controlText.Started ? null : process.StoppedAtCover(controlText.Start);
+            return (collected.ToString(), controlText, exit, null, null, stoppedAt);
         }
     }
 
@@ -687,7 +760,7 @@ public sealed partial class CommandRunner
     [LoggerMessage(EventId = 1090, Level = LogLevel.Information, Message = "Sandbox self-test passed in {Milliseconds} ms")]
     private static partial void SelfTestPassed(ILogger logger, long milliseconds);
 
-    [LoggerMessage(EventId = 1091, Level = LogLevel.Warning, Message = "Sandbox self-test failed: {Reason}, after {Milliseconds} ms; commands are refused this session")]
+    [LoggerMessage(EventId = 1091, Level = LogLevel.Warning, Message = "Sandbox self-test failed: {Reason}, after {Milliseconds} ms; commands are refused")]
     private static partial void SelfTestFailedWith(ILogger logger, string reason, long milliseconds);
 
     [LoggerMessage(EventId = 1092, Level = LogLevel.Information, Message = "Command ran: exit {ExitCode}, timed out {TimedOut}, {Characters} characters out, {Milliseconds} ms")]
@@ -695,6 +768,10 @@ public sealed partial class CommandRunner
 
     [LoggerMessage(EventId = 1140, Level = LogLevel.Warning, Message = "Command ended with its exit status unknown: the process said 0 and no status line came")]
     private static partial void StatusLost(ILogger logger);
+
+    // Issue #63: a count only, never a path.
+    [LoggerMessage(EventId = 1141, Level = LogLevel.Information, Message = "A host socket closed as a command started; started again after start {Start}")]
+    private static partial void StartedAgain(ILogger logger, int start);
 
     [LoggerMessage(EventId = 1093, Level = LogLevel.Warning, Message = "Command sandbox failed to start: {Reason}, after {Milliseconds} ms")]
     private static partial void CommandFailedToStart(ILogger logger, string reason, long milliseconds);
