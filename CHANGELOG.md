@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Git can't run what an agent could change.** Saffron won't commit, push, or make or remove a worktree when your git configuration names something in the project's folder, and says so. An agent's text in a pull request can't hide behind blank space. The shipped developer builds missing test tools.
 - **Stop pressed right after Allow no longer freezes a thread.** If Saffron was still saving your answer, the thread, and then closing Saffron, could hang for good. The same goes for an answer that failed to save in an unexpected way: the command is now refused, and you can go on.
 - **New worktrees work when git is set to write relative links.** With `worktree.useRelativePaths` on, a thread in a new worktree failed on its first turn. For a worktree made before this, run `git -c worktree.useRelativePaths=false worktree repair <its folder>` in the project.
 - **An answer that fails to start no longer leaves a thread working.** If something unexpected went wrong as a step began, or handed on to the next, the thread said Working until Saffron was restarted, and closing Saffron could hang. Now you can answer, send or retry again.
