@@ -322,7 +322,7 @@ public static class SandboxMessages
         "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. It is held by ";
 
     private const string HostSocketHeldTail =
-        "; closing that program lets commands run again. Until then other commands may still run, and this one can be tried again; the file tools still work.";
+        ". Closing that program lets commands run again; until then other commands may be refused too. The file tools still work.";
 
     /// <summary>The most characters of a program's name a refusal shows.</summary>
     public const int LongestProgramName = 32;

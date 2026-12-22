@@ -66,7 +66,7 @@ Two self-tests at once share a folder and could. A self-test that met the first 
    the socket is open, by design. The refusal no longer says that commands can't run on this machine: it says that Saffron could not be
    sure of keeping this command from other programs' sockets, that others may still run and that it can be tried again. It does not
    say that a socket *is* in the way, as the reason also stands for a list that could not be read. The program is named only
-   where it was before, in the user's row.
+   where it was before, in the user's row, which says that other commands may be refused too until it is closed.
 
 The mounts, the seccomp rules, the registry list and the time limits are unchanged, and there is still no host port.
 
@@ -92,6 +92,9 @@ The mounts, the seccomp rules, the registry list and the time limits are unchang
   inode, read after the start, say which file is there, not who made it: the program whose socket closed may have put an empty file of
   its own there in the same moment. And a file is removed by its name, never by its inode, so one written there between the look and the
   removal would be lost.
+- A self-test stopped while its own socket is open leaves the socket's file in the self-tests' folder, and nothing clears it. Each is
+  covered in later self-tests, so more than 1,024 covers in all would refuse every self-test, and so every command
+  (`host_socket_unsafe`, R-077), until the files are removed. Each takes a stop in the moment between the bind and the removal.
 - Runs of `Saffron.Sandbox.Tests` on one computer wait for each other on a file lock, as some of its tests leave a socket that refuses
   every command while it is open. Two runs at once are still proven by its two-process test, and by load runs with the lock off.
 - Not proven: the self-test's timeout has not been seen on a real machine; it is tested with a script that never ends.

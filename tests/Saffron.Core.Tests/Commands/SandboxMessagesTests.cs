@@ -21,7 +21,7 @@ public sealed class SandboxMessagesTests
         string message = SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3");
 
         message.ShouldBe(
-            "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. It is held by python3; closing that program lets commands run again. Until then other commands may still run, and this one can be tried again; the file tools still work.");
+            "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. It is held by python3. Closing that program lets commands run again; until then other commands may be refused too. The file tools still work.");
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class SandboxMessagesTests
     {
         string message = SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "evil\u202Ename" + new string('x', 40));
 
-        message.ShouldContain("held by evil\uFFFDname" + new string('x', 23) + ";");
+        message.ShouldContain("held by evil\uFFFDname" + new string('x', 23) + ". Closing");
     }
 
     [Theory]
