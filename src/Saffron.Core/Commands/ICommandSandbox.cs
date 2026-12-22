@@ -346,8 +346,8 @@ public static class SandboxMessages
     private const string GitFolderUnsafeText =
         "Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.";
 
-    /// <summary>PLACEHOLDER wording (ADR 0081): the row's, before the place, which is quoted (<see cref="Quoted"/>). The row draws these last two lines.</summary>
-    private const string GitFolderAtText = "\nA .git in this thread's folder is in the way. Its path there:\n";
+    /// <summary>PLACEHOLDER wording (ADR 0081): the row's, before its path (<see cref="PathLine"/>). The row draws these last two lines.</summary>
+    private const string GitFolderAtText = "\nA .git in this thread's folder is in the way.\n";
 
     private const char Elided = '\u2026';
 
@@ -388,24 +388,19 @@ public static class SandboxMessages
     /// <summary>The most characters of a socket's path a refusal shows, cut at the end and said to be.</summary>
     public const int LongestPath = 1024;
 
-    /// <summary>The most characters of a git folder's place a refusal shows, cut in the middle: where it starts and what it is both help.</summary>
-    public const int LongestPlace = 120;
-
     /// <summary>Marks that draw as a quote mark or could be taken for one: one inside a name would seem to end it.</summary>
     private const string QuoteMarks =
         "'\"`\u00AB\u00B4\u00BB\u02B9\u02BA\u02BB\u02BC\u02BD\u02C8\u02CA\u02CB\u05F3\u05F4\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u2032\u2033\u2035\u2036\u2039\u203A\u275B\u275C\u275D\u275E\u300C\u300D\uA78B\uA78C\uFF02\uFF07\uFF40";
 
     /// <summary>
     /// As <see cref="For(string)"/>; for a git folder that could not be protected (ADR 0081), with its path,
-    /// <paramref name="heldBy"/>, on a line of its own (<see cref="Quoted"/>).
+    /// <paramref name="heldBy"/>, on a line of its own (<see cref="PathLine"/>).
     /// </summary>
     public static string For(string reason, string? heldBy)
     {
         if (reason == SandboxReasons.GitFolderUnsafe && !string.IsNullOrEmpty(heldBy))
         {
-            // Cut first: half a character left by the cut is cleaned with the rest.
-            return GitFolderUnsafeText + GitFolderAtText
-                + Quoted(heldBy.Length > LongestPlace ? heldBy[..(LongestPlace / 2)] + Elided + heldBy[^((LongestPlace / 2) - 1)..] : heldBy);
+            return GitFolderUnsafeText + GitFolderAtText + PathLine("Its path there", heldBy);
         }
 
         return For(reason);
@@ -477,14 +472,21 @@ public static class SandboxMessages
             $"It is held by a program{(holder.Elsewhere ? " in a sandbox or container," : string.Empty)} which calls itself {program} (process {process}){(socket.OtherHolders switch { 0 => ".", 1 => ", and by 1 other.", _ => $", and by {others} others." })}",
             "A program chooses these names: go by the process id.",
             Until,
-            holder.Elsewhere
+            holder.Kind == SocketHolderKind.SaffronCommand
+                ? $"Another command that Saffron runs (process {process}) is in the way."
+                : holder.Elsewhere
                 ? $"Process {process}, in a sandbox or container, calls itself {program}"
                 : $"Process {process}, which calls itself {program}, is in the way.",
             (holder.Kind, socket.OtherHolders, holder.Elsewhere) switch
             {
+                // However many hold it: closing the session's, or one process of a command, is never what to do.
+                (SocketHolderKind.UserSession, _, _) => "It runs your desktop session: don't close it. Log out and in, then retry.",
+                (SocketHolderKind.SaffronCommand, _, _) => "Wait for it to end, or stop it in its thread, then try again.",
+                (_, 0, true) => $"Wait for it to end, or close process {process} or what runs it; try again.",
+                (_, 1, true) => $"Wait for them to end, or close process {process} and the 1 other.",
+                (_, _, true) => $"Wait for them to end, or close process {process} and the {others} others.",
                 (_, 1, _) => $"Close process {process} and the 1 other that holds it, then try again.",
                 (_, > 1, _) => $"Close process {process} and the {others} others that hold it, then try again.",
-                (_, _, true) => $"Close process {process}, or what runs it, then try again.",
                 (SocketHolderKind.DotnetBuildServer, _, _) => $"A .NET build server. Once it is idle, close process {process} and try again.",
                 (SocketHolderKind.DotnetTestRun, _, _) => $"Part of a .NET test run. Let it end or close process {process}; try again.",
                 _ => $"Close process {process}, then try again.",

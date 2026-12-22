@@ -670,13 +670,19 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
             IHostFiles files = _sources.Files(table);
             IReadOnlySet<HostDevice> devices = HostSockets.VisibleDevices(mounts, table, files);
+            IProcessTable processes = _sources.Processes(cancellationToken);
             try
             {
-                return (HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, _sources.Processes(), counts), table);
+                return (HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, processes, counts), table);
             }
             catch (SandboxStartException) when (listing < MostListings)
             {
                 // Listed again.
+            }
+            catch (SandboxStartException refused)
+            {
+                // Issue #31: who holds the socket is looked up here alone, once, as every process is read for it. A stop ends it.
+                throw HostSockets.Naming(refused, counts.Refused, processes);
             }
         }
     }

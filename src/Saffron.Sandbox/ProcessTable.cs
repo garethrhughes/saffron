@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Saffron.Core.Commands;
 
 namespace Saffron.Sandbox;
@@ -16,8 +17,8 @@ internal interface IProcessTable
     /// </summary>
     IReadOnlyList<SocketOwner> OwnersOf(uint socketInode);
 
-    /// <summary>What the process is, by its command line, for the user's row (issue #31); <see cref="SocketHolderKind.Program"/> when it cannot be read.</summary>
-    SocketHolderKind KindOf(uint process);
+    /// <summary>What the holder is, for the user's row (issue #31); <see cref="SocketHolderKind.Program"/> when that cannot be read.</summary>
+    SocketHolderKind KindOf(SocketOwner owner);
 }
 
 /// <summary>
@@ -29,7 +30,10 @@ internal interface IProcessTable
 /// </summary>
 /// <param name="proc">Where <c>/proc</c> is; a test lays out its own.</param>
 /// <param name="list">Lists the folders of <paramref name="proc"/>; a test makes it fail.</param>
-internal sealed class SystemProcessTable(string proc = "/proc", Func<string, IEnumerable<string>>? list = null) : IProcessTable
+/// <param name="self">Saffron's own process id; a test gives its own.</param>
+/// <param name="stop">Ends the reading of the processes: a stop never waits for it.</param>
+internal sealed partial class SystemProcessTable(
+    string proc = "/proc", Func<string, IEnumerable<string>>? list = null, uint? self = null, CancellationToken stop = default) : IProcessTable
 {
     private Dictionary<uint, List<SocketOwner>>? _owners;
 
@@ -42,11 +46,76 @@ internal sealed class SystemProcessTable(string proc = "/proc", Func<string, IEn
     /// <summary>The most of a command line read: what tells a .NET server is at its start.</summary>
     private const int MostOfCommandLine = 16 * 1024;
 
-    public SocketHolderKind KindOf(uint process)
+    /// <summary>
+    /// In another mount namespace, only its parents are asked: a process there, a command's own among them, says what it likes
+    /// of itself. Here, the user's session by its control group, which systemd set and no command can change; then .NET's by its
+    /// command line.
+    /// </summary>
+    public SocketHolderKind KindOf(SocketOwner owner)
+    {
+        if (!owner.InOurMountNamespace)
+        {
+            return StartedBySaffron(owner.Process) ? SocketHolderKind.SaffronCommand : SocketHolderKind.Program;
+        }
+
+        string folder = Path.Combine(proc, owner.Process.ToString(CultureInfo.InvariantCulture));
+        return InSession(folder) ? SocketHolderKind.UserSession : DotnetKindOf(folder);
+    }
+
+    /// <summary>
+    /// The user's own systemd, or a service in its <c>session.slice</c>, where a desktop started by systemd has what the session
+    /// needs. A session started otherwise (a login's own scope) holds the user's programs too, so it tells nothing.
+    /// </summary>
+    [GeneratedRegex(@"^(0:|\d+:name=systemd):/user\.slice/user-(?<user>\d+)\.slice/user@\k<user>\.service/(init\.scope|session\.slice/.+)$", RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant)]
+    private static partial Regex SessionGroup { get; }
+
+    private static bool InSession(string process)
     {
         try
         {
-            using FileStream file = File.OpenRead(Path.Combine(proc, process.ToString(CultureInfo.InvariantCulture), "cmdline"));
+            return File.ReadLines(Path.Combine(process, "cgroup")).Any(line => SessionGroup.IsMatch(line));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Saffron is among its parents. A command cannot leave them: one whose parent ends goes to the first process of its own namespace.</summary>
+    private bool StartedBySaffron(uint process)
+    {
+        uint saffron = self ?? (uint)Environment.ProcessId;
+        HashSet<uint> seen = [];
+        for (uint? each = ParentOf(process); each is uint parent && parent > 1 && seen.Add(parent); each = ParentOf(parent))
+        {
+            if (parent == saffron)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private uint? ParentOf(uint process)
+    {
+        const string Field = "PPid:";
+        try
+        {
+            string? line = File.ReadLines(Path.Combine(proc, process.ToString(CultureInfo.InvariantCulture), "status")).FirstOrDefault(each => each.StartsWith(Field, StringComparison.Ordinal));
+            return line is not null && uint.TryParse(line.AsSpan(Field.Length).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out uint parent) ? parent : null;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static SocketHolderKind DotnetKindOf(string process)
+    {
+        try
+        {
+            using FileStream file = File.OpenRead(Path.Combine(process, "cmdline"));
             byte[] start = new byte[MostOfCommandLine];
             int length = file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
 
@@ -67,6 +136,7 @@ internal sealed class SystemProcessTable(string proc = "/proc", Func<string, IEn
         {
             foreach (string process in (list ?? Directory.EnumerateDirectories)(proc))
             {
+                stop.ThrowIfCancellationRequested();
                 if (!uint.TryParse(Path.GetFileName(process), NumberStyles.None, CultureInfo.InvariantCulture, out uint id))
                 {
                     continue;

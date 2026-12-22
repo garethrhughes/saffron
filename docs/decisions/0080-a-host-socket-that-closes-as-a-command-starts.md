@@ -78,6 +78,13 @@ Two self-tests at once share a folder and could. A self-test that met the first 
      More sockets than can be covered are counted, with one of them. No line says to run `dotnet build-server shutdown`: `dotnet` takes its
      SDK from a `global.json` in or above the folder, whose `sdk.paths` can name a folder in the project, so an agent could have its own code
      run as the user.
+   - *What must not be closed.* A holder in the user's own login session (the session bus, the compositor, Xwayland) is said to be that, and
+     the row says to log out and in. It is known by its control group (`user@<uid>.service`, its `init.scope` or `session.slice`), which
+     systemd sets and no command can change, and only in Saffron's own mount namespace; never by its name. A desktop not started by systemd
+     keeps its session in the login's own scope with the user's programs, so it is not known, and the row is the plain one. A holder in another
+     mount namespace can be waited for. One that has Saffron among its parents is said to be another command that Saffron runs. When
+     several hold the socket, the one that must not be closed is the one named.
+   - *When.* Who holds it is looked up once, after the last listing has failed, as every process is read for it; a stop ends the look.
    - *Names are somebody else's words.* A program chooses its own name and its socket's, and a name can hold a sentence, so where it stands protects nothing by
      itself. Each is quoted, with every quote mark and hidden character in it, a line break too, drawn as U+FFFD, and is said to be what the program or its
      maker gave; the user is pointed to the process id, which is the kernel's. A holder in another mount namespace is said to be in a
@@ -86,7 +93,8 @@ Two self-tests at once share a folder and could. A self-test that met the first 
    - *A file to delete* is given by its path in the project, or whole when it lies outside, and is never cut in the middle, which could read
      as another file's: past 1,024 characters it is cut at the end and said to be.
 
-   The agent is told the reason alone. When no one socket is at fault (a list or folder that could not be read), the row says what the agent is told.
+   The agent is told the reason alone. When the host is at fault and not a socket (a list, a folder or the
+   processes could not be read, or the kernel does not say which mount a file is on), the row says what the agent is told.
 8. **A socket file nothing listens on is still covered, and counted** (issue #31 asked whether it need be). Outside the working folder and
    its work tree a left-over file already costs nothing: the kernel's list has no socket for it, so it is neither covered nor counted, and the
    2,400 in `/tmp` could not refuse a command. In the folders that are walked each is one cover of 1,024. Leaving those out would loosen

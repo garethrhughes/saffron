@@ -123,14 +123,101 @@ public sealed class ProcessTableTests : IDisposable
         Process(100, Ours, "any", 9001);
         File.WriteAllText(Path.Combine(_proc, "100", "cmdline"), string.Concat(arguments.Select(argument => argument + "\0")));
 
-        new SystemProcessTable(_proc).KindOf(100).ShouldBe(kind);
+        new SystemProcessTable(_proc).KindOf(new SocketOwner(true, "any", 100)).ShouldBe(kind);
     }
 
     [Fact]
     public void A_process_whose_command_line_cannot_be_read_is_only_a_program()
     {
-        new SystemProcessTable(_proc).KindOf(100).ShouldBe(SocketHolderKind.Program);
+        new SystemProcessTable(_proc).KindOf(new SocketOwner(true, "any", 100)).ShouldBe(SocketHolderKind.Program);
     }
+
+    private const string User = "/user.slice/user-1000.slice/user@1000.service";
+
+    [Theory]
+    [InlineData(true, "0::" + User + "/session.slice/dbus.service")]
+    [InlineData(true, "0::" + User + "/session.slice/org.gnome.Shell@wayland.service")]
+    [InlineData(true, "0::" + User + "/init.scope")]
+    [InlineData(true, "12:pids:/x\n1:name=systemd:" + User + "/session.slice/dbus.service")]
+    [InlineData(false, "0::" + User + "/app.slice/kitty-1.scope")]
+    [InlineData(false, "0::" + User + "/app.slice/a.scope/session.slice/x.service")]
+    [InlineData(false, "0::" + User + "/session.slice")]
+    [InlineData(false, "0::/user.slice/user-1000.slice/session-3.scope")]
+    [InlineData(false, "0::/user.slice/user-1000.slice/user@1001.service/session.slice/x.service")]
+    [InlineData(false, "3:pids:" + User + "/session.slice/dbus.service")]
+    [InlineData(false, "0::/")]
+    public void The_users_session_is_known_by_its_control_group(bool session, string groups)
+    {
+        Process(100, Ours, "dbus-daemon", 9001);
+        File.WriteAllText(Path.Combine(_proc, "100", "cgroup"), groups + "\n");
+
+        SystemProcessTable table = new(_proc);
+
+        table.KindOf(new SocketOwner(true, "dbus-daemon", 100)).ShouldBe(session ? SocketHolderKind.UserSession : SocketHolderKind.Program);
+        table.KindOf(new SocketOwner(false, "dbus-daemon", 100)).ShouldBe(SocketHolderKind.Program, "not in another mount namespace");
+    }
+
+    [Fact]
+    public void A_name_alone_is_never_the_users_session()
+    {
+        Process(100, Ours, "systemd", 9001);
+
+        new SystemProcessTable(_proc).KindOf(new SocketOwner(true, "systemd", 100)).ShouldBe(SocketHolderKind.Program);
+    }
+
+    [Theory]
+    [InlineData(50, SocketHolderKind.SaffronCommand)]
+    [InlineData(51, SocketHolderKind.Program)]
+    public void A_process_in_a_sandbox_is_saffrons_when_saffron_is_among_its_parents(int saffron, SocketHolderKind kind)
+    {
+        Parent(100, 90);
+        Parent(90, 50);
+        Parent(50, 1);
+
+        // What it says of itself counts for nothing.
+        File.WriteAllText(Path.Combine(_proc, "100", "cmdline"), "VBCSCompiler\0");
+
+        new SystemProcessTable(_proc, self: (uint)saffron).KindOf(new SocketOwner(false, "node", 100)).ShouldBe(kind);
+    }
+
+    [Fact]
+    public void Parents_that_go_round_end()
+    {
+        Parent(100, 90);
+        Parent(90, 100);
+
+        new SystemProcessTable(_proc, self: 50).KindOf(new SocketOwner(false, "node", 100)).ShouldBe(SocketHolderKind.Program);
+    }
+
+    [Fact]
+    public void A_stop_while_the_processes_are_read_ends_it()
+    {
+        Self(Ours);
+        using CancellationTokenSource stop = new();
+        int given = 0;
+
+        Should.Throw<OperationCanceledException>(() => new SystemProcessTable(_proc, list: _ => Listing(), stop: stop.Token).OwnersOf(9001));
+
+        given.ShouldBe(2);
+
+        IEnumerable<string> Listing()
+        {
+            for (int pid = 100; pid < 110; pid++)
+            {
+                if (++given == 2)
+                {
+                    stop.Cancel();
+                }
+
+                yield return Path.Combine(_proc, pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+    }
+
+    private void Parent(int pid, int parent) =>
+        File.WriteAllText(
+            Path.Combine(Directory.CreateDirectory(Path.Combine(_proc, pid.ToString(System.Globalization.CultureInfo.InvariantCulture))).FullName, "status"),
+            $"Name:\tx\nPid:\t{pid}\nPPid:\t{parent}\n");
 
     private static IEnumerable<string> PartWay(string folder)
     {

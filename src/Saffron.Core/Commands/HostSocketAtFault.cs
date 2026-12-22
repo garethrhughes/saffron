@@ -15,11 +15,20 @@ public enum SocketHolderKind
 
     /// <summary>Part of a .NET test run: no command of .NET's ends it but the run's own end.</summary>
     DotnetTestRun,
+
+    /// <summary>
+    /// Part of the user's login session (the session bus, the compositor, Xwayland): closing it can end the session and lose
+    /// work. Known by where the kernel says it runs, never by its name, which any program can take.
+    /// </summary>
+    UserSession,
+
+    /// <summary>In the sandbox of another command this Saffron runs, known by its parents: it ends with that command.</summary>
+    SaffronCommand,
 }
 
 /// <summary>A program holding the socket. Its process id is the kernel's; its name and command line are its own, or its maker's, words.</summary>
 /// <param name="Program">What it calls itself (<c>comm</c>), raw.</param>
-/// <param name="Kind">What its command line says it is; only ever <see cref="SocketHolderKind.Program"/> with <paramref name="Elsewhere"/>.</param>
+/// <param name="Kind">What its command line says it is; with <paramref name="Elsewhere"/>, only ever <see cref="SocketHolderKind.Program"/> or <see cref="SocketHolderKind.SaffronCommand"/>.</param>
 /// <param name="Elsewhere">It is in another mount namespace than Saffron: in a sandbox or a container.</param>
 public sealed record SocketHolder(string Program, uint Process, SocketHolderKind Kind, bool Elsewhere = false);
 

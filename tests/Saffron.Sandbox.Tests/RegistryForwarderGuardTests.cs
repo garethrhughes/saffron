@@ -25,11 +25,14 @@ public sealed class RegistryForwarderGuardTests : IDisposable
 
     private const string NothingAdded = "P=none|none|none\n";
 
-    private readonly SandboxRig _rig = new(hideSharedFolders: false);
+    private readonly SandboxRig _rig;
 
     public RegistryForwarderGuardTests()
     {
         Assert.SkipWhen(SandboxRig.BuiltAppForwarder.Value is null, "The app head is not built, so there is no forwarder: build Saffron.slnx first.");
+
+        // After the skip: a test class whose constructor skips is never disposed, and its rig would be left in /var/tmp.
+        _rig = new SandboxRig(hideSharedFolders: false);
     }
 
     public void Dispose() => _rig.Dispose();

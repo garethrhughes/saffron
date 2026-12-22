@@ -62,7 +62,11 @@ public sealed class SandboxMessagesTests
         { "one", Held("/s", "python3"), "Process 4242, which calls itself 'python3', is in the way.", "Close process 4242, then try again." },
         { "two", Held("/s", "nginx") with { OtherHolders = 1 }, "Process 4242, which calls itself 'nginx', is in the way.", "Close process 4242 and the 1 other that holds it, then try again." },
         { "four", Held("/s", "nginx") with { OtherHolders = 3 }, "Process 4242, which calls itself 'nginx', is in the way.", "Close process 4242 and the 3 others that hold it, then try again." },
-        { "elsewhere", Held("/s", "node", elsewhere: true), "Process 4242, in a sandbox or container, calls itself 'node'", "Close process 4242, or what runs it, then try again." },
+        { "elsewhere", Held("/s", "node", elsewhere: true), "Process 4242, in a sandbox or container, calls itself 'node'", "Wait for it to end, or close process 4242 or what runs it; try again." },
+        { "two elsewhere", Held("/s", "node", elsewhere: true) with { OtherHolders = 1 }, "Process 4242, in a sandbox or container, calls itself 'node'", "Wait for them to end, or close process 4242 and the 1 other." },
+        { "four elsewhere", Held("/s", "node", elsewhere: true) with { OtherHolders = 3 }, "Process 4242, in a sandbox or container, calls itself 'node'", "Wait for them to end, or close process 4242 and the 3 others." },
+        { "session", Held("/s", "dbus-daemon", SocketHolderKind.UserSession) with { OtherHolders = 1 }, "Process 4242, which calls itself 'dbus-daemon', is in the way.", "It runs your desktop session: don't close it. Log out and in, then retry." },
+        { "saffron's", Held("/s", "node", SocketHolderKind.SaffronCommand, elsewhere: true) with { OtherHolders = 3 }, "Another command that Saffron runs (process 4242) is in the way.", "Wait for it to end, or stop it in its thread, then try again." },
         { "build server", Held("/s", "MSBuild", SocketHolderKind.DotnetBuildServer), "Process 4242, which calls itself 'MSBuild', is in the way.", "A .NET build server. Once it is idle, close process 4242 and try again." },
         { "test run", Held("/s", "dotnet", SocketHolderKind.DotnetTestRun), "Process 4242, which calls itself 'dotnet', is in the way.", "Part of a .NET test run. Let it end or close process 4242; try again." },
         { "unseen", new HostSocketAtFault("/s"), "A socket is in the way, and Saffron can't see which program holds it.", "If you know which one does, close it, then try again." },
@@ -203,22 +207,17 @@ public sealed class SandboxMessagesTests
     public void A_git_folder_refusal_says_where_it_is_to_the_user()
     {
         SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git")
-            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + "\nA .git in this thread's folder is in the way. Its path there:\n'deep/sub/.git'");
+            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + "\nA .git in this thread's folder is in the way.\nIts path there: 'deep/sub/.git'");
     }
 
     [Fact]
-    public void The_place_of_a_git_folder_is_cleaned_of_hidden_characters_and_cut_in_the_middle()
+    public void The_path_of_a_git_folder_is_whole_or_cut_at_its_end_and_said_to_be()
     {
-        string message = SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "a\n\u202E'b" + new string('x', 300) + "/.git");
+        string LastLine(string path) => SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: path).Split('\n')[^1];
+        string whole = "a\n\u202E'b" + new string('x', SandboxMessages.LongestPath - 10) + "/.git";
 
-        string shown = message.Split('\n')[^1];
-        shown.ShouldStartWith("'");
-        shown.ShouldEndWith("'");
-        shown = shown[1..^1];
-        shown.Length.ShouldBe(SandboxMessages.LongestPlace);
-        shown.ShouldStartWith("a\uFFFD\uFFFD\uFFFDbx");
-        shown.ShouldContain("x\u2026x");
-        shown.ShouldEndWith("x/.git");
+        LastLine(whole).ShouldBe("Its path there: '" + whole.Replace("\n\u202E'", "\uFFFD\uFFFD\uFFFD", StringComparison.Ordinal) + "'");
+        LastLine(new string('p', SandboxMessages.LongestPath + 1)).ShouldBe("Its path there begins: '" + new string('p', SandboxMessages.LongestPath) + "\u2026'");
     }
 
     [Fact]

@@ -286,6 +286,54 @@ public sealed class ClosingSocketProbeTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Who_holds_a_socket_is_looked_up_once_after_the_last_listing_and_a_stop_ends_it(bool stopped)
+    {
+        // Reading every process took most of a refusal's time when it was done for each listing.
+        using CancellationTokenSource stop = new();
+        using Socket socket = Nameless(out string path);
+        HostSocketSources host = TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] });
+        int dumps = 0;
+        List<int> readAt = [];
+        HostSocketSources sources = host with
+        {
+            Dump = request =>
+            {
+                dumps++;
+                return host.Dump(request);
+            },
+            Processes = token => new SystemProcessTable(list: Listing, stop: token),
+        };
+        CommandRunner runner = new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, sources), NullLogger.Instance);
+
+        Task<CommandResult> run = runner.RunAsync(_rig.Policy, "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, stop.Token);
+        if (stopped)
+        {
+            await Should.ThrowAsync<OperationCanceledException>(() => run);
+        }
+        else
+        {
+            CommandResult result = await run;
+            (result.SandboxFailure, result.Detail?.Socket?.Name, result.Detail?.Socket?.Holder?.Process).ShouldBe((SandboxReasons.HostSocketUnsafe, path, (uint)Environment.ProcessId), result.ForModel);
+        }
+
+        // Two dumps for each listing, and two more that ask again.
+        readAt.ShouldBe([4 * LinuxCommandSandbox.MostListings]);
+
+        IEnumerable<string> Listing(string proc)
+        {
+            readAt.Add(dumps);
+            if (stopped)
+            {
+                stop.Cancel();
+            }
+
+            return Directory.EnumerateDirectories(proc);
+        }
+    }
+
+    [Theory]
     [InlineData(10)]
     [InlineData(11)]
     public async Task A_stop_while_the_last_listing_asks_whether_a_socket_has_closed_is_a_stop(int stopsAtDump)

@@ -51,9 +51,9 @@ public sealed class UnixSocketProbeTests : IDisposable
     /// A host process that listens (<see cref="ListenAtFirstArgument"/>) and prints <c>ready</c> once it does; returned
     /// when it has; killed when the test ends. For a name .NET cannot bind (not UTF-8) or a listener in another namespace.
     /// </summary>
-    private async Task HelperAsync(string program, params string[] arguments)
+    private async Task<Process> HelperAsync(string program, params string[] arguments)
     {
-        ProcessStartInfo start = new(program) { RedirectStandardOutput = true };
+        ProcessStartInfo start = new(program) { RedirectStandardInput = true, RedirectStandardOutput = true };
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
@@ -62,10 +62,27 @@ public sealed class UnixSocketProbeTests : IDisposable
         Process helper = Process.Start(start)!;
         _helpers.Add(helper);
         (await helper.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken)).ShouldBe("ready");
+        return helper;
+    }
+
+    /// <summary>
+    /// The end of each helper's script: it waits for its input to end, which the kernel sees to when the test process ends, however
+    /// it ends. One that slept outlived a run that was killed, and its socket then refused every command on the computer (issue #31).
+    /// </summary>
+    private const string UntilTheTestsEnd = "\n__import__('sys').stdin.read()";
+
+    [Fact]
+    public async Task A_listening_helper_ends_when_the_test_process_no_longer_holds_its_input()
+    {
+        Process helper = await HelperAsync("python3", "-c", ListenAtFirstArgument, Path.Combine(_rig.Root, "helper.sock"));
+
+        helper.StandardInput.Close();
+
+        await helper.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(SandboxRig.HangGuard, TestContext.Current.CancellationToken);
     }
 
     private const string ListenAtFirstArgument =
-        "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(os.fsencode(sys.argv[1]) if not sys.argv[1].startswith('raw:') else bytes.fromhex(sys.argv[1][4:]))\ns.listen(1)\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+        "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(os.fsencode(sys.argv[1]) if not sys.argv[1].startswith('raw:') else bytes.fromhex(sys.argv[1][4:]))\ns.listen(1)\nprint('ready',flush=True)" + UntilTheTestsEnd;
 
     /// <summary>A command that tries to connect to <paramref name="address"/> (a NUL first for an abstract name) and says how it went.</summary>
     private Task<CommandResult> ConnectAsync(string address) => _rig.ShAsync(
@@ -163,7 +180,7 @@ public sealed class UnixSocketProbeTests : IDisposable
         try
         {
             const string BindThenMove =
-                "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen(1)\nos.rename(sys.argv[1],sys.argv[2])\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+                "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen(1)\nos.rename(sys.argv[1],sys.argv[2])\nprint('ready',flush=True)" + UntilTheTestsEnd;
             await HelperAsync("python3", "-c", BindThenMove, Path.Combine(staging, "bound.sock"), Path.Combine(Shown("moved-by-python"), "moved.sock"));
 
             CommandResult result = await _rig.ShAsync("echo ran");
@@ -217,7 +234,7 @@ public sealed class UnixSocketProbeTests : IDisposable
     {
         // The name the dump gives is "/proc/self/fd/N/viafd.sock": the binding process's descriptor, meaningless to Saffron.
         const string ThroughDescriptor =
-            "import socket,sys,os\nfd=os.open(sys.argv[1],os.O_RDONLY|os.O_DIRECTORY)\ns=socket.socket(socket.AF_UNIX)\ns.bind('/proc/self/fd/%d/viafd.sock' % fd)\ns.listen(1)\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+            "import socket,sys,os\nfd=os.open(sys.argv[1],os.O_RDONLY|os.O_DIRECTORY)\ns=socket.socket(socket.AF_UNIX)\ns.bind('/proc/self/fd/%d/viafd.sock' % fd)\ns.listen(1)\nprint('ready',flush=True)" + UntilTheTestsEnd;
         await HelperAsync("python3", "-c", ThroughDescriptor, Shown("through-proc"));
 
         (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
@@ -291,7 +308,7 @@ public sealed class UnixSocketProbeTests : IDisposable
     // name is behind it, so it tells nothing; the holder, here in Saffron's own mount namespace, refuses the command.
 
     private const string BindMoveLock =
-        "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen(1)\nos.rename(sys.argv[1],sys.argv[2])\nos.chmod(os.path.dirname(sys.argv[1]),0)\nprint('ready',flush=True)\n__import__('time').sleep(3600)";
+        "import socket,sys,os\ns=socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen(1)\nos.rename(sys.argv[1],sys.argv[2])\nos.chmod(os.path.dirname(sys.argv[1]),0)\nprint('ready',flush=True)" + UntilTheTestsEnd;
 
     [Fact]
     public async Task A_host_socket_moved_out_of_a_hidden_folder_then_locked_refuses_the_command_naming_its_holder()
@@ -523,7 +540,7 @@ public sealed class UnixSocketProbeTests : IDisposable
         // Review of round 2: "path too long" must never count as unreachable. The probe goes into the folder and connects by
         // the socket's own name; run outside any sandbox it reaches the listener.
         string folder = Directory.CreateDirectory(Path.Combine(_rig.Root, new string('l', 120))).FullName;
-        await HelperAsync("python3", "-c", "import socket,os,sys\nos.chdir(sys.argv[1])\ns=socket.socket(socket.AF_UNIX)\ns.bind('s')\ns.listen(1)\nprint('ready',flush=True)\n__import__('time').sleep(3600)", folder);
+        await HelperAsync("python3", "-c", "import socket,os,sys\nos.chdir(sys.argv[1])\ns=socket.socket(socket.AF_UNIX)\ns.bind('s')\ns.listen(1)\nprint('ready',flush=True)" + UntilTheTestsEnd, folder);
         string target = Path.Combine(folder, "s");
         string probe = tool == "python3"
             ? "python3 -c " + LinuxCommandSandbox.PythonSocketProbe + " '" + target + "'"

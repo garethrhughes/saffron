@@ -26,7 +26,7 @@ internal static class TestRunner
     /// out too, which can only fail a probe, never pass one.
     /// </summary>
     public static HostSocketSources Sources(HostSocketSources sources) =>
-        sources with { Processes = static () => new SystemProcessTable(list: Without(Ancestors.Value)) };
+        sources with { Processes = static stop => new SystemProcessTable(list: Without(Ancestors.Value), stop: stop) };
 
     /// <summary>Each parent of <paramref name="pid"/> in turn, up to init or the first whose parent cannot be read.</summary>
     public static IReadOnlySet<int> AncestorsOf(int pid, Func<int, int?> parentOf)

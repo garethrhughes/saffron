@@ -65,7 +65,7 @@ internal static class HostSockets
     /// </summary>
     /// <param name="processes">Who holds a socket (<see cref="IProcessTable"/>); null: no one can be found, and a socket
     /// named in a hidden place that is not there alone refuses the command.</param>
-    /// <param name="counts">Told how many places are covered so far, for the log of a refusal (issue #31).</param>
+    /// <param name="counts">Told how many places are covered so far, for the log of a refusal, and the socket it is for (issue #31).</param>
     public static IReadOnlyList<string> Covers(
         IReadOnlyList<string> mounts,
         IReadOnlyList<DiagSocket> sockets,
@@ -82,7 +82,8 @@ internal static class HostSockets
         List<(string Target, string? Source)> laid = Laid(mounts);
         List<(string Target, string? Source)> raw = [.. laid.Select(mount => (Raw(mount.Target), mount.Source is null ? null : Raw(mount.Source)))];
         SortedSet<string> covers = new(StringComparer.Ordinal);
-        Dictionary<(string Name, uint Inode, HostDevice Device), IReadOnlyList<string>?> looked = [];
+        counts?.Refused = null;
+        Dictionary<(string Name, uint Inode, HostDevice Device), (IReadOnlyList<string> Places, SandboxStartException? Problem)> looked = [];
         foreach (DiagSocket socket in sockets)
         {
             // Only a socket with a file can be reached by a path; an abstract or unnamed one has none. An accepted connection
@@ -104,13 +105,13 @@ internal static class HostSockets
             if (Hidden(raw, name))
             {
                 DiagSocket hidden = socket;
-                covers.UnionWith(Unless(() => ThroughHidden(laid, hidden, files, processes), hidden, stillListed, processes));
+                covers.UnionWith(Unless(() => ThroughHidden(laid, hidden, files, processes), hidden, stillListed, counts));
                 counts?.Covered = covers.Count;
                 continue;
             }
 
             DiagSocket listed = socket;
-            covers.UnionWith(Unless(() => PlacesOnce(looked, laid, Readable(name), listed, files, processes), listed, stillListed, processes));
+            covers.UnionWith(Unless(() => PlacesOnce(looked, laid, Readable(name), listed, files, processes), listed, stillListed, counts));
             counts?.Covered = covers.Count;
         }
 
@@ -324,11 +325,11 @@ internal static class HostSockets
 
     /// <summary>
     /// <see cref="Places"/>, looked for once for each name and file: a listener and its connections, thousands on a busy service,
-    /// have one between them. Only what does not depend on who holds the socket is kept: where it is, or (null) that it was not
+    /// have one between them. Only what does not depend on who holds the socket is kept: where it is, or why it was not
     /// found. Each socket not found is still asked about by itself (<see cref="Unless"/>).
     /// </summary>
     private static IReadOnlyList<string> PlacesOnce(
-        Dictionary<(string Name, uint Inode, HostDevice Device), IReadOnlyList<string>?> looked,
+        Dictionary<(string Name, uint Inode, HostDevice Device), (IReadOnlyList<string> Places, SandboxStartException? Problem)> looked,
         List<(string Target, string? Source)> laid,
         string name,
         DiagSocket socket,
@@ -336,9 +337,9 @@ internal static class HostSockets
         IProcessTable? processes)
     {
         (string, uint, HostDevice) one = (name, socket.FileInode!.Value, socket.FileDevice!.Value);
-        if (looked.TryGetValue(one, out IReadOnlyList<string>? known))
+        if (looked.TryGetValue(one, out (IReadOnlyList<string> Places, SandboxStartException? Problem) known))
         {
-            return known ?? throw Unsafe();
+            return known.Problem is null ? known.Places : throw new SandboxStartException(known.Problem.Reason, known.Problem) { Socket = known.Problem.Socket };
         }
 
         try
@@ -346,20 +347,23 @@ internal static class HostSockets
             IReadOnlyList<string> places = [.. Places(laid, name, socket, files, processes)];
             if (places.Count > 0)
             {
-                looked[one] = places;
+                looked[one] = (places, null);
             }
 
             return places;
         }
         catch (SandboxStartException problem) when (problem.HeldBy is null)
         {
-            looked[one] = null;
+            looked[one] = ([], problem);
             throw;
         }
     }
 
-    /// <summary>Where the socket is covered; none when it cannot be placed and has closed since the dump. One still open refuses the command, named (<see cref="AtFault"/>).</summary>
-    private static IEnumerable<string> Unless(Func<IEnumerable<string>> places, DiagSocket socket, Func<DiagSocket, bool>? stillListed, IProcessTable? processes)
+    /// <summary>
+    /// Where the socket is covered; none when it cannot be placed and has closed since the dump. One still open refuses the
+    /// command, and <paramref name="counts"/> is told which when the socket is at fault, not the host (<see cref="Unsafe"/>).
+    /// </summary>
+    private static IEnumerable<string> Unless(Func<IEnumerable<string>> places, DiagSocket socket, Func<DiagSocket, bool>? stillListed, SocketCounts? counts)
     {
         try
         {
@@ -373,22 +377,46 @@ internal static class HostSockets
                 return [];
             }
 
-            HostSocketAtFault fault = AtFault(socket, processes);
-            throw new SandboxStartException(problem.Reason, problem) { HeldBy = fault.Holder?.Program, Socket = fault };
+            counts?.Refused = problem.Socket is null ? null : socket;
+            throw;
         }
     }
 
     /// <summary>
-    /// What the user's row says of a socket that refused the command (issue #31): the name it was made with, and who holds it, in
-    /// any mount namespace, Saffron's own first. It decides nothing: processes that cannot be read leave the holder out.
+    /// The refusal as the user's row tells it (issue #31): the name the socket was made with, and who holds it. For the last
+    /// refusal of a start only, as every process is read for it. A refusal the host is to blame for, not a socket (a file whose
+    /// mount the kernel does not say, a folder that cannot be read), names none, and the row says what the agent is told.
+    /// </summary>
+    public static SandboxStartException Naming(SandboxStartException refused, DiagSocket? socket, IProcessTable? processes)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        if (socket is null)
+        {
+            return new SandboxStartException(refused.Reason, refused);
+        }
+
+        HostSocketAtFault fault = AtFault(socket, processes);
+        return new SandboxStartException(refused.Reason, refused) { HeldBy = fault.Holder?.Program, Socket = fault };
+    }
+
+    /// <summary>
+    /// The socket and its holder, in any mount namespace, Saffron's own first; of those, part of the user's session first, as
+    /// closing it does harm. It decides nothing: processes that cannot be read leave the holder out.
     /// </summary>
     private static HostSocketAtFault AtFault(DiagSocket socket, IProcessTable? processes)
     {
         HostSocketAtFault fault = new(Encoding.UTF8.GetString(socket.Name!));
-        List<SocketOwner> owners;
+        if (processes is null)
+        {
+            return fault;
+        }
+
+        List<(SocketOwner Owner, SocketHolderKind Kind)> owners;
         try
         {
-            owners = [.. (processes?.OwnersOf(socket.SocketInode) ?? []).OrderByDescending(owner => owner.InOurMountNamespace)];
+            owners = [.. processes.OwnersOf(socket.SocketInode).Select(owner => (owner, processes.KindOf(owner)))
+                .OrderByDescending(each => each.owner.InOurMountNamespace)
+                .ThenByDescending(each => each.Item2 is SocketHolderKind.UserSession or SocketHolderKind.SaffronCommand)];
         }
         catch (SandboxStartException)
         {
@@ -400,9 +428,7 @@ internal static class HostSockets
             return fault;
         }
 
-        // What a process in a sandbox or container, a command's own among them, says it is counts for nothing.
-        SocketOwner first = owners[0];
-        SocketHolderKind kind = first.InOurMountNamespace ? processes!.KindOf(first.Process) : SocketHolderKind.Program;
+        (SocketOwner first, SocketHolderKind kind) = owners[0];
         return fault with { Holder = new SocketHolder(first.Command, first.Process, kind, Elsewhere: !first.InOurMountNamespace), OtherHolders = owners.Count - 1 };
     }
 
@@ -423,7 +449,7 @@ internal static class HostSockets
         HostDevice device = socket.FileDevice!.Value;
         if (name.AsSpan().StartsWith("/proc/"u8))
         {
-            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = HolderHere(processes, socket.SocketInode) };
+            throw Unsafe();
         }
 
         if (Shown(laid, name, files) is string shown)
@@ -471,9 +497,13 @@ internal static class HostSockets
             throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
         }
 
-        return blocking is not EntryStat folder || folder.Uid == files.User
-            ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = HolderHere(processes, socket.SocketInode) }
-            : Held(processes, socket.SocketInode);
+        if (blocking is not EntryStat folder)
+        {
+            throw Unsafe();
+        }
+
+        // The folder is at fault here, not the socket.
+        return folder.Uid == files.User ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) : Held(processes, socket.SocketInode);
     }
 
     /// <summary>
@@ -488,7 +518,7 @@ internal static class HostSockets
         }
 
         return HolderHere(processes, socketInode) is string holder
-            ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = holder }
+            ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { HeldBy = holder, Socket = ToBeNamed }
             : [];
     }
 
@@ -569,16 +599,20 @@ internal static class HostSockets
         }
         catch (DecoderFallbackException failure)
         {
-            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure) { Socket = ToBeNamed };
         }
 
         return text.Length == 0 || text.Any(char.IsControl) ? throw Unsafe() : text;
     }
 
-    private static SandboxStartException Unsafe() => new(SandboxReasons.HostSocketUnsafe);
+    /// <summary>Marks a refusal that is the socket's own doing; <see cref="Naming"/> puts the socket in its place.</summary>
+    private static readonly HostSocketAtFault ToBeNamed = new(string.Empty);
+
+    /// <summary>The socket is at fault: its name, or where its file is. A refusal without this mark is the host's fault: something could not be read.</summary>
+    private static SandboxStartException Unsafe() => new(SandboxReasons.HostSocketUnsafe) { Socket = ToBeNamed };
 }
 
-/// <summary>Issue #31: what one look at the host's sockets met, for the log of a refusal: counts only.</summary>
+/// <summary>Issue #31: what one look at the host's sockets met. The counts are for the log of a refusal; the socket never is.</summary>
 internal sealed class SocketCounts
 {
     /// <summary>Unix sockets the host's list held, of every kind, reachable or not.</summary>
@@ -589,4 +623,7 @@ internal sealed class SocketCounts
 
     /// <summary>Places found to cover, up to the refusal.</summary>
     public int Covered { get; set; }
+
+    /// <summary>The socket that refused the command, when one is at fault, for the user's row (<see cref="HostSockets.Naming"/>).</summary>
+    public DiagSocket? Refused { get; set; }
 }

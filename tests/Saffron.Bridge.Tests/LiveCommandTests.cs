@@ -41,11 +41,11 @@ public sealed class LiveCommandTests : IAsyncLifetime
     /// <summary>The token in every test repository's remote URL: a worktree's commands must never show it (R-054 b).</summary>
     private const string LiveToken = "saffronlivetoken0042";
 
-    private readonly TempFolder _folder = new();
+    private TempFolder _folder = null!;
 
     // The data folder and the projects: not under /tmp, which every sandbox replaces, nor the home folder, so the data
     // folder's own rule is what hides it (review M3).
-    private readonly string _root = Directory.CreateDirectory(Path.Combine("/var/tmp", "saffron-live-" + Guid.NewGuid().ToString("N"))).FullName;
+    private readonly string _root = Path.Combine("/var/tmp", "saffron-live-" + Guid.NewGuid().ToString("N"));
     private BridgeHub _hub = null!;
     private string _login = string.Empty;
     private string _report = string.Empty;
@@ -55,6 +55,10 @@ public sealed class LiveCommandTests : IAsyncLifetime
         _login = Environment.GetEnvironmentVariable("SAFFRON_LIVE_CLI") ?? string.Empty;
         _report = Environment.GetEnvironmentVariable("SAFFRON_LIVE_REPORT") ?? string.Empty;
         Assert.SkipWhen(_login.Length == 0 || _report.Length == 0 || !File.Exists(BridgePath), "A live test: set SAFFRON_LIVE_CLI and SAFFRON_LIVE_REPORT to run it.");
+
+        // After the skip, which leaves the test undisposed: made before it, each skipped run left its folders behind.
+        _folder = new TempFolder();
+        Directory.CreateDirectory(_root);
         _hub = new BridgeHub(
             HubEndpoint.InFolder(_folder.Path, HubEndpointKind.DataFolder),
             new BridgeOptions(BridgePath, Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(BridgePath)))),
@@ -70,7 +74,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
             await _hub.DisposeAsync();
         }
 
-        _folder.Dispose();
+        _folder?.Dispose();
         try
         {
             Directory.Delete(_root, recursive: true);
