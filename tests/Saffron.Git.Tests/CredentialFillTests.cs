@@ -329,6 +329,73 @@ public sealed class CredentialFillTests : IDisposable
         helperTerminal.ShouldBe("0");
     }
 
+    /// <summary>
+    /// Review of stream A1: once the fill is done with git's output, the runner's reader keeps none of it, on completion, on the limit and
+    /// on cancel. Any other call's reader keeps what it read (the hook is seen to report it).
+    /// </summary>
+    [Fact]
+    public async Task The_runner_keeps_none_of_what_the_fill_printed_once_done()
+    {
+        string repository = _sandbox.Repository();
+        UserHelper(Answering($"username=u\npassword={Token}\n"));
+        List<(string Verb, int Kept)> kept = [];
+        string? running = null;
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            Starting = (arguments, _) => running = GitCommands.Subcommand(arguments),
+            OutputKept = count => kept.Add((running ?? string.Empty, count)),
+        });
+
+        (await tool.FillCredentialAsync(Checkout(repository), GitHub, quiet: false, Cancel)).ShouldBeOfType<CredentialFound>();
+
+        kept.Where(entry => entry.Verb == "credential").ShouldHaveSingleItem().Kept.ShouldBe(0);
+        kept.Where(entry => entry.Verb == "config").ShouldContain(entry => entry.Kept > 0, "another call's reader keeps what it read");
+    }
+
+    /// <summary>
+    /// The cancel and limit paths, on the runner itself: git prints the fill's reply only once its helper ends, so a stand-in for git prints
+    /// first and then waits, to be cancelled or killed on the limit while its output is held.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_runner_keeps_none_of_a_credential_calls_output_when_cancelled_or_past_the_limit(bool cancelled)
+    {
+        string started = Fifo("started");
+        string pid = _sandbox.Combine("standin.pid");
+        string standIn = _sandbox.Combine("bin", "git-stand-in.sh");
+        Directory.CreateDirectory(Path.GetDirectoryName(standIn)!);
+        GitSandbox.WriteExecutable(standIn, $"#!/bin/sh\necho $$ > '{pid}'\nprintf 'password={Token}\\n'\necho go > '{started}'\nexec sleep 100000\n");
+        List<int> kept = [];
+        GitRunner runner = new(
+            new GitOptions { PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = _sandbox.PathValue, ["HOME"] = _sandbox.Home }, OutputKept = kept.Add },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+
+        try
+        {
+            Task<GitRun> running = runner.RunAsync(
+                standIn, "test", [], readOnly: true, [], cancelled ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(3), cancel.Token, new GitCall(Credential: true));
+            if (cancelled)
+            {
+                (await Task.Run(() => File.ReadAllText(started), Cancel)).ShouldBe("go\n");
+                await cancel.CancelAsync();
+                await Should.ThrowAsync<OperationCanceledException>(running);
+            }
+            else
+            {
+                (await running).TimedOut.ShouldBeTrue();
+            }
+
+            kept.ShouldHaveSingleItem().ShouldBe(0);
+        }
+        finally
+        {
+            await cancel.CancelAsync();
+            Leftovers.Kill(pid);
+        }
+    }
+
     [Fact]
     public async Task Cancelling_kills_the_helper_and_answers_cancelled()
     {
@@ -389,7 +456,8 @@ public sealed class CredentialFillTests : IDisposable
         string started = Fifo("started");
         string pid = _sandbox.Combine("child.pid");
         // On the limit nobody reads "started": the helper waits there, still holding git's pipes, until the group is killed.
-        UserHelper(Helper("leaves.sh", $"cat > /dev/null\n( sleep 100000 & echo $! > '{pid}' )\necho go > '{started}'\nexec cat '{Fifo("never")}' > /dev/null\n"));
+        // The child's pid is written first, before the helper reads git's request or anything else that could wait.
+        UserHelper(Helper("leaves.sh", $"( sleep 100000 & echo $! > '{pid}' )\ncat > /dev/null\necho go > '{started}'\nexec cat '{Fifo("never")}' > /dev/null\n"));
         GitTool tool = await _sandbox.ToolAsync(change: options => options with
         {
             StreamsGrace = TimeSpan.FromSeconds(60),

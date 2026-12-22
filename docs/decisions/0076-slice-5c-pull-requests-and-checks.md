@@ -86,8 +86,12 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
          if given.
        - A request whose host or path git could misread (a line break, `..`, an empty part) is refused before git runs, with a
          code of its own, `invalid_request`.
-       - The reply is read from its bytes. The runner's buffers for the fill are zeroed, and so is the one copy it hands back.
-         The password then lives in a .NET string, which cannot be zeroed, until it is collected.
+       - The reply is read from its bytes. The runner keeps the fill's output in one fixed array.
+         - It zeroes that array when the run takes the output (when git exits, or is killed on the limit) or lets it go (on
+           cancel), and keeps nothing read after that.
+         - It zeroes its read buffer when the read ends.
+         - The one copy it hands back is zeroed once parsed.
+         - The password then lives in a .NET string, which cannot be zeroed, until it is collected.
    - Saffron never runs `git credential approve` or `reject`. It never stores or erases the user's credentials.
    - A helper's token is held in memory for one action and then dropped: opening one pull request, one checks wait, or one round of
      merge checks.

@@ -145,6 +145,13 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
                 options.ObservingStreams?.Invoke();
                 await SettleAsync(streams, options.StreamsGrace).ConfigureAwait(false);
                 options.StreamsObserved?.Invoke();
+                if (credential)
+                {
+                    // Review of stream A1: a cancelled fill's output is never taken, so what the reader kept is zeroed here.
+                    output.Zero();
+                }
+
+                options.OutputKept?.Invoke(output.KeptCount);
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
@@ -156,7 +163,9 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         // pipes get the grace; standard output that did not reach its end within it makes the run fail (OutputIncomplete), never a
         // partial answer that reads as success (re-review, N-1). Everything git wrote before it exited is in the pipe, and read.
         await SettleAsync(streams, options.StreamsGrace).ConfigureAwait(false);
+        // On completion and on the limit alike: the fill's output is taken and the reader's copy zeroed.
         (byte[] bytes, bool tooLarge) = credential ? output.TakenAndZeroed() : output.Taken();
+        options.OutputKept?.Invoke(output.KeptCount);
         (byte[] errorBytes, _) = error.Taken();
         GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge) { OutputIncomplete = !output.Ended };
         if (credential)
@@ -255,8 +264,9 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
     /// at any time, the read still going: a pipe a background process holds open may never end.
     /// <para>
     /// <c>zeroed</c> (the credential fill's output, review of stream A1, Minor 3): what it kept is held in one array of the bound's size,
-    /// never grown (a grown buffer leaves its old array behind, unzeroed), is zeroed when taken, and the read buffer is zeroed when the read
-    /// ends. Only the copy handed back remains, which its reader zeroes.
+    /// never grown (a grown buffer leaves its old array behind, unzeroed). It is zeroed when the run takes it (on completion and on the
+    /// limit) or lets it go (on cancel), and nothing read after that is kept. The read buffer is zeroed when the read ends. Only the copy
+    /// handed back remains, which its reader zeroes.
     /// </para>
     /// </summary>
     private sealed class CappedReader
@@ -265,6 +275,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         private readonly System.Buffers.ArrayBufferWriter<byte> _kept;
         private readonly bool _zeroed;
         private bool _tooLarge;
+        private bool _let;
         private volatile bool _ended;
 
         public CappedReader(Stream stream, int most, bool zeroed = false)
@@ -287,14 +298,39 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             }
         }
 
-        /// <summary>As <see cref="Taken"/>, then what was kept is zeroed (<see cref="System.Buffers.ArrayBufferWriter{T}.Clear"/> zeroes it).</summary>
+        /// <summary>How many bytes the reader keeps now.</summary>
+        public int KeptCount
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _kept.WrittenCount;
+                }
+            }
+        }
+
+        /// <summary>
+        /// As <see cref="Taken"/>, then what was kept is zeroed (<see cref="System.Buffers.ArrayBufferWriter{T}.Clear"/> zeroes it), and nothing
+        /// the pipe gives later is kept.
+        /// </summary>
         public (byte[] Bytes, bool TooLarge) TakenAndZeroed()
         {
             lock (_gate)
             {
                 (byte[] Bytes, bool TooLarge) taken = (_kept.WrittenSpan.ToArray(), _tooLarge);
-                _kept.Clear();
+                Zero();
                 return taken;
+            }
+        }
+
+        /// <summary>Zeroes what was kept, and keeps nothing the pipe gives later: the run is done with this output.</summary>
+        public void Zero()
+        {
+            lock (_gate)
+            {
+                _kept.Clear();
+                _let = true;
             }
         }
 
@@ -310,7 +346,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
                     {
                         int room = most - _kept.WrittenCount;
                         _tooLarge |= read > room;
-                        if (room > 0)
+                        if (room > 0 && !_let)
                         {
                             System.Buffers.BuffersExtensions.Write(_kept, buffer.AsSpan(0, Math.Min(read, room)));
                         }

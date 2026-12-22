@@ -120,6 +120,12 @@ public sealed record GitOptions
     /// </summary>
     internal Action? ObservingStreams { get; init; }
 
+    /// <summary>
+    /// Called once a run is done with its standard output (taken on completion or the limit, or let go on cancel), with how many bytes the
+    /// output's reader still keeps, for tests only (review of stream A1: the credential fill's are zeroed). The heads never set it.
+    /// </summary>
+    internal Action<int>? OutputKept { get; init; }
+
     /// <summary>Called once that wait is over, before the cancelled run returns, for tests only. Carries nothing. The heads never set it.</summary>
     internal Action? StreamsObserved { get; init; }
 }
