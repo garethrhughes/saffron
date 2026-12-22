@@ -23,7 +23,11 @@ public static class PermissionModes
     public const string AskBeforeCommands = "ask-before-commands";
 }
 
-public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> Chips)
+/// <param name="QueueBlock">
+/// For a queued thread: what holds it besides a slot, as its <see cref="Workspace.AllThreadsRow.QueueBlock"/> says (feature 0037,
+/// AC-13); <see cref="SendBlock.None"/> while it only waits for a slot, and for every other thread.
+/// </param>
+public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> Chips, SendBlock QueueBlock = SendBlock.None)
 {
     public bool CanSend => Block == SendBlock.None;
 

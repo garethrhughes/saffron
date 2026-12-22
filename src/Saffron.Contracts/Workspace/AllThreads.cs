@@ -7,6 +7,25 @@ namespace Saffron.Contracts.Workspace;
 /// <param name="Name">What the strip calls it: the agent's name for an agent step, the step's id otherwise.</param>
 public sealed record AllThreadsStep(int Number, string Name);
 
+/// <summary>What a thread that needs the user asks for (feature 0037, AC-11): a closed code, never a tool's name, target or input.</summary>
+public enum WaitingFor
+{
+    /// <summary>The thread asks for nothing, or its <see cref="ThreadStateReason"/> says all there is to say.</summary>
+    None,
+
+    /// <summary>To run a command.</summary>
+    Command,
+
+    /// <summary>To write or change a file.</summary>
+    Edit,
+
+    /// <summary>To use any other tool.</summary>
+    OtherTool,
+
+    /// <summary>To accept its project's commands, before its first step.</summary>
+    ProjectCommands,
+}
+
 /// <summary>
 /// One thread as All threads shows it (feature 0037, AC-11): codes and names, from which the UI writes the sentence. No
 /// message, command, path or tool input is ever in it.
@@ -23,9 +42,11 @@ public sealed record AllThreadsStep(int Number, string Name);
 /// For a queued thread: what holds the whole queue, such as a locked keychain; <see cref="SendBlock.None"/> while it only
 /// waits for a slot, and for every other thread.
 /// </param>
+/// <param name="Asks">For a thread that needs the user: what its oldest waiting card asks for.</param>
 public sealed record AllThreadsRow(
     ThreadId Id, string Title, string? ProjectId, Threads.ThreadState State, ThreadStateReason Reason, DateTimeOffset LatestActivity,
-    AllThreadsStep? Step = null, RunErrorKind? Failure = null, bool CanRetry = false, SendBlock QueueBlock = SendBlock.None);
+    AllThreadsStep? Step = null, RunErrorKind? Failure = null, bool CanRetry = false, SendBlock QueueBlock = SendBlock.None,
+    WaitingFor Asks = WaitingFor.None);
 
 /// <summary>A change to what All threads shows. A closed set; the view model ignores a kind it does not know.</summary>
 public abstract record AllThreadsDelta;
