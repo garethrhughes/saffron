@@ -303,9 +303,31 @@ public sealed class FakeCommitService : ICommitService
             state.Hooks == HooksAnswer.Run, SetUpstream: !facts.UpstreamSet, DateTimeOffset.UnixEpoch.AddDays(_pushes.Count)));
     }
 
+    /// <summary>Holds the next push switch before it is kept, once, until it completes (issue #64).</summary>
+    public TaskCompletionSource? SwitchHold { get; set; }
+
+    /// <summary>Completed when a held push switch has been asked for.</summary>
+    public TaskCompletionSource SwitchStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Thrown by the next push switch in place of keeping it, once.</summary>
+    public Exception? NextSwitchFailure { get; set; }
+
     /// <summary>Keeps the switch on every state of the thread's, as the engine keeps it for the project.</summary>
-    public Task<bool> SetPushSwitchAsync(ThreadId thread, bool pushOn, CancellationToken cancellationToken)
+    public async Task<bool> SetPushSwitchAsync(ThreadId thread, bool pushOn, CancellationToken cancellationToken)
     {
+        if (SwitchHold is { } hold)
+        {
+            SwitchHold = null;
+            SwitchStarted.TrySetResult();
+            await hold.Task.WaitAsync(PushHoldPatience, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (NextSwitchFailure is { } failure)
+        {
+            NextSwitchFailure = null;
+            throw failure;
+        }
+
         lock (_gate)
         {
             _pushSwitches.Add(pushOn);
@@ -315,7 +337,7 @@ public sealed class FakeCommitService : ICommitService
             }
         }
 
-        return Task.FromResult(pushOn);
+        return pushOn;
     }
 
     public Task<SendBlock> FinishWithoutPublishingAsync(ThreadId thread, CancellationToken cancellationToken) => AnswerPublish(thread, "finish");

@@ -364,6 +364,8 @@ public sealed class CommitPanelTests : IDisposable
     [Fact]
     public async Task A_draft_that_arrives_after_the_thread_works_again_is_dropped()
     {
+        // Working again cancels the draft (issue #64); this one's reply was in by then, so the panel must drop it itself.
+        _harness.World.CommitDrafts.AnswersWhenCancelled = true;
         _harness.World.CommitDrafts.Hold = new TaskCompletionSource();
         _harness.World.Commits.Set(State(met: true));
         _harness.Ui.Post(() => _panel.SetShown(true));

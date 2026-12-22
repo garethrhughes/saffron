@@ -193,6 +193,9 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
     /// <summary>Completed when a held switch has been asked for.</summary>
     public TaskCompletionSource SwitchStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Thrown by the next switch in place of keeping it, once.</summary>
+    public Exception? NextSwitchFailure { get; set; }
+
     private async Task HeldSwitchAsync(CancellationToken cancellationToken)
     {
         if (SwitchHold is { } hold)
@@ -200,6 +203,12 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
             SwitchHold = null;
             SwitchStarted.TrySetResult();
             await hold.Task.WaitAsync(HoldPatience, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (NextSwitchFailure is { } failure)
+        {
+            NextSwitchFailure = null;
+            throw failure;
         }
     }
 

@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A switch you turn off is off at once.** Commit or Push pressed right after turning off "Open a pull request" could still open one, and a switch whose save failed showed on again. Now the button follows the switch. A message draft also stops, and sends no diff, when the thread starts work.
 - **The Commit panel keeps what is newest.** If the thread went back to work, or you turned a switch, removed a token or edited the review rule while the panel was still reading the project, it could bring back what was there before, even offer Commit or draft a message mid-run. Now it doesn't.
 - **A pull request no longer vanishes from the Commit panel.** If its checks or its merge changed while the panel was still reading the project, the link and checks line could disappear until the thread was read again. The newer news now stays.
 - **A failing check cut short no longer passes.** A check that was killed, timed out or crashed was passed if the failures it had printed were there before your change. Now it isn't, for pytest, Go, cargo, Node, Jest, Vitest and .NET, and its summary says why it wasn't judged against the baseline.

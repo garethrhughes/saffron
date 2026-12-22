@@ -54,6 +54,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private readonly Changes _pullRequestChanges = new();
     private readonly Changes _pushTurns = new();
     private readonly Changes _pullRequestTurns = new();
+
+    // The saves of the push and the PR switch, one after another as they were turned, so the last one turned is the one kept; and
+    // whether the last save of each failed: the store may still say on, and only the user turns it on again (issue #64, infosec L-3).
+    private Task _switchSaves = Task.CompletedTask;
+    private bool _pushUnsaved;
+    private bool _pullRequestUnsaved;
     private readonly Changes _draftTurns = new();
     private readonly Changes _removeTurns = new();
     private readonly Changes _hooksAnswers = new();
@@ -81,6 +87,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     // A draft in flight belongs to this round; Withdraw or a new tree starts another, and the old draft is then dropped.
     private int _draftRound;
+
+    // The draft under way, cancelled when what it is made from is gone (on the UI thread; issue #64, infosec L-1).
+    private CancellationTokenSource? _draftCancel;
     private string? _draftTree;
     private bool _settingDraft;
     private bool _typed;
@@ -773,6 +782,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private void DropDraft()
     {
         _draftRound++;
+
+        if (_draftCancel is { } underWay)
+        {
+            _draftCancel = null;
+            _ = CancelDraftAsync(underWay);
+        }
+
         _draftAsked = false;
         _draftTree = null;
         IsDrafting = false;
@@ -787,6 +803,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         DraftLine = string.Empty;
     }
 
+    /// <summary>Cancels a draft off the UI thread: what the provider does to stop its process runs on the cancelling one.</summary>
+    private static async Task CancelDraftAsync(CancellationTokenSource draft)
+    {
+        await draft.CancelAsync().ConfigureAwait(false);
+        draft.Dispose();
+    }
+
     private void StartDraftIfWanted()
     {
         if (!_shown || _draftsHeld || _disposed || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
@@ -798,15 +821,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         _draftTree = tree;
         IsDrafting = true;
         DraftLine = CommitSentences.Drafting;
-        _ = DraftAsync(_drafts, ++_draftRound);
+        _draftCancel = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
+        _ = DraftAsync(_drafts, ++_draftRound, _draftCancel.Token);
     }
 
-    private async Task DraftAsync(ICommitMessageDrafts drafts, int round)
+    private async Task DraftAsync(ICommitMessageDrafts drafts, int round, CancellationToken stopped)
     {
         CommitDraft draft = new(Message: null);
         try
         {
-            CancellationToken stopped = _life.Token;
             draft = await Task.Run(() => drafts.DraftAsync(_thread, stopped), stopped).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // A draft that fails is a draft not made: the panel says so, and "Drafting…" never stays.
@@ -871,7 +894,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         ShowsPushSwitch = reachable && state.Push.Unavailable == PushUnavailable.None;
         if (!_pushTurns.IsUnderWay)
         {
-            PushOn = state.PushOn;
+            PushOn = state.PushOn && !_pushUnsaved;
         }
 
         PushCaption = reachable ? CommitSentences.PushCaption(state.Push) : string.Empty;
@@ -941,6 +964,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _draftCancel?.Dispose();
+        _draftCancel = null;
         IsDrafting = false;
         if (_typed)
         {
@@ -1129,45 +1154,102 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Feature 0036, AC-7: a pull request is opened only from a pushed branch, so turning push off turns the PR switch off.
         bool wanted = !PushOn;
-        PushOn = wanted;
-        _pushTurns.Begin();
-        bool? kept = null;
+        await TurnAsync(_commits, push: wanted, pullRequest: !wanted && PullRequestOn && PullRequests is not null ? false : null).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Turns the push switch, the PR switch or both (null: not that one) on the UI thread, with everything the panel draws from them, so
+    /// what a button says and sends is what the user has chosen, saved or not. Then keeps them for the project and shows what was kept. A
+    /// save that fails leaves the switch off, and off it stays until a save succeeds: neither a push nor a pull request comes from a
+    /// switch the user did not see turn on (issue #64, infosec L-2 and L-3).
+    /// </summary>
+    private async Task TurnAsync(ICommitService commits, bool? push, bool? pullRequest)
+    {
+        PushOn = push ?? PushOn;
+        PullRequestOn = pullRequest ?? PullRequestOn;
+        if (push is not null)
+        {
+            _pushTurns.Begin();
+        }
+
+        if (pullRequest is not null)
+        {
+            _pullRequestTurns.Begin();
+        }
+
+        ShowPullRequestPart();
+        bool? pushKept = null;
         bool? pullRequestKept = null;
         try
         {
-            kept = await Task.Run(() => _commits.SetPushSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-
-            // Feature 0036, AC-7: a pull request is opened only from a pushed branch, so turning push off turns the PR switch off.
-            if (kept == false && PullRequestOn && PullRequests is { } pullRequests)
-            {
-                pullRequestKept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, pullRequestOn: false, CancellationToken.None)).ConfigureAwait(false);
-            }
+            await (_switchSaves = SaveAfterAsync(_switchSaves, SaveAsync)).ConfigureAwait(false);
         }
         finally
         {
-            _ui.Post(() =>
+            _ui.Post(ShowKept);
+        }
+
+        async Task SaveAsync()
+        {
+            try
+            {
+                if (pullRequest == false)
+                {
+                    pullRequestKept = await PullRequests!.SetPullRequestSwitchAsync(_thread, pullRequestOn: false, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                // Off is kept for each that can be, even when the other could not be.
+                if (push is { } pushOn)
+                {
+                    pushKept = await commits.SetPushSwitchAsync(_thread, pushOn, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+
+            if (pullRequest == true)
+            {
+                pullRequestKept = await PullRequests!.SetPullRequestSwitchAsync(_thread, pullRequestOn: true, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
+        void ShowKept()
+        {
+            if (push is not null)
             {
                 _pushTurns.End();
-                if (pullRequestKept is not null)
+                if (!_pushTurns.IsUnderWay)
                 {
-                    _pullRequestTurns.Changed();
+                    _pushUnsaved = pushKept is null;
+                    PushOn = pushKept ?? false;
                 }
+            }
 
-                ShowKept(kept ?? !wanted, pullRequestKept);
-            });
+            if (pullRequest is not null)
+            {
+                _pullRequestTurns.End();
+                if (!_pullRequestTurns.IsUnderWay)
+                {
+                    _pullRequestUnsaved = pullRequestKept is null;
+                    PullRequestOn = pullRequestKept ?? false;
+                }
+            }
+
+            if (_state is { } state)
+            {
+                _state = state with { PushOn = PushOn, PullRequest = state.PullRequest with { On = PullRequestOn } };
+                ShowPullRequestPart();
+            }
         }
     }
 
-    /// <summary>What the project kept of the push and the PR switch (on the UI thread); null: that switch was not turned, and stays as it is.</summary>
-    private void ShowKept(bool? push, bool? pullRequest)
+    /// <summary>Runs a save off the UI thread once the one before it has ended, kept or not.</summary>
+    private static async Task SaveAfterAsync(Task before, Func<Task> save)
     {
-        PushOn = push ?? PushOn;
-        if (_state is { } state)
-        {
-            _state = state with { PushOn = PushOn, PullRequest = state.PullRequest with { On = pullRequest ?? state.PullRequest.On } };
-            ApplyPullRequest(_state.PullRequest);
-        }
+        await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await Task.Run(save).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1315,13 +1397,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 RefusalLine = string.Empty;
                 CommittedLine = CommitSentences.Committed(committed.Commit);
                 Announced?.Invoke(CommittedLine);
-                _settingDraft = true;
-                Message = string.Empty;
-                _settingDraft = false;
                 _typed = false;
-                _draftAsked = false;
-                _draftTree = null;
-                DraftLine = string.Empty;
+                DropDraft();
                 if (committed.Push is { } push)
                 {
                     // A push refused after the commit leaves the commit made: both lines show (AC-9).
@@ -1350,7 +1427,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         _opened = facts.Opened;
         if (!_pullRequestTurns.IsUnderWay)
         {
-            PullRequestOn = facts.On;
+            PullRequestOn = facts.On && !_pullRequestUnsaved;
         }
 
         if (!_draftTurns.IsUnderWay)
@@ -1566,45 +1643,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private async Task TogglePullRequestAsync()
     {
         AllowDrafts();
-        if (_commits is null || PullRequests is not { } pullRequests || !ShowsPullRequestToggle)
+        if (_commits is null || PullRequests is null || !ShowsPullRequestToggle)
         {
             return;
         }
 
         bool wanted = !PullRequestOn;
-        bool pushWanted = wanted && !PushOn && ShowsPushSwitch;
-        PullRequestOn = wanted;
-        _pullRequestTurns.Begin();
-        if (pushWanted)
-        {
-            PushOn = true;
-            _pushTurns.Begin();
-        }
-
-        bool? pushKept = null;
-        bool? kept = null;
-        try
-        {
-            if (pushWanted)
-            {
-                pushKept = await Task.Run(() => _commits.SetPushSwitchAsync(_thread, pushOn: true, CancellationToken.None)).ConfigureAwait(false);
-            }
-
-            kept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-        }
-        finally
-        {
-            _ui.Post(() =>
-            {
-                _pullRequestTurns.End();
-                if (pushWanted)
-                {
-                    _pushTurns.End();
-                }
-
-                ShowKept(pushWanted ? pushKept ?? false : null, kept ?? !wanted);
-            });
-        }
+        await TurnAsync(_commits, push: wanted && !PushOn && ShowsPushSwitch ? true : null, pullRequest: wanted).ConfigureAwait(false);
     }
 
     /// <summary>"Open as a draft" (AC-6): turned at once, then kept for the project.</summary>

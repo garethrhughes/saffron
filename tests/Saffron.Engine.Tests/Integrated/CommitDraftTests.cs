@@ -240,6 +240,58 @@ public sealed class CommitDraftTests : IAsyncDisposable
         (await Drafts.DraftAsync(thread, Token)).Message.ShouldBe("Fix the\uFFFD parser\n\n\tWhy\uFFFD it broke.");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_send_before_the_diff_is_read_or_before_it_is_sent_sends_no_diff(bool beforeTheGate)
+    {
+        // Issue #64, infosec L-1: the thread was idle at the draft's first look, and works by the time the draft would read or send.
+        ThreadId thread = await ChangedAsync();
+        TurnGate hold = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(hold));
+        Fixture.Provider.Enqueue(FakeTurn.Reply(Drafted));
+        int before = Fixture.Provider.Requests.Count;
+        AsyncLocal<Func<Task>?> moment = beforeTheGate ? ThreadEngine.BeforeDraftGate : ThreadEngine.BeforeDraftSent;
+        moment.Value = async () =>
+        {
+            (await _world.Threads.SendAsync(thread, "One more thing", Token)).ShouldBe(SendBlock.None);
+            await hold.Reached;
+        };
+
+        CommitDraft draft;
+        try
+        {
+            draft = await Drafts.DraftAsync(thread, Token);
+        }
+        finally
+        {
+            moment.Value = null;
+            hold.Release();
+        }
+
+        // The one request is the turn's own.
+        (draft.Message, Fixture.Provider.Requests.Count - before).ShouldBe((null, 1));
+    }
+
+    [Fact]
+    public async Task A_draft_that_is_cancelled_leaves_no_session_or_folder_behind()
+    {
+        ThreadId thread = await ChangedAsync();
+        TurnGate replying = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(replying));
+        using CancellationTokenSource cancel = new();
+        Task<CommitDraft> drafting = Drafts.DraftAsync(thread, cancel.Token);
+        await replying.Reached.WaitAsync(Token);
+        TurnRequest request = Fixture.Provider.Requests[^1];
+        Directory.Exists(request.WorkingDirectory).ShouldBeTrue();
+
+        await cancel.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => drafting);
+
+        (Directory.Exists(request.WorkingDirectory), Directory.Exists(request.ProviderStateDirectory)).ShouldBe((false, false));
+        Fixture.Provider.Deleted.ShouldContain(deleted => deleted.ProviderStateDirectory == request.ProviderStateDirectory);
+    }
+
     /// <summary>A one-agent worktree thread that changed <c>src/a.txt</c>, added <c>new.txt</c> and did <paramref name="more"/>; Done.</summary>
     private async Task<ThreadId> ChangedAsync(Action<string>? more = null)
     {

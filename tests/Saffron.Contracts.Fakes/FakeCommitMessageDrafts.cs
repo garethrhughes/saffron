@@ -18,6 +18,9 @@ public sealed class FakeCommitMessageDrafts : ICommitMessageDrafts
     /// <summary>While set, each draft waits for it before answering.</summary>
     public TaskCompletionSource? Hold { get; set; }
 
+    /// <summary>A held draft answers even when its token is cancelled: its reply was in already when the cancel came. False: it ends then.</summary>
+    public bool AnswersWhenCancelled { get; set; }
+
     /// <summary>Thrown by the next drafts in place of an answer.</summary>
     public Exception? Failure { get; set; }
 
@@ -52,7 +55,7 @@ public sealed class FakeCommitMessageDrafts : ICommitMessageDrafts
 
         if (hold is not null)
         {
-            await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await hold.Task.WaitAsync(AnswersWhenCancelled ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
         }
 
         return Failure is { } failure ? throw failure : new CommitDraft(Draft);

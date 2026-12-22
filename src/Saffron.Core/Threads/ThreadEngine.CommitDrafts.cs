@@ -44,6 +44,12 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
 
     private const int DraftFenceLength = 3;
 
+    /// <summary>For tests only (issue #64, infosec L-1): run after the draft's first look and before it waits for the snapshot gate, as a Send arriving then would.</summary>
+    internal static readonly AsyncLocal<Func<Task>?> BeforeDraftGate = new();
+
+    /// <summary>For tests only (issue #64, infosec L-1): run once the diff is read and before it is sent.</summary>
+    internal static readonly AsyncLocal<Func<Task>?> BeforeDraftSent = new();
+
     public async Task<CommitDraft> DraftAsync(ThreadId thread, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
@@ -90,6 +96,18 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
                 RuntimeUntestedAllowed = approval.UntestedAllowed,
                 Timeouts = new TurnTimeouts(TimeSpan.FromSeconds(30), DraftPatience),
             };
+            if (BeforeDraftSent.Value is { } window)
+            {
+                await window().ConfigureAwait(false);
+            }
+
+            if (Working(entry))
+            {
+                // Nobody waits for a message once the thread works, so its diff does not leave the machine for one (infosec L-1).
+                DraftNotMade(logger, DraftCodes.ThreadWorking);
+                return new CommitDraft(null);
+            }
+
             (string? reply, session, string? failed) = await ReadDraftReplyAsync(request, new DraftHost(this, entry), patience.Token).ConfigureAwait(false);
             if (failed is not null)
             {
@@ -235,9 +253,20 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
             return null;
         }
 
+        if (BeforeDraftGate.Value is { } window)
+        {
+            await window().ConfigureAwait(false);
+        }
+
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (Working(entry))
+            {
+                // A Send came while the gate was waited for (issue #64, infosec L-1): what the folder holds from here on is the turn's.
+                return null;
+            }
+
             SnapshotRecord? first;
             lock (entry.Gate)
             {
@@ -322,6 +351,7 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
     {
         public const string NothingToDraft = "nothing_to_draft";
         public const string Blocked = "blocked";
+        public const string ThreadWorking = "thread_working";
         public const string TimedOut = "timed_out";
         public const string EmptyReply = "empty_reply";
         public const string ToolCalled = "tool_called";

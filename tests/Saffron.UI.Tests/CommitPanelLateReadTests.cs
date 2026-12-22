@@ -190,9 +190,12 @@ public sealed class CommitPanelLateReadTests : IDisposable
         Task turning = TurnAsync("pull request");
         await WithinAsync(_harness.World.PullRequests.SwitchStarted.Task);
 
-        await WithinAsync(TurnAsync("push"));
+        // The saves go one after another as they were turned, so this one waits for the held one.
+        Task turningPush = TurnAsync("push");
+        Shown("push").ShouldBeFalse();
         keeping.SetResult();
         await WithinAsync(turning);
+        await WithinAsync(turningPush);
 
         Shown("push").ShouldBeFalse();
     }
@@ -297,5 +300,228 @@ public sealed class CommitPanelLateReadTests : IDisposable
         _harness.Ui.Run(() => (_panel.OpenedLine, _panel.ChecksText)).ShouldBe((CommitSentences.OpenedPullRequest(12), "All 3 checks passed"));
         end.SetResult();
         await WithinAsync(opening);
+    }
+
+    // Infosec over issue #64: a draft of a tree that is gone, and a switch turned while the button is pressed or whose save fails.
+
+    [Fact]
+    public async Task A_draft_that_is_under_way_when_the_thread_works_again_is_cancelled()
+    {
+        _harness.World.CommitDrafts.Hold = Hold();
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await ShowAsync(State());
+        await WithinAsync(_harness.World.CommitDrafts.FirstAsked.Task);
+        _harness.World.CommitDrafts.LastToken.IsCancellationRequested.ShouldBeFalse();
+
+        _harness.Ui.Post(_panel.Withdraw);
+
+        _harness.World.CommitDrafts.LastToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_draft_that_is_under_way_when_the_users_own_message_is_committed_is_cancelled()
+    {
+        _harness.World.CommitDrafts.Hold = Hold();
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await ShowAsync(State() with { PushOn = false });
+        await WithinAsync(_harness.World.CommitDrafts.FirstAsked.Task);
+        _harness.Ui.Post(() => _panel.Message = "Mine");
+
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
+
+        _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.IsDrafting, _panel.Message)).ShouldBe((true, false, string.Empty));
+        _harness.World.CommitDrafts.LastToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    private static CommitState ToPush() => State(changes: false) with { LastCommit = new CommitMade(Head, Head[..7], "saffron/x", "Put model calls behind a Provider", WithoutReview: false, [], DateTimeOffset.UnixEpoch) };
+
+    /// <summary>Shown with a message and a pull request text that can be sent.</summary>
+    private async Task ReadyAsync(CommitState state)
+    {
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await ShowAsync(state);
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.WantsPullRequest && _panel.CanSendPullRequest);
+    }
+
+    /// <summary>Turns a switch whose save waits; the source lets it be kept.</summary>
+    private async Task<(Task Turning, TaskCompletionSource Keep)> BeginTurnAsync(string which)
+    {
+        TaskCompletionSource keep = Hold();
+        Task started;
+        if (which == "push")
+        {
+            _harness.World.Commits.SwitchHold = keep;
+            started = _harness.World.Commits.SwitchStarted.Task;
+        }
+        else
+        {
+            _harness.World.PullRequests.SwitchHold = keep;
+            started = _harness.World.PullRequests.SwitchStarted.Task;
+        }
+
+        Task turning = TurnAsync(which);
+        await WithinAsync(started);
+        return (turning, keep);
+    }
+
+    [Fact]
+    public async Task Commit_pressed_while_the_pull_request_switch_is_being_turned_off_opens_none()
+    {
+        await ReadyAsync(State());
+        (Task turning, TaskCompletionSource keep) = await BeginTurnAsync("pull request");
+
+        _harness.Ui.Run(() => (_panel.CommitButtonText, _panel.ShowsPullRequestEditor)).ShouldBe((CommitSentences.CommitAndPush, false));
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
+
+        CommitRequest sent = _harness.World.Commits.Requests.ShouldHaveSingleItem().Request;
+        (sent.Push, sent.PullRequest).ShouldBe((true, null));
+        keep.SetResult();
+        await WithinAsync(turning);
+    }
+
+    [Fact]
+    public async Task Push_pressed_while_the_pull_request_switch_is_being_turned_off_opens_none()
+    {
+        await ReadyAsync(ToPush());
+        (Task turning, TaskCompletionSource keep) = await BeginTurnAsync("pull request");
+
+        _harness.Ui.Run(() => _panel.PushButtonText).ShouldBe(CommitSentences.PushOffer);
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)));
+
+        _harness.World.Commits.Pushes.ShouldHaveSingleItem().PullRequest.ShouldBeNull();
+        keep.SetResult();
+        await WithinAsync(turning);
+    }
+
+    [Fact]
+    public async Task Commit_pressed_while_the_push_switch_is_being_turned_off_neither_pushes_nor_opens_a_pull_request()
+    {
+        await ReadyAsync(State());
+        (Task turning, TaskCompletionSource keep) = await BeginTurnAsync("push");
+
+        _harness.Ui.Run(() => (_panel.CommitButtonText, _panel.PullRequestOn, _panel.ShowsPullRequestEditor)).ShouldBe((CommitSentences.Commit, false, false));
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
+
+        CommitRequest sent = _harness.World.Commits.Requests.ShouldHaveSingleItem().Request;
+        (sent.Push, sent.PullRequest).ShouldBe((false, null));
+        keep.SetResult();
+        await WithinAsync(turning);
+    }
+
+    [Theory]
+    [InlineData("push")]
+    [InlineData("pull request")]
+    public async Task Commit_without_review_while_a_switch_is_being_turned_neither_pushes_nor_opens_a_pull_request(string which)
+    {
+        await ReadyAsync(State());
+        (Task turning, TaskCompletionSource keep) = await BeginTurnAsync(which);
+
+        Task committing = _harness.Ui.RunAsync(() => _panel.CommitWithoutReviewCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await WithinAsync(committing);
+
+        CommitRequest sent = _harness.World.Commits.Requests.ShouldHaveSingleItem().Request;
+        (sent.Push, sent.PullRequest).ShouldBe((false, null));
+        keep.SetResult();
+        await WithinAsync(turning);
+    }
+
+    private void FailTheNextSave(string which)
+    {
+        IOException failure = new("The fake was told to fail.");
+        if (which == "push")
+        {
+            _harness.World.Commits.NextSwitchFailure = failure;
+        }
+        else
+        {
+            _harness.World.PullRequests.NextSwitchFailure = failure;
+        }
+    }
+
+    [Theory]
+    [InlineData("push")]
+    [InlineData("pull request")]
+    public async Task A_switch_turned_off_whose_save_fails_stays_off_through_the_next_read(string which)
+    {
+        await ReadyAsync(State());
+        FailTheNextSave(which);
+
+        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+        bool afterTheFailure = Shown(which);
+        await RefreshAsync();
+
+        // The store still says on, and the read brings that; the panel keeps what the user chose, and its button says so.
+        (afterTheFailure, Shown(which)).ShouldBe((false, false));
+        _harness.Ui.Run(() => (_panel.CommitButtonText, _panel.WantsPullRequest)).ShouldBe((which == "push" ? CommitSentences.Commit : CommitSentences.CommitAndPush, false));
+    }
+
+    [Theory]
+    [InlineData("push")]
+    [InlineData("pull request")]
+    public async Task A_switch_whose_save_failed_can_be_turned_on_again(string which)
+    {
+        await ReadyAsync(State());
+        FailTheNextSave(which);
+        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+
+        await WithinAsync(TurnAsync(which));
+        await RefreshAsync();
+
+        Shown(which).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("push")]
+    [InlineData("pull request")]
+    public async Task A_switch_turned_on_whose_save_fails_goes_back_off(string which)
+    {
+        await ShowAsync(State() with { PushOn = which != "push", PullRequest = State().PullRequest with { On = false } });
+        FailTheNextSave(which);
+
+        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+
+        Shown(which).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("remove")]
+    public async Task The_draft_and_remove_switches_go_back_to_what_is_kept_when_a_save_fails(string which)
+    {
+        await ShowAsync(State());
+        bool before = Shown(which);
+        FailTheNextSave(which);
+
+        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+
+        Shown(which).ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData("push")]
+    [InlineData("pull request")]
+    public async Task Push_turned_off_while_it_is_being_turned_on_with_the_pull_request_switch_ends_off_and_never_shows_on_again(string held)
+    {
+        await ShowAsync(State() with { PushOn = false, PullRequest = State().PullRequest with { On = false } });
+        TaskCompletionSource keep = Hold();
+        Task started = held == "push" ? _harness.World.Commits.SwitchStarted.Task : _harness.World.PullRequests.SwitchStarted.Task;
+        _harness.World.Commits.SwitchHold = held == "push" ? keep : null;
+        _harness.World.PullRequests.SwitchHold = held == "push" ? null : keep;
+        Task on = TurnAsync("pull request");
+        await WithinAsync(started);
+        List<(bool Push, bool PullRequest)> seen = [];
+        Task off = TurnAsync("push");
+        _harness.Ui.Post(() => _panel.PropertyChanged += (_, _) => seen.Add((_panel.PushOn, _panel.PullRequestOn)));
+
+        keep.SetResult();
+        await WithinAsync(on);
+        await WithinAsync(off);
+        await RefreshAsync();
+
+        seen.ShouldAllBe(shown => !shown.Push && !shown.PullRequest);
+        _harness.World.Commits.PushSwitches.ShouldBe([true, false]);
+        _harness.World.PullRequests.PullRequestSwitches.ShouldBe([true, false]);
     }
 }
