@@ -111,7 +111,7 @@ internal sealed partial class ThreadEngine
         {
             StoredCommands = projectId is null ? null : await projects.ReadCommandsAsync(projectId, cancellationToken).ConfigureAwait(false),
         };
-        return await new SaffronFileCheck(Definitions, projects.RegularFileCheck)
+        return await new SaffronFileCheck(Definitions, projects.RegularFileCheck, NotStartedForAnyTask)
             .CheckAsync(folder, [own, .. OutsideRoots()], path, scratchpad: kind == FolderKind.Scratchpad, cancellationToken).ConfigureAwait(false);
     }
 

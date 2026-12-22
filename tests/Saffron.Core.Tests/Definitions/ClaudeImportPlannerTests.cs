@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Definitions.Import;
+using Saffron.Engine.Testing;
 using Saffron.Yaml;
 using Shouldly;
 using Xunit;
@@ -168,7 +169,10 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         Write("agents/developer.md", Agent("developer"));
         string pipe = Write("agents/reviewer.md", Agent("reviewer"));
 
-        ImportPlan plan = await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet"], Token, path => path != pipe);
+        FakeFileIdentityReader files = new();
+        files.NotRegular(pipe);
+
+        ImportPlan plan = await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet"], Token, files.OpenRegularFile);
 
         plan.Agents.Select(agent => agent.Name).ShouldBe(["developer"]);
         plan.Notices.ShouldContain(notice => notice.Kind == ImportNoticeKind.Problem && notice.Name == "reviewer" && notice.Detail!.Contains("not a regular file"));

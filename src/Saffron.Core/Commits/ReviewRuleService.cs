@@ -15,7 +15,7 @@ namespace Saffron.Core.Commits;
 /// once the user accepts it, and it can only add reviewers. Never logs an agent's name, a condition or a path.
 /// </summary>
 /// <param name="projectFolder">A registered project's folder by its id; null for no such project.</param>
-internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?> projectFolder, IYamlReader yaml, Func<string, bool>? isRegularFile, TimeProvider time)
+internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?> projectFolder, IYamlReader yaml, Func<string, string, FileOpening>? openRegular, TimeProvider time)
     : IReviewRules
 {
     /// <summary>The setting's key: this, then the project's id.</summary>
@@ -262,7 +262,7 @@ internal sealed class ReviewRuleService(IThreadStore store, Func<string, string?
                 return Refused(DefinitionStore.Hash(System.Text.Encoding.UTF8.GetBytes(path)), "The file, or a folder on its way, is a symlink.");
             }
 
-            bytes = await DefinitionStore.ReadFileAsync(path, MostSuggestionBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
+            bytes = await DefinitionStore.ReadFileAsync(path, MostSuggestionBytes, cancellationToken, openRegular, inside: real).ConfigureAwait(false);
         }
         catch (DefinitionFormatException failure)
         {

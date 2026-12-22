@@ -30,6 +30,9 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary><c>thread.task</c>: the thread's first message. Confidential: never logged.</summary>
     public string Task { get; } = task;
 
+    /// <summary>Whether a value was read from <see cref="Task"/>, so that what came of it may differ for another task.</summary>
+    public bool TaskRead { get; private set; }
+
     /// <summary>Where the workflow is: the step to run next or that is running, past the end, or at a loop whose rounds ran out.</summary>
     public IReadOnlyList<Frame> Frames { get; set; } = [new Frame(0)];
 
@@ -396,11 +399,13 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
         switch (reference.Kind)
         {
             case ReferenceKind.Thread when reference.Name == References.Task:
+                TaskRead = true;
                 return JsonSerializer.SerializeToElement(Task, EventJson.Default.String);
             case ReferenceKind.Thread when reference.Name == References.Diff:
                 return Diff is null ? null : JsonSerializer.SerializeToElement(Diff, EventJson.Default.String);
             case ReferenceKind.Input:
                 WorkflowInput? input = Definition.Inputs.FirstOrDefault(candidate => candidate.Name == reference.Name);
+                TaskRead |= input is { FromTask: true };
                 string? text = input is { FromTask: true } ? Task : input?.Default;
                 return text is null ? null : JsonSerializer.SerializeToElement(text, EventJson.Default.String);
             case ReferenceKind.Step when !Skipped.Contains(reference.Name) && Outputs.TryGetValue(reference.Name, out JsonElement output):
@@ -468,6 +473,8 @@ internal sealed partial class ThreadEngine
     /// <summary>A start refused for a workflow with no agent step (feature 0016, as built): a thread's messages need an agent. PLACEHOLDER, DQ-181.</summary>
     private const string NoAgentStep = "A workflow needs at least one agent step.";
 
+    private const string SkillOfOneName = "Two of its agents carry different skills of the same name.";
+
     /// <summary>A start refused because every step would be passed over for this task (feature 0016, as built).</summary>
     private const string NothingRuns = "Nothing in this workflow runs for this task.";
 
@@ -522,28 +529,38 @@ internal sealed partial class ThreadEngine
         loaded.ProjectCommands?.Lines ?? new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>Why the copy of <paramref name="loaded"/> could not run, or null: the thread runs from its copy, so it is read as it will be.</summary>
-    private string? CopyProblem(LoadedWorkflow loaded, string text)
+    private string? CopyProblem(LoadedWorkflow loaded, string text) => StartProblem(loaded, text)?.Reason;
+
+    /// <summary>
+    /// The start's refusal of <paramref name="loaded"/> that no task would change, as an agent may be told it, or null (feature 0038,
+    /// AC-5 and AC-8). One that a condition on the task led to is none.
+    /// </summary>
+    private string? NotStartedForAnyTask(LoadedWorkflow loaded) => StartProblem(loaded, string.Empty)?.Told;
+
+    /// <summary>Why the start refuses, and what of it an agent may be told: null when it is only so for this task.</summary>
+    private (string Reason, string? Told)? StartProblem(LoadedWorkflow loaded, string text)
     {
         if (WorkflowCopyOf(string.Empty, loaded) is not WorkflowCopyRecord copy)
         {
             // DQ-148: the skill is named where it is known; it always is here, but a copy refused for any other reason is not.
-            return SkillNamedTwice(loaded) is string skill
-                ? $"Two of its agents carry different skills named {skill}."
-                : "Two of its agents carry different skills of the same name.";
+            // An agent is not told the name: one of the two is always from outside the project, and its skills are its file's to say.
+            return (SkillNamedTwice(loaded) is string skill ? $"Two of its agents carry different skills named {skill}." : SkillOfOneName, SkillOfOneName);
         }
 
         if (!loaded.Workflow.AllBlocks().OfType<AgentBlock>().Any())
         {
-            return NoAgentStep;
+            return (NoAgentStep, NoAgentStep);
         }
 
-        return WorkflowFrom(copy, text, WorkflowCommands(loaded), starting: true, findCommands: loaded.FindsCommands) switch
+        ThreadWorkflow? started = WorkflowFrom(copy, text, WorkflowCommands(loaded), starting: true, findCommands: loaded.FindsCommands);
+        string? reason = started switch
         {
             null => WorkflowNotLoaded,
             { Start.Stop: WalkStop.Gate } => GateFirst,
             { Start.Stop: not WalkStop.Step } => NothingRuns,
             _ => null,
         };
+        return reason is null ? null : (reason, started is { TaskRead: true } ? null : reason);
     }
 
     /// <summary>The first skill name two of its agents carry as different skills, or null (DQ-148).</summary>

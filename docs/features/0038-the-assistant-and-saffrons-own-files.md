@@ -25,7 +25,8 @@ connections, which come with later slices.
 - **AC-3** The assistant's two skills come from Saffron's own root even when a project or the home folder has one of the same name.
 - **AC-4** An agent from a file gets only the skills it lists, as before.
 - **AC-5** `check_saffron_file` answers "loads" or the first problem with its line and reason, the same as the Agents and skills screen gives
-  for that file. A test compares the two over the same set of files.
+  for that file. A test compares the two over the same set of files. For a workflow that loads and that Saffron would refuse to start whatever
+  the task, it says both, with the start's own reason; what depends on the task it leaves out and does not promise.
 - **AC-6** It is offered to the built-in assistant and to agents given one of the two skills, and to no other. A call from another turn is
   refused as any tool that was not granted is.
 - **AC-7** Paths outside ADR 0082 point 6 are refused with one sentence: absolute, `..`, a link anywhere on the way, a folder, a device, a
@@ -44,14 +45,23 @@ connections, which come with later slices.
 What the plan left open, or got wrong:
 
 - **The row says "Check", not "Checked".** The row's name column is as wide as the other tools' names (Read, Write). No view changed.
-- **A skill that cannot be read never stops the assistant.** When Saffron's own copy of one is missing, broken or in a folder other users can
-  write, a new thread starts without it and the log says how many. When a thread's stored copy is lost or altered, that skill is left out.
-  A development build under the home folder may be refused in this way and then gives none.
+- **A skill that cannot be read never stops the assistant.** When Saffron's own copy of one is missing or broken, a new thread starts without
+  it and the log says how many. When a thread's stored copy is lost or altered, that skill is left out.
+- **A build whose shipped folder is inside the home folder or a registered project gives the assistant neither skill, nor the check, always**,
+  as it gives no shipped agent: an agent could write there. That is a development build run from its repository. Only the log says so (event
+  1125), once. Accepted that the user is not told: it cannot happen to an installed `.deb`, whose folder is under `/usr/lib`.
+- **A workflow can load and still never start**: with no agent step, with a sign-off first, with no step that runs, or with two agents that
+  carry different skills of one name. The check says so from the start's own code. The Agents and skills screen and the menu still show such a
+  workflow as ready: a question for the designer. The skill's name is not told, as one of the two agents is from outside the project.
+- **One sentence for a file that is not simply read**: a link, no regular file, not in its folder as opened, or not readable. It names no
+  entry. The screen gives the reason, as before.
+- **Definition files are opened without waiting and without following a link out of their folder**, for every reader of them, so a pipe put
+  in a file's place holds nothing. A skill may have at most 200 folders.
 - **A thread that already exists has neither the skills nor the tool.** The tool goes with the skills a thread carries. An agent given a skill of
   the user's own named `saffron-files` or `saffron-workflows` has the tool too: it says what any such agent could find out.
 - **`tools:` in an agent file cannot name the check.** Listing one of the two skills is the way to it.
 - **Where the text comes from is kept beside each problem** (`Told` in `DefinitionStore`), and is empty unless the store knows that all of it is
-  from the checked file or the thread's folder. The check says only that; the screen's words are unchanged.
+  from the checked file or a limit of Saffron's. The check says only that; the screen's words are unchanged.
 - **What an answer still tells of a file outside the project:** whether an agent or skill of a name is there and loads; and, by a workflow's
   `headline` or `body_from`, whether an agent there returns a field of a name the workflow already gives.
 - **A worktree's own files are checked**, not the project folder's. In the Scratchpad the answer adds that a `.saffron` folder is not used there.
@@ -87,7 +97,7 @@ Both touch what a turn is given (`ThreadEngine.Agents.cs`, `SpawnContract.cs`): 
 | # | Question | Answer | Why |
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | The row names a file in the project and whether it loads; the log holds a kind, a code and a duration |
-| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | An agent can already read the files it may check; text from a file outside the working folder is never in an answer (AC-8). It can learn whether an agent of a given name exists in `~/.saffron`: a definition's name, not data about a person |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | An agent can already read the files it may check; text from a file outside the working folder is never in an answer (AC-8). It can learn, by a name it guesses, whether an agent or skill of it is in `~/.saffron` and loads, whether such an agent returns a field of a name it guesses, and whether two agents carry different skills of one name: facts about definitions, not data about a person (R-091) |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The row lives and goes with its thread, as every row does |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The answer goes to the same model provider, in the same turn |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It validates files |

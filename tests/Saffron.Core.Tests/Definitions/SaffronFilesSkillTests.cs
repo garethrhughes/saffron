@@ -57,7 +57,7 @@ public sealed partial class SaffronFilesSkillTests
         Words.ShouldSatisfyAllConditions(
             words => words.ShouldContain($"at most {AgentParser.MaxDescriptionLength:N0} characters"),
             words => words.ShouldContain($"An agent file is at most {DefinitionStore.MaxAgentBytes / 1024} KiB"),
-            words => words.ShouldContain($"at most {DefinitionStore.MaxSkillFiles} files, {DefinitionStore.MaxSkillBytes / (1024 * 1024)} MiB together, in folders at most {DefinitionStore.MaxSkillDepth} deep"),
+            words => words.ShouldContain($"at most {DefinitionStore.MaxSkillFiles} files, {DefinitionStore.MaxSkillBytes / (1024 * 1024)} MiB together, and at most {DefinitionStore.MaxSkillFolders} folders, in folders at most {DefinitionStore.MaxSkillDepth} deep"),
             words => words.ShouldContain($"at most {CommandsFile.MaxCommands} commands, each at most {CommandsFile.MaxCommandLength:N0} characters, and {CommandsFile.MaxBytes / 1024} KiB in all"),
             words => words.ShouldContain("up to 32 skills"));
         AgentParser.Parse(Yaml, "a.md", WithSkills(32)).Skills.Count.ShouldBe(32);

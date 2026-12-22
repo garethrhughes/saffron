@@ -35,14 +35,17 @@ Saffron also ships a few of its own, which are read-only.
 - A thread keeps the copies it started with, so a new or changed file is used by threads started after it.
 - The Scratchpad has no project, so a `.saffron/` folder there is not read.
 
-A `<name>` is lower-case letters, digits and hyphens, at most 64. A file or folder that is a symlink is refused.
+A `<name>` is lower-case letters, digits and hyphens, starts with a letter or digit, and is at most 64 characters. A
+file or folder that is a symlink is refused. A value in a file's front matter that holds `: `, as a description may,
+needs double quotes around it.
 
 ## Check what you write
 
 When you have the `check_saffron_file` tool, call it with the file's path after you write or change one of the project's
 files above, as `.saffron/agents/doc-checker.md`. It says whether Saffron loads the file, or the line and the reason it does
 not. Fix that and check again: it gives one problem at a time. It changes nothing, and it does not say that the user has
-accepted a `commands.yml`. It takes no other file, a draft among them.
+accepted a `commands.yml`. Of a workflow that loads it also says when Saffron would not start it, whatever the task. It
+takes no other file, a draft among them.
 
 ## Agents
 
@@ -86,7 +89,7 @@ A folder with a `SKILL.md`, whose front matter has:
   unless the user asks.
 
 Any other key is refused. Other files can sit beside `SKILL.md`: say in it when to read each. A skill has at most 200 files,
-4 MiB together, in folders at most 8 deep. An agent has a skill only when its `skills:` names it.
+4 MiB together, and at most 200 folders, in folders at most 8 deep. An agent has a skill only when its `skills:` names it.
 
 ```markdown
 ---
@@ -119,7 +122,8 @@ steps:
 
 ## The project's commands
 
-`.saffron/commands.yml` maps names to one-line commands, run in the project's folder:
+`.saffron/commands.yml` maps names to one-line commands. They run in the thread's working folder, which is the project's
+folder or a worktree of its repository:
 
 ```yaml
 # .saffron/commands.yml

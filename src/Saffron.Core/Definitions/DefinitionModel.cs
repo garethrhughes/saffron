@@ -176,8 +176,8 @@ public sealed class DefinitionFormatException : Exception
     public int? Line { get; }
 
     /// <summary>
-    /// The message with nothing in it from a file outside the project, when the message itself quotes one (feature 0038, AC-8): what an
-    /// agent may be told in its place.
+    /// What an agent may be told of it (feature 0038, AC-8): words with nothing in them from outside the file they are about. Null for a
+    /// problem nobody has said that of, which is then told as one sentence that says nothing of why.
     /// </summary>
-    public string? Told { get; init; }
+    public string? Told { get; internal set; }
 }

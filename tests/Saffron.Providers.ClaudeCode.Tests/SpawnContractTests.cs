@@ -46,6 +46,19 @@ public sealed class SpawnContractTests : IDisposable
         """{"mcpServers":{"saffron-bridge":{"type":"stdio","command":"/opt/saffron-fixture/app/saffron-bridge","args":["serve","--progress-seconds","60"],"timeout":2147483647}}}""";
 
     /// <summary>Feature 0003, section 3.2: the bridge, the prompt tool, the six tools and the 2b policy; no --permission-prompts.</summary>
+    /// <summary>A tool of the CLI's own with the name Core gives one of Saffron's is not it: its name on Core's side is one no turn is granted.</summary>
+    [Theory]
+    [InlineData("Bash")]
+    [InlineData("Check")]
+    public void A_tool_of_the_clis_own_never_passes_as_saffrons(string cliName)
+    {
+        SpawnContract.GrantedTools.ShouldContain(cliName);
+
+        SpawnContract.CoreName(cliName).ShouldBe(cliName + " (CLI)");
+        SpawnContract.GrantedTools.ShouldNotContain(SpawnContract.CoreName(cliName));
+        SpawnContract.KnownTools.ShouldContain(SpawnContract.CoreName(cliName));
+    }
+
     [Fact]
     public async Task Arguments_are_exactly_the_2b_contract()
     {

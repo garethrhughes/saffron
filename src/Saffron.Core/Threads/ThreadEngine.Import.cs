@@ -169,7 +169,7 @@ internal sealed partial class ThreadEngine
         ImportPlan plan;
         try
         {
-            plan = await ClaudeImportPlanner.PlanAsync(yaml, folder, models, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            plan = await ClaudeImportPlanner.PlanAsync(yaml, folder, models, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {

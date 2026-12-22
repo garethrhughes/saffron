@@ -107,7 +107,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The store, which checks an agent's model against the provider's list (feature 0007, section 1.2; infosec review of 3a, L-1).</summary>
     private DefinitionStore Definitions => _definitions ??= new DefinitionStore(
-        yaml, projects.RegularFileCheck, async cancellationToken => [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)]);
+        yaml, projects.RegularFileOpener, async cancellationToken => [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)]);
 
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken) =>
         StartWithAgentAsync(source, text, placement, agent, from: null, cancellationToken);

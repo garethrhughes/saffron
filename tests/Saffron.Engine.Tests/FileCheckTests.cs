@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Definitions;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
@@ -120,12 +121,16 @@ public sealed class FileCheckTests : IAsyncDisposable
             ["broken"] = "---\nname: broken\ndescription: d\ntools: [Read]\nskills: [bad]\n---\nBody\n",
             ["blind"] = "---\nname: blind\ndescription: d\ntools: [Write]\n---\nBody\n",
             ["empty"] = string.Empty,
+            ["big"] = new string('x', DefinitionStore.MaxAgentBytes + 1),
+            ["bytes"] = "written below",
         };
         Dictionary<string, string> skills = new(StringComparer.Ordinal)
         {
             ["fine"] = "---\nname: fine\ndescription: d\n---\nBody\n",
             ["bad"] = "---\nname: bad\nwhat: d\n---\nBody\n",
             ["none"] = "Body\n",
+            ["many"] = "---\nname: many\ndescription: d\n---\nBody\n",
+            ["deep"] = "---\nname: deep\ndescription: d\n---\nBody\n",
         };
         Dictionary<string, string> workflows = new(StringComparer.Ordinal)
         {
@@ -149,6 +154,21 @@ public sealed class FileCheckTests : IAsyncDisposable
         foreach ((string name, string text) in workflows)
         {
             Write(Own, $"workflows/{name}.yml", text);
+        }
+
+        File.WriteAllBytes(Path.Combine(Own, "agents", "bytes.md"), [0xFF, 0xFE]);
+        foreach (int index in Enumerable.Range(0, DefinitionStore.MaxSkillFiles))
+        {
+            Write(Own, $"skills/many/{index}.md", "x");
+        }
+
+        Write(Own, "skills/deep/" + string.Concat(Enumerable.Repeat("a/", DefinitionStore.MaxSkillDepth + 1)) + "x.md", "x");
+        foreach (string skill in (string[])["many", "deep"])
+        {
+            // The screen opens such a skill's page, and says why on the agent that lists it.
+            agents["lists-" + skill] = $"---\nname: lists-{skill}\ndescription: d\ntools: [Read]\nskills: [{skill}]\n---\nBody\n";
+            Write(Own, $"agents/lists-{skill}.md", agents["lists-" + skill]);
+            skills.Remove(skill);
         }
 
         ProjectSource place = new(_projectId);
@@ -194,6 +214,63 @@ public sealed class FileCheckTests : IAsyncDisposable
         // A commands file has no row of its own: the workflow that runs one of its commands says its problem.
         string own = _replies[^1].Text.Split("```\n")[1].Split('\n')[0].Replace(".saffron/commands.yml, ", string.Empty, StringComparison.Ordinal);
         shown[".saffron/workflows/command.yml"]!.ShouldEndWith("can't be used: " + own);
+    }
+
+    /// <summary>
+    /// AC-5: what a start refuses whatever the task is said beside "loads", from the start's own code: the start's answer is compared. The
+    /// skill two agents share is not named, as one of the two is an agent from outside the project (AC-8).
+    /// </summary>
+    [Theory]
+    [InlineData("name: W\nsteps:\n  - id: test\n    run: make test\n", "A workflow needs at least one agent step.", null)]
+    [InlineData("name: W\nsteps:\n  - id: ok\n    gate: {}\n  - agent: helper\n", "This workflow asks for your sign-off before any step has run.", null)]
+    [InlineData("name: W\ninputs:\n  mode: { default: fast }\nsteps:\n  - if: inputs.mode == \"slow\"\n    steps:\n      - agent: helper\n", "Nothing in this workflow runs for this task.", null)]
+    [InlineData("name: W\nsteps:\n  - agent: mine\n  - agent: theirs\n", "Two of its agents carry different skills named notes.", "Two of its agents carry different skills of the same name.")]
+    public async Task A_workflow_no_task_could_start_loads_and_is_said_not_to_start(string workflow, string refused, string? told)
+    {
+        await StartAsync();
+        Write(Own, "agents/helper.md", Good);
+        Write(Own, "agents/mine.md", "---\nname: mine\ndescription: d\ntools: [Read]\nskills: [notes]\n---\nBody\n");
+        WriteSkill(Own, "notes");
+        Write(HomeRoot, "agents/theirs.md", "---\nname: theirs\ndescription: d\ntools: [Read]\nskills: [notes]\n---\nBody\n");
+        Write(HomeRoot, "skills/notes/SKILL.md", "---\nname: notes\ndescription: Others.\n---\nOther.\n");
+        Write(Own, "workflows/w.yml", workflow);
+
+        ThreadId thread = await RunAsync(new FakeTurn().Session().Check("c1", ".saffron/workflows/w.yml", _replies).Emit(new TurnCompleted()));
+
+        _replies.ShouldHaveSingleItem().ShouldBe(new CommandReply(".saffron/workflows/w.yml loads, but Saffron would not start it: " + (told ?? refused), IsError: false, Allowed: true));
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Checkout, null), "workflow:w", Token)).ShouldBeOfType<AgentRefused>().Reason.ShouldBe(refused);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(shown => shown.ToolCalls.Count == 1);
+        view.ToolCalls.Single().FileCheck.ShouldBe(FileCheckResult.Loads);
+    }
+
+    /// <summary>What depends on the task is not judged, and the answer says so: here only a task that says "slow" has a step to run.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("    else:\n      - id: ok\n        gate: {}\n")]
+    public async Task What_depends_on_the_task_is_neither_refused_nor_promised(string otherwise)
+    {
+        await StartAsync();
+        Write(Own, "agents/helper.md", Good);
+        Write(Own, "workflows/w.yml", $"name: W\ninputs:\n  request: {{ from: task }}\nsteps:\n  - if: inputs.request == \"slow\"\n    steps:\n      - agent: helper\n{otherwise}");
+
+        await RunAsync(new FakeTurn().Session().Check("c1", ".saffron/workflows/w.yml", _replies).Emit(new TurnCompleted()));
+
+        _replies.ShouldHaveSingleItem().Text.ShouldBe(".saffron/workflows/w.yml loads. Whether it can start may still depend on the task.");
+    }
+
+    /// <summary>The commands Saffron keeps for the project count, as they do on the screen and at a start.</summary>
+    [Fact]
+    public async Task A_workflow_that_needs_a_command_only_Saffron_keeps_loads()
+    {
+        await StartAsync();
+        Write(Own, "agents/helper.md", Good);
+        Write(Own, "workflows/w.yml", "name: W\nsteps:\n  - agent: helper\n  - id: lint\n    run: project.commands.lint\n");
+        await _fixture.Store.WriteAsync(new Core.Storage.WriteCommand([new Core.Storage.SetUserProjectCommand(_projectId, "lint", "make lint")], Flush: true), Token);
+
+        await RunAsync(new FakeTurn().Session().Check("c1", ".saffron/workflows/w.yml", _replies).Emit(new TurnCompleted()));
+
+        _replies.ShouldHaveSingleItem().Text.ShouldStartWith(".saffron/workflows/w.yml loads.");
     }
 
     /// <summary>AC-8: neither the reply, the event log, the row nor the log holds a word of a file outside the working folder.</summary>
@@ -324,8 +401,8 @@ public sealed class FileCheckTests : IAsyncDisposable
                 Task<CommandReply> first = Ask(host, "c1", cancellationToken);
                 await held.Reached;
                 replies.Add(await Ask(host, "c2", cancellationToken));
-                await _time.ArmedAsync(static wait => wait == ThreadEngine.LongestCheck, cancellationToken);
-                _time.Advance(ThreadEngine.LongestCheck);
+                await _time.ArmedAsync(static wait => wait == TimeSpan.FromSeconds(10), cancellationToken).WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+                _time.Advance(TimeSpan.FromSeconds(10));
                 replies.Add(await first);
                 replies.Add(await Ask(host, "c3", cancellationToken));
             })
@@ -353,9 +430,16 @@ public sealed class FileCheckTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await held.Reached;
 
-        await Threads.PauseAsync(thread, Token);
-        await view.WaitForStateAsync(ThreadState.Stopped);
-        held.Release();
+        try
+        {
+            await Threads.PauseAsync(thread, Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+        }
+        finally
+        {
+            // A check that Stop does not end is let go, so the test fails and does not hang.
+            held.Release();
+        }
 
         _replies.ShouldBeEmpty();
         view.ToolCalls.ShouldHaveSingleItem().Status.ShouldBe(ToolCallStatus.Interrupted);
@@ -367,8 +451,15 @@ public sealed class FileCheckTests : IAsyncDisposable
     private List<string> State() =>
     [
         .. Directory.EnumerateFiles(_project, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(file => $"{file} {File.GetLastWriteTimeUtc(file):O} {File.ReadAllText(file)}"),
-        .. ((string[])["thread_definition", "thread_definition_file", "definition_content", "project_command", "project_commands_state"]).SelectMany(table => _fixture.Column($"SELECT '{table} ' || count(*) FROM {table}")),
+        .. ((string[])["thread_definition", "thread_definition_file", "definition_content", "project_command", "project_commands_state"]).SelectMany(Rows),
     ];
+
+    /// <summary>Every row of a table, every column of it as SQL writes the value.</summary>
+    private IEnumerable<string> Rows(string table)
+    {
+        string columns = string.Join(" || '|' || ", _fixture.Column($"SELECT 'quote(' || name || ')' FROM pragma_table_info('{table}')"));
+        return _fixture.Column($"SELECT '{table} ' || {columns} FROM {table} ORDER BY 1");
+    }
 
     private string LogText() => string.Concat(Directory.EnumerateFiles(_fixture.LogDirectory).Select(File.ReadAllText));
 

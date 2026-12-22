@@ -571,12 +571,13 @@ public sealed class DefinitionStoreTests : IDisposable
         return secret;
     }
 
-    /// <summary>A regular-file check that, the first time it is asked about <paramref name="name"/>, swaps that file for a link to <paramref name="target"/>.</summary>
-    private static Func<string, bool> SwapForLinkWhenChecked(string name, string target)
+    /// <summary>An opener that, the first time it is asked for <paramref name="name"/>, swaps that file for a link to <paramref name="target"/>.</summary>
+    private static Func<string, string, FileOpening> SwapForLinkWhenChecked(string name, string target)
     {
         bool swapped = false;
-        return path =>
+        return (root, relative) =>
         {
+            string path = Path.Combine(root, relative);
             if (!swapped && Path.GetFileName(path) == name)
             {
                 swapped = true;
@@ -584,7 +585,8 @@ public sealed class DefinitionStoreTests : IDisposable
                 File.CreateSymbolicLink(path, target);
             }
 
-            return true;
+            // Follows the link, so that where the open file is decides.
+            return new FileOpening(File.OpenHandle(path));
         };
     }
 

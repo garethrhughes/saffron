@@ -1,6 +1,8 @@
 using System.Text;
 using Saffron.Core.Definitions;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Projects;
+using Saffron.Engine.Testing;
 using Saffron.Yaml;
 using Shouldly;
 using Xunit;
@@ -22,6 +24,7 @@ public sealed class SaffronFileCheckTests : IDisposable
 
     private readonly string _folder = Directory.CreateTempSubdirectory("saffron-file-check-").FullName;
     private readonly List<string> _read = [];
+    private readonly FakeFileIdentityReader _files = new();
     private readonly DefinitionStore _store;
     private readonly SaffronFileCheck _check;
 
@@ -34,7 +37,13 @@ public sealed class SaffronFileCheckTests : IDisposable
             return File.Exists(path) && !path.EndsWith(".pipe.md", StringComparison.Ordinal);
         }
 
-        _store = new DefinitionStore(new YamlDotNetReader(), IsRegular, _ => Task.FromResult<IReadOnlyCollection<string>>(["large"]));
+        FileOpening Open(string root, string relative)
+        {
+            string path = Path.Combine(root, relative);
+            return IsRegular(path) ? _files.OpenRegularFile(root, relative) : FileOpening.Refused(FileOpenRefusal.NotRegular);
+        }
+
+        _store = new DefinitionStore(new YamlDotNetReader(), Open, _ => Task.FromResult<IReadOnlyCollection<string>>(["large"]));
         _check = new SaffronFileCheck(_store, IsRegular);
     }
 
@@ -252,6 +261,7 @@ public sealed class SaffronFileCheckTests : IDisposable
 
             answer.Code.ShouldBe(SaffronFileCode.DoesNotLoad, how);
             NothingOutside(answer, how);
+            answer.Text.ShouldContain("\n.saffron/workflows/release.yml, line 3: The agent helper, outside this project, does not load; the user can see why on the Agents and skills screen.\n", customMessage: how);
         }
     }
 
@@ -271,6 +281,53 @@ public sealed class SaffronFileCheckTests : IDisposable
         NothingOutside(answer, step);
         answer.Text.ShouldNotContain(Mark.Replace('-', '_'));
         answer.Text.ShouldContain(told);
+    }
+
+    /// <summary>
+    /// A file in the project that is not simply read: one sentence for them all, with no name of what was found. What a problem quotes
+    /// is told only when the loader says it is the checked file's own (the review of feature 0038).
+    /// </summary>
+    [Fact]
+    public async Task A_file_that_cannot_simply_be_read_is_one_sentence_with_no_entrys_name()
+    {
+        foreach ((string how, string path, Action broken) in (IEnumerable<(string, string, Action)>)
+        [
+            ("a link beside SKILL.md", ".saffron/skills/notes/SKILL.md", () => File.CreateSymbolicLink(Path.Combine(Work, ".saffron", "skills", "notes", Mark), "/" + Mark)),
+            ("what is no regular file beside it", ".saffron/skills/notes/SKILL.md", () => Write(Work, $".saffron/skills/notes/{Mark}.pipe.md", Mark)),
+            ("a skill's link, for the agent that lists it", ".saffron/agents/lister.md", () => File.CreateSymbolicLink(Path.Combine(Work, ".saffron", "skills", "notes", Mark), "/" + Mark)),
+            ("an agent not to be read", ".saffron/agents/helper.md", () => NotToBeRead(Path.Combine(Work, ".saffron", "agents", "helper.md"))),
+            ("a workflow not to be read", ".saffron/workflows/release.yml", () => NotToBeRead(Path.Combine(Work, ".saffron", "workflows", "release.yml"))),
+            ("commands not to be read", ".saffron/commands.yml", () => NotToBeRead(Path.Combine(Work, ".saffron", "commands.yml"))),
+            ("commands a link, for the workflow that runs one", ".saffron/workflows/runs.yml", LinkedCommands),
+        ])
+        {
+            Reset();
+            WriteAll();
+            Write(Work, ".saffron/agents/lister.md", "---\nname: lister\ndescription: Lists.\ntools: [Read]\nskills: [notes]\n---\nList.\n");
+            Write(Work, ".saffron/workflows/runs.yml", "name: Runs\nsteps:\n  - id: test\n    run: project.commands.check\n");
+            broken();
+
+            SaffronFileAnswer answer = await CheckAsync(path);
+
+            answer.Code.ShouldBe(SaffronFileCode.DoesNotLoad, how);
+            NothingOutside(answer, how);
+            answer.Text.ShouldContain(DefinitionStore.NotSimplyRead, customMessage: how);
+            answer.Text.ShouldNotContain("symlink", customMessage: how);
+        }
+
+        void NotToBeRead(string file)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(file, UnixFileMode.None);
+            }
+        }
+
+        void LinkedCommands()
+        {
+            File.Delete(Path.Combine(Work, ".saffron", "commands.yml"));
+            File.CreateSymbolicLink(Path.Combine(Work, ".saffron", "commands.yml"), "/" + Mark);
+        }
     }
 
     [Fact]

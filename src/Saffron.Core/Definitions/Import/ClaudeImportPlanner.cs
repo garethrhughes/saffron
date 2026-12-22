@@ -1,6 +1,7 @@
 using System.Text;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Definitions.Import;
 
@@ -40,8 +41,8 @@ internal static class ClaudeImportPlanner
     /// <summary>The most one held preview may carry, plain and rewritten together.</summary>
     public const long MaxHeldBytes = 32L * 1024 * 1024;
 
-    /// <param name="isRegularFile">Whether a path is a regular file; a pipe or a device in the folder is then a problem, never opened (infosec 3c, L-2).</param>
-    public static async Task<ImportPlan> PlanAsync(IYamlReader yaml, string folder, IReadOnlyCollection<string> models, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null)
+    /// <param name="openRegular">Whether a path is a regular file; a pipe or a device in the folder is then a problem, never opened (infosec 3c, L-2).</param>
+    public static async Task<ImportPlan> PlanAsync(IYamlReader yaml, string folder, IReadOnlyCollection<string> models, CancellationToken cancellationToken, Func<string, string, FileOpening>? openRegular = null)
     {
         ArgumentNullException.ThrowIfNull(yaml);
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -60,7 +61,7 @@ internal static class ClaudeImportPlanner
         if (File.Exists(skillFile) || DefinitionStore.IsLink(skillFile))
         {
             // A folder with a SKILL.md in it is one skill, whatever else it holds (feature 0011).
-            return await SingleSkillAsync(yaml, root, from, isRegularFile, cancellationToken).ConfigureAwait(false);
+            return await SingleSkillAsync(yaml, root, from, openRegular, cancellationToken).ConfigureAwait(false);
         }
 
         string source = root;
@@ -81,14 +82,14 @@ internal static class ClaudeImportPlanner
         int conflicts = 0;
         List<PlannedSkill> skills = [];
 
-        PlannedSkill? shared = await SharedSkillAsync(source, notices, fingerprint, isRegularFile, cancellationToken).ConfigureAwait(false);
+        PlannedSkill? shared = await SharedSkillAsync(source, notices, fingerprint, openRegular, cancellationToken).ConfigureAwait(false);
         if (shared is not null)
         {
             skills.Add(shared);
             conflicts += Flagged(shared.Name, SkillConflicts(shared), notices);
         }
 
-        foreach (PlannedSkill skill in await SkillsAsync(yaml, source, shared is not null, notices, fingerprint, isRegularFile, cancellationToken).ConfigureAwait(false))
+        foreach (PlannedSkill skill in await SkillsAsync(yaml, source, shared is not null, notices, fingerprint, openRegular, cancellationToken).ConfigureAwait(false))
         {
             skills.Add(skill);
             conflicts += Flagged(skill.Name, SkillConflicts(skill), notices);
@@ -107,7 +108,7 @@ internal static class ClaudeImportPlanner
 
             try
             {
-                byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
+                byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, openRegular).ConfigureAwait(false);
                 string hash = DefinitionStore.Hash(bytes);
                 fingerprint.Add($"{shown}:{hash}");
                 ConvertedAgent converted = ClaudeFormat.ConvertAgent(yaml, Path.GetFileName(file), DefinitionStore.Decode(bytes), shared is not null, models);
@@ -166,13 +167,13 @@ internal static class ClaudeImportPlanner
     /// <c>SKILL.md</c>'s <c>name:</c>, so a download named <c>caveman-main</c> is still <c>caveman</c>. A folder that cannot
     /// be one skill is refused with the reason, not listed as nothing to import.
     /// </summary>
-    private static async Task<ImportPlan> SingleSkillAsync(IYamlReader yaml, string root, string from, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+    private static async Task<ImportPlan> SingleSkillAsync(IYamlReader yaml, string root, string from, Func<string, string, FileOpening>? openRegular, CancellationToken cancellationToken)
     {
         List<SkillFile> files;
         List<string> leftOut = [];
         try
         {
-            files = await DefinitionStore.ReadSkillFilesAsync(root, cancellationToken, isRegularFile, leftOut).ConfigureAwait(false);
+            files = await DefinitionStore.ReadSkillFilesAsync(root, cancellationToken, openRegular, leftOut).ConfigureAwait(false);
         }
         catch (DefinitionFormatException problem)
         {
@@ -213,7 +214,7 @@ internal static class ClaudeImportPlanner
     }
 
     /// <summary>The shared files as the skill <c>engineering-rules</c> (section 3), or null when there are none or they cannot be read.</summary>
-    private static async Task<PlannedSkill?> SharedSkillAsync(string source, List<ImportNotice> notices, List<string> fingerprint, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+    private static async Task<PlannedSkill?> SharedSkillAsync(string source, List<ImportNotice> notices, List<string> fingerprint, Func<string, string, FileOpening>? openRegular, CancellationToken cancellationToken)
     {
         string rules = Path.Combine(source, ClaudeFormat.RulesFile);
         bool any = File.Exists(rules) || ClaudeFormat.SharedFolders.Any(folder => Directory.Exists(Path.Combine(source, folder)));
@@ -228,7 +229,7 @@ internal static class ClaudeImportPlanner
             List<string> leftOut = [];
             if (File.Exists(rules))
             {
-                byte[] bytes = await DefinitionStore.ReadFileAsync(rules, DefinitionStore.MaxSkillBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
+                byte[] bytes = await DefinitionStore.ReadFileAsync(rules, DefinitionStore.MaxSkillBytes, cancellationToken, openRegular).ConfigureAwait(false);
                 files.Add(new SkillFile(ClaudeFormat.RulesFile, bytes, DefinitionStore.Hash(bytes)));
             }
 
@@ -245,7 +246,7 @@ internal static class ClaudeImportPlanner
                     throw new DefinitionFormatException(null, $"{folder} is a symlink.");
                 }
 
-                foreach (SkillFile file in await DefinitionStore.ReadSkillFilesAsync(path, cancellationToken, isRegularFile, leftOut).ConfigureAwait(false))
+                foreach (SkillFile file in await DefinitionStore.ReadSkillFilesAsync(path, cancellationToken, openRegular, leftOut).ConfigureAwait(false))
                 {
                     // In the skill the folder is one more level down (review 0001, 3c n-3): too deep there, the skill could not
                     // be loaded, and every later import would keep it as changed.
@@ -289,7 +290,7 @@ internal static class ClaudeImportPlanner
 
     /// <summary>The folder's own skills (section 1), each converted to Saffron's <c>SKILL.md</c>; one that cannot be is a notice.</summary>
     private static async Task<List<PlannedSkill>> SkillsAsync(
-        IYamlReader yaml, string source, bool shared, List<ImportNotice> notices, List<string> fingerprint, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+        IYamlReader yaml, string source, bool shared, List<ImportNotice> notices, List<string> fingerprint, Func<string, string, FileOpening>? openRegular, CancellationToken cancellationToken)
     {
         List<PlannedSkill> skills = [];
         foreach (string folder in Listed(Path.Combine(source, DefinitionStore.SkillsFolder), directories: true, MaxSkills, "skills"))
@@ -304,7 +305,7 @@ internal static class ClaudeImportPlanner
                 }
 
                 List<string> leftOut = [];
-                List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, isRegularFile, leftOut).ConfigureAwait(false);
+                List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, openRegular, leftOut).ConfigureAwait(false);
                 SkillFile skillFile = files.FirstOrDefault(file => file.Path == SkillParser.FileName)
                     ?? throw new DefinitionFormatException(null, "The skill has no SKILL.md.");
                 string text = DefinitionStore.Decode(skillFile.Bytes);

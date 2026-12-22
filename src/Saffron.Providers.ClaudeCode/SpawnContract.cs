@@ -255,7 +255,7 @@ public static class SpawnContract
     public static IReadOnlyList<string> TextOnlyDeniedTools { get; } = ["Bash", .. DeniedTools];
 
     /// <summary>The tool names the adapter knows; it and Core (through <c>IProvider.KnownToolNames</c>) log them as they are, any other as <c>other</c> (infosec F6).</summary>
-    public static IReadOnlyList<string> KnownTools { get; } = [.. GrantedTools, RunTool, CheckTool, CliBash, .. DeniedTools];
+    public static IReadOnlyList<string> KnownTools { get; } = [.. GrantedTools, RunTool, CheckTool, CliBash, CliCheck, .. DeniedTools];
 
     /// <summary>
     /// What the CLI's own Bash is called on Core's side, should it ever be used: a name Core never grants, so the call is
@@ -263,12 +263,16 @@ public static class SpawnContract
     /// </summary>
     public const string CliBash = "Bash (CLI)";
 
+    /// <summary>As <see cref="CliBash"/>, for a tool of the CLI's own that has the name Core gives the check of Saffron's files.</summary>
+    public const string CliCheck = "Check (CLI)";
+
     /// <summary>The name Core knows a CLI tool by: <see cref="RunTool"/> is Core's command tool, <see cref="CheckTool"/> its file check, the CLI's own Bash is <see cref="CliBash"/>; every other name is the CLI's own.</summary>
     public static string CoreName(string cliName) => cliName switch
     {
         RunTool => CoreCommandTool,
         CheckTool => CoreCheckTool,
         CoreCommandTool => CliBash,
+        CoreCheckTool => CliCheck,
         _ => cliName,
     };
 

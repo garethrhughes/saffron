@@ -31,7 +31,7 @@ internal sealed partial class ThreadEngine
         List<SkillFile>? files = null;
         try
         {
-            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
             scripts = [.. files.Where(file => SkillScripts.IsCode(file.Path, file.Bytes)).Select(file => Shown(file.Path))];
             if (files.Find(file => file.Path == SkillParser.FileName) is SkillFile main)
             {
@@ -155,7 +155,7 @@ internal sealed partial class ThreadEngine
                 return new SkillExportResult(false, null, "The skill is no longer there.");
             }
 
-            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
         }
         catch (DefinitionFormatException problem)
         {
@@ -254,7 +254,7 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
             SkillFile main = files.Find(file => file.Path == SkillParser.FileName) ?? throw new DefinitionFormatException("The skill's SKILL.md cannot be read.");
             if (FrontMatterLines.Set(DefinitionStore.Decode(main.Bytes), NameKey, name) is not string renamed)
             {

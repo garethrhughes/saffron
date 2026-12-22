@@ -54,5 +54,7 @@ does write a Saffron file cannot tell whether Saffron will load it: the user fin
   on a first message of 19,694.
 - An agent can learn whether an agent of a given name exists in `~/.saffron`, by naming it in a workflow and checking it. Names only, and
   the workflow would tell the same when it is started. Recorded for infosec.
-- An agent can also learn whether such an agent returns a field of a name it guesses, by a `headline` or `body_from` that names it.
+- An agent can also learn whether such an agent returns a field of a name it guesses, by a `headline` or `body_from` that names it
+  ([R-091](../risk-register.md)).
+- For a workflow that loads and no task could start, the check says so too, with the start's own reason. It never promises a start.
 - The two shipped skills must agree: the test of issue #41 covers the new one as well.
