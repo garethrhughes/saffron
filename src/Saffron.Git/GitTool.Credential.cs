@@ -179,6 +179,41 @@ public sealed partial class GitTool
         return read.Text.TrimEnd('\n', '\r');
     }
 
+    public async Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        (string? git, _) = _runtime.Current();
+        if (git is null || !IsUsable(place) || !IsObjectId(fromCommit) || !IsObjectId(toCommit))
+        {
+            NamesChangedLog(_logger, git is null ? PushUnavailableCodes.GitUnavailable : FailedCode);
+            return null;
+        }
+
+        GitRun read = await _runner.RunAsync(
+            git, "names_changed", GitCommands.NamesChanged(place.GitDirectory, fromCommit, toCommit), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        if (!read.Succeeded)
+        {
+            NamesChangedLog(_logger, read.TimedOut ? TimedOutCode : FailedCode);
+            return null;
+        }
+
+        List<ReadOnlyMemory<byte>> names = [];
+        ReadOnlyMemory<byte> left = read.Output;
+        while (left.Length > 0)
+        {
+            int end = left.Span.IndexOf((byte)0);
+            ReadOnlyMemory<byte> name = end < 0 ? left : left[..end];
+            if (name.Length > 0)
+            {
+                names.Add(name);
+            }
+
+            left = end < 0 ? ReadOnlyMemory<byte>.Empty : left[(end + 1)..];
+        }
+
+        return names;
+    }
+
     private static CredentialNotFound NotFound(string code) => new(code);
 
     private static bool IsCredentialHost(string? host) => host is { Length: > 0 and <= 253 } && CredentialHost().IsMatch(host);
@@ -198,4 +233,7 @@ public sealed partial class GitTool
 
     [LoggerMessage(EventId = 6021, Level = LogLevel.Debug, Message = "Git tip message not read: {Code}")]
     private static partial void TipMessageLog(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 6022, Level = LogLevel.Debug, Message = "Git names changed not read: {Code}")]
+    private static partial void NamesChangedLog(ILogger logger, string code);
 }

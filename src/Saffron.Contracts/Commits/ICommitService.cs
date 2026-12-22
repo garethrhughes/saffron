@@ -177,7 +177,10 @@ public sealed record CommitState(
     /// <summary>Where a push of the thread's branch would go, and whether there is anything to push (feature 0035, AC-5 and AC-10).</summary>
     public PushFacts Push { get; init; } = PushFacts.None;
 
-    /// <summary>The push switch as the user last left it in the thread's project; off the first time (feature 0035, AC-9).</summary>
+    /// <summary>
+    /// The push switch as the user last left it in the thread's project; off the first time (feature 0035, AC-9). On at a <c>publish</c>
+    /// step whose <c>pull_request:</c> asks for one (feature 0036, AC-9), whatever the project's value, which is not saved by it.
+    /// </summary>
     public bool PushOn { get; init; }
 
     /// <summary>

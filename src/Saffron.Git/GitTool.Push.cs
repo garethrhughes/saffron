@@ -267,6 +267,7 @@ public sealed partial class GitTool
 
         return (new PushDestinationFound(new PushDestination(remote, branch, destinationBranch, upstreamSet, commit, DestinationKnown: true, count)
         {
+            KnownCommit = known,
             SetsUpstream = setsUpstream,
             Host = pushTo.Host,
             LocalFolder = pushTo.LocalFolder,

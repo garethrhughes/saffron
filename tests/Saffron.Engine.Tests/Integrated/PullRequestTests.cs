@@ -245,6 +245,18 @@ public sealed class PullRequestTests : IAsyncDisposable
             .ShouldBe(["1 12 1"]);
     }
 
+    [Fact]
+    public async Task At_a_step_asking_for_a_pull_request_the_push_switch_is_on_and_nothing_is_saved_to_the_project()
+    {
+        ThreadId thread = await HeldAsync();
+        SetFetchAddress($"https://github.com/{Owner}/{Name}.git");
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        (state.PushOn, state.PullRequest.On, state.PullRequest.StepAsks).ShouldBe((true, true, true));
+        Fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'commit.%'").ShouldBe(["0"]);
+    }
+
     // AC-10: the checks wait.
 
     [Fact]
@@ -546,6 +558,43 @@ public sealed class PullRequestTests : IAsyncDisposable
         (opened, Fixture.LinkOpener.Opened.Count).ShouldBe((LinkOpening.NoLink, 0));
     }
 
+    // AC-17: the Actions warning.
+
+    [Fact]
+    public async Task A_workflow_file_among_the_files_to_commit_shows_the_actions_warning()
+    {
+        ThreadId thread = await DoneAsync(folder => WriteWorkflowFile(folder));
+
+        (await Commits.ReadStateAsync(thread, Token)).PullRequest.TouchesActions.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_workflow_file_only_in_a_commit_waiting_to_be_pushed_shows_the_actions_warning()
+    {
+        ThreadId thread = await DoneAsync(folder => WriteWorkflowFile(folder));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        (after.Files.Count, after.Push.SomethingToPush, after.PullRequest.TouchesActions).ShouldBe((0, true, true));
+    }
+
+    [Fact]
+    public async Task A_workflow_file_committed_after_the_last_push_shows_the_warning_until_it_is_pushed()
+    {
+        (ThreadId thread, _) = await PushedAsync(address: null);
+        WriteWorkflowFile(_world.WorkingDirectory(thread));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        string commit = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, "CI"), Token)).ShouldBeOfType<Committed>().Commit.Commit;
+
+        CommitState waiting = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.PushAsync(new PushRequest(thread, commit), Token)).ShouldBeOfType<BranchPushed>();
+        CommitState pushed = await Commits.ReadStateAsync(thread, Token);
+
+        (waiting.Files.Count, waiting.Push.SomethingToPush, waiting.PullRequest.TouchesActions, pushed.PullRequest.TouchesActions).ShouldBe((0, true, true, false));
+    }
+
     // AC-14: the link.
 
     [Fact]
@@ -695,6 +744,26 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         await _time.ArmedAsync(wait => wait <= interval && wait > interval - TimeSpan.FromSeconds(5), Token).WaitAsync(Patience.Limit, Token);
         _time.Advance(interval);
+    }
+
+    /// <summary>A one-agent New worktree thread that made its change with <paramref name="act"/>; the repository has its bare remote.</summary>
+    private async Task<ThreadId> DoneAsync(Action<string> act)
+    {
+        _world.MakeRepository();
+        _world.PlainGit(_world.Root, "init", "-q", "--bare", "-b", "main", Remote);
+        _world.PlainGit(_world.Repository, "remote", "add", "origin", Remote);
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(act).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "developer", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForStateAsync(thread, ThreadState.Done);
+        return thread;
+    }
+
+    private static void WriteWorkflowFile(string folder)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, ".github", "workflows"));
+        File.WriteAllText(Path.Combine(folder, ".github", "workflows", "ci.yml"), "on: push\n");
     }
 
     /// <summary>A follow-up turn of the thread, running and held until the test releases it; it then returns the developer's output.</summary>

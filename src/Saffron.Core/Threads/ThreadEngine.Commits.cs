@@ -59,6 +59,7 @@ internal sealed partial class ThreadEngine : ICommitService
         Looked looked = await LookAsync(entry, cancellationToken).ConfigureAwait(false);
         CommitState state;
         bool touchesActions = false;
+        PushDestinationRead? destination = null;
         if (looked.Unavailable != CommitUnavailable.None)
         {
             state = CommitState.Without(thread, looked.Unavailable, looked.History?.LastCommit);
@@ -70,7 +71,8 @@ internal sealed partial class ThreadEngine : ICommitService
             {
                 Prepared prepared = await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false);
                 state = prepared.State;
-                touchesActions = TouchesActions(prepared.Paths);
+                destination = prepared.Destination;
+                touchesActions = TouchesActions(prepared.Paths) || await PushTouchesActionsAsync(looked, destination, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -79,7 +81,9 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         // Feature 0036: the pull request part, whatever the commit's state; a thread with a pull request shows it.
-        state = state with { PullRequest = await PullRequestFactsAsync(entry, looked, touchesActions, cancellationToken).ConfigureAwait(false) };
+        // AC-9: at a step whose pull_request: asks for one, the push switch starts on too, for this stop; the project's value is not saved.
+        PullRequestFacts pullRequest = await PullRequestFactsAsync(entry, looked, destination, touchesActions, cancellationToken).ConfigureAwait(false);
+        state = state with { PullRequest = pullRequest, PushOn = state.PushOn || pullRequest.StepAsks };
 
         // Feature 0035, AC-1: the publish stop's answers are offered whatever the commit's state.
         string? publishStep;
@@ -337,7 +341,9 @@ internal sealed partial class ThreadEngine : ICommitService
     private sealed record Looked(CommitUnavailable Unavailable, WorkspaceRecord? Workspace, SnapshotPlace? Place, string? ProjectId, CommitHistory? History);
 
     /// <summary>The thread's commit, worked out, and what committing it needs.</summary>
-    private sealed record Prepared(CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering, string? HooksBaseline = null);
+    /// <param name="Destination">The push destination as read for the state (feature 0036: read once for the panel); null when not read.</param>
+    private sealed record Prepared(
+        CommitState State, IReadOnlyList<ReadOnlyMemory<byte>> Paths, IReadOnlyList<ReviewerExecution> Covering, string? HooksBaseline = null, PushDestinationRead? Destination = null);
 
     /// <summary>The thread's events a commit reads: reviewer executions, failed snapshots, its commits, and its hooks as it started.</summary>
     /// <param name="LastTree">The snapshot tree the last commit was checked against: the next commit's files are counted from it.</param>
@@ -466,7 +472,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
         HooksFacts hooks = await git.ReadHooksAsync(CommitPlaceOf(looked.Workspace!, place), cancellationToken).ConfigureAwait(false);
         HooksAnswer answer = HooksAnswers is null ? HooksAnswer.NotAsked : await HooksAnswers.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
-        PushFacts push = await ReadPushFactsAsync(CommitPlaceOf(looked.Workspace!, place), hooks, cancellationToken).ConfigureAwait(false);
+        (PushFacts push, PushDestinationRead destination) = await ReadPushFactsAsync(CommitPlaceOf(looked.Workspace!, place), hooks, cancellationToken).ConfigureAwait(false);
         bool pushOn = PushSwitches is not null && await PushSwitches.ReadAsync(looked.ProjectId!, cancellationToken).ConfigureAwait(false);
         CommitState state = new(new ThreadId(entry.Id), CommitUnavailable.None, tree, files, list.Entries.Count - files.Count, check, history.LastCommit)
         {
@@ -479,7 +485,7 @@ internal sealed partial class ThreadEngine : ICommitService
             Push = push,
             PushOn = pushOn,
         };
-        return new Prepared(state, paths, covering, history.HooksBaseline);
+        return new Prepared(state, paths, covering, history.HooksBaseline, destination);
     }
 
     /// <summary>

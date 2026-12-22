@@ -190,7 +190,8 @@ internal sealed partial class ThreadEngine : IPullRequestService
     /// The pull request part of the Commit panel's state (AC-1, AC-6, AC-7, AC-11, AC-17): why there is no PR switch, or the switch,
     /// the draft switch and the host; the thread's pull request once it has one.
     /// </summary>
-    private async Task<PullRequestFacts> PullRequestFactsAsync(ThreadEntry entry, Looked looked, bool touchesActions, CancellationToken cancellationToken)
+    /// <param name="destination">The push destination the state was read with; null: read here.</param>
+    private async Task<PullRequestFacts> PullRequestFactsAsync(ThreadEntry entry, Looked looked, PushDestinationRead? destination, bool touchesActions, CancellationToken cancellationToken)
     {
         PublishBlock? step;
         PullRequestView? opened;
@@ -208,7 +209,7 @@ internal sealed partial class ThreadEngine : IPullRequestService
         string? host = null;
         if (looked is { Unavailable: CommitUnavailable.None, Workspace: not null, Place: not null })
         {
-            PushDestinationRead read = await git.ReadPushDestinationAsync(CommitPlaceOf(looked.Workspace, looked.Place), cancellationToken).ConfigureAwait(false);
+            PushDestinationRead read = destination ?? await git.ReadPushDestinationAsync(CommitPlaceOf(looked.Workspace, looked.Place), cancellationToken).ConfigureAwait(false);
             (unavailable, IPullRequestHost? found, _) = Recognise(read);
             host = unavailable == PullRequestUnavailable.None ? found?.Host : null;
         }
@@ -229,6 +230,24 @@ internal sealed partial class ThreadEngine : IPullRequestService
             Opened = opened,
             TouchesActions = touchesActions,
         };
+    }
+
+    /// <summary>
+    /// Whether the commits waiting to be pushed touch GitHub Actions (AC-17): the names they change, from the remote's copy of the
+    /// destination branch (else the worktree's base) to the branch's tip. Names that cannot be read warn, as a touch would; with neither
+    /// a copy nor a base, there is nothing to compare from.
+    /// </summary>
+    private async Task<bool> PushTouchesActionsAsync(Looked looked, PushDestinationRead? read, CancellationToken cancellationToken)
+    {
+        if (read is not PushDestinationFound { Destination: { SomethingToPush: true } destination } || looked is not { Workspace: not null, Place: not null }
+            || (destination.KnownCommit ?? looked.Workspace.BaseCommit) is not string from)
+        {
+            return false;
+        }
+
+        IReadOnlyList<ReadOnlyMemory<byte>>? names = await git.ReadNamesChangedAsync(CommitPlaceOf(looked.Workspace, looked.Place), from, destination.Commit, cancellationToken)
+            .ConfigureAwait(false);
+        return names is null || TouchesActions(names);
     }
 
     /// <summary>Whether any path touches <c>.github/workflows/</c> or <c>.github/actions/</c> (AC-17).</summary>

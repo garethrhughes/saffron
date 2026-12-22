@@ -76,10 +76,11 @@ public sealed class LogEventIdTests
         git.ShouldContain(6016);
         git.ShouldContain(6017);
 
-        // Feature 0036: the credential fill and the tip's message.
+        // Feature 0036: the credential fill, the tip's message and the names to push.
         git.ShouldContain(6019);
         git.ShouldContain(6020);
         git.ShouldContain(6021);
+        git.ShouldContain(6022);
         sandbox.ShouldContain(7000);
 
         // Feature 0036, AC-16: the GitHub host's own range, 8000 to 8019.
