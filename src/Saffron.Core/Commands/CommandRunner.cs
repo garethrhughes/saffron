@@ -84,15 +84,15 @@ public sealed partial class CommandRunner
     /// can write to it, and any program of the command's can open the outer shell's fd 3 through <c>/proc</c> (feature 0006, infosec
     /// F-6; ADR 0079). A signal the shell gets is turned into an exit with
     /// its usual status (128 and the signal's number), so the trap sees that status and not the last command's 0; the
-    /// programs the command starts keep the actions they inherit, so a pipeline whose reader stops early ends as it always
-    /// did. SIGPIPE has no trap: .NET's runtime ignores it and the shell inherits it ignored, and bash cannot trap a signal
-    /// ignored when it starts.
+    /// programs the command starts have each at its default (<see cref="Wrapper"/>). SIGPIPE has no trap, so a shell whose own
+    /// output is no longer read ends at once and says nothing, as in a terminal; only the folder's line is then not written.
+    /// While the EXIT trap writes that line SIGPIPE is ignored, so a control stream no one reads does not change the status.
     /// Review of round 5 and of its follow-up.
     /// </para>
     /// </summary>
     private const string CommandShell =
-        "exec 3>&2 2>&1\n"
-        + "trap 'if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
+        "exec 3>&2 2>&1; unset RUST_SIGPIPE\n"
+        + "trap 'trap \"\" PIPE; if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
         + ControlLines + " 2>/dev/null >&3; fi' EXIT\n"
         + "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 138' USR1; trap 'exit 140' USR2; "
         + "trap 'exit 142' ALRM; trap 'exit 143' TERM\n"
@@ -108,14 +108,23 @@ public sealed partial class CommandRunner
     /// The control stream is at fd 3 here and in the command's shell, which closes it for the command; bash's own notes on how a program
     /// died ("Killed") go nowhere. The signals the command's shell traps are caught here too, so one sent to the whole process group
     /// ends the command and not this shell; a caught signal is back at its default in the shell it starts, where an ignored one
-    /// would stay ignored. The command runs as the same user, so on purpose it can write on the control stream through
+    /// would stay ignored.
+    /// Issue #34: .NET's runtime ignores SIGPIPE, and Saffron may be started with more ignored (<c>nohup</c>'s SIGHUP). Bash cannot
+    /// undo that, so the command's shell is started by coreutils' <c>env --default-signal</c> (GNU 8.31, 2019), which puts every
+    /// signal back at its default, as a terminal has it, and becomes that shell. It is tried first on <c>true</c>, before anything
+    /// of the command's runs: an <c>env</c> without that option leaves the signals as they came. The <c>env</c> of
+    /// uutils (Ubuntu 25.10 on) adds <c>RUST_SIGPIPE</c> to the environment, which the command's shell removes. This shell goes on ignoring
+    /// SIGPIPE, so it writes the status, and exits with it, whoever still reads. The command runs as the same user, so on purpose it can write on the control stream through
     /// <c>/proc/&lt;this shell's pid&gt;/fd/3</c>, or kill this shell: what is read there is never taken as proof against a command.
     /// </summary>
     private const string Wrapper =
         "exec 3>&2 2>/dev/null\n"
         + "printf \"\\n" + StartMarker + "\\n\" >&3\n"
         + "trap : HUP INT QUIT USR1 USR2 ALRM TERM\n"
-        + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3\n"
+        + "trap \"\" PIPE\n"
+        + "d=(/usr/bin/env --default-signal)\n"
+        + "\"${d[@]}\" /bin/true || d=()\n"
+        + "\"${d[@]}\" " + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3\n"
         + "s=$?\n"
         + "printf \"\\n" + ExitMarker + "%s\\n\" \"$s\" >&3\n"
         + "exit \"$s\"\n";

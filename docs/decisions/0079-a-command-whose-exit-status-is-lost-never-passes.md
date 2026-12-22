@@ -2,7 +2,7 @@
 
 **Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)), 2026-12-22. The wording in points 3 and 4 is a placeholder (DQ-270).
 **Amends:** [0069](0069-workflow-loops-escape-when-stuck.md)'s exit status (feature 0028, round 5, as built).
-**Issue:** #58.
+**Issue:** #58. Amendment 1, below: #34.
 
 ## Context
 
@@ -56,7 +56,27 @@ runtime's code was wrong 9 times and the status line was right every time. But a
 - So point 6 narrows a false "did not start"; it does not close it. A command that writes the sandbox's words and also kills the outer
   shell leaves no status line and still reads as refused, although it ran. (Closed by [0080](0080-a-host-socket-that-closes-as-a-command-starts.md),
   point 2: the outer shell's first line says the command's shell was started.)
-- Not changed: Saffron started under `nohup` passes the ignored SIGHUP to commands, as any program does.
+- Not changed: Saffron started under `nohup` passes the ignored SIGHUP to commands, as any program does. (Changed by amendment 1.)
 - Not changed here: a check with a real non-zero status is still judged against its baseline by 0069's rules. Since
   [0069's amendment 3](0069-workflow-loops-escape-when-stuck.md#amendment-3-accepted-on-record-2026-12-22-a-failing-check-that-was-cut-short-is-never-judged-as-0)
   a signal's status never judges as 0 (issue #60).
+
+## Amendment 1 (accepted on record, 2026-12-23): a command's signals are a terminal's
+
+Issue #34. .NET's runtime ignores SIGPIPE, and what a program is started with ignored it goes on ignoring, so `yes | head -1` printed
+"Broken pipe" and gave `PIPESTATUS` `1 0`. Measured in a command: SIGPIPE was the only signal ignored, and none was blocked.
+
+1. **The command's shell starts with every signal at its default.** The outer shell starts it through `/usr/bin/env --default-signal`,
+   which becomes that shell. A shell cannot do this itself, and changing it in Saffron's own process would change it for the whole app
+   while anything starts. All of them, not SIGPIPE alone: SIGHUP, ignored when Saffron was started under `nohup`, is put back too.
+   Nothing blocked is unblocked, as nothing was. `env` is coreutils, which the self-test and any Linux system already need; the option
+   came in 8.31 (2019). It is tried first on `true` (about 2 ms a command), so an older `env` leaves the signals as before.
+2. **The outer shell goes on ignoring SIGPIPE**, said in its own script now. At its default, a control stream no one reads would end it
+   before it exits with the command's status. The command's shell ignores it only while it writes the folder it ended in.
+3. **What changes.** Every command, an agent's and a workflow's (project commands), with or without the network or registries. The
+   forwarder and the scoped mode are .NET and still ignore SIGPIPE themselves. The self-tests' script does not go through this shell
+   and is unchanged. Programs that ignore SIGPIPE themselves (.NET, Python) still see a write error.
+4. **A status of 141 is an ordinary non-zero status.** `set -o pipefail; tests | head` ends with 141 where it ended with the test
+   runner's own write error, often 1. As every status from 124, it is never judged as passed against a baseline
+   ([0069](0069-workflow-loops-escape-when-stuck.md), amendment 3), which is right: the runner was stopped before its end. Without
+   `pipefail` the pipeline's status is its last stage's, as before.

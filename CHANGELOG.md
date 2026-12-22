@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A pipe that stops early is quiet.** `yes | head -1`, or any command whose reader has seen enough, printed "Broken pipe" and gave that stage exit code 1. Now commands start with the same signals as in a terminal: the stage ends silently, with 141.
 - **The network check no longer gets in another command's way.** While Saffron first checked its sandbox for a network run, another thread's command could be refused with "Commands can't run on this machine". Now it runs, and a refusal over another program's socket says other commands may still run.
 - **Commands start when another program closes a socket.** If one closed as a command started, it could be refused with "Commands can't run on this machine", sometimes until Saffron was restarted. Now it starts. A sandbox check that runs out of time on a busy computer says so and runs again later.
 - **A switch you turn off is off at once.** Commit or Push pressed right after turning off "Open a pull request" could still open one, and a switch that couldn't be saved showed on again. Now the button follows at once, and a failed save is said. A message draft stops when the thread starts work.
