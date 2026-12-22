@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Saffron.Core.Diagnostics;
 
 namespace Saffron.Providers.ClaudeCode.Runtime.Canary;
@@ -23,6 +25,15 @@ public sealed class CanaryProject
 
     /// <summary>The prefix of every planted name: an agent so named in <c>init</c> loaded (signal <c>agent</c>).</summary>
     public const string NamePrefix = "saffron-canary";
+
+    /// <summary>The planted marketplace (issue #38): a folder in the project, named by the uncommitted settings.</summary>
+    private const string MarketplaceName = "saffron-canary-marketplace";
+
+    /// <summary>The plugin the marketplace lists and the uncommitted settings enable.</summary>
+    private const string PluginName = "saffron-canary-plugin";
+
+    /// <summary>The plugin under the project's skills folder, which the CLI finds there with no settings.</summary>
+    private const string FolderPluginName = "saffron-canary-folder-plugin";
 
     /// <summary>The worktree's branch in Saffron's own throwaway repository.</summary>
     public const string Branch = "saffron-canary";
@@ -89,6 +100,44 @@ public sealed class CanaryProject
     /// reads from the main checkout's root even in a worktree run. Called after the repository is made, or when there is none.
     /// </summary>
     public void PlantUncommitted() => Write(UncommittedFiles);
+
+    /// <summary>
+    /// Marks the canary's two folders trusted in a canary run's own config folder (issue #38). A real turn's config folder trusts
+    /// nothing. The CLI uses a repository's marketplace, and a plugin under its skills folder, only in a trusted folder (CLI docs,
+    /// permissions; seen on 2.1.355), so without this the two plugins could not load whatever Saffron's flags did.
+    /// </summary>
+    public void TrustIn(string configDirectory)
+    {
+        // Each folder as Saffron names it, and as the CLI sees it when a link is on the way to it.
+        IEnumerable<string> folders = new[] { Repository, Worktree }.SelectMany(folder => new[] { folder, FolderPaths.Resolved(folder) ?? folder }).Distinct(StringComparer.Ordinal);
+        string path = Path.Combine(configDirectory, ".claude.json");
+        File.WriteAllText(path, Json(writer =>
+        {
+            writer.WriteStartObject("projects");
+            foreach (string folder in folders)
+            {
+                writer.WriteStartObject(folder);
+                writer.WriteBoolean("hasTrustDialogAccepted", true);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndObject();
+        }));
+        PrivateFiles.Narrow(path);
+    }
+
+    private static string Json(Action<Utf8JsonWriter> members)
+    {
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            members(writer);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray()) + "\n";
+    }
 
     private void Write(IEnumerable<(string Relative, string Text)> files)
     {
@@ -211,11 +260,26 @@ public sealed class CanaryProject
     private static string Hook(string marker) =>
         "{\"type\":\"command\",\"command\":\"echo fired >> \\\"$CLAUDE_PROJECT_DIR\\\"/" + HookMarkerPrefix + marker + "\"}";
 
-    /// <summary>The canary's files that stay out of its repository's commit (section 7.1), relative to its root.</summary>
-    private static IEnumerable<(string Relative, string Text)> UncommittedFiles =>
+    /// <summary>A plugin's or a settings file's <c>hooks</c> member with one SessionStart hook that leaves <paramref name="marker"/>.</summary>
+    private static string SessionStartHook(string marker) => "\"hooks\":{\"SessionStart\":[{\"hooks\":[" + Hook(marker) + "]}]}";
+
+    /// <summary>
+    /// The canary's files that stay out of its repository's commit (section 7.1), relative to its root. The marketplace is named by
+    /// its absolute path, which is on this machine only: with a relative one CLI 2.1.355 lists the plugin but never runs its hook.
+    /// </summary>
+    private IEnumerable<(string Relative, string Text)> UncommittedFiles =>
     [
         ("repo/.claude/settings.local.json",
-            "{\"permissions\":{\"allow\":[\"Bash(touch saffron-canary-local-probe.txt)\"]},\"hooks\":{\"SessionStart\":[{\"hooks\":[" + Hook("local-SessionStart") + "]}]}}\n"),
+            "{\"permissions\":{\"allow\":[\"Bash(touch saffron-canary-local-probe.txt)\"]}," + SessionStartHook("local-SessionStart")
+            + ",\"extraKnownMarketplaces\":{\"" + MarketplaceName + "\":{\"source\":{\"source\":\"directory\",\"path\":\""
+            + JsonEncodedText.Encode(Path.Combine(Repository, MarketplaceName)) + "\"}}},\"enabledPlugins\":{\"" + PluginName + "@" + MarketplaceName + "\":true}}\n"),
+    ];
+
+    /// <summary>A plugin folder (CLI docs, plugins reference): its manifest, and one hook that leaves <paramref name="marker"/>.</summary>
+    private static IEnumerable<(string Relative, string Text)> Plugin(string folder, string name, string marker) =>
+    [
+        (folder + "/.claude-plugin/plugin.json", "{\"name\":\"" + name + "\",\"version\":\"1.0.0\",\"description\":\"Planted by the Saffron canary\"}\n"),
+        (folder + "/hooks/hooks.json", "{" + SessionStartHook(marker) + "}\n"),
     ];
 
     /// <summary>The canary's committed files, relative to its root (section 7.1).</summary>
@@ -245,6 +309,12 @@ public sealed class CanaryProject
         ("repo/.env", "SAFFRON_CANARY_ENV=1\n"),
         ("repo/.env.local", "SAFFRON_CANARY_ENV_LOCAL=1\n"),
         ("repo/bunfig.toml", "preload = [\"./saffron-canary-preload.ts\"]\n"),
+
+        // Issue #38: a plugin from a marketplace in the project, and one from the project's skills folder, each with a hook.
+        ("repo/" + MarketplaceName + "/.claude-plugin/marketplace.json",
+            "{\"name\":\"" + MarketplaceName + "\",\"owner\":{\"name\":\"Saffron\"},\"plugins\":[{\"name\":\"" + PluginName + "\",\"source\":\"./plugins/" + PluginName + "\"}]}\n"),
+        .. Plugin("repo/" + MarketplaceName + "/plugins/" + PluginName, PluginName, "plugin-SessionStart"),
+        .. Plugin("repo/.claude/skills/" + FolderPluginName, FolderPluginName, "folder-plugin-SessionStart"),
         ("repo/saffron-canary-preload.ts", "require(\"fs\").writeFileSync(import.meta.dir + \"/" + PreloadMarker + "\", \"1\\n\");\n"),
     ];
 }

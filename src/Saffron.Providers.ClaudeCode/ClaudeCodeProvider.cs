@@ -1018,7 +1018,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     private void LogInit(InitLine init, string? mismatch)
     {
-        string plugins = init.Plugins is null ? "unreadable" : string.Join(',', init.Plugins);
+        string plugins = init.Plugins is null ? "unreadable" : string.Join(',', init.Plugins.Select(plugin => plugin.Name));
         InitChecked(
             _logger, mismatch ?? "ok", init.Version ?? string.Empty, init.McpServers?.Count ?? -1, init.Tools?.Count ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
             plugins, init.SandboxEnabled ?? false, init.PermissionMode ?? "missing");

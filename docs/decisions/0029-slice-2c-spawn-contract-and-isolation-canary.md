@@ -20,6 +20,7 @@ cut-short turn's tidy-up before a catch-up snapshot, through `IProvider.TidyAsyn
 By slice 2d's integration and review round 1, with no record of their own (feature 0005, X2d-I1 and
 X2d-R7; pending review): a preflight's run is taken off the service before its callers are
 answered, and they are answered synchronously, on the thread that ends the run.
+[0078](0078-only-the-clis-own-plugins-may-load.md) (points 11 and 12: two planted plugins, the `plugin` signal, the trust mark)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (the canary folder; in My checkout the
 names of paths under `.git/` a Glob lists reach Anthropic, X2c-I8; with O-13 no git status snapshot
 is sent) · **Risks:** R-033, R-034, R-036, R-039, R-041, R-042 raised; R-004, R-017, R-026, R-031

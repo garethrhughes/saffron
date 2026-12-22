@@ -17,7 +17,13 @@ public abstract record StreamLine;
 public sealed record InitLine(
     string? Cwd, string? SessionId, string? Version,
     IReadOnlyList<McpServer>? McpServers, IReadOnlyList<string>? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
-    IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null, IReadOnlyList<string>? Agents = null) : StreamLine;
+    IReadOnlyList<PluginEntry>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null, IReadOnlyList<string>? Agents = null) : StreamLine;
+
+/// <summary>
+/// One entry of <c>init.plugins</c> (issue #38). <paramref name="Path"/> is where it was loaded from and <paramref name="Source"/>
+/// its <c>name@origin</c>; each is null when the field is missing or is not a string.
+/// </summary>
+public sealed record PluginEntry(string Name, string? Path, string? Source);
 
 /// <summary>One entry of <c>init.mcp_servers</c>.</summary>
 public sealed record McpServer(string Name, string Status);
@@ -133,7 +139,7 @@ public static class StreamLineParser
 
     private static InitLine Init(JsonElement root)
     {
-        List<string>? plugins = null;
+        List<PluginEntry>? plugins = null;
         if (root.TryGetProperty("plugins", out JsonElement listed) && listed.ValueKind == JsonValueKind.Array)
         {
             plugins = [];
@@ -146,7 +152,7 @@ public static class StreamLineParser
                     break;
                 }
 
-                plugins.Add(name);
+                plugins.Add(new PluginEntry(name, Text(plugin, "path"), Text(plugin, "source")));
             }
         }
 

@@ -108,7 +108,8 @@ public sealed class PreflightTests : IDisposable
         { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"Bash\"]" },
         { "init_mcp_servers", "\"status\":\"connected\"", "\"status\":\"failed\"" },
         { "init_permission_mode", "\"permissionMode\":\"default\"", "\"permissionMode\":\"dontAsk\"" },
-        { "init_plugins", "{\"name\":\"cc-plugin-privacy\"", "{\"name\":\"cc-plugin-telemetry\"" },
+        { "init_plugins", "{\"name\":\"cc-plugin-privacy\",\"path\":\"builtin\",\"source\":\"cc-plugin-privacy@builtin\"}", "{\"name\":\"cc-plugin-telemetry\",\"path\":\"builtin\",\"source\":\"cc-plugin-telemetry@builtin\"}" },
+        { "init_plugins", "{\"name\":\"cc-plugin-privacy\",\"path\":\"builtin\",\"source\":\"cc-plugin-privacy@builtin\"}", "{\"name\":\"someones-plugin\",\"path\":\"/home/someone/plugins/someones-plugin\",\"source\":\"someones-plugin@market\"}" },
         { "init_analytics_disabled", "\"analytics_disabled\":true", "\"analytics_disabled\":false" },
 
         // Something gave the CLI a credential (step 7, departure X-3).

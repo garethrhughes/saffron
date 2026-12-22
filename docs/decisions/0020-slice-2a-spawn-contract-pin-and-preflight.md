@@ -16,7 +16,8 @@ contract, version 5; point 8 fulfilled there; points 4 to 7 stand, point 5 gaini
 pending review)
 **Amended by:** [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) (point 1's placeholder
 rules and check for the Scratchpad only; point 4 gains the `Repository` verdict; point 7 gains the
-isolation canary, and point 6's override waits for it; pending review)
+isolation canary, and point 6's override waits for it; pending review);
+[0078](0078-only-the-clis-own-plugins-may-load.md) (point 3's `init` check: only the CLI's own plugins; contract 12)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (the pinned CLI identity and the
 preflight folders are new rows there) · **Risks:** R-014, R-020 and R-021 treated (pending the
 owner); R-023, R-024, R-026 and R-027 raised, Open

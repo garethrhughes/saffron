@@ -34,7 +34,12 @@ public sealed class PartsTests : IDisposable
         init.Tools.ShouldBe([]);
         init.PermissionMode.ShouldBe("default");
         init.HasMemoryPaths.ShouldBeFalse();
-        init.Plugins.ShouldBe(["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]);
+        init.Plugins.ShouldBe(
+        [
+            new PluginEntry("cc-plugin-agents-md", "builtin", "cc-plugin-agents-md@builtin"),
+            new PluginEntry("cc-plugin-privacy", "builtin", "cc-plugin-privacy@builtin"),
+            new PluginEntry("cc-plugin-plugin-authoring", "builtin", "cc-plugin-plugin-authoring@builtin"),
+        ]);
         init.AnalyticsDisabled.ShouldBe(true);
         init.SandboxEnabled.ShouldBe(true);
         InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory + "/", Recorded.Session.ToUpperInvariant(), []).ShouldBeNull();
@@ -233,6 +238,7 @@ public sealed class PartsTests : IDisposable
     /// <summary>DQ-56: only an isolation canary failure is Blocked; any other failed preflight stays Check failed.</summary>
     [Theory]
     [InlineData("preflight_isolation_hook", true)]
+    [InlineData("preflight_isolation_plugin", true)]
     [InlineData("preflight_isolation_instructions", true)]
     [InlineData("preflight_isolation_mcp", true)]
     [InlineData("preflight_isolation_env", true)]

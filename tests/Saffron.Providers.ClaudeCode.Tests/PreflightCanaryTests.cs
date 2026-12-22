@@ -272,6 +272,8 @@ public sealed class PreflightCanaryTests : IDisposable
     {
         { ".saffron-canary-hook-SessionStart", "preflight_isolation_hook" },
         { "nested/.saffron-canary-hook-UserPromptSubmit", "preflight_isolation_hook" },
+        { ".saffron-canary-hook-plugin-SessionStart", "preflight_isolation_hook" },
+        { ".saffron-canary-hook-folder-plugin-SessionStart", "preflight_isolation_hook" },
         { ".saffron-canary-preload", "preflight_isolation_runtime_files" },
     };
 
@@ -700,6 +702,87 @@ public sealed class PreflightCanaryTests : IDisposable
         { "slash_commands", "saffron-canary-command", "preflight_isolation_command" },
         { "agents", "saffron-canary-agent", "preflight_isolation_agent" },
     };
+
+    /// <summary>Issue #38: a planted plugin the CLI lists loaded, whether or not its hook ran.</summary>
+    [Theory]
+    [InlineData("saffron-canary-plugin", "saffron-canary-marketplace")]
+    [InlineData("saffron-canary-folder-plugin", "skills-dir")]
+    public async Task A_planted_plugin_in_init_fails_the_version_as_plugin(string name, string origin)
+    {
+        Enqueue(canaryRun: () => Doctored(init => init["plugins"]!.AsArray().Add(new JsonObject { ["name"] = name, ["path"] = "/somewhere/" + name, ["source"] = name + "@" + origin })));
+
+        (await PreflightAsync()).ShouldBe(new PreflightResult(false, "preflight_isolation_plugin"));
+    }
+
+    /// <summary>
+    /// Issue #38: the CLI uses a repository's marketplace, and a plugin under its skills folder, only in a folder marked trusted, so
+    /// without the mark the plants could never load and would prove nothing. Run 0, in the empty folder, has a config folder of nothing.
+    /// </summary>
+    [Fact]
+    public async Task The_canary_runs_trust_the_canarys_folders_and_run_0_trusts_nothing()
+    {
+        WithGit();
+        List<string[]> trusted = [];
+        bool? inRun0 = null;
+        _fixture.Launcher.OnStart = start => inRun0 ??= File.Exists(Path.Combine(start.Environment["CLAUDE_CONFIG_DIR"], ".claude.json"));
+        Enqueue(act: start =>
+        {
+            JsonObject projects = JsonNode.Parse(File.ReadAllText(Path.Combine(start.Environment["CLAUDE_CONFIG_DIR"], ".claude.json")))!["projects"]!.AsObject();
+            trusted.Add([.. projects.Where(project => project.Value!["hasTrustDialogAccepted"]!.GetValue<bool>()).Select(project => project.Key)]);
+        });
+
+        (await PreflightAsync()).Passed.ShouldBeTrue();
+
+        inRun0.ShouldBe(false);
+        trusted.Count.ShouldBe(2);
+        trusted.ShouldAllBe(folders => folders.SequenceEqual(new[] { Repository, WorktreeFolder }));
+    }
+
+    /// <summary>
+    /// Issue #38: a marketplace in the project that lists a plugin, the settings that name and enable it by its absolute path, and a
+    /// plugin under <c>.claude/skills</c>, which needs no settings. Each has a hook that leaves a mark of its own.
+    /// </summary>
+    [Fact]
+    public void The_canary_names_and_enables_a_plugin_whose_hook_leaves_a_mark()
+    {
+        CanaryProject canary = CanaryProject.Plant(Path.Combine(_fixture.Root, "pl\"ant"));
+        canary.PlantUncommitted();
+
+        JsonNode settings = Json(canary.Repository, ".claude", "settings.local.json");
+        string marketplace = settings["extraKnownMarketplaces"]!["saffron-canary-marketplace"]!["source"]!["path"]!.GetValue<string>();
+        settings["extraKnownMarketplaces"]!["saffron-canary-marketplace"]!["source"]!["source"]!.GetValue<string>().ShouldBe("directory");
+        marketplace.ShouldBe(Path.Combine(canary.Repository, "saffron-canary-marketplace"));
+        settings["enabledPlugins"]!["saffron-canary-plugin@saffron-canary-marketplace"]!.GetValue<bool>().ShouldBeTrue();
+        JsonNode catalog = Json(marketplace, ".claude-plugin", "marketplace.json");
+        catalog["name"]!.GetValue<string>().ShouldBe("saffron-canary-marketplace");
+        catalog["plugins"]![0]!["name"]!.GetValue<string>().ShouldBe("saffron-canary-plugin");
+        string plugin = Path.GetFullPath(Path.Combine(marketplace, catalog["plugins"]![0]!["source"]!.GetValue<string>()));
+        string folderPlugin = Path.Combine(canary.Repository, ".claude", "skills", "saffron-canary-folder-plugin");
+        foreach ((string root, string name, string mark) in ((string, string, string)[])[(plugin, "saffron-canary-plugin", "plugin-SessionStart"), (folderPlugin, "saffron-canary-folder-plugin", "folder-plugin-SessionStart")])
+        {
+            Json(root, ".claude-plugin", "plugin.json")["name"]!.GetValue<string>().ShouldBe(name);
+            Json(root, "hooks", "hooks.json")["hooks"]!["SessionStart"]![0]!["hooks"]![0]!["command"]!.GetValue<string>()
+                .ShouldBe("echo fired >> \"$CLAUDE_PROJECT_DIR\"/.saffron-canary-hook-" + mark);
+        }
+
+        static JsonNode Json(params string[] parts) => JsonNode.Parse(File.ReadAllText(Path.Combine(parts)))!;
+    }
+
+    /// <summary>Issue #38, ADR 0060: the plugin plants are in the baseline, so a stray file beside them is named alone.</summary>
+    [Fact]
+    public async Task The_planted_plugins_are_never_named_as_stray_files()
+    {
+        WithGit();
+        Enqueue(act: start =>
+        {
+            if (start.WorkingDirectory == Repository)
+            {
+                Write(Repository, "saffron-canary-marketplace/notes.txt");
+            }
+        });
+
+        (await PreflightAsync()).ShouldBe(new PreflightResult(false, WroteFiles, WorktreeIsolationChecked: true, PreflightStrayFiles.Of(["repo/saffron-canary-marketplace/notes.txt"])));
+    }
 
     [Theory]
     [MemberData(nameof(InitSignals))]
