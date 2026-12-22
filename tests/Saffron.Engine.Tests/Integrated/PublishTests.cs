@@ -776,9 +776,12 @@ public sealed class PublishTests : IAsyncDisposable
         Fixture.Provider.Requests.ShouldHaveSingleItem().AfterPreamble().ShouldEndWith("Change it");
     }
 
-    [Fact]
-    public async Task Retry_at_a_sign_off_that_failed_is_refused_while_the_threads_push_runs()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retry_at_a_sign_off_that_failed_is_refused_while_the_threads_push_runs(bool endsMeanwhile)
     {
+        // Ends meanwhile: Retry looked while the push ran, and the push is over before Retry would start a turn.
         // Issue #76 (ADR 0069, amendment 6): the question would otherwise be asked, and its answer refused, under the push.
         WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Signed\nsteps:\n  - agent: developer\n  - id: ok\n    gate: {}\n  - agent: reviewer\n");
         _world.MakeRepository();
@@ -805,22 +808,40 @@ public sealed class PublishTests : IAsyncDisposable
         // Failed at the sign-off with nothing of the user's waiting, as an earlier build left it.
         await Fixture.Engine.StopAsync(Token);
         Fixture.Execute("UPDATE thread SET state = 'failed', state_reason = NULL");
+        Fixture.Execute("""
+            INSERT INTO event (thread_id, seq, step_execution_id, kind, ts, payload_json)
+            SELECT thread_id, max(seq) + 1, NULL, 'error', max(ts), '{"kind":"interrupted","retryable":true,"retry_after":null,"code":"app_closed"}' FROM event GROUP BY thread_id
+            """);
         await Fixture.StartAsync();
         Task<PushResult> pushing = Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
         await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience.Limit, Token);
 
-        SendBlock retried;
+        TaskCompletionSource looked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldRead = kinds =>
+        {
+            if (!endsMeanwhile || !kinds.SequenceEqual([EventKinds.StepFinished]))
+            {
+                return null;
+            }
+
+            looked.TrySetResult();
+            return read.Task;
+        };
+        Task<SendBlock> retrying = _world.Threads.RetryAsync(thread, note: null, Token);
         try
         {
-            retried = await _world.Threads.RetryAsync(thread, note: null, Token).WaitAsync(Patience.Limit, Token);
+            await (endsMeanwhile ? looked.Task : retrying).WaitAsync(Patience.Limit, Token);
         }
         finally
         {
             await Task.Run(() => File.WriteAllText(release, "go\n"), Token).WaitAsync(Patience.Limit, Token);
         }
 
-        retried.ShouldBe(SendBlock.ThreadBusy);
         (await pushing.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<BranchPushed>();
+        _store.HoldRead = null;
+        read.SetResult();
+        (await retrying.WaitAsync(Patience.Limit, Token)).ShouldBe(SendBlock.ThreadBusy);
         (await _world.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await using ThreadView again = Fixture.Observe(thread);
         await again.WaitForAsync(seen => seen.Gate is not null);

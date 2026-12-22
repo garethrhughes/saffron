@@ -27,6 +27,9 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// </summary>
     public Func<WriteCommand, Task?>? HoldWrite { get; set; }
 
+    /// <summary>When set, given the kinds a newest-first read of events asks for: the read waits for the task it returns; null lets it through.</summary>
+    public Func<IReadOnlyList<string>, Task?>? HoldRead { get; set; }
+
     private Action? _heldFlushAwaited;
 
     /// <summary>
@@ -118,7 +121,13 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
         inner.ReadEventsAfterAsync(threadId, afterSeq, count, kinds, cancellationToken);
 
     public Task<IReadOnlyList<StoredEvent>> ReadEventsAsync(string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken) =>
-        inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken);
+        HoldRead?.Invoke(kinds) is Task held ? ReadHeldAsync(held, threadId, beforeSeq, count, kinds, cancellationToken) : inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken);
+
+    private async Task<IReadOnlyList<StoredEvent>> ReadHeldAsync(Task held, string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken)
+    {
+        await held.ConfigureAwait(false);
+        return await inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken).ConfigureAwait(false);
+    }
 
     public Task<IReadOnlyList<StoredEvent>> ReadByRefAsync(string threadId, long fromRefSeq, long toRefSeq, string kind, CancellationToken cancellationToken) =>
         inner.ReadByRefAsync(threadId, fromRefSeq, toRefSeq, kind, cancellationToken);

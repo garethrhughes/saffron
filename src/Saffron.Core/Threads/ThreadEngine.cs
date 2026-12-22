@@ -889,7 +889,7 @@ internal sealed partial class ThreadEngine(
     /// <remarks>In a workflow thread the step at the cursor continues (feature 0013, section 4.4); after the end, the last step's agent (AC-10).</remarks>
     /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
-        RoundsRanOut(entry, retry: false)
+        RoundsRanOut(entry)
             ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, cancellationToken)
             : ContinueAsync(
                 entry,
@@ -913,14 +913,14 @@ internal sealed partial class ThreadEngine(
         bool noted = !string.IsNullOrWhiteSpace(note);
         QuestionPlace at = FailedAt(entry);
 
-        // ADR 0069, amendment 6: Retry repeats what failed: the user's message that waits at the question, or the question itself.
-        WaitingWords? waiting = at == QuestionPlace.None ? null : await WaitingWordsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
-        if (at is QuestionPlace.Gate or QuestionPlace.Rounds && waiting is null)
+        // ADR 0069, amendment 6: Retry repeats what failed: the user's messages that wait at the question, or the question itself.
+        IReadOnlyList<WaitingWords> waiting = at == QuestionPlace.None ? [] : await WaitingWordsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+        if (at is QuestionPlace.Gate or QuestionPlace.Rounds && waiting.Count == 0)
         {
             return await AskAgainAsync(entry, noted ? note! : string.Empty, cancellationToken).ConfigureAwait(false);
         }
 
-        if (RoundsRanOut(entry, retry: true))
+        if (at is QuestionPlace.Rounds or QuestionPlace.FailingLoop)
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
@@ -929,14 +929,19 @@ internal sealed partial class ThreadEngine(
 
         // Issue #36: while notes wait, the session has not had the message that was to take them either.
         long lastNote = entry.Workflow is { NotesWaitForMessage: true } noting ? noting.Notes[^1].Seq : 0;
-        bool neverSent = waiting is { NeverSent: true };
-        (long typedSeq, string? typed) = entry.Session is null || lastNote > 0 || neverSent ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : default;
+        (long typedSeq, string? typed) = at == QuestionPlace.None && (entry.Session is null || lastNote > 0) ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : default;
         IReadOnlyList<string>? problems = entry.Session is null ? null : await LastProblemsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
         bool hasNote = !string.IsNullOrWhiteSpace(note);
         return await ContinueAsync(
             entry,
             (current, block) =>
             {
+                if (FailedPlace(current) != at)
+                {
+                    // The thread moved, or its push ended, since the look above: what was read there no longer says what to repeat.
+                    return (SendBlock.ThreadBusy, string.Empty, null);
+                }
+
                 // Owner, 2026-12-08 (DQ-183): a run or report step that was stopped is run again by Run it again, as a failed one is by Retry.
                 bool stoppedOwnStep = OwnStepBlock(current) == SendBlock.RunOwnStepAgain;
                 if (!stoppedOwnStep && (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true }))
@@ -950,11 +955,13 @@ internal sealed partial class ThreadEngine(
                     return (block, hasNote ? note! : string.Empty, null);
                 }
 
-                if (current.Workflow is { NotesWaitForMessage: true } waiting)
+                if (current.Workflow is { NotesWaitForMessage: true })
                 {
-                    // Issue #36: the message sent after the notes, if there was one, and then this Retry's own note.
-                    string words = string.Join("\n\n", new[] { typedSeq > waiting.Notes[^1].Seq ? typed : null, hasNote ? note : null }.Where(part => part is not null));
-                    return (block, hasNote ? note! : string.Empty, StepText(current, words));
+                    // Issue #36: what was sent after the notes, if anything was, and then this Retry's own note.
+                    IReadOnlyList<string> after = at != QuestionPlace.None ? [.. waiting.Where(message => message.Seq > lastNote).Select(message => message.Text)]
+                        : typed is not null && typedSeq > lastNote ? [typed]
+                        : [];
+                    return (block, hasNote ? note! : string.Empty, StepText(current, Paragraphs([.. after, hasNote ? note : null])));
                 }
 
                 if (StepText(current, hasNote ? note : null) is string step)
@@ -963,24 +970,29 @@ internal sealed partial class ThreadEngine(
                     return (block, hasNote ? note! : string.Empty, step);
                 }
 
-                if (current.Session is not null && current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null)
+                bool begun = current.Session is not null;
+                IReadOnlyList<string> unsent = at != QuestionPlace.None ? [.. waiting.Where(message => !begun || message.NeverHad).Select(message => message.Text)]
+                    : begun || typed is null ? []
+                    : [typed];
+                if (!begun && unsent.Count == 0)
                 {
-                    // Feature 0008, AC-4: the agent is sent the fixed message again, as a new step.
-                    string again = AskAgainText(problems);
-                    return (block, hasNote ? again + "\n\n" + note : again, null);
+                    return (SendBlock.ThreadBusy, string.Empty, null);
                 }
 
-                if (current.Session is not null && !neverSent)
-                {
-                    return (block, hasNote ? note! : RetryText, null);
-                }
-
-                return typed is null ? (SendBlock.ThreadBusy, string.Empty, null) : (block, hasNote ? typed + "\n\n" + note : typed, null);
+                // The session is told to go on from what it had last, unless what failed is a message it never had.
+                bool goesOn = begun && !(waiting.Count > 0 && waiting[^1].NeverHad);
+                string? fixedText = !goesOn ? null
+                    : current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null ? AskAgainText(problems) // Feature 0008, AC-4: as a new step.
+                    : hasNote ? null
+                    : RetryText;
+                return (block, Paragraphs([.. unsent, fixedText, hasNote ? note : null]), null);
             },
             MessageOrigins.Retry,
             hasNote ? note : string.Empty,
             cancellationToken).ConfigureAwait(false);
     }
+
+    private static string Paragraphs(IReadOnlyList<string?> parts) => string.Join("\n\n", parts.Where(part => part is not null));
 
     /// <summary>The seq and the text of the newest user message that was typed, not sent by a Retry; 0 and null for none.</summary>
     private async Task<(long Seq, string? Text)> LastTypedMessageAsync(string threadId, CancellationToken cancellationToken)

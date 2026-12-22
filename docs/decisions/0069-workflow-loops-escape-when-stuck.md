@@ -166,19 +166,22 @@ sent the task to the first agent ahead of the sign-off. **No task starts before 
 What Retry does on a Failed thread whose cursor is at a question, read from the cursor and the loop's own `on_exhausted`, never from the
 newest error:
 
-| Where | A message typed since the question failed | Nothing of the user's waits |
+| Where | Messages typed since the question failed | Nothing of the user's waits |
 |---|---|---|
-| A gate | Sent again, the words alone, to the agent it went to; then the gate asks again | The gate asks again; no agent starts |
-| A loop that asks, or a blocked step outside a loop | One more round with its words, as the message itself does; the question comes after it | It asks again; no round runs |
-| A loop with `on_exhausted: fail` | One more round with its words | One more round |
+| A gate | Sent again, the words alone, to the agent they went to; then the gate asks again | The gate asks again; no agent starts |
+| A loop that asks, or a blocked step outside a loop | One more round with their words, as a message itself does; the question comes after it | It asks again; no round runs |
+| A loop with `on_exhausted: fail` | One more round with their words | One more round |
 
-1. As elsewhere, an agent whose session has begun is sent the fixed text and not the message; a message the unreadable copy refused never
-   reached a session, so its words are sent. Left open, as in any thread: an agent with an earlier session whose turn failed before it
-   resumed is sent the fixed text, though it never had the message.
+1. As elsewhere, an agent whose session has begun is sent the fixed text and not the message. A message the unreadable copy refused never
+   reached a session: every such message is sent, oldest first, until a Retry that carried them has run. An agent with no session is sent
+   every message typed since the question. A known fault, in any thread, with an issue of its own: an agent with an earlier session whose
+   turn failed before it resumed is sent the fixed text. When no session line came in that turn, Saffron does know the message wasn't
+   taken, and should send it.
 2. A note typed with Retry goes with what is sent again. When the question is asked again it is the user's message and waits for the next
    agent step (amendment 5, point 2).
 3. The older build's card says the copy can't be read. Where it now reads and the cursor is at a question, the card offers Retry.
-4. Asking again is one write: message, cursor, request and state. No card shows and no answer is taken for a question the store does not
+4. Retry answers that the thread is busy when it is no longer at the place first read, for example because its push ended meanwhile.
+   Asking again is one write: message, cursor, request and state. No card shows and no answer is taken for a question the store does not
    hold yet, whichever move led to it (a turn's end, an answer, Finish at a publish step, Retry).
 5. Nothing is reopened when Saffron starts: such a thread stays Failed until Retry. A message at a gate after Stop still goes to the agent
    that ran last, or to the first in the file when none has (feature 0016, section 5), as the words alone.

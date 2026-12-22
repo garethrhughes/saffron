@@ -129,6 +129,81 @@ public sealed class RetryAtAQuestionTests : WorkflowQuestionWorld
         Sent()[(before + 1)..].ShouldHaveSingleItem().ShouldEndWith(Task);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Every_message_an_earlier_build_refused_at_a_sign_off_is_sent_oldest_first_and_not_again_once_a_session_may_have_them(bool agentRan)
+    {
+        ThreadId thread = await StartAsync(agentRan ? AgentThenSign : SignFirst, returns: agentRan);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        await FailAndRefuseAsAnEarlierBuildDidAsync(thread, "One", "Two");
+        int before = Sent().Length;
+
+        await RetryFailsAsync(thread);
+        Sent()[before..].ShouldBe(["One\n\nTwo"]);
+        await Fixture.RestartAsync();
+        await RetryAsksAgainAsync(thread);
+
+        Sent()[(before + 1)..].ShouldBe([ThreadEngine.RetryText]);
+    }
+
+    /// <summary>The last message's turn began in the agent's session, which never had the first: that goes ahead of the fixed text, once.</summary>
+    [Fact]
+    public async Task A_refused_message_is_sent_with_the_Retry_of_a_later_one_whose_session_had_begun()
+    {
+        ThreadId thread = await StartAsync(AgentThenSign, returns: true);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        await FailAndRefuseAsAnEarlierBuildDidAsync(thread, "One");
+        Fixture.Provider.Enqueue(Failing());
+        (await Threads.SendAsync(thread, "Two", Token)).ShouldBe(SendBlock.None);
+        await RetriesRestedAsync(thread, "Two");
+
+        await RetryFailsAsync(thread);
+        await RetryAsksAgainAsync(thread);
+
+        Sent()[1..].ShouldBe(["Two", "One\n\n" + ThreadEngine.RetryText, ThreadEngine.RetryText]);
+    }
+
+    [Fact]
+    public async Task Every_message_an_earlier_build_refused_at_the_rounds_goes_with_the_round_oldest_first()
+    {
+        ThreadId thread = await StartAsync(LoopFirst);
+        await RunCommandsAsync(thread, seen => seen.Rounds is not null);
+        await FailAndRefuseAsAnEarlierBuildDidAsync(thread, "One", "Two");
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
+        Enqueue();
+        await AnswerRoundsAsync(thread, RoundsAnswer.Accept);
+        await StateAsync(thread, ThreadState.Done);
+
+        Sent().ShouldBe([Task + "\n\nOne\n\nTwo"]);
+    }
+
+    /// <summary>The turn's own request to run a tool is no question of the workflow's: the message still waits.</summary>
+    [Fact]
+    public async Task A_message_whose_turn_asked_to_run_a_tool_and_then_failed_is_what_Retry_repeats()
+    {
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n", tools: "[Read, Bash]");
+        ThreadId thread = await StartAsync(SignFirst);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        await AnswerGateAsync(thread, GateAnswers.Stop);
+        await StateAsync(thread, ThreadState.Stopped);
+        using FakeAsk ask = FakeAsk.Command("c1", "npm install");
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Ask(ask).Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "test")));
+        (await Threads.SendAsync(thread, Aside, Token)).ShouldBe(SendBlock.None);
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.Deny, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForAsync(seen => seen.Failure is not null);
+        }
+
+        await RetryAsksAgainAsync(thread);
+
+        Sent().ShouldBe([Aside, ThreadEngine.RetryText]);
+    }
+
     [Fact]
     public async Task A_copy_that_still_cannot_be_read_is_not_offered_Retry()
     {
@@ -160,6 +235,30 @@ public sealed class RetryAtAQuestionTests : WorkflowQuestionWorld
         await StateAsync(thread, ThreadState.Done);
 
         Sent().ShouldBe([Task + "\n\n" + Aside + "\n\n" + Note]);
+    }
+
+    private static FakeTurn Failing() => new FakeTurn().Session().Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "test"));
+
+    private async Task RetryFailsAsync(ThreadId thread)
+    {
+        Fixture.Provider.Enqueue(Failing());
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await RetriesRestedAsync(thread, string.Empty);
+    }
+
+    /// <summary>The turn of the newest message, <paramref name="text"/>, has failed as the provider said.</summary>
+    private async Task RetriesRestedAsync(ThreadId thread, string text)
+    {
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Failure?.Kind == RunErrorKind.ProviderError && seen.Items.OfType<UserMessageItem>().Last().Text == text);
+    }
+
+    private async Task RetryAsksAgainAsync(ThreadId thread)
+    {
+        Enqueue();
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is not null);
     }
 
     // --- a loop that fails never asks

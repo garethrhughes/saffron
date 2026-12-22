@@ -42,14 +42,13 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// True when the thread's loop has run out of rounds and the thread is at rest Failed or Stopped: a message runs one more
-    /// round. With <paramref name="retry"/>, only Failed with a card that can be retried (review of stream A, minor 5: read
-    /// under the lock).
+    /// round (review of stream A, minor 5: read under the lock).
     /// </summary>
-    private static bool RoundsRanOut(ThreadEntry entry, bool retry)
+    private static bool RoundsRanOut(ThreadEntry entry)
     {
         lock (entry.Gate)
         {
-            return CanResumeRounds(entry, retry ? RoundsCaller.Retry : RoundsCaller.Message, requestSeq: null);
+            return CanResumeRounds(entry, RoundsCaller.Message, requestSeq: null);
         }
     }
 
@@ -84,7 +83,7 @@ internal sealed partial class ThreadEngine
     /// stream A, Major 1).
     /// </summary>
     private async Task<SendBlock> ResumeRoundsAsync(
-        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, CancellationToken cancellationToken, WaitingWords? waiting = null)
+        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, CancellationToken cancellationToken, IReadOnlyList<WaitingWords>? waiting = null)
     {
         // Stop runs nothing, so the provider is not checked for it.
         (RuntimeApproval? approval, SendBlock block) = answer == RoundsAnswer.Stop
@@ -143,10 +142,13 @@ internal sealed partial class ThreadEngine
                 else
                 {
                     workflow.Apply(walk, returned: null);
-                    if (waiting is WaitingWords words && !workflow.Notes.Any(note => note.Seq == words.Seq))
+                    foreach (WaitingWords words in waiting ?? [])
                     {
-                        // ADR 0069, amendment 6: the message that failed here is in the thread already; its round takes its words now.
-                        (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(words.Seq, words.Text)], false);
+                        // ADR 0069, amendment 6: a message that failed here is in the thread already; its round takes its words now.
+                        if (!workflow.Notes.Any(note => note.Seq == words.Seq))
+                        {
+                            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(words.Seq, words.Text)], false);
+                        }
                     }
 
                     if (message is not null)
@@ -290,22 +292,22 @@ internal sealed partial class ThreadEngine
             : QuestionPlace.Rounds;
     }
 
-    /// <summary>
-    /// The user's newest typed message, sent since the workflow last stopped at its question, whose turn failed. Confidential: never logged.
-    /// </summary>
-    /// <param name="NeverSent">Each turn since was refused because the copy could not be read, so no agent's session can have it.</param>
-    private readonly record struct WaitingWords(long Seq, string Text, bool NeverSent);
+    /// <summary>A message the user typed since the workflow last stopped at its question, on a thread that then failed. Confidential: never logged.</summary>
+    /// <param name="NeverHad">Its turn, and each Retry's after it, was refused because the copy could not be read: no agent's session can have it.</param>
+    private sealed record WaitingWords(long Seq, string Text, bool NeverHad);
 
     /// <summary>
-    /// The user's message that waits at the workflow's question, or null: none was typed after the question's <c>request</c>, or after
+    /// The user's messages that wait at the workflow's question, oldest first: those typed after the question's <c>request</c>, or after
     /// the <c>error</c> of a loop that fails.
     /// </summary>
-    private async Task<WaitingWords?> WaitingWordsAsync(string threadId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<WaitingWords>> WaitingWordsAsync(string threadId, CancellationToken cancellationToken)
     {
         long before = long.MaxValue;
-        (long Seq, string Text)? typed = null;
+        List<WaitingWords> waiting = [];
+
+        // Read newest first: what the turns after the event in hand came to.
         bool refused = false;
-        bool ran = false;
+        bool retryRan = false;
         while (true)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAsync(
@@ -314,9 +316,19 @@ internal sealed partial class ThreadEngine
             {
                 if (stored.Kind == EventKinds.Message)
                 {
-                    if (typed is null && ReadPayload(stored.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User, Origin: null } message)
+                    if (ReadPayload(stored.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } message)
                     {
-                        typed = (stored.Seq, message.Text);
+                        // Each message of the user's, typed or a Retry's, began a turn; one that left no refusal may have run.
+                        if (message.Origin is null)
+                        {
+                            waiting.Add(new WaitingWords(stored.Seq, message.Text, NeverHad: refused && !retryRan));
+                        }
+                        else
+                        {
+                            retryRan |= !refused;
+                        }
+
+                        refused = false;
                     }
 
                     continue;
@@ -327,19 +339,16 @@ internal sealed partial class ThreadEngine
                     && ReadPayload(stored.PayloadJson, EventJson.Default.RequestPayload) is { Kind: WorkflowDecisions.Gate or WorkflowDecisions.RoundsExhausted };
                 if (asked || error == RunErrorKind.RoundsExhausted)
                 {
-                    return typed is (long seq, string text) ? new WaitingWords(seq, text, NeverSent: refused && !ran) : null;
+                    waiting.Reverse();
+                    return waiting;
                 }
 
-                if (typed is null && error is RunErrorKind kind)
-                {
-                    refused |= kind == RunErrorKind.WorkflowCopyUnreadable;
-                    ran |= kind != RunErrorKind.WorkflowCopyUnreadable;
-                }
+                refused |= error == RunErrorKind.WorkflowCopyUnreadable;
             }
 
             if (page.Count < UserMessagePage)
             {
-                return null;
+                return [];
             }
 
             before = page[0].Seq;

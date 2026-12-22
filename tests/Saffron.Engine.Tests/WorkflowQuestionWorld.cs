@@ -110,7 +110,7 @@ public abstract class WorkflowQuestionWorld : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Failed);
         view.Gate.ShouldBeNull();
         (await Threads.SendAsync(thread, words, Token)).ShouldBe(SendBlock.None);
-        await view.WaitForAsync(seen => seen.Failure?.Kind == RunErrorKind.WorkflowCopyUnreadable);
+        await view.WaitForAsync(seen => seen.Failure?.Kind == RunErrorKind.WorkflowCopyUnreadable && seen.Items.OfType<UserMessageItem>().Last().Text == words);
         Sent().Length.ShouldBe(sent);
     }
 
@@ -195,15 +195,19 @@ public abstract class WorkflowQuestionWorld : IAsyncDisposable
     protected string Cursor() => Fixture.Column("SELECT cursor FROM thread_workflow").Single();
 
     /// <summary>
-    /// As <see cref="FailAsAnEarlierBuildDidAsync"/>, and the user then sent <paramref name="words"/>, which that build refused
+    /// As <see cref="FailAsAnEarlierBuildDidAsync"/>, and the user then sent each of <paramref name="words"/>, which that build refused
     /// because of the copy: they reached no agent.
     /// </summary>
-    protected async Task FailAndRefuseAsAnEarlierBuildDidAsync(ThreadId thread, string words)
+    protected async Task FailAndRefuseAsAnEarlierBuildDidAsync(ThreadId thread, params string[] words)
     {
         string cursor = Cursor();
         await DamageAsync("json_set(cursor, '$.last_ran', json('[]'))");
         await StateAsync(thread, ThreadState.Failed);
-        await FailsClosedAsync(thread, words);
+        foreach (string message in words)
+        {
+            await FailsClosedAsync(thread, message);
+        }
+
         await Fixture.Engine.StopAsync(Token);
         Fixture.Execute($"UPDATE thread_workflow SET cursor = '{cursor}'");
         await Fixture.StartAsync();
