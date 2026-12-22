@@ -55,8 +55,10 @@ public sealed class PushReachTests : IDisposable
         PushDestinationRead read = await tool.ReadPushDestinationAsync(Checkout(repository), Token);
         GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), destination, new PushOptions(RunHooks: false), Token);
 
-        read.ShouldBe(new PushDestinationUnavailable(code));
-        outcome.ShouldBe(new GitPushRefused(code, Reason: null));
+        PushDestinationUnavailable unavailable = read.ShouldBeOfType<PushDestinationUnavailable>();
+        GitPushRefused refused = outcome.ShouldBeOfType<GitPushRefused>();
+        (unavailable.Code, unavailable.Setting is not null).ShouldBe((code, code == PushCodes.ProgramInTree));
+        (refused.Code, refused.Reason, refused.Setting).ShouldBe((code, null, unavailable.Setting));
         RemoteHas(bare).ShouldBeFalse();
         _sandbox.MarkersLeft().ShouldBeEmpty();
     }

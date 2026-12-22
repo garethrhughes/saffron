@@ -6,7 +6,7 @@ namespace Saffron.Git;
 /// Whether a command takes code from the folder it runs in, which for a program git runs is the work tree's top, though it names no path
 /// there: an agent need only write the file it looks for. <c>python -m</c> and <c>-c</c> put that folder first on the import path; node
 /// finds a bare module in its <c>node_modules</c>; <c>-I</c> with a relative folder does it for perl and ruby; <c>npx</c>, <c>make</c> and
-/// their like run what the folder's own files say. Read from the words of the command: a script that does this inside is not seen, nor is
+/// their like run what the folder's own files say. (A variable such as <c>PYTHONPATH</c> is <see cref="WorkTreeReach"/>'s.) Read from the words of the command: a script that does this inside is not seen, nor is
 /// a program whose settings file in the folder is code (risk R-086).
 /// </summary>
 internal static partial class FolderSearch
@@ -38,7 +38,7 @@ internal static partial class FolderSearch
             string[] words = [.. one.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(word => word.Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal))
                 .Where(word => word.Length > 0)];
-            if (words.Any(SearchesByVariable) || RunsFromFolder(words))
+            if (RunsFromFolder(words))
             {
                 return true;
             }
@@ -56,13 +56,6 @@ internal static partial class FolderSearch
         }
 
         return false;
-    }
-
-    /// <summary><c>PYTHONPATH=.</c>, <c>PATH=bin:$PATH</c>: a search list set for the command with a folder that is not a full path. Another variable in it is not looked into.</summary>
-    private static bool SearchesByVariable(string word)
-    {
-        Match set = SearchList().Match(word);
-        return set.Success && set.Groups["folders"].Value.Split(':').Any(folder => !folder.StartsWith('/') && !folder.StartsWith('$') && !folder.StartsWith('~'));
     }
 
     private static bool RunsFromFolder(string[] words)
@@ -176,9 +169,6 @@ internal static partial class FolderSearch
 
     [GeneratedRegex(@"^(?:python|pypy)[0-9.]*[a-z]?$", RegexOptions.CultureInvariant)]
     private static partial Regex Python();
-
-    [GeneratedRegex(@"^(?:PATH|PYTHONPATH|NODE_PATH|PERL5LIB|RUBYLIB)=(?<folders>.*)$", RegexOptions.CultureInvariant)]
-    private static partial Regex SearchList();
 
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*=", RegexOptions.CultureInvariant)]
     private static partial Regex Assignment();

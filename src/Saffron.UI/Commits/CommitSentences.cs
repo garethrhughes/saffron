@@ -146,7 +146,7 @@ public static class CommitSentences
         ArgumentNullException.ThrowIfNull(push);
         if (push.Unavailable != PushUnavailable.None)
         {
-            return NoDestination(push.Unavailable);
+            return NoDestination(push.Unavailable, push.Setting);
         }
 
         string[] where = [.. new[] { push.Host is string host ? Visible(host) : null, push.LocalFolder ? LocalFolder : null }.OfType<string>()];
@@ -166,13 +166,23 @@ public static class CommitSentences
         Contracts.Commits.PushUnavailable.InvalidName => "The remote's or the branch's name is one Saffron won't hand to git",
         Contracts.Commits.PushUnavailable.GitUnavailable => "Saffron can't run git here",
         Contracts.Commits.PushUnavailable.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with",
-        Contracts.Commits.PushUnavailable.ProgramInTree => "A program your git configuration runs (a filter, a signing program or a credential helper) is in this project's folder, or takes its code from there as npx and python -m without -P do, where an agent could change it",
+        Contracts.Commits.PushUnavailable.ProgramInTree => ProgramIn(null),
         Contracts.Commits.PushUnavailable.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it",
         Contracts.Commits.PushUnavailable.TimedOut => "Git took too long to say where this branch would go",
         Contracts.Commits.PushUnavailable.Failed => "Saffron couldn't read where this branch would go",
         Contracts.Commits.PushUnavailable.NoCommitPlace => "This thread has no branch to push",
         _ => string.Empty,
     };
+
+    /// <summary>As <see cref="NoDestination(PushUnavailable)"/>, naming the git setting where there is one to name.</summary>
+    private static string NoDestination(PushUnavailable why, string? setting) =>
+        why == Contracts.Commits.PushUnavailable.ProgramInTree ? ProgramIn(setting) : NoDestination(why);
+
+    /// <summary>Provisional: a program of the user's git configuration an agent could change, by its setting and never what the setting says.</summary>
+    private static string ProgramIn(string? setting) =>
+        $"A program your git configuration runs{(setting is null ? string.Empty : $" ({Visible(setting)})")} is in a folder an agent can change, or takes its code or a file from there";
+
+    private const string ProgramWayOut = "Use a script outside the project instead; for sed, a delimiter other than /.";
 
     /// <summary>Provisional (DQ-246): while a push is under way.</summary>
     public static string Pushing(string remote) => $"Pushing to {Visible(remote)}…";
@@ -206,6 +216,8 @@ public static class CommitSentences
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
         {
+            Contracts.Commits.PushRefusal.Unavailable when refused is { Unavailable: Contracts.Commits.PushUnavailable.ProgramInTree, Setting: string setting } =>
+                $"Nothing was pushed: a{ProgramIn(setting)[1..]}.",
             Contracts.Commits.PushRefusal.Unavailable => $"Nothing was pushed: {NoDestination(refused.Unavailable)}.",
             Contracts.Commits.PushRefusal.NothingToPush => "There's nothing to push: the remote has this branch as it is.",
             Contracts.Commits.PushRefusal.ThreadWorking => "The thread is working; push when it has finished.",
@@ -220,7 +232,7 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed.",
             Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
-            Contracts.Commits.PushRefusal.ProgramInTree => "A program your git configuration runs (a filter, a signing program or a credential helper) is in this project's folder, or takes its code from there as npx and python -m without -P do, where an agent could change it, so Saffron won't push.",
+            Contracts.Commits.PushRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't push. {ProgramWayOut}",
             Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push.",
             Contracts.Commits.PushRefusal.DestinationChanged => "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.",
             _ => "Git didn't push.",
@@ -599,7 +611,7 @@ public static class CommitSentences
             CommitRefusal.AnotherThreadWorking => "Another thread is working in this folder. Commit when it has finished.",
             CommitRefusal.SigningFailed => WithGit("Git couldn't sign the commit.", refused.GitReason),
             CommitRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't commit with.",
-            CommitRefusal.ProgramInTree => "A program your git configuration runs (a filter, a signing program or a credential helper) is in this project's folder, or takes its code from there as npx and python -m without -P do, where an agent could change it, so Saffron won't commit.",
+            CommitRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't commit. {ProgramWayOut}",
             CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit.",
             CommitRefusal.GitUnavailable => "Saffron can't run git, so nothing was committed.",
             CommitRefusal.TimedOut => "Git took too long, so Saffron stopped it. Nothing was committed.",

@@ -33,18 +33,19 @@ internal static partial class WorkTreeReach
             text = text.Replace(word, top, StringComparison.Ordinal);
         }
 
-        foreach (char shellBreak in ShellBreaks)
+        foreach (string one in text.Split(ShellBreaks))
         {
-            text = text.Replace(shellBreak, ' ');
-        }
-
-        foreach (string raw in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string word = raw.Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal);
-            int equals = word.LastIndexOf('=');
-            if (WordReaches(word, top, trees) || (equals >= 0 && WordReaches(word[(equals + 1)..], top, trees)))
+            string[] words = [.. one.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Select(word => word.Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal))];
+            bool leading = true;
+            for (int index = 0; index < words.Length; index++)
             {
-                return true;
+                string word = words[index];
+                leading &= Assignment().IsMatch(word);
+                if (LoadsFrom(words.AsSpan(index), top, trees) || WordNames(word, leading, top, trees))
+                {
+                    return true;
+                }
             }
         }
 
@@ -52,19 +53,93 @@ internal static partial class WorkTreeReach
     }
 
     /// <summary>
+    /// A word names a path in a tree: as a whole, or after its last <c>=</c>. Of an option (<c>--root=/etc</c>) or a variable set before the
+    /// program (<c>ROOT=/etc hook</c>), whose name has no <c>/</c>, only the value is a path.
+    /// </summary>
+    private static bool WordNames(string word, bool leading, string top, AgentTrees trees)
+    {
+        int first = word.IndexOf('=', StringComparison.Ordinal);
+        bool valueOnly = first > 0 && (leading || word[0] == '-') && !word[..first].Contains('/', StringComparison.Ordinal);
+        int last = word.LastIndexOf('=');
+        bool options = LoadingVariable().Match(word).Groups["options"].Success; // Read by LoadsFrom: `-I/opt/lib` is no path as a whole.
+        return (!options && WordReaches(valueOnly ? word[(first + 1)..] : word, top, trees)) || (last >= (options ? first + 1 : 0) && WordReaches(word[(last + 1)..], top, trees));
+    }
+
+    /// <summary>
+    /// The first of <paramref name="words"/> sets a variable that decides what is run or loaded, to a folder or file that is in a tree or is
+    /// no full path: <c>PATH=bin:$PATH</c>, <c>LD_PRELOAD=x.so</c>, <c>NODE_OPTIONS=--require=x</c>. Another variable in it is not looked into.
+    /// </summary>
+    private static bool LoadsFrom(ReadOnlySpan<string> words, string top, AgentTrees trees)
+    {
+        Match set = LoadingVariable().Match(words[0]);
+        if (!set.Success)
+        {
+            return false;
+        }
+
+        string value = set.Groups["value"].Value;
+        if (set.Groups["options"].Success)
+        {
+            // A quoted value may go on over the next words, where nothing but such an option looks like one.
+            string rest = value + " " + string.Join(' ', words[1..].ToArray());
+            return LoadingOption().Matches(rest).Select(option => option.Groups["what"].Value).Any(what => !IsFullPath(what) || WordReaches(what, top, trees));
+        }
+
+        // An empty entry of PATH is the folder the program runs in; an empty value of the others is as good as unset.
+        return value.Length == 0
+            ? set.Groups["name"].Value == "PATH"
+            : value.Split(':', ' ').Any(entry => !entry.StartsWith('$') && (!IsFullPath(entry) || WordReaches(entry, top, trees)));
+    }
+
+    private static bool IsFullPath(string path) => path.StartsWith('/') || path.StartsWith('~') || path.StartsWith("file:///", StringComparison.Ordinal) || path.StartsWith("node:", StringComparison.Ordinal);
+
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*=", RegexOptions.CultureInvariant)]
+    private static partial Regex Assignment();
+
+    [GeneratedRegex(@"\A(?:(?<options>NODE_OPTIONS|PERL5OPT|RUBYOPT|JAVA_TOOL_OPTIONS)|(?<name>PATH|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|NODE_PATH|PERL5LIB|PERLLIB|RUBYLIB|GEM_PATH|GEM_HOME|CLASSPATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH|BASH_ENV|GIT_EXEC_PATH|GIT_CONFIG_GLOBAL))=(?<value>.*)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LoadingVariable();
+
+    [GeneratedRegex(@"(?:\A|\s)(?:(?:--require|--import|--loader|--experimental-loader)[=\s]\s*|-r\s*|-Mlib=|-I\s*|-javaagent:)(?<what>\S*)", RegexOptions.CultureInvariant)]
+    private static partial Regex LoadingOption();
+
+    /// <summary>
     /// As <see cref="CommandReaches"/>, for a filter's command (issue #47), except that the plain arguments of git-lfs and git-crypt
     /// (<c>git-lfs clean -- %f</c>, <c>"git-crypt" smudge</c>) are not taken for files: they are subcommands, and a project may well have a
-    /// file named <c>clean</c>. Only for a command that is that one program and such words, with nothing else a shell would read.
+    /// file named <c>clean</c>. Only for a command that is that one program and such words, with nothing else a shell would read. The same for
+    /// one <c>sed</c> substitution, whose slashes are no path. Any other also reaches when it takes its code from there (<see cref="FolderSearch"/>).
     /// </summary>
     public static bool FilterReaches(string command, AgentTrees trees)
     {
         ArgumentNullException.ThrowIfNull(command);
         Match known = KnownFilter().Match(command);
-        return CommandReaches(known.Success ? known.Groups["program"].Value : command, trees);
+        if (!known.Success && Sed().Match(command) is { Success: true } sed && Substitution().IsMatch(sed.Groups["script"].Value))
+        {
+            known = sed;
+        }
+
+        return known.Success ? CommandReaches(known.Groups["program"].Value, trees) : CommandReaches(command, trees) || FolderSearch.TakesCode(command);
     }
 
     [GeneratedRegex("""\A"?(?<program>(?:[A-Za-z0-9._/~-]*/)?git-(?:lfs|crypt))"?(?: +[A-Za-z0-9%=_-]+)*\z""", RegexOptions.CultureInvariant)]
     private static partial Regex KnownFilter();
+
+    /// <summary>
+    /// <c>sed</c> with one substitution and nothing else: it reads its input and writes its output, whatever is in the folder. The script is
+    /// bare, with nothing a shell reads in it (a <c>*</c> could match a name an agent made), or quoted; its flags are <c>g</c>, <c>I</c> and
+    /// numbers, never <c>w</c> or <c>e</c>, which write a file and run a command.
+    /// </summary>
+    [GeneratedRegex("""\As(?<mark>[^\\\sA-Za-z0-9])(?:(?!\k<mark>)[^\\]|\\.)*\k<mark>(?:(?!\k<mark>)[^\\]|\\.)*\k<mark>[gI0-9]*\z""", RegexOptions.CultureInvariant)]
+    private static partial Regex Substitution();
+
+    /// <summary>The words of such a command: <c>sed</c>, its harmless options, and the one script <see cref="Substitution"/> reads.</summary>
+    [GeneratedRegex(
+        """
+        \A(?<program>(?:[A-Za-z0-9._/~-]*/)?sed)(?:\ +-[Eru]+)*(?:\ +-[Eru]*e)?\ +
+        (?:'(?<script>[^'\n]*)'
+          |"(?<script>(?:[^"$`\\\n]|\\[^"$`\\\n])*)"
+          |(?<script>[A-Za-z0-9/,:@%+_=.^-]+))\z
+        """, RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex Sed();
 
     /// <summary>A path a configuration value names, <c>~/</c> taken from the user's home and a relative one from <paramref name="from"/>.</summary>
     public static string FullPath(string written, string from)

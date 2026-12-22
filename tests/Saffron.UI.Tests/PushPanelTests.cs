@@ -254,7 +254,6 @@ public sealed class PushPanelTests : IDisposable
     [Theory]
     [InlineData(PushRefusal.NothingToPush, null, "There's nothing to push: the remote has this branch as it is.", "")]
     [InlineData(PushRefusal.BranchMoved, null, "The branch moved since you looked. Check it, then push again.", "")]
-    [InlineData(PushRefusal.ProgramInTree, null, "A program your git configuration runs (a filter, a signing program or a credential helper) is in this project's folder, or takes its code from there as npx and python -m without -P do, where an agent could change it, so Saffron won't push.", "")]
     [InlineData(PushRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push.", "")]
     [InlineData(PushRefusal.DestinationChanged, null, "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.", "")]
     [InlineData(PushRefusal.RejectedNonFastForward, null, "The remote has commits this branch doesn't. Saffron never forces a push: bring them in by hand, then push again.", "")]

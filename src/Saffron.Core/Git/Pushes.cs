@@ -80,7 +80,14 @@ public sealed record PushDestinationFound(PushDestination Destination) : PushDes
 
 /// <summary>Nothing can be pushed from this place.</summary>
 /// <param name="Code">One of <see cref="PushUnavailableCodes"/>.</param>
-public sealed record PushDestinationUnavailable(string Code) : PushDestinationRead;
+public sealed record PushDestinationUnavailable(string Code) : PushDestinationRead
+{
+    /// <summary>
+    /// For <c>program_in_tree</c>: the configuration key that names the program (<c>filter.x.clean</c>), never its value. Drawn with no hidden
+    /// character and no user name or password of a URL in it; shown and logged.
+    /// </summary>
+    public string? Setting { get; init; }
+}
 
 /// <summary>Why a place has no push destination (feature 0035, AC-5; DQ-244 gives each its sentence). Fixed codes, safe to log.</summary>
 public static class PushUnavailableCodes
@@ -179,7 +186,11 @@ public sealed record GitPushed(string Remote, string Branch, string DestinationB
 /// <see cref="PushCodes.MostReasonCharacters"/> characters, for the panel to show. Null when git gave none. Never logged and never
 /// written to an event: it can name paths and URLs, and a hook can print anything.
 /// </param>
-public sealed record GitPushRefused(string Code, string? Reason) : GitPushOutcome;
+public sealed record GitPushRefused(string Code, string? Reason) : GitPushOutcome
+{
+    /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
+    public string? Setting { get; init; }
+}
 
 /// <summary>Why a push failed (feature 0035, AC-6). A fixed code: for the log, the event log and the panel's sentence (DQ-246).</summary>
 public static class PushCodes

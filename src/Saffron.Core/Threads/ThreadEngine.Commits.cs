@@ -243,7 +243,7 @@ internal sealed partial class ThreadEngine : ICommitService
             {
                 GitCommitRefused refused = (GitCommitRefused)outcome;
                 CommitNotMade(logger, refused.Code);
-                return new CommitRefused(RefusalOf(refused.Code), refused.Reason);
+                return new CommitRefused(RefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting };
             }
 
             CommitMade recorded = await RecordCommitAsync(entry, made, state, message, waived ? null : prepared.Covering).ConfigureAwait(false);

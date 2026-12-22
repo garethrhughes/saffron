@@ -101,7 +101,7 @@ internal sealed partial class ThreadEngine
                 Host = destination.Host is string host ? HiddenCharacters.Replace(host) : null,
                 LocalFolder = destination.LocalFolder,
             },
-            PushDestinationUnavailable { Code: var code } => PushFacts.None with { Unavailable = UnavailableOf(code), PrePushHookWillRun = hooks.PrePushWillRun },
+            PushDestinationUnavailable { Code: var code, Setting: var setting } => PushFacts.None with { Unavailable = UnavailableOf(code), Setting = setting, PrePushHookWillRun = hooks.PrePushWillRun },
             _ => PushFacts.None,
         }, read);
     }
@@ -148,7 +148,7 @@ internal sealed partial class ThreadEngine
             if (read is not PushDestinationFound { Destination: PushDestination destination })
             {
                 PushUnavailable why = read is PushDestinationUnavailable { Code: var code } ? UnavailableOf(code) : PushUnavailable.Failed;
-                return new PushRefused(PushRefusal.Unavailable, Unavailable: why);
+                return new PushRefused(PushRefusal.Unavailable, Unavailable: why) { Setting = (read as PushDestinationUnavailable)?.Setting };
             }
 
             if (!string.Equals(destination.Commit, expectedCommit, StringComparison.Ordinal))
@@ -176,7 +176,7 @@ internal sealed partial class ThreadEngine
             {
                 GitPushRefused refused = (GitPushRefused)outcome;
                 PushNotMade(logger, refused.Code, remote, answer == HooksAnswer.Run, milliseconds);
-                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason);
+                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting };
             }
 
             PushMade made = await RecordPushAsync(entry, pushed).ConfigureAwait(false);

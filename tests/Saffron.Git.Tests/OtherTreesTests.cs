@@ -62,7 +62,7 @@ public sealed class OtherTreesTests : IDisposable
         string program = _sandbox.MarkerScript("filter-other", Path.Combine(where == "checkout" ? set.Checkout : set.Other.Path, "tools", "x.sh"));
         _sandbox.Git(set.Checkout, "config", "--global", key, program);
 
-        await RefusedEverywhereAsync(set, "program_in_tree");
+        await RefusedEverywhereAsync(set, "program_in_tree", key);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class OtherTreesTests : IDisposable
         Set set = await MadeAsync(gitFolder: _sandbox.Combine("git-folder"));
         _sandbox.Git(set.Checkout, "config", "--global", "filter.mine.clean", _sandbox.MarkerScript("filter-other", Path.Combine(set.Checkout, "tools", "x.sh")));
 
-        await RefusedEverywhereAsync(set, "program_in_tree");
+        await RefusedEverywhereAsync(set, "program_in_tree", "filter.mine.clean");
     }
 
     [Fact]
@@ -84,10 +84,10 @@ public sealed class OtherTreesTests : IDisposable
         await RefusedEverywhereAsync(set, "configuration_in_tree");
     }
 
-    private async Task RefusedEverywhereAsync(Set set, string code)
+    private async Task RefusedEverywhereAsync(Set set, string code, string? setting = null)
     {
-        (await CommitAsync(set, new CommitOptions(RunHooks: false))).ShouldBe(new GitCommitRefused(code, Reason: null));
-        (await set.Tool.ReadPushDestinationAsync(set.Place, Token)).ShouldBe(new PushDestinationUnavailable(code));
+        (await CommitAsync(set, new CommitOptions(RunHooks: false))).ShouldBe(new GitCommitRefused(code, Reason: null) { Setting = setting });
+        (await set.Tool.ReadPushDestinationAsync(set.Place, Token)).ShouldBe(new PushDestinationUnavailable(code) { Setting = setting });
         (await set.Tool.FillCredentialAsync(set.Place, new CredentialRequest("example.invalid", "a/b.git"), quiet: false, Token))
             .ShouldBe(new CredentialNotFound(CredentialCodes.RepositoryUnsupported));
         _sandbox.MarkersLeft().ShouldBeEmpty();

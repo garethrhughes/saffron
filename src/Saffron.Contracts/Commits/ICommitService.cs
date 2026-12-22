@@ -279,7 +279,11 @@ public sealed record Committed(CommitMade Commit) : CommitResult
 /// <summary>Nothing was committed and nothing in the thread changed.</summary>
 /// <param name="GitReason">Git's own reason (or a hook's), one line, for <see cref="CommitRefusal"/>s git gave; never logged or stored.</param>
 /// <param name="Unavailable">For <see cref="CommitRefusal.Unavailable"/>: why there is no commit to offer.</param>
-public sealed record CommitRefused(CommitRefusal Reason, string? GitReason = null, CommitUnavailable Unavailable = CommitUnavailable.None) : CommitResult;
+public sealed record CommitRefused(CommitRefusal Reason, string? GitReason = null, CommitUnavailable Unavailable = CommitUnavailable.None) : CommitResult
+{
+    /// <summary>For <c>ProgramInTree</c>: the git configuration key that names the program (<c>filter.x.clean</c>), never its value. Safe to draw.</summary>
+    public string? Setting { get; init; }
+}
 
 /// <summary>Why a commit was refused. The panel writes the sentence; <see cref="CommitRefused.GitReason"/> adds git's own.</summary>
 public enum CommitRefusal
@@ -465,6 +469,9 @@ public sealed record PushFacts(
     /// <summary>The remote is a folder on this computer (a local path or <c>file://</c>).</summary>
     public bool LocalFolder { get; init; }
 
+    /// <inheritdoc cref="PushRefused.Setting"/>
+    public string? Setting { get; init; }
+
     /// <summary>There is a destination and something to send: the panel offers the push.</summary>
     public bool CanPush => Unavailable == PushUnavailable.None && SomethingToPush;
 
@@ -488,7 +495,11 @@ public sealed record BranchPushed(PushMade Push) : PushResult
 /// characters; null when there is none. Shown to the user; never logged or stored.
 /// </param>
 /// <param name="Unavailable">For <see cref="PushRefusal.Unavailable"/>: why there is no destination.</param>
-public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, PushUnavailable Unavailable = PushUnavailable.None) : PushResult;
+public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, PushUnavailable Unavailable = PushUnavailable.None) : PushResult
+{
+    /// <summary>For <c>ProgramInTree</c>: the git configuration key that names the program (<c>filter.x.clean</c>), never its value. Safe to draw.</summary>
+    public string? Setting { get; init; }
+}
 
 /// <summary>A push the thread made: the row "Pushed to origin as saffron/…" (DQ-245) and the panel's pushed state.</summary>
 /// <param name="Remote">The remote's name; never its URL.</param>

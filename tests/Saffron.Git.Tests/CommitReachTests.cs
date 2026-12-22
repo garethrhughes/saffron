@@ -49,7 +49,8 @@ public sealed class CommitReachTests : IDisposable
 
         GitCommitOutcome outcome = await CommitAsync(tool, repository, "a.dat");
 
-        outcome.ShouldBe(new GitCommitRefused(code, Reason: null));
+        GitCommitRefused refused = outcome.ShouldBeOfType<GitCommitRefused>();
+        (refused.Code, refused.Reason, refused.Setting is not null).ShouldBe((code, null, code == CommitCodes.ProgramInTree));
         (Head(repository), _sandbox.Git(repository, "diff", "--cached", "--name-only"), string.Join(',', _sandbox.MarkersLeft())).ShouldBe((before, "", ""));
     }
 
@@ -153,6 +154,36 @@ public sealed class CommitReachTests : IDisposable
     }
 
     [Fact]
+    public async Task A_filter_that_is_one_sed_substitution_cleans_the_file_and_the_commit_goes()
+    {
+        string repository = Changed();
+        File.WriteAllText(Path.Combine(repository, "a.dat"), "secret one\n");
+        File.WriteAllText(Path.Combine(repository, ".gitattributes"), "*.dat filter=mine\n");
+        _sandbox.Git(repository, "config", "--global", "filter.mine.clean", "sed 's/secret/hidden/g'");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await CommitAsync(tool, repository, "a.dat")).ShouldBeOfType<GitCommitMade>();
+
+        _sandbox.Git(repository, "cat-file", "blob", "HEAD:a.dat").ShouldBe("hidden one\n");
+    }
+
+    [Fact]
+    public async Task A_refusal_for_a_program_names_its_setting_and_never_its_value()
+    {
+        string repository = Changed();
+        _sandbox.Git(repository, "config", "--global", "credential.https://ada:pw@example.invalid.helper", "./hush/helper");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitRefused refused = (await CommitAsync(tool, repository, "a.dat")).ShouldBeOfType<GitCommitRefused>();
+        PushDestinationUnavailable unavailable = (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBeOfType<PushDestinationUnavailable>();
+
+        refused.ShouldBe(new GitCommitRefused(CommitCodes.ProgramInTree, Reason: null) { Setting = "credential.https://example.invalid.helper" });
+        unavailable.ShouldBe(new PushDestinationUnavailable(PushUnavailableCodes.ProgramInTree) { Setting = "credential.https://example.invalid.helper" });
+        _sandbox.Logger.Lines.ShouldContain(line => line.Text.Contains("credential.https://example.invalid.helper", StringComparison.Ordinal));
+        _sandbox.Logger.Lines.ShouldAllBe(line => !line.Text.Contains("hush", StringComparison.Ordinal) && !line.Text.Contains("pw", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_filter_from_a_file_of_the_tree_the_user_includes_refuses_the_commit_and_says_the_configuration_is_there()
     {
         // The program itself is outside: an agent need only name it in the included file, and pick it in .gitattributes.
@@ -225,8 +256,32 @@ public sealed class CommitReachTests : IDisposable
     [InlineData("git-lfs filter-process", false)]
     [InlineData("git-lfs smudge --skip -- %f", false)]
     [InlineData("/usr/bin/git-lfs clean -- %f", false)]
-    // Fails closed: a script with a slash reads as a path in the tree.
-    [InlineData("sed -e s/a/b/", true)]
+    // One substitution by sed names no file, though it has slashes in it.
+    [InlineData("sed s/a/b/", false)]
+    [InlineData("sed -e s/a/b/", false)]
+    [InlineData("sed -E 's/[0-9]+ */N/g'", false)]
+    [InlineData("/usr/bin/sed -u -r \"s/a\\/b/c d/2I\"", false)]
+    [InlineData("sed -Ee 's|/home/ada|~|g'", false)]
+    [InlineData("sed 's/; npx /x/'", false)]
+    [InlineData("TREE/bin/sed s/a/b/", true)]
+    [InlineData("./sed s/a/b/", true)]
+    [InlineData("sed s/a/b/w", true)]
+    [InlineData("sed 's/a/b/w out/x'", true)]
+    [InlineData("sed s/a/b/e", true)]
+    [InlineData("sed 's/a/b/;s/c/d/w x/y'", true)]
+    [InlineData("sed s/a/b/ x/y", true)]
+    [InlineData("sed s/a/b/ clean", true)]
+    [InlineData("sed -e s/a/b/ -e s/c/d/", true)]
+    [InlineData("sed -f x/y.sed", true)]
+    [InlineData("sed -i s/a/b/", true)]
+    [InlineData("sed -n s/a/b/", true)]
+    [InlineData("sed \"s/a/$(cat x/y)/\"", true)]
+    [InlineData("sed \"s/a/`cat x/y`/\"", true)]
+    [InlineData("sed \"s/a\\\\\\/b/w x/g\"", true)]
+    [InlineData("sed s/a*/b/", true)]
+    [InlineData("sed s/a/b/;sh clean", true)]
+    [InlineData("sed s/a/b/\nsh clean", true)]
+    [InlineData("perl -pe s/a/b/", true)]
     [InlineData("sh clean", true)]
     [InlineData("git-lfs clean; sh clean", true)]
     [InlineData("git-lfs clean\nsh clean", true)]

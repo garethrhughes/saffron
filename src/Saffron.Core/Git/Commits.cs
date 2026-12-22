@@ -86,7 +86,11 @@ public sealed record GitCommitMade(string Commit, string Branch) : GitCommitOutc
 /// panel to show. Null when git gave none. Never logged and never written to an event: it can name paths and a hook can
 /// print anything.
 /// </param>
-public sealed record GitCommitRefused(string Code, string? Reason) : GitCommitOutcome;
+public sealed record GitCommitRefused(string Code, string? Reason) : GitCommitOutcome
+{
+    /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
+    public string? Setting { get; init; }
+}
 
 /// <summary>Why a commit was refused (feature 0020, AC-6). A fixed code: for the log, the event log and the panel's sentence.</summary>
 public static class CommitCodes
