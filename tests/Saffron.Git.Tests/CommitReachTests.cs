@@ -623,6 +623,8 @@ public sealed class CommitReachTests : IDisposable
     [InlineData("filter.x.clean", "\"/home/ada/my venv/bin/python3\" -P -m nbstripout", false)]
     [InlineData("filter.x.clean", "'/home/ada/my tools/tidy' --conf '/home/ada/my conf/x'", false)]
     [InlineData("filter.x.clean", "\"TREE/my venv/bin/tidy\"", true)]
+    [InlineData("filter.x.clean", "TREE/nested/.git/hooks/tidy", true)] // A repository a thread made is its own to change (ADR 0081).
+    [InlineData("filter.x.clean", "TREE/.git/hooks/tidy", false)]
     [InlineData("filter.x.clean", "tidy 'my conf/x'", true)]
     [InlineData("filter.x.clean", "sh -c '/opt/x y/z'", true)]
     [InlineData("filter.x.clean", "sh -c 'true; make x'", true)]
