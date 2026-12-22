@@ -380,7 +380,7 @@ public static class RunSentences
             // DQ-132, as built: the first reply missed and there was no session to ask again in (review 0001, 3b n6).
             RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares.",
 
-            // PLACEHOLDER, DQ-282 (issue #76): an earlier build could not read the copy and this one can; no frame draws it.
+            // PLACEHOLDER, DQ-287 (issue #76): an earlier build could not read the copy and this one can; no frame draws it.
             RunErrorKind.WorkflowCopyUnreadable when card.CanRetry =>
                 "Saffron couldn't read this thread's copy of its workflow before, but it can now. Retry carries on from here.",
             _ => ForError(card.Kind, card.RetryAfter, words, zone),
