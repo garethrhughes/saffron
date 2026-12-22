@@ -306,11 +306,11 @@ public static class CommitSentences
     public const string DraftingPullRequest = "Drafting the title and body…";
 
     /// <summary>
-    /// Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any, and how many lines it added
-    /// (AC-5; infosec over feature 0036, M-2): "+ 42 lines from developer.pr_draft".
+    /// Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any, and how many lines and
+    /// characters it added (AC-5; infosec over feature 0036, M-2): "+ 42 lines (1,900 characters) from developer.pr_draft".
     /// </summary>
-    public static string PullRequestDrafted(string? bodyFrom, int bodyFromLines = 0) => bodyFrom is { Length: > 0 } from && bodyFromLines > 0
-        ? string.Create(CultureInfo.InvariantCulture, $"Drafted from the commit message + {bodyFromLines} {(bodyFromLines == 1 ? "line" : "lines")} from {Visible(from)}. Nothing is sent until you press the button.")
+    public static string PullRequestDrafted(string? bodyFrom, int bodyFromLines = 0, int bodyFromCharacters = 0) => bodyFrom is { Length: > 0 } from && bodyFromLines > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"Drafted from the commit message + {bodyFromLines} {(bodyFromLines == 1 ? "line" : "lines")} ({bodyFromCharacters:N0} {(bodyFromCharacters == 1 ? "character" : "characters")}) from {Visible(from)}. Nothing is sent until you press the button.")
         : "Drafted from the commit message. Nothing is sent until you press the button.";
 
     /// <summary>Provisional (DQ-252): while the pull request is opened.</summary>

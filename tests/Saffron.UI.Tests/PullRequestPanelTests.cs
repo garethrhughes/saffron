@@ -453,11 +453,11 @@ public sealed class PullRequestPanelTests : IDisposable
     [Fact]
     public async Task The_hint_names_the_step_output_the_body_takes()
     {
-        _harness.World.PullRequests.Draft = new PullRequestText("Title", "Body", "developer.pr_draft") { BodyFromLines = 42 };
+        _harness.World.PullRequests.Draft = new PullRequestText("Title", "Body", "developer.pr_draft") { BodyFromLines = 42, BodyFromCharacters = 1900 };
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message + 42 lines from developer.pr_draft. Nothing is sent until you press the button.");
+        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message + 42 lines (1,900 characters) from developer.pr_draft. Nothing is sent until you press the button.");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Saffron.Contracts.Commits;
 using Saffron.Core.PullRequests;
+using Saffron.Core.Threads;
 using Shouldly;
 using Xunit;
 
@@ -20,7 +21,7 @@ public sealed class PullRequestTextsTests
     public void A_body_from_value_goes_under_the_commit_body_after_a_blank_line()
     {
         PullRequestTexts.Draft("Title\n\nCommit body.", "From the developer.", "developer.pr_draft")
-            .ShouldBe(new PullRequestText("Title", "Commit body.\n\nFrom the developer.", "developer.pr_draft") { BodyFromLines = 1 });
+            .ShouldBe(new PullRequestText("Title", "Commit body.\n\nFrom the developer.", "developer.pr_draft") { BodyFromLines = 1, BodyFromCharacters = 19 });
     }
 
     [Fact]
@@ -39,7 +40,7 @@ public sealed class PullRequestTextsTests
     public void Control_and_format_characters_are_removed_from_the_draft_but_tabs_and_line_breaks_are_kept()
     {
         PullRequestTexts.Draft("Ti\u202Etle\u0007\n\nA\tB\u200B\nC", "D\u2066E", "x.y")
-            .ShouldBe(new PullRequestText("Title", "A\tB\nC\n\nDE", "x.y") { BodyFromLines = 1 });
+            .ShouldBe(new PullRequestText("Title", "A\tB\nC\n\nDE", "x.y") { BodyFromLines = 1, BodyFromCharacters = 2 });
     }
 
     // Infosec over feature 0036, M-2: an agent's text cannot hide anything in blank space below what the editor shows.
@@ -59,7 +60,7 @@ public sealed class PullRequestTextsTests
 
     [Theory]
     [InlineData(" ")]
-    [InlineData("\t")]
+    [InlineData(" \t")]
     [InlineData("\u3000")]
     [InlineData("\u00A0")]
     [InlineData("\u2003")]
@@ -82,6 +83,7 @@ public sealed class PullRequestTextsTests
 
     [Theory]
     [InlineData("- One\n    - Two\n        - Three")]
+    [InlineData("- a\n\t\t\t\t\t\tsix tabs deep\n\t\t\t\t\t\t   * and aligned")]
     [InlineData("```\n\t\t\tif (x)\n                    return y;    // why\n```")]
     [InlineData("| Name                           | Value |\n| ------------------------------ | ----- |\n| a                              | 1     |")]
     [InlineData("\u65E5\u672C\u3000\u8A9E\n10\u00A0000\n\u3000\u3000Indented")]
@@ -95,6 +97,53 @@ public sealed class PullRequestTextsTests
     [InlineData(41, 40)]
     public void A_run_is_kept_up_to_forty_columns(int spaces, int kept) =>
         PullRequestTexts.Draft("Title", "a" + new string(' ', spaces) + "b", "developer.pr_draft").Body.ShouldBe("a" + new string(' ', kept) + "b");
+
+    // Review 2026-12-23, point 6: a line's own tabs stay tabs, up to 80 columns of them.
+    [Theory]
+    [InlineData(10, "", 10, 0)]
+    [InlineData(11, "", 10, 0)]
+    [InlineData(500, "", 10, 0)]
+    [InlineData(10, "    ", 10, 0)]
+    [InlineData(6, "                                 ", 6, 32)]
+    [InlineData(1, "\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000", 1, 40)]
+    public void A_lines_first_tabs_are_kept_up_to_ten_and_what_follows_up_to_eighty_columns_in_all(int tabs, string then, int kept, int spaces) =>
+        PullRequestTexts.Draft("Title", "a\n" + new string('\t', tabs) + then + "b", "developer.pr_draft").Body
+            .ShouldBe("a\n" + new string('\t', kept) + new string(' ', spaces) + "b");
+
+    [Theory]
+    [InlineData("\t", 5, true)]
+    [InlineData("\t", 6, false)]
+    [InlineData("\u3000", 10, true)]
+    [InlineData("\u3000", 11, false)]
+    public void Inside_a_line_a_tab_counts_as_eight_columns_and_any_other_blank_as_four(string blank, int count, bool isKept)
+    {
+        string run = string.Concat(Enumerable.Repeat(blank, count));
+
+        PullRequestTexts.Draft("Title", $"a{run}b", "developer.pr_draft").Body.ShouldBe($"a{(isKept ? run : new string(' ', 40))}b");
+    }
+
+    // Infosec 2026-12-23, L-3: a model's commit message is tidied as an agent's part of a body is; the user's own text never is.
+
+    [Fact]
+    public void A_model_drafted_commit_message_hides_nothing_in_white_space()
+    {
+        string reply = "Title" + new string(' ', 500) + "x\n\n\n\n\nWhy.  \n" + new string('\n', 300) + "\U0001D159" + new string('\u3000', 90) + "More\u202E.";
+
+        ThreadEngine.CleanedDraft(reply).ShouldBe("Title" + new string(' ', 40) + "x\n\nWhy.\n\n" + new string(' ', 40) + "More\uFFFD.");
+    }
+
+    [Fact]
+    public void A_model_drafted_commit_message_keeps_its_lists_and_code()
+    {
+        ThreadEngine.CleanedDraft("```\nTitle\n\n- One\n  - Two\n\n\tcode\n```").ShouldBe("Title\n\n- One\n  - Two\n\n\tcode");
+        ThreadEngine.CleanedDraft("  \n\n").ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_model_drafted_commit_message_is_cut_where_an_agents_part_of_a_body_is()
+    {
+        ThreadEngine.CleanedDraft(new string('x', 20_000)).ShouldBe(new string('x', PullRequestTexts.MostBodyFromBytes));
+    }
 
     [Fact]
     public void The_commit_messages_own_white_space_is_left_alone()

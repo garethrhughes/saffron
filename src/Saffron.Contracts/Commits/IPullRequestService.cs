@@ -82,6 +82,9 @@ public sealed record PullRequestText(string Title, string Body, string? BodyFrom
     /// </summary>
     public int BodyFromLines { get; init; }
 
+    /// <summary>How many characters those lines hold: one long line is not one short one.</summary>
+    public int BodyFromCharacters { get; init; }
+
     /// <summary>The lengths only: never the text.</summary>
     public override string ToString() => $"PullRequestText {{ Title = {Title.Length} chars, Body = {Body.Length} chars, BodyFromLines = {BodyFromLines} }}";
 }

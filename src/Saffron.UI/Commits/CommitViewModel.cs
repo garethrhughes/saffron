@@ -1701,7 +1701,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _settingPullRequestText = false;
         }
 
-        PullRequestHint = CommitSentences.PullRequestDrafted(drafted?.BodyFrom, drafted?.BodyFromLines ?? 0);
+        PullRequestHint = CommitSentences.PullRequestDrafted(drafted?.BodyFrom, drafted?.BodyFromLines ?? 0, drafted?.BodyFromCharacters ?? 0);
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
     }
 

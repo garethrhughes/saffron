@@ -333,7 +333,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         await WaitForStateAsync(thread, ThreadState.Done);
 
         (state.PullRequest.StepAsks, state.PullRequest.On, finishedBefore).ShouldBe((true, true, 0));
-        draft.ShouldBe(new PullRequestText("Change a", "Why it changed.\n\nPR-draft-text.", "developer.pr_draft") { BodyFromLines = 1 });
+        draft.ShouldBe(new PullRequestText("Change a", "Why it changed.\n\nPR-draft-text.", "developer.pr_draft") { BodyFromLines = 1, BodyFromCharacters = 14 });
         Fixture.Column("SELECT json_extract(payload_json, '$.output.opened') || ' ' || json_extract(payload_json, '$.output.pull_request.number') || ' ' || json_extract(payload_json, '$.output.pushed') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'")
             .ShouldBe(["1 12 1"]);
     }
