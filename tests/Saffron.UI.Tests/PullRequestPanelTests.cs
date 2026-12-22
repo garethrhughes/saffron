@@ -858,6 +858,7 @@ public sealed class PullRequestPanelTests : IDisposable
     [InlineData(MergeWatchStatus.KeptRemovalFailed, "Merged, but git couldn't remove the worktree: it is kept")]
     [InlineData(MergeWatchStatus.KeptHooksReachTree, "Merged, but a git hook (hook.<name>.command) is set in the project's folder or its repository's own settings, or runs something in the project's folder or the worktree: the worktree is kept")]
     [InlineData(MergeWatchStatus.KeptFiltersReachTree, "Merged, but a filter in your git configuration (filter.<name>.clean) is somewhere an agent could change it, so Saffron didn't check the worktree for changes: it is kept")]
+    [InlineData(MergeWatchStatus.KeptSettingsInProject, "Merged, but your git settings file, or a file it includes, is in the project, where an agent could change it, so Saffron didn't check the worktree for changes: it is kept")]
     [InlineData(MergeWatchStatus.CouldNotCheck, "Saffron couldn't check the pull request")]
     public async Task The_merge_watch_line_says_where_the_watch_stands(MergeWatchStatus status, string text)
     {

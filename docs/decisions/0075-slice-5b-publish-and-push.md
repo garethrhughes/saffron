@@ -217,7 +217,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 8. **What the panel showed is what is done:** the remote, branches, host and "a folder", and the pull request's host and repository, come
    back with the press. A difference refuses with `destination_changed` before anything is sent.
 9. **A project that is the home folder** (accepted by the owner, 2026-12-23: "yes to all") cannot commit or push from a worktree either, as `~/.gitconfig` is then a file of
-   the checkout, which a My checkout thread can write. Nor does it get a worktree while that file names a filter. To let a worktree
+   the checkout, which a My checkout thread can write. Nor does it get a worktree (since amendment 7, point 7, whatever that file holds). To let a worktree
    commit there, point 1 would have to be loosened for that one file. Refusing stays; the sentence
    suggests a folder inside it that has its own repository (a plain folder inside is still the same repository), or a terminal.
    **A dotfiles project whose `gitconfig` is what `~/.gitconfig` links to** is refused in the same way, for the same reason. Its way out,
@@ -270,7 +270,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 
 ## Amendment 7 (accepted on record, 2026-12-23): what git 2.54 to 2.56 changed, tried with git 2.56.1
 
-Points 1 to 3 and 6 to 10 are places that did not hold what this record promises (6 to 10 from the reviews). Each is fixed with a test that failed first.
+Points 1 to 3 and 6 to 11 are places that did not hold what this record promises (6 to 11 from the reviews). Each is fixed with a test that failed first.
 
 1. **A worktree's making reads the configuration where git reads it.** Git makes it from the project's own checkout, but Saffron looked at the
    repository's common git folder alone. A hook of the user's in a conditional include that matches only the checkout (`includeIf "worktree:"`,
@@ -289,12 +289,21 @@ Points 1 to 3 and 6 to 10 are places that did not hold what this record promises
 6. **The call that makes a worktree is given the git folder Saffron looked at** (`--git-dir`, `--work-tree`), and no longer finds it. Where the project's
    `.git` is a link, git matches a `gitdir:` condition against the path it found as well as the real one, and a hook shown only by that ran unseen.
    Such a condition written with the link's path now has no effect on making a worktree, as it had none on removing one.
-7. **A hook set by a file in one of the repository's folders refuses making and removing a worktree** (`hooks_reach_tree`), whatever it runs: the
-   user's configuration can include a file that an agent can write. An event or a switch set there counts as the hook does. Commits and pushes
-   already refuse any such file. **Left (R-086, not yet with the owner):** a file in the project that names nothing when Saffron looks and
-   a hook, or a filter, when git runs, a moment later: a `smudge` for the checkout (`reset --hard`), a `clean` for the `status` that looks at a
-   worktree. The filter needs no new git (2.53 has it too). Another thread's command can write the file over and over, so an agent can win this
-   race. It takes a git settings file of the user's that is in the project, or that includes one there.
+7. **A project that holds the user's git settings gets no worktree** (owner, Gareth Hughes, 2026-12-23: "Refuse them"; `settings_in_project`).
+   Such a file could gain a hook, or a filter, between Saffron's look and git's run: a `smudge` for the checkout, a `clean` for the `status` of a
+   worktree. The filter needs no new git (2.53 has it too), and another thread's command could write the file over and over, so an agent could win
+   the race. It is closed, not accepted:
+   - **One rule for commits, pushes, the credential fill and worktrees:** a user or system settings file, or one it includes (under a condition that
+     does not hold now too, and one not there yet), is in one of the project's folders. A new thread there works in My checkout; the text typed is kept.
+   - **A worktree already there:** it is not looked at (its changes are "not checked", never "none"). The user's removal deletes the folder without git
+     and leaves the branch, and the dialog says so before the press. The removal after a merge keeps it. Keep works as before.
+   - **An empty settings file counts** (`~/.gitconfig`, `~/.config/git/config`), found by its place, as git's listing does not name it. **So does a link on the way**
+     to one, which an agent could point elsewhere.
+   - **A place with no file is not a refusal,** so a project such as `~/.config` with the settings in `~/.gitconfig` is unchanged. Calls that can run the
+     user's programs are told which file to read (`GIT_CONFIG_GLOBAL`), so one made there a moment later is not read. A git before 2.32 does not know that variable.
+   - **Looks still read those settings** (probe, bases, tip, names, the snapshot's scan). They run no program of the user's. Git's own trace
+     (`trace2.normalTarget` and the like) could make one add an agent's text to any file of the user's; it is off for them.
+   - **Not looked at:** the system settings file's own place when it is empty. It is in a project only if git itself is installed there.
 8. **A hook the repository's own configuration sets** (`.git/config` or `config.worktree`) **refuses them too.** Saffron switches off the repository's
    `.git/hooks` and filters on these calls, and git has no such switch for this one. The user keeps their work: the thread can be deleted with its
    worktree and branch left as they are, My checkout works, and their hook still runs on a commit when the hooks answer is Run. The three
@@ -307,3 +316,9 @@ Points 1 to 3 and 6 to 10 are places that did not hold what this record promises
     (`elsewhere://host/...`, and `HTTPS://`, which git compares as written): only those four, `ssh`, `git`, `git+ssh` and `ssh+git` name a host. The rest of what git reads of a remote (`remote.c`, 2.56.1) was
     gone through: `pushurl`, `insteadOf` and `pushInsteadOf` are in the address shown, `receivepack` is checked, `mirror` with a branch
     named is refused by git, and a proxy changes the way, not the place.
+11. **A path git finds in a way of its own counts as one an agent can write.** Saffron read `~name/x` (below that user's home), `%(prefix)/x` (below git's own
+    folder) and `:(optional)x` as relative paths, and took `link/../x` apart as text, while git leaves it to the kernel. All four were followed for
+    `core.hooksPath` by git 2.53 and 2.56.1; an include takes all but `:(optional)`. A hooks folder so named was taken to be missing, or outside the
+    project, before and after an agent wrote a hook there, and the hook ran (seen on a commit of Saffron's with all but `%(prefix)`). Now such a hooks path refuses the commit and the push (`repository_unsupported`; `link/../x` only where the two readings differ), and
+    such an include or program (`core.askPass`, `core.sshCommand`, `gpg.program`, a credential helper, a filter) is refused as one in the project,
+    wherever it leads. `link/../x` is followed as the kernel does. `core.excludesFile` is handed to git as written.

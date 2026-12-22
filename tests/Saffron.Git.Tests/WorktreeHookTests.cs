@@ -287,23 +287,12 @@ public sealed class WorktreeHookTests : IDisposable
     [InlineData("process", "checkout")]
     [InlineData("clean", "worktree")]
     [InlineData("clean", "module")]
-    [InlineData("clean", "file")]
     public async Task A_filter_an_agent_could_change_leaves_a_worktrees_changes_unchecked_and_keeps_it(string variable, string where)
     {
         (GitTool tool, RepositoryFacts facts, string path) = await FilteredAsync();
         WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", path, Branch, "refs/heads/main", Token);
         File.WriteAllText(Path.Combine(path, "a.dat"), "two\n");
-        if (where == "file")
-        {
-            // The program is the user's; the file that names it is in the project, where the name can be changed.
-            string file = Path.Combine(facts.TopLevel, "team.gitconfig");
-            File.WriteAllText(file, $"[filter \"mine\"]\n\tclean = {_sandbox.MarkerScript("filter-user")}\n");
-            _sandbox.Git(facts.TopLevel, "config", "--global", "include.path", file);
-        }
-        else
-        {
-            Filter(variable, where == "module" ? "python3 -m tidy" : Planted(where == "checkout" ? facts.TopLevel : path));
-        }
+        Filter(variable, where == "module" ? "python3 -m tidy" : Planted(where == "checkout" ? facts.TopLevel : path));
 
         WorktreeFacts looked = await tool.InspectAsync(made, Token);
         GitOutcome outcome = await tool.RemoveCleanAsync(made, Token);

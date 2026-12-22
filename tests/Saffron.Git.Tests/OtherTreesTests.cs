@@ -80,13 +80,14 @@ public sealed class OtherTreesTests : IDisposable
     public async Task A_project_that_is_the_home_folder_can_commit_from_neither_the_checkout_nor_a_worktree(bool inWorktree)
     {
         string home = _sandbox.Home;
-        _sandbox.Git(home, "config", "--global", "user.name", "Ada Example");
-        _sandbox.Git(home, "config", "--global", "user.email", "ada@example.invalid");
-        _sandbox.Git(home, "init", "-q", "-b", "main");
-        _sandbox.Git(home, "commit", "-q", "--allow-empty", "-m", "first");
+        _sandbox.Repository("home");
         GitTool tool = await _sandbox.ToolAsync();
         RepositoryFacts facts = (await tool.ProbeAsync(home, Token)).ShouldBeOfType<Repository>().Facts;
         WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("t1"), "saffron/a-000001", "refs/heads/main", Token);
+
+        // Once their settings are there, no new worktree is made (SettingsInProjectTests), but this one stays.
+        _sandbox.Git(home, "config", "--global", "user.name", "Ada Example");
+        _sandbox.Git(home, "config", "--global", "user.email", "ada@example.invalid");
         string common = Path.Combine(home, ".git");
         CommitPlace place = inWorktree ? new(made.Path, Path.Combine(common, "worktrees", "t1"), common, made.Branch) { Checkout = home } : new(home, common, common, "main");
         File.WriteAllText(Path.Combine(place.WorkTree, "a.txt"), "one\n");

@@ -74,6 +74,12 @@ public static class WorktreeCodes
     /// </summary>
     public const string FiltersReachTree = "filters_reach_tree";
 
+    /// <summary>
+    /// A file the user's or the system's git configuration is read from, or one it includes, now or not, is in one of the project's folders,
+    /// where an agent could change it as git runs (owner, 2026-12-23): no worktree is made there, and none is looked at or removed with git.
+    /// </summary>
+    public const string SettingsInProject = "settings_in_project";
+
     /// <summary>As <see cref="CommitCodes.ProgramLeftOut"/>.</summary>
     public const string ProgramLeftOut = CommitCodes.ProgramLeftOut;
 }
@@ -88,6 +94,9 @@ public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int Com
 {
     /// <summary><see cref="ChangesChecked"/> is false for <see cref="WorktreeCodes.FiltersReachTree"/>.</summary>
     public bool FiltersReachTree { get; init; }
+
+    /// <summary><see cref="WorktreeCodes.SettingsInProject"/>: the changes were not checked, and a removal deletes the folder without git and leaves the branch.</summary>
+    public bool SettingsInProject { get; init; }
 }
 
 /// <summary>What removing a worktree did (feature 0004, section 4.5).</summary>
@@ -142,6 +151,7 @@ public interface IGitTool
     /// <summary>
     /// Unlocks and removes the worktree; deletes the branch when asked. Never prunes other worktrees. With
     /// <see cref="WorktreeCodes.HooksReachTree"/> nothing was touched: the worktree, its lock and its branch are as they were.
+    /// With <see cref="WorktreeCodes.SettingsInProject"/> the folder is deleted without git, and the branch stays.
     /// </summary>
     Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken);
 

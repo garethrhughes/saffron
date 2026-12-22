@@ -51,6 +51,13 @@ public sealed class GitSandbox : IDisposable
 
     public static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    /// <summary><paramref name="path"/> as <c>~name/../..</c>: git finds that user's home in the password database, not from <c>HOME</c>.</summary>
+    public static string ByUserName(string path)
+    {
+        string home = File.ReadLines("/etc/passwd").Select(line => line.Split(':')).First(user => user[0] == Environment.UserName)[5];
+        return "~" + Environment.UserName + "/" + Path.GetRelativePath(FolderPaths.Resolved(home)!, path);
+    }
+
     public string Combine(params string[] parts) => Path.Combine([Root, .. parts]);
 
     /// <summary>Saffron's git, resolved, with this sandbox's home. <paramref name="testVariables"/> are added for the test only.</summary>

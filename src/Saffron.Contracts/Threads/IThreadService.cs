@@ -28,7 +28,11 @@ public enum WorkspaceRemoval { Keep, Remove }
 /// Saffron won't remove the worktree now: a hook in git's configuration is set in, or reaches into, the project's folder or the worktree (issue
 /// #48). The prompt says so and offers only to keep it.
 /// </param>
-public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, string? BaseBranch, bool ChangesUnknown = false, bool RemovalRefused = false);
+public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, string? BaseBranch, bool ChangesUnknown = false, bool RemovalRefused = false)
+{
+    /// <summary>The user's git settings file is in the project (owner, 2026-12-23): Remove deletes the worktree's folder without git, and the branch stays.</summary>
+    public bool SettingsInProject { get; init; }
+}
 
 /// <summary>Commands return once accepted; what they cause arrives on the delta stream (proposal 0001, section 4).</summary>
 public interface IThreadService

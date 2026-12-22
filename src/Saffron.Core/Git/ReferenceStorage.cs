@@ -18,7 +18,8 @@ public static partial class ReferenceStorage
     /// <summary>
     /// Whether the text of a repository's <c>config</c> may put its references elsewhere. Read as text, not as git reads it, so nothing written another
     /// way (quoted, continued on the next line, after its header on one line, in another section) passes: every <c>refStorage</c> key, in any case, must
-    /// have a format's plain name. A word that only holds it, as in the name of a branch, is no key: git's keys follow white space or a header.
+    /// have a format's plain name. The word elsewhere, as in a comment, a branch's name or an alias, is no key: git takes one only at the start of a line
+    /// or right after a header, white space passed over.
     /// </summary>
     public static bool IsElsewhere(string config)
     {
@@ -26,9 +27,12 @@ public static partial class ReferenceStorage
         return Key().Count(config) != PlainlyInGitFolder().Count(config);
     }
 
-    [GeneratedRegex(@"(?<![\w.\-/\\:@+=""])refstorage(?![\w\-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    /// <summary>Where a key can stand: a line's start, or the text's with its mark, then any headers. A header's quoted name may hold a <c>]</c>.</summary>
+    private const string BeforeKey = @"(?:\A\uFEFF?|\n)[ \t\r]*(?:\[(?:[^\]""\n]|""(?:\\[^\n]|[^\\""\n])*"")*\][ \t\r]*)*";
+
+    [GeneratedRegex(BeforeKey + @"refstorage(?![\w\-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Key();
 
-    [GeneratedRegex(@"(?<![\w.\-/\\:@+=""])(?i:refstorage)[ \t]*=[ \t]*(?:files|reftable)[ \t]*(?=\r?\n|[#;]|\z)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(BeforeKey + @"(?i:refstorage)[ \t]*=[ \t]*(?:files|reftable)[ \t]*(?=\r?\n|[#;]|\z)", RegexOptions.CultureInvariant)]
     private static partial Regex PlainlyInGitFolder();
 }

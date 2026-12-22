@@ -761,6 +761,28 @@ public sealed class CommitReachTests : IDisposable
         found.ShouldBe(reaches ? TreeReach.Program : TreeReach.None);
     }
 
+    /// <summary>A program's path is one git, or its shell, may expand otherwise than as text.</summary>
+    [Theory]
+    [InlineData("core.askPass")]
+    [InlineData("core.sshCommand")]
+    [InlineData("gpg.program")]
+    [InlineData("gpg.ssh.program")]
+    [InlineData("credential.helper")]
+    [InlineData("filter.x.clean")]
+    public void A_program_named_by_a_user_an_option_gits_folder_or_back_through_a_link_reaches_the_tree(string key)
+    {
+        string repository = Changed();
+        string program = Path.Combine(repository, "x.sh");
+        Directory.CreateDirectory(Path.Combine(repository, "deep"));
+        File.CreateSymbolicLink(_sandbox.Combine("link"), Path.Combine(repository, "deep"));
+        string bang = key == "credential.helper" ? "!" : string.Empty;
+
+        foreach (string value in (string[])[GitSandbox.ByUserName(program), ":(optional)" + program, "%(prefix)/../../../../../../../.." + program, _sandbox.Combine("link") + "/../x.sh"])
+        {
+            GitTool.ConfigReachesTree([new ConfigEntry("global", "file:" + UserConfigFile, key, bang + value)], AgentTrees.Of(Checkout(repository))).ShouldBe(TreeReach.Program, value);
+        }
+    }
+
     // The nit: where the push goes, looked at again.
 
     [Theory]

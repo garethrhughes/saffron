@@ -20,6 +20,10 @@ public sealed class ReferenceStorageTests
     [InlineData("[extensions]\n\trefStorage = files\n\trefStorage = files://refs\n")]
     [InlineData("[extensions]\r\n\trefStorage = files://refs\r\n")]
     [InlineData("[extensions]\n\trefStorage = files\r://refs\n")]
+    [InlineData("\uFEFF[extensions] refStorage = files://refs\n")]
+    [InlineData("[core] ; ]\n[extensions] [extensions]\trefStorage = files://refs\n")]
+    [InlineData("[remote \"a]\\\"b\"]refStorage = files://refs\n")]
+    [InlineData("[core]\n\tbare = false\n\n \r\n\trefStorage = files://refs\n")]
     // Not known to be in the git folder.
     [InlineData("[extensions]\n\trefStorage = other\n")]
     [InlineData("[extensions]\n\trefStorage = Files\n")]
@@ -38,6 +42,10 @@ public sealed class ReferenceStorageTests
     [InlineData("[branch \"refstorage\"]\n\tremote = origin\n\tmerge = refs/heads/refstorage\n")]
     [InlineData("[branch \"fix/refStorage-uri\"]\n\tmerge = refs/heads/fix/refStorage-uri\n")]
     [InlineData("[remote \"origin\"]\n\turl = git@h:refstorage/refstorage.git\n")]
+    [InlineData("# refStorage was files\n[core]\n\tbare = false ; refStorage = other\n")]
+    [InlineData("[branch \"main\"]\n\tdescription = Move refStorage to reftable\\n refStorage = files://x\\n\n")]
+    [InlineData("[alias]\n\tr = \"!git config refstorage\"\n\ts = \"!f() { a[1] refStorage; }; f\"\n")]
+    [InlineData("[branch \"a] refStorage\"]\n\tmerge = refs/heads/b\n")]
     [InlineData("[x]\n\trefstorageformat = a\n\tmy-refstorage = b\n")]
     public void An_ordinary_repositorys_are_in_its_git_folder(string config) => ReferenceStorage.IsElsewhere(config).ShouldBeFalse();
 }

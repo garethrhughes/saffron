@@ -120,7 +120,7 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
     `extensions.refStorage` with an address (`files:///path`, `reftable://../path`). Saffron protects the git folder, not that one, which a command could
     write if it is in the working folder, and whose reflogs it would read whole. Until Saffron supports it:
     - **No command runs** where the thread's own repository, or one in a folder the walk covers, is so (`references_elsewhere`), in a subfolder of such a
-      repository too, where Saffron has a git it can ask. Looked for in the text of `config`, not as git reads it: any `refStorage` in any case whose value is not plainly `files` or
+      repository too, where Saffron has a git it can ask. Looked for in the text of `config`, not as git reads it: any `refStorage` key (at the start of a line, or right after a header), in any case, whose value is not plainly `files` or
       `reftable`, so a value quoted, continued or relative, and one Saffron does not know. A `config` that is a link is read through for this, and
       one that leads to what Saffron cannot read, or to more than 1 MiB, refuses the command as `git_folder_unsafe`.
     - **Saffron's own git does nothing there** (`repository_unsupported`): no worktree is made, and no snapshot, commit or push. The user's own removal of

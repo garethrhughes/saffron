@@ -131,6 +131,9 @@ public static class GitEnvironment
     /// <summary>The first of <see cref="FixedPairs"/>: left out on the user's own commit only.</summary>
     public const string HooksPathKey = "core.hooksPath";
 
+    /// <summary>Git's trace in each of its forms: a value here is taken before <c>trace2.normalTarget</c>, <c>perfTarget</c> and <c>eventTarget</c>.</summary>
+    private static readonly string[] TraceVariables = ["GIT_TRACE2", "GIT_TRACE2_PERF", "GIT_TRACE2_EVENT"];
+
     private const string NoFile = "/dev/null";
 
     private static readonly string[] FilterCommands = ["smudge", "clean", "process"];
@@ -182,7 +185,7 @@ public static class GitEnvironment
     /// empty), and <c>GCM_INTERACTIVE=never</c>. Only with <paramref name="credential"/>.
     /// </param>
     /// <param name="staging">With <paramref name="userHooks"/>, a call that stages: <see cref="PythonSafePathVariable"/> is set even so.</param>
-    /// <param name="trees">The folders an agent can write, when the call may run a program of the user's: none is searched for one (<see cref="SearchPath"/>).</param>
+    /// <param name="trees">The folders an agent can write, when the call may run a program of the user's: none is searched for one (<see cref="SearchPath"/>), and no settings file is read from a place there (<see cref="UserSettings"/>).</param>
     /// <param name="userConfiguration">
     /// False for the preflight canary's repository (ADR 0075, amendment 7): neither the user's global configuration nor the system's is read,
     /// so no hook, filter or template they define runs there. <c>core.hooksPath</c> does not turn off a hook defined in configuration.
@@ -271,6 +274,21 @@ public static class GitEnvironment
             .. FixedPairs.Where(pair => (!userHooks || pair.Key != HooksPathKey) && (!network || !NetworkWallKeys.Contains(pair.Key))
                 && (!credential || pair.Key != CredentialHelperKey) && (isolatedHome is null || pair.Key != CloneProtocolKey)),
         ];
+        if (trees is not null && UserSettings.Outside(environment, trees) is string settings)
+        {
+            environment[GlobalConfigVariable] = settings;
+        }
+
+        if (trees is null)
+        {
+            // Nothing was looked at before such a call, so the user's settings may be an agent's to write. Git reads where to write its own trace from
+            // them, and a listed setting's text goes into it: off, a look writes to no file.
+            foreach (string trace in TraceVariables)
+            {
+                environment[trace] = "0";
+            }
+        }
+
         if (!userConfiguration)
         {
             environment[GlobalConfigVariable] = NoFile;

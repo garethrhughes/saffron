@@ -931,6 +931,38 @@ public sealed class PullRequestTests : IAsyncDisposable
         (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Git_settings_in_the_project_keep_the_worktree_after_the_merge_and_the_delete_question_says_so(bool afterTheLook)
+    {
+        // Owner, 2026-12-23.
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        Task IncludeAsync()
+        {
+            Fixture.Signals.BeforeMergeRemovalGit = null;
+            _world.PlainGit(_world.Repository, "config", "--global", "include.path", Path.Combine(_world.Repository, "team.gitconfig"));
+            return Task.CompletedTask;
+        }
+
+        if (afterTheLook)
+        {
+            Fixture.Signals.BeforeMergeRemovalGit = IncludeAsync;
+        }
+        else
+        {
+            await IncludeAsync();
+        }
+
+        await KeptAsync(thread, MergeWatchStatus.KeptSettingsInProject);
+        DeletionPrompt prompt = await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token);
+
+        (prompt.SettingsInProject, prompt.ChangesUnknown, prompt.RemovalRefused).ShouldBe((true, true, false));
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+    }
+
     [Fact]
     public async Task A_configuration_refused_after_the_checks_deletes_nothing()
     {

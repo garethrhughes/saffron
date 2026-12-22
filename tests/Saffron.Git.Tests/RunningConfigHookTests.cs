@@ -253,7 +253,7 @@ public sealed class RunningConfigHookTests : IDisposable
     [Theory]
     [InlineData("[hook \"tx\"]\n\tcommand = HOOK\n\tevent = reference-transaction\n", "")]
     [InlineData("[hook \"tx\"]\n\tevent = reference-transaction\n", "[hook \"tx\"]\n\tcommand = HOOK\n")]
-    public async Task A_hook_set_by_a_file_in_the_project_refuses_the_worktree_and_its_removal_and_does_not_run(string inProject, string own)
+    public async Task A_hook_set_by_a_file_in_the_project_does_not_run_as_a_worktree_is_refused_kept_or_removed_without_git(string inProject, string own)
     {
         string project = _sandbox.Repository();
         GitTool tool = await _sandbox.ToolAsync();
@@ -265,7 +265,16 @@ public sealed class RunningConfigHookTests : IDisposable
         File.WriteAllText(file, inProject.Replace("HOOK", hook, StringComparison.Ordinal));
         Configure(own.Replace("HOOK", hook, StringComparison.Ordinal) + $"[include]\n\tpath = {file}\n");
 
-        await RefusedEverywhereAsync(tool, facts, made);
+        GitOperationException? refused = await Record.ExceptionAsync(
+            () => tool.AddWorktreeAsync(facts, "t2", _sandbox.Combine("second"), "saffron/h-000002", "refs/heads/main", Token)) as GitOperationException;
+        GitOutcome clean = await tool.RemoveCleanAsync(made, Token);
+        bool isKept = Directory.Exists(made.Path);
+        GitOutcome removed = await tool.RemoveAsync(made, deleteBranch: true, Token);
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+        refused.ShouldNotBeNull().Code.ShouldBe(WorktreeCodes.SettingsInProject);
+        (clean, isKept).ShouldBe((new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, WorktreeCodes.SettingsInProject), true));
+        removed.ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: false, WorktreeCodes.SettingsInProject));
     }
 
     /// <summary>The repository's own hooks are switched off when Saffron makes or removes a worktree; one its configuration sets git can't be told to leave out.</summary>

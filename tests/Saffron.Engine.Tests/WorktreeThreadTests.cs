@@ -239,12 +239,18 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     [Theory]
     [InlineData(WorktreeCodes.FiltersReachTree, SendBlock.WorktreeFilters)]
     [InlineData(WorktreeCodes.ProgramLeftOut, SendBlock.WorktreeProgramLeftOut)]
-    public async Task A_worktree_refused_for_a_filter_says_which_reason(string code, SendBlock block)
+    [InlineData(WorktreeCodes.SettingsInProject, SendBlock.WorktreeSettings)]
+    public async Task A_worktree_refused_for_a_filter_or_the_settings_place_says_which_reason_and_keeps_the_draft(string code, SendBlock block)
     {
         await StartWithRepositoryAsync();
+        await _fixture.Engine.Workspace.SaveDraftAsync(new ProjectSource(_projectId), "Hello", Token);
         _fixture.Git.AddFailure = code;
 
         (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(block));
+
+        await _fixture.Store.FlushAsync(Token);
+        _fixture.Column("SELECT text FROM draft WHERE scope = 'project:" + _projectId + "'").ShouldBe(["Hello"]);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
     }
 
     [Fact]
