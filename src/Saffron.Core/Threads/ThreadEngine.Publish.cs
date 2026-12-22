@@ -101,7 +101,13 @@ internal sealed partial class ThreadEngine
                 Host = shown.Host,
                 LocalFolder = shown.LocalFolder,
             },
-            PushDestinationUnavailable { Code: var code, Setting: var setting } => PushFacts.None with { Unavailable = UnavailableOf(code), Setting = setting, PrePushHookWillRun = hooks.PrePushWillRun },
+            PushDestinationUnavailable none => PushFacts.None with
+            {
+                Unavailable = UnavailableOf(none.Code),
+                Setting = none.Setting,
+                IsPythonModule = none.IsPythonModule,
+                PrePushHookWillRun = hooks.PrePushWillRun,
+            },
             _ => PushFacts.None,
         }, read);
     }
@@ -153,8 +159,9 @@ internal sealed partial class ThreadEngine
             PushDestinationRead read = await git.ReadPushDestinationAsync(place, cancellationToken).ConfigureAwait(false);
             if (read is not PushDestinationFound { Destination: PushDestination destination })
             {
-                PushUnavailable why = read is PushDestinationUnavailable { Code: var code } ? UnavailableOf(code) : PushUnavailable.Failed;
-                return new PushRefused(PushRefusal.Unavailable, Unavailable: why) { Setting = (read as PushDestinationUnavailable)?.Setting };
+                PushDestinationUnavailable? none = read as PushDestinationUnavailable;
+                PushUnavailable why = none is null ? PushUnavailable.Failed : UnavailableOf(none.Code);
+                return new PushRefused(PushRefusal.Unavailable, Unavailable: why) { Setting = none?.Setting, IsPythonModule = none?.IsPythonModule == true };
             }
 
             if ((shown is not null && ShownOf(destination) != shown) || (opens is not null && LeadsElsewhere(read, opens)))
@@ -188,7 +195,7 @@ internal sealed partial class ThreadEngine
             {
                 GitPushRefused refused = (GitPushRefused)outcome;
                 PushNotMade(logger, refused.Code, remote, answer == HooksAnswer.Run, milliseconds);
-                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, LfsHost = refused.LfsHost };
+                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, IsPythonModule = refused.IsPythonModule, LfsHost = refused.LfsHost };
             }
 
             PushMade made = await RecordPushAsync(entry, pushed).ConfigureAwait(false);

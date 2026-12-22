@@ -30,32 +30,46 @@ internal static partial class FolderSearch
     private static readonly string[] NodeModuleOptions = ["-r", "--require", "--import", "--loader", "--experimental-loader"];
     private static readonly string[] NodeCodeOptions = ["-e", "--eval", "-p", "--print", "-pe"];
 
-    public static bool TakesCode(string command)
+    public static bool TakesCode(string command) => Find(command) != CodeFrom.Nowhere;
+
+    /// <summary>It does so by Python's import path alone, which <c>-P</c> or <c>-I</c> closes.</summary>
+    public static bool TakesPythonModule(string command) => Find(command) == CodeFrom.PythonPath;
+
+    private enum CodeFrom
+    {
+        Nowhere,
+        PythonPath,
+        Folder,
+    }
+
+    private static CodeFrom Find(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
         foreach (string one in command.TrimStart().TrimStart('!').Split(CommandBreaks))
         {
-            string[] words = [.. one.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                .Select(word => word.Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal))
-                .Where(word => word.Length > 0)];
+            string[] words = [.. WorkTreeReach.Words(one).Where(word => word.Length > 0)];
             if (RunsFromFolder(words))
             {
-                return true;
+                return CodeFrom.Folder;
             }
 
             for (int index = 0; index < words.Length; index++)
             {
                 string program = Path.GetFileName(words[index]);
                 ReadOnlySpan<string> rest = words.AsSpan(index + 1);
-                if ((Python().IsMatch(program) && PythonTakes(rest)) || (program is "node" or "nodejs" && NodeTakes(rest, one))
-                    || (program is "perl" or "ruby" && IncludesFolder(rest)))
+                if (Python().IsMatch(program) && PythonTakes(rest))
                 {
-                    return true;
+                    return CodeFrom.PythonPath;
+                }
+
+                if ((program is "node" or "nodejs" && NodeTakes(rest, one)) || (program is "perl" or "ruby" && IncludesFolder(rest)))
+                {
+                    return CodeFrom.Folder;
                 }
             }
         }
 
-        return false;
+        return CodeFrom.Nowhere;
     }
 
     private static bool RunsFromFolder(string[] words)

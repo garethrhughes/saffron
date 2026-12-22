@@ -104,7 +104,7 @@ public sealed partial class GitTool
                 PushUnavailableCodes.TimedOut => PushCodes.TimedOut,
                 _ => PushCodes.NoDestination,
             };
-            return (PushRefused(code) with { Setting = unavailable.Setting }, false);
+            return (PushRefused(code) with { Setting = unavailable.Setting, IsPythonModule = unavailable.IsPythonModule }, false);
         }
 
         PushDestination now = ((PushDestinationFound)read).Destination;
@@ -190,10 +190,10 @@ public sealed partial class GitTool
             return (Unavailable(PushUnavailableCodes.Failed), null, null);
         }
 
-        (string? refused, IReadOnlyList<ConfigEntry> entries, ConfigFacts? scannedConfig, AgentTrees? trees, string? setting) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (string? refused, IReadOnlyList<ConfigEntry> entries, ConfigFacts? scannedConfig, AgentTrees? trees, ProgramSetting? setting) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
-            return (new PushDestinationUnavailable(refused) { Setting = setting }, null, null);
+            return (new PushDestinationUnavailable(refused) { Setting = setting?.Key, IsPythonModule = setting?.IsPythonModule == true }, null, null);
         }
 
         ConfigFacts config = scannedConfig!;
@@ -290,7 +290,9 @@ public sealed partial class GitTool
     /// filter drivers, and nothing that reaches where an agent can write (<see cref="FindReach"/>, <see cref="AgentTrees"/>). A refusal is one of
     /// <see cref="PushUnavailableCodes"/>, with no entries.
     /// </summary>
-    private async Task<(string? Refused, IReadOnlyList<ConfigEntry> Entries, ConfigFacts? Config, AgentTrees? Trees, string? Setting)> ScanUserConfigurationAsync(string git, CommitPlace place, CancellationToken cancellationToken)
+    /// <param name="commit">Set for a commit: unless a hook of the user's runs in it, which could call a server, <see cref="IsServerProgramKey"/>'s are passed over.</param>
+    private async Task<(string? Refused, IReadOnlyList<ConfigEntry> Entries, ConfigFacts? Config, AgentTrees? Trees, ProgramSetting? Setting)> ScanUserConfigurationAsync(
+        string git, CommitPlace place, CancellationToken cancellationToken, CommitOptions? commit = null)
     {
         if (!SamePath(place.GitDirectory, place.CommonDirectory) && !LinkIntactAt(place))
         {
@@ -311,17 +313,18 @@ public sealed partial class GitTool
             return (PushUnavailableCodes.RepositoryUnsupported, [], null, null, null);
         }
 
-        ((TreeReach reach, string? key), AgentTrees trees) = await Task.Run(
+        ((TreeReach reach, ProgramSetting? program), AgentTrees trees) = await Task.Run(
             () =>
             {
                 AgentTrees found = AgentTrees.Of(place);
-                return (FindReach(entries, found), found);
+                bool runsHook = commit is { RunHooks: true } && HooksOf(config.HooksPath, place, config.HasConfigHooks).WillRun;
+                return (FindReach(entries, found, serverPrograms: commit is null || runsHook), found);
             },
             cancellationToken).ConfigureAwait(false);
         if (reach == TreeReach.Program)
         {
-            string setting = SettingShown(key!);
-            ProgramRefusedLog(_logger, setting);
+            ProgramSetting setting = program! with { Key = SettingShown(program.Key) };
+            ProgramRefusedLog(_logger, setting.Key);
             return (PushUnavailableCodes.ProgramInTree, [], null, null, setting);
         }
 
@@ -374,8 +377,9 @@ public sealed partial class GitTool
     /// folder it runs in (<see cref="FolderSearch"/>). Saffron's own command-line pairs are not looked at. An origin that is not a full path
     /// is taken to be inside.
     /// </summary>
-    /// <returns>The reach, and for a program the key that names it.</returns>
-    internal static (TreeReach Reach, string? Key) FindReach(IReadOnlyList<ConfigEntry> entries, AgentTrees trees)
+    /// <param name="serverPrograms">False for a commit that runs no hook: <see cref="IsServerProgramKey"/>'s are not looked at.</param>
+    /// <returns>The reach, and for a program the key that names it, not yet fit to show.</returns>
+    internal static (TreeReach Reach, ProgramSetting? Program) FindReach(IReadOnlyList<ConfigEntry> entries, AgentTrees trees, bool serverPrograms = true)
     {
         foreach ((string scope, string? origin, string key, string? value) in entries)
         {
@@ -400,11 +404,14 @@ public sealed partial class GitTool
                 return (TreeReach.Configuration, null);
             }
 
-            if (IsFilterProgramKey(key)
+            bool isFilter = IsFilterProgramKey(key);
+            string command = CommandOf(key, value);
+            if (isFilter
                 ? WorkTreeReach.FilterReaches(value, trees)
-                : IsProgramKey(key) && (WorkTreeReach.CommandReaches(value, trees) || FolderSearch.TakesCode(CommandOf(key, value))))
+                : IsProgramKey(key) && (serverPrograms || !IsServerProgramKey(key)) && (WorkTreeReach.ProgramReaches(value, trees) || FolderSearch.TakesCode(command)))
             {
-                return (TreeReach.Program, key);
+                bool names = (isFilter && FileNameAsCode.Reads(value)) || WorkTreeReach.ProgramReaches(value, trees);
+                return (TreeReach.Program, new ProgramSetting(key, !names && FolderSearch.TakesPythonModule(command)));
             }
         }
 
@@ -413,6 +420,14 @@ public sealed partial class GitTool
 
     /// <summary><see cref="FindReach"/>'s reach alone.</summary>
     internal static TreeReach ConfigReachesTree(IReadOnlyList<ConfigEntry> entries, AgentTrees trees) => FindReach(entries, trees).Reach;
+
+    /// <summary>
+    /// The programs only a call to a server runs: ssh, and what gives a password. A commit makes no such call: it fetches nothing
+    /// (<c>GIT_NO_LAZY_FETCH</c>, in a partial clone too), and git-lfs's filter reads and writes files alone when it cleans one.
+    /// </summary>
+    private static bool IsServerProgramKey(string key) =>
+        key.Equals("core.sshcommand", StringComparison.OrdinalIgnoreCase) || key.Equals("core.askpass", StringComparison.OrdinalIgnoreCase)
+        || key.StartsWith("credential.", StringComparison.OrdinalIgnoreCase);
 
     private const int MostSettingCharacters = 100;
 
@@ -570,6 +585,10 @@ public sealed partial class GitTool
     [LoggerMessage(EventId = 6018, Level = LogLevel.Debug, Message = "Git push destination unavailable: {Code}")]
     private static partial void PushUnavailableLog(ILogger logger, string code);
 }
+
+/// <summary>The setting that names a refused program.</summary>
+/// <param name="IsPythonModule">It is refused only because Python would load modules from the folder it runs in.</param>
+internal sealed record ProgramSetting(string Key, bool IsPythonModule);
 
 /// <summary>How the user's configuration reaches into a folder an agent can write (issue #47).</summary>
 internal enum TreeReach

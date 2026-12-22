@@ -286,6 +286,9 @@ public sealed record CommitRefused(CommitRefusal Reason, string? GitReason = nul
 {
     /// <summary>For <c>ProgramInTree</c>: the git configuration key that names the program (<c>filter.x.clean</c>), never its value. Safe to draw.</summary>
     public string? Setting { get; init; }
+
+    /// <summary>With <see cref="Setting"/>: the program is Python, refused only because it loads modules from the folder it runs in.</summary>
+    public bool IsPythonModule { get; init; }
 }
 
 /// <summary>Why a commit was refused. The panel writes the sentence; <see cref="CommitRefused.GitReason"/> adds git's own.</summary>
@@ -487,6 +490,9 @@ public sealed record PushFacts(
     /// <inheritdoc cref="PushRefused.Setting"/>
     public string? Setting { get; init; }
 
+    /// <summary>With <see cref="Setting"/>: the program is Python, refused only because it loads modules from the folder it runs in.</summary>
+    public bool IsPythonModule { get; init; }
+
     /// <summary>There is a destination and something to send: the panel offers the push.</summary>
     public bool CanPush => Unavailable == PushUnavailable.None && SomethingToPush;
 
@@ -517,6 +523,9 @@ public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, P
 {
     /// <summary>For <c>ProgramInTree</c>: the git configuration key that names the program (<c>filter.x.clean</c>), never its value. Safe to draw.</summary>
     public string? Setting { get; init; }
+
+    /// <summary>With <see cref="Setting"/>: the program is Python, refused only because it loads modules from the folder it runs in.</summary>
+    public bool IsPythonModule { get; init; }
 
     /// <summary>For <see cref="PushRefusal.LfsAddressChanged"/>: the host the large files would go to, alone; null when there is none to name. Safe to draw.</summary>
     public string? LfsHost { get; init; }

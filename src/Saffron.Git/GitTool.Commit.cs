@@ -56,7 +56,7 @@ public sealed partial class GitTool
         }
 
         // The push's own scan (issue #47), the worktree's link included (review F3 of 2c): the commit runs the user's signing program and filters.
-        (string? refused, _, ConfigFacts? scanned, AgentTrees? found, string? setting) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        (string? refused, _, ConfigFacts? scanned, AgentTrees? found, ProgramSetting? setting) = await ScanUserConfigurationAsync(git, place, cancellationToken, options).ConfigureAwait(false);
         if (refused is not null)
         {
             string code = refused switch
@@ -66,7 +66,7 @@ public sealed partial class GitTool
                 PushUnavailableCodes.ProgramInTree => CommitCodes.ProgramInTree,
                 _ => CommitCodes.RepositoryUnsupported,
             };
-            return Refused(code) with { Setting = setting };
+            return Refused(code) with { Setting = setting?.Key, IsPythonModule = setting?.IsPythonModule == true };
         }
 
         ConfigFacts config = scanned!;

@@ -90,6 +90,9 @@ public sealed record GitCommitRefused(string Code, string? Reason) : GitCommitOu
 {
     /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
     public string? Setting { get; init; }
+
+    /// <inheritdoc cref="PushDestinationUnavailable.IsPythonModule"/>
+    public bool IsPythonModule { get; init; }
 }
 
 /// <summary>Why a commit was refused (feature 0020, AC-6). A fixed code: for the log, the event log and the panel's sentence.</summary>

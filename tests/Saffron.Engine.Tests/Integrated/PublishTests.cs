@@ -812,6 +812,23 @@ public sealed class PublishTests : IAsyncDisposable
         pushed.ShouldBe(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ConfigurationInTree));
     }
 
+    [Theory]
+    [InlineData("./tidy", false)]
+    [InlineData("python3 -m nbstripout", true)]
+    public async Task A_refused_program_reaches_the_panel_with_its_setting_and_whether_it_is_python(string clean, bool isPython)
+    {
+        ThreadId thread = await HeldAsync();
+        File.AppendAllText(Path.Combine(_world.Home, ".gitconfig"), $"[filter \"x\"]\n\tclean = {clean}\n");
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, state.Push.Commit ?? "x"), Token);
+
+        committed.ShouldBe(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = isPython });
+        pushed.ShouldBe(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = isPython });
+        (state.Push.Setting, state.Push.IsPythonModule).ShouldBe(("filter.x.clean", isPython));
+    }
+
     [Fact]
     public async Task A_pre_push_hook_runs_when_the_project_answered_to_run_hooks()
     {

@@ -132,6 +132,129 @@ public sealed class CommitReachTests : IDisposable
     }
 
     [Fact]
+    public async Task Staging_with_the_users_hooks_on_still_keeps_the_tree_from_python_in_a_filter()
+    {
+        string repository = Changed();
+        PlantModule(repository, "tokenize.py");
+        string wrapper = _sandbox.Combine("bin", "wrapper");
+        Directory.CreateDirectory(Path.GetDirectoryName(wrapper)!);
+        GitSandbox.WriteExecutable(wrapper, "#!/bin/sh\nexec /usr/bin/python3 -m tokenize\n");
+        _sandbox.MarkerScript("hook", Path.Combine(repository, ".git", "hooks", "pre-commit"));
+        File.WriteAllText(Path.Combine(repository, ".gitattributes"), "*.dat filter=mine\n");
+        _sandbox.Git(repository, "config", "--global", "filter.mine.clean", wrapper);
+
+        // Older than the index, or `git commit` runs the filter again to be sure of the file, and there as the hooks run (risk R-086).
+        File.SetLastWriteTimeUtc(Path.Combine(repository, "a.dat"), DateTime.UnixEpoch.AddDays(1));
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.CommitAsync(Checkout(repository), [Encoding.UTF8.GetBytes("a.dat")], "Change", new CommitOptions(RunHooks: true), Token)).ShouldBeOfType<GitCommitMade>();
+
+        _sandbox.MarkersLeft().ShouldBe(["hook"]);
+    }
+
+    [Theory]
+    [InlineData("filter.x.clean", "\"/usr/bin/python3\" -m nbstripout", true)]
+    [InlineData("credential.helper", "!python3 -m helper", true)]
+    [InlineData("filter.x.clean", "python3 -m nbstripout ./x", false)]
+    [InlineData("filter.x.clean", "python3 -m nbstripout '%f'", false)]
+    [InlineData("filter.x.clean", "npx tidy", false)]
+    [InlineData("filter.x.clean", "./tidy", false)]
+    public void Only_a_python_that_would_load_from_the_folder_is_told_apart(string key, string command, bool isPythonModule)
+    {
+        (_, ProgramSetting? program) = GitTool.FindReach([new ConfigEntry("global", "file:" + UserConfigFile, key, command)], AgentTrees.Of(Checkout(Changed())));
+
+        program.ShouldBe(new ProgramSetting(key, isPythonModule));
+    }
+
+    [Fact]
+    public async Task A_refused_python_filter_says_so_to_the_commit_and_the_push()
+    {
+        string repository = Changed();
+        _sandbox.Git(repository, "config", "--global", "filter.x.clean", "\"/usr/bin/python3\" -m nbstripout");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await CommitAsync(tool, repository, "a.dat")).ShouldBe(new GitCommitRefused(CommitCodes.ProgramInTree, Reason: null) { Setting = "filter.x.clean", IsPythonModule = true });
+        (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBe(new PushDestinationUnavailable(PushUnavailableCodes.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true });
+    }
+
+    /// <summary>A file of the tree, by each setting that only a call to a server uses, each leaving a marker when it is run.</summary>
+    private void SetServerPrograms(string repository)
+    {
+        foreach (string key in new[] { "core.sshCommand", "core.askPass", "credential.helper" })
+        {
+            _sandbox.Git(repository, "config", "--global", key, _sandbox.MarkerScript(key, Path.Combine(repository, "tools", key)));
+        }
+    }
+
+    [Fact]
+    public async Task A_commit_runs_no_ssh_or_credential_program_so_one_in_the_tree_does_not_refuse_it()
+    {
+        // A partial clone whose blob is not here: `git add` reads it to compare line ends, and would fetch it over ssh.
+        string source = _sandbox.Repository("source");
+        _sandbox.Git(source, "rm", "-q", "-r", ".");
+        File.WriteAllText(Path.Combine(source, "a.dat"), "one\n");
+        _sandbox.Git(source, "add", "a.dat");
+        _sandbox.Commit(source, "a file");
+        _sandbox.Git(source, "config", "uploadpack.allowFilter", "true");
+        string repository = _sandbox.Combine("partial");
+        _sandbox.Git(_sandbox.Root, "clone", "-q", "--no-checkout", "--filter=blob:none", "file://" + source, repository);
+        _sandbox.Git(repository, "reset", "-q");
+        _sandbox.Git(repository, "remote", "set-url", "origin", "ssh://git@example.invalid/a.git");
+        File.WriteAllText(Path.Combine(repository, ".git", "info", "attributes"), "*.dat text=auto\n");
+        File.WriteAllText(Path.Combine(repository, "a.dat"), "two\r\n");
+        SetServerPrograms(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitOutcome outcome = await CommitAsync(tool, repository, "a.dat");
+
+        outcome.ShouldBeOfType<GitCommitMade>();
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+
+        // As a terminal does it, to show that the stand-in is what git would have run.
+        _sandbox.PlainGit(repository, "cat-file", "blob", "HEAD~1:a.dat").Exit.ShouldNotBe(0);
+        _sandbox.MarkersLeft().ShouldBe(["core.sshCommand"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_hook_of_the_commit_could_run_them_so_with_one_they_are_still_checked(bool hasHook)
+    {
+        string repository = Changed();
+        if (hasHook)
+        {
+            _sandbox.MarkerScript("hook", Path.Combine(repository, ".git", "hooks", "pre-commit"));
+        }
+
+        SetServerPrograms(repository);
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), [Encoding.UTF8.GetBytes("a.dat")], "Change", new CommitOptions(RunHooks: true), Token);
+
+        (outcome is GitCommitMade, (outcome as GitCommitRefused)?.Code).ShouldBe((!hasHook, hasHook ? CommitCodes.ProgramInTree : null));
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_gitconfig_linked_into_the_project_refuses_the_commit_and_a_real_file_does_not(bool isLink)
+    {
+        string repository = Changed();
+        string dotfile = Path.Combine(repository, "gitconfig");
+        File.Copy(UserConfigFile, dotfile);
+        if (isLink)
+        {
+            File.Delete(UserConfigFile);
+            File.CreateSymbolicLink(UserConfigFile, dotfile);
+        }
+
+        GitCommitOutcome outcome = await CommitAsync(await _sandbox.ToolAsync(), repository, "a.dat");
+
+        (outcome is GitCommitMade, (outcome as GitCommitRefused)?.Code).ShouldBe((!isLink, isLink ? CommitCodes.ConfigurationInTree : null));
+    }
+
+    [Fact]
     public async Task The_users_hooks_run_python_as_in_their_terminal()
     {
         // A project's hook may well be `python -m tools.check`: with the user's yes, it finds the project's own module.
@@ -171,13 +294,14 @@ public sealed class CommitReachTests : IDisposable
     public async Task A_refusal_for_a_program_names_its_setting_and_never_its_value()
     {
         string repository = Changed();
-        _sandbox.Git(repository, "config", "--global", "credential.https://ada:pw@example.invalid.helper", "./hush/helper");
         GitTool tool = await _sandbox.ToolAsync();
-
+        _sandbox.Git(repository, "config", "--global", "filter.x.clean", "./hush/filter");
         GitCommitRefused refused = (await CommitAsync(tool, repository, "a.dat")).ShouldBeOfType<GitCommitRefused>();
+        _sandbox.Git(repository, "config", "--global", "--unset", "filter.x.clean");
+        _sandbox.Git(repository, "config", "--global", "credential.https://ada:pw@example.invalid.helper", "./hush/helper");
         PushDestinationUnavailable unavailable = (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBeOfType<PushDestinationUnavailable>();
 
-        refused.ShouldBe(new GitCommitRefused(CommitCodes.ProgramInTree, Reason: null) { Setting = "credential.https://example.invalid.helper" });
+        refused.ShouldBe(new GitCommitRefused(CommitCodes.ProgramInTree, Reason: null) { Setting = "filter.x.clean" });
         unavailable.ShouldBe(new PushDestinationUnavailable(PushUnavailableCodes.ProgramInTree) { Setting = "credential.https://example.invalid.helper" });
         _sandbox.Logger.Lines.ShouldContain(line => line.Text.Contains("credential.https://example.invalid.helper", StringComparison.Ordinal));
         _sandbox.Logger.Lines.ShouldAllBe(line => !line.Text.Contains("hush", StringComparison.Ordinal) && !line.Text.Contains("pw", StringComparison.Ordinal));
@@ -427,6 +551,75 @@ public sealed class CommitReachTests : IDisposable
     [InlineData("credential.helper", "!make creds", true)]
     [InlineData("credential.helper", "make", false)]
     [InlineData("core.sshCommand", "ssh -i /home/ada/key -m x", false)]
+    [InlineData("core.sshCommand", "ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no", false)]
+    [InlineData("core.sshCommand", "ssh -o IdentityFile=~/.ssh/work", false)]
+    [InlineData("core.sshCommand", "ssh -oIdentityFile=~/.ssh/work", false)]
+    [InlineData("core.sshCommand", "ssh -o 'IdentityFile ~/.ssh/work'", false)]
+    [InlineData("core.sshCommand", "ssh -o ControlPath=~/.ssh/cm-%r@%h:%p -o ControlMaster=auto", false)]
+    [InlineData("core.sshCommand", "ssh -o ControlPath=%d/.ssh/cm-%C", false)]
+    [InlineData("core.sshCommand", "ssh -i~/.ssh/work -o IdentitiesOnly=yes", false)]
+    [InlineData("core.sshCommand", "ssh -vi~/.ssh/work", false)]
+    [InlineData("core.sshCommand", "ssh -i $HOME/.ssh/work", false)]
+    [InlineData("core.sshCommand", "ssh -F /dev/null -i /home/ada/key", false)]
+    [InlineData("core.sshCommand", "ssh -F ~/.ssh/other", false)]
+    [InlineData("core.sshCommand", "ssh -o 'ProxyCommand=ssh -W %h:%p -i ~/.ssh/work jump'", false)]
+    [InlineData("core.sshCommand", "ssh -o ProxyCommand=none", false)]
+    [InlineData("core.sshCommand", "ssh -o PKCS11Provider=/usr/lib/opensc-pkcs11.so", false)]
+    [InlineData("core.sshCommand", "LC_ALL=C /usr/bin/ssh -o UserKnownHostsFile=/dev/null", false)]
+    [InlineData("core.sshCommand", "/mnt/c/Windows/System32/OpenSSH/ssh.exe -o UserKnownHostsFile=/dev/null", false)]
+    [InlineData("core.sshCommand", "ssh -o 'UserKnownHostsFile=~/.ssh/a ~/.ssh/b'", false)]
+    [InlineData("core.sshCommand", "ssh -o IdentityFile=TREE/key", true)]
+    [InlineData("core.sshCommand", "ssh -o IdentityFile=keys/work", true)]
+    [InlineData("core.sshCommand", "ssh -ikeys/work", true)]
+    [InlineData("core.sshCommand", "ssh -vikeys/work", true)]
+    [InlineData("core.sshCommand", "ssh -i keys/work", true)]
+    [InlineData("core.sshCommand", "ssh -o 'UserKnownHostsFile=~/.ssh/a TREE/b'", true)]
+    [InlineData("core.sshCommand", "ssh -o UserKnownHostsFile=TREE/hosts", true)]
+    [InlineData("core.sshCommand", "ssh -o ControlPath=TREE/cm-%C", true)]
+    [InlineData("core.sshCommand", "ssh -S cm/x", true)]
+    [InlineData("core.sshCommand", "ssh -o ProxyCommand=./proxy", true)]
+    [InlineData("core.sshCommand", "ssh -o proxycommand=./proxy", true)]
+    [InlineData("core.sshCommand", "ssh -oProxyCommand=TREE/proxy", true)]
+    [InlineData("core.sshCommand", "ssh -o 'ProxyCommand python -m x'", true)]
+    [InlineData("core.sshCommand", "ssh -o 'ProxyCommand=ssh -F conf/x jump'", true)]
+    [InlineData("core.sshCommand", "ssh -o LocalCommand=./x -o PermitLocalCommand=yes", true)]
+    [InlineData("core.sshCommand", "ssh -o 'KnownHostsCommand=TREE/x %H'", true)]
+    [InlineData("core.sshCommand", "ssh -o 'Match=exec \"./x\"'", true)]
+    [InlineData("core.sshCommand", "ssh -o PKCS11Provider=lib/x.so", true)]
+    [InlineData("core.sshCommand", "ssh -o SecurityKeyProvider=TREE/x.so", true)]
+    [InlineData("core.sshCommand", "ssh -I lib/x.so", true)]
+    [InlineData("core.sshCommand", "ssh -F conf/ssh", true)]
+    [InlineData("core.sshCommand", "ssh -Fconf/ssh", true)]
+    [InlineData("core.sshCommand", "ssh -F~/x", true)]
+    [InlineData("core.sshCommand", "ssh -F '~/x'", true)]
+    [InlineData("core.sshCommand", "ssh -o Include=conf/x", true)]
+    [InlineData("core.sshCommand", "ssh -o PKCS11Provider=~/x.so", true)]
+    [InlineData("core.sshCommand", "./ssh -v", true)]
+    [InlineData("core.sshCommand", "TREE/bin/ssh -v", true)]
+    [InlineData("core.sshCommand", "GIT_SSH=./x ssh -v", true)]
+    [InlineData("core.sshCommand", "ssh -v; ./x", true)]
+    [InlineData("core.sshCommand", "ssh -o UserKnownHostsFile=/dev/null | ./x", true)]
+    [InlineData("core.sshCommand", "ssh -o \"ProxyCommand=$(cat x/y)\"", true)]
+    [InlineData("core.sshCommand", "ssh -o ProxyCommand", true)]
+    [InlineData("core.sshCommand", "ssh host -o ProxyCommand=./x", true)]
+    [InlineData("credential.helper", "!pass show git/token", false)]
+    [InlineData("credential.helper", "!pass show git/token | head -n1", false)]
+    [InlineData("credential.helper", "!f() { echo username=ada; echo \"password=$(pass show git/token)\"; }; f", false)]
+    [InlineData("credential.helper", "/mnt/c/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe", false)]
+    [InlineData("credential.helper", "!/mnt/c/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe get", false)]
+    [InlineData("credential.helper", "!pass show git/token > x/y", true)]
+    [InlineData("credential.helper", "!PASSWORD_STORE_DIR=store pass show git/token", true)]
+    [InlineData("credential.helper", "!pass show -c git/token", true)]
+    [InlineData("credential.helper", "!pass git/token", true)]
+    [InlineData("credential.helper", "!./pass show git/token", true)]
+    [InlineData("credential.helper", "!sops show git/token", true)]
+    [InlineData("credential.helper", "!pass show git/token; ./x", true)]
+    [InlineData("credential.helper", "!pass show git/$X", true)]
+    [InlineData("credential.helper", "!cat git/token", true)]
+    [InlineData("credential.helper", "!pass-show git/token", true)]
+    [InlineData("credential.helper", "TREE/my\\ tools/helper", true)]
+    [InlineData("credential.helper", "!tools\\ dir/helper", true)]
+    [InlineData("credential.helper", "!/opt/my\\ dir/make creds", true)]
     [InlineData("gpg.program", "/home/ada/bin/gpg", false)]
     public void A_program_that_takes_its_code_from_the_folder_it_runs_in_reaches_the_tree(string key, string command, bool reaches)
     {

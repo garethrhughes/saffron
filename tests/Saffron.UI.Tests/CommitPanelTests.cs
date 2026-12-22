@@ -235,9 +235,9 @@ public sealed class CommitPanelTests : IDisposable
     [Theory]
     [InlineData(CommitRefusal.TreeChanged, null, "The files changed since you looked. Check them, then commit again.")]
     [InlineData(CommitRefusal.AnotherThreadWorking, null, "Another thread is working in this folder. Commit when it has finished.")]
-    [InlineData(CommitRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed.")]
-    [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Nothing was committed. Git: cannot run gpg: No such file or directory")]
-    [InlineData(CommitRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit. If the project is your home folder, open a folder inside it that has its own repository instead, or commit from a terminal.")]
+    [InlineData(CommitRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed. Start a new thread, or commit from a terminal.")]
+    [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Install it outside the project, or give the full path of one that is. Nothing was committed. Git: cannot run gpg: No such file or directory")]
+    [InlineData(CommitRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or commit from a terminal.")]
     [InlineData(CommitRefusal.NoIdentity, null, "Git has no name or email for you. Set user.name and user.email, then commit again.")]
     [InlineData(CommitRefusal.Failed, "pre-commit: lint failed", "Git didn't commit: pre-commit: lint failed")]
     public async Task A_refused_commit_says_why_in_one_line(CommitRefusal reason, string? gitReason, string line)
@@ -259,9 +259,20 @@ public sealed class CommitPanelTests : IDisposable
         CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "commit", StringComparison.Ordinal));
         CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "push", StringComparison.Ordinal));
         CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean" })
-            .ShouldBe("A program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there");
+            .ShouldBe("A program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there. Use a script outside the project instead; for sed, a delimiter other than /.");
         CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean" })
-            .ShouldBe("Nothing was pushed: a program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there.");
+            .ShouldBe("Nothing was pushed: a program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there. Use a script outside the project instead; for sed, a delimiter other than /.");
+    }
+
+    [Fact]
+    public void A_refused_python_is_told_what_works()
+    {
+        const string WayOut = "Add -P (Python 3.11 or later) or -I before -m or -c, or use the tool's own command, such as nbstripout, instead of python -m.";
+
+        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("so Saffron won't commit. " + WayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("so Saffron won't push. " + WayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("from there. " + WayOut);
+        CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("from there. " + WayOut);
     }
 
     [Fact]

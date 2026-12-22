@@ -62,7 +62,15 @@ public sealed class OtherTreesTests : IDisposable
         string program = _sandbox.MarkerScript("filter-other", Path.Combine(where == "checkout" ? set.Checkout : set.Other.Path, "tools", "x.sh"));
         _sandbox.Git(set.Checkout, "config", "--global", key, program);
 
-        await RefusedEverywhereAsync(set, "program_in_tree", key);
+        await RefusedEverywhereAsync(set, "program_in_tree", key, commits: key == "credential.helper");
+    }
+
+    [Fact]
+    public async Task The_checkout_of_a_worktree_is_found_from_its_git_folder_when_none_is_named()
+    {
+        Set set = await MadeAsync();
+
+        AgentTrees.Of(set.Place with { Checkout = null }).Contains(Path.Combine(set.Checkout, "x.sh")).ShouldBeTrue();
     }
 
     /// <summary>ADR 0075, amendment 4: the user's git configuration is then a file of the checkout, which a thread of another placement can write.</summary>
@@ -127,9 +135,19 @@ public sealed class OtherTreesTests : IDisposable
         await RefusedEverywhereAsync(set, "configuration_in_tree");
     }
 
-    private async Task RefusedEverywhereAsync(Set set, string code, string? setting = null)
+    private async Task RefusedEverywhereAsync(Set set, string code, string? setting = null, bool commits = false)
     {
-        (await CommitAsync(set, new CommitOptions(RunHooks: false))).ShouldBe(new GitCommitRefused(code, Reason: null) { Setting = setting });
+        GitCommitOutcome commit = await CommitAsync(set, new CommitOptions(RunHooks: false));
+        if (commits)
+        {
+            // A commit runs no credential helper.
+            commit.ShouldBeOfType<GitCommitMade>();
+        }
+        else
+        {
+            commit.ShouldBe(new GitCommitRefused(code, Reason: null) { Setting = setting });
+        }
+
         (await set.Tool.ReadPushDestinationAsync(set.Place, Token)).ShouldBe(new PushDestinationUnavailable(code) { Setting = setting });
         (await set.Tool.FillCredentialAsync(set.Place, new CredentialRequest("example.invalid", "a/b.git"), quiet: false, Token))
             .ShouldBe(new CredentialNotFound(CredentialCodes.RepositoryUnsupported));

@@ -71,6 +71,13 @@ public sealed class PushOutputTests
     }
 
     [Theory]
+    [InlineData("remote: sh: 1: gpg: not found\n", false)]
+    [InlineData("remote: error: cannot run gpg\nerror: cannot run ssh: No such file or directory\n", true)]
+    [InlineData("sh: 1: git-lfs: not found\n", true)]
+    public void A_program_the_remote_did_not_find_is_not_one_saffron_left_out(string errorText, bool leftOut) =>
+        new GitRun(1, [], errorText, TimedOut: false, OutputTooLarge: false) { PathShortened = true }.ProgramLeftOut.ShouldBe(leftOut);
+
+    [Theory]
     [InlineData("remote: Permission denied to read the wiki\nerror: failed to push some refs to '/tmp/r.git'")]
     [InlineData("remote: Could not resolve host: ci.internal\nerror: failed to push some refs to '/tmp/r.git'")]
     public void What_the_remote_printed_does_not_choose_the_code(string error)

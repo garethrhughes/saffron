@@ -146,7 +146,7 @@ public static class CommitSentences
         ArgumentNullException.ThrowIfNull(push);
         if (push.Unavailable != PushUnavailable.None)
         {
-            return NoDestination(push.Unavailable, push.Setting);
+            return NoDestination(push.Unavailable, push.Setting, push.IsPythonModule);
         }
 
         string[] where = [.. new[] { push.Host is string host ? Visible(host) : null, push.LocalFolder ? LocalFolder : null }.OfType<string>()];
@@ -174,19 +174,22 @@ public static class CommitSentences
         _ => string.Empty,
     };
 
-    /// <summary>As <see cref="NoDestination(PushUnavailable)"/>, naming the git setting where there is one to name.</summary>
-    private static string NoDestination(PushUnavailable why, string? setting) =>
-        why == Contracts.Commits.PushUnavailable.ProgramInTree ? ProgramIn(setting) : NoDestination(why);
+    /// <summary>As <see cref="NoDestination(PushUnavailable)"/>, naming the git setting where there is one to name, and the way out.</summary>
+    private static string NoDestination(PushUnavailable why, string? setting, bool isPythonModule) =>
+        why == Contracts.Commits.PushUnavailable.ProgramInTree ? $"{ProgramIn(setting)}. {ProgramWayOut(isPythonModule)}" : NoDestination(why);
 
     /// <summary>Provisional: a program of the user's git configuration an agent could change, by its setting and never what the setting says.</summary>
     private static string ProgramIn(string? setting) =>
         $"A program your git configuration runs{(setting is null ? string.Empty : $" ({Visible(setting)})")} is in a folder an agent can change, or takes its code or a file from there";
 
-    private const string ProgramWayOut = "Use a script outside the project instead; for sed, a delimiter other than /.";
+    /// <summary>Provisional: what works instead, by why the program was refused.</summary>
+    private static string ProgramWayOut(bool isPythonModule) => isPythonModule
+        ? "Add -P (Python 3.11 or later) or -I before -m or -c, or use the tool's own command, such as nbstripout, instead of python -m."
+        : "Use a script outside the project instead; for sed, a delimiter other than /.";
 
     /// <summary>Provisional: git could not find a program, and Saffron had left folders of the PATH out.</summary>
     private const string ProgramNotFound =
-        "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name.";
+        "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Install it outside the project, or give the full path of one that is.";
 
     /// <summary>Provisional (DQ-246): while a push is under way.</summary>
     public static string Pushing(string remote) => $"Pushing to {Visible(remote)}…";
@@ -221,7 +224,7 @@ public static class CommitSentences
         return refused.Reason switch
         {
             Contracts.Commits.PushRefusal.Unavailable when refused is { Unavailable: Contracts.Commits.PushUnavailable.ProgramInTree, Setting: string setting } =>
-                $"Nothing was pushed: a{ProgramIn(setting)[1..]}.",
+                $"Nothing was pushed: a{ProgramIn(setting)[1..]}. {ProgramWayOut(refused.IsPythonModule)}",
             Contracts.Commits.PushRefusal.Unavailable => $"Nothing was pushed: {NoDestination(refused.Unavailable)}.",
             Contracts.Commits.PushRefusal.NothingToPush => "There's nothing to push: the remote has this branch as it is.",
             Contracts.Commits.PushRefusal.ThreadWorking => "The thread is working; push when it has finished.",
@@ -233,12 +236,12 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.Unreachable => "Saffron couldn't reach the remote. Nothing was pushed.",
             Contracts.Commits.PushRefusal.TimedOut => "The push took more than 10 minutes, so Saffron stopped it.",
             Contracts.Commits.PushRefusal.Cancelled => "You cancelled the push.",
-            Contracts.Commits.PushRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed.",
+            Contracts.Commits.PushRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed. Start a new thread, or push from a terminal.",
             Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
-            Contracts.Commits.PushRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't push. {ProgramWayOut}",
+            Contracts.Commits.PushRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't push. {ProgramWayOut(refused.IsPythonModule)}",
             Contracts.Commits.PushRefusal.ProgramLeftOut => ProgramNotFound + " Nothing was pushed.",
-            Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push. If the project is your home folder, open a folder inside it that has its own repository instead, or push from a terminal.",
+            Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or push from a terminal.",
             Contracts.Commits.PushRefusal.LfsAddressChanged when refused.LfsHost is string host =>
                 $"This project's .lfsconfig, changed in this thread, sends large files to {Visible(host)}, so Saffron won't push. If that's right, push from a terminal; if not, undo the change to .lfsconfig.",
             Contracts.Commits.PushRefusal.LfsAddressChanged =>
@@ -617,14 +620,14 @@ public static class CommitSentences
             CommitRefusal.Conflict => "The repository has unresolved conflicts. Resolve them first.",
             CommitRefusal.NotOnBranch => "The folder isn't on the thread's branch, so Saffron won't commit there.",
             CommitRefusal.NoCommits => "The branch has no commit yet, so Saffron won't commit to it.",
-            CommitRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed.",
+            CommitRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed. Start a new thread, or commit from a terminal.",
             CommitRefusal.HooksNotAnswered => "Say whether your git hooks run, then commit again.",
             CommitRefusal.AnotherThreadWorking => "Another thread is working in this folder. Commit when it has finished.",
             CommitRefusal.SigningFailed => WithGit("Git couldn't sign the commit.", refused.GitReason),
             CommitRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't commit with.",
-            CommitRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't commit. {ProgramWayOut}",
+            CommitRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't commit. {ProgramWayOut(refused.IsPythonModule)}",
             CommitRefusal.ProgramLeftOut => WithGit(ProgramNotFound + " Nothing was committed.", refused.GitReason),
-            CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit. If the project is your home folder, open a folder inside it that has its own repository instead, or commit from a terminal.",
+            CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or commit from a terminal.",
             CommitRefusal.GitUnavailable => "Saffron can't run git, so nothing was committed.",
             CommitRefusal.TimedOut => "Git took too long, so Saffron stopped it. Nothing was committed.",
             _ => refused.GitReason is { Length: > 0 } reason ? "Git didn't commit: " + reason : "Git didn't commit.",

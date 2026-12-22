@@ -221,6 +221,8 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    the checkout, which a My checkout thread can write. Nor does it get a worktree while that file names a filter. To let a worktree
    commit there, point 1 would have to be loosened for that one file. Refusing stays until the owner says otherwise; the sentence
    suggests a folder inside it that has its own repository (a plain folder inside is still the same repository), or a terminal.
+   **A dotfiles project whose `gitconfig` is what `~/.gitconfig` links to** is refused in the same way, for the same reason. Its way out,
+   which the sentence gives: make `~/.gitconfig` a real file outside the project.
 10. **Not covered** is listed in R-086.
 
 ## Amendment 5 (accepted on record, 2026-12-23): a filter's file name, lists of paths, and where git-lfs sends files
@@ -240,3 +242,20 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    itself whoever set the address. No other key git-lfs takes from the file moves an upload.
 4. **Refused, changed or not:** a file with an `include`, which git-lfs follows and Saffron does not; a link; one git cannot read. With no
    base to compare with, an address refuses too. A file unchanged since the base is used as in a terminal.
+
+## Amendment 6 (accepted on record, 2026-12-23): ordinary settings are not refused, and a refusal says what works
+
+1. **A commit does not look at `core.sshCommand`, `core.askPass` or `credential.*.helper`,** unless a hook of the user's runs in it. It
+   can run none of them itself: `GIT_NO_LAZY_FETCH=1` keeps a partial clone from fetching (tried with git 2.53, whose `git add` does run ssh there
+   without it), and git-lfs 3.7.1, run as `clean` and as `filter-process`, started only `git config` and `git rev-parse`. A hook may call a server, so
+   with one they are checked. Another filter that itself reads `core.sshCommand` is not seen. The push and the credential fill check them always.
+2. **`ssh` is read as ssh reads it:** `-i<path>` and the value of `-o NAME=value` are paths, with `~`, `%d` and `$HOME` the user's home;
+   `ProxyCommand`, `LocalCommand`, `RemoteCommand`, `KnownHostsCommand`, `XAuthLocation` and `Match` are judged as commands; `-F`, `-I`, `PKCS11Provider`,
+   `SecurityKeyProvider` and `Include` as files ssh loads. A line with anything else a shell acts on is read as any other command.
+3. **Credential helpers:** a space after a backslash is part of its word. The name after `pass show` is no file: pass 1.7.4 looks for it only in
+   its own store (read in its source). That holds for this one subcommand with one plain name and no `PASSWORD_STORE_*` in the line; an argument with a `/` to any
+   program Saffron does not know may be a file it reads, so it stays refused.
+4. **`python -m` stays refused,** nbstripout's installer form too, and Python is not run to learn its version. The sentence names `-P` (3.11 or
+   later), `-I`, or the tool's own command.
+5. **The way out follows the cause.** A program found only in a PATH folder left out: install it outside the project, or give the full path of one that is.
+   Hooks that changed: start a new thread, whose own start is then what they are compared with, or use a terminal. No button does this now.

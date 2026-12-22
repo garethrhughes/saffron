@@ -44,8 +44,7 @@ internal static partial class WorkTreeReach
 
         foreach (string one in text.Split(ShellBreaks))
         {
-            string[] words = [.. one.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                .Select(word => word.Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal))];
+            string[] words = Words(one);
             bool leading = true;
             for (int index = 0; index < words.Length; index++)
             {
@@ -60,6 +59,27 @@ internal static partial class WorkTreeReach
 
         return false;
     }
+
+    /// <summary>The words of one command, without their quotes; a space after a backslash is part of its word.</summary>
+    internal static string[] Words(string one) => [.. Word().Matches(one).Select(word => word.Value
+        .Replace("\\ ", " ", StringComparison.Ordinal).Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal))];
+
+    [GeneratedRegex(@"(?:\\ |\S)+", RegexOptions.CultureInvariant)]
+    private static partial Regex Word();
+
+    /// <summary>
+    /// A program setting's value that is not a filter's: as <see cref="CommandReaches"/>, or <see cref="SshCommand"/>'s reading of one <c>ssh</c>
+    /// command. In a helper that is a shell line, the name <c>pass show</c> is given is no file: pass(1) looks for it in its own store alone.
+    /// </summary>
+    public static bool ProgramReaches(string value, AgentTrees trees)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return SshCommand.Reaches(value.TrimStart().TrimStart('!'), trees, inner => ProgramReaches(inner, trees) || FolderSearch.TakesCode(inner))
+            ?? CommandReaches(value.Contains("PASSWORD_STORE", StringComparison.Ordinal) ? value : PassShow().Replace(value, "pass"), trees);
+    }
+
+    [GeneratedRegex(@"(?<=(?:\A|[!;&|({])\s*)pass +show +[A-Za-z0-9_@+][A-Za-z0-9_@+./-]*(?=\s*(?:\z|[;&|)}]))", RegexOptions.CultureInvariant)]
+    private static partial Regex PassShow();
 
     /// <summary>
     /// A word names a path in a tree: as a whole, or after its last <c>=</c>. Of an option (<c>--root=/etc</c>) or a variable set before the
@@ -178,7 +198,8 @@ internal static partial class WorkTreeReach
     private static bool WordReaches(string word, string top, AgentTrees trees) =>
         PathReaches(word, top, trees) || (word.IndexOfAny(ListBreaks) >= 0 && word.Split(ListBreaks).Any(part => PathReaches(part, top, trees)));
 
-    private static bool PathReaches(string word, string top, AgentTrees trees)
+    /// <summary>One word, taken whole, names a path in a tree, or is a file at the top.</summary>
+    internal static bool PathReaches(string word, string top, AgentTrees trees)
     {
         if (word.Length == 0)
         {
