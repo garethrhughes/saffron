@@ -97,7 +97,7 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
     `stopped` and `queued` send none.
     - **A title that is still the task's first line is never sent.** Until the small model has named the thread (or if it never does),
       the notification says "Saffron" and the sentence only. The first line is task text, which 0063 point 7 forbids. This is stricter
-      than what the owner accepted, so it is on record. A new column, `thread.title_source`, says which title it is; existing threads
+      than what the owner accepted, so it is on record. A model's answer that is the first line, or any start of it, counts as the first line. A new column, `thread.title_source`, says which title it is; existing threads
       count as first-line, because nothing recorded otherwise.
 14. **Clicking a notification opens its thread.** The Linux head registers `open-thread`, taking a string, beside
     `Gtk4SingleInstance`'s present action. Any program on the user's session bus can activate it, so it does one thing only: present the
@@ -118,8 +118,10 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
 ## Consequences
 
 - Slice 5's exit, second half: two threads run while a third waits.
-- Agents can begin working, and using tokens, as Saffron opens, with no press. The owner chose this. Those runs have only the permissions
-  any new thread has, and stop at the same cards.
+- Agents can begin working, and using tokens, as Saffron opens or a slot frees, with no press. The owner chose this. The cap limits how
+  many work at once: as each finishes, fails or stops at a card the next begins, so the whole queue can run in turn with nobody present.
+  Those runs have only the permissions any new thread has, and stop at the same cards; reading and editing files in the thread's folder
+  asks for no card, and for a My checkout thread that folder is the user's own working tree, possibly days later (R-090).
 - The cap limits what starts, not what runs: several answered threads can work at once.
 - A queued worktree thread works from the base as it was when Start was pressed.
 - A thread's short title can show on a lock screen (PIA 0006). The switch in point 16 turns that off.

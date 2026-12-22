@@ -99,7 +99,7 @@ public sealed class AllThreadsSentencesTests
     [InlineData(SendBlock.SecretStoreLocked, "Waits: your keychain is locked")]
     [InlineData(SendBlock.RuntimeMissing, "Waits: Claude Code isn't installed")]
     [InlineData(SendBlock.RuntimeNotTrusted, "Waits: Claude Code hasn't been checked")]
-    [InlineData(SendBlock.IsolationNotChecked, "Waits: Claude Code hasn't been checked")]
+    [InlineData(SendBlock.IsolationNotChecked, "Waits: Saffron can't check Claude Code yet")]
     [InlineData(SendBlock.ProjectMissing, "Waits: the project's folder is missing")]
     [InlineData(SendBlock.WorktreeFailed, "Waits: Saffron can't start it yet")]
     public void A_queued_thread_says_when_it_starts_or_what_holds_it(SendBlock block, string sentence)

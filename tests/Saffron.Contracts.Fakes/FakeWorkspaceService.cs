@@ -262,20 +262,27 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     public IAsyncEnumerable<WorkspaceDeltaBatch> ObserveAsync(CancellationToken cancellationToken) =>
         _feed.ReadAsync(() => new WorkspaceDeltaBatch([new WorkspaceReset(_snapshot)]), cancellationToken);
 
+    /// <summary>When set, awaited before a selection is taken, so a test says in which order two asked for at once arrive.</summary>
+    public Func<WorkspaceSelection, Task>? BeforeSelect { get; set; }
+
     /// <summary>As the engine: a thread it does not list is not selected.</summary>
-    public Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
+    public async Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
     {
+        if (BeforeSelect is { } before)
+        {
+            await before(selection).ConfigureAwait(false);
+        }
+
         lock (_gate)
         {
             _selections.Add(selection);
             if (selection is ThreadSelected thread && !Lists(thread.Id))
             {
-                return Task.CompletedTask;
+                return;
             }
         }
 
         Publish(new SelectionChanged(selection));
-        return Task.CompletedTask;
     }
 
     /// <summary>The thread has a row in the side panel or in All threads (a frame may list it in one only). Under the lock.</summary>

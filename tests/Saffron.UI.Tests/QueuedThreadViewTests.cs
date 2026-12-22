@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
@@ -66,18 +67,45 @@ public sealed class QueuedThreadViewTests : IDisposable
     {
         PopoverHeightTests.Prepare();
         ThreadViewModel thread = _harness.Ui.Run(Shown);
-        Button start = _harness.Ui.Run(() =>
+        ContentButton start = _harness.Ui.Run(() =>
         {
             ComposerView view = new() { BindingContext = thread.Composer };
-            return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Button>().Single(button => DesignId.GetId(button) == "button:Start now");
+            return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>().Single(button => DesignId.GetId(button) == "button:Start now");
         });
-        (start.IsVisible, start.Text).ShouldBe((true, "Start now"));
+        (start.IsVisible, SemanticProperties.GetDescription(start)).ShouldBe((true, "Start now"));
 
-        await _harness.Ui.RunAsync(() => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)start.Command).ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)start.Command!).ExecuteAsync(null));
         _harness.World.Threads.NowStarts.ShouldBe([Id]);
 
         _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new HeaderChanged(_header with { State = ThreadState.Working })])));
         start.IsVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_second_click_of_a_double_click_on_its_row_does_not_start_it_but_a_key_does()
+    {
+        // Infosec over the merged slice, I-1: the first click opened the thread, and Start now appeared under the pointer.
+        PopoverHeightTests.Prepare();
+        ThreadViewModel thread = _harness.Ui.Run(Shown);
+        ContentButton start = _harness.Ui.Run(() =>
+            ((IVisualTreeElement)new ComposerView { BindingContext = thread.Composer }).GetVisualTreeDescendants().OfType<ContentButton>().Single(button => DesignId.GetId(button) == "button:Start now"));
+
+        _harness.Ui.Post(start.Activate);
+        _harness.Ui.Run(() => thread.Composer.StartNowCommand!.ExecutionTask).ShouldBeNull();
+
+        // A header told again does not move the button.
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new HeaderChanged(_header with { Title = "Named" })])));
+        _harness.Ui.Post(start.Activate);
+        await (_harness.Ui.Run(() => thread.Composer.StartNowCommand!.ExecutionTask) ?? Task.FromException(new InvalidOperationException("It was not pressed.")));
+        _harness.World.Threads.NowStarts.ShouldBe([Id]);
+
+        // Queued again: it appears again. A key is never held back.
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new HeaderChanged(_header with { State = ThreadState.Working }), new HeaderChanged(_header)])));
+        _harness.Ui.Run(() => start.AcceptsPointerPress!()).ShouldBeFalse();
+        _harness.Ui.Post(start.ActivateFromKeyboard);
+        await (_harness.Ui.Run(() => thread.Composer.StartNowCommand!.ExecutionTask) ?? Task.FromException(new InvalidOperationException("It was not pressed.")));
+        _harness.World.Threads.NowStarts.ShouldBe([Id, Id]);
     }
 
     [Fact]

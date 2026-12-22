@@ -452,7 +452,7 @@ internal sealed partial class ThreadEngine(
     private static string TitleOf(string text)
     {
         string firstLine = text.AsSpan().Trim().ToString().Split('\n', 2)[0].Trim();
-        return firstLine.Length <= TitleLength ? firstLine : firstLine[..TitleLength];
+        return ThreadTitles.Shown(firstLine.Length <= TitleLength ? firstLine : firstLine[..TitleLength]);
     }
 
     /// <param name="agentMenu">A new thread's chip opens the agent menu (feature 0007, section 5); a started thread's does not.</param>
@@ -466,7 +466,7 @@ internal sealed partial class ThreadEngine(
     ];
 
     private ThreadHeader Header(ThreadEntry entry) => new(
-        new ThreadId(entry.Id), entry.Title, Location(entry), entry.State, entry.Reason,
+        new ThreadId(entry.Id), entry.ShownTitle, Location(entry), entry.State, entry.Reason,
         // Review of stream B, Minor 4: a workflow's own question has no turn to pause; nor has a publish step's hold (feature 0035).
         CanPause: entry.State is ThreadState.Working
             || (entry.State is ThreadState.NeedsYou && entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish)))

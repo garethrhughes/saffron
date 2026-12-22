@@ -20,6 +20,7 @@ public sealed class NotificationTests : IAsyncDisposable
 {
     private const string Canary = "firstlinecanary7f3a";
     private const string Named = "Namedcanary login redirect";
+    private const string LongLine = "firstlinecanary7f3a must never be read by anyone who can see the lock screen of this machine";
     private const string Npm = "npm install --save-dev msw";
     private const string Built = """{"summary":"Made it."}""";
 
@@ -810,6 +811,32 @@ public sealed class NotificationTests : IAsyncDisposable
 
         Notifier.Showing.ShouldBeEmpty();
         Notifier.Sent.Count.ShouldBe(1);
+    }
+
+    /// <summary>Infosec over the merged slice, L-1: a first line longer than a title, whole or cut anywhere, is still the task's own words.</summary>
+    [Theory]
+    [InlineData(LongLine)]
+    [InlineData("\"Firstlinecanary7f3a must never be read by anyone who can see the lock screen of this machine\"")]
+    [InlineData("firstlinecanary7f3a must never be read by anyone who can see the")]
+    [InlineData("firstlinecanary7f3a must never be read...")]
+    [InlineData("firstlinecanary7f3a must never\u2026")]
+    [InlineData("firstlinecanary7f3a")]
+    public async Task A_title_that_repeats_a_long_first_line_whole_or_in_part_is_in_no_notification(string answer)
+    {
+        TaskCompletionSource titled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Signals.TitleSettled = () => titled.TrySetResult();
+        _fixture.Provider.Titles = (_, _, _) => Task.FromResult<TitleReply?>(new TitleReply(answer));
+        TurnGate gate = new();
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnCompleted()));
+
+        await _fixture.StartThreadAsync("  " + LongLine + ".\nand more");
+        await titled.Task.WaitAsync(Patience.Limit, Token);
+        gate.Release();
+        await SettledAsync();
+
+        Notifier.Sent.Select(sent => sent.Title).ShouldBe([null]);
+        _fixture.Column("SELECT title_source FROM thread").ShouldBe(["first_line"]);
     }
 
     [Theory]

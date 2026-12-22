@@ -71,6 +71,34 @@ public sealed class AllThreadsTests : IAsyncDisposable
         (await SelectionAsync()).ShouldBe(new AllThreadsSelected());
     }
 
+    // --- What a title and a project's name draw
+
+    [Fact]
+    public async Task A_hidden_character_in_a_title_or_a_projects_name_is_drawn_wherever_a_row_is_built()
+    {
+        // Infosec over the merged slice, L-4. The project's name is its folder's, which anyone may have made.
+        await _world.StartAsync();
+        string folder = Path.Combine(Fixture.Root, "projects", "pay\u202Ecod\u0007e");
+        Directory.CreateDirectory(folder);
+        (await Fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ShouldBeOfType<ProjectAdded>();
+        ThreadId thread = await Fixture.RunThreadAsync("Fix\tthe \u202Elog\u0007in");
+        Fixture.Column($"SELECT title FROM thread WHERE id = '{thread.Value}'").ShouldBe(["Fix the \uFFFDlog\uFFFDin"]);
+
+        // One an older build stored as it was typed.
+        await Fixture.Store.WriteAsync(new WriteCommand([new SetThreadTitle(thread.Value, "Old\u202Eti\u0007tle")], Flush: true), Token);
+        await Fixture.RestartAsync();
+
+        const string Drawn = "Old\uFFFDti\uFFFDtle";
+        await using Screen screen = await OpenAsync();
+        screen.Rows[thread].Title.ShouldBe(Drawn);
+        WorkspaceSnapshot workspace = await WorkspaceTests.SnapshotAsync(Fixture);
+        workspace.Scratchpad.Single().Title.ShouldBe(Drawn);
+        workspace.Projects.Single().Name.ShouldBe("pay\uFFFDcod\uFFFDe");
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header is not null);
+        view.Header!.Title.ShouldBe(Drawn);
+    }
+
     // --- AC-11
 
     [Fact]

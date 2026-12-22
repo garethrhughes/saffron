@@ -173,7 +173,8 @@ Built on the fakes, then joined to the engine: see [the join](#as-built-the-join
   thread changes, All threads is shown again, or the provider's card has shown the cause and shows it gone, and to a screen reader. A Retry of a thread already working is not one
   either, and a refusal that arrives after the row changed is dropped.
 - **A pointer press on Retry or Start now is refused for 400 ms** after its row is put in the list or changes its place in it, by feature 0027's guard, so a double click
-  cannot act on the thread that moved into place. The keyboard, Review and Open are not held back.
+  cannot act on the thread that moved into place. The keyboard, Review and Open are not held back. Start now in the thread's own view has the
+  same guard from when it appears, as the first click of a double click on the row opens that view under the pointer.
 - **Focus follows a thread that moves** to the same button of its row; if the thread left, to the Open button of the row now nearest, never its
   Retry, so a second Enter starts nothing. It stays where it is if the user moved it, or left the screen, before it could follow.
 - **Nothing is read, and no row is worked on, while another screen or destination is open.** Changes that come together move lines in runs.
@@ -193,7 +194,7 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 |---|---|
 | DQ-260, waiting | "The agent wants to run a command", "wants to edit a file" or "needs your approval"; "The project's commands wait for you"; "Waiting for your sign-off"; "... has a question for you"; "the loop stopped and asks you"; "Waiting for you" |
 | DQ-260, the rest | "Working"; "paused"; "stopped"; "stopped, ..." for each failure; "Finished"; "That didn't start. Open the thread to see why." |
-| DQ-260, a queue that is held | "Waits: ..." with: add your token in Settings; the provider didn't accept it; the keychain can't be reached, or is locked; the CLI isn't installed, or hasn't been checked; the project's folder is missing; Saffron can't start it yet |
+| DQ-260, a queue that is held | "Waits: ..." with: add your token in Settings; the provider didn't accept it; the keychain can't be reached, or is locked; the CLI isn't installed, hasn't been checked, or can't be checked yet (the check in a worktree: git may be gone); the project's folder is missing; Saffron can't start it yet |
 | DQ-262 | "Nothing needs you."; "No thread is working."; "No thread is done yet."; "No threads yet." |
 | DQ-264 | "Queued" in the header; "This thread is queued. It starts when a running thread finishes." above the composer, Start now beside it; when the queue is held, the second sentence is All threads' own, as in "This thread is queued. Waits: your keychain is locked.", with Open Providers where that helps |
 | DQ-265 | "Waits in Queued until a running thread finishes."; "Waits in Queued behind the threads before it." |
@@ -214,10 +215,13 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 - **A quit sends none**, even for a thread that ends Failed because it was waiting, and takes down every notification still up: as GTK's main
   loop ends, or from the engine's stop when a signal ends the app (which waits at most a second for it). A crash or a kill leaves them up.
 - **A second request the store refuses** leaves the first one's notification up while the first still waits.
-- **A title that only repeats the first line**, ignoring case and the space around it, is not a name: the thread stays `first_line`.
+- **A title that repeats the first line**, whole or any start of it, is not a name: the thread stays `first_line` and keeps its first-line
+  title. Both are cleaned the same way and compared without case; the line is not shortened first, so a line of any length is caught. **The
+  cost:** a good short name that happens to begin the line ("Fix the login redirect" for "Fix the login redirect when the session has
+  expired") is refused too, since nothing tells the two apart. This is the private side.
 - **Turning the switch off** takes down what is up, once the store holds the change (`RunSettingsService.NotificationsTurnedOff`).
-- **An opening through `app.open-thread` holds the commit message's and the pull request's drafts** until a key or a pointer button is pressed
-  in the window, or one of the panel's commands or its button runs, as from an accessibility tool (`UserInput`, `CommitViewModel.HoldDrafts`). The quiet merge check for a watched pull request still runs, as on any selection.
+- **An opening through `app.open-thread` holds the commit message's and the pull request's drafts**, of whatever thread the window then shows, until a key or a pointer button is pressed
+  in the window, one of the panel's commands or its button runs, or a thread is picked in the window, as from an accessibility tool (`UserInput`, `CommitViewModel.HoldDrafts`). The quiet merge check for a watched pull request still runs, as on any selection.
 - **Log 2200 says `send_queued` or `withdraw_queued`**: the desktop is asked later, on the main loop, always in the order asked. A try at an
   earlier run's notification is not logged, as nothing says there was one.
 - **`app.open-thread` changes nothing under a dialog**, one more guard than AC-15 asks for: the window is presented and the dialog stays.
@@ -228,6 +232,9 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 - **A quit** ends the queue's loop first and closes the notifier next, also when the wait for the loop is given up.
 - **The window gaining focus** makes the queue's quiet look (AC-4): `Gtk4WindowChrome.FocusGained`, joined to the engine in `Gtk4Shell`.
 - **Left as is:** a thread already open, with the window behind another, keeps its notification until it is answered, run or opened again.
+
+- **Every row and header draws a title, and every row a project's name, with hidden characters as U+FFFD** (`ThreadTitles.Shown`), and a
+  first-line title is stored that way. The worktree's branch is unchanged: its slug keeps letters and digits only.
 
 ## As built: the join (2026-12-22)
 
@@ -277,5 +284,7 @@ For the designer's note, DQ-260 to DQ-268. Until answered, each is provisional.
 No new entry is proposed; infosec decides. For its review:
 - **`app.open-thread` can be activated by any program on the session bus.** It only presents the window and selects a thread (AC-15).
   Selecting can ask GitHub about a watched merge; drafts wait for the user (ADR 0077 point 14). R-089, proposed.
-- **Agents begin at launch with no press.** The owner's choice. They have a new thread's permissions and stop at the same cards.
+- **Agents begin at launch and as slots free, with no press.** The owner's choice. The cap limits how many work at once, so the whole queue
+  can begin in turn with nobody present. They have a new thread's permissions and stop at the same cards; edits in the thread's folder ask
+  for none, and for a My checkout thread that is the user's own working tree, possibly days later. R-090, proposed.
 - **A title on the lock screen.** The owner accepted title and state (ADR 0063 point 7); first-line titles are kept out (AC-14).

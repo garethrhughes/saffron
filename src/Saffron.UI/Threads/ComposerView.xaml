@@ -141,10 +141,17 @@
                         Command="{Binding RunAgainCommand}" IsVisible="{Binding OffersRunAgain}"
                         VerticalOptions="Center" />
                 <!-- Feature 0037, AC-13 (DQ-264, provisional): a queued thread takes no message; this begins it now. -->
-                <Button Text="{Binding StartNowText}" Style="{StaticResource Control.TextButton}"
-                        d:DesignId.Id="button:Start now" c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                        Command="{Binding StartNowCommand}" IsVisible="{Binding OffersStartNow}"
-                        VerticalOptions="Center" />
+                <c:ContentButton x:Name="StartNow" Variant="Raised" d:DesignId.Id="button:Start now" SemanticProperties.Description="{Binding StartNowText}"
+                                 Command="{Binding StartNowCommand}" IsVisible="{Binding OffersStartNow}" VerticalOptions="Center">
+                    <Border StrokeThickness="{x:Static d:Metrics+TextButton.Border}" Stroke="{DynamicResource Color.BorderColor}"
+                            Padding="{x:Static d:Metrics+TextButton.Padding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+TextButton.Radius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{Binding StartNowText}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}"
+                               AutomationProperties.IsInAccessibleTree="False" />
+                    </Border>
+                </c:ContentButton>
             </HorizontalStackLayout>
         </Grid>
 

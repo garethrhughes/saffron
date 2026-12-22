@@ -97,7 +97,10 @@ public static class AllThreadsSentences
         SendBlock.SecretStoreUnavailable => "Waits: Saffron can't reach your keychain",
         SendBlock.SecretStoreLocked => "Waits: your keychain is locked",
         SendBlock.RuntimeMissing => $"Waits: {words.Runtime} isn't installed",
-        SendBlock.RuntimeNotTrusted or SendBlock.IsolationNotChecked => $"Waits: {words.Runtime} hasn't been checked",
+        SendBlock.RuntimeNotTrusted => $"Waits: {words.Runtime} hasn't been checked",
+
+        // The check in a worktree was tried and could not be made: git may be gone, or the check did not pass.
+        SendBlock.IsolationNotChecked => $"Waits: Saffron can't check {words.Runtime} yet",
         SendBlock.ProjectMissing => "Waits: the project's folder is missing",
         _ => "Waits: Saffron can't start it yet",
     };

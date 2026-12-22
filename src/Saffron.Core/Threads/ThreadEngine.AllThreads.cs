@@ -79,7 +79,7 @@ internal sealed partial class ThreadEngine
             WaitingFor asks = AsksOf(entry);
             FailureCard? failure = entry.State == ThreadState.Failed ? entry.Failure : null;
             return new AllThreadsRow(
-                new ThreadId(entry.Id), entry.Title, entry.ProjectId, entry.State, entry.Reason, entry.State == ThreadState.Queued ? entry.CreatedAt : entry.LatestActivity,
+                new ThreadId(entry.Id), entry.ShownTitle, entry.ProjectId, entry.State, entry.Reason, entry.State == ThreadState.Queued ? entry.CreatedAt : entry.LatestActivity,
                 asks == WaitingFor.ProjectCommands ? null : StepOf(entry), failure?.Kind, failure?.CanRetry == true, QueueBlockOf(entry), asks);
         }
     }

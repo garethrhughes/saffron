@@ -440,7 +440,10 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>Every event, as it is numbered, for Stages and an opened row's observers (feature 0018, section 1 and AC-6).</summary>
     public Broadcaster<Storage.StoredEvent> StageEvents { get; } = new();
 
-    public ThreadRow Row => new(new ThreadId(Id), Title, State, Reason);
+    public ThreadRow Row => new(new ThreadId(Id), ShownTitle, State, Reason);
+
+    /// <summary>The title as every row and header draws it: one an older build stored can hold a hidden character.</summary>
+    public string ShownTitle => ThreadTitles.Shown(Title);
 
     /// <summary>
     /// Takes the lock for one change to the thread. When it is released, every delta queued meanwhile goes to

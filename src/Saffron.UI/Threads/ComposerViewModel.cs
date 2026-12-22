@@ -237,6 +237,24 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool OffersStartNow => IsQueued && StartNowCommand is not null;
 
+    /// <summary>Holds pointer presses back for a moment from when Start now appears. Set by the thread.</summary>
+    public CardPointerGuard? StartNowGuard { get; init; }
+
+    /// <summary>
+    /// Asked before a pointer press on Start now: the second click of a double click on the thread's row, or on whatever was under the
+    /// pointer before, does not start it. A key is never held back.
+    /// </summary>
+    public bool AcceptsStartNowPress() => StartNowGuard?.AcceptsPointerPress() != false;
+
+    partial void OnIsQueuedChanged(bool value)
+    {
+        if (value)
+        {
+            StartNowGuard?.Arm(0);
+            StartNowGuard?.Restart();
+        }
+    }
+
     public string StartNowText { get; } = RunSentences.StartNow;
 
     private IReadOnlyList<ComposerChip> _chips = [];

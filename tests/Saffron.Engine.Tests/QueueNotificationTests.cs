@@ -15,7 +15,10 @@ namespace Saffron.Engine.Tests;
 /// </summary>
 public sealed class QueueNotificationTests : IAsyncDisposable
 {
-    private readonly QueueWorld _world = new();
+    private readonly ShiftableTimeProvider _time = new();
+    private readonly QueueWorld _world;
+
+    public QueueNotificationTests() => _world = new QueueWorld(_time);
     private readonly SemaphoreSlim _settled = new(0);
 
     private static CancellationToken Token => QueueWorld.Token;
@@ -85,6 +88,9 @@ public sealed class QueueNotificationTests : IAsyncDisposable
         await _world.PassAsync(2);
         await _world.WorkingAsync("One");
         await _world.QueuedAsync("Two");
+
+        // The store keeps the time to the millisecond: two of the same one are taken by id, in either order, after a restart.
+        _time.Advance(TimeSpan.FromSeconds(1));
         ThreadId byHand = await _world.QueuedAsync("Three");
         await Fixture.CloseAsync();
         Notifier.Withdrawn.ShouldBeEmpty();

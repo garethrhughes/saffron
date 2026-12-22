@@ -128,9 +128,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     private int _picking;
     private ITimer? _refusalTimer;
 
-    // The thread an opening from outside the window asked for, until it is shown. One that never was is held when it next is:
-    // the user's next key or press lets it go.
-    private ThreadId? _openingUnasked;
+    // Something outside the window opened a thread and the user has not acted since: every thread shown holds its drafts. One flag for
+    // the window, not the id asked for: two openings at once can arrive in either order (infosec over slice 5d, L-2). On the UI thread.
+    private bool _openedUnasked;
 
     private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
     private bool _hasSnapshot;
@@ -248,17 +248,16 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     /// </summary>
     public Task OpenFromNotificationAsync(ThreadId thread)
     {
-        ThreadSelected selection = new(thread);
-        if (!Equals(_snapshot.Selection, selection))
-        {
-            _openingUnasked = thread;
-        }
-
-        return SelectAsync(selection);
+        _openedUnasked = true;
+        return SelectUnaskedAsync(new ThreadSelected(thread));
     }
 
     /// <summary>The user pressed a key or a pointer button in the window. On the UI thread.</summary>
-    public void UserActed() => (Current as ThreadViewModel)?.Commit.AllowDrafts();
+    public void UserActed()
+    {
+        _openedUnasked = false;
+        (Current as ThreadViewModel)?.Commit.AllowDrafts();
+    }
 
     /// <summary>The footer row: the whole row opens Providers (delta 2026-12-01, footer when not connected).</summary>
     [RelayCommand]
@@ -326,7 +325,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
             _services.Ui.Post(() => ShowRefusal(result is ProjectNotAdded refused ? PlaceSentences.ForRefusal(refused.Reason, ProjectName(refused.ExistingProjectId)) : string.Empty));
             if (result is ProjectNotAdded { Reason: ProjectRefusal.AlreadyOpen, ExistingProjectId: { } existing })
             {
-                await SelectAsync(new NewThreadSelected(new ProjectSource(existing))).ConfigureAwait(false);
+                await SelectUnaskedAsync(new NewThreadSelected(new ProjectSource(existing))).ConfigureAwait(false);
             }
         }
         finally
@@ -745,7 +744,17 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         _ => Task.CompletedTask,
     };
 
-    private Task SelectAsync(WorkspaceSelection selection) =>
+    /// <summary>
+    /// The user picked it in the window: also through a tool that presses no key and no button, which <see cref="UserActed"/> never
+    /// hears of. On the UI thread.
+    /// </summary>
+    private Task SelectAsync(WorkspaceSelection selection)
+    {
+        _openedUnasked = false;
+        return SelectUnaskedAsync(selection);
+    }
+
+    private Task SelectUnaskedAsync(WorkspaceSelection selection) =>
         Task.Run(() => _workspace.SelectAsync(selection, CancellationToken.None));
 
     private void Show(WorkspaceSelection selection)
@@ -776,12 +785,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     // The engine moves the selection when a thread goes; until that arrives, show nothing stale.
                     if (ReferenceEquals(Current, thread))
                     {
-                        _ = HasThreadOtherThan(thread.Id) ? ShowAllThreadsAsync() : NewScratchpadThreadAsync();
+                        _ = SelectUnaskedAsync(HasThreadOtherThan(thread.Id) ? new AllThreadsSelected() : new NewThreadSelected(new ScratchpadSource()));
                     }
                 };
-                if (_openingUnasked == selected.Id)
+                thread.Commit.DraftsAllowed += () => _openedUnasked = false;
+                if (_openedUnasked)
                 {
-                    _openingUnasked = null;
                     thread.Commit.HoldDrafts();
                 }
 

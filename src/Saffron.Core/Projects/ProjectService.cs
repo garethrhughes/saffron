@@ -368,7 +368,7 @@ internal sealed partial class ProjectService(
     {
         IReadOnlyList<ThreadRow> threads = catalog.ProjectRows(project.Id);
         return new ProjectRow(
-            project.Id, project.Name, threads, IsAvailable(project) ? ProjectAvailability.Available : ProjectAvailability.Missing, DisplayPath(project.Path), CanRemove: threads.Count == 0);
+            project.Id, ThreadTitles.Shown(project.Name), threads, IsAvailable(project) ? ProjectAvailability.Available : ProjectAvailability.Missing, DisplayPath(project.Path), CanRemove: threads.Count == 0);
     }
 
     /// <summary>Section 2.2, steps 3 and 4: resolved, a folder, the user's, not too broad, not Saffron's data.</summary>

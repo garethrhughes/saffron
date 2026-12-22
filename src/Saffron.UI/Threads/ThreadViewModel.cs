@@ -126,7 +126,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync), StartNowCommand = new AsyncRelayCommand(StartNowAsync) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time) };
 
         // Feature 0031, AC-6: Remove in the permission chip's list withdraws the allowance; the engine's composer state follows.
         Composer.WithdrawAllowance = allowance => Task.Run(() => _services.Threads.WithdrawAllowanceAsync(Id, allowance, CancellationToken.None));

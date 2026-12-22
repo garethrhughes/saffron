@@ -626,6 +626,97 @@ public sealed class SettingsAndSessionTests
     }
 
     /// <summary>
+    /// Infosec over the merged slice, L-2: two openings from outside at once, before the window has shown either. The one that shows
+    /// last is held whatever was open and whichever arrives first, and the user's press lets the next thread go at once.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_openings_from_outside_at_once_hold_the_draft_of_the_one_shown_last(bool shownAndHeldFirst)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+        await harness.Ui.RunAsync(() => shell.Workspace!.ShowAllThreadsAsync());
+        await harness.Ui.Until(() => shell.Workspace!.IsAllThreads);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+        if (shownAndHeldFirst)
+        {
+            await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.MainThread));
+            await harness.Ui.Until(() => shell.Workspace?.OpenThread is { Commit.HasChanges: true });
+        }
+
+        TaskCompletionSource letMain = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Workspace.BeforeSelect = selection => selection is ThreadSelected { Id: var id } && id == Fixtures.MainThread ? letMain.Task : Task.CompletedTask;
+        (Task main, Task other) = harness.Ui.Run(() =>
+        {
+            // Shown first: the other, then it again. Otherwise it is asked for first and arrives last.
+            if (shownAndHeldFirst)
+            {
+                Task first = shell.OpenThreadAsync(Fixtures.WorkflowFileThread);
+                return (shell.OpenThreadAsync(Fixtures.MainThread), first);
+            }
+
+            return (shell.OpenThreadAsync(Fixtures.MainThread), shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+        });
+        await other;
+        await harness.Ui.Until(() => shell.Workspace?.OpenThread?.Id == Fixtures.WorkflowFileThread);
+        letMain.SetResult();
+        await main;
+        await harness.Ui.Until(() => shell.Workspace?.OpenThread is { Commit: { HasArrived: true, HasChanges: true } } open && open.Id == Fixtures.MainThread);
+
+        harness.Ui.Run(() => shell.Workspace!.OpenThread!.Commit.IsDrafting).ShouldBeFalse();
+        harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+        harness.Ui.Post(shell.UserActed);
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
+    /// <summary>
+    /// What ends the hold for the threads opened after it: a key or a press in the window, a command of the Commit panel, or a thread
+    /// picked in the side panel by a tool that presses nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("press")]
+    [InlineData("press on all threads")]
+    [InlineData("panel command")]
+    [InlineData("side panel")]
+    public async Task Once_the_user_acts_the_next_thread_opened_is_drafted_for_at_once(string act)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.OpenThread is not null);
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+        await harness.Ui.Until(() => shell.Workspace?.OpenThread?.Id == Fixtures.WorkflowFileThread);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+
+        if (act == "side panel")
+        {
+            harness.Ui.Post(() =>
+            {
+                SidePanelEntry main = shell.Workspace!.Entries.First(entry => entry.Thread == Fixtures.MainThread);
+                main.SelectCommand!.Execute(main);
+            });
+        }
+        else
+        {
+            if (act == "press on all threads")
+            {
+                harness.World.Workspace.Publish(new SelectionChanged(new AllThreadsSelected()));
+                await harness.Ui.Until(() => shell.Workspace!.IsAllThreads);
+            }
+
+            harness.Ui.Post(act.StartsWith("press", StringComparison.Ordinal) ? shell.UserActed : () => shell.Workspace!.OpenThread!.Commit.ViewWholeDiffCommand.Execute(null));
+            harness.World.Workspace.Publish(new SelectionChanged(new ThreadSelected(Fixtures.MainThread)));
+        }
+
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
+    /// <summary>
     /// The thread the user opens by the rail and a row is asked for at once: only an opening from outside waits.
     /// </summary>
     [Fact]

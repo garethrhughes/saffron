@@ -49,20 +49,42 @@ internal static class ThreadTitles
             return null;
         }
 
-        string? line = FirstLine(answer);
-        if (line is null)
-        {
-            return null;
-        }
-
-        string title = Unwrapped(Collapsed(Visible(line)));
-        if (title.EndsWith('.') && !title.EndsWith("..", StringComparison.Ordinal))
-        {
-            title = title[..^1].TrimEnd();
-        }
-
-        title = Shortened(title);
+        string title = Shortened(CleanedLine(answer));
         return title.Length == 0 ? null : title;
+    }
+
+    /// <summary>
+    /// The cleaned answer is the task's first line, or the start of it: still the task's own words, however long the line and wherever
+    /// the model or <see cref="Shortened"/> cut it (infosec over slice 5d, L-1). A real name that happens to begin the line counts
+    /// too: nothing tells the two apart, and this is the private side.
+    /// </summary>
+    public static bool RepeatsFirstLine(string task, string title)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(title);
+        return CleanedLine(task).StartsWith(title.TrimEnd('.', '\u2026', ' '), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// A title or a project's name as a row draws it: a hidden character as U+FFFD, a tab as a space. For a title from the task's
+    /// first line and one an older build stored, neither of which was cleaned.
+    /// </summary>
+    public static string Shown(string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        return HiddenCharacters.Replace(title.Replace('\t', ' '));
+    }
+
+    /// <summary>The first line with text on it, cleaned and not shortened; empty when nothing is left.</summary>
+    private static string CleanedLine(string text)
+    {
+        if (FirstLine(text) is not string line)
+        {
+            return string.Empty;
+        }
+
+        string cleaned = Unwrapped(Collapsed(Visible(line)));
+        return cleaned.EndsWith('.') && !cleaned.EndsWith("..", StringComparison.Ordinal) ? cleaned[..^1].TrimEnd() : cleaned;
     }
 
     /// <summary>The first line with text on it that is not a code fence; null when there is none.</summary>

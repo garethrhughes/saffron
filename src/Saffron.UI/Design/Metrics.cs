@@ -1414,6 +1414,7 @@ public static class Metrics
     {
         public const double PaddingVertical = 6;
         public const double PaddingHorizontal = 12;
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public const double Radius = 8;
         public const double Border = 1;
         public const double FontSize = 13;

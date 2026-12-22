@@ -119,7 +119,7 @@ internal sealed partial class ThreadEngine
             TitleReply? reply = await provider.TitleAsync(request, new TitleHost(this, entry), linked.Token).ConfigureAwait(false);
             // A provider with no such operation made nothing to remove.
             called = reply is not null;
-            (outcome, code) = await OutcomeAsync(entry, reply, stopped, patience.Token).ConfigureAwait(false);
+            (outcome, code) = await OutcomeAsync(entry, task, reply, stopped, patience.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {
@@ -157,7 +157,7 @@ internal sealed partial class ThreadEngine
     /// failure code, so the log names a stopped call <c>cancelled</c> and a timed-out one <c>timed_out</c> (reviewer re-check,
     /// 2026-12-21).
     /// </summary>
-    private async Task<(string Outcome, string Code)> OutcomeAsync(ThreadEntry entry, TitleReply? reply, CancellationToken stopped, CancellationToken patience)
+    private async Task<(string Outcome, string Code)> OutcomeAsync(ThreadEntry entry, string task, TitleReply? reply, CancellationToken stopped, CancellationToken patience)
     {
         if (reply is null)
         {
@@ -179,7 +179,7 @@ internal sealed partial class ThreadEngine
             return (TitleOutcomes.Empty, TitleOutcomes.NoCode);
         }
 
-        return (await ApplyTitleAsync(entry, title, stopped, patience).ConfigureAwait(false), TitleOutcomes.NoCode);
+        return (await ApplyTitleAsync(entry, task, title, stopped, patience).ConfigureAwait(false), TitleOutcomes.NoCode);
     }
 
     /// <summary>The outcome of a call that was stopped or ran out of time, or null while it was neither.</summary>
@@ -193,7 +193,7 @@ internal sealed partial class ThreadEngine
     /// time by the moment the thread's lock is taken (AC-5): deletion and quit stop the call under that lock, so a stop that
     /// lands after the check in <see cref="OutcomeAsync"/> is still seen here (reviewer re-check, 2026-12-21).
     /// </summary>
-    private async Task<string> ApplyTitleAsync(ThreadEntry entry, string title, CancellationToken stopped, CancellationToken patience)
+    private async Task<string> ApplyTitleAsync(ThreadEntry entry, string task, string title, CancellationToken stopped, CancellationToken patience)
     {
         ValueTask written;
         using (entry.Enter())
@@ -211,7 +211,7 @@ internal sealed partial class ThreadEngine
 
             // Infosec over stream C, L-1: an answer that is the first line again is still task text, so the thread keeps its
             // first-line title and its source, and no notification carries it.
-            if (IsFirstLine(entry.Title, title))
+            if (ThreadTitles.RepeatsFirstLine(task, title))
             {
                 return TitleOutcomes.FirstLine;
             }
@@ -228,11 +228,6 @@ internal sealed partial class ThreadEngine
         await written.ConfigureAwait(false);
         return TitleOutcomes.Named;
     }
-
-    /// <summary>The model's title is the first-line title again: ignoring case, the space around it, and what cleaning takes off both.</summary>
-    private static bool IsFirstLine(string firstLine, string title) =>
-        string.Equals(firstLine.Trim(), title.Trim(), StringComparison.OrdinalIgnoreCase)
-        || string.Equals(ThreadTitles.Cleaned(firstLine), title.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The title call's host: the credential as a turn reads it, its process recorded against the thread, no bridge and every tool refused.</summary>
     private sealed class TitleHost(ThreadEngine engine, ThreadEntry entry) : ITurnHost

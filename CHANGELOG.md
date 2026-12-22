@@ -6,7 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
-- **Two threads at a time.** A new thread past the limit waits in Queued and starts by itself, oldest first, when one finishes or stops, and when you next open Saffron. Start now begins it at once. A message, Retry or an answer to a thread that has begun never waits. Set the limit in Settings.
+- **Two threads at a time.** A new thread past the limit waits in Queued and starts by itself, oldest first, when one finishes, stops or needs you, and when you next open Saffron. Start now begins it at once. A message, Retry or answer to a begun thread never waits. Set the limit in Settings.
 - **All threads, on one screen.** Press Workspace in the rail while there to see every thread by what it needs: Needs you, Working, Queued, Done, with filters and Review, Retry, Open or Start now. A queued thread says why it waits. Settings, General sets how many run at once and notifications.
 - **Notifications name the thread.** When Saffron isn't in front, a thread that needs you, finishes or fails sends a notification with its short title; click it to open the thread. Until a thread has a name it says "Saffron", never your task's first line. It goes once opened, answered or you quit.
 - **Open a pull request on GitHub.** Commit and push can open one in the repository the PR switch names, with a title and body you check and edit first, as a draft if you like. Saffron watches its checks and, if asked, removes a clean worktree once it merges. Uses your token.

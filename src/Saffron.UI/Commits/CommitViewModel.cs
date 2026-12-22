@@ -364,6 +364,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             // Text put in the box is the user's act too; as below, it starts nothing by itself.
             _draftsHeld = false;
+            DraftsAllowed?.Invoke();
             _typed = value.Trim().Length > 0;
             if (_typed && DraftLine != CommitSentences.Drafting)
             {
@@ -648,12 +649,16 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     public void HoldDrafts() => _draftsHeld = true;
 
+    /// <summary>The user acted, held or not: the window holds no draft of a thread opened after this either. On the UI thread.</summary>
+    public event Action? DraftsAllowed;
+
     /// <summary>
     /// The user acts in the window: a draft that was held starts. Each of the panel's own commands calls it too, for a tool that
     /// works through accessibility actions and presses no key and no pointer button. On the UI thread.
     /// </summary>
     public void AllowDrafts()
     {
+        DraftsAllowed?.Invoke();
         if (!_draftsHeld)
         {
             return;
