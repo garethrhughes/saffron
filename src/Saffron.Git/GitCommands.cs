@@ -32,6 +32,10 @@ public static class GitCommands
     public static IReadOnlyList<string> ConfigScan(string topLevel) =>
         [NoPager, In, topLevel, "config", "--list", "--includes", "--show-scope", "-z"];
 
+    /// <summary>As <see cref="ConfigScan"/>, with each entry's origin: what a call that finds the repository from <paramref name="topLevel"/> reads (<see cref="AddWorktree"/>).</summary>
+    public static IReadOnlyList<string> ConfigScanWithOrigins(string topLevel) =>
+        [NoPager, In, topLevel, "config", "--list", "--includes", "--show-origin", "--show-scope", "-z"];
+
     /// <summary>The configuration as git reads it for one git folder (and work tree), named explicitly: no discovery (review A).</summary>
     public static IReadOnlyList<string> ConfigScanAt(string gitDirectory, string? workTree = null) =>
         workTree is null

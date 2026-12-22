@@ -306,7 +306,9 @@ public sealed class CommitReachTests : IDisposable
 
         refused.ShouldBe(new GitCommitRefused(CommitCodes.ProgramInTree, Reason: null) { Setting = "filter.x.clean" });
         unavailable.ShouldBe(new PushDestinationUnavailable(PushUnavailableCodes.ProgramInTree) { Setting = "credential.https://example.invalid.helper" });
-        _sandbox.Logger.Lines.ShouldContain(line => line.Text.Contains("credential.https://example.invalid.helper", StringComparison.Ordinal));
+        // Which servers the user signs in to is for the panel alone.
+        _sandbox.Logger.Lines.ShouldContain(line => line.Text.Contains("credential.*.helper", StringComparison.Ordinal));
+        _sandbox.Logger.Lines.ShouldNotContain(line => line.Text.Contains("example.invalid", StringComparison.Ordinal));
         _sandbox.Logger.Lines.ShouldAllBe(line => !line.Text.Contains("hush", StringComparison.Ordinal) && !line.Text.Contains("pw", StringComparison.Ordinal));
     }
 

@@ -201,12 +201,12 @@ public sealed partial class GitTool : IGitTool
 
         string git = Git();
 
-        // Issue #48: before anything is made. Read as git reads it where the worktree is made from, which a conditional include may match and
-        // the common folder not (ADR 0075, amendment 7), and as it reads it at the removal, so what is made can be removed. The preflight
-        // canary's repository holds only what Saffron planted: no agent has written there.
+        // Issue #48: before anything is made. Read as the call below finds it, git folder and all: a conditional include may match there and not
+        // for the common folder, nor for the git folder's real path when it is reached through a link (ADR 0075, amendment 7). And as it is
+        // read at the removal, so what is made can be removed. The preflight canary's repository holds only what Saffron planted: no agent has written there.
         AgentTrees? trees = threadId == CanaryRepository.WorktreeOwner ? null : TreesOf(new WorktreeRecord(threadId, repository.CommonDirectory, path, branch, string.Empty) { Checkout = repository.TopLevel });
         IReadOnlyList<string> common = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.CommonDirectory), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
-        IReadOnlyList<string> own = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.GitDirectory, repository.TopLevel), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
+        IReadOnlyList<string> own = await ScanAsync(git, GitCommands.ConfigScanWithOrigins(repository.TopLevel), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
         IReadOnlyList<string> drivers = [.. common.Union(own, StringComparer.Ordinal)];
         GitRun resolved = await _runner.RunAsync(git, "base_commit", GitCommands.BaseCommit(repository.CommonDirectory, baseRef), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string sha = resolved.Text.Trim();
@@ -617,11 +617,15 @@ public sealed partial class GitTool : IGitTool
     }
 
     /// <summary>
-    /// Whether a hook of the configuration, whatever its event, names something in one of <paramref name="trees"/>: the commit's and the push's
-    /// own look. Making and removing a worktree run hooks from the worktree or the checkout, so a relative path is taken from both.
+    /// Whether a hook of the configuration, whatever its event, refuses making or removing a worktree: one the repository's own configuration
+    /// sets, as its hooks and filters are switched off there and git has no such switch for this one; one set by a file in one of
+    /// <paramref name="trees"/>; or one that names something there, the commit's and the push's own look. Those calls run hooks from the
+    /// worktree or the checkout, so a relative path is taken from both.
     /// </summary>
     private static bool HooksReach(ConfigFacts config, AgentTrees trees) =>
-        trees.Checkouts.Prepend(trees.RunsIn).Any(folder => ConfigHooksRefused(config, runHooks: true, trees.At(folder)));
+        config.RepositoryHasConfigHooks
+        || config.HookOrigins.Any(origin => InTree(FileOf(origin), trees))
+        || trees.Checkouts.Prepend(trees.RunsIn).Any(folder => ConfigHooksRefused(config, runHooks: true, trees.At(folder)));
 
     /// <summary>What a checkout runs over the files it writes.</summary>
     private static readonly string[] CheckoutFilters = ["smudge", "process"];

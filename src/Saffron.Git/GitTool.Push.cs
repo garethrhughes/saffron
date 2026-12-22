@@ -332,7 +332,7 @@ public sealed partial class GitTool
         if (reach == TreeReach.Program)
         {
             ProgramSetting setting = program! with { Key = SettingShown(program.Key) };
-            ProgramRefusedLog(_logger, setting.Key);
+            ProgramRefusedLog(_logger, SettingLogged(setting.Key));
             return (PushUnavailableCodes.ProgramInTree, [], null, null, setting);
         }
 
@@ -436,20 +436,26 @@ public sealed partial class GitTool
     /// (<c>GIT_NO_LAZY_FETCH</c>, in a partial clone too), and git-lfs's filter reads and writes files alone when it cleans one.
     /// </summary>
     private static bool IsServerProgramKey(string key) =>
-        GitConfigScan.ServerProgramKeys.Contains(key) || key.StartsWith("credential.", StringComparison.OrdinalIgnoreCase);
+        GitConfigScan.ServerProgramKeys.Contains(key) || key.StartsWith(CredentialSection, StringComparison.OrdinalIgnoreCase);
+
+    private const string CredentialSection = "credential.";
 
     private const int MostSettingCharacters = 100;
 
-    /// <summary>A key as it may be shown and logged: a subsection is the user's own words, and a credential's is a URL.</summary>
+    /// <summary>A key as it may be shown to the user: a subsection is their own words, and a credential's is a URL.</summary>
     private static string SettingShown(string key)
     {
         string plain = HiddenCharacters.Replace(PushPorcelain.WithoutUserInfo(key));
         return plain.Length <= MostSettingCharacters ? plain : plain[..(MostSettingCharacters - 1)] + "…";
     }
 
+    /// <summary>A shown key as it may be logged: a credential's without its URL, which says where the user signs in.</summary>
+    private static string SettingLogged(string shown) =>
+        shown.StartsWith(CredentialSection, StringComparison.OrdinalIgnoreCase) && !shown.Equals(CredentialSection + "helper", StringComparison.OrdinalIgnoreCase) ? CredentialSection + "*.helper" : shown;
+
     /// <summary>The command git makes of a program key's value: <c>credential.helper = cache</c> is <c>git-credential-cache</c>, unless it starts with <c>!</c> or is a full path.</summary>
     private static string CommandOf(string key, string value) =>
-        key.StartsWith("credential.", StringComparison.OrdinalIgnoreCase) && value[0] != '!' && !Path.IsPathFullyQualified(value) ? "git-credential-" + value : value;
+        key.StartsWith(CredentialSection, StringComparison.OrdinalIgnoreCase) && value[0] != '!' && !Path.IsPathFullyQualified(value) ? "git-credential-" + value : value;
 
     /// <summary>A group of remotes: <c>remotes.&lt;group&gt;</c>, a key git writes in lower case and compares with the name as given.</summary>
     private const string RemoteGroupSection = "remotes.";

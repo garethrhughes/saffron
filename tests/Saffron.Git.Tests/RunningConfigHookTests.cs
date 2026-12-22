@@ -160,6 +160,96 @@ public sealed class RunningConfigHookTests : IDisposable
         (Directory.Exists(_sandbox.Combine(WorktreeName)), _sandbox.MarkersLeft().Count).ShouldBe((false, 0));
     }
 
+    /// <summary>
+    /// The project's <c>.git</c> is a link: git matches a <c>gitdir:</c> condition against the path it found the folder by as well as the
+    /// real one, and only a look that finds it as the call does sees both.
+    /// </summary>
+    [Fact]
+    public async Task A_hook_shown_only_by_the_path_of_a_linked_git_folder_refuses_the_worktree_and_does_not_run()
+    {
+        string project = _sandbox.Repository();
+        string real = _sandbox.Combine("kept", "repo.git");
+        Directory.CreateDirectory(Path.GetDirectoryName(real)!);
+        Directory.Move(Path.Combine(project, ".git"), real);
+        File.CreateSymbolicLink(Path.Combine(project, ".git"), real);
+        _sandbox.MarkerScript("hook", Path.Combine(project, "scripts", "hook.sh"));
+        ConfigureWhen("gitdir:" + Path.Combine(project, ".git"), Hook("tx", "./scripts/hook.sh", "reference-transaction"));
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = await FactsAsync(tool, project);
+
+        GitOperationException? refused = await Record.ExceptionAsync(() => AddAsync(tool, facts)) as GitOperationException;
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+        refused.ShouldNotBeNull().Code.ShouldBe(WorktreeCodes.HooksReachTree);
+        Directory.Exists(_sandbox.Combine(WorktreeName)).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// What such a hook runs is where no agent can write, or is no path at all, but the file that sets it is in the project: an agent could
+    /// have written it, and can write it again.
+    /// </summary>
+    [Theory]
+    [InlineData("[hook \"tx\"]\n\tcommand = HOOK\n\tevent = reference-transaction\n", "")]
+    [InlineData("[hook \"tx\"]\n\tevent = reference-transaction\n", "[hook \"tx\"]\n\tcommand = HOOK\n")]
+    public async Task A_hook_set_by_a_file_in_the_project_refuses_the_worktree_and_its_removal_and_does_not_run(string inProject, string own)
+    {
+        string project = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = await FactsAsync(tool, project);
+        WorktreeRecord made = await AddAsync(tool, facts);
+        string hook = _sandbox.MarkerScript("hook");
+        string file = Path.Combine(project, "tools", "gitconfig");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, inProject.Replace("HOOK", hook, StringComparison.Ordinal));
+        Configure(own.Replace("HOOK", hook, StringComparison.Ordinal) + $"[include]\n\tpath = {file}\n");
+
+        await RefusedEverywhereAsync(tool, facts, made);
+    }
+
+    /// <summary>The repository's own hooks are switched off when Saffron makes or removes a worktree; one its configuration sets git can't be told to leave out.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_hook_the_repositorys_own_configuration_sets_refuses_the_worktree_and_its_removal_and_does_not_run(bool worktreeScope)
+    {
+        string project = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = await FactsAsync(tool, project);
+        WorktreeRecord made = await AddAsync(tool, facts);
+        string hook = _sandbox.MarkerScript("hook");
+        _sandbox.Git(project, "config", "extensions.worktreeConfig", "true");
+        foreach ((string name, string value) in (ReadOnlySpan<(string, string)>)[("command", hook), ("event", "reference-transaction")])
+        {
+            _sandbox.Git(project, "config", worktreeScope ? "--worktree" : "--local", "hook.tx." + name, value);
+        }
+
+        await RefusedEverywhereAsync(tool, facts, made);
+
+        // The work is still the user's to reach: in the worktree, as it was, and in their own checkout, where the hook they set runs on their commit.
+        File.WriteAllText(Path.Combine(project, "a.txt"), "one\n");
+        (await tool.CommitAsync(Checkout(project), Changed, "Change", new CommitOptions(RunHooks: true, HooksFacts.Outside), Token)).ShouldBeOfType<GitCommitMade>();
+    }
+
+    /// <summary>No worktree is made, and one that is there stays whole, whichever way it is to be removed.</summary>
+    private async Task RefusedEverywhereAsync(GitTool tool, RepositoryFacts facts, WorktreeRecord made)
+    {
+        File.WriteAllText(Path.Combine(made.Path, "work.txt"), "work\n");
+        GitOutcome kept = new(WorktreeRemoved: false, BranchDeleted: false, WorktreeCodes.HooksReachTree);
+
+        GitOperationException? refused = await Record.ExceptionAsync(
+            () => tool.AddWorktreeAsync(facts, "t2", _sandbox.Combine("second"), "saffron/h-000002", "refs/heads/main", Token)) as GitOperationException;
+        GitOutcome clean = await tool.RemoveCleanAsync(made, Token);
+        GitOutcome removed = await tool.RemoveAsync(made, deleteBranch: true, Token);
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+        refused.ShouldNotBeNull().Code.ShouldBe(WorktreeCodes.HooksReachTree);
+        (clean, removed).ShouldBe((kept, kept));
+        Directory.Exists(_sandbox.Combine("second")).ShouldBeFalse();
+        File.ReadAllText(Path.Combine(made.Path, "work.txt")).ShouldBe("work\n");
+        _sandbox.Git(facts.TopLevel, "rev-parse", Branch).Trim().ShouldBe(made.BaseCommit);
+        (await tool.InspectAsync(made, Token)).RemovalRefused.ShouldBeTrue();
+    }
+
     [Theory]
     // Several for one event, the one in the project not first; and one switched off, which a later file could switch on.
     [InlineData("")]

@@ -62,8 +62,9 @@ public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, str
 public static class WorktreeCodes
 {
     /// <summary>
-    /// A hook of the user's configuration (<c>hook.&lt;name&gt;.command</c>) reaches into the project's checkout or the worktree, which an
-    /// agent can write (issue #48): making or removing the worktree could run it, so nothing was done.
+    /// A hook in git's configuration (<c>hook.&lt;name&gt;.command</c>) reaches into the project's checkout or the worktree, which an
+    /// agent can write (issue #48), or is set by a file there or by the repository's own configuration (ADR 0075, amendment 7): making or
+    /// removing the worktree could run it, so nothing was done.
     /// </summary>
     public const string HooksReachTree = "hooks_reach_tree";
 

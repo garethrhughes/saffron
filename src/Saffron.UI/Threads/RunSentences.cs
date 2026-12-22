@@ -51,7 +51,7 @@ public static class RunSentences
         SendBlock.WorktreeFailed => "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.",
 
         // Issue #48. Provisional: no frame draws it.
-        SendBlock.WorktreeHooks => "A hook in your git configuration (hook.<name>.command) runs something in this project's folder, where an agent could change it, so Saffron made no worktree. Move what it runs out of the project, or choose My checkout. Your text is kept.",
+        SendBlock.WorktreeHooks => "A git hook (hook.<name>.command) is set in this project's folder or its repository's own settings, or runs something in that folder, so Saffron made no worktree. Set it in a git settings file of yours outside the project, and keep what it runs outside too, or choose My checkout. Your text is kept.",
         SendBlock.WorktreeFilters => "A filter in your git configuration (filter.<name>.smudge), or the core.sshCommand or core.askPass it may use, is somewhere an agent could change it, or takes its code from there, so Saffron made no worktree. Use a script outside the project instead (for python -m, add -P or -I), or choose My checkout. Your text is kept.",
         SendBlock.WorktreeProgramLeftOut => "Git couldn't find a program a filter runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. No worktree was made. Install it outside the project, or give the full path of one that is. Your text is kept.",
         SendBlock.BaseBranchGone => "That base branch no longer exists. Choose another one.",
