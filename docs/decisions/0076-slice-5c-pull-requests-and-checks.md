@@ -8,8 +8,9 @@
 
 Points 2 and 3 build on the owner's earlier answers in [ADR 0063](0063-slice-5-in-four-parts.md) (points 4 and 5), and point 11 on
 its point 8, which is accepted on record. The rest is accepted on record ([0042](0042-what-comes-to-the-owner.md)).
-**Planned** 2026-12-22 ([feature 0036](../features/0036-slice-5c-pull-requests-and-checks.md)). With the owner once infosec has
-reviewed feature 0036: R-088 and PIA 0005.
+**Built** 2026-12-22 ([feature 0036](../features/0036-slice-5c-pull-requests-and-checks.md); merge 646db94d, infosec fixes 4cd135e4 and
+dd158a85). Infosec: BLOCK, fixed, then APPROVED WITH EXCEPTION. The owner, 2026-12-22: R-088 accepted ("Accept"), PIA 0005 confirmed,
+and point 12's quiet background checks kept ("Keep": no desktop session, the saved token first, otherwise "couldn't check").
 **Amends:**
 - [0063](0063-slice-5-in-four-parts.md) point 5: the pasted token's permissions gain Commit statuses read and Metadata read (GitHub
   requires Metadata on every fine-grained token). A helper's token is held for one action, not read for each call.

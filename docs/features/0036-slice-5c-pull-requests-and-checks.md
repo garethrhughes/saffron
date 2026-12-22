@@ -1,7 +1,8 @@
 # 0036 — Slice 5c: pull requests, checks, and removing the worktree once merged
 
 **Date:** 2026-12-22
-**Status:** Planned (2026-12-22). Not built.
+**Status:** Implemented (2026-12-22). Streams A1, A2, B and C, each reviewed until it passed; infosec BLOCK, fixed (4cd135e4, dd158a85), then
+APPROVED WITH EXCEPTION. R-088 accepted, PIA 0005 confirmed and the quiet background checks kept by the owner, 2026-12-22.
 **Source:** [ADR 0063](../decisions/0063-slice-5-in-four-parts.md), 5c's row, and points 4, 5 and 8. The owner on 2026-12-22:
 "Shown, editable", "Ready, draft switch", "Every 10 min while open" and "Delete if unchanged".
 **Decision:** [ADR 0076](../decisions/0076-slice-5c-pull-requests-and-checks.md). R-088 and PIA 0005 are for the owner after

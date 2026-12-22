@@ -101,7 +101,7 @@ legal review needed
 - **Conditions:** infosec reviews feature 0036; the title and body are shown and editable before every opening (owner,
   "Shown, editable").
 - **Decided by:** Gareth Hughes, 2026-12-22, through his four answers for 5c, on top of ADR 0063's GitHub token ("This is fine for
-  now, and needs to be a backup option anyway"). This assessment was written on his behalf, pending his review.
+  now, and needs to be a backup option anyway"). This assessment was written on his behalf and confirmed by him on 2026-12-22 ("Confirm both").
 
 ## Review
 

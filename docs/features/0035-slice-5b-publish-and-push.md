@@ -62,7 +62,7 @@ first and remembered per project.
   - otherwise the remotes list: the only remote, or `origin`;
   - otherwise unavailable, with a reason (no remote, or several and none chosen).
   - An upstream branch of another name than the local branch is unavailable (`upstream_name_differs`; amended while
-    building, ADR 0075 point 2, pending the owner). An upstream of `.` or a URL is passed over.
+    building, ADR 0075 point 2, confirmed by the owner 2026-12-22). An upstream of `.` or a URL is passed over.
   - Unavailable codes (each needs a sentence, DQ-244): `no_remote`, `several_remotes`, `upstream_name_differs`, `detached`,
     `not_on_branch`, `no_commits`, `invalid_name`, `git_unavailable`, `repository_unsupported`, `timed_out`, `failed`.
   - The panel's switch caption names it: "To origin, as saffron/…" (WsDone's subtitle shape, DQ-244).

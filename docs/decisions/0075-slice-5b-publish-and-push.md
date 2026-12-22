@@ -47,7 +47,7 @@ only for the push.
      2. otherwise, the only remote;
      3. otherwise, `origin`, to a branch of the same name.
    - With several remotes, no upstream and no `origin`, push is unavailable, and a sentence says to set an upstream.
-   - *Amended while building (2026-12-21, decided on record, pending the owner):* an upstream whose `merge` branch has
+   - *Amended while building (2026-12-21, decided on record; confirmed by the owner 2026-12-22, "Keep"):* an upstream whose `merge` branch has
      another name than the local branch (for example `feature` tracking `origin/main`) makes push unavailable
      (`upstream_name_differs`), as git's own `push.default=simple` refuses it. Saffron never pushes to a branch of another
      name. An upstream that is the repository itself (`.`) or a URL is passed over. The reviewer of stream A found the

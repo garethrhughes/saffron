@@ -71,7 +71,7 @@ legal review needed
 - **Decision:** proceed
 - **Conditions:** infosec reviews feature 0035
 - **Decided by:** Gareth Hughes, 2026-12-21, "go for it" for slice 5b, whose push the owner set as "use the git system
-  credentials" (ADR 0063); this assessment was written on their behalf, pending their review.
+  credentials" (ADR 0063); this assessment was written on their behalf and confirmed by them on 2026-12-22 ("Confirm both").
 
 ## Review
 
