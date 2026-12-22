@@ -267,6 +267,33 @@ public sealed class RuntimePinTests : IAsyncDisposable
         Provider.Spawns.ShouldBe(2 + 3 + 3 + 2);
     }
 
+    /// <summary>
+    /// Issue #38 (spawn contract 12): Use this version anyway, given under the last contract, still stands after an update that raises
+    /// it. The card does not ask again; the next send runs the check for the new contract by itself and goes on.
+    /// </summary>
+    [Fact]
+    public async Task An_untested_version_already_allowed_stays_allowed_under_a_new_contract()
+    {
+        Provider.Resolution = FakeProvider.Resolved(FakeProvider.Pin(version: "9.9.9"));
+        Provider.RuntimeContractVersion = 11;
+        await _fixture.StartAsync();
+        await _fixture.Engine.Providers.AllowUntestedRuntimeAsync(Fake, Token);
+        int before = Provider.Preflights.Count;
+
+        Provider.RuntimeContractVersion = 12;
+        await _fixture.RestartAsync();
+
+        ProviderCard updated = await CardAsync();
+        updated.Connection.ShouldBe(ProviderConnection.Connected);
+        updated.Runtime!.Trust.ShouldBe(RuntimeTrust.NotChecked);
+        await _fixture.RunThreadAsync("After the update");
+        Provider.Requests.ShouldHaveSingleItem().RuntimeUntestedAllowed.ShouldBeTrue();
+        Provider.Preflights.Count.ShouldBe(before + 1);
+        RuntimeSetting stored = StoredSetting();
+        (stored.UntestedAllowed, stored.ContractVersion, stored.Preflight).ShouldBe((true, 12, PreflightOutcome.Passed));
+        (await CardAsync()).Runtime!.Trust.ShouldBe(RuntimeTrust.Trusted);
+    }
+
     [Fact]
     public async Task Two_turns_that_find_the_preflight_due_share_one_run()
     {

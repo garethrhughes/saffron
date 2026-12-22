@@ -113,11 +113,17 @@ public static class StreamLineParser
                 _ => new OtherLine(),
             };
         }
-        catch (JsonException)
+        catch (Exception failure) when (IsUnreadable(failure))
         {
             return new UnparseableLine();
         }
     }
+
+    /// <summary>
+    /// Not JSON, or JSON holding half a surrogate pair, which the reader accepts and then throws
+    /// <see cref="InvalidOperationException"/> for when its text is asked for (issue #38).
+    /// </summary>
+    private static bool IsUnreadable(Exception failure) => failure is JsonException or InvalidOperationException;
 
     /// <summary>The line's <c>type</c>, or null when it is not a JSON object with one.</summary>
     public static string? TypeOf(string line)
@@ -128,7 +134,7 @@ public static class StreamLineParser
             using JsonDocument document = JsonDocument.Parse(line);
             return document.RootElement.ValueKind == JsonValueKind.Object ? Text(document.RootElement, "type") : null;
         }
-        catch (JsonException)
+        catch (Exception failure) when (IsUnreadable(failure))
         {
             return null;
         }

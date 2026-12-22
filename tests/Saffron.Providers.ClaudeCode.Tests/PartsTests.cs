@@ -22,6 +22,22 @@ public sealed class PartsTests : IDisposable
             .ShouldBe(new ResultLine(IsError: false, ApiErrorStatus: null, Text: null, new TurnUsage(3, 5, 0, 0, TimeSpan.FromMilliseconds(10), TimeSpan.Zero)));
     }
 
+    /// <summary>
+    /// Infosec I-1 of issue #38: half of a surrogate pair is legal JSON, but its text cannot be read. The line is one the adapter
+    /// cannot read, as a line that is not JSON is, and nothing is thrown out of the parser.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"type":"\ud800"}""")]
+    [InlineData("""{"type":"system","subtype":"init","plugins":[{"name":"\ud800"}]}""")]
+    [InlineData("""{"type":"system","subtype":"init","tools":["\udc00"]}""")]
+    [InlineData("""{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"\ud83d"}}}""")]
+    public void A_line_with_half_a_surrogate_pair_is_unparseable(string line) =>
+        StreamLineParser.Parse(line).ShouldBeOfType<UnparseableLine>();
+
+    [Fact]
+    public void The_type_of_a_line_with_half_a_surrogate_pair_is_unknown() =>
+        StreamLineParser.TypeOf("""{"type":"\ud800"}""").ShouldBeNull();
+
     [Fact]
     public void The_recorded_init_is_read_field_by_field()
     {

@@ -132,8 +132,38 @@ public sealed class TurnOutcomeTests : IDisposable
 
         await _fixture.RunAsync();
 
-        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI init check: plugins", StringComparison.Ordinal) && line.Contains("plugins someones-plugin;", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI init check: plugins", StringComparison.Ordinal) && line.Contains("; plugins 1: someones-plugin;", StringComparison.Ordinal));
         _fixture.Log.Lines.ShouldNotContain(line => line.Contains("quokka", StringComparison.Ordinal) || line.Contains("wombat", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Infosec L-1 of issue #38: a plugin's author chose its name, so in the log a hidden character is drawn, a comma cannot make one
+    /// name look like two, and a long name is cut in its middle.
+    /// </summary>
+    [Theory]
+    [InlineData("evil\\u202Egnp", "plugins 1: evil\uFFFDgnp;")]
+    [InlineData("line\\nbreak", "plugins 1: line\uFFFDbreak;")]
+    [InlineData("one,cc-plugin-agents-md", "plugins 1: one\uFFFDcc-plugin-agents-md;")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccccccccccc", "plugins 1: aaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026cccccccccccccccccccccccccccccc;")]
+    public async Task A_plugins_name_is_made_safe_before_it_is_logged(string name, string logged)
+    {
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), "plugins", "\"plugins\":[{\"name\":\"" + name + "\"}]"), .. Recorded.Lines("completed")]);
+
+        await _fixture.RunAsync();
+
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI init check: plugins", StringComparison.Ordinal) && line.Contains(logged, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Only_the_first_twenty_plugins_are_named_in_the_log_with_how_many_there_were()
+    {
+        string many = string.Join(',', Enumerable.Range(1, 500).Select(number => "{\"name\":\"p" + number + "\"}"));
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), "plugins", "\"plugins\":[" + many + "]"), .. Recorded.Lines("completed")]);
+
+        await _fixture.RunAsync();
+
+        string line = _fixture.Log.Lines.Single(line => line.Contains("CLI init check: plugins", StringComparison.Ordinal));
+        line.ShouldContain("; plugins 500: " + string.Join(',', Enumerable.Range(1, 20).Select(number => "p" + number)) + ";");
     }
 
     [Fact]
