@@ -296,7 +296,7 @@ public static class PlaceSentences
         if (prompt.SettingsInProject)
         {
             // Owner, 2026-12-23. Provisional: no frame draws it. The branch stays, so its commits are not lost and need no row.
-            rows.Add([new DialogRun("Your git settings file, or a file it includes, is in this project, where an agent could change it. So Saffron deletes the worktree's folder without git, and its branch stays.")]);
+            rows.Add([new DialogRun("Your git settings file, or a file it includes, is in this project, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/). So Saffron deletes the worktree's folder without git, and its branch stays.")]);
         }
 
         if (prompt.ChangesUnknown)
