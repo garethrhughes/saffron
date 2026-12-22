@@ -97,10 +97,12 @@ internal sealed partial class OwnRepositories(ILogger logger, int mostEntries, T
 
     public override void Ended(bool byItself)
     {
-        Dictionary<Identity, Remembered> own = [];
-        long ended = Now;
+        // Otherwise what was known before is left exactly as it was: not looked at, nothing added. The next start compares every
+        // entry with it, so whatever the command, or anyone, changed is protected.
         if (byItself && _started is long started && _search is not null)
         {
+            Dictionary<Identity, Remembered> own = [];
+            long ended = Now;
             try
             {
                 int left = mostEntries;
@@ -114,16 +116,17 @@ internal sealed partial class OwnRepositories(ILogger logger, int mostEntries, T
                         own[identity] = new Remembered(path, look, before - left);
                     }
                 }
+
+                _remembered = own;
+                Kept(logger, own.Count, (Now - ended) / 1_000_000);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or SandboxStartException)
             {
-                own = [];
+                // Not all looked at: what was known before stays, as above.
             }
         }
 
-        _remembered = own;
         Looking();
-        Kept(logger, own.Count, (Now - ended) / 1_000_000);
     }
 
     private long Now => (time.GetUtcNow() - DateTimeOffset.UnixEpoch).Ticks * 100;

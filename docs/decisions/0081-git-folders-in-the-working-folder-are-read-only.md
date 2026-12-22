@@ -97,8 +97,11 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
 10. **Proposed: a thread's own repositories stay its own.** In a thread in the Scratchpad or in its whole worktree, later commands may change,
     move and remove a git folder, a `.git` file or a bare repository that one of the thread's commands made (`OwnRepositories`):
     - It is the thread's own if its identity (device, inode, time of birth) was not there when the command started, it was born after that,
-      and the command ended by itself with a known status. After a timeout, a Stop, a refusal or a lost status the thread is taken to have
-      none at all. Where the file system keeps no time of birth, it has none. No program can set that time, or the time of a change.
+      and the command ended by itself with a known status. After a timeout, a Stop, a refusal or a lost status
+      nothing that command made is the thread's, then or later, and what was known before it is left exactly as it was: the next start
+      compares it as always, so one nothing touched stays the thread's, and one the stopped command touched, even by git refreshing its
+      index, is read-only until the user removes it. The same holds when Saffron's own look after a command fails. Where the file system
+      keeps no time of birth, the thread has none. No program can set that time, or the time of a change.
     - It stays so only while nothing else changes it: every entry in it by path, kind, mode, device, inode, size, and the times of its content
       and of its last change. No content is read. Looked at after each command before the folder is let go, and again as the next one starts,
       while the folder is held. At most 5,000 entries for all the thread's own together; those past that, in order of path, are protected.
@@ -110,7 +113,8 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
     - Words (provisional). Strict threads' agents are told: "A git repository left in this folder by an earlier command can't be changed,
       moved or removed by a later one. Make and remove it in the same command, or put it in /tmp for that command. Otherwise, ask the user to
       remove it." The others': "Only the working folder can be written, and no git folder in it but one that this thread's own commands made
-      and nothing else has changed since".
+      and nothing else has changed since", and "If a repository this thread made has become read-only, use another folder or ask the user to
+      remove it."
 
 ## Cost
 
@@ -146,10 +150,11 @@ protected ones, having no mounts: 20 take 25 ms, not 43 ms; 100 take 75 ms, not 
   fixture cleared and made again, a new project committed to, moved and removed, and FetchContent configured twice and its build folder
   removed all work in a worktree or the Scratchpad (`OwnRepositoryProbeTests`, with CMake; `cargo new`'s shape made with `git init`).
 - **What point 10 can get wrong.** A repository the user, or another program, clones or makes in the worktree or the Scratchpad while a
-  command of the thread runs is taken for the thread's own, and a change they make meanwhile to one that is: later commands can write it and
-  read its settings and reflogs whole, a token in an address included. The same holds of a change made in the moment between Saffron's look
-  and the command's start. The other way round, anything that writes to such a repository between commands, such as an editor or a prompt
-  that refreshes git's index, makes it read-only again until the user removes it.
+  command of the thread runs is taken for the thread's own, and a change they make meanwhile to one that is. **The thread's next command can
+  then change or delete that repository, with every commit in it**, not only read its settings and reflogs whole, a token in an address
+  included. The same holds of a change made in the moment between Saffron's look and the command's start. The other way round, anything that
+  writes to such a repository between commands, such as an editor or a prompt that refreshes git's index, makes it read-only again until the
+  user removes it.
 - **A command can itself leave a `.git` link**, by mistake or on purpose. Every later command of the thread is then refused, and only the user can
   remove the link: the file tools remove nothing.
 - A folder above a nested repository cannot be renamed, and a rename or hard link across its edge fails with "Invalid cross-device link";

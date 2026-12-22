@@ -76,7 +76,8 @@ public abstract class ThreadRepositories
 {
     /// <summary>
     /// A command given this ended, everything of it included, and its folder is still held. <paramref name="byItself"/>: it ran to its
-    /// own end and its status is known; otherwise nothing is remembered any more.
+    /// own end and its status is known; otherwise nothing it made is remembered, and what was known before is left as it was, to be compared with
+    /// what is there as the next command starts.
     /// </summary>
     public abstract void Ended(bool byItself);
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
@@ -300,36 +301,99 @@ public sealed class OwnRepositoryProbeTests : IDisposable
         await ShouldBeProtectedAsync();
     }
 
-    [Fact]
-    public async Task After_a_timeout_nothing_is_the_threads()
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("stop")]
+    [InlineData("lost status")]
+    public async Task After_a_command_that_did_not_end_by_itself_only_what_nothing_touched_is_still_the_threads(string ending)
     {
-        // Whenever the time is up, what an earlier command made is no longer the thread's.
-        await MadeAsync("make new");
-        CommandResult late = await _rig.Runner.RunAsync(_policy, "exec sleep infinity", _rig.Work, TimeSpan.FromMilliseconds(50), live: null, Stop);
-        late.TimedOut.ShouldBeTrue();
+        // The command keeps writing in one, and makes one, until it is ended; the user changes one in place and replaces another meanwhile.
+        const string All = "for r in kept changed theirs replaced made; do touch $r/.git/x 2>/dev/null && echo $r; done; echo end";
+        using Clock clock = new();
+        CommandRunner runner = new(_rig.Sandbox, NullLogger.Instance) { Time = clock };
+        SandboxPolicy policy = Thread(runner);
+        await MadeAsync("for r in kept changed theirs replaced; do make $r; done", policy, runner);
+        using (Process pipe = Process.Start("mkfifo", [At("go")]))
+        {
+            await pipe.WaitForExitAsync(Stop);
+        }
 
-        await ShouldBeProtectedAsync();
-    }
-
-    [Fact]
-    public async Task After_a_stop_nothing_is_the_threads()
-    {
+        string work = Make + "make made; (while :; do echo x > changed/.git/w; done) & until test -s changed/.git/w; do :; done; echo made; read -r _ < go; kill -9 $PPID";
+        ulong head = Posix.Lstat(At("theirs/.git/HEAD"))!.Value.Inode;
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Stop);
-        await Should.ThrowAsync<OperationCanceledException>(() => _rig.Runner.RunAsync(
-            _policy, Make + "make new; echo made; exec sleep infinity", _rig.Work, SandboxRig.HangGuard, text => WhenMade(text, stop.Cancel), stop.Token));
+        Task<CommandResult> running = runner.RunAsync(policy, work, _rig.Work, SandboxRig.HangGuard, text => WhenMade(text, () =>
+        {
+            byte[] same = File.ReadAllBytes(At("theirs/.git/HEAD"));
+            using (FileStream inPlace = new(At("theirs/.git/HEAD"), FileMode.Open, FileAccess.Write))
+            {
+                inPlace.Write(same);
+            }
 
-        await ShouldBeProtectedAsync();
+            Directory.Delete(At("replaced"), recursive: true);
+            Repository("replaced");
+            switch (ending)
+            {
+                case "timeout":
+                    clock.TimeIsUp();
+                    break;
+                case "stop":
+                    stop.Cancel();
+                    break;
+                default:
+                    File.WriteAllText(At("go"), "go\n");
+                    break;
+            }
+        }), stop.Token);
+        if (ending == "stop")
+        {
+            await Should.ThrowAsync<OperationCanceledException>(() => running);
+        }
+        else
+        {
+            CommandResult ended = await running;
+            (ended.TimedOut, ended.IsError).ShouldBe((ending == "timeout", true));
+        }
+
+        Posix.Lstat(At("theirs/.git/HEAD"))!.Value.Inode.ShouldBe(head);
+
+        // The second comes after a command that ended well.
+        (await RunAsync(All, policy, runner)).Kept.ShouldBe("kept\nend\n");
+        (await RunAsync(All, policy, runner)).Kept.ShouldBe("kept\nend\n");
     }
 
     [Fact]
-    public async Task After_a_lost_status_nothing_is_the_threads()
+    public async Task After_a_refused_command_all_but_what_the_user_changed_are_still_the_threads()
     {
-        // Every shell of the command and Saffron's own around it is killed: no line says how it ended.
-        CommandResult lost = await RunAsync(Make + "make new; kill -9 $PPID");
-        lost.TimedOut.ShouldBeFalse();
-        lost.IsError.ShouldBeTrue();
+        const string All = "for r in kept theirs; do touch $r/.git/x 2>/dev/null && echo $r; done; echo end";
+        await MadeAsync("make kept; make theirs");
+        Directory.CreateDirectory(At("bad"));
+        Directory.CreateSymbolicLink(At("bad/.git"), "/nowhere");
+        (await RunAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.GitFolderUnsafe);
+        File.Delete(At("bad/.git"));
+        await File.AppendAllTextAsync(At("theirs/.git/config"), "[a]\n", Stop);
 
-        await ShouldBeProtectedAsync();
+        (await RunAsync(All)).Kept.ShouldBe("kept\nend\n");
+        (await RunAsync(All)).Kept.ShouldBe("kept\nend\n");
+    }
+
+    [Fact]
+    public void After_a_look_that_failed_what_was_known_before_is_known_still_and_nothing_new()
+    {
+        OwnRepositories own = new(NullLogger.Instance, mostEntries: 1000, TimeProvider.System);
+        own.Looking();
+        own.Begin(() => [At("older/.git")]);
+        WrittenLater(At("started"));
+        SandboxRig.Git(_rig.Work, "init", "-q", "older");
+        own.Ended(byItself: true);
+        own.Looking();
+        own.IsOwn(At("older/.git")).ShouldBeTrue();
+        own.Begin(() => throw new IOException("not to be listed"));
+        SandboxRig.Git(_rig.Work, "init", "-q", "newer");
+
+        own.Ended(byItself: true);
+        own.Looking();
+
+        (own.IsOwn(At("older/.git")), own.IsOwn(At("newer/.git"))).ShouldBe((true, false));
     }
 
     [Fact]
@@ -441,6 +505,50 @@ public sealed class OwnRepositoryProbeTests : IDisposable
         await MadeAsync("make new", _rig.Policy);
 
         await ShouldBeProtectedAsync(_rig.Policy);
+    }
+
+    /// <summary>A command's time is up only when <see cref="TimeIsUp"/> says so.</summary>
+    private sealed class Clock : TimeProvider, IDisposable
+    {
+        private readonly ConcurrentQueue<Timer> _timers = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Timer timer = new(() => callback(state)) { Due = dueTime };
+            _timers.Enqueue(timer);
+            return timer;
+        }
+
+        public void TimeIsUp()
+        {
+            foreach (Timer timer in _timers.Where(timer => timer.Due != Timeout.InfiniteTimeSpan))
+            {
+                timer.Ring();
+            }
+        }
+
+        public void Dispose() => _timers.Clear();
+
+        private sealed class Timer(Action ring) : ITimer
+        {
+            public TimeSpan Due { get; set; }
+
+            public void Ring() => ring();
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                Due = dueTime;
+                return true;
+            }
+
+            public void Dispose() => Due = Timeout.InfiniteTimeSpan;
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private sealed class SetTime : TimeProvider

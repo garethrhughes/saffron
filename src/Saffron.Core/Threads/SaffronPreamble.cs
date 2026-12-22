@@ -60,13 +60,14 @@ public static class SaffronPreamble
     /// command asks for the network, and to use it once; and (feature 0025, AC-13) that the user's package registries are usually
     /// reachable through the proxy the environment already sets (never a promise, infosec I-2).
     /// </summary>
-    public const string Sandbox = SandboxLead + "and no git folder already in it" + SandboxTail;
+    public const string Sandbox = SandboxLead + "and no git folder already in it" + SandboxHides + SandboxOutput;
 
     /// <summary>
     /// <see cref="Sandbox"/> for a thread that keeps the repositories its commands make (ADR 0081, the proposed rule; provisional words).
     /// </summary>
     public const string SandboxOwnRepositories =
-        SandboxLead + "and no git folder in it but one that this thread's own commands made and nothing else has changed since" + SandboxTail;
+        SandboxLead + "and no git folder in it but one that this thread's own commands made and nothing else has changed since" + SandboxHides
+        + " If a repository this thread made has become read-only, use another folder or ask the user to remove it." + SandboxOutput;
 
     /// <summary>
     /// For every other thread (ADR 0081; provisional words): My checkout and a project in a subfolder of its repository, where what a
@@ -84,9 +85,9 @@ public static class SaffronPreamble
         + "network: true to run, with your reason in description; the user approves each time. Prefer one restore with the network, "
         + "then build and test without it. Only the working folder can be written, ";
 
-    private const string SandboxTail =
-        "; the rest of the machine is read-only, and the home folder and the machine's services are hidden. Command output is already cut "
-        + "to fit, so do not pipe it through tail or head.";
+    private const string SandboxHides = "; the rest of the machine is read-only, and the home folder and the machine's services are hidden.";
+
+    private const string SandboxOutput = " Command output is already cut to fit, so do not pipe it through tail or head.";
 
     /// <summary>Before the project's named commands (AC-6).</summary>
     public const string ProjectCommandsLead = "This project names its commands; prefer them to build and test:";

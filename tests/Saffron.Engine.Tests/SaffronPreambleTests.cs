@@ -204,6 +204,8 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         string strict = SaffronPreamble.For(null, new PreambleContext([], null));
 
         keeps.ShouldContain("and no git folder in it but one that this thread's own commands made and nothing else has changed since; the rest of the machine");
+        keeps.ShouldContain(" are hidden. If a repository this thread made has become read-only, use another folder or ask the user to remove it. Command output ");
+        strict.ShouldNotContain("has become read-only");
         keeps.ShouldNotContain("already in it");
         keeps.ShouldNotContain(SaffronPreamble.LeftRepository);
         strict.ShouldContain("and no git folder already in it; the rest of the machine");
