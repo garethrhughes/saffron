@@ -170,6 +170,7 @@ public sealed class PushPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
         _harness.World.Commits.Requests.Single().Request.Push.ShouldBeTrue();
+        _harness.World.Commits.Requests.Single().Request.PushShown.ShouldBe(ToOrigin.Shown);
         _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.PushedLine)).ShouldBe((true, "Pushed to origin as saffron/provider-interface"));
     }
 
@@ -207,12 +208,12 @@ public sealed class PushPanelTests : IDisposable
     [Fact]
     public async Task Push_pushes_the_commit_the_panel_showed_and_says_where_it_went()
     {
-        await ShowAsync(NothingToCommit(ToOrigin));
+        await ShowAsync(NothingToCommit(ToOrigin with { Host = "github.com" }));
 
         await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
-        _harness.World.Commits.Pushes.Single().ShouldBe(new PushRequest(Thread, Head));
+        _harness.World.Commits.Pushes.Single().ShouldBe(new PushRequest(Thread, Head) { Shown = new PushShown("origin", Branch, Branch, "github.com", LocalFolder: false) });
         _harness.Ui.Run(() => _panel.PushedLine).ShouldBe("Pushed to origin as saffron/provider-interface");
     }
 

@@ -93,6 +93,9 @@ public sealed record CommitRequest(ThreadId Thread, string Tree, string Message)
     /// </summary>
     public bool Push { get; init; }
 
+    /// <summary>For <see cref="Push"/>: as <see cref="PushRequest.Shown"/>.</summary>
+    public PushShown? PushShown { get; init; }
+
     /// <summary>
     /// "Commit, push and open PR" (feature 0036, AC-7): once the commit is made and pushed, the pull request is opened from exactly this
     /// text, as <see cref="IPullRequestService.OpenAsync"/> opens it. Only with <see cref="Push"/>; never after Commit without review.
@@ -391,9 +394,18 @@ public enum StepRanStatus
 /// </param>
 public sealed record PushRequest(ThreadId Thread, string Commit)
 {
+    /// <summary>
+    /// Where the panel said the push goes (<see cref="PushFacts.Shown"/>): refused with <see cref="PushRefusal.DestinationChanged"/>, sending
+    /// nothing, when it would now go elsewhere. Null compares nothing: only for a caller that showed no destination.
+    /// </summary>
+    public PushShown? Shown { get; init; }
+
     /// <summary>"Push and open PR" (feature 0036, AC-7): once pushed, the pull request is opened from exactly this text.</summary>
     public PullRequestEdit? PullRequest { get; init; }
 }
+
+/// <summary>The destination as the panel shows it (<see cref="PushFacts"/>), handed back with the press so that what was read is what is done.</summary>
+public sealed record PushShown(string? Remote, string? Branch, string? DestinationBranch, string? Host, bool LocalFolder);
 
 /// <summary>Why a thread's branch has no push destination (feature 0035, AC-5; DQ-244 gives each its sentence).</summary>
 public enum PushUnavailable
@@ -477,6 +489,9 @@ public sealed record PushFacts(
 
     /// <summary>There is a destination and something to send: the panel offers the push.</summary>
     public bool CanPush => Unavailable == PushUnavailable.None && SomethingToPush;
+
+    /// <summary>What the panel shows of the destination: hand it back in <see cref="PushRequest.Shown"/>.</summary>
+    public PushShown Shown => new(Remote, Branch, DestinationBranch, Host, LocalFolder);
 
     /// <summary>No destination, as for a thread with no commit to offer.</summary>
     public static PushFacts None { get; } = new(PushUnavailable.NoCommitPlace, null, null, null, null, SomethingToPush: false, UpstreamSet: false);

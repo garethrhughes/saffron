@@ -346,6 +346,7 @@ public static class CommitSentences
             PullRequestRefusal.ThreadWorking => "The thread is working; open the pull request when it has finished.",
             PullRequestRefusal.Cancelled => "You cancelled opening the pull request.",
             PullRequestRefusal.HiddenCharacters => "The title or body holds a hidden character, such as a direction mark. Remove it to open the pull request.",
+            PullRequestRefusal.DestinationChanged => "The remote now leads to another repository than the one shown here. Nothing was opened. Check it, then open the pull request again.",
             PullRequestRefusal.TitleEmpty => "Write a title to open the pull request.",
             PullRequestRefusal.TitleTooLong => "The title is longer than 256 characters. Shorten it to open the pull request.",
             PullRequestRefusal.BodyTooLong => "The body is longer than 64 KiB. Shorten it to open the pull request.",

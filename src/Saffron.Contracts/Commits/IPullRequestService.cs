@@ -89,6 +89,15 @@ public sealed record PullRequestText(string Title, string Body, string? BodyFrom
 /// <summary>What the user asks to open: the editor's exact text, and whether it opens as a draft.</summary>
 public sealed record PullRequestEdit(string Title, string Body, bool Draft)
 {
+    /// <summary>
+    /// The host the panel named (<see cref="PullRequestFacts.Host"/>). With <see cref="Repository"/>: when the remote now leads elsewhere,
+    /// nothing is pushed or opened. Null compares nothing: only for a caller that showed none.
+    /// </summary>
+    public string? Host { get; init; }
+
+    /// <summary>The repository the panel named (<see cref="PullRequestFacts.Repository"/>).</summary>
+    public string? Repository { get; init; }
+
     /// <summary>The flag only: never the text.</summary>
     public override string ToString() => $"PullRequestEdit {{ Draft = {Draft} }}";
 }
@@ -325,6 +334,9 @@ public enum PullRequestRefusal
 
     /// <summary>The body is longer than <see cref="PullRequestText.MostBodyCharacters"/>.</summary>
     BodyTooLong,
+
+    /// <summary>The remote now leads to another repository than the panel named: nothing was sent.</summary>
+    DestinationChanged,
 
     Failed,
 }

@@ -112,7 +112,7 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         // Infosec over feature 0035, L-3: Commit without review never pushes, whatever the request says.
-        PushResult? push = request.Push && !waived ? await PushCoreAsync(entry, committed.Commit.Commit, cancellationToken).ConfigureAwait(false) : null;
+        PushResult? push = request.Push && !waived ? await PushCoreAsync(entry, committed.Commit.Commit, request.PushShown, request.PullRequest, cancellationToken).ConfigureAwait(false) : null;
 
         // Feature 0036, AC-7: "Commit, push and open PR" opens it once the push is made; each part stands.
         PullRequestResult? opened = push is BranchPushed && request.PullRequest is PullRequestEdit edit

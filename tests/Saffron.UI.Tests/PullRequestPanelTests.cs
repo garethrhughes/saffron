@@ -474,7 +474,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
-        _harness.World.Commits.Requests.Single().Request.PullRequest.ShouldBe(new PullRequestEdit("My own title", "Line one\n\tLine two", Draft: true));
+        _harness.World.Commits.Requests.Single().Request.PullRequest.ShouldBe(new PullRequestEdit("My own title", "Line one\n\tLine two", Draft: true) { Host = "github.com", Repository = "octo-org/hello.world" });
     }
 
     [Fact]
@@ -499,7 +499,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
-        _harness.World.Commits.Pushes.Single().PullRequest.ShouldBe(new PullRequestEdit("Put model calls behind a Provider", "Core asks the provider for its models.", Draft: false));
+        _harness.World.Commits.Pushes.Single().PullRequest.ShouldBe(new PullRequestEdit("Put model calls behind a Provider", "Core asks the provider for its models.", Draft: false) { Host = "github.com", Repository = "octo-org/hello.world" });
     }
 
     [Fact]
@@ -521,7 +521,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
-        _harness.World.PullRequests.Opens.Single().ShouldBe(new OpenPullRequestRequest(Thread, new PullRequestEdit("Drafted title", "Drafted body", Draft: false)));
+        _harness.World.PullRequests.Opens.Single().ShouldBe(new OpenPullRequestRequest(Thread, new PullRequestEdit("Drafted title", "Drafted body", Draft: false) { Host = "github.com", Repository = "octo-org/hello.world" }));
     }
 
     [Fact]

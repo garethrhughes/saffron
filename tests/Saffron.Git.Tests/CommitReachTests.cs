@@ -364,4 +364,30 @@ public sealed class CommitReachTests : IDisposable
         outcome.ShouldBe(new GitPushRefused(PushCodes.DestinationChanged, Reason: null));
         started.ShouldNotContain("push");
     }
+
+    [Theory]
+    [InlineData("host")]
+    [InlineData("folder")]
+    [InlineData("several")]
+    [InlineData("address")]
+    public async Task Each_part_of_where_a_push_goes_is_compared_alone(string part)
+    {
+        string repository = _sandbox.Repository();
+        _sandbox.Git(repository, "remote", "add", "origin", "https://host.invalid/a/b.git");
+        List<string> started = [];
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { Starting = (arguments, _) => started.Add(GitCommands.Subcommand(arguments) ?? string.Empty) });
+        PushDestination now = (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBeOfType<PushDestinationFound>().Destination;
+        PushDestination shown = part switch
+        {
+            "host" => now with { Host = "other.invalid" },
+            "folder" => now with { LocalFolder = true },
+            "several" => now with { SeveralPushUrls = true },
+            _ => now with { Address = null },
+        };
+
+        GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), shown, new PushOptions(RunHooks: false), Token);
+
+        outcome.ShouldBe(new GitPushRefused(PushCodes.DestinationChanged, Reason: null));
+        started.ShouldNotContain("push");
+    }
 }

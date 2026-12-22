@@ -266,6 +266,34 @@ public sealed class PublishTests : IAsyncDisposable
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("remote")]
+    [InlineData("branch")]
+    [InlineData("destination")]
+    [InlineData("host")]
+    [InlineData("folder")]
+    public async Task A_push_that_would_go_elsewhere_than_the_panel_showed_is_refused_and_sends_nothing(string part)
+    {
+        ThreadId thread = await HeldAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        PushShown now = state.Push.Shown;
+        PushShown shown = part switch
+        {
+            "remote" => now with { Remote = "upstream" },
+            "branch" => now with { Branch = "other" },
+            "destination" => now with { DestinationBranch = "other" },
+            "host" => now with { Host = "host.invalid" },
+            _ => now with { LocalFolder = !now.LocalFolder },
+        };
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, PushShown = shown }, Token)).ShouldBeOfType<Committed>();
+        PushResult alone = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { Shown = shown }, Token);
+
+        (committed.Push, alone).ShouldBe((new PushRefused(PushRefusal.DestinationChanged), new PushRefused(PushRefusal.DestinationChanged)));
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+        (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { Shown = now }, Token)).ShouldBeOfType<BranchPushed>();
+    }
+
     [Fact]
     public async Task Finish_without_publishing_completes_the_step_with_nothing_committed_or_pushed()
     {
