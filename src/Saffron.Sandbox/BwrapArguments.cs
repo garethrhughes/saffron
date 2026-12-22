@@ -19,6 +19,18 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
     public IReadOnlyList<string> Pinned { get; init; } = [];
 
     /// <summary>
+    /// ADR 0081: each git folder in the working folder as the command starts, bound read-only with the policy's own read-only
+    /// folders. The folders above them are in <see cref="Pinned"/>.
+    /// </summary>
+    public IReadOnlyList<string> GitFolders { get; init; } = [];
+
+    /// <summary>
+    /// ADR 0081: the descriptor Saffron holds for a git folder or a folder above one, by its path: that is mounted there, not what
+    /// the path leads to by then. Empty with a bwrap older than <see cref="LinuxCommandSandbox.BindsDescriptorsFrom"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> Held { get; init; } = new Dictionary<string, int>();
+
+    /// <summary>
     /// ADR 0067, point 2: each host socket a command could see, at its path in the sandbox, laid over with an empty, read-only
     /// file after every other mount, the policy's files included, so connecting to it fails.
     /// </summary>
@@ -48,7 +60,7 @@ public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOn
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
 /// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
 /// each toolchain folder the user listed bound read-only and the 0700 runtime folder made (ADR 0059); the rest of the work
-/// tree read-only; the working folder bound read-write; each read-only folder bound over it; the hidden folders inside a
+/// tree read-only; the working folder bound read-write; each read-only folder, and each git folder found in it (ADR 0081), bound over it; the hidden folders inside a
 /// shown one hidden again; then the masks, after every bind: each key store, denied folder and credential file a shown
 /// folder holds laid over with an empty one; the environment cleared and set from the policy, sorted by name; the filter
 /// from <paramref name="seccompFd"/>. Before the environment, each of the policy's files laid read-only over its path from
@@ -134,12 +146,12 @@ public static class BwrapArguments
         // it are bound: a mount point, so no command renames or removes it and the next command's mask lands where this one's did.
         foreach (string folder in mounts.Pinned.Where(folder => IsInside(folder, work) && !string.Equals(folder.TrimEnd('/'), work.TrimEnd('/'), StringComparison.Ordinal)))
         {
-            list.AddRange(["--bind", folder, folder]);
+            list.AddRange(Bound("--bind", folder, mounts.Held));
         }
 
-        foreach (string folder in policy.ReadOnlyInside.Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal))
+        foreach (string folder in policy.ReadOnlyInside.Concat(mounts.GitFolders).Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal))
         {
-            list.AddRange(["--ro-bind", folder, folder]);
+            list.AddRange(Bound("--ro-bind", folder, mounts.Held));
         }
 
         // Hidden again after the binds: a hidden folder inside the working folder, or inside a folder shown around it.
@@ -207,6 +219,12 @@ public static class BwrapArguments
         list.AddRange(arguments);
         return list;
     }
+
+    /// <summary>A folder bound onto itself: from the descriptor held for it, or by its path.</summary>
+    private static string[] Bound(string option, string folder, IReadOnlyDictionary<string, int> held) =>
+        held.TryGetValue(folder, out int descriptor)
+            ? [option + "-fd", descriptor.ToString(CultureInfo.InvariantCulture), folder]
+            : [option, folder, folder];
 
     /// <summary>The same folder as <paramref name="parent"/>, or below it.</summary>
     internal static bool IsInside(string folder, string parent)

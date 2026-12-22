@@ -62,7 +62,7 @@ public static class SaffronPreamble
         + "nothing more. The user can turn this off, and a run can go without it: if one cannot reach a registry, say so rather than "
         + "retrying. Commands have no other network. When one needs it (installing from anywhere else, for example), pass "
         + "network: true to run, with your reason in description; the user approves each time. Prefer one restore with the network, "
-        + "then build and test without it. Only the working folder can be written; the rest of the machine "
+        + "then build and test without it. Only the working folder can be written, and no git folder already in it; the rest of the machine "
         + "is read-only, and the home folder and the machine's services are hidden. Command output is already cut to fit, so do not "
         + "pipe it through tail or head.";
 

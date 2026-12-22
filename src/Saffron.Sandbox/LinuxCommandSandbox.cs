@@ -88,6 +88,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>The oldest bwrap Saffron needs (<c>--clearenv</c> came in 0.5.0).</summary>
     public static readonly Version OldestBwrap = new(0, 5, 0);
 
+    /// <summary>The first bwrap that mounts what a descriptor holds (<c>--bind-fd</c>, <c>--ro-bind-fd</c>), and checks that it did.</summary>
+    public static readonly Version BindsDescriptorsFrom = new(0, 10, 0);
+
+    private static readonly Lazy<bool> InstalledBindsDescriptors = new(() => BwrapVersion() is Version bwrap && bwrap >= BindsDescriptorsFrom);
+
+    /// <summary>
+    /// ADR 0081: git folders are mounted by descriptor. With an older bwrap they are mounted by path, checked just before, as the
+    /// policy's own read-only folders are. A test sets it.
+    /// </summary>
+    internal bool BindsDescriptors { get; init; } = InstalledBindsDescriptors.Value;
+
+    /// <summary>For tests: told once the git folders of a command have been found and are held, before bwrap is started.</summary>
+    internal Action? GitFoldersHeld { get; init; }
+
     private static readonly TimeSpan VersionWait = TimeSpan.FromSeconds(5);
 
     /// <summary>
@@ -364,7 +378,21 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         policy = ResolvConf.WithResolver(policy);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
         IReadOnlyList<string> shared = SharedFolders(_sources);
-        List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, cancellationToken);
+        string work = resolved.WorkingDirectory;
+
+        // ADR 0081: the walk for sockets also finds every git folder and every repository's settings.
+        GitFolderSearch git = new(
+            work, resolved.ReadOnlyInside, [.. resolved.Hidden.Where(folder => !BwrapArguments.IsInside(work, folder)), .. maskedFolders], [.. resolved.Files.Select(file => file.Path)]);
+        List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, cancellationToken);
+        using HeldGitFolders held = HeldGitFolders.Open(work, git.Folders());
+        if (held.Folders.Count + held.Above.Count + git.Settings.Count > GitFolderSearch.MostMounts)
+        {
+            throw new SandboxStartException(SandboxReasons.TooManyGitFolders);
+        }
+
+        GitFoldersFound(logger, held.Folders.Count, git.Settings.Count);
+        GitFoldersHeld?.Invoke();
+        resolved = resolved with { Files = [.. resolved.Files, .. git.Settings] };
         if (sockets.Count > 0)
         {
             SocketsCovered(logger, sockets.Count);
@@ -407,8 +435,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 masks.Add(SeccompProgram.Sealed("saffron-mask", []));
             }
 
-            ToolchainMounts mounts = Mounts(resolved, toolchains, maskedFolders, maskedFiles, sockets, shared) with
+            ToolchainMounts mounts = Mounts(resolved, toolchains, maskedFolders, maskedFiles, sockets, shared);
+            mounts = mounts with
             {
+                Pinned = [.. mounts.Pinned.Concat(held.Above).Distinct(StringComparer.Ordinal).OrderBy(path => path.Count(character => character == '/')).ThenBy(path => path, StringComparer.Ordinal)],
+                GitFolders = held.Folders,
+                Held = BindsDescriptors ? held.Descriptors : new Dictionary<string, int>(),
                 MaskedFiles = [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
                 CoveredSockets = [.. sockets.Select((path, index) => new MaskedFile(path, (int)masks[maskedFiles.Count + index].DangerousGetHandle()))],
 
@@ -418,7 +450,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             // ADR 0068, point 10: a network run's bwrap is started through the app's scoped mode where the kernel can scope
             // abstract sockets; elsewhere as any run, and the card has said they are reachable.
             ScopeWrapper? scoped = resolved.Network && NetworkRunsScopeAbstractSockets ? _wrapper : null;
-            return Started(resolved, mounts, filter, nothing, files, masks, program, arguments, scoped);
+            return Started(resolved, mounts, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], program, arguments, scoped);
         }
         finally
         {
@@ -454,6 +486,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ShownOverlays overlays = ToolchainFolders.Overlays(resolved, AccountHomeFolder.Value);
         List<string> maskedFolders = [.. toolchains.MaskedFolders.Concat(overlays.Folders).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         List<string> maskedFiles = [.. toolchains.MaskedFiles.Concat(overlays.Files).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+        // A file is laid only over a place the command sees: a repository whose folder is not shown has no settings to hide, and
+        // laying them would make its path in the empty folder that hides it.
+        IReadOnlyList<string> shown = BwrapArguments.For(
+            resolved with { Files = [] }, 0, [], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], SharedFolders(_sources)), "/bin/true", []);
+        resolved = resolved with
+        {
+            Files = [.. resolved.Files.Where(file => file.Path.StartsWith(OwnRun, StringComparison.Ordinal) || HostSockets.SeenAt(shown, file.Path).Contains(file.Path, StringComparer.Ordinal))],
+        };
         return (resolved, toolchains, maskedFolders, maskedFiles, overlays.OutsideHidden);
     }
 
@@ -465,7 +506,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> folders, List<string> files, _) = Planned(policy);
 
             // ADR 0067, point 2: each host socket the probe could see is laid over too, and must not be a socket inside.
-            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), CancellationToken.None);
+            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), git: null, CancellationToken.None);
             return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent)).Concat(sockets)];
         }
         catch (SandboxStartException)
@@ -520,14 +561,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// (<see cref="HostSockets.Covers"/>), and every socket file in a folder the command may write or the rest of its work
     /// tree (<see cref="SocketWalk"/>, <see cref="WalkRoots"/>). Throws <see cref="SandboxStartException"/>
     /// when any of it cannot be read or placed: the command is refused, never run with a host socket in reach.
+    /// <paramref name="git"/> is shown every folder walked (ADR 0081).
     /// </summary>
-    private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, CancellationToken cancellationToken)
+    private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> mounts = BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
         (IReadOnlyList<string> named, MountTable table) = Named(mounts, cancellationToken);
         long started = Stopwatch.GetTimestamp();
-        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, resolved.ReadOnlyAround), mounts: table, cancellationToken: cancellationToken);
+        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, resolved.ReadOnlyAround), mounts: table, git: git, cancellationToken: cancellationToken);
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         SharedFoldersWalked(logger, entries, milliseconds);
         IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, inShared);
@@ -690,12 +732,13 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     /// <summary>
     /// Where bwrap may stop because a host socket closed (issue #63): each covered socket, and each folder pinned above one, which
-    /// may go with it. A folder pinned above only a mask is not here: it cannot go with a socket.
+    /// may go with it. A folder pinned above only a mask is not here: it cannot go with a socket. And each git folder, with the
+    /// folders above it (ADR 0081): one removed or replaced since is looked for again.
     /// </summary>
     internal static IReadOnlyList<string> PlacesThatMayGo(ToolchainMounts mounts)
     {
         List<string> sockets = [.. mounts.CoveredSockets.Select(cover => cover.Path)];
-        return [.. sockets, .. mounts.Pinned.Where(folder => sockets.Any(socket => BwrapArguments.IsInside(socket, folder)))];
+        return [.. sockets, .. mounts.GitFolders, .. mounts.Pinned.Where(folder => sockets.Concat(mounts.GitFolders).Any(place => BwrapArguments.IsInside(place, folder)))];
     }
 
     /// <summary>How every line <see cref="ScopedExec"/> writes begins.</summary>
@@ -837,7 +880,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             readOnly = [.. readOnly.Where(entry => BwrapArguments.IsInside(entry, work))];
         }
 
-        List<SandboxFile> files = [.. policy.Files.Select(file => Laid(file, work)).OfType<SandboxFile>()];
+        List<SandboxFile> files = [.. policy.Files.Select(file => Laid(file, work, readOnly)).OfType<SandboxFile>()];
         return policy with { WorkingDirectory = work, ReadOnlyInside = [.. readOnly.Distinct(StringComparer.Ordinal)], Hidden = hidden, ReadOnlyAround = around, Files = files };
     }
 
@@ -869,9 +912,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>
     /// Where a policy's file is laid (R-054 b, issue #2). One in the sandbox's own <c>/run</c> as it is. A host file by the
     /// path the kernel reaches, links followed (they are the user's, outside the working folder): left out when it is not a
-    /// regular file there; one in the working folder, which a command could change, is <see cref="SandboxReasons.ProtectedPathUnsafe"/>.
+    /// regular file there; one in the working folder, which a command could change, is <see cref="SandboxReasons.ProtectedPathUnsafe"/>,
+    /// unless it is in a folder bound read-only there (a My checkout's own <c>.git/config</c>).
     /// </summary>
-    private static SandboxFile? Laid(SandboxFile file, string work)
+    private static SandboxFile? Laid(SandboxFile file, string work, IReadOnlyList<string> readOnly)
     {
         if (file.Path.StartsWith(OwnRun, StringComparison.Ordinal))
         {
@@ -883,7 +927,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             return null;
         }
 
-        return BwrapArguments.IsInside(resolved, work) ? throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe) : file with { Path = resolved };
+        return BwrapArguments.IsInside(resolved, work) && !readOnly.Any(folder => BwrapArguments.IsInside(resolved, folder)) ? throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe) : file with { Path = resolved };
     }
 
     /// <summary>The path of <paramref name="entry"/> below <paramref name="folder"/> ("" for the folder itself), or null when it is not inside it.</summary>
@@ -1044,6 +1088,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     // ADR 0067, point 2: the count only, never a path.
     [LoggerMessage(EventId = 7004, Level = LogLevel.Debug, Message = "Shared folders walked for sockets: {Entries} entries in {Milliseconds} ms")]
     private static partial void SharedFoldersWalked(ILogger logger, int entries, long milliseconds);
+
+    // ADR 0081: the counts only, never a path.
+    [LoggerMessage(EventId = 7005, Level = LogLevel.Debug, Message = "Git folders bound read-only in a command: {Count}; settings files laid over: {Settings}")]
+    private static partial void GitFoldersFound(ILogger logger, int count, int settings);
 
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);

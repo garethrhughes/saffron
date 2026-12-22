@@ -272,6 +272,15 @@ public static class SandboxReasons
     public const string FolderTooLarge = "folder_too_large";
 
     /// <summary>
+    /// ADR 0081: a git folder inside the thread's folder cannot be made read-only: a <c>.git</c> is a link, or a <c>.git</c> file
+    /// cannot be read or leads through one. The command is refused; the next is checked again.
+    /// </summary>
+    public const string GitFolderUnsafe = "git_folder_unsafe";
+
+    /// <summary>ADR 0081: the thread's folder holds more git repositories than one command's sandbox protects. The command is refused.</summary>
+    public const string TooManyGitFolders = "too_many_git_folders";
+
+    /// <summary>
     /// ADR 0068, point 10 (infosec R2-1): the kernel can keep a network run from abstract sockets, but Saffron could not start
     /// it scoped (no scoped mode, or the mode refused). The network run is refused, never run unscoped; ordinary runs go on.
     /// </summary>
@@ -293,6 +302,14 @@ public static class SandboxMessages
     /// <summary>Feature 0023, round 3: the walk's limit, accepted by the owner. The row and the agent read the same sentence.</summary>
     private const string FolderTooLargeText =
         "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
+    private const string GitFolderUnsafeText =
+        "Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
+    private const string TooManyGitFoldersText =
+        "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.";
 
     /// <summary>PLACEHOLDER wording (issue #63). The row and the agent read the same sentence.</summary>
     private const string HostSocketsClosingText =
@@ -349,6 +366,8 @@ public static class SandboxMessages
         SandboxReasons.ProtectedPathUnsafe =>
             "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work.",
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
+        SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
         SandboxReasons.ScopeUnavailable =>
             "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
         SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
@@ -374,6 +393,8 @@ public static class SandboxMessages
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
         SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
+        SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.SelfTestNeverEnds => SelfTestNeverEndsText,

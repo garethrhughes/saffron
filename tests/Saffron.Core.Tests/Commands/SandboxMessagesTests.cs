@@ -14,6 +14,20 @@ public sealed class SandboxMessagesTests
             .ShouldBe("Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.");
     }
 
+    [Theory]
+    [InlineData(
+        SandboxReasons.GitFolderUnsafe,
+        "Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.")]
+    [InlineData(
+        SandboxReasons.TooManyGitFolders,
+        "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.")]
+    public void A_git_folder_that_cannot_be_protected_is_said_plainly(string reason, string message)
+    {
+        // ADR 0081: about this folder, never "commands can't run on this machine".
+        SandboxMessages.For(reason).ShouldBe(message);
+        SandboxMessages.Cause(reason).ShouldBe(message);
+    }
+
     [Fact]
     public void A_host_socket_refusal_names_the_program_holding_it_and_says_it_can_be_closed()
     {

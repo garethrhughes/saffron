@@ -168,7 +168,7 @@ public static class CommandPolicy
     ];
 
     /// <summary>
-    /// R-054 option (b): in a worktree thread, the main repository's config (in <paramref name="commonDirectory"/>) is shown
+    /// R-054 option (b), ADR 0081: the config of a thread's repository (in <paramref name="commonDirectory"/>) is shown
     /// to commands as only what <see cref="RepositoryConfigKept"/> keeps, so a token in a remote URL, a header or a helper
     /// cannot be read; git status, log and diff still work. A config that cannot be read is covered all the same.
     /// </summary>

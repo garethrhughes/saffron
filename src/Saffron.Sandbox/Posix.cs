@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Saffron.Core.Commands;
 
 namespace Saffron.Sandbox;
@@ -68,6 +69,7 @@ internal static unsafe partial class Posix
     private const int CloseOnExec = 0x80000;
     private const int ReadOnly = 0;
     private const int NonBlocking = 0x800;
+    private const int PathOnly = 0x200000;
     private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x8000 : 0x20000;
     private static readonly int DirectoryOnly = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x4000 : 0x10000;
 
@@ -249,10 +251,16 @@ internal static unsafe partial class Posix
     public static byte[]? ReadRegularFile(string path, int largest)
     {
         ArgumentNullException.ThrowIfNull(path);
+        return ReadRegularFileAt(AtCurrentDirectory, System.Text.Encoding.UTF8.GetBytes(path), largest);
+    }
+
+    /// <summary>As <see cref="ReadRegularFile"/>, for the entry <paramref name="name"/> in the folder open at <paramref name="folder"/>.</summary>
+    public static byte[]? ReadRegularFileAt(int folder, byte[] name, int largest)
+    {
         int descriptor;
-        fixed (byte* bytes = Terminated(System.Text.Encoding.UTF8.GetBytes(path)))
+        fixed (byte* bytes = Terminated(name))
         {
-            descriptor = openat(AtCurrentDirectory, bytes, ReadOnly | NoFollow | CloseOnExec | NonBlocking, 0);
+            descriptor = openat(folder, bytes, ReadOnly | NoFollow | CloseOnExec | NonBlocking, 0);
         }
 
         if (descriptor < 0)
@@ -297,6 +305,26 @@ internal static unsafe partial class Posix
         finally
         {
             _ = close(descriptor);
+        }
+    }
+
+    /// <summary>
+    /// A handle on the entry <paramref name="name"/> itself (<c>O_PATH</c>: a link is not followed, nothing of it is read), in the
+    /// folder <paramref name="parent"/> holds, or an absolute path when that is null; null when there is none.
+    /// </summary>
+    public static SafeFileHandle? OpenPath(SafeFileHandle? parent, string name)
+    {
+        fixed (byte* bytes = Terminated(System.Text.Encoding.UTF8.GetBytes(name)))
+        {
+            int descriptor = openat(parent is null ? AtCurrentDirectory : (int)parent.DangerousGetHandle(), bytes, PathOnly | NoFollow | CloseOnExec, 0);
+            GC.KeepAlive(parent);
+            if (descriptor >= 0)
+            {
+                return new SafeFileHandle(descriptor, ownsHandle: true);
+            }
+
+            int error = Marshal.GetLastPInvokeError();
+            return error is NoSuchEntry or NotAFolder ? null : throw new IOException("openat failed.", error);
         }
     }
 

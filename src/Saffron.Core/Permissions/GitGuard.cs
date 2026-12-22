@@ -20,7 +20,8 @@ public enum GitGuardVerdict
 
 /// <summary>
 /// Refuses commit, push and pull requests, and refuses when unsure (feature 0004, section 6.2; AC-5; D-23 to D-25; review B).
-/// Pure, and **not the lock**: the sandbox's read-only git folders (section 5.3) and no network are. What the guard
+/// Pure, and **not the lock**: the sandbox's read-only git folders are (section 5.3; ADR 0081), with no network, unless the
+/// user approved the run with it (ADR 0068): that run may reach a forge, with any credential it can read (R-003). What the guard
 /// guarantees is narrower: a command it calls Plain names git only as the literal word <c>git</c> (no path) in top-level
 /// command words; holds no assignment of any variable, no builtin that changes the shell's state (<c>export</c>,
 /// <c>unset</c>, <c>source</c>, <c>alias</c>, <c>hash</c>, <c>exec</c> and the rest of <see cref="StateBuiltins"/>) and no

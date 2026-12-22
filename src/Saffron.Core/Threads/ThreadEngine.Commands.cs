@@ -228,8 +228,8 @@ internal sealed partial class ThreadEngine
             Registries = Registries?.Current ?? [],
         };
 
-        // R-054 option (b): a worktree's commands read the main repository's config only as the settings git needs.
-        return kind == FolderKind.Worktree && commonDirectory is not null ? Commands.CommandPolicy.HidingRepositoryConfig(policy, commonDirectory) : policy;
+        // R-054 option (b), ADR 0081: commands read their repository's config only as the settings git needs, in every kind of folder.
+        return commonDirectory is not null ? Commands.CommandPolicy.HidingRepositoryConfig(policy, commonDirectory) : policy;
     }
 
     /// <summary>
