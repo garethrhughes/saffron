@@ -145,14 +145,14 @@ owner's own check among them. Now:
    - Text: plain characters, single and double quotes, comments outside `$( … )`, `$name`, `$1`, `$?`, `$#`, `$@`, `$*`, `${name}`, `${1}`,
      `${?}`, `${#}`, `${#name}`, a plain default or pattern (`${x:-a}`, `${x%b*}`), `${PIPESTATUS[0]}` with a number, and `$( … )` read the
      same way. No backslash but a line continuation after a blank and `\n` in double quotes; no backquotes, `$(( ))`, `${x@P}`, `${!x}`, `$' '`, here-document, `<( )`, function, array or `case`.
-   - Structure: `;`, line breaks, `&`, `&&`, `||`, `|`, `( )`, `{ }`, `if`, `while`, `until`, `for … in`, and redirections to or from a
-     file.
+   - Structure: `;`, line breaks, `&`, `&&`, `||`, `|`, `( )`, `{ }`, `if`, `while`, `until`, `for … in`, redirections to or from a
+     file, and `2>&1`, `>&2` and `1>&2`; no other `>&`, no `|&`.
    - Assignments: on their own, to a lower-case name, as no such name but `histchars` and `auto_resume` is a setting of bash's (those, `npm_…` and upper-case names are unsure); never
      before a command, as MSBuild reads any variable as a property.
    - `[` and `test` with one, two or three words after any `!`, the operator written out, no `-v`, `-R`, `-a` or `-o`, and each operand
      one word. bash does not evaluate an operand there, even of `-eq`. `printf` with its format written out, no option, no `%n`.
-   - `echo`, `true`, `false`, `:`, `cd`, `pwd`, `exit`, `return`, `break`, `continue`, `set -euo pipefail`, and `cat`, `head`, `tail`, `wc`, `ls`,
-     `cut`, `tr`, `basename`, `dirname`, `realpath`, `readlink`, `stat`, `date`, `sleep`, `seq`, `mkdir`, `rmdir`, `touch`, `rm`, `tee` and
+   - `echo`, `true`, `false`, `:`, `cd`, `pwd`, `exit`, `return`, `break` and `continue` with nothing, a number or `$?`,
+     `set -euo pipefail`, and `cat`, `head`, `tail`, `wc`, `ls`, `cut`, `tr`, `basename`, `dirname`, `realpath`, `readlink`, `stat`, `date`, `sleep`, `seq`, `mkdir`, `rmdir`, `touch`, `rm`, `tee` and
      `mktemp` with any arguments; the other reading programs only in the forms
      [0072](0072-allow-reading-and-builds-for-a-thread.md) lists; `cp`, `mv`, `ln` and `chmod` with plain words. Any listed command may
      follow `timeout <duration>`.
@@ -166,7 +166,8 @@ owner's own check among them. Now:
    safely.
 4. **The limits accepted.** The reader sees the command, not what a listed program goes on to run: a project's own scripts, targets and
    packages; packages it fetches (`npm install x`, `go run x@latest`); a program or setting named in an option (`go test -exec=x`,
-   `npm test --node-options=x`); a file the command itself wrote and then ran (`printf … > a.mjs; node a.mjs`); or git, when a listed
+   `npm test --node-options=x`); a file the command itself wrote and then ran (`printf … > a.mjs; node a.mjs`); a program file that is itself an
+   interpreter and runs its input (`dotnet` with `fsi.dll`, `node` with `npx-cli.js`); or git, when a listed
    program runs it itself (`npm install` of a git address, `go build`). A command with neither a test nor a group is
    read exactly as before, so `env $G push` alone still says nothing.
 5. **The guard is not the lock.** It says what a command is about; the sandbox is the lock: the thread's own git folders are
@@ -176,7 +177,7 @@ The allowance for reading and builds (0072) has a reader of its own, which refus
 still asked about each time.
 
 Checked by `GitGuardTests`, which holds every form the review found, puts every command the guard refuses beside a test and in a group,
-and so holds those forms fixed. By hand, 5,404 commands newly let through, made by cutting up and joining those forms, were run twice
-each in bash with a stand-in `git`, and none reached it; of those the first version let through, 342 did. The build programs themselves were not started with a stand-in, so what is said of their
+and so holds those forms fixed. By hand, 3,534 commands newly let through, made by cutting up and joining those forms, were run three times
+each in bash with a stand-in `git`, and none reached it; of those the first version let through, 329 did. The build programs themselves were not started with a stand-in, so what is said of their
 arguments is from how they read them. The random comparison made for the first version is no evidence for any of this: it did not
 build the forms that got through.

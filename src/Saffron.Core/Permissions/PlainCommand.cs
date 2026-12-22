@@ -24,7 +24,7 @@ internal sealed partial class PlainCommand
     private static readonly HashSet<string> AnyArguments = new(StringComparer.Ordinal)
     {
         "echo", "true", "false", ":", "cd", "pwd", "cat", "head", "tail", "wc", "ls", "cut", "tr", "basename", "dirname", "realpath", "readlink",
-        "stat", "date", "sleep", "seq", "mkdir", "rmdir", "touch", "rm", "tee", "mktemp", "exit", "return", "break", "continue",
+        "stat", "date", "sleep", "seq", "mkdir", "rmdir", "touch", "rm", "tee", "mktemp",
     };
 
     /// <summary>
@@ -109,7 +109,11 @@ internal sealed partial class PlainCommand
                     // and is refused as a word.
                     _at += 2;
                     continue;
-                case '\n' or ';':
+                case '\n':
+                    EndCommand();
+                    _at++;
+                    continue;
+                case ';' when Next(1) is not (';' or '&' or '|'):
                     EndCommand();
                     _at++;
                     continue;
@@ -121,9 +125,16 @@ internal sealed partial class PlainCommand
                     }
 
                     continue;
-                case '&' or '|':
+                case '&' when Next(1) is not ('|' or ';'):
                     EndCommand();
-                    _at++;
+                    _at += Next(1) == '&' ? 2 : 1;
+                    continue;
+                case '|' when Next(1) is not ('&' or ';'):
+                    EndCommand();
+                    _at += Next(1) == '|' ? 2 : 1;
+                    continue;
+                case '1' or '2' or '>' when Duplicate().Match(_text, _at) is { Success: true } duplicate:
+                    _at += duplicate.Length;
                     continue;
                 case '(' when words.Count == 0 && Next(1) != '(':
                     _at++;
@@ -204,7 +215,7 @@ internal sealed partial class PlainCommand
         return read;
     }
 
-    /// <summary><c>&lt; file</c>, <c>&gt; file</c>, <c>&gt;&gt; file</c>, <c>&gt;| file</c>, <c>&gt;&amp; file</c> and <c>&gt;&amp;1</c>; nothing else that starts with either.</summary>
+    /// <summary><c>&lt; file</c>, <c>&gt; file</c>, <c>&gt;&gt; file</c>, and <c>&gt;| file</c>; nothing else that starts with either.</summary>
     private bool Redirection()
     {
         char first = Next();
@@ -214,9 +225,13 @@ internal sealed partial class PlainCommand
             return Target();
         }
 
-        _at += Next() is '>' or '|' or '&' ? 1 : 0;
+        _at += Next() is '>' or '|' ? 1 : 0;
         return Target();
     }
+
+    /// <summary>One output sent where the other goes, only as these are written: bash ends <c>&gt;&amp;-</c> at the dash and reads on.</summary>
+    [GeneratedRegex(@"\G(2>&1|1?>&2)(?=[ \t\n;&|)]|\z)", RegexOptions.CultureInvariant)]
+    private static partial Regex Duplicate();
 
     private bool Target()
     {
@@ -432,7 +447,7 @@ internal sealed partial class PlainCommand
             }
 
             if (words[0].Written == "for"
-                && (words.Count < 2 || !OrdinaryName().IsMatch(words[1].Written)
+                && (words.Count < 3 || words[2].Written != "in" || !OrdinaryName().IsMatch(words[1].Written)
                     || SpecialNames.Contains(words[1].Written)))
             {
                 return false;
@@ -465,13 +480,15 @@ internal sealed partial class PlainCommand
                 return true;
             case "[":
                 _hasTestOrGroup = true;
-                return arguments.Count > 0 && arguments[^1].Text == "]" && IsPlainTest([.. arguments.SkipLast(1)]);
+                return arguments.Count > 0 && arguments[^1] is { IsLiteral: true, Text: "]" } && IsPlainTest([.. arguments.SkipLast(1)]);
             case "test":
                 return IsPlainTest(arguments);
             case "printf":
                 return arguments.Count > 0 && arguments[0].IsLiteral && PlainFormat().IsMatch(arguments[0].Text);
             case "set":
                 return PlainSet().IsMatch(string.Join(' ', arguments.Select(argument => argument.Written)));
+            case "exit" or "return" or "break" or "continue":
+                return arguments.Count == 0 || (arguments.Count == 1 && (arguments[0].Written == "$?" || arguments[0].Written.All(char.IsAsciiDigit)));
             case "cp" or "mv" or "ln" or "chmod":
                 return arguments.All(argument => IsPlainArgument(argument));
             case "make":
@@ -537,8 +554,8 @@ internal sealed partial class PlainCommand
     [GeneratedRegex(@"^(-j[0-9]+|[A-Za-z0-9_.][A-Za-z0-9_./-]*)\z", RegexOptions.CultureInvariant)]
     private static partial Regex PlainTarget();
 
-    /// <summary>Its input, by a path: what is there is text the command could have made.</summary>
-    [GeneratedRegex(@"(^|/)(dev|proc)/", RegexOptions.CultureInvariant)]
+    /// <summary>Its input, by a path or as <c>-</c>: what is there is text the command could have made.</summary>
+    [GeneratedRegex(@"^-\z|(^|[=:/])(dev|proc)/", RegexOptions.CultureInvariant)]
     private static partial Regex IsStream();
 
     /// <summary>A format of text and the usual conversions; never one that starts as an option, nor <c>%n</c>, which names a variable.</summary>
