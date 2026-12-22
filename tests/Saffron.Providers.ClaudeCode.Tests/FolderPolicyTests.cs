@@ -290,6 +290,10 @@ public sealed class FolderPolicyTests
         FolderToolPolicy.Target($$"""{"pattern":"x","glob":"{{pattern}}"}""", Checkout).Length.ShouldBe(200);
     }
 
+    [Fact]
+    public void Every_version_listed_as_tested_was_seen_to_leave_git_folders_out() =>
+        ClaudeCodeProvider.TestedVersions.ShouldAllBe(version => ClaudeCodeProvider.LeavesOutGitFolders(version));
+
     /// <summary>ADR 0081: seen to run a Grep with the input Saffron answers with; on any other only file types are searched.</summary>
     [Theory]
     [InlineData("2.1.332", "*", ToolVerdict.Allowed)]
@@ -299,13 +303,15 @@ public sealed class FolderPolicyTests
     [InlineData("2.1.353", "*", ToolVerdict.Allowed)]
     [InlineData("2.1.354", "*", ToolVerdict.Allowed)]
     [InlineData("2.1.355", "src/**", ToolVerdict.Allowed)]
-    [InlineData("2.1.356", "*", ToolVerdict.Repository)]
-    [InlineData("2.1.356", "src/**", ToolVerdict.Repository)]
-    [InlineData("2.1.356", "!*.md", ToolVerdict.Repository)]
+    [InlineData("2.1.356", "*", ToolVerdict.SearchUnproven)]
+    [InlineData("2.1.356", "src/**", ToolVerdict.SearchUnproven)]
+    [InlineData("2.1.356", "Makefile", ToolVerdict.SearchUnproven)]
+    [InlineData("2.1.356", ".git/config", ToolVerdict.Repository)]
+    [InlineData("2.1.356", "!*.md", ToolVerdict.SearchUnproven)]
     [InlineData("2.1.356", "**/*.cs", ToolVerdict.Allowed)]
     [InlineData("2.1.356", "*.{ts,tsx}", ToolVerdict.Allowed)]
     [InlineData("2.1.356", null, ToolVerdict.Allowed)]
-    [InlineData("2.1.333", "*", ToolVerdict.Repository)]
+    [InlineData("2.1.333", "*", ToolVerdict.SearchUnproven)]
     public void A_grep_filter_other_than_file_types_needs_a_version_seen_to_leave_git_folders_out(string version, string? glob, ToolVerdict expected)
     {
         FolderPolicy folder = InCheckout with { FiltersProven = ClaudeCodeProvider.LeavesOutGitFolders(version) };

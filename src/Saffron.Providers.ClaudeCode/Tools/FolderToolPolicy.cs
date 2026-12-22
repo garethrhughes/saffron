@@ -110,7 +110,7 @@ public static class FolderToolPolicy
         // ADR 0081: a CLI not seen to take the changed filter may search git folders with the one it was called with.
         if (name == "Grep" && !folder.FiltersProven && Text(root, "glob") is string glob && !string.IsNullOrWhiteSpace(glob) && !NamesFileTypes(glob))
         {
-            return ToolVerdict.Repository;
+            return ToolVerdict.SearchUnproven;
         }
 
         if (name is not ("Edit" or "Write") || Text(root, "file_path") is not string written)

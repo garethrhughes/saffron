@@ -44,6 +44,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>
     /// The CLI versions seen to run a Grep with the input Saffron answers its permission request with, git folders left out (ADR 0081).
     /// On any other a Grep whose filter is not of file types only is refused.
+    /// Trying it is part of adopting a version (M-B7; feature 0003, section 12).
     /// </summary>
     private static readonly string[] FilterChangeSeen = ["2.1.332", "2.1.334", "2.1.335", "2.1.347", "2.1.353", "2.1.354", "2.1.355"];
 

@@ -82,7 +82,9 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    input, so every Grep with a `glob` is allowed with ` !.git` after it: the search runs, in a clean project too, without git folders.
    Proven with CLI 2.1.332, 2.1.334, 2.1.335 (the three Saffron lists as tested), 2.1.347, 2.1.353, 2.1.354 and 2.1.355, each with its own
    ripgrep and a stand-in for the model on the machine. **On any other version** a Grep with a `glob` that is not of file types only is refused,
-   in the words below, until that version is tried and joins the list (`ClaudeCodeProvider.LeavesOutGitFolders`). Core decides that input, and
+   until that version is tried (M-B7, [feature 0003](../features/0003-slice-2b-permissions.md), section 12) and joins the list
+   (`ClaudeCodeProvider.LeavesOutGitFolders`). The agent is told (provisional): "Saffron hasn't checked this version of Claude Code for this
+   kind of search, so it was refused. Name file types in it, as in **/*.cs." Core decides that input, and
    the call's row shows it: "alpha in * !.git" (provisional); after file types only, where it changes nothing, the row leaves ` !.git` out; of a
    long one the pattern is cut, not the filter. A glob that starts with `!` says what to leave out, and is not refused for naming `.git`. The CLI checks a changed input against the tool's schema and refuses one it can't read. **If a CLI ignored the change**,
    a result that names a file in a git folder is a breach: the turn is killed, the result not shown and the session dropped, as for any call that

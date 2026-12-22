@@ -91,8 +91,8 @@ public sealed class BridgedTurnTests : IDisposable
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest() with { Runtime = _fixture.Pin("2.1.999"), RuntimeUntestedAllowed = true });
 
-        _fixture.Host.Requests.Single(request => request.Tool == "Grep").Verdict.ShouldBe(ToolVerdict.Repository);
-        events.OfType<ToolCallStarted>().Single(call => call.Name == "Grep").Verdict.ShouldBe(ToolVerdict.Repository);
+        _fixture.Host.Requests.Single(request => request.Tool == "Grep").Verdict.ShouldBe(ToolVerdict.SearchUnproven);
+        events.OfType<ToolCallStarted>().Single(call => call.Name == "Grep").Verdict.ShouldBe(ToolVerdict.SearchUnproven);
     }
 
     private static IEnumerable<string> WithFilter(IEnumerable<string> lines) =>
