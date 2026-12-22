@@ -28,7 +28,9 @@ its format.md, and follow the steps it gives for creating, updating or reviewing
   - a draft in the project's `.saffron/drafts/`: a workflow meant for every project goes there as `<file>.yml`, as
     you cannot reach the home folder. Saffron never loads that folder. Return the draft's path as `path`, and say in
     `summary` that it is to be moved to `~/.saffron/workflows/`;
-  - a new entry in the project's `.saffron/commands.yml`, when a `run` step needs a command it does not have. Only add
+  - a new entry in the project's `.saffron/commands.yml`, when a `run` step needs a command the project does not have.
+    `install`, `build`, `lint`, `test` and `check` need not be in the file: Saffron may have found them itself, and a line
+    there takes the place of the one it found, so add one of those only when the task asks for that command line. Only add
     a new name; never change or remove an existing command. Say in `summary` that you changed that file and what you
     added.
 - Never write a project workflow with the file name of one of Saffron's own or a home workflow unless the task names

@@ -13,7 +13,7 @@ Beside this file:
 - `format.md`: the format as Saffron reads and runs it. Every block, its fields, conditions, references, the types an
   agent returns, where files live and which one wins.
 - `review.md`: the checklist a workflow must pass.
-- `examples/`: whole workflows that load, and the `commands.yml` one of them needs.
+- `examples/`: whole workflows that load, and a `commands.yml` that shows how that file is written.
 
 Read `format.md` before you write or judge a workflow. Do not guess at a field or a block: if `format.md` does not name
 it, Saffron refuses it.
@@ -42,9 +42,13 @@ Rules for every task:
    hyphens. A workflow meant for every project belongs in `~/.saffron/workflows/`, which you may not be able to
    reach: write it to the project's `.saffron/drafts/<file>.yml` instead, which Saffron never loads, and say it is to
    be moved to `~/.saffron/workflows/`.
-7. A `run` step that names `project.commands.<name>` needs that name in the project's `.saffron/commands.yml`, unless
-   it is `optional: true`. When the name is not there, add it, and say that you did, or make the step optional when the
-   workflow should work without it. When it is there already, use it as it is.
+7. A `run` step may name `project.commands.<name>`. When the name is in the project's `.saffron/commands.yml`, use it as
+   it is. When it is not:
+   - `install`, `build`, `lint`, `test` and `check` need not be there: Saffron finds them itself for many projects, and
+     you cannot see which. Name the command and say it is not in the file. Do not add it unless the task asks for that
+     command line: a line in the file takes the place of the one Saffron found.
+   - Any other name must be there: add it, and say that you did.
+   - Make the step `optional: true` when the workflow should work without the command.
 8. Go through `review.md`, and fix what it finds.
 
 ## Update a workflow
@@ -53,7 +57,8 @@ Rules for every task:
    "Where files live"), and the project's `.saffron/commands.yml` when a `run` step names one of its commands.
 2. Make the change the task asks for, and nothing else.
 3. Keep every reference valid. Each id a step reads must still exist; each field it reads must still be one that step
-   returns; each command a `run` step names must still be in `commands.yml`. When you rename an id, rename every
+   returns; each command a `run` step names must still be in `commands.yml`, or be one Saffron may find
+   itself (step 7 above). When you rename an id, rename every
    `<id>.<field>`, every `<id> is skipped` and every `show:` entry that uses it.
 4. Go through `review.md`, and fix what it finds.
 
