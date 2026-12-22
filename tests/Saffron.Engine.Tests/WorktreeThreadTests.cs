@@ -223,6 +223,31 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_worktree_that_could_be_neither_finished_nor_removed_is_still_owed_a_removal()
+    {
+        await StartWithRepositoryAsync();
+        _fixture.Git.AddFailure = WorktreeCodes.HooksReachTree;
+        _fixture.Git.AddLeavesItsFolder = true;
+
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(SendBlock.WorktreeHooks));
+
+        await _fixture.Store.FlushAsync(Token);
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["1"]);
+    }
+
+    [Theory]
+    [InlineData(WorktreeCodes.FiltersReachTree, SendBlock.WorktreeFilters)]
+    [InlineData(WorktreeCodes.ProgramLeftOut, SendBlock.WorktreeProgramLeftOut)]
+    public async Task A_worktree_refused_for_a_filter_says_which_reason(string code, SendBlock block)
+    {
+        await StartWithRepositoryAsync();
+        _fixture.Git.AddFailure = code;
+
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(block));
+    }
+
+    [Fact]
     public async Task A_worktree_refused_for_the_users_hooks_says_so_keeps_the_draft_and_leaves_nothing_pending()
     {
         // Issue #48.

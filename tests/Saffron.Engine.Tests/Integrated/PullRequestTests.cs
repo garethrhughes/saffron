@@ -891,6 +891,21 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_filter_of_the_users_an_agent_could_change_keeps_the_worktree_after_the_merge_and_says_its_changes_were_not_checked()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        _world.PlainGit(_world.Repository, "config", "--global", "filter.mine.clean", Path.Combine(_world.Repository, "filter.sh"));
+
+        await KeptAsync(thread, MergeWatchStatus.KeptFiltersReachTree);
+        DeletionPrompt prompt = await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token);
+
+        (prompt.ChangesUnknown, prompt.RemovalRefused).ShouldBe((true, false));
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+    }
+
+    [Fact]
     public async Task A_configuration_refused_after_the_checks_deletes_nothing()
     {
         Host.DefaultState = PullRequestState.Merged;

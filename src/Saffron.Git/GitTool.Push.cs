@@ -379,8 +379,8 @@ public sealed partial class GitTool
                 continue;
             }
 
-            string? file = origin is not null && origin.StartsWith(FileOrigin, StringComparison.Ordinal) ? origin[FileOrigin.Length..] : null;
-            if (file is not null && (!Path.IsPathFullyQualified(file) || trees.Contains(file)))
+            string? file = FileOf(origin);
+            if (InTree(file, trees))
             {
                 return (TreeReach.Configuration, null);
             }
@@ -424,9 +424,12 @@ public sealed partial class GitTool
 
     private const string FileOrigin = "file:";
 
-    private static readonly string[] ProgramKeys = ["core.sshcommand", "core.askpass", "core.gitproxy", "gpg.program", "gpg.ssh.defaultkeycommand"];
+    /// <summary>The file an entry came from; null for one that is from no file, or whose origin was not asked for.</summary>
+    private static string? FileOf(string? origin) => origin is not null && origin.StartsWith(FileOrigin, StringComparison.Ordinal) ? origin[FileOrigin.Length..] : null;
 
-    private static readonly string[] FilterVariables = ["clean", "smudge", "process"];
+    private static bool InTree(string? file, AgentTrees trees) => file is not null && (!Path.IsPathFullyQualified(file) || trees.Contains(file));
+
+    private static readonly string[] ProgramKeys = ["core.sshcommand", "core.askpass", "core.gitproxy", "gpg.program", "gpg.ssh.defaultkeycommand"];
 
     private static bool IsIncludePath(string key) =>
         (key.StartsWith("include.", StringComparison.OrdinalIgnoreCase) || key.StartsWith("includeif.", StringComparison.OrdinalIgnoreCase))
@@ -434,7 +437,7 @@ public sealed partial class GitTool
 
     /// <summary>A filter driver's command: <c>filter.&lt;name&gt;.clean</c>, <c>smudge</c> or <c>process</c>.</summary>
     private static bool IsFilterProgramKey(string key) =>
-        key.StartsWith("filter.", StringComparison.OrdinalIgnoreCase) && FilterVariables.Contains(key[(key.LastIndexOf('.') + 1)..], StringComparer.OrdinalIgnoreCase);
+        key.StartsWith("filter.", StringComparison.OrdinalIgnoreCase) && GitConfigScan.FilterVariables.Contains(key[(key.LastIndexOf('.') + 1)..], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A key whose value is a program git may run on a commit or a push: by its section and its last part, as git reads it.</summary>
     private static bool IsProgramKey(string key)

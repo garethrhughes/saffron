@@ -221,12 +221,19 @@ internal sealed partial class ThreadEngine
         }
         catch (GitOperationException failure)
         {
-            await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+            // A hook that came after the first look refuses the clean-up too: what is left is removed at a later start, by this record.
+            if (!Directory.Exists(path))
+            {
+                await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+            }
+
             WorkspaceNotMade(logger, failure.Code);
             return new ThreadRefused(failure.Code switch
             {
                 "base_gone" => SendBlock.BaseBranchGone,
                 WorktreeCodes.HooksReachTree => SendBlock.WorktreeHooks,
+                WorktreeCodes.FiltersReachTree => SendBlock.WorktreeFilters,
+                WorktreeCodes.ProgramLeftOut => SendBlock.WorktreeProgramLeftOut,
                 _ => SendBlock.WorktreeFailed,
             });
         }

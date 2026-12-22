@@ -108,4 +108,10 @@ public enum SendBlock
     /// change what it runs. Nothing is left behind and the draft is kept.
     /// </summary>
     WorktreeHooks,
+
+    /// <summary>As <see cref="WorktreeHooks"/>, for a filter of the user's git configuration that checking the files out would run.</summary>
+    WorktreeFilters,
+
+    /// <summary>No worktree was made: a filter's program was not found, and Saffron had left folders of the PATH out where an agent could put one.</summary>
+    WorktreeProgramLeftOut,
 }

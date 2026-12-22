@@ -242,6 +242,9 @@ public enum MergeWatchStatus
 
     /// <summary>"Saffron couldn't check the pull request": <see cref="MergeWatchLine.Problem"/> says why. It tries again next time.</summary>
     CouldNotCheck,
+
+    /// <summary>Merged, and a filter of the user's git configuration is where an agent can change it, so the worktree was not checked for changes: everything kept.</summary>
+    KeptFiltersReachTree,
 }
 
 /// <param name="Problem">For <see cref="MergeWatchStatus.CouldNotCheck"/>: the code; else null.</param>

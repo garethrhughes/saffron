@@ -41,6 +41,12 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
     /// <summary>The <c>hook.&lt;name&gt;.command</c> values of <see cref="HasConfigHooks"/>, as written. Never logged.</summary>
     public IReadOnlyList<string> HookCommands { get; init; } = [];
 
+    /// <summary>
+    /// Every filter's <c>clean</c>, <c>smudge</c> and <c>process</c> that names a program, in any scope but Saffron's own command line, with
+    /// the file it came from when the scan asked for origins. Never logged.
+    /// </summary>
+    public IReadOnlyList<ConfigEntry> FilterPrograms { get; init; } = [];
+
     /// <summary>The repository's own scopes define one of those hooks: never so in a snapshot store, which is Saffron's (issue #48).</summary>
     public bool RepositoryHasConfigHooks { get; init; }
 }
@@ -70,6 +76,9 @@ public static class GitConfigScan
 
     private static readonly HashSet<string> RepositoryScopes = new(StringComparer.Ordinal) { "local", "worktree" };
     private static readonly HashSet<string> UserScopes = new(StringComparer.Ordinal) { "system", "global" };
+
+    /// <summary>The variables of a filter driver that name a program.</summary>
+    internal static readonly string[] FilterVariables = ["clean", "smudge", "process"];
 
     private const string HookPrefix = "hook.";
     private const string HookCommandVariable = "command";
@@ -109,8 +118,10 @@ public static class GitConfigScan
         bool configHooks = false;
         bool repositoryHooks = false;
         List<string> hookCommands = [];
-        foreach ((string scope, _, string key, string? value) in entries)
+        List<ConfigEntry> filterPrograms = [];
+        foreach (ConfigEntry entry in entries)
         {
+            (string scope, _, string key, string? value) = entry;
             bool repository = RepositoryScopes.Contains(scope);
             if (scope != CommandScope && key.StartsWith(HookPrefix, StringComparison.OrdinalIgnoreCase))
             {
@@ -133,6 +144,11 @@ public static class GitConfigScan
                 int last = key.LastIndexOf('.');
                 if (last > FilterPrefix.Length)
                 {
+                    if (scope != CommandScope && !string.IsNullOrEmpty(value) && FilterVariables.Contains(key[(last + 1)..], StringComparer.OrdinalIgnoreCase))
+                    {
+                        filterPrograms.Add(entry);
+                    }
+
                     string driver = key[FilterPrefix.Length..last];
                     if (repository && !drivers.Contains(driver, StringComparer.Ordinal))
                     {
@@ -170,6 +186,7 @@ public static class GitConfigScan
             UserExcludesFile = excludesFile,
             HasConfigHooks = configHooks,
             HookCommands = hookCommands,
+            FilterPrograms = filterPrograms,
             RepositoryHasConfigHooks = repositoryHooks,
         };
     }
