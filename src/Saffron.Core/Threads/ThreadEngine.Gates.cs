@@ -171,7 +171,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn).ConfigureAwait(false))
+        if (!await MoveWrittenAsync(entry, written, undo, turn).ConfigureAwait(false))
         {
             return SendBlock.NotSaved;
         }
@@ -200,6 +200,29 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
+    /// As <see cref="HeldStepWrittenAsync"/>, for a move from a workflow's question or to one: when the store refused it, a view that was
+    /// opened meanwhile is shown the thread as it was again (issue #76).
+    /// </summary>
+    private async Task<bool> MoveWrittenAsync(ThreadEntry entry, ValueTask written, RoundsUndo undo, ActiveTurn? turn)
+    {
+        if (await HeldStepWrittenAsync(entry, written, undo.Apply, turn).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        using (entry.Enter())
+        {
+            Post(entry, new FailureChanged(entry.Failure));
+            Post(entry, new RoundsCardChanged(RoundsCardOf(entry)));
+            Post(entry, new GateCardChanged(entry.GateCard));
+            Post(entry, new HeaderChanged(Header(entry)));
+            Post(entry, new ComposerChanged(Composer(entry)));
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Shows a stored answer to a workflow's question, in one batch: the rows it wrote, the cards, the header and the composer.
     /// An observer that subscribed after the seqs were given out read the rows from the store.
     /// </summary>
@@ -207,6 +230,7 @@ internal sealed partial class ThreadEngine
     {
         using (entry.Enter())
         {
+            entry.QuestionUnsaved = false;
             List<ThreadDelta> changes = [];
             if (undo.HadFailure || entry.Failure is not null)
             {
@@ -254,7 +278,8 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The gate at the cursor begins (section 5): its <c>step_started</c> (step, path, round, number; no agent or model) and
-    /// its <c>request { kind: gate, step }</c>, and its card. The caller sets the state. Under the thread's lock.
+    /// its <c>request { kind: gate, step }</c>, and its card. The caller sets the state, and once the store holds the request
+    /// clears <see cref="ThreadEntry.QuestionUnsaved"/>. Under the thread's lock.
     /// </summary>
     private void EnterGate(ThreadEntry entry, ThreadWorkflow workflow, List<WriteOp> ops)
     {
@@ -269,6 +294,7 @@ internal sealed partial class ThreadEngine
         StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(RequestPayload.ForGate(gate.StepId), EventJson.Default.RequestPayload), execution);
         ops.Add(new AppendEvent(request));
         entry.GateExecution = execution;
+        entry.QuestionUnsaved = true;
         entry.GateCard = GateCardOf(workflow, gate, request.Seq, CheckOriginOf(entry));
     }
 
@@ -429,8 +455,8 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// A loop whose rounds ran out asks the user (section 4; infosec L-1 of streams A and B): its <c>request { kind:
-    /// rounds_exhausted }</c>, in the caller's command, which an answer must name. The caller sets the state. Under the
-    /// thread's lock.
+    /// rounds_exhausted }</c>, in the caller's command, which an answer must name. The caller sets the state, and once the store
+    /// holds the request clears <see cref="ThreadEntry.QuestionUnsaved"/>. Under the thread's lock.
     /// </summary>
     private void AskRounds(ThreadEntry entry, string? stepExecutionId, List<WriteOp> ops)
     {
@@ -445,6 +471,7 @@ internal sealed partial class ThreadEngine
         };
         StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(asked, EventJson.Default.RequestPayload), stepExecutionId);
         ops.Add(new AppendEvent(request));
+        entry.QuestionUnsaved = true;
         entry.RoundsRequestSeq = request.Seq;
     }
 

@@ -777,6 +777,57 @@ public sealed class PublishTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Retry_at_a_sign_off_that_failed_is_refused_while_the_threads_push_runs()
+    {
+        // Issue #76 (ADR 0069, amendment 6): the question would otherwise be asked, and its answer refused, under the push.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Signed\nsteps:\n  - agent: developer\n  - id: ok\n    gate: {}\n  - agent: reviewer\n");
+        _world.MakeRepository();
+        AddRemote();
+        string started = Path.Combine(_world.Root, "started.fifo");
+        string release = Path.Combine(_world.Root, "release.fifo");
+        MakeFifo(started);
+        MakeFifo(release);
+        StandInExecutable.Write(Path.Combine(_world.Repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\necho go > '{started}'\ncat '{release}' > /dev/null\nexit 0\n");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Gate is not null);
+            (await _world.Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+        }
+
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        // Failed at the sign-off with nothing of the user's waiting, as an earlier build left it.
+        await Fixture.Engine.StopAsync(Token);
+        Fixture.Execute("UPDATE thread SET state = 'failed', state_reason = NULL");
+        await Fixture.StartAsync();
+        Task<PushResult> pushing = Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
+        await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience.Limit, Token);
+
+        SendBlock retried;
+        try
+        {
+            retried = await _world.Threads.RetryAsync(thread, note: null, Token).WaitAsync(Patience.Limit, Token);
+        }
+        finally
+        {
+            await Task.Run(() => File.WriteAllText(release, "go\n"), Token).WaitAsync(Patience.Limit, Token);
+        }
+
+        retried.ShouldBe(SendBlock.ThreadBusy);
+        (await pushing.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<BranchPushed>();
+        (await _world.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await using ThreadView again = Fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Gate is not null);
+        Fixture.Provider.Requests.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_rounds_note_waits_across_the_stop_for_the_agent_after_it()
     {
         // Issue #36: the loop runs a command alone, so the note is for the first agent after the publish step.

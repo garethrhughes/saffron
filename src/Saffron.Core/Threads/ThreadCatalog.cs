@@ -392,8 +392,8 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public string? Notification { get; set; }
 
     /// <summary>
-    /// A turn's end moved the thread to a gate or a loop's question, and the store has not yet said it holds it (review of
-    /// stream B, Minor 1). Until then, and for good when it refuses, no card is shown and no answer is taken.
+    /// A turn's end, an answer or a Retry moved the thread to a gate or a loop's question, and the store has not yet said it holds it
+    /// (review of stream B, Minor 1; issue #76). Until then, and for good when it refuses, no card is shown and no answer is taken.
     /// </summary>
     public bool QuestionUnsaved { get; set; }
 

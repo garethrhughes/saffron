@@ -182,6 +182,11 @@ internal sealed partial class ThreadEngine(
             {
                 // The card is a projection of the events, so it is there again after a restart (section 5.2).
                 entry.Failure = await FailureFromStoreAsync(entry.Id, entry.Agent, cancellationToken).ConfigureAwait(false);
+                if (entry.Failure is { Kind: RunErrorKind.WorkflowCopyUnreadable } && FailedAt(entry) != QuestionPlace.None)
+                {
+                    // Issue #76: an earlier build could not read the copy, and this one can.
+                    entry.Failure = entry.Failure with { CanRetry = true };
+                }
             }
 
             // After the recovery, whose step_finished is the end a snapshot may still be owed for (feature 0005, section 6.1).
@@ -906,7 +911,11 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, string? note, CancellationToken cancellationToken)
     {
         bool noted = !string.IsNullOrWhiteSpace(note);
-        if (FailedAtAQuestion(entry))
+        QuestionPlace at = FailedAt(entry);
+
+        // ADR 0069, amendment 6: Retry repeats what failed: the user's message that waits at the question, or the question itself.
+        WaitingWords? waiting = at == QuestionPlace.None ? null : await WaitingWordsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+        if (at is QuestionPlace.Gate or QuestionPlace.Rounds && waiting is null)
         {
             return await AskAgainAsync(entry, noted ? note! : string.Empty, cancellationToken).ConfigureAwait(false);
         }
@@ -915,12 +924,13 @@ internal sealed partial class ThreadEngine(
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
-                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, cancellationToken).ConfigureAwait(false);
+                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, cancellationToken, waiting).ConfigureAwait(false);
         }
 
         // Issue #36: while notes wait, the session has not had the message that was to take them either.
         long lastNote = entry.Workflow is { NotesWaitForMessage: true } noting ? noting.Notes[^1].Seq : 0;
-        (long typedSeq, string? typed) = entry.Session is null || lastNote > 0 ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : default;
+        bool neverSent = waiting is { NeverSent: true };
+        (long typedSeq, string? typed) = entry.Session is null || lastNote > 0 || neverSent ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : default;
         IReadOnlyList<string>? problems = entry.Session is null ? null : await LastProblemsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
         bool hasNote = !string.IsNullOrWhiteSpace(note);
         return await ContinueAsync(
@@ -960,7 +970,7 @@ internal sealed partial class ThreadEngine(
                     return (block, hasNote ? again + "\n\n" + note : again, null);
                 }
 
-                if (current.Session is not null)
+                if (current.Session is not null && !neverSent)
                 {
                     return (block, hasNote ? note! : RetryText, null);
                 }

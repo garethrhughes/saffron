@@ -84,7 +84,7 @@ internal sealed partial class ThreadEngine
     /// stream A, Major 1).
     /// </summary>
     private async Task<SendBlock> ResumeRoundsAsync(
-        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, CancellationToken cancellationToken)
+        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, CancellationToken cancellationToken, WaitingWords? waiting = null)
     {
         // Stop runs nothing, so the provider is not checked for it.
         (RuntimeApproval? approval, SendBlock block) = answer == RoundsAnswer.Stop
@@ -143,6 +143,12 @@ internal sealed partial class ThreadEngine
                 else
                 {
                     workflow.Apply(walk, returned: null);
+                    if (waiting is WaitingWords words && !workflow.Notes.Any(note => note.Seq == words.Seq))
+                    {
+                        // ADR 0069, amendment 6: the message that failed here is in the thread already; its round takes its words now.
+                        (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(words.Seq, words.Text)], false);
+                    }
+
                     if (message is not null)
                     {
                         SayForNextAgent(entry, workflow, message, origin, ops, shown);
@@ -186,7 +192,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn).ConfigureAwait(false))
+        if (!await MoveWrittenAsync(entry, written, undo, turn).ConfigureAwait(false))
         {
             return SendBlock.NotSaved;
         }
@@ -238,26 +244,111 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    /// <summary>
-    /// ADR 0069, amendment 6: the thread is Failed where the user's answer is due, whatever made it so: at a gate, or at a loop
-    /// that asks. A loop whose file says <c>on_exhausted: fail</c> asks nothing: its card's Retry is one more round.
-    /// </summary>
-    private static bool FailedAtAQuestion(ThreadEntry entry)
+    /// <summary>Where a Failed thread's cursor waits for the user (ADR 0069, amendment 6).</summary>
+    private enum QuestionPlace
+    {
+        /// <summary>At none: the thread is not at rest Failed, or its cursor is at a step or the end.</summary>
+        None,
+
+        /// <summary>At a gate.</summary>
+        Gate,
+
+        /// <summary>At a loop that asks how to go on, or at a blocked step outside a loop.</summary>
+        Rounds,
+
+        /// <summary>At a loop whose file says <c>on_exhausted: fail</c>, which never asks: its Retry is one more round.</summary>
+        FailingLoop,
+    }
+
+    /// <summary>As <see cref="FailedPlace"/>, taking the thread's lock.</summary>
+    private static QuestionPlace FailedAt(ThreadEntry entry)
     {
         lock (entry.Gate)
         {
-            return MayAskAgain(entry);
+            return FailedPlace(entry);
         }
     }
 
-    /// <summary>As <see cref="FailedAtAQuestion"/>, under the thread's lock.</summary>
-    private static bool MayAskAgain(ThreadEntry entry) =>
-        !entry.Deleted && !PushRunning(entry) && entry is { Turn: null, State: ThreadState.Failed, Workflow: ThreadWorkflow workflow }
-        && (workflow.Gate is not null || (workflow.AwaitsRounds && entry.Failure is { Kind: not RunErrorKind.RoundsExhausted }));
+    /// <summary>
+    /// The question the thread is Failed at, from its cursor and the loop's own <c>on_exhausted</c>, never from what failed last.
+    /// Under the thread's lock.
+    /// </summary>
+    private static QuestionPlace FailedPlace(ThreadEntry entry)
+    {
+        if (entry.Deleted || PushRunning(entry) || entry is not { Turn: null, State: ThreadState.Failed, Workflow: ThreadWorkflow workflow })
+        {
+            return QuestionPlace.None;
+        }
+
+        if (workflow.Gate is not null)
+        {
+            return QuestionPlace.Gate;
+        }
+
+        return !workflow.AwaitsRounds ? QuestionPlace.None
+            : workflow.Walker.ExhaustedLoop(workflow.Frames) is { OnExhausted: OnExhausted.Fail } ? QuestionPlace.FailingLoop
+            : QuestionPlace.Rounds;
+    }
 
     /// <summary>
-    /// ADR 0069, amendment 6: Retry where the user's answer is due asks again, with a new <c>request</c>, and starts nothing: no
-    /// agent begins before the sign-off that stands before it. The note is for the next agent step to run. In one write; one the
+    /// The user's newest typed message, sent since the workflow last stopped at its question, whose turn failed. Confidential: never logged.
+    /// </summary>
+    /// <param name="NeverSent">Each turn since was refused because the copy could not be read, so no agent's session can have it.</param>
+    private readonly record struct WaitingWords(long Seq, string Text, bool NeverSent);
+
+    /// <summary>
+    /// The user's message that waits at the workflow's question, or null: none was typed after the question's <c>request</c>, or after
+    /// the <c>error</c> of a loop that fails.
+    /// </summary>
+    private async Task<WaitingWords?> WaitingWordsAsync(string threadId, CancellationToken cancellationToken)
+    {
+        long before = long.MaxValue;
+        (long Seq, string Text)? typed = null;
+        bool refused = false;
+        bool ran = false;
+        while (true)
+        {
+            IReadOnlyList<StoredEvent> page = await store.ReadEventsAsync(
+                threadId, before, UserMessagePage, [EventKinds.Message, EventKinds.Request, EventKinds.Error], cancellationToken).ConfigureAwait(false);
+            foreach (StoredEvent stored in page.Reverse())
+            {
+                if (stored.Kind == EventKinds.Message)
+                {
+                    if (typed is null && ReadPayload(stored.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User, Origin: null } message)
+                    {
+                        typed = (stored.Seq, message.Text);
+                    }
+
+                    continue;
+                }
+
+                RunErrorKind? error = stored.Kind == EventKinds.Error && ReadPayload(stored.PayloadJson, EventJson.Default.ErrorPayload) is ErrorPayload failed ? RunErrorNames.Parse(failed.Kind) : null;
+                bool asked = stored.Kind == EventKinds.Request
+                    && ReadPayload(stored.PayloadJson, EventJson.Default.RequestPayload) is { Kind: WorkflowDecisions.Gate or WorkflowDecisions.RoundsExhausted };
+                if (asked || error == RunErrorKind.RoundsExhausted)
+                {
+                    return typed is (long seq, string text) ? new WaitingWords(seq, text, NeverSent: refused && !ran) : null;
+                }
+
+                if (typed is null && error is RunErrorKind kind)
+                {
+                    refused |= kind == RunErrorKind.WorkflowCopyUnreadable;
+                    ran |= kind != RunErrorKind.WorkflowCopyUnreadable;
+                }
+            }
+
+            if (page.Count < UserMessagePage)
+            {
+                return null;
+            }
+
+            before = page[0].Seq;
+        }
+    }
+
+    /// <summary>
+    /// ADR 0069, amendment 6: Retry where the user's answer is due, with no message of theirs waiting, asks again, with a new
+    /// <c>request</c>, and starts nothing: no task begins before the sign-off that stands before it. The note is for the next agent step to run. In one write; one the
     /// store refuses leaves the thread as it was.
     /// </summary>
     private async Task<SendBlock> AskAgainAsync(ThreadEntry entry, string note, CancellationToken cancellationToken)
@@ -270,7 +361,7 @@ internal sealed partial class ThreadEngine
         List<ThreadItem> shown = [];
         using (entry.Enter())
         {
-            if (!MayAskAgain(entry) || entry.Workflow is not ThreadWorkflow workflow)
+            if (FailedPlace(entry) is not (QuestionPlace.Gate or QuestionPlace.Rounds) || entry.Workflow is not ThreadWorkflow workflow)
             {
                 return SendBlock.ThreadBusy;
             }
@@ -312,7 +403,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn: null).ConfigureAwait(false))
+        if (!await MoveWrittenAsync(entry, written, undo, turn: null).ConfigureAwait(false))
         {
             return SendBlock.NotSaved;
         }
@@ -337,6 +428,7 @@ internal sealed partial class ThreadEngine
         private readonly string? _gateExecution = entry.GateExecution;
         private readonly string? _publishExecution = entry.PublishExecution;
         private readonly long? _roundsRequest = entry.RoundsRequestSeq;
+        private readonly bool _questionUnsaved = entry.QuestionUnsaved;
         private readonly string? _notification = entry.Notification;
 
         /// <summary>The thread had a card, which the stored move takes away.</summary>
@@ -352,6 +444,7 @@ internal sealed partial class ThreadEngine
             entry.GateExecution = _gateExecution;
             entry.PublishExecution = _publishExecution;
             entry.RoundsRequestSeq = _roundsRequest;
+            entry.QuestionUnsaved = _questionUnsaved;
             entry.Notification = _notification;
             entry.Turn = null;
         }

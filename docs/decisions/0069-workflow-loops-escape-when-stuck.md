@@ -158,16 +158,27 @@ Found on the way and fixed: at a loop that begins with a command or a report, On
 "Saffron couldn't save that"; at one that begins with a sign-off, a message's or a Retry's words were neither stored nor sent; and
 the last step's header was shown a second time when a sign-off went on to a command.
 
-## Amendment 6 (accepted on record, 2026-12-23): Retry never goes past a question
+## Amendment 6 (accepted on record, 2026-12-23): Retry repeats what failed
 
 Issue #76. An older build could not read a workflow that asked before any agent had run, and left it Failed. Retry there would have
-sent the task to the first agent ahead of the sign-off.
+sent the task to the first agent ahead of the sign-off. **No task starts before the sign-off that stands before it.**
 
-1. **Retry starts no agent before the sign-off that stands before it.** On a Failed thread whose cursor is at a gate, whatever made it
-   Failed, Retry asks that gate again: a new `request`, back to Needs you. That includes a message after Stop whose turn failed: the
-   message is not sent again.
-2. **The same at a loop that asks:** Retry asks again and runs no round. `on_exhausted: fail` is unchanged: its Retry is one more round.
-3. A note typed with Retry is the user's message and waits for the next agent step to run (amendment 5, point 2). Message, cursor,
-   request and state are one write.
-4. Nothing is reopened when Saffron starts: such a thread stays Failed until Retry. A message at a gate after Stop, or in a thread
-   Failed there, still goes to the agent that ran last, or to the first in the file when none has (feature 0016, section 5).
+What Retry does on a Failed thread whose cursor is at a question, read from the cursor and the loop's own `on_exhausted`, never from the
+newest error:
+
+| Where | A message typed since the question failed | Nothing of the user's waits |
+|---|---|---|
+| A gate | Sent again, the words alone, to the agent it went to; then the gate asks again | The gate asks again; no agent starts |
+| A loop that asks, or a blocked step outside a loop | One more round with its words, as the message itself does; the question comes after it | It asks again; no round runs |
+| A loop with `on_exhausted: fail` | One more round with its words | One more round |
+
+1. As elsewhere, an agent whose session has begun is sent the fixed text and not the message; a message the unreadable copy refused never
+   reached a session, so its words are sent. Left open, as in any thread: an agent with an earlier session whose turn failed before it
+   resumed is sent the fixed text, though it never had the message.
+2. A note typed with Retry goes with what is sent again. When the question is asked again it is the user's message and waits for the next
+   agent step (amendment 5, point 2).
+3. The older build's card says the copy can't be read. Where it now reads and the cursor is at a question, the card offers Retry.
+4. Asking again is one write: message, cursor, request and state. No card shows and no answer is taken for a question the store does not
+   hold yet, whichever move led to it (a turn's end, an answer, Finish at a publish step, Retry).
+5. Nothing is reopened when Saffron starts: such a thread stays Failed until Retry. A message at a gate after Stop still goes to the agent
+   that ran last, or to the first in the file when none has (feature 0016, section 5), as the words alone.

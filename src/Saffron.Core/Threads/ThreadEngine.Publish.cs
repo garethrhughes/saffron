@@ -432,7 +432,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn).ConfigureAwait(false))
+        if (!await MoveWrittenAsync(entry, written, undo, turn).ConfigureAwait(false))
         {
             return SendBlock.NotSaved;
         }

@@ -259,6 +259,17 @@ public sealed class ReturnedRowTests : IDisposable
         RunSentences.ForFailureCard(card, _harness.Services.Providers.Words, TimeZoneInfo.Utc).ShouldBe("The agent didn't return the fields it declares.");
     }
 
+    [Theory]
+    [InlineData(true, "Saffron couldn't read this thread's copy of its workflow before, but it can now. Retry carries on from here.")]
+    [InlineData(false, "Saffron can't read this thread's copy of its workflow. Start a new thread to run the workflow.")]
+    public void A_workflow_copy_that_reads_again_says_so_beside_Retry(bool canRetry, string body)
+    {
+        // Issue #76: an earlier build left the card.
+        FailureCard card = new(RunErrorKind.WorkflowCopyUnreadable, canRetry, null, ToolCallsFinished: 1);
+
+        RunSentences.ForFailureCard(card, _harness.Services.Providers.Words, TimeZoneInfo.Utc).ShouldBe(body);
+    }
+
     private static bool IsShown(Element element)
     {
         for (Element? at = element; at is not null; at = at.Parent)
