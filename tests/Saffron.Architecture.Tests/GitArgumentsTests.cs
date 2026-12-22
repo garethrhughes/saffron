@@ -135,17 +135,18 @@ public sealed partial class GitArgumentsTests
     [Fact]
     public void No_credential_is_ever_approved_rejected_stored_or_erased()
     {
+        // The search can find what it is for, however the words are spaced or quoted (review of stream A1).
+        foreach (string written in (string[])["credential approve", "credential\treject", "\"credential\",  \"store\"", "\"credential\",\n            \"erase\"", "CREDENTIAL REJECT"])
+        {
+            ForbiddenCredentialVerb().IsMatch(written).ShouldBeTrue(written);
+        }
+
+        ForbiddenCredentialVerb().IsMatch("\"credential\", \"fill\"").ShouldBeFalse();
+
         List<string> found = [];
         foreach (string file in SourceFiles(RepositoryRoot.Combine("src")))
         {
-            string text = File.ReadAllText(file);
-            foreach (string forbidden in (string[])["credential approve", "credential reject", "credential\", \"approve", "credential\", \"reject", "credential\", \"store", "credential\", \"erase"])
-            {
-                if (text.Contains(forbidden, StringComparison.OrdinalIgnoreCase))
-                {
-                    found.Add($"{Path.GetRelativePath(RepositoryRoot.Path, file)}: {forbidden}");
-                }
-            }
+            found.AddRange(ForbiddenCredentialVerb().Matches(File.ReadAllText(file)).Select(match => $"{Path.GetRelativePath(RepositoryRoot.Path, file)}: {match.Value}"));
         }
 
         string[] git = [.. SourceFiles(RepositoryRoot.Combine("src", GitProject)).SelectMany(File.ReadAllLines)];
@@ -202,6 +203,10 @@ public sealed partial class GitArgumentsTests
 
         found.ShouldBeEmpty();
     }
+
+    /// <summary><c>credential</c>, then <c>approve</c>, <c>reject</c>, <c>store</c> or <c>erase</c>: in prose, or as two quoted arguments, with any spacing.</summary>
+    [GeneratedRegex(@"credential(?:\s+|""\s*,\s*"")(?:approve|reject|store|erase)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ForbiddenCredentialVerb();
 
     [GeneratedRegex(@"\bunsafe\b")]
     private static partial Regex Unsafe();

@@ -48,6 +48,54 @@ public sealed class PushAddressTests
         PushUrls.Address(url).ShouldBeNull();
     }
 
+    /// <summary>
+    /// Review of stream A1, Minor 5: an authority with more than one <c>@</c> is read differently by different URL parsers (git's own,
+    /// curl's, ssh's), so it names no host Saffron trusts: neither an address nor, for 5b's caption, a host.
+    /// </summary>
+    [Theory]
+    [InlineData("https://a@evil.example@github.com/octo/widgets.git")]
+    [InlineData("ssh://a@evil.example@github.com/octo/widgets.git")]
+    [InlineData("a@evil.example@github.com:octo/widgets.git")]
+    public void An_authority_with_more_than_one_at_sign_names_no_host(string url)
+    {
+        PushUrls.Address(url).ShouldBeNull();
+        PushUrls.Where(url).ShouldBe(new PushWhere(null, false));
+    }
+
+    /// <summary>
+    /// Review of stream A1, Minor 6 (a 5b bug): git's <c>is_url</c> takes <c>://</c> as a scheme's end only when everything before it is a
+    /// scheme name (a letter, then letters, digits, <c>+</c>, <c>-</c> or <c>.</c>). Anything else with a slash before its first colon is a
+    /// local path to git's URL rules, and Saffron reads it as one: the stricter reading, which the in-tree folder check then covers.
+    /// </summary>
+    [Theory]
+    [InlineData("tools/r://x")]
+    [InlineData("./r://x")]
+    public void A_double_slash_after_something_that_is_no_scheme_name_is_a_local_path(string url)
+    {
+        PushUrls.LocalPath(url).ShouldBe(url);
+        PushUrls.Where(url).ShouldBe(new PushWhere(null, true));
+        PushUrls.Address(url).ShouldBeNull();
+    }
+
+    /// <summary>With no slash before its first colon, git's rules make it the scp-like <c>host:path</c> form, not a URL with a scheme.</summary>
+    [Theory]
+    [InlineData("a_b://x", "a_b")]
+    [InlineData("1abc://x/y", "1abc")]
+    public void A_double_slash_after_something_that_is_no_scheme_name_and_has_no_slash_is_the_scp_form(string url, string host)
+    {
+        PushUrls.LocalPath(url).ShouldBeNull();
+        PushUrls.Address(url).ShouldNotBeNull().ShouldBe(new PushAddress("ssh", host, null, url[(url.IndexOf(':', StringComparison.Ordinal) + 1)..]));
+    }
+
+    [Theory]
+    [InlineData("git+ssh://github.com/octo/widgets.git", "git+ssh")]
+    [InlineData("svn.x-y://github.com/octo/widgets.git", "svn.x-y")]
+    public void A_scheme_name_may_hold_a_plus_a_dot_and_a_dash(string url, string scheme)
+    {
+        PushUrls.LocalPath(url).ShouldBeNull();
+        PushUrls.Address(url).ShouldNotBeNull().Scheme.ShouldBe(scheme);
+    }
+
     [Fact]
     public void The_address_prints_no_path()
     {

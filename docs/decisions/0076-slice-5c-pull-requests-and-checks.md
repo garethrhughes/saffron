@@ -49,6 +49,13 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
    - Before opening, Saffron asks GitHub for an open pull request with that head (`head=owner:branch`). If one is there, the panel
      shows "A pull request is already open: #N". Saffron takes that pull request as the thread's own, for checks and the merge
      watch, and opens no second one.
+   - *As built (stream A1, accepted on record):*
+     - `PushDestination.Address` carries the URL's scheme and port as well as its host and path, so the adapter can refuse a
+       non-default port. Any user name and password are dropped.
+     - The address is null for several push URLs, a local folder, a remote helper's URL (`ext::` among them), a query or a
+       fragment, a host that is not a plain name, and an authority with more than one `@`.
+     - Following git's `is_url`, `://` starts a scheme only after a scheme name. So `tools/r://x` is a local path, and the push's
+       in-tree folder check covers it. This fixes a 5b bug; git 2.53 itself also refuses that URL.
 3. **The token: git's credentials first, then one you paste in** (ADR 0063 point 5).
    - Saffron asks git first: `git credential fill` with `protocol=https`, `host=github.com` and the repository's path, run through
      `Saffron.Git`, the only place git arguments appear. Git passes the path to a helper only when the user's `useHttpPath` asks for
@@ -60,6 +67,13 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
        refresh a sign-in).
      - It passes `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR`, so a helper can reach the user's
        keyring or show its own window. It never passes `SSH_AUTH_SOCK`.
+     - It sets `GIT_ASKPASS` empty. Without this, when no helper has a credential git runs the user's `core.askPass` (or
+       `SSH_ASKPASS`) before it gives up, and that program's answer would be taken as the token (review of stream A1, Major 1).
+       The push is unchanged.
+     - A quiet fill (point 12) passes none of those four variables and sets `GCM_INTERACTIVE=never` (review of stream A1,
+       Major 2, decided on record). A Secret Service helper asks the keyring over D-Bus to unlock, and the system prompter draws
+       a window. libwayland finds `$XDG_RUNTIME_DIR/wayland-0` by itself. So a helper that needs the user's session has no token
+       for a quiet fill.
      - It runs under 5b's `/usr/bin/setsid --wait`, with `GIT_TERMINAL_PROMPT=0` and no controlling terminal. Its standard input
        carries the request and is then closed.
      - It has a 2-minute limit when the user pressed something, and can be cancelled. Cancelling or the limit kills git's process
@@ -67,6 +81,13 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
      - It is run in the repository, so it asks the same helper the push uses. The 5b scan runs first, and a helper, include or
        configuration file inside the work tree refuses it (as ADR 0075's amendment point 8).
      - Saffron reads only `password` from git's reply, and only when the reply's host is `github.com`.
+     - *As built (stream A1, accepted on record):*
+       - The reply's host is checked against the host Saffron asked for (Core asks for `github.com`), with its protocol `https`
+         if given.
+       - A request whose host or path git could misread (a line break, `..`, an empty part) is refused before git runs, with a
+         code of its own, `invalid_request`.
+       - The reply is read from its bytes. The runner's buffers for the fill are zeroed, and so is the one copy it hands back.
+         The password then lives in a .NET string, which cannot be zeroed, until it is collected.
    - Saffron never runs `git credential approve` or `reject`. It never stores or erases the user's credentials.
    - A helper's token is held in memory for one action and then dropped: opening one pull request, one checks wait, or one round of
      merge checks.
@@ -152,9 +173,11 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
     - Saffron asks GitHub every 10 minutes while it runs, for up to 14 days after the pull request opened. It also asks when the
       user opens the thread, and once for each watched thread soon after Saffron starts.
     - The watch runs in the engine, not the UI.
-    - A watch check the user did not start is quiet. It passes no display variables to git, so no window can appear, and it reads
-      a saved token without letting the keychain prompt. If no token is to hand, it tries again next time, and the thread's line
-      says Saffron couldn't check.
+    - A watch check the user did not start is quiet. It passes none of `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` or
+      `XDG_RUNTIME_DIR` to git, and sets `GCM_INTERACTIVE=never` (point 3). A helper can then neither draw a window nor ask the
+      keyring to unlock. It reads a saved token without letting the keychain prompt.
+    - If a quiet check gets no helper token, it falls back to the saved token without a word. With none to hand, it tries again
+      next time, and the thread's line says Saffron couldn't check.
     - A pull request closed without merging stops the watch and keeps everything (`closed_unmerged`). So does reaching 14 days
       (`watch_expired`).
 13. **On merge, the worktree and branch go only if unchanged (owner, "Delete if unchanged").**

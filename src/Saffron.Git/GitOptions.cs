@@ -46,7 +46,10 @@ public sealed record GitOptions
     /// </summary>
     public TimeSpan CredentialTimeout { get; init; } = TimeSpan.FromMinutes(2);
 
-    /// <summary><c>git credential fill</c> for a check the user did not start (the merge watch's timer): no window can appear.</summary>
+    /// <summary>
+    /// <c>git credential fill</c> for a check the user did not start (the merge watch's timer). It reaches none of the user's session (no
+    /// display, session bus or runtime folder) and tells Git Credential Manager never to ask, so a helper has nothing to wait for the user on.
+    /// </summary>
     public TimeSpan QuietCredentialTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>

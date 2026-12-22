@@ -58,15 +58,38 @@ public sealed class CredentialEnvironmentTests
     }
 
     [Fact]
-    public void A_quiet_fill_passes_neither_display()
+    public void A_quiet_fill_passes_nothing_that_reaches_the_users_session()
     {
+        // Review of stream A1, Major 2: a keyring unlock over D-Bus draws a window, and libwayland finds $XDG_RUNTIME_DIR/wayland-0.
         Dictionary<string, string> fill = GitEnvironment.Build(Captured, readOnly: true, [], credential: true, quiet: true);
 
-        fill.ShouldNotContainKey("DISPLAY");
-        fill.ShouldNotContainKey("WAYLAND_DISPLAY");
-        fill.ShouldNotContainKey("SSH_AUTH_SOCK");
-        fill.ShouldContainKeyAndValue("DBUS_SESSION_BUS_ADDRESS", Captured["DBUS_SESSION_BUS_ADDRESS"]);
-        fill.ShouldContainKeyAndValue("XDG_RUNTIME_DIR", Captured["XDG_RUNTIME_DIR"]);
+        fill.Keys.Intersect((string[])["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"]).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_quiet_fill_tells_git_credential_manager_never_to_ask()
+    {
+        GitEnvironment.Build(Captured, readOnly: true, [], credential: true, quiet: true).ShouldContainKeyAndValue("GCM_INTERACTIVE", "never");
+        GitEnvironment.Build(Captured, readOnly: true, [], credential: true).ShouldNotContainKey("GCM_INTERACTIVE");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_fill_sets_askpass_empty_so_no_askpass_program_runs(bool quiet)
+    {
+        // Review of stream A1, Major 1: git reads GIT_ASKPASS before core.askPass and SSH_ASKPASS, and runs nothing for an empty one.
+        GitEnvironment.Build(Captured, readOnly: true, [], credential: true, quiet: quiet).ShouldContainKeyAndValue("GIT_ASKPASS", string.Empty);
+    }
+
+    [Fact]
+    public void The_push_and_every_other_call_are_as_they_were()
+    {
+        foreach (Dictionary<string, string> environment in (Dictionary<string, string>[])[GitEnvironment.Build(Captured, readOnly: false, [], network: true), GitEnvironment.Build(Captured, readOnly: true, [])])
+        {
+            environment.ShouldNotContainKey("GIT_ASKPASS");
+            environment.ShouldNotContainKey("GCM_INTERACTIVE");
+        }
     }
 
     [Fact]

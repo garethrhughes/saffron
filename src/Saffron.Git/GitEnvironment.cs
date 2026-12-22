@@ -29,8 +29,22 @@ public static class GitEnvironment
     /// </summary>
     public static IReadOnlyList<string> CredentialPassThroughNames { get; } = ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
 
-    /// <summary>What a quiet fill (a check the user did not start) is given more: the keyring's bus, no display, so no window can appear.</summary>
-    public static IReadOnlyList<string> QuietCredentialPassThroughNames { get; } = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
+    /// <summary>
+    /// What a quiet fill (a check the user did not start) is given more: nothing (review of stream A1, Major 2, decided on record). Not the
+    /// display, not the session bus (a Secret Service helper asks the keyring to unlock over it, and the system prompter draws a window),
+    /// and not <c>XDG_RUNTIME_DIR</c> (libwayland finds <c>$XDG_RUNTIME_DIR/wayland-0</c> by itself). A helper that needs any of them has
+    /// no token for a quiet fill.
+    /// </summary>
+    public static IReadOnlyList<string> QuietCredentialPassThroughNames { get; } = [];
+
+    /// <summary>
+    /// Set empty on every credential fill (review of stream A1, Major 1): git reads it before <c>core.askPass</c> and <c>SSH_ASKPASS</c>, and
+    /// runs nothing for an empty one, so no askpass program answers the fill in place of a helper. The push is unchanged.
+    /// </summary>
+    public const string AskPassVariable = "GIT_ASKPASS";
+
+    /// <summary>Git Credential Manager's switch: on a quiet fill it is <c>never</c>, so the manager does not ask the user anything.</summary>
+    public const string CredentialManagerInteractiveVariable = "GCM_INTERACTIVE";
 
     /// <summary>The one pair the credential fill leaves out: Saffron's empty helper list, so the user's own helpers apply.</summary>
     private const string CredentialHelperKey = "credential.helper";
@@ -149,9 +163,13 @@ public static class GitEnvironment
     /// <c>git credential fill</c> (feature 0036, AC-2; ADR 0076, point 3): only the empty <c>credential.helper</c> pair is left out, so the
     /// user's own helpers apply. Every <c>protocol.*.allow=never</c> pair and <c>GIT_NO_LAZY_FETCH</c> stay: git itself transfers nothing.
     /// <see cref="CredentialPassThroughNames"/> pass through, never <c>SSH_AUTH_SOCK</c>. Never with <paramref name="network"/>,
-    /// <paramref name="store"/>, <paramref name="isolatedHome"/> or <paramref name="userHooks"/>.
+    /// <paramref name="store"/>, <paramref name="isolatedHome"/> or <paramref name="userHooks"/>. Every fill sets <see cref="AskPassVariable"/>
+    /// empty, so no askpass program runs.
     /// </param>
-    /// <param name="quiet">A fill the user did not start: <see cref="QuietCredentialPassThroughNames"/> only. Only with <paramref name="credential"/>.</param>
+    /// <param name="quiet">
+    /// A fill the user did not start: none of <see cref="CredentialPassThroughNames"/> (<see cref="QuietCredentialPassThroughNames"/> is
+    /// empty), and <c>GCM_INTERACTIVE=never</c>. Only with <paramref name="credential"/>.
+    /// </param>
     public static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
         bool userHooks = false, bool network = false, bool credential = false, bool quiet = false)
@@ -198,6 +216,15 @@ public static class GitEnvironment
         if (readOnly)
         {
             environment["GIT_OPTIONAL_LOCKS"] = "0";
+        }
+
+        if (credential)
+        {
+            environment[AskPassVariable] = string.Empty;
+            if (quiet)
+            {
+                environment[CredentialManagerInteractiveVariable] = "never";
+            }
         }
 
         if (!network)

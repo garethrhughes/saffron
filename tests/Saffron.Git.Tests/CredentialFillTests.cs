@@ -139,6 +139,26 @@ public sealed class CredentialFillTests : IDisposable
         (await NotFoundAsync(tool.FillCredentialAsync(Checkout(repository), GitHub, quiet: false, Cancel))).ShouldBe(CredentialCodes.HelperFailed);
     }
 
+    /// <summary>
+    /// Review of stream A1, Major 1: with no helper's credential git asks the user's <c>core.askPass</c> (or <c>SSH_ASKPASS</c>) before it
+    /// gives up, and its answer came back as the token. The fill sets <c>GIT_ASKPASS</c> empty, which git reads first and runs nothing for.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_users_askpass_never_runs_and_there_is_none(bool quiet)
+    {
+        string repository = _sandbox.Repository();
+        string askpass = _sandbox.Combine("bin", "askpass.sh");
+        Directory.CreateDirectory(Path.GetDirectoryName(askpass)!);
+        GitSandbox.WriteExecutable(askpass, $"#!/bin/sh\ntouch '{Path.Combine(_sandbox.Markers, "askpass")}'\necho {Token}\n");
+        File.WriteAllText(Path.Combine(_sandbox.Home, ".gitconfig"), $"[core]\n\taskPass = {askpass}\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await NotFoundAsync(tool.FillCredentialAsync(Checkout(repository), GitHub, quiet, Cancel))).ShouldBe(CredentialCodes.None);
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_helper_that_tells_git_to_quit_has_failed()
     {
@@ -253,16 +273,19 @@ public sealed class CredentialFillTests : IDisposable
 
         await tool.FillCredentialAsync(Checkout(repository), GitHub, quiet: false, Cancel);
 
+        IReadOnlyDictionary<string, string> seen = fill.ShouldNotBeNull();
         foreach (string name in (string[])["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"])
         {
-            fill.ShouldNotBeNull().ShouldContainKeyAndValue(name, captured[name]);
+            seen.ShouldContainKeyAndValue(name, captured[name]);
         }
 
-        fill!.ShouldNotContainKey("SSH_AUTH_SOCK");
+        seen.ShouldNotContainKey("SSH_AUTH_SOCK");
+        seen.ShouldContainKeyAndValue("GIT_ASKPASS", string.Empty);
+        seen.ShouldNotContainKey("GCM_INTERACTIVE");
     }
 
     [Fact]
-    public async Task A_quiet_fill_passes_no_display_so_no_window_can_appear()
+    public async Task A_quiet_fill_passes_nothing_that_reaches_the_users_session_and_tells_a_manager_not_to_ask()
     {
         string repository = _sandbox.Repository();
         UserHelper(Answering($"username=u\\npassword={Token}\\n"));
@@ -276,11 +299,16 @@ public sealed class CredentialFillTests : IDisposable
 
         (await tool.FillCredentialAsync(Checkout(repository), GitHub, quiet: true, Cancel)).ShouldBeOfType<CredentialFound>();
 
-        fill.ShouldNotBeNull().ShouldNotContainKey("DISPLAY");
-        fill.ShouldNotContainKey("WAYLAND_DISPLAY");
-        fill.ShouldNotContainKey("SSH_AUTH_SOCK");
-        fill.ShouldContainKeyAndValue("DBUS_SESSION_BUS_ADDRESS", captured["DBUS_SESSION_BUS_ADDRESS"]);
-        fill.ShouldContainKeyAndValue("XDG_RUNTIME_DIR", captured["XDG_RUNTIME_DIR"]);
+        // Review of stream A1, Major 2: a keyring unlock over D-Bus draws the system prompter's window, and libwayland falls back to
+        // $XDG_RUNTIME_DIR/wayland-0, so a quiet fill has none of the four.
+        IReadOnlyDictionary<string, string> seen = fill.ShouldNotBeNull();
+        foreach (string name in (string[])["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"])
+        {
+            seen.ShouldNotContainKey(name);
+        }
+
+        seen.ShouldContainKeyAndValue("GCM_INTERACTIVE", "never");
+        seen.ShouldContainKeyAndValue("GIT_ASKPASS", string.Empty);
     }
 
     [Fact]
@@ -331,11 +359,61 @@ public sealed class CredentialFillTests : IDisposable
     public async Task A_fill_past_its_limit_is_killed_and_timed_out()
     {
         string repository = _sandbox.Repository();
-        string never = Fifo("never");
-        UserHelper(Helper("hangs.sh", $"cat > /dev/null\ncat '{never}' > /dev/null\n"));
+        string pid = _sandbox.Combine("helper.pid");
+        UserHelper(Helper("hangs.sh", $"cat > /dev/null\necho $$ > '{pid}'\nexec sleep 100000\n"));
         GitTool tool = await _sandbox.ToolAsync(change: options => options with { CredentialTimeout = TimeSpan.FromMilliseconds(300) });
 
-        (await NotFoundAsync(tool.FillCredentialAsync(Checkout(repository), GitHub, quiet: false, Cancel))).ShouldBe(CredentialCodes.TimedOut);
+        try
+        {
+            (await NotFoundAsync(tool.FillCredentialAsync(Checkout(repository), GitHub, quiet: false, Cancel))).ShouldBe(CredentialCodes.TimedOut);
+            Leftovers.Running(Leftovers.PidIn(pid).ShouldNotBeNull()).ShouldBeFalse("the helper went with git");
+        }
+        finally
+        {
+            Leftovers.Kill(pid);
+        }
+    }
+
+    /// <summary>
+    /// Review of stream A1, Minor 2: the helper leaves a child that is no longer in git's process tree (its parent shell has gone) but holds
+    /// git's standard error, and then waits. Only the kill of git's whole process group reaches that child; the grace is far above what a
+    /// run needs, so without it the call would wait for the grace and the child would still be running. On the limit the test waits for no
+    /// signal from the helper (the limit could end the run first), so the limit is far above the helper's start: 3 s.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_helper_left_in_the_background_goes_with_git_on_cancel_and_on_the_limit(bool cancelled)
+    {
+        string repository = _sandbox.Repository();
+        string started = Fifo("started");
+        string pid = _sandbox.Combine("child.pid");
+        // On the limit nobody reads "started": the helper waits there, still holding git's pipes, until the group is killed.
+        UserHelper(Helper("leaves.sh", $"cat > /dev/null\n( sleep 100000 & echo $! > '{pid}' )\necho go > '{started}'\nexec cat '{Fifo("never")}' > /dev/null\n"));
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            StreamsGrace = TimeSpan.FromSeconds(60),
+            CredentialTimeout = cancelled ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(3),
+        });
+        using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+
+        try
+        {
+            Task<CredentialFill> filling = tool.FillCredentialAsync(Checkout(repository), GitHub, quiet: false, cancel.Token);
+            if (cancelled)
+            {
+                await StartedAsync(filling, started);
+                await cancel.CancelAsync();
+            }
+
+            (await NotFoundAsync(filling)).ShouldBe(cancelled ? CredentialCodes.Cancelled : CredentialCodes.TimedOut);
+            Leftovers.Running(Leftovers.PidIn(pid).ShouldNotBeNull()).ShouldBeFalse("the helper's background child went with git's process group");
+        }
+        finally
+        {
+            await cancel.CancelAsync();
+            Leftovers.Kill(pid);
+        }
     }
 
     [Fact]
@@ -451,5 +529,47 @@ public sealed class CredentialFillTests : IDisposable
         }
 
         (await reading).ShouldBe("go\n");
+    }
+}
+
+/// <summary>
+/// Feature 0036, AC-2: reading git's reply to the fill, on its own. Git itself prints each key once (a helper's repeat is overwritten), so a
+/// reply with a key twice cannot come from git through a helper; it is refused here all the same, and tested here directly.
+/// </summary>
+public sealed class CredentialReplyTests
+{
+    private const string Host = "github.com";
+
+    private static GitRun Reply(string text) => new(0, System.Text.Encoding.UTF8.GetBytes(text), string.Empty, TimedOut: false, OutputTooLarge: false);
+
+    [Fact]
+    public void A_reply_for_the_host_gives_its_password()
+    {
+        GitTool.FillResult(Reply("protocol=https\nhost=github.com\nusername=u\npassword=tok\n"), Host).ShouldBeOfType<CredentialFound>().Token.Reveal().ShouldBe("tok");
+    }
+
+    [Theory]
+    [InlineData("protocol=https\nhost=github.com\npassword=one\npassword=two\n")]
+    [InlineData("protocol=https\nhost=evil.example\nhost=github.com\npassword=tok\n")]
+    [InlineData("protocol=http\nprotocol=https\nhost=github.com\npassword=tok\n")]
+    public void A_reply_that_says_a_key_twice_is_not_read(string text)
+    {
+        GitTool.FillResult(Reply(text), Host).ShouldBe(new CredentialNotFound(CredentialCodes.HelperFailed));
+    }
+
+    [Fact]
+    public void A_reply_with_no_host_is_not_taken()
+    {
+        GitTool.FillResult(Reply("protocol=https\nusername=u\npassword=tok\n"), Host).ShouldBe(new CredentialNotFound(CredentialCodes.HelperFailed));
+    }
+
+    [Fact]
+    public void The_reply_is_zeroed_once_read()
+    {
+        GitRun run = Reply("protocol=https\nhost=github.com\nusername=u\npassword=tok\n");
+
+        GitTool.FillResult(run, Host);
+
+        run.Output.ShouldAllBe(value => value == 0);
     }
 }

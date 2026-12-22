@@ -123,7 +123,8 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
 
         Task input = WriteAndCloseAsync(process, call?.Input);
-        CappedReader output = new(process.StandardOutput.BaseStream, call?.MostOutputBytes ?? options.MostOutputBytes);
+        bool credential = call?.Credential ?? false;
+        CappedReader output = new(process.StandardOutput.BaseStream, call?.MostOutputBytes ?? options.MostOutputBytes, zeroed: credential);
         CappedReader error = new(process.StandardError.BaseStream, MostErrorBytes);
         Task streams = Task.WhenAll(input, output.Reading, error.Reading);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -155,10 +156,10 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         // pipes get the grace; standard output that did not reach its end within it makes the run fail (OutputIncomplete), never a
         // partial answer that reads as success (re-review, N-1). Everything git wrote before it exited is in the pipe, and read.
         await SettleAsync(streams, options.StreamsGrace).ConfigureAwait(false);
-        (byte[] bytes, bool tooLarge) = output.Taken();
+        (byte[] bytes, bool tooLarge) = credential ? output.TakenAndZeroed() : output.Taken();
         (byte[] errorBytes, _) = error.Taken();
         GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge) { OutputIncomplete = !output.Ended };
-        if (call?.Credential ?? false)
+        if (credential)
         {
             // Feature 0036, AC-2: what the fill printed is the credential; not even its size is logged.
             RanQuietly(logger, verb, run.ExitCode, watch.ElapsedMilliseconds);
@@ -252,15 +253,26 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
     /// <summary>
     /// Reads a pipe to its end, keeping at most the bound, so a chatty process never blocks on a full pipe. What it kept can be taken
     /// at any time, the read still going: a pipe a background process holds open may never end.
+    /// <para>
+    /// <c>zeroed</c> (the credential fill's output, review of stream A1, Minor 3): what it kept is held in one array of the bound's size,
+    /// never grown (a grown buffer leaves its old array behind, unzeroed), is zeroed when taken, and the read buffer is zeroed when the read
+    /// ends. Only the copy handed back remains, which its reader zeroes.
+    /// </para>
     /// </summary>
     private sealed class CappedReader
     {
         private readonly Lock _gate = new();
-        private readonly System.Buffers.ArrayBufferWriter<byte> _kept = new();
+        private readonly System.Buffers.ArrayBufferWriter<byte> _kept;
+        private readonly bool _zeroed;
         private bool _tooLarge;
         private volatile bool _ended;
 
-        public CappedReader(Stream stream, int most) => Reading = ReadAsync(stream, most);
+        public CappedReader(Stream stream, int most, bool zeroed = false)
+        {
+            _zeroed = zeroed;
+            _kept = zeroed ? new System.Buffers.ArrayBufferWriter<byte>(Math.Max(most, 1)) : new System.Buffers.ArrayBufferWriter<byte>();
+            Reading = ReadAsync(stream, most);
+        }
 
         public Task Reading { get; }
 
@@ -272,6 +284,17 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             lock (_gate)
             {
                 return (_kept.WrittenSpan.ToArray(), _tooLarge);
+            }
+        }
+
+        /// <summary>As <see cref="Taken"/>, then what was kept is zeroed (<see cref="System.Buffers.ArrayBufferWriter{T}.Clear"/> zeroes it).</summary>
+        public (byte[] Bytes, bool TooLarge) TakenAndZeroed()
+        {
+            lock (_gate)
+            {
+                (byte[] Bytes, bool TooLarge) taken = (_kept.WrittenSpan.ToArray(), _tooLarge);
+                _kept.Clear();
+                return taken;
             }
         }
 
@@ -299,6 +322,13 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
             {
                 // The pipe broke, or the run went on without it and disposed the process: what was read is kept.
+            }
+            finally
+            {
+                if (_zeroed)
+                {
+                    Array.Clear(buffer);
+                }
             }
         }
     }

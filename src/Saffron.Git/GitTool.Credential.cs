@@ -10,9 +10,11 @@ namespace Saffron.Git;
 /// <summary>
 /// Asking the user's credential helper for a token (feature 0036, AC-2; ADR 0076, point 3), and reading the branch tip's message (AC-5).
 /// The fill is <c>git credential fill</c> and nothing else: Saffron never approves, rejects, stores or erases a credential. The request is
-/// checked before it is written; the reply is read straight into a <see cref="SecretText"/>, only <c>password</c> taken, and only when the
-/// reply is for the host asked about over https. The bytes git printed are cleared once read. The log has the outcome code, whether it
-/// was quiet, and milliseconds: never the host's path, the token, the helper, or how much git printed.
+/// checked before it is written; the reply is read from its bytes straight into a <see cref="SecretText"/>, only <c>password</c> taken, and only
+/// when the reply is for the host asked about over https. The runner zeroes its own buffers for the fill and hands back one copy, which is
+/// zeroed once read. The password itself then lives in that <see cref="SecretText"/>'s string, which .NET cannot zero, until it is
+/// collected. The log has the outcome code, whether it was quiet, and milliseconds: never the host's path, the token, the helper, or how
+/// much git printed.
 /// </summary>
 public sealed partial class GitTool
 {
@@ -69,14 +71,7 @@ public sealed partial class GitTool
         GitRun run = await _runner.RunAsync(
             git, "credential_fill", GitCommands.CredentialFill(place.GitDirectory, place.WorkTree), readOnly: true, [], quiet ? _options.QuietCredentialTimeout : _options.CredentialTimeout,
             cancellationToken, new GitCall(Input: input, MostOutputBytes: MostCredentialBytes, Credential: true, Quiet: quiet)).ConfigureAwait(false);
-        try
-        {
-            return FillResult(run, request.Host);
-        }
-        finally
-        {
-            Array.Clear(run.Output);
-        }
+        return FillResult(run, request.Host);
     }
 
     /// <summary>
@@ -85,7 +80,20 @@ public sealed partial class GitTool
     /// no helper had one. Any other failure, and a reply that is not for <paramref name="host"/> over https or has no password, is
     /// <see cref="CredentialCodes.HelperFailed"/>.
     /// </summary>
-    private static CredentialFill FillResult(GitRun run, string host)
+    internal static CredentialFill FillResult(GitRun run, string host)
+    {
+        try
+        {
+            return ReadFill(run, host);
+        }
+        finally
+        {
+            // The one copy of what git printed that the runner handed back (it zeroed its own buffers).
+            Array.Clear(run.Output);
+        }
+    }
+
+    private static CredentialFill ReadFill(GitRun run, string host)
     {
         if (run.NotStarted)
         {
@@ -102,41 +110,50 @@ public sealed partial class GitTool
             return NotFound(run.ExitCode != 0 && run.ErrorText.Contains(TerminalPromptsDisabled, StringComparison.Ordinal) ? CredentialCodes.None : CredentialCodes.HelperFailed);
         }
 
+        // Read from the bytes: only the password's own bytes are ever made a string, once, for the SecretText.
         string? protocol = null;
         string? replyHost = null;
-        string? password = null;
-        foreach (string line in Encoding.UTF8.GetString(run.Output).Split('\n'))
+        Range? password = null;
+        ReadOnlySpan<byte> all = run.Output;
+        int start = 0;
+        while (start < all.Length)
         {
-            int equals = line.IndexOf('=', StringComparison.Ordinal);
-            if (equals <= 0)
+            int length = all[start..].IndexOf((byte)'\n');
+            int end = length < 0 ? all.Length : start + length;
+            ReadOnlySpan<byte> line = all[start..end];
+            int equals = line.IndexOf((byte)'=');
+            if (equals > 0)
             {
-                continue;
-            }
-
-            string key = line[..equals];
-            string value = line[(equals + 1)..];
-            switch (key)
-            {
-                case "protocol" when protocol is null:
-                    protocol = value;
-                    break;
-                case "host" when replyHost is null:
-                    replyHost = value;
-                    break;
-                case "password" when password is null:
-                    password = value;
-                    break;
-                case "protocol" or "host" or "password":
+                ReadOnlySpan<byte> key = line[..equals];
+                bool repeated = (key.SequenceEqual("protocol"u8) && protocol is not null) || (key.SequenceEqual("host"u8) && replyHost is not null)
+                    || (key.SequenceEqual("password"u8) && password is not null);
+                if (repeated)
+                {
                     // Said twice: not a reply Saffron reads.
                     return NotFound(CredentialCodes.HelperFailed);
-                default:
-                    // username, password_expiry_utc, oauth_refresh_token and anything else are dropped unread.
-                    break;
+                }
+
+                if (key.SequenceEqual("protocol"u8))
+                {
+                    protocol = Encoding.UTF8.GetString(line[(equals + 1)..]);
+                }
+                else if (key.SequenceEqual("host"u8))
+                {
+                    replyHost = Encoding.UTF8.GetString(line[(equals + 1)..]);
+                }
+                else if (key.SequenceEqual("password"u8))
+                {
+                    password = (start + equals + 1)..end;
+                }
+
+                // username, password_expiry_utc, oauth_refresh_token and anything else are passed over unread.
             }
+
+            start = end + 1;
         }
 
         bool forTheHost = string.Equals(replyHost, host, StringComparison.Ordinal) && (protocol is null || string.Equals(protocol, HttpsProtocol, StringComparison.Ordinal));
-        return forTheHost && !string.IsNullOrEmpty(password) ? new CredentialFound(new SecretText(password)) : NotFound(CredentialCodes.HelperFailed);
+        return forTheHost && password is Range given && all[given].Length > 0 ? new CredentialFound(new SecretText(Encoding.UTF8.GetString(all[given]))) : NotFound(CredentialCodes.HelperFailed);
     }
 
     public async Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken)
