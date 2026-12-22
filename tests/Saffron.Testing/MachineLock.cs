@@ -18,11 +18,13 @@ public sealed partial class MachineLock : IDisposable
     private const int CloseOnExec = 0x80000;
     private const uint OwnerOnly = 0x180;
     private const int Exclusive = 2;
+    private const int WithoutWaiting = 4;
     private const int Interrupted = 4;
+    private const int WouldWait = 11;
 
     private readonly SafeFileHandle _file;
 
-    /// <summary>Waits until no other run holds <paramref name="name"/>.</summary>
+    /// <summary>Waits until no other run holds <paramref name="name"/>, and says so on standard error first when one does.</summary>
     public MachineLock(string name)
     {
         // /var/tmp, where the rigs are: one place for every run, whatever its TMPDIR. Opened here, as .NET's own open takes a
@@ -34,10 +36,16 @@ public sealed partial class MachineLock : IDisposable
             throw new IOException($"{path} could not be opened: errno {Marshal.GetLastPInvokeError()}.");
         }
 
-        while (flock(_file, Exclusive) != 0)
+        int operation = Exclusive | WithoutWaiting;
+        while (flock(_file, operation) != 0)
         {
             int error = Marshal.GetLastPInvokeError();
-            if (error != Interrupted)
+            if (error == WouldWait && operation != Exclusive)
+            {
+                Console.Error.WriteLine($"Waiting for another test run to let go of {path}.");
+                operation = Exclusive;
+            }
+            else if (error != Interrupted)
             {
                 _file.Dispose();
                 throw new IOException($"flock failed with errno {error}.");

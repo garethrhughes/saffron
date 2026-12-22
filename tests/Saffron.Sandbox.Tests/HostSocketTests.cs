@@ -595,6 +595,14 @@ public sealed class HostSocketTests : IDisposable
     }
 
     [Fact]
+    public void A_walk_that_is_stopped_ends_and_does_not_refuse()
+    {
+        string work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
+
+        Should.Throw<OperationCanceledException>(() => SocketWalk.Walk([work], cancellationToken: new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
     public void A_working_folder_deeper_than_the_walk_goes_refuses_the_command()
     {
         string work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;

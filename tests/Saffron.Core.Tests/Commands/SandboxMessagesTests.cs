@@ -45,14 +45,24 @@ public sealed class SandboxMessagesTests
         SandboxMessages.Cause(reason).ShouldBe(message);
     }
 
-    [Fact]
-    public void A_self_test_that_never_ends_does_not_say_to_try_again()
+    [Theory]
+    [InlineData(SandboxReasons.SelfTestNeverEnds)]
+    [InlineData(SandboxReasons.NetworkSelfTestNeverEnds)]
+    public void A_self_test_that_keeps_running_out_of_time_says_when_it_runs_again(string reason)
     {
-        string message = SandboxMessages.For(SandboxReasons.SelfTestNeverEnds);
+        string message = SandboxMessages.For(reason);
 
+        message.ShouldContain($" {CommandRunner.SelfTestPause.TotalMinutes} minutes after the last check.");
         message.ShouldNotContain("ry it again");
-        message.ShouldContain("Restart Saffron");
-        SandboxMessages.Cause(SandboxReasons.SelfTestNeverEnds).ShouldBe(message);
+        message.ShouldNotContain("Restart");
+        SandboxMessages.Cause(reason).ShouldBe(message);
+    }
+
+    [Fact]
+    public void A_network_self_test_that_keeps_running_out_of_time_says_other_commands_work()
+    {
+        SandboxMessages.For(SandboxReasons.NetworkSelfTestNeverEnds).ShouldEndWith(" Run it without the network; other commands and the file tools still work.");
+        SandboxMessages.For(SandboxReasons.SelfTestNeverEnds).ShouldNotContain("other commands");
     }
 
     [Fact]

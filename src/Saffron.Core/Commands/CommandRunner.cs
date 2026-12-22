@@ -189,16 +189,23 @@ public sealed partial class CommandRunner
     internal TimeSpan SelfTestLimit { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// How often a session waits out <see cref="SelfTestLimit"/> for each of the self-tests: one that never ends is then
-    /// <see cref="SandboxReasons.SelfTestNeverEnds"/>, kept, and does not hold up every command (issue #63, code review).
+    /// How often <see cref="SelfTestLimit"/> is waited out for each of the self-tests before it is
+    /// <see cref="SandboxReasons.SelfTestNeverEnds"/>: commands are then refused at once, not each held up by it (issue #63, code
+    /// review), and it is run again after <see cref="SelfTestPause"/>. Each timeout after that starts another pause.
     /// </summary>
     public const int MostSelfTestTimeouts = 2;
+
+    /// <summary>How long a self-test that has run out of its time <see cref="MostSelfTestTimeouts"/> times is not run again.</summary>
+    public static readonly TimeSpan SelfTestPause = TimeSpan.FromMinutes(5);
 
     /// <summary>The clock a command's timeout and the self-test's limit run on; a test turns its own.</summary>
     internal TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>How often each self-test has run out of its time this session, by its key.</summary>
     private readonly int[] _timeouts = new int[3];
+
+    /// <summary>When each self-test last ran out of its time, on <see cref="Time"/>, by its key.</summary>
+    private readonly long[] _timedOutAt = new long[3];
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
@@ -261,7 +268,7 @@ public sealed partial class CommandRunner
     /// may run, else one of <see cref="SandboxReasons"/>. A refusal for a host socket (<see cref="SandboxReasons.HostSocketUnsafe"/>)
     /// is not kept: the socket may be gone, so the next caller runs the self-test again. Nor is one that says nothing of this machine
     /// (issue #63: <see cref="SandboxReasons.HostSocketsClosing"/>, and <see cref="SandboxReasons.SelfTestTimedOut"/> until it is
-    /// <see cref="SandboxReasons.SelfTestNeverEnds"/>). <paramref name="probe"/> is a policy whose working folder exists
+    /// <see cref="SandboxReasons.SelfTestNeverEnds"/>, which is kept for <see cref="SelfTestPause"/>). <paramref name="probe"/> is a policy whose working folder exists
     /// and may be written; <paramref name="hiddenPaths"/> paths that exist and that it must not be able to see.
     /// </summary>
     public Task<string?> CheckAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
@@ -311,8 +318,9 @@ public sealed partial class CommandRunner
         reason is SandboxReasons.SelfTestFailed or SandboxReasons.SelfTestTimedOut or SandboxReasons.SelfTestNeverEnds or SandboxReasons.StartFailed or RegistryRefusals.ProxyFailed;
 
     /// <summary>A self-test's reason that may be gone by the next command, which then runs the self-test again.</summary>
-    private static bool MayPass(string? reason) =>
-        reason is SandboxReasons.HostSocketUnsafe or SandboxReasons.HostSocketsClosing or SandboxReasons.SelfTestTimedOut;
+    private bool MayPass(int key, string? reason) =>
+        reason is SandboxReasons.HostSocketUnsafe or SandboxReasons.HostSocketsClosing or SandboxReasons.SelfTestTimedOut
+        || (reason is SandboxReasons.SelfTestNeverEnds or SandboxReasons.NetworkSelfTestNeverEnds && Time.GetElapsedTime(_timedOutAt[key]) >= SelfTestPause);
 
     /// <summary>The log code for a registries self-test that failed with <paramref name="reason"/>: the proxy's, or the forwarder's.</summary>
     private static string RegistriesFailure(string? reason) => reason == RegistryRefusals.ProxyFailed ? RegistryRefusals.ProxyFailed : RegistryRefusals.ForwarderFailed;
@@ -342,7 +350,7 @@ public sealed partial class CommandRunner
         bool registries = key == RegistriesCheck;
         lock (_gate)
         {
-            if (_checks[key] is { IsCompletedSuccessfully: true } done && MayPass(done.Result.Reason))
+            if (_checks[key] is { IsCompletedSuccessfully: true } done && MayPass(key, done.Result.Reason))
             {
                 _checks[key] = null;
             }
@@ -365,10 +373,14 @@ public sealed partial class CommandRunner
             (reason, heldBy) = await ProbeAsync(_sandbox!, probe, hiddenFile).ConfigureAwait(false);
         }
 
-        // One self-test of a key runs at a time, so its count needs no lock.
-        if (reason == SandboxReasons.SelfTestTimedOut && ++_timeouts[key] >= MostSelfTestTimeouts)
+        // One self-test of a key runs at a time, and its count and time are read only once it is done, so neither needs a lock.
+        if (reason == SandboxReasons.SelfTestTimedOut)
         {
-            reason = SandboxReasons.SelfTestNeverEnds;
+            _timedOutAt[key] = Time.GetTimestamp();
+            if (++_timeouts[key] >= MostSelfTestTimeouts)
+            {
+                reason = key == NetworkCheck ? SandboxReasons.NetworkSelfTestNeverEnds : SandboxReasons.SelfTestNeverEnds;
+            }
         }
 
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;

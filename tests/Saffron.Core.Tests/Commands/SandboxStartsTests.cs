@@ -185,9 +185,9 @@ public sealed class SandboxStartsTests : IDisposable
     [InlineData(false, false, 2)]
     [InlineData(true, false, 2)]
     [InlineData(false, true, 4)]
-    public async Task A_self_test_that_never_ends_is_waited_out_twice_a_session_and_then_not_to_be_tried_again(bool network, bool registries, int selfTests)
+    public async Task A_self_test_that_never_ends_is_waited_out_twice_and_then_refuses_at_once(bool network, bool registries, int selfTests)
     {
-        // Code review, Major: each command would wait 20 seconds and be told to try again, all session. With registry access its own two, then the ordinary one's.
+        // Code review, Major: each command would wait 20 seconds and be told to try again. With registry access its own two, then the ordinary one's.
         _sandbox.SelfTestOutput = "saffron-sandbox-ok; exec sleep infinity";
         CommandRunner runner = Runner(selfTestLimit: TimeSpan.Zero);
         List<string?> reasons = [];
@@ -197,7 +197,65 @@ public sealed class SandboxStartsTests : IDisposable
         }
 
         _sandbox.SelfTests.ShouldBe(selfTests);
-        reasons.ShouldBe([SandboxReasons.SelfTestTimedOut, .. Enumerable.Repeat(SandboxReasons.SelfTestNeverEnds, 4)]);
+        reasons.ShouldBe([SandboxReasons.SelfTestTimedOut, .. Enumerable.Repeat(network ? SandboxReasons.NetworkSelfTestNeverEnds : SandboxReasons.SelfTestNeverEnds, 4)]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_self_test_out_of_time_twice_is_run_again_after_five_minutes_and_each_timeout_starts_another_five(bool network, bool registries)
+    {
+        ManualTimeProvider time = new();
+        CommandRunner runner = new(_sandbox, NullLogger.Instance)
+        {
+            Time = time,
+            Registries = new RegistryRoutes(Path.Combine(_root, "run"), new SystemRegistryNetwork(), TimeProvider.System),
+        };
+        string? refused = registries ? null : network ? SandboxReasons.NetworkSelfTestNeverEnds : SandboxReasons.SelfTestNeverEnds;
+        int asked = 0;
+
+        await CheckAsync(outOfTime: true);
+        (await CheckAsync(outOfTime: true)).ShouldBe(refused);
+
+        // With registry access the ordinary self-test has run as well, once, and passed.
+        int others = registries ? 1 : 0;
+        asked.ShouldBe(2 + others);
+        time.Advance(CommandRunner.SelfTestPause - TimeSpan.FromTicks(1));
+        (await CheckAsync(outOfTime: true), asked).ShouldBe((refused, 2 + others));
+        time.Advance(TimeSpan.FromTicks(1));
+        (await CheckAsync(outOfTime: true), asked).ShouldBe((refused, 3 + others));
+        (await CheckAsync(outOfTime: true), asked).ShouldBe((refused, 3 + others));
+        time.Advance(CommandRunner.SelfTestPause);
+        (await CheckAsync(outOfTime: false), asked).ShouldBe((null, 4 + others));
+        time.Advance(CommandRunner.SelfTestPause);
+        (await CheckAsync(outOfTime: false), asked).ShouldBe((null, 4 + others));
+
+        async Task<string?> CheckAsync(bool outOfTime)
+        {
+            string? reason = outOfTime ? SandboxReasons.SelfTestTimedOut : null;
+            _sandbox.FailRegistrySelfTest = registries ? reason : null;
+            _sandbox.FailNextSelfTest = registries ? null : reason;
+            return (await runner.CheckedAsync(
+                () =>
+                {
+                    asked++;
+                    return (Policy("pypi.org"), []);
+                }, network, registries)).Reason;
+        }
+    }
+
+    [Fact]
+    public async Task A_self_test_whose_probe_failed_is_never_run_again_however_long_after()
+    {
+        ManualTimeProvider time = new();
+        _sandbox.SelfTestOutput = "saffron-sandbox-ok; echo FAIL:network; echo saffron-sandbox-checked";
+        CommandRunner runner = new(_sandbox, NullLogger.Instance) { Time = time };
+
+        string? first = await runner.CheckAsync(Policy(), []);
+        time.Advance(TimeSpan.FromDays(1));
+
+        (first, await runner.CheckAsync(Policy(), []), _sandbox.SelfTests).ShouldBe((SandboxReasons.SelfTestFailed, SandboxReasons.SelfTestFailed, 1));
     }
 
     [Fact]

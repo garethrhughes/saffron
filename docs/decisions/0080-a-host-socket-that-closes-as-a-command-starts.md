@@ -42,11 +42,14 @@ Two self-tests at once share a folder and could. A self-test that met the first 
    A program that ends removes its socket's name and then closes it. When a socket cannot be placed, the host is listed again from
    nothing, at most 3 times in all, before the command is refused. That loosens nothing: every socket in the new listing is covered or
    refuses, and one missing from it is missing from two dumps, the same proof that it closed.
-4. **What may pass is not kept, and not called "can't run on this machine".** Two reasons: `host_sockets_closing` (10 starts each met a
+4. **What may pass is not kept for the session, and not called "can't run on this machine".** Two reasons: `host_sockets_closing` (10 starts each met a
    closing socket) and `self_test_timed_out` (the self-test ran out of its 20 s with no probe failed). Both ask to try again, and the
    next command runs the self-test again. With registry access a timeout takes the registries from that run, not the command.
-   Each of the three self-tests (ordinary, network, registries) is waited out twice a session: the second time it is
-   `self_test_never_ends`, kept, which says to restart Saffron and not to try again. So a self-test that hangs does not hold up every command.
+   Each of the three self-tests (ordinary, network, registries) is waited out twice; commands are then refused at once with
+   `self_test_never_ends` (`network_self_test_never_ends` for a network run, which says other commands work), so one that hangs does not
+   hold up every command. After 5 minutes the next command runs that self-test again, so a computer that was busy for a moment is not
+   stranded; each further timeout starts another 5 minutes. With registry access only the registries go meanwhile. A self-test in which a
+   probe failed is kept for the session as before, and no command runs without a passed self-test.
 
 The mounts, the seccomp rules, the registry list and the time limits are unchanged, and there is still no host port.
 

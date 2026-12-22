@@ -361,9 +361,15 @@ internal static class HostSockets
         {
             return [.. places()];
         }
-        catch (SandboxStartException) when (stillListed is not null && !stillListed(socket))
+        catch (SandboxStartException)
         {
-            return [];
+            // Asked here, not in a filter, which swallows what it throws: a stop while the host is listed again must end the start.
+            if (stillListed is not null && !stillListed(socket))
+            {
+                return [];
+            }
+
+            throw;
         }
     }
 

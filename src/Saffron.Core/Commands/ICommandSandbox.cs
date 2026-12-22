@@ -257,10 +257,13 @@ public static class SandboxReasons
     public const string SelfTestTimedOut = "self_test_timed_out";
 
     /// <summary>
-    /// Issue #63, code review: the self-test ran out of its time <see cref="CommandRunner.MostSelfTestTimeouts"/> times this session.
-    /// It is not run again, so commands are not each held up by it; restarting Saffron runs it anew.
+    /// Issue #63, code review: the self-test ran out of its time <see cref="CommandRunner.MostSelfTestTimeouts"/> times or more this
+    /// session. It is not run again for <see cref="CommandRunner.SelfTestPause"/>, so commands are not each held up by it.
     /// </summary>
     public const string SelfTestNeverEnds = "self_test_never_ends";
+
+    /// <summary>As <see cref="SelfTestNeverEnds"/>, for the self-test of a network run: ordinary commands have their own.</summary>
+    public const string NetworkSelfTestNeverEnds = "network_self_test_never_ends";
 
     /// <summary>
     /// ADR 0067, point 2: a folder a command may write, or the rest of its work tree, holds more entries, or nests deeper,
@@ -299,9 +302,13 @@ public static class SandboxMessages
     private const string SelfTestTimedOutText =
         "Saffron didn't run this command: the check of its sandbox took too long, which can happen when this computer is very busy. Try it again.";
 
-    /// <summary>PLACEHOLDER wording (issue #63, code review). The row and the agent read the same sentence.</summary>
+    /// <summary>PLACEHOLDER wording (issue #63, code review). The row and the agent read the same sentence; the pause is <see cref="CommandRunner.SelfTestPause"/>.</summary>
     private const string SelfTestNeverEndsText =
-        "Saffron can't run commands: the check of its sandbox ran out of time twice. Restart Saffron to check again. Don't try commands again in this turn; the file tools still work.";
+        "Saffron didn't run this command: the check of its sandbox keeps running out of time. It runs again with the first command 5 minutes after the last check. Don't try commands again before then; the file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (issue #63, code review), as <see cref="SelfTestNeverEndsText"/>.</summary>
+    private const string NetworkSelfTestNeverEndsText =
+        "Saffron didn't run this command with the network: the check of its sandbox for network runs keeps running out of time. It runs again with the first network run 5 minutes after the last check. Run it without the network; other commands and the file tools still work.";
 
     /// <summary>The most characters of a program's name a refusal shows.</summary>
     public const int LongestProgramName = 32;
@@ -333,6 +340,7 @@ public static class SandboxMessages
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.SelfTestNeverEnds => SelfTestNeverEndsText,
+        SandboxReasons.NetworkSelfTestNeverEnds => NetworkSelfTestNeverEndsText,
         SandboxReasons.ScopeWrapperWritable =>
             "Saffron didn't run this command with the network: Saffron's own files are in a folder commands can write, so it can't start a network run safely. Run it without the network; other commands and the file tools still work.",
         _ => Lead + Cause(reason) + Tail,
@@ -354,6 +362,7 @@ public static class SandboxMessages
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.SelfTestNeverEnds => SelfTestNeverEndsText,
+        SandboxReasons.NetworkSelfTestNeverEnds => NetworkSelfTestNeverEndsText,
         SandboxReasons.ScopeUnavailable => "Saffron couldn't keep a network run from this computer's desktop sockets.",
         SandboxReasons.ScopeWrapperWritable => "Saffron's own files are in a folder commands can write.",
         _ => "Saffron's sandbox couldn't start.",

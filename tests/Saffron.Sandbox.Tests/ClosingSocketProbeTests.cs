@@ -285,6 +285,32 @@ public sealed class ClosingSocketProbeTests : IDisposable
         (result.SandboxFailure, result.Kept, looks()).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty, LinuxCommandSandbox.MostListings), result.ForModel);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public async Task A_stop_while_the_last_listing_asks_whether_a_socket_has_closed_is_a_stop(int stopsAtDump)
+    {
+        // Dumps 9 and 10 are the third listing, 11 and 12 ask again: nothing after them would see the stop.
+        using CancellationTokenSource stop = new();
+        using Socket socket = Nameless(out string path);
+        int made = 0;
+        CommandRunner runner = Ending(path, socket, closesAtDump: -1, Dumped, out _);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(_rig.Policy, "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, stop.Token));
+
+        made.ShouldBe(stopsAtDump);
+
+        int Dumped()
+        {
+            if (++made == stopsAtDump)
+            {
+                stop.Cancel();
+            }
+
+            return made;
+        }
+    }
+
     [Fact]
     public async Task A_stop_while_the_hosts_sockets_are_listed_starts_nothing()
     {
