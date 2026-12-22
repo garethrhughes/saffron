@@ -69,10 +69,22 @@ public sealed class SandboxReasonTests
             Pinned = ["/work/keys", "/work/run", "/work/run/a"],
         };
 
-        IReadOnlyList<string> places = LinuxCommandSandbox.PlacesThatMayGo(mounts);
+        IReadOnlyList<string> places = LinuxCommandSandbox.PlacesThatMayGo(mounts, [new SandboxFile("/shown/.git/config", ""), new SandboxFile("/run/saffron-git-excludes", "")], ["/shown/.git/logs"]);
 
-        places.ShouldBe(["/work/run/a/s.sock", "/shown/b.sock", "/work/run", "/work/run/a"]);
+        places.ShouldBe(["/work/run/a/s.sock", "/shown/b.sock", "/work/run", "/work/run/a", "/shown/.git/config", "/shown/.git/logs"]);
         LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /work/run/a: No such file or directory\n", places).ShouldBe("/work/run/a");
+    }
+
+    [Fact]
+    public void A_descriptor_bwrap_names_is_read_as_the_folder_held_by_it()
+    {
+        // bwrap 0.11.1's line for a folder removed once it was held (ADR 0081).
+        Dictionary<string, int> held = new() { ["/work/a"] = 7, ["/work/a/.git"] = 71 };
+
+        LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /proc/self/fd/7: No such file or directory\n", ["/work/a", "/work/a/.git"], held).ShouldBe("/work/a");
+        LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /proc/self/fd/71: No such file or directory\n", ["/work/a", "/work/a/.git"], held).ShouldBe("/work/a/.git");
+        LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /proc/self/fd/8: No such file or directory\n", ["/work/a", "/work/a/.git"], held).ShouldBeNull();
+        LinuxCommandSandbox.CoverIn("said: Can't find source path /proc/self/fd/7: No such file or directory\n", ["/work/a"], held).ShouldBeNull();
     }
 
     [Fact]

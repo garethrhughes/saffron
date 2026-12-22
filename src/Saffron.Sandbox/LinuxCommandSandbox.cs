@@ -102,6 +102,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>For tests: told once the git folders of a command have been found and are held, before bwrap is started.</summary>
     internal Action? GitFoldersHeld { get; init; }
 
+    /// <summary>How much of git a command's folders may hold; a test sets less.</summary>
+    internal GitFolderLimits GitLimits { get; init; } = new();
+
     private static readonly TimeSpan VersionWait = TimeSpan.FromSeconds(5);
 
     /// <summary>
@@ -382,12 +385,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         // ADR 0081: the walk for sockets also finds every git folder and every repository's settings.
         GitFolderSearch git = new(
-            work, resolved.ReadOnlyInside, [.. resolved.Hidden.Where(folder => !BwrapArguments.IsInside(work, folder)), .. maskedFolders], [.. resolved.Files.Select(file => file.Path)]);
+            work, resolved.ReadOnlyInside, [.. resolved.Hidden.Where(folder => !BwrapArguments.IsInside(work, folder)), .. maskedFolders], [.. resolved.Files.Select(file => file.Path)], GitLimits);
         List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, cancellationToken);
         using HeldGitFolders held = HeldGitFolders.Open(work, git.Folders());
         IReadOnlyList<SandboxFile> reflogs = git.Reflogs;
         IReadOnlyList<string> emptied = git.EmptiedFolders;
-        if (held.Folders.Count + held.Above.Count + git.Settings.Count + reflogs.Count + emptied.Count > GitFolderSearch.MostMounts)
+        if (held.Folders.Count + held.Above.Count + git.Settings.Count + reflogs.Count + emptied.Count > GitLimits.MostMounts)
         {
             throw new SandboxStartException(SandboxReasons.TooManyGitFolders);
         }
@@ -453,7 +456,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             // ADR 0068, point 10: a network run's bwrap is started through the app's scoped mode where the kernel can scope
             // abstract sockets; elsewhere as any run, and the card has said they are reachable.
             ScopeWrapper? scoped = resolved.Network && NetworkRunsScopeAbstractSockets ? _wrapper : null;
-            return Started(resolved, mounts, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], program, arguments, scoped);
+            return Started(resolved, mounts, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], program, arguments, scoped, emptied);
         }
         finally
         {
@@ -700,7 +703,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     private static BwrapProcess Started(
         SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program,
-        IReadOnlyList<string> arguments, ScopeWrapper? scoped)
+        IReadOnlyList<string> arguments, ScopeWrapper? scoped, IReadOnlyList<string> emptied)
     {
         ProcessStartInfo info = new(scoped?.Program ?? BwrapPath)
         {
@@ -747,18 +750,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.BwrapMissing, failure);
         }
 
-        return new BwrapProcess(process, PlacesThatMayGo(toolchains));
+        return new BwrapProcess(process, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held);
     }
 
     /// <summary>
     /// Where bwrap may stop because a host socket closed (issue #63): each covered socket, and each folder pinned above one, which
     /// may go with it. A folder pinned above only a mask is not here: it cannot go with a socket. And each git folder, with the
-    /// folders above it (ADR 0081): one removed or replaced since is looked for again.
+    /// folders above it, each host file laid over (<paramref name="files"/>: settings, reflogs) and each <c>logs</c> folder shown empty
+    /// (<paramref name="emptied"/>) (ADR 0081): one removed or replaced since is looked for again.
     /// </summary>
-    internal static IReadOnlyList<string> PlacesThatMayGo(ToolchainMounts mounts)
+    internal static IReadOnlyList<string> PlacesThatMayGo(ToolchainMounts mounts, IReadOnlyList<SandboxFile> files, IReadOnlyList<string> emptied)
     {
         List<string> sockets = [.. mounts.CoveredSockets.Select(cover => cover.Path)];
-        return [.. sockets, .. mounts.GitFolders, .. mounts.Pinned.Where(folder => sockets.Concat(mounts.GitFolders).Any(place => BwrapArguments.IsInside(place, folder)))];
+        return [.. sockets, .. mounts.GitFolders, .. mounts.Pinned.Where(folder => sockets.Concat(mounts.GitFolders).Any(place => BwrapArguments.IsInside(place, folder))),
+            .. files.Select(file => file.Path).Where(path => !path.StartsWith(OwnRun, StringComparison.Ordinal)), .. emptied];
     }
 
     /// <summary>How every line <see cref="ScopedExec"/> writes begins.</summary>
@@ -1119,16 +1124,18 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>
     /// Issue #63: the covered socket whose place bwrap says it could not mount on. bwrap dies at its first failure, before its
     /// program: "Can't mkdir parents for", "Can't create file at" or "Can't bind mount ... on /newroot", and the place; or
-    /// "Can't find source path", and a folder pinned above it.
+    /// "Can't find source path", and a folder pinned above it. A folder mounted from a descriptor (<paramref name="held"/>, ADR 0081) is
+    /// named there by the descriptor.
     /// </summary>
-    internal static string? CoverIn(string controlText, IReadOnlyList<string> covered) =>
+    internal static string? CoverIn(string controlText, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int>? held = null) =>
         controlText.Split('\n').FirstOrDefault(line => line.StartsWith("bwrap: ", StringComparison.Ordinal)) is string said && said.StartsWith("bwrap: Can't ", StringComparison.Ordinal)
-            ? covered.FirstOrDefault(path => said.Contains(' ' + path + ": ", StringComparison.Ordinal) || said.Contains(" on /newroot" + path + ": ", StringComparison.Ordinal))
+            ? covered.FirstOrDefault(path => said.Contains(' ' + path + ": ", StringComparison.Ordinal) || said.Contains(" on /newroot" + path + ": ", StringComparison.Ordinal)
+                || (held is not null && held.TryGetValue(path, out int descriptor) && said.Contains(string.Create(CultureInfo.InvariantCulture, $" /proc/self/fd/{descriptor}: "), StringComparison.Ordinal)))
             : null;
 
-    private sealed class BwrapProcess(Process process, IReadOnlyList<string> covered) : ISandboxProcess
+    private sealed class BwrapProcess(Process process, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int> held) : ISandboxProcess
     {
-        public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered);
+        public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered, held);
 
         public Stream Output => process.StandardOutput.BaseStream;
 

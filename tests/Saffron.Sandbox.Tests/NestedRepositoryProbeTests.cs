@@ -294,6 +294,147 @@ public sealed class NestedRepositoryProbeTests : IDisposable
     }
 
     [Theory]
+    [InlineData("deep/sub/.git", true)]
+    [InlineData("deep/sub/.git", false)]
+    [InlineData("deep/sub", true)]
+    [InlineData("deep/sub", false)]
+    [InlineData("deep", true)]
+    [InlineData("deep", false)]
+    [InlineData("deep/sub/.git/config", true)]
+    [InlineData("deep/sub/.git/logs/HEAD", true)]
+    [InlineData("deep/sub/.git/logs", true)]
+    [InlineData(".git/config", true)]
+    public async Task A_repository_or_a_file_of_it_removed_as_the_command_starts_is_looked_for_again(string gone, bool byDescriptor)
+    {
+        // M-1 of the code review: removed once Saffron has found and holds it, told by the sandbox itself. Nothing ran at the first start.
+        string logs = Path.Combine(Repository("deep/sub"), ".git", "logs", "HEAD");
+        await File.WriteAllTextAsync(logs, $"a\tpull https://{Token}@h/r\n", TestContext.Current.CancellationToken);
+        string place = Path.Combine(_rig.Work, gone);
+        int starts = 0;
+        CommandRunner runner = Runner(byDescriptor, () =>
+        {
+            if (starts++ == 0)
+            {
+                Remove(place);
+            }
+        });
+
+        CommandResult result = await runner.RunAsync(Checkout(_rig.Work), "echo ran >> count; cat count", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.SandboxFailure, result.Kept, starts).ShouldBe((null, "ran\n", 2));
+    }
+
+    [Theory]
+    [InlineData("beside/.git/config")]
+    [InlineData("beside")]
+    [InlineData("project/in/.git")]
+    [InlineData(".git/modules/mod/config")]
+    public async Task The_same_in_a_subfolder_projects_work_tree(string gone)
+    {
+        Repository("beside");
+        Repository("project/in");
+        Directory.CreateDirectory(Path.Combine(_rig.Work, ".git", "modules"));
+        Directory.Move(Path.Combine(Repository("mod"), ".git"), Path.Combine(_rig.Work, ".git", "modules", "mod"));
+        string place = Path.Combine(_rig.Work, gone);
+        int starts = 0;
+        CommandRunner runner = Runner(byDescriptor: true, () =>
+        {
+            if (starts++ == 0)
+            {
+                Remove(place);
+            }
+        });
+        string project = Path.Combine(_rig.Work, "project");
+
+        CommandResult result = await runner.RunAsync(Checkout(project), "echo ran", project, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        (result.SandboxFailure, result.Kept, starts).ShouldBe((null, "ran\n", 2));
+    }
+
+    private static void Remove(string place)
+    {
+        if (File.Exists(place))
+        {
+            File.Delete(place);
+        }
+        else
+        {
+            Directory.Delete(place, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_git_folder_is_known_in_any_case()
+    {
+        // A folder may be on a file system that does not tell the cases apart, where git takes it for its own.
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "sub", ".GIT"));
+
+        (await _rig.ShAsync("echo x > sub/.GIT/x && echo WROTE; echo end")).Kept.ShouldEndWith("Read-only file system\nend\n");
+    }
+
+    [Fact]
+    public async Task A_repository_whose_name_is_not_utf_8_refuses_the_command_and_is_named()
+    {
+        (await _rig.ShAsync("mkdir -p \"$(printf 'a\\377b')/.git\" && echo made")).Kept.ShouldBe("made\n");
+
+        CommandResult result = await _rig.ShAsync("echo ran");
+
+        (result.SandboxFailure, result.HeldBy).ShouldBe((SandboxReasons.GitFolderUnsafe, "a\uFFFDb/.git"));
+    }
+
+    [Fact]
+    public void Settings_that_cannot_be_read_are_laid_over_with_none()
+    {
+        string config = Path.Combine(Repository("sub"), ".git", "config");
+        File.SetUnixFileMode(config, UnixFileMode.None);
+
+        Searched(new GitFolderLimits()).Settings.Single(file => file.Path == config).Content.ShouldBe("[core]\n\trepositoryformatversion = 0\n");
+    }
+
+    [Theory]
+    [InlineData("../plain")]
+    [InlineData("../gone")]
+    public async Task A_git_file_that_names_no_folder_protects_only_itself(string named)
+    {
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "sub"));
+        await File.WriteAllTextAsync(Path.Combine(_rig.Work, "plain"), "x", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_rig.Work, "sub", ".git"), $"gitdir: {named}\n", TestContext.Current.CancellationToken);
+
+        (await _rig.ShAsync("echo y > plain; cat plain; echo x > gone; cat gone; echo x > sub/.git && echo WROTE; echo end")).Kept
+            .ShouldEndWith("Read-only file system\nend\n");
+        (await File.ReadAllTextAsync(Path.Combine(_rig.Work, "plain"), TestContext.Current.CancellationToken)).ShouldBe("y\n");
+    }
+
+    [Fact]
+    public void More_settings_than_there_may_be_mounts_refuse_the_command()
+    {
+        Repository("one");
+
+        Should.Throw<SandboxStartException>(() => Searched(new GitFolderLimits { MostMounts = 1 })).Reason.ShouldBe(SandboxReasons.TooManyGitFolders);
+        Searched(new GitFolderLimits { MostMounts = 2 }).Settings.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(5, null)]
+    [InlineData(4, SandboxReasons.TooManyGitFolders)]
+    public async Task More_mounts_for_git_in_all_than_there_may_be_refuse_the_command(int most, string? reason)
+    {
+        // in/one's .git and the two folders above it, its settings and those of the rig's own.
+        Repository("in/one");
+        CommandRunner runner = new(
+            new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitLimits = new GitFolderLimits { MostMounts = most } }, NullLogger.Instance);
+
+        (await runner.RunAsync(_rig.Policy, "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken)).SandboxFailure.ShouldBe(reason);
+    }
+
+    private GitFolderSearch Searched(GitFolderLimits limits)
+    {
+        GitFolderSearch search = new(_rig.Work, [], [], [], limits);
+        SocketWalk.Walk([_rig.Work], git: search);
+        return search;
+    }
+
+    [Theory]
     [InlineData("deep/sub/.git")]
     [InlineData("deep")]
     public void A_folder_that_is_a_link_by_the_time_it_is_held_refuses_the_command(string swapped)
@@ -410,9 +551,10 @@ public sealed class NestedRepositoryProbeTests : IDisposable
         SandboxRig.Git(Path.Combine(_rig.Work, "mod"), "remote", "set-url", "origin", $"https://probe:{Token}@example.invalid/r.git");
 
         CommandResult result = await RunAsync(
-            Checkout(_rig.Work), "git status --short; grep -rs " + Token + " .; " + OwnGit + "cd mod; git status --short; git log --format=%s; echo x > .git && echo WROTE; git config a.b c && echo SET; echo end");
+            Checkout(_rig.Work), "git status --short; git submodule status; grep -rs " + Token + " .; " + OwnGit + "cd mod; git status --short; git log --format=%s; echo x > .git && echo WROTE; git config a.b c && echo SET; echo end");
 
-        result.Kept.ShouldContain("A  mod\n");
+        result.Kept.ShouldContain("A  mod\n ");
+        result.Kept.ShouldContain(" mod (heads/");
         result.Kept.ShouldContain("first\n");
         result.Kept.ShouldEndWith("end\n");
         result.Kept.ShouldNotContain(Token);

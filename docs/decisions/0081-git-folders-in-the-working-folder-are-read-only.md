@@ -1,8 +1,9 @@
 # 0081. Every git folder in the working folder is read-only to a command, and no command reads its repository's settings whole
 
 **Date:** 2026-12-23
-**Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)): each point is stricter than before, and nothing the user approves
-changes. The wording in point 6 is provisional.
+**Status:** Waiting for the owner. Built, and stricter than before at each point, but it changes what an agent can do in a thread: a repository
+an earlier command of the same thread left in the folder cannot be changed or removed by a later one ([Consequences](#consequences)). The
+wording in point 6 is provisional.
 **Amends:** [0030](0030-git-guard-refuses-commit-and-publish.md) points 1(3), 1(4) and 8, corrected;
 [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md) point 3 and its amendment of 2026-12-03 (R-054 option (b), from worktrees to
 every thread). **Related:** [0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md) (the walk),
@@ -42,15 +43,18 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    2026-12-10, point 4). Otherwise a command could move a repository away and put another in its place.
 3. **What is mounted is what was looked at.** Each git folder and each folder above it is opened step by step from the working folder, no
    step through a link, and bwrap mounts from the open descriptors (`--ro-bind-fd`, `--bind-fd`), which it closes: a command has none of them.
-   A folder swapped for a link meanwhile is not followed, and the sandbox is started again from a new look (0080). bwrap older than 0.10.0
+   A folder swapped for a link meanwhile is not followed. One swapped or removed as the command starts, or a settings file or reflog
+   that is laid over, starts the sandbox again from a new look, as a closed socket does and only while nothing has run (0080). bwrap older than 0.10.0
    has no such option and mounts by path, with the gap R-065 already records for every other bind.
 4. **It fails closed.** The command is refused when a `.git` is a link, when a `.git` file cannot be read or leads through a link in the
    working folder, when a path is not plain text, and past 500 git folders or 1,800 mounts for git in all.
+   Repositories each in a folder of their own are four mounts each, and meet the second limit first, at 450.
 5. **A repository's settings are shown only as git needs them, in every kind of thread**: its own, in a My checkout and in a subfolder
    project as in a worktree; those of every repository in the folders the walk covers, submodules' included; and those kept in the thread's
    git folder when it is outside the working folder, for which its `modules` and `worktrees` are walked too, within the same limits: a
    submodule with a relative address takes its parent's, token and all. The filter is
-   `CommandPolicy.RepositoryConfigKept`, unchanged. `git status`, `diff` and `log` work, with SHA-256 and sparse checkouts too. A file is laid
+   `CommandPolicy.RepositoryConfigKept`, which now also keeps which submodules are active (`git submodule status` showed an initialised
+   one as not initialised). `git status`, `diff` and `log` work, with SHA-256 and sparse checkouts too. A file is laid
    only over a place the command sees.
 6. **Words (provisional).** `git_folder_unsafe`: "Saffron didn't run this command: it couldn't protect every git repository inside this
    thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work." The user's row goes on
@@ -85,6 +89,8 @@ the search. A whole command, median of 5, with a reflog laid over in each of the
 | Side by side | 11 ms | 36 ms | 0.3 s | 0.9 to 1.4 s | 1.7 s | 3.4 s |
 | Each in a folder of its own | | 42 ms | | | | 5.9 s |
 
+The code review measured 8.5 s for 445 repositories each in a folder of its own; the table is of a machine less busy than that.
+
 A Grep first looks for bare repositories in its folder: 16 ms in a worktree of this repository, 0.9 s in the main checkout.
 
 ## Consequences
@@ -93,13 +99,20 @@ A Grep first looks for bare repositories in its folder: 16 ms in a worktree of t
   file system", or "Device or resource busy" from `mv` and `rm`. The command itself runs.
 - **Still works:** a repository made during the run can be committed to, configured, cloned, moved and removed; every other file of a nested
   repository can be written.
-- **No longer works in a command:** a tool that updates a repository an earlier command or the user left in the folder (CMake's
-  FetchContent, a source install by Composer or SwiftPM, `terraform init -upgrade`), and `rm -rf` of a folder that holds one: a test that
-  leaves its repository in the project, not in `/tmp`, cannot remove it next time. The user can. `git submodule update` was refused already.
+- **No longer works in a command**, for a repository an earlier command of the same thread, or the user, left in the folder: changing it
+  (the first commit after a `cargo new` of an earlier command), and `rm -rf` of a folder that holds one, a test's leftover fixture among them. With CMake's
+  FetchContent a second, plain configure fails when `GIT_TAG` is a branch, and `rm -rf build` fails (the code review). A source install by
+  Composer or SwiftPM and `terraform init -upgrade` are expected to fail the same way (not run). The user can do all of these.
+  `git submodule update` was refused already. **This is the owner's to decide.** One option, being judged and not built: a thread's
+  later commands may write a git folder that an earlier command of the same thread made.
+- **A command can itself leave a `.git` link**, by mistake or on purpose. Every later command of the thread is then refused, and only the user can
+  remove the link: the file tools remove nothing.
 - A folder above a nested repository cannot be renamed, and a rename or hard link across its edge fails with "Invalid cross-device link";
   `mv` copies instead.
 - In My checkout, `git remote -v` lists nothing and `git status -sb` names no upstream, as in a worktree. A tool that reads the remote's
-  address from `.git/config` finds none.
+  address from `.git/config` finds none. What else a repository sets in its own `config` is not seen either: without a filter driver's
+  `clean`, an unchanged file it applies to can read as modified (checked with git 2.53.0), and `diff.noprefix`, `core.excludesFile` and
+  `status.showUntrackedFiles` have no effect there. The user's git, and Saffron's, are as before.
 - **A project that uses `.git` links by design runs no commands**. The row says which link stopped it.
 - An agent can no longer read or edit a bare repository a project keeps as a test fixture with its file tools; a command can read it.
 - **What is left, to write** (R-034): a repository planted in a folder that had none; a hooks folder in the tree that a nested repository's

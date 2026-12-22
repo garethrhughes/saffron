@@ -8,10 +8,17 @@ namespace Saffron.Sandbox;
 internal sealed record GitFolderLimits
 {
     /// <summary>
-    /// The most git folders one command's sandbox protects. Each is up to three mounts, and bwrap takes longer over each mount
-    /// than the last: 200 repositories take about 0.8 s, 500 about 4.3 s (ADR 0081).
+    /// The most git folders one command's sandbox protects. Each is two mounts (itself and its settings) and one more for each
+    /// folder above it, and bwrap takes longer over each mount than the last: 200 repositories side by side take about 1 s, 445 about
+    /// 3.5 s, and 445 each in a folder of its own 6 s or more (ADR 0081).
     /// </summary>
     public int MostFolders { get; init; } = 500;
+
+    /// <summary>
+    /// The most mounts for git in all (the git folders, the folders above them, the settings, the reflogs), well inside bwrap's
+    /// 9,000 arguments. Repositories each in a folder of their own meet it first, at 450.
+    /// </summary>
+    public int MostMounts { get; init; } = 1800;
 
     /// <summary>The most reflog files looked through.</summary>
     public int MostReflogs { get; init; } = 20_000;
@@ -42,9 +49,6 @@ internal sealed record GitFolderLimits
 /// <param name="limits">How much of it there may be; null for <see cref="GitFolderLimits"/>' own.</param>
 internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedOver, IReadOnlyList<string> hidden, IReadOnlyList<string> covered, GitFolderLimits? limits = null)
 {
-    /// <summary>The most mounts git folders may need in all (themselves, the folders above them, the settings, the reflogs), well inside bwrap's 9,000 arguments.</summary>
-    public const int MostMounts = 1800;
-
     /// <summary>More than any real <c>.git</c> file or settings file holds.</summary>
     private const int LargestFile = 1024 * 1024;
 
@@ -263,7 +267,7 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
             return;
         }
 
-        if (_settings.Count == MostMounts)
+        if (_settings.Count == _limits.MostMounts)
         {
             throw new SandboxStartException(SandboxReasons.TooManyGitFolders);
         }
