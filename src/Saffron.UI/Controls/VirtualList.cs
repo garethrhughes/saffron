@@ -332,11 +332,10 @@ public sealed class VirtualList : ScrollView
 
         // A page prepended above the view must not move what the view shows. A list read from its top and still there stays
         // there instead: a row that comes in first (All threads' newest waiting thread, feature 0037) is seen.
-        bool atTop = !FollowsTail && _restore is null && ScrollY <= ScrollTolerance;
-        RowAnchor? anchor = _layout.StickToBottom || atTop ? null : Place().After(index, count);
+        RowAnchor before = Place();
         _layout.Insert(index, count);
         TakeKnownHeights(index, count);
-        _restore = anchor ?? _restore;
+        Hold(IsTop(before) ? before : before.After(index, count));
         Refresh();
     }
 
@@ -358,10 +357,28 @@ public sealed class VirtualList : ScrollView
 
         // Rows removed above the view (a live output's window sliding) must not move what it shows either (re-check of
         // 476eff0, n2).
-        RowAnchor? anchor = _layout.StickToBottom ? null : Place().AfterRemoving(index, count);
+        RowAnchor after = Place().AfterRemoving(index, count);
         _layout.Remove(index, count);
-        _restore = anchor ?? _restore;
+        Hold(after);
         Refresh();
+    }
+
+    /// <summary>
+    /// True for the top of a list read from its top. The place may be one still waiting to be scrolled to: a removal leaves one,
+    /// and the insert that comes with it (a thread that changes group) must find the list at its top too.
+    /// </summary>
+    private bool IsTop(RowAnchor place) => !FollowsTail && place is { Index: 0, Offset: <= ScrollTolerance };
+
+    /// <summary>
+    /// The place to keep after rows came or went. The top of a list read from its top is its very top, the space above the first
+    /// row included: nothing to scroll while the view is there, and else a scroll to it. A list that sticks to its end keeps that.
+    /// </summary>
+    private void Hold(RowAnchor place)
+    {
+        if (!_layout.StickToBottom)
+        {
+            _restore = !IsTop(place) ? place : ScrollY <= TopInset ? null : new RowAnchor(0, -TopInset);
+        }
     }
 
     /// <summary>

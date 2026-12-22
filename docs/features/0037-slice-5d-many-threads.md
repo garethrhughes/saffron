@@ -153,20 +153,32 @@ composes `SaffronEngine.RunSettings`.
   compare with the frame's `section`s. A list read from its top stays there when a row comes in first.
 - **Filters:** Needs you holds the failed and stopped threads too, as its group does. Queued shows only under All, which has no filter of its own.
 - **Start now that finds the thread already begun is not a refusal.** A refused Retry or Start now is said in the row's sentence until the
-  thread changes, and to a screen reader.
+  thread changes, All threads is shown again or a provider changes, and to a screen reader. A Retry of a thread already working is not one
+  either, and a refusal that arrives after the row changed is dropped.
+- **A pointer press on Retry or Start now is refused for 400 ms** after its row is placed or moved, by feature 0027's guard, so a double click
+  cannot act on the thread that moved into place. The keyboard, Review and Open are not held back.
+- **Focus follows a thread that moves** to the same button of its row; if the thread left, to the Open button of the row now nearest, never its
+  Retry, so a second Enter starts nothing.
+- **Nothing is read, and no row is worked on, while another screen or destination is open.** Changes that come together move lines in runs.
 - **Differs from `WsAll`:** a Done row says "Finished" where the frame says "Sent" (the row has no such fact); the side panel draws no
-  project as the open one; `Open folder` is drawn, as everywhere. An approval always "wants to run a command", as a row names no tool.
+  project as the open one; `Open folder` is drawn, as everywhere.
 - **Differs from `SettingsGeneral`:** only the two rows of AC-16 are drawn, so they sit higher than in the frame.
+- **What the geometry check allows:**
+  - `WsAll`: no group box is compared; the side panel's two marks by y and size only (this frame draws them 2 px left of `WsNew` and
+    `ThreadSingle`, which the panel is built to); the title and the filter in the header as wide as their words (`textSized`, DQ-111).
+  - `SettingsGeneral`: the two headings by x, width and height, not y; Fewer, More and the switch by y from "When a thread needs you".
+  - `ThreadQueued`: no composer or transcript height, and Start now's y from the input (issue #7).
+  - `WsAllMinimum`, `AllThreadsEmpty` and `ThreadQueued` are guards measured from the app: they hold what was built, not a frame.
 
 Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `GeneralSettingsViewModel`:
 
 | Question | Sentences |
 |---|---|
-| DQ-260, waiting | "The agent wants to run a command"; "Waiting for your sign-off"; "... has a question for you"; "the loop stopped and asks you"; "Waiting for you" |
+| DQ-260, waiting | "The agent wants to run a command", "wants to edit a file" or "needs your approval"; "The project's commands wait for you"; "Waiting for your sign-off"; "... has a question for you"; "the loop stopped and asks you"; "Waiting for you" |
 | DQ-260, the rest | "Working"; "paused"; "stopped"; "stopped, ..." for each failure; "Finished"; "That didn't start. Open the thread to see why." |
 | DQ-260, a queue that is held | "Waits: ..." with: add your token in Settings; the provider didn't accept it; the keychain can't be reached, or is locked; the CLI isn't installed, or hasn't been checked; the project's folder is missing; Saffron can't start it yet |
 | DQ-262 | "Nothing needs you."; "No thread is working."; "No thread is done yet."; "No threads yet." |
-| DQ-264 | "Queued" in the header; "This thread is queued. It starts when a running thread finishes." above the composer, Start now beside it |
+| DQ-264 | "Queued" in the header; "This thread is queued. It starts when a running thread finishes." above the composer, Start now beside it; when the queue is held, the second sentence is All threads' own, as in "This thread is queued. Waits: your keychain is locked.", with Open Providers where that helps |
 | DQ-265 | "Waits in Queued until a running thread finishes."; "Waits in Queued behind the threads before it." |
 | DQ-267 | "Couldn't read these settings."; "Couldn't save the change."; the footer's "Settings, General" is text, not a link |
 

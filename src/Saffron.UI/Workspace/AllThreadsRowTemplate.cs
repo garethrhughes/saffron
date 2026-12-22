@@ -53,7 +53,7 @@ public sealed class AllThreadsRowTemplate : IVirtualRowTemplate
     /// A thread's row: a button over the whole row that opens the thread, and the row's one action as a second button beside it
     /// (AC-12). Both take Tab, Enter and Space, and both are named with the thread's title.
     /// </summary>
-    private sealed class ThreadRowView : ContentView
+    internal sealed class ThreadRowView : ContentView
     {
         private readonly StatusMark _mark = new() { GlyphSize = Metrics.AllThreads.MarkSlot };
         private readonly Label _title = Text(TextStyles.BodyMedium, "Color.TitleInk");
@@ -90,6 +90,15 @@ public sealed class AllThreadsRowTemplate : IVirtualRowTemplate
             Content = new AllThreadsLine { Face = _face, Children = { rule, _open, _action } };
         }
 
+        /// <summary>The thread drawn; null for a view that waits to be used again.</summary>
+        public AllThreadsThread? Thread => _thread;
+
+        /// <summary>The button over the whole row, which opens the thread.</summary>
+        public ContentButton OpenButton => _open;
+
+        /// <summary>The row's one action.</summary>
+        public ContentButton ActionButton => _action;
+
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
@@ -101,6 +110,7 @@ public sealed class AllThreadsRowTemplate : IVirtualRowTemplate
             _thread = BindingContext as AllThreadsThread;
             _open.Command = _thread?.OpenCommand;
             _action.Command = _thread?.ActCommand;
+            _action.AcceptsPointerPress = _thread is { } drawn ? drawn.AcceptsPointerPress : null;
             if (_thread is not null)
             {
                 _thread.PropertyChanged += OnThreadChanged;

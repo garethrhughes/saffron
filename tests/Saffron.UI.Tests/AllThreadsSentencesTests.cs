@@ -13,13 +13,13 @@ public sealed class AllThreadsSentencesTests
     private static readonly ProviderWords Words = new("Anthropic", "Claude token", "Claude Code", "2.1.332");
 
     private static string Of(
-        ThreadState state, ThreadStateReason reason = ThreadStateReason.None, string? step = null, RunErrorKind? failure = null, SendBlock block = SendBlock.None) =>
+        ThreadState state, ThreadStateReason reason = ThreadStateReason.None, string? step = null, RunErrorKind? failure = null, SendBlock block = SendBlock.None,
+        WaitingFor asks = WaitingFor.None) =>
         AllThreadsSentences.For(
-            new AllThreadsRow(new ThreadId("a"), "Title", null, state, reason, default, step is null ? null : new AllThreadsStep(2, step), failure, QueueBlock: block), Words);
+            new AllThreadsRow(new ThreadId("a"), "Title", null, state, reason, default, step is null ? null : new AllThreadsStep(2, step), failure, QueueBlock: block, Asks: asks), Words);
 
     [Theory]
-    [InlineData(ThreadStateReason.Approval, "developer", "Step 2 · developer wants to run a command")]
-    [InlineData(ThreadStateReason.Approval, null, "The agent wants to run a command")]
+    [InlineData(ThreadStateReason.Approval, "developer", "Step 2 · developer needs your approval")]
     [InlineData(ThreadStateReason.Gate, "plan", "Step 2 · plan waits for your sign-off")]
     [InlineData(ThreadStateReason.Gate, null, "Waiting for your sign-off")]
     [InlineData(ThreadStateReason.Question, "check", "Step 2 · check has a question for you")]
@@ -32,6 +32,25 @@ public sealed class AllThreadsSentencesTests
     public void A_waiting_thread_says_what_it_waits_for(ThreadStateReason reason, string? step, string sentence)
     {
         Of(ThreadState.NeedsYou, reason, step).ShouldBe(sentence);
+    }
+
+    [Theory]
+    [InlineData(WaitingFor.Command, "developer", "Step 2 · developer wants to run a command")]
+    [InlineData(WaitingFor.Command, null, "The agent wants to run a command")]
+    [InlineData(WaitingFor.Edit, "developer", "Step 2 · developer wants to edit a file")]
+    [InlineData(WaitingFor.Edit, null, "The agent wants to edit a file")]
+    [InlineData(WaitingFor.OtherTool, "developer", "Step 2 · developer needs your approval")]
+    [InlineData(WaitingFor.OtherTool, null, "The agent needs your approval")]
+    public void An_approval_says_what_the_agent_asks_to_do(WaitingFor asks, string? step, string sentence)
+    {
+        Of(ThreadState.NeedsYou, ThreadStateReason.Approval, step, asks: asks).ShouldBe(sentence);
+    }
+
+    [Fact]
+    public void The_projects_commands_wait_for_an_answer_with_no_step_named()
+    {
+        // The card stops the thread as a gate does, before its first step has begun.
+        Of(ThreadState.NeedsYou, ThreadStateReason.Gate, "developer", asks: WaitingFor.ProjectCommands).ShouldBe("The project's commands wait for you");
     }
 
     [Theory]

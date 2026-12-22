@@ -71,9 +71,15 @@ public static class AllThreadsSentences
     /// </summary>
     public static string ForRefusal(SendBlock block, ProviderWords words) => RunSentences.ForBlock(block, words) ?? "That didn't start. Open the thread to see why.";
 
-    private static string ForWaiting(AllThreadsRow row) => row.Reason switch
+    // The commands card stops a thread as a gate does, before its first step: it is told apart by what it asks.
+    private static string ForWaiting(AllThreadsRow row) => row.Asks == WaitingFor.ProjectCommands ? "The project's commands wait for you" : row.Reason switch
     {
-        ThreadStateReason.Approval => Who(row.Step) + " wants to run a command",
+        ThreadStateReason.Approval => Who(row.Step) + row.Asks switch
+        {
+            WaitingFor.Command => " wants to run a command",
+            WaitingFor.Edit => " wants to edit a file",
+            _ => " needs your approval",
+        },
         ThreadStateReason.Gate => row.Step is { } gate ? Step(gate) + gate.Name + " waits for your sign-off" : "Waiting for your sign-off",
         ThreadStateReason.Question => Who(row.Step) + " has a question for you",
         ThreadStateReason.RoundsExhausted => AfterStep(row.Step, "the loop stopped and asks you"),
@@ -82,7 +88,8 @@ public static class AllThreadsSentences
         _ => "Waiting for you",
     };
 
-    private static string ForQueue(SendBlock block, ProviderWords words) => block switch
+    /// <summary>Why a queued thread waits, in its row and, after a sentence of its own, above its composer (AC-13).</summary>
+    public static string ForQueue(SendBlock block, ProviderWords words) => block switch
     {
         SendBlock.None => "Starts when a running thread finishes",
         SendBlock.CredentialMissing => $"Waits: add your {words.Credential} in Settings",

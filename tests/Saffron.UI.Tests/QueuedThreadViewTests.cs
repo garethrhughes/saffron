@@ -1,4 +1,7 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Design;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -37,6 +40,44 @@ public sealed class QueuedThreadViewTests : IDisposable
         _harness.Ui.Run(() => (thread.Composer.OffersStartNow, thread.Composer.StartNowText)).ShouldBe((true, "Start now"));
         _harness.Ui.Run(() => (thread.Composer.OffersProviders, thread.Composer.OffersRunAgain, thread.Composer.CanSubmit)).ShouldBe((false, false, false));
         _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("And the adapters");
+    }
+
+    [Fact]
+    public void A_queue_the_provider_holds_says_so_and_leads_to_the_providers()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(Shown);
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ComposerChanged(new ComposerState(SendBlock.Queued, [], SendBlock.SecretStoreLocked))])));
+
+        _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe("This thread is queued. Waits: your keychain is locked.");
+        _harness.Ui.Run(() => (thread.Composer.OffersProviders, thread.Composer.OffersStartNow)).ShouldBe((true, true));
+
+        List<string?> changed = [];
+        _harness.Ui.Post(() => thread.Composer.PropertyChanged += (_, args) => changed.Add(args.PropertyName));
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ComposerChanged(new ComposerState(SendBlock.Queued, []))])));
+
+        _harness.Ui.Run(() => (thread.Composer.BlockSentence, thread.Composer.OffersProviders)).ShouldBe((RunSentences.QueuedThread, false));
+        changed.ShouldContain(nameof(ComposerViewModel.BlockSentence));
+        changed.ShouldContain(nameof(ComposerViewModel.OffersProviders));
+    }
+
+    [Fact]
+    public async Task The_composer_draws_start_now_for_a_queued_thread_and_only_then()
+    {
+        PopoverHeightTests.Prepare();
+        ThreadViewModel thread = _harness.Ui.Run(Shown);
+        Button start = _harness.Ui.Run(() =>
+        {
+            ComposerView view = new() { BindingContext = thread.Composer };
+            return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Button>().Single(button => DesignId.GetId(button) == "button:Start now");
+        });
+        (start.IsVisible, start.Text).ShouldBe((true, "Start now"));
+
+        await _harness.Ui.RunAsync(() => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)start.Command).ExecuteAsync(null));
+        _harness.World.Threads.NowStarts.ShouldBe([Id]);
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new HeaderChanged(_header with { State = ThreadState.Working })])));
+        start.IsVisible.ShouldBeFalse();
     }
 
     [Fact]

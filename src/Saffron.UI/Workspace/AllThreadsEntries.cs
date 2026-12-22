@@ -40,12 +40,15 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
 {
     private readonly Func<AllThreadsThread, Task> _act;
     private readonly Func<AllThreadsThread, Task> _open;
-    private string _said = string.Empty;
+    private readonly CardPointerGuard _guard;
+    private string? _refusal;
 
     /// <param name="act">What the button does.</param>
     /// <param name="open">What a press anywhere else on the row does.</param>
-    public AllThreadsThread(ThreadId id, Func<AllThreadsThread, Task> act, Func<AllThreadsThread, Task> open)
+    /// <param name="time">The clock the pointer guard reads.</param>
+    public AllThreadsThread(ThreadId id, Func<AllThreadsThread, Task> act, Func<AllThreadsThread, Task> open, TimeProvider time)
     {
+        _guard = new CardPointerGuard(time);
         Id = id;
         _act = act;
         _open = open;
@@ -87,14 +90,37 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
     [ObservableProperty]
     public partial string AccessibleName { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The row was put in its place, or its button became another: Retry and Start now take no pointer press for a moment, so the
+    /// second click of a double click does not act on the thread that moved under the pointer (feature 0027's guard).
+    /// </summary>
+    internal void Placed()
+    {
+        _guard.Arm(0);
+        _guard.Restart();
+    }
+
+    /// <summary>Asked before a pointer press on the row's button. Review and Open only open a thread, so they take every press.</summary>
+    internal bool AcceptsPointerPress() => Action is not (AllThreadsAction.Retry or AllThreadsAction.StartNow) || _guard.AcceptsPointerPress();
+
     /// <summary>Draws <paramref name="row"/>. A refusal shown in the sentence's place goes once the thread itself has changed.</summary>
     internal void Show(AllThreadsRow row, string project, ProviderWords words)
     {
-        bool changed = !Equals(Row, row);
+        if (!Equals(Row, row))
+        {
+            _refusal = null;
+        }
+
         Row = row;
         Title = row.Title;
         Project = project;
-        Action = AllThreadsGroups.ActionOf(row);
+        AllThreadsAction action = AllThreadsGroups.ActionOf(row);
+        if (action != Action)
+        {
+            Action = action;
+            Placed();
+        }
+
         ActionText = AllThreadsSentences.ActionName(Action);
         ActionLabel = $"{ActionText} {row.Title}";
         (Mark, MarkName) = row.State switch
@@ -105,19 +131,17 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
             ThreadState.Done => (StatusMarkKind.Done, "Done"),
             _ => (StatusMarkKind.Stopped, "Stopped"),
         };
-        string sentence = AllThreadsSentences.For(row, words);
-        if (changed || sentence != _said)
-        {
-            _said = sentence;
-            Sentence = sentence;
-        }
-
+        Sentence = _refusal ?? AllThreadsSentences.For(row, words);
         AccessibleName = $"{Title}, {MarkName}: {Sentence}, {Project}";
     }
 
-    /// <summary>Retry or Start now was refused: the reason takes the sentence's place until the thread changes.</summary>
+    /// <summary>The screen is shown again, or a provider changed: what was refused before may no longer be. Drawn by the next <see cref="Show"/>.</summary>
+    internal void ForgetRefusal() => _refusal = null;
+
+    /// <summary>Retry or Start now was refused: the reason takes the sentence's place until the thread changes, or <see cref="ForgetRefusal"/>.</summary>
     internal void Refuse(string sentence)
     {
+        _refusal = sentence;
         Sentence = sentence;
         AccessibleName = $"{Title}, {MarkName}: {Sentence}, {Project}";
     }

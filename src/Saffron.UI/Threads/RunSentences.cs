@@ -2,6 +2,7 @@ using System.Globalization;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Workspace;
 
 namespace Saffron.UI.Threads;
 
@@ -74,6 +75,13 @@ public static class RunSentences
 
     /// <summary>Feature 0037, AC-13. Provisional (DQ-264): the line above a queued thread's composer, beside <see cref="StartNow"/>.</summary>
     public const string QueuedThread = "This thread is queued. It starts when a running thread finishes.";
+
+    /// <summary>
+    /// The same line with the reason the provider holds the whole queue, in All threads' own words; provisional (DQ-264). No running
+    /// thread's end starts it then.
+    /// </summary>
+    public static string ForQueuedThread(SendBlock queueBlock, ProviderWords words) =>
+        queueBlock == SendBlock.None ? QueuedThread : $"This thread is queued. {AllThreadsSentences.ForQueue(queueBlock, words)}.";
 
     /// <summary>Feature 0037 (WsAll): begins a queued thread now, over the cap.</summary>
     public const string StartNow = "Start now";

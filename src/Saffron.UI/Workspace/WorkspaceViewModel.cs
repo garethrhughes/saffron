@@ -555,6 +555,25 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     [RelayCommand]
     public Task NewScratchpadThreadAsync() => SelectAsync(new NewThreadSelected(new ScratchpadSource()));
 
+    private bool _isShown = true;
+
+    /// <summary>
+    /// The window shows the Workspace, or another destination: All threads reads the engine's rows, and takes the paging keys, only
+    /// while it is on screen (feature 0037, AC-11). Set by the shell, on the UI thread.
+    /// </summary>
+    public void SetShown(bool shown)
+    {
+        _isShown = shown;
+        if (IsAllThreads && shown)
+        {
+            AllThreads.Activate();
+        }
+        else if (IsAllThreads)
+        {
+            AllThreads.Deactivate();
+        }
+    }
+
     /// <summary>All threads, when there is any; with none it stays where it is (feature 0037, ADR 0077 point 11).</summary>
     public Task ShowAllThreadsAsync() => HasThreadOtherThan(null) ? SelectAsync(new AllThreadsSelected()) : Task.CompletedTask;
 
@@ -718,7 +737,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         {
             case AllThreadsSelected:
                 Current = AllThreads;
-                AllThreads.Activate();
+                if (_isShown)
+                {
+                    AllThreads.Activate();
+                }
+
                 break;
             case ThreadSelected selected:
                 ThreadViewModel thread = new(_services, selected.Id, ChangesPanel) { OpenAgent = OpenAgent };

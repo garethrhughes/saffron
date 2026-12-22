@@ -7,12 +7,14 @@ namespace Saffron.UI.Workspace;
 
 public sealed partial class AllThreadsView : ContentView
 {
+    private readonly AllThreadsFocus _focus;
     private AllThreadsViewModel? _all;
 
     public AllThreadsView()
     {
         InitializeComponent();
         SetUp(Threads);
+        _focus = new AllThreadsFocus(Threads);
     }
 
     /// <summary>
@@ -36,14 +38,22 @@ public sealed partial class AllThreadsView : ContentView
         if (_all is not null)
         {
             _all.Announced -= OnAnnounced;
+            _all.Moving -= OnMoving;
+            _all.Moved -= OnMoved;
         }
 
         _all = BindingContext as AllThreadsViewModel;
         if (_all is not null)
         {
             _all.Announced += OnAnnounced;
+            _all.Moving += OnMoving;
+            _all.Moved += OnMoved;
         }
     }
+
+    private void OnMoving() => _focus.BeforeMove(_all!.Rows);
+
+    private void OnMoved() => _focus.AfterMove(_all!.Rows);
 
     private static void OnAnnounced(string text) => ScreenReader.Announce(text);
 }

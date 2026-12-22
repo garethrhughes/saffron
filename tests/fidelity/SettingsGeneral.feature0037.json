@@ -1,6 +1,6 @@
 {
   "frame": "SettingsGeneral.dc.html",
-  "note": "Feature 0037, AC-16, on the SettingsGeneral fixture. The update banner, the log-in and tray rows and the Data section are not built and not drawn (DQ-267), so what is under them sits higher than in the frame: x, width and height are compared, and the notification switch from its own section's label.",
+  "note": "Feature 0037, AC-16, on the SettingsGeneral fixture. The update banner, the log-in and tray rows and the Data section are not built and not drawn (DQ-267), so what is under them sits higher than in the frame: the two headings by x, width and height; Fewer, More and the notification switch also by y, from the second heading (the undrawn rows lie between Running and the stepper, so Running cannot anchor it).",
   "elements": [
     {
       "id": "header:top-bar",
@@ -69,19 +69,11 @@
     },
     {
       "id": "button:Fewer",
-      "compare": [
-        "x",
-        "w",
-        "h"
-      ]
+      "anchor": "h2:When a thread needs you"
     },
     {
       "id": "button:More",
-      "compare": [
-        "x",
-        "w",
-        "h"
-      ]
+      "anchor": "h2:When a thread needs you"
     },
     {
       "id": "h2:When a thread needs you",

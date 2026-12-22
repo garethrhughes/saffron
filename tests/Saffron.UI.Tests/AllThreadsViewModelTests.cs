@@ -241,12 +241,180 @@ public sealed class AllThreadsViewModelTests : IDisposable
     public async Task A_refused_retry_says_so_in_the_row()
     {
         await ShowAsync();
+        _harness.World.Threads.RetryResult = SendBlock.WorktreeRemoved;
+        AllThreadsThread row = Thread(Fixtures.StorageMeterThread);
+
+        await _harness.Ui.RunAsync(() => row.ActCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe(AllThreadsSentences.ForRefusal(SendBlock.WorktreeRemoved, _harness.Services.Providers.Words));
+        _harness.Ui.Run(() => row.Sentence).ShouldNotBe("Step 1 · stopped, the provider dropped out");
+    }
+
+    [Fact]
+    public async Task A_retry_that_finds_the_thread_already_working_is_not_called_refused()
+    {
+        await ShowAsync();
         _harness.World.Threads.RetryResult = SendBlock.ThreadBusy;
         AllThreadsThread row = Thread(Fixtures.StorageMeterThread);
 
         await _harness.Ui.RunAsync(() => row.ActCommand.ExecuteAsync(null));
 
-        _harness.Ui.Run(() => row.Sentence).ShouldBe("That didn't start. Open the thread to see why.");
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Step 1 · stopped, the provider dropped out");
+    }
+
+    [Fact]
+    public async Task A_refusal_that_arrives_after_the_thread_changed_is_dropped()
+    {
+        await ShowAsync();
+        _harness.World.Threads.StartNowResult = SendBlock.SecretStoreLocked;
+        List<string> announced = [];
+        _harness.Ui.Post(() => _all.Announced += announced.Add);
+        AllThreadsThread row = Thread(Fixtures.QueuedThread);
+        AllThreadsRow working = row.Row! with { State = ThreadState.Working };
+
+        // The answer waits its turn behind the thread's own change, which the loop made meanwhile.
+        Task pressed;
+        using (_harness.Ui.Hold())
+        {
+            _harness.Ui.Post(() => _all.Apply(new AllThreadsDeltaBatch([new AllThreadsRowChanged(working)])));
+            pressed = row.ActCommand.ExecuteAsync(null);
+            await pressed;
+        }
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Working");
+        announced.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refusal_is_gone_when_the_screen_is_shown_again()
+    {
+        AllThreadsThread row = await RefusedAsync();
+
+        _harness.Ui.Post(_all.Deactivate);
+        _harness.Ui.Post(_all.Activate);
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Starts when a running thread finishes");
+    }
+
+    [Fact]
+    public async Task A_refusal_is_gone_when_a_provider_changes()
+    {
+        AllThreadsThread row = await RefusedAsync();
+
+        _harness.Ui.Post(() => _harness.Providers.Apply([_harness.Providers.Cards[0] with { Credential = _harness.Providers.Cards[0].Credential with { Label = "API key" } }]));
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Starts when a running thread finishes");
+    }
+
+    [Fact]
+    public async Task A_refusal_stays_while_other_threads_change()
+    {
+        AllThreadsThread row = await RefusedAsync();
+
+        Apply(new AllThreadsRowRemoved(Fixtures.PrintOrderThread));
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
+    }
+
+    private async Task<AllThreadsThread> RefusedAsync()
+    {
+        await ShowAsync();
+        _harness.World.Threads.StartNowResult = SendBlock.SecretStoreLocked;
+        AllThreadsThread row = Thread(Fixtures.QueuedThread);
+        await _harness.Ui.RunAsync(() => row.ActCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
+        return row;
+    }
+
+    [Fact]
+    public async Task A_filter_change_gives_the_list_other_rows_to_read_from_their_top()
+    {
+        await ShowAsync();
+        Choose(AllThreadsFilter.NeedsYou);
+        List<string> moves = Moves();
+
+        Choose(AllThreadsFilter.Done);
+        Choose(AllThreadsFilter.Done);
+
+        moves.ShouldBe(["reset"]);
+        Lines().ShouldBe("# Done|Print order question");
+    }
+
+    [Fact]
+    public async Task Threads_that_come_together_go_in_as_one_run()
+    {
+        await ShowAsync();
+        List<string> moves = Moves();
+        AllThreadsRow done = Thread(Fixtures.PrintOrderThread).Row!;
+
+        Apply([.. Enumerable.Range(0, 200).Select(number => new AllThreadsRowChanged(
+            done with { Id = new ThreadId("more" + number), Title = "More " + number, LatestActivity = DateTimeOffset.MinValue.AddMinutes(number) }))]);
+
+        moves.ShouldBe(["+10x200"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Whatever_changes_together_the_list_ends_as_the_groups_say(int seed)
+    {
+        await ShowAsync();
+        List<object> mirror = _harness.Ui.Run(() => _all.Rows.Rows.ToList<object>());
+        _harness.Ui.Post(() =>
+        {
+            _all.Rows.Inserted += (index, count) => mirror.InsertRange(index, _all.Rows.Rows.Skip(index).Take(count));
+            _all.Rows.Removed += (index, count) => mirror.RemoveRange(index, count);
+        });
+        AllThreadsRow any = Thread(Fixtures.PrintOrderThread).Row!;
+        ThreadState[] states = [ThreadState.NeedsYou, ThreadState.Working, ThreadState.Queued, ThreadState.Done, ThreadState.Failed];
+
+        for (int round = 0; round < 10; round++)
+        {
+            Apply([.. Enumerable.Range(0, 30).Select(number => new AllThreadsRowChanged(any with
+            {
+                Id = new ThreadId("x" + number),
+                Title = "X" + number,
+                State = states[((number * 7) + (round * (seed + 3)) + (number * round)) % states.Length],
+                LatestActivity = DateTimeOffset.UnixEpoch.AddMinutes((number * 37 * (round + seed + 1)) % 101),
+            }))]);
+
+            List<AllThreadsEntry> shown = _harness.Ui.Run(() => _all.Rows.Rows.ToList());
+            shown.OfType<AllThreadsThread>().Select(thread => thread.Id).ShouldBe(Enum.GetValues<AllThreadsGroup>()
+                .SelectMany(group => AllThreadsGroups.InOrder(group, shown.OfType<AllThreadsThread>().Select(thread => thread.Row!), _harness.World.Workspace.Snapshot.NeedsYou)).Select(row => row.Id));
+        }
+
+        // Each run was announced where it was: a list that follows the changes has the same lines.
+        _harness.Ui.Run(() => mirror.SequenceEqual(_all.Rows.Rows)).ShouldBeTrue();
+    }
+
+    private List<string> Moves()
+    {
+        List<string> moves = [];
+        _harness.Ui.Post(() =>
+        {
+            _all.Rows.WasReset += () => moves.Add("reset");
+            _all.Rows.Inserted += (index, count) => moves.Add($"+{index}x{count}");
+            _all.Rows.Removed += (index, count) => moves.Add($"-{index}x{count}");
+        });
+        return moves;
+    }
+
+    [Fact]
+    public async Task No_row_is_worked_on_while_the_screen_is_hidden()
+    {
+        await ShowAsync();
+        _harness.Ui.Post(_all.Deactivate);
+        AllThreadsThread row = _harness.Ui.Run(() => _all.Rows.Rows.OfType<AllThreadsThread>().First());
+        int changes = 0;
+        _harness.Ui.Post(() => row.PropertyChanged += (_, _) => changes++);
+
+        _harness.Ui.Post(() => _all.Update([], [.. _harness.World.Workspace.Snapshot.Projects.Select(project => project with { Name = "The " + project.Name })]));
+        changes.ShouldBe(0);
+
+        _harness.Ui.Post(_all.Activate);
+        _harness.Ui.Run(() => row.Project).ShouldBe("The saffron");
     }
 
     [Fact]
@@ -273,13 +441,7 @@ public sealed class AllThreadsViewModelTests : IDisposable
     public async Task A_thread_that_changes_group_is_the_only_row_moved()
     {
         await ShowAsync();
-        List<string> moves = [];
-        _harness.Ui.Post(() =>
-        {
-            _all.Rows.WasReset += () => moves.Add("reset");
-            _all.Rows.Inserted += (index, count) => moves.Add($"+{index}x{count}");
-            _all.Rows.Removed += (index, count) => moves.Add($"-{index}x{count}");
-        });
+        List<string> moves = Moves();
 
         Apply(new AllThreadsRowChanged(Thread(Fixtures.CoverPhotoThread).Row! with { State = ThreadState.Working, LatestActivity = DateTimeOffset.MaxValue }));
 

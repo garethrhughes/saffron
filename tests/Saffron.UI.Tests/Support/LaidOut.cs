@@ -15,11 +15,12 @@ internal static class LaidOut
     public const double LineHeight = 16;
 
     /// <summary>Gives every element under <paramref name="root"/>, and the root, a stand-in handler.</summary>
-    public static void Attach(View root)
+    /// <param name="focused">Told of each element that asks for the keyboard's focus.</param>
+    public static void Attach(View root, Action<VisualElement>? focused = null)
     {
         foreach (VisualElement element in ((IVisualTreeElement)root).GetVisualTreeDescendants().OfType<VisualElement>().Prepend(root).Distinct())
         {
-            element.Handler ??= new StandInHandler();
+            element.Handler ??= new StandInHandler { Focused = focused };
         }
     }
 
@@ -37,6 +38,8 @@ internal static class LaidOut
 
     private sealed class StandInHandler : IViewHandler
     {
+        public Action<VisualElement>? Focused { get; init; }
+
         public bool HasContainer { get; set; }
 
         public object? ContainerView => null;
@@ -91,6 +94,7 @@ internal static class LaidOut
             // A focus request waits for an answer: the stand-in takes the focus.
             if (args is FocusRequest request)
             {
+                Focused?.Invoke((VisualElement)VirtualView!);
                 request.TrySetResult(true);
             }
         }

@@ -112,6 +112,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Settings was opened: the page it opens on is read again.</summary>
+    public Task RefreshShownAsync() => IsProviders ? RefreshAsync() : IsGeneral ? General!.RefreshAsync() : Task.CompletedTask;
+
     /// <summary>Providers was opened: look again for each provider's program and keychain, without a prompt.</summary>
     public Task RefreshAsync()
     {

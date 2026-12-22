@@ -63,11 +63,17 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
             new AllThreadsFilterItem(AllThreadsFilter.Working, "Working", select),
             new AllThreadsFilterItem(AllThreadsFilter.Done, "Done", select),
         ];
-        services.Providers.Changed += Rebuild;
+        services.Providers.Changed += OnProvidersChanged;
     }
 
     /// <summary>A sentence for the screen reader: why a Retry or Start now did not begin.</summary>
     public event Action<string>? Announced;
+
+    /// <summary>Raised before and after lines of the list come, go or move, so the view can keep keyboard focus with its thread.</summary>
+    public event Action? Moving;
+
+    /// <inheritdoc cref="Moving"/>
+    public event Action? Moved;
 
     public IRelayCommand NewThreadCommand { get; }
 
@@ -99,11 +105,26 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool IsShown { get; private set; }
 
-    /// <summary>Starts reading the engine's rows: the screen is shown. The first batch replaces whatever was held.</summary>
+    /// <summary>
+    /// Starts reading the engine's rows: the screen is shown. The first batch replaces whatever was held; until then the rows are
+    /// as they were left, less any refusal.
+    /// </summary>
     public void Activate()
     {
+        if (IsShown)
+        {
+            return;
+        }
+
         IsShown = true;
-        _subscription ??= Subscription.Start(_workspace.ObserveAllThreadsAsync, _services.Ui, Apply);
+        ForgetRefusals();
+        Rebuild();
+        foreach (AllThreadsThread thread in Rows.Rows.OfType<AllThreadsThread>())
+        {
+            thread.Placed();
+        }
+
+        _subscription = Subscription.Start(_workspace.ObserveAllThreadsAsync, _services.Ui, Apply);
     }
 
     /// <summary>Stops reading them: the screen was left.</summary>
@@ -157,7 +178,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         Deactivate();
-        _services.Providers.Changed -= Rebuild;
+        _services.Providers.Changed -= OnProvidersChanged;
     }
 
     private void ShowCap(int cap)
@@ -166,20 +187,48 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         CapText = cap.ToString(CultureInfo.InvariantCulture);
     }
 
+    private void OnProvidersChanged()
+    {
+        ForgetRefusals();
+        Rebuild();
+    }
+
+    private void ForgetRefusals()
+    {
+        foreach (AllThreadsThread thread in _threads.Values)
+        {
+            thread.ForgetRefusal();
+        }
+    }
+
     private void Choose(AllThreadsFilter filter)
     {
+        if (filter == Filter)
+        {
+            return;
+        }
+
         Filter = filter;
         foreach (AllThreadsFilterItem item in Filters)
         {
             item.IsSelected = item.Filter == filter;
         }
 
-        Rebuild();
+        Rebuild(fromTop: true);
     }
 
-    /// <summary>Every row's words as they now are, then the list as it should now be.</summary>
-    private void Rebuild()
+    /// <summary>
+    /// Every row's words as they now are, then the list as it should now be. Nothing while the screen is hidden: it is built when
+    /// it is shown again.
+    /// </summary>
+    /// <param name="fromTop">Another filter was chosen: these are other rows, read from their top.</param>
+    private void Rebuild(bool fromTop = false)
     {
+        if (!IsShown)
+        {
+            return;
+        }
+
         foreach (ThreadId gone in _threads.Keys.Where(id => !_rows.ContainsKey(id)).ToList())
         {
             _threads.Remove(gone);
@@ -201,67 +250,135 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
             }
         }
 
-        MoveTo(lines);
+        MoveTo(lines, fromTop);
         EmptyText = AllThreadsSentences.EmptyText(Filter);
         IsEmpty = _hasRows && lines.Count == 0;
     }
 
-    /// <summary>Changes <see cref="Rows"/> into <paramref name="target"/> by removing and inserting only the lines that moved.</summary>
-    private void MoveTo(List<AllThreadsEntry> target)
+    /// <summary>
+    /// Changes <see cref="Rows"/> into <paramref name="target"/> by removing and inserting only the lines that moved, a run at a
+    /// time; with <paramref name="fromTop"/> all of them at once, which takes the list to its top.
+    /// </summary>
+    private void MoveTo(List<AllThreadsEntry> target, bool fromTop)
     {
-        HashSet<AllThreadsEntry> wanted = [.. target];
-        for (int index = Rows.Count - 1; index >= 0; index--)
+        if (!fromTop && target.SequenceEqual(Rows.Rows))
         {
-            if (!wanted.Contains(Rows[index]))
-            {
-                Rows.RemoveRange(index, 1);
-            }
+            return;
         }
 
-        for (int index = 0; index < target.Count; index++)
-        {
-            AllThreadsEntry line = target[index];
-            if (index < Rows.Count && ReferenceEquals(Rows[index], line))
-            {
-                continue;
-            }
-
-            if (index + 1 < Rows.Count && ReferenceEquals(Rows[index + 1], line))
-            {
-                // The line here belongs further down, where it is put when its turn comes.
-                Rows.RemoveRange(index, 1);
-                continue;
-            }
-
-            int now = Rows.LastIndexOf(row => ReferenceEquals(row, line));
-            if (now >= 0)
-            {
-                Rows.RemoveRange(now, 1);
-            }
-
-            Rows.InsertRange(index, [line]);
-        }
-
-        if (Rows.Count > target.Count)
-        {
-            Rows.RemoveRange(target.Count, Rows.Count - target.Count);
-        }
-
+        Moving?.Invoke();
+        List<int> resized = [];
         for (int index = 0; index < target.Count; index++)
         {
             if (target[index] is AllThreadsHeading heading && heading.IsFirst != (index == 0))
             {
                 heading.IsFirst = index == 0;
-                Rows.Invalidate(index);
+                resized.Add(index);
             }
         }
+
+        if (fromTop)
+        {
+            Rows.Reset(target);
+        }
+        else
+        {
+            HashSet<AllThreadsEntry> kept = KeptInOrder(Rows.Rows, target);
+            foreach ((int first, int count) in Enumerable.Reverse(RunsNotIn(kept, Rows.Rows)))
+            {
+                Rows.RemoveRange(first, count);
+            }
+
+            foreach ((int first, int count) in RunsNotIn(kept, target))
+            {
+                Rows.InsertRange(first, target.GetRange(first, count));
+            }
+
+            resized.ForEach(Rows.Invalidate);
+        }
+
+        foreach (AllThreadsThread thread in target.OfType<AllThreadsThread>())
+        {
+            thread.Placed();
+        }
+
+        Moved?.Invoke();
+    }
+
+    /// <summary>The runs of <paramref name="lines"/> that are not in <paramref name="kept"/>, first to last.</summary>
+    private static List<(int First, int Count)> RunsNotIn(HashSet<AllThreadsEntry> kept, IReadOnlyList<AllThreadsEntry> lines)
+    {
+        List<(int First, int Count)> runs = [];
+        for (int index = 0; index < lines.Count; index++)
+        {
+            if (kept.Contains(lines[index]))
+            {
+                continue;
+            }
+
+            if (runs.Count > 0 && runs[^1] is var (first, count) && first + count == index)
+            {
+                runs[^1] = (first, count + 1);
+            }
+            else
+            {
+                runs.Add((index, 1));
+            }
+        }
+
+        return runs;
+    }
+
+    /// <summary>
+    /// The most lines that are in both lists and in the same order in both (the longest increasing run of old places): they stay
+    /// where they are, and so do their views and their focus.
+    /// </summary>
+    private static HashSet<AllThreadsEntry> KeptInOrder(IReadOnlyList<AllThreadsEntry> old, List<AllThreadsEntry> target)
+    {
+        Dictionary<AllThreadsEntry, int> places = [];
+        for (int index = 0; index < old.Count; index++)
+        {
+            places[old[index]] = index;
+        }
+
+        // ends[n]: the line that ends the best run of n + 1 lines so far, the one with the lowest old place.
+        List<AllThreadsEntry> ends = [];
+        Dictionary<AllThreadsEntry, AllThreadsEntry?> previous = [];
+        foreach (AllThreadsEntry line in target.Where(places.ContainsKey))
+        {
+            int low = 0;
+            int high = ends.Count;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                (low, high) = places[ends[middle]] < places[line] ? (middle + 1, high) : (low, middle);
+            }
+
+            previous[line] = low > 0 ? ends[low - 1] : null;
+            if (low == ends.Count)
+            {
+                ends.Add(line);
+            }
+            else
+            {
+                ends[low] = line;
+            }
+        }
+
+        HashSet<AllThreadsEntry> kept = [];
+        for (AllThreadsEntry? line = ends.LastOrDefault(); line is not null; line = previous[line])
+        {
+            kept.Add(line);
+        }
+
+        return kept;
     }
 
     private AllThreadsThread ThreadFor(ThreadId id)
     {
         if (!_threads.TryGetValue(id, out AllThreadsThread? thread))
         {
-            thread = new AllThreadsThread(id, ActAsync, opened => _open(opened.Id));
+            thread = new AllThreadsThread(id, ActAsync, opened => _open(opened.Id), _services.Time);
             _threads.Add(id, thread);
         }
 
@@ -278,9 +395,9 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     private async Task ActAsync(AllThreadsThread thread)
     {
         ThreadId id = thread.Id;
-        AllThreadsAction action = thread.Action;
+        AllThreadsRow? pressed = thread.Row;
         SendBlock block;
-        switch (action)
+        switch (thread.Action)
         {
             case AllThreadsAction.Retry:
                 block = await Task.Run(() => _services.Threads.RetryAsync(id, null, CancellationToken.None)).ConfigureAwait(false);
@@ -293,16 +410,23 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
                 return;
         }
 
-        // Busy: the queue began it while the button was pressed, which is what was asked for.
-        bool began = block == SendBlock.None || (action == AllThreadsAction.StartNow && block == SendBlock.ThreadBusy);
-        if (!began)
+        // Busy: the thread was begun while the button was pressed, by the queue or from its own view, which is what was asked for.
+        if (block is SendBlock.None or SendBlock.ThreadBusy)
         {
-            _services.Ui.Post(() =>
-            {
-                string sentence = AllThreadsSentences.ForRefusal(block, _services.Providers.Words);
-                thread.Refuse(sentence);
-                Announced?.Invoke(sentence);
-            });
+            return;
         }
+
+        _services.Ui.Post(() =>
+        {
+            if (!Equals(thread.Row, pressed))
+            {
+                // The thread has changed since the press: what the row says now is newer than this answer.
+                return;
+            }
+
+            string sentence = AllThreadsSentences.ForRefusal(block, _services.Providers.Words);
+            thread.Refuse(sentence);
+            Announced?.Invoke(sentence);
+        });
     }
 }

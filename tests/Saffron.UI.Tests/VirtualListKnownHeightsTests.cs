@@ -104,6 +104,58 @@ public sealed class VirtualListKnownHeightsTests
         list.IsRealised(0).ShouldBeTrue();
     }
 
+    [Fact]
+    public void A_removal_and_an_insert_together_leave_a_list_at_its_top_there()
+    {
+        VirtualList list = Create(20);
+        List<Action> posted = [];
+        list.Post = posted.Add;
+
+        // A thread that changes group: its line goes, and comes back above the first.
+        _rows.RemoveRange(1, 1);
+        _rows.InsertRange(0, ["tall new"]);
+
+        posted.ShouldBeEmpty();
+        list.IsRealised(0).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Rows_that_all_go_from_above_and_others_that_come_take_a_scrolled_list_to_its_very_top()
+    {
+        VirtualList list = Create(20);
+        list.TopInset = 20;
+        List<double> asked = [];
+        list.Post = static apply => apply();
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+        list.SetScrolledPosition(0, 500);
+        asked.Clear();
+
+        _rows.RemoveRange(0, 19);
+        _rows.InsertRange(0, [.. Enumerable.Range(0, 30).Select(number => "tall new " + number)]);
+
+        asked.ShouldNotBeEmpty();
+        asked[^1].ShouldBe(0);
+        list.IsRealised(0).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_list_that_follows_its_end_keeps_the_row_in_view_when_one_comes_in_above_it()
+    {
+        _rows.Reset(Enumerable.Range(0, 20).Select(number => "tall " + number));
+        VirtualList list = new() { RowHeight = HeightOf, RowTemplate = new Lines(), Overscan = 0, Source = _rows, Post = static apply => apply() };
+        ((IView)list).Arrange(new Rect(0, 0, 400, 200));
+        list.SetScrolledPosition(0, 700);
+        list.SetScrolledPosition(0, 0);
+        list.StickToBottom.ShouldBeFalse();
+        List<double> asked = [];
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+
+        // The transcript: a page of older rows arrives above the first while the view is at the top.
+        _rows.InsertRange(0, ["tall older"]);
+
+        asked.ShouldBe([Tall], 1e-6);
+    }
+
     private sealed class Lines : IVirtualRowTemplate
     {
         public object KeyOf(object row) => "line";

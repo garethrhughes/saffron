@@ -1,5 +1,8 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Shell;
 using Saffron.UI.Tests.Support;
@@ -170,6 +173,66 @@ public sealed class GeneralSettingsTests
     }
 
     /// <summary>Settings whose writes can be held or made to fail.</summary>
+    [Fact]
+    public async Task Settings_reads_general_again_when_it_is_opened_on_it()
+    {
+        SettingsViewModel settings = await OpenedOnGeneralAsync();
+        await _settings.SetRunningCapAsync(7, TestContext.Current.CancellationToken);
+
+        await _ui.RunAsync(settings.RefreshShownAsync);
+
+        _ui.Run(() => settings.General!.CapText).ShouldBe("7");
+    }
+
+    private async Task<SettingsViewModel> OpenedOnGeneralAsync()
+    {
+        using Harness harness = new();
+        GeneralSettingsViewModel general = new(_settings, _ui);
+        SettingsViewModel settings = new(harness.Providers, general: general);
+        _ui.Post(() => settings.Select(SettingsViewModel.GeneralSection));
+        await _ui.Until(() => general.CapText.Length > 0);
+        return settings;
+    }
+
+    [Fact]
+    public async Task The_page_names_its_buttons_and_says_what_they_stand_at()
+    {
+        ContentButton[] buttons = await ButtonsAsync();
+
+        buttons.Select(button => (SemanticProperties.GetDescription(button), SemanticProperties.GetHint(button))).ShouldBe(
+        [
+            ("Fewer threads running at once", "2"),
+            ("More threads running at once", "2"),
+            ("Send a notification", "On"),
+        ]);
+    }
+
+    [Fact]
+    public async Task The_pages_buttons_work_from_the_keyboard()
+    {
+        ContentButton[] buttons = await ButtonsAsync();
+
+        _ui.Post(buttons[1].ActivateFromKeyboard);
+        _ui.Run(() => SemanticProperties.GetHint(buttons[1])).ShouldBe("3");
+        _ui.Post(buttons[0].ActivateFromKeyboard);
+        _ui.Post(buttons[0].ActivateFromKeyboard);
+        _ui.Post(buttons[2].ActivateFromKeyboard);
+
+        _ui.Run(() => (SemanticProperties.GetHint(buttons[0]), SemanticProperties.GetHint(buttons[2]))).ShouldBe(("1", "Off"));
+        _ui.Run(() => (buttons[0].IsEnabled, buttons[1].IsEnabled)).ShouldBe((false, true));
+    }
+
+    private async Task<ContentButton[]> ButtonsAsync()
+    {
+        PopoverHeightTests.Prepare();
+        GeneralSettingsViewModel general = await ReadAsync();
+        return _ui.Run(() =>
+        {
+            GeneralView view = new() { BindingContext = general };
+            return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>().ToArray();
+        });
+    }
+
     private sealed class HeldSettings : IRunSettings
     {
         private readonly FakeRunSettings _inner = new();

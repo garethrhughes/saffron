@@ -34,7 +34,7 @@ public static partial class Fixtures
         FakeWorld world = Connected(time, FixtureScreen.Workspace, new AllThreadsSelected());
         AllThreadsRow[] rows =
         [
-            new(MainThread, "Model calls behind a Provider", ProjectSaffron, ThreadState.NeedsYou, ThreadStateReason.Approval, AllThreadsNoon.AddMinutes(-40), new AllThreadsStep(2, "developer")),
+            new(MainThread, "Model calls behind a Provider", ProjectSaffron, ThreadState.NeedsYou, ThreadStateReason.Approval, AllThreadsNoon.AddMinutes(-40), new AllThreadsStep(2, "developer"), Asks: WaitingFor.Command),
             new(CoverPhotoThread, "Cover photo for the spring issue", null, ThreadState.NeedsYou, ThreadStateReason.HeldSend, AllThreadsNoon.AddMinutes(-30)),
             // The frame names no agent in this row's sentence; the name here is only what the engine would send.
             new(StorageMeterThread, "Tighten the storage meter copy", ProjectNotes, ThreadState.Failed, ThreadStateReason.None, AllThreadsNoon.AddMinutes(-20), new AllThreadsStep(1, "developer"), RunErrorKind.ProviderError, CanRetry: true),

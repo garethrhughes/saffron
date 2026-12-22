@@ -210,6 +210,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ThreadsNeedingYou = workspace.NeedsYouCount;
         NeedsYouTooltip = workspace.NextWaitingTitle;
         Stage = AppStage.Ready;
+        workspace.SetShown(ShowsWorkspace);
         UpdateWindowTitle();
     }
 
@@ -331,9 +332,10 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(NotBuiltTitle));
         OnPropertyChanged(nameof(NotBuiltIcon));
         UpdateWindowTitle();
-        if (value == RailDestination.Settings && Settings is { IsProviders: true } settings)
+        Workspace?.SetShown(ShowsWorkspace);
+        if (value == RailDestination.Settings)
         {
-            _ = settings.RefreshAsync();
+            _ = Settings?.RefreshShownAsync();
         }
     }
 
