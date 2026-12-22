@@ -121,7 +121,7 @@ finished or failed, and clicking it opens the thread.
 - **AC-16. Settings, General.** "Threads running at once" with its − and + (disabled at 1 and 10), and "Send a notification", as the frame draws
   them, keyboard and names included. The rows not built are not drawn.
 - **AC-17. Log lines.** Queued, begun (by loop or by Start now), held (the block's code), and cap changed. Thread ids, codes and counts only. Ids
-  1292 to 1297.
+  1292 to 1297, and 1300 for a look at the held queue that threw (its type only).
 
 ## Tests
 
@@ -155,6 +155,7 @@ B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a 
 - **What the review changed is in ADR 0077**, marked as added: a thread whose check in a worktree cannot be made is passed over (points 2 and
   7), the engine looks again for a keychain unlocked elsewhere (point 7), and Start now refuses a project folder that is gone but fails a
   worktree that is (point 9).
+- **What threads were passed over for lasts as long as one of them waits**: after that the next worktree thread is checked for itself.
 - **A failure that the store refuses** leaves the thread queued and is not tried again until the next wake.
 - **`AllThreadsRow.Asks` and `ComposerState.QueueBlock`** were added for stream B: codes only. An open queued thread is told of its block when only that changes.
 - **A setting left over from before** (`workspace.selection`) is deleted at the start as well as by the migration.

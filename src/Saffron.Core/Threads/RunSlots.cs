@@ -153,6 +153,18 @@ internal sealed class RunSlots(Func<int> cap)
         Raise(changed, freed: false);
     }
 
+    /// <summary>Whether any thread in the queue is passed over.</summary>
+    public bool HasPassedOver
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _aside.Count > 0;
+            }
+        }
+    }
+
     public bool IsPassedOver(ThreadEntry thread)
     {
         lock (_gate)

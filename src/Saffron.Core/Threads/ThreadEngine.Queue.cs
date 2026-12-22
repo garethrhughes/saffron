@@ -113,7 +113,7 @@ internal sealed partial class ThreadEngine
         catch (Exception failure)
 #pragma warning restore CA1031
         {
-            QueuePassFailed(logger, failure.GetType().Name);
+            QueueLookFailed(logger, failure.GetType().Name);
         }
         finally
         {
@@ -217,7 +217,9 @@ internal sealed partial class ThreadEngine
     private async Task QueuePassAsync(bool due)
     {
         QueueHold? hold = null;
-        QueueHold? aside = _queueAside;
+
+        // Only while a thread is passed over: once the last of them is deleted or begun by hand, the next one is checked for itself.
+        QueueHold? aside = Slots.HasPassedOver ? _queueAside : null;
         QueueGate? undone = null;
         QueueGate before = settings.QueueGate;
         bool told = false;
@@ -496,4 +498,7 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1297, Level = LogLevel.Error, Message = "A pass of the queue threw {ExceptionType}; the queue waits for the next wake")]
     private static partial void QueuePassFailed(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 1300, Level = LogLevel.Error, Message = "The look for a queue the provider holds threw {ExceptionType}; the next one is made when the window gains focus")]
+    private static partial void QueueLookFailed(ILogger logger, string exceptionType);
 }

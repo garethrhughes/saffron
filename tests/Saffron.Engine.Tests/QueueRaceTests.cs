@@ -278,6 +278,66 @@ public sealed class QueueRaceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task While_a_queued_thread_is_being_deleted_those_behind_it_do_not_wait_for_it()
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        ThreadId behind = await _world.QueuedAsync("Behind");
+        (Task reached, TaskCompletionSource release) = HoldWriteOf<DeleteThread>("the deletion's write");
+        Task delete = Threads.DeleteAsync(thread, Token);
+        await reached;
+        TurnGate begun = _world.HoldNextTurn();
+
+        await _world.EndAsync(first);
+
+        await QueueWorld.WithinAsync(begun.Reached, "the turn of the one behind");
+        _world.Stored(behind).ShouldBe("working");
+        release.SetResult();
+        await QueueWorld.WithinAsync(delete, "the deletion");
+    }
+
+    [Fact]
+    public async Task An_answer_to_the_commands_card_that_begins_a_turn_after_the_quit_paused_the_others_is_paused_too()
+    {
+        // Quit has stopped every turn it found and waits for a title call; only then does the answer, let in before the quit, begin.
+        TaskCompletionSource turnsStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource title = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await _world.StartAsync();
+        (string project, string folder) = await _world.ProjectAsync();
+        WorkflowFiles.Write(Path.Combine(folder, Contracts.Hosting.AppIdentity.ProjectFolderName, "commands.yml"), "check: \"true\"\n");
+        Fixture.Provider.Titles = async (_, _, stopped) =>
+        {
+            await using CancellationTokenRegistration quit = stopped.Register(() => turnsStopped.TrySetResult());
+            await title.Task;
+            return null;
+        };
+        await Fixture.RunThreadAsync("One");
+        Fixture.Provider.Titles = null;
+        ThreadId asking = await _world.StartAsync(new ProjectSource(project), "The task", new Placement(WorkspaceKind.Checkout, null));
+        await using ThreadView view = Fixture.Observe(asking);
+        await view.WaitForAsync(seen => seen.Gate is { Kind: GateCardKind.ProjectCommands });
+        (Task looking, TaskCompletionSource answer) = HoldTheLook();
+        _world.HoldNextTurn();
+        Task<SendBlock> answered = Threads.AnswerGateAsync(asking, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.NotNow), Token);
+        await looking;
+
+        Task close = Fixture.CloseAsync();
+        try
+        {
+            await QueueWorld.WithinAsync(turnsStopped.Task, "the quit to have stopped the turns");
+            answer.SetResult();
+            (await answered).ShouldBe(SendBlock.None);
+            await Fixture.CommittedAsync(() => _world.Stored(asking) == "stopped", "the turn that began to be paused");
+        }
+        finally
+        {
+            title.SetResult();
+        }
+
+        await QueueWorld.WithinAsync(close, "the quit");
+        Fixture.Provider.RunningTurns.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task A_wake_that_comes_during_a_pass_is_not_lost()
     {
         // The pass is held at the keychain, which was locked as it looked; it is unlocked, and says so, before the pass has held.
@@ -348,13 +408,17 @@ public sealed class QueueRaceTests : IAsyncDisposable
         return (QueueWorld.WithinAsync(looking.Task, "the loop to look at the keychain"), answer);
     }
 
-    private (Task Reached, TaskCompletionSource Release) HoldInsert()
+    private (Task Reached, TaskCompletionSource Release) HoldInsert() => HoldWriteOf<InsertThread>("the thread's write");
+
+    /// <summary>Holds the first write with a <typeparamref name="T"/> in it before the store has it.</summary>
+    private (Task Reached, TaskCompletionSource Release) HoldWriteOf<T>(string what)
+        where T : WriteOp
     {
         TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _world.Store.HoldWrite = command =>
         {
-            if (!command.Ops.Any(op => op is InsertThread))
+            if (!command.Ops.Any(op => op is T))
             {
                 return null;
             }
@@ -363,6 +427,6 @@ public sealed class QueueRaceTests : IAsyncDisposable
             reached.SetResult();
             return release.Task;
         };
-        return (QueueWorld.WithinAsync(reached.Task, "the thread's write"), release);
+        return (QueueWorld.WithinAsync(reached.Task, what), release);
     }
 }

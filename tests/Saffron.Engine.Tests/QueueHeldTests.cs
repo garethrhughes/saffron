@@ -101,7 +101,137 @@ public sealed class QueueHeldTests : IAsyncDisposable
         _world.Stored(thread).ShouldBe("working");
     }
 
+    [Fact]
+    public async Task Once_nobody_is_passed_over_any_more_the_next_worktree_thread_is_checked_not_put_aside()
+    {
+        // The re-review of stream A, 1: what the last pass put aside for must not outlive the thread it was put aside for.
+        await _world.StartAsync();
+        (string project, _) = await _world.ProjectAsync();
+        await CapAsync(1);
+        ThreadId one = await _world.WorkingAsync("One");
+        ThreadId older = await WorktreeAsync(project);
+        TurnGate pad = _world.HoldNextTurn();
+        ThreadId scratchpad = await _world.QueuedAsync("Pad");
+        ThreadId younger = await WorktreeAsync(project);
+        await GitGoneAsync();
+        await _world.EndAsync(one);
+        await QueueWorld.WithinAsync(pad.Reached, "the Scratchpad thread's turn");
+        await BlockAsync(older, SendBlock.IsolationNotChecked);
+        int passes = _world.Passes;
+        await Threads.DeleteAsync(older, Token);
+        await _world.PassAsync(passes + 1);
+
+        // Nothing in the settings says that the check would pass now: only trying tells.
+        Fixture.Provider.PreflightResult = CheckedInAWorktree;
+        TurnGate begun = _world.HoldNextTurn();
+        pad.Release();
+        await _world.StateAsync(scratchpad, ThreadState.Done);
+
+        await QueueWorld.WithinAsync(begun.Reached, "the younger's turn");
+        _world.Stored(younger).ShouldBe("working");
+    }
+
+    [Fact]
+    public async Task A_worktree_thread_whose_first_step_is_saffrons_own_is_not_passed_over_with_the_others()
+    {
+        WorkflowFiles.Agent(_world.HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(_world.HomeRoot, "workflows", "flow.yml"), """
+            name: Flow
+            steps:
+              - id: tests
+                run: "touch ran.txt"
+              - agent: developer
+            """);
+        (ThreadId first, _, string project) = await FullAsync();
+        ThreadId needsTheCheck = await WorktreeAsync(project);
+        ThreadId runsFirst = await _world.StartAsync(new ProjectSource(project), "A command first", new Placement(WorkspaceKind.Worktree, "main"), "workflow:flow");
+        await GitGoneAsync();
+
+        await _world.EndAsync(first);
+
+        // It has begun: its command asks.
+        await _world.StateAsync(runsFirst, ThreadState.NeedsYou);
+        (_world.StepsStarted(runsFirst), _world.Stored(needsTheCheck)).ShouldBe((1, "queued"));
+    }
+
+    [Fact]
+    public async Task With_nobody_behind_them_threads_passed_over_ask_for_the_check_once_in_a_pass()
+    {
+        (ThreadId first, _, string project) = await FullAsync();
+        await WorktreeAsync(project);
+        ThreadId younger = await WorktreeAsync(project);
+        await GitGoneAsync();
+        int checks = Fixture.Provider.Preflights.Count;
+        Task quiet = _world.QuietAsync(_world.Passes + 1);
+
+        await _world.EndAsync(first);
+        await quiet;
+
+        await BlockAsync(younger, SendBlock.IsolationNotChecked);
+        Fixture.Provider.Preflights.Count.ShouldBe(checks + 1);
+    }
+
+    // --- A begin the store refused leaves the head waiting with slots free
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Start_now_of_a_head_the_store_refused_lets_those_behind_it_go(bool fails)
+    {
+        (ThreadId first, ThreadId second, string project) = await FullAsync();
+        ThreadId head = await WorktreeAsync(project);
+        ThreadId behind = await _world.QueuedAsync("Behind");
+        int passes = _world.Passes;
+        _world.Store.HoldWrite = command =>
+            command.Ops.OfType<UpdateThreadState>().Any(op => op.ThreadId == head.Value) ? Task.FromException(new StoreWriteException("The test refused this write.")) : null;
+        await _world.EndAsync(first);
+        await _world.PassAsync(passes + 1);
+        await _world.EndAsync(second);
+        await _world.PassAsync(passes + 2);
+        (_world.Stored(head), _world.Stored(behind)).ShouldBe(("queued", "queued"));
+        _world.Store.HoldWrite = null;
+        if (fails)
+        {
+            Directory.Delete(Fixture.Paths.WorktreeDirectory(project, head.Value), recursive: true);
+        }
+
+        TurnGate one = _world.HoldNextTurn();
+        TurnGate two = _world.HoldNextTurn();
+        (await Threads.StartNowAsync(head, Token)).ShouldBe(SendBlock.None);
+
+        await QueueWorld.WithinAsync(one.Reached, "a turn");
+        if (!fails)
+        {
+            await QueueWorld.WithinAsync(two.Reached, "the turn of the one behind");
+        }
+
+        await _world.StateAsync(behind, ThreadState.Working);
+        _world.Stored(head).ShouldBe(fails ? "failed" : "working");
+    }
+
     // --- A keychain unlocked outside Saffron
+
+    [Fact]
+    public async Task A_look_that_throws_is_logged_as_a_look_and_the_next_one_is_made()
+    {
+        ThreadId thread = await LockedAsync();
+        Fixture.Secrets.HoldExists = () => throw new InvalidOperationException("not logged");
+
+        await Fixture.Engine.LookAgainForQueueAsync();
+        Fixture.Secrets.HoldExists = null;
+        Fixture.Secrets.Problem = SecretStoreProblem.None;
+        TurnGate begun = _world.HoldNextTurn();
+        await Fixture.Engine.LookAgainForQueueAsync();
+
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        _world.Stored(thread).ShouldBe("working");
+        await Fixture.CloseAsync();
+        string log = string.Concat(Directory.EnumerateFiles(Fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("The look for a queue the provider holds threw {ExceptionType}");
+        log.ShouldContain("InvalidOperationException");
+        log.ShouldNotContain("A pass of the queue threw");
+        log.ShouldNotContain("not logged");
+    }
 
     [Fact]
     public async Task A_keychain_unlocked_outside_saffron_lets_the_queue_go_when_the_window_gains_focus()
@@ -219,6 +349,14 @@ public sealed class QueueHeldTests : IAsyncDisposable
         await _world.StartAsync();
         (string project, _) = await _world.ProjectAsync();
         return (await _world.WorkingAsync("One"), await _world.WorkingAsync("Two"), project);
+    }
+
+    /// <summary>Sets the cap; a cap raised makes a pass, one lowered finds nothing to do and makes one too.</summary>
+    private async Task CapAsync(int cap)
+    {
+        int before = _world.Passes;
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(cap, Token);
+        await _world.PassAsync(before + 1);
     }
 
     private async Task<ThreadId> WorktreeAsync(string project)
