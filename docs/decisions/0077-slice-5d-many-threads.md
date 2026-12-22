@@ -6,7 +6,7 @@
   answer, if I re-open the app it pauses until I resume" (point 8).
 
 The rest builds on settled records (0011, 0063 row 5d and point 7, the `WsAll` and `SettingsGeneral` frames) or is accepted on
-record ([0042](0042-what-comes-to-the-owner.md)). One point is open with the owner: point 11's way back to All threads.
+record ([0042](0042-what-comes-to-the-owner.md)). Point 11's way back to All threads was kept by the owner, 2026-12-22 ("thats fine for now").
 Built 2026-12-22 (feature 0037).
 **Amends:**
 - [0011](0011-thread-model.md): only a new thread queues. A thread that has begun never waits for a slot, so the cap can be passed.
@@ -89,7 +89,7 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
 
 11. **All threads is a selection of its own** (`AllThreadsSelected`). Saffron opens on it, and it is what a deleted selection becomes. With
     no threads at all, the new-thread form opens instead, as now. The remembered selection (`workspace.selection`) is no longer
-    written or read, and is removed. *Provisional, with the owner:* pressing Workspace in the rail while already in the Workspace goes to
+    written or read, and is removed. *Kept by the owner for now, with the designer as DQ-263:* pressing Workspace in the rail while already in the Workspace goes to
     All threads; from another destination it returns to what was open. The top bar's pill still opens the next waiting thread (item 19).
 12. **The groups are Needs you, Working, Queued, Done**, in that order, an empty one hidden (`WsAll`).
 

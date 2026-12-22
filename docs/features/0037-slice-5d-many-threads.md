@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-22
 **Status:** Implemented (2026-12-22). Streams A, B and C and the join, each reviewed until it passed; infosec APPROVED WITH EXCEPTION, its
-findings fixed. R-089, R-090 and PIA 0006 wait for the owner. Not run yet: the live S5d scenarios, and a real notification on a desktop.
+findings fixed. R-089 and R-090 accepted and PIA 0006 confirmed by the owner, 2026-12-22. Not run yet: the live S5d scenarios, and a real notification on a desktop.
 **Source:** [ADR 0063](../decisions/0063-slice-5-in-four-parts.md), 5d's row and point 7. The owner on 2026-12-22: "Run at once" and
 "Start by themselves", the second replaced the same day by "Lets change my previous answer, if I re-open the app it pauses until I resume"
 (AC-18).
@@ -294,7 +294,7 @@ For the designer's note, DQ-260 to DQ-269. Until answered, each is provisional.
 - DQ-260: the sentence on each All threads row, for every state and reason `WsAll` does not show, and for a queue the provider blocks.
 - DQ-261: stopped threads sit under Needs you, with Open. Is that right for one the user stopped on purpose?
 - DQ-262: All threads with nothing in a filter; and that the new-thread form opens when there are no threads at all.
-- DQ-263: the way back to All threads (the owner is asked too, below).
+- DQ-263: the way back to All threads (kept for now by the owner, below).
 - DQ-264: a queued thread's own view: its sentence, where Start now sits, and the composer's refusal.
 - DQ-265: the form's line when the thread will queue.
 - DQ-266: the notification's sentences: "Needs you", "Finished", "Failed".
@@ -307,7 +307,7 @@ For the designer's note, DQ-260 to DQ-269. Until answered, each is provisional.
 
 ## Open questions
 
-- **For the owner: how do you get back to All threads?** No frame says. *Recommended, and built provisionally:* press Workspace in the rail while
+- **How do you get back to All threads?** Answered by the owner, 2026-12-22: "thats fine for now". No frame says. Built: press Workspace in the rail while
   already in the Workspace. The alternative is a row at the top of the side panel, which is easier to find but changes every frame that draws
   the panel. It blocks nothing.
 
@@ -327,8 +327,8 @@ For the designer's note, DQ-260 to DQ-269. Until answered, each is provisional.
 
 No new entry is proposed; infosec decides. For its review:
 - **`app.open-thread` can be activated by any program on the session bus.** It only presents the window and selects a thread (AC-15).
-  Selecting can ask GitHub about a watched merge; drafts wait for the user (ADR 0077 point 14). R-089, proposed.
+  Selecting can ask GitHub about a watched merge; drafts wait for the user (ADR 0077 point 14). R-089, accepted.
 - **Agents begin as slots free, with no press.** None begins at launch: those of an earlier run wait for Resume (AC-18). The cap limits how many work at once, so the whole queue
   can begin in turn with nobody present. They have a new thread's permissions and stop at the same cards; edits in the thread's folder ask
-  for none, and for a My checkout thread that is the user's own working tree. R-090, proposed.
+  for none, and for a My checkout thread that is the user's own working tree. R-090, accepted.
 - **A title on the lock screen.** The owner accepted title and state (ADR 0063 point 7); first-line titles are kept out (AC-14).

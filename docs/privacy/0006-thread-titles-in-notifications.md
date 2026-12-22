@@ -14,7 +14,7 @@ said only that an agent was waiting, with nothing from the thread.
 
 Built 2026-12-22: `src/Saffron.Core/Threads/ThreadEngine.Notifications.cs` (what is sent, and when it goes),
 `src/Saffron.Platform.Linux/Notifications/GioNotifications.cs` and `LibGio.cs` (the desktop), `OpenThreadAction.cs` (the click). The
-risk left is [R-089](../risk-register.md), proposed to the owner.
+risk left is [R-089](../risk-register.md), accepted by the owner, 2026-12-22.
 
 | Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
 |---|---|---|---|---|---|---|---|
@@ -81,8 +81,8 @@ legal review needed
 - **Decision:** proceed with conditions
 - **Conditions:** first-line titles never sent (AC-14's canary test); the setting ships with it; infosec reviews 0037; the inventory's
   notification row is updated in the same change.
-- **Decided by:** Gareth Hughes accepted title and state on 2026-12-14 ("That's fine", ADR 0063 point 7); this assessment on Gareth Hughes's
-  behalf, pending their review.
+- **Decided by:** Gareth Hughes accepted title and state on 2026-12-14 ("That's fine", ADR 0063 point 7); this assessment was written on
+  Gareth Hughes's behalf and confirmed on 2026-12-22, when they accepted R-089 ("yes, accept").
 
 ## Review
 
