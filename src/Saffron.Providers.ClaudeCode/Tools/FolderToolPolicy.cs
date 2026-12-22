@@ -134,7 +134,7 @@ public static class FolderToolPolicy
     private static bool NamesGitFolder(string name, JsonElement root, FolderPolicy folder)
     {
         string? path = name is "Read" or "Edit" or "Write" ? Text(root, "file_path") : name is "Grep" or "Glob" ? Text(root, "path") : null;
-        if (path is not null && InGitFolder(path, folder))
+        if (path is not null && (InGitFolder(path, folder) || InUnnamedGitFolder(path, folder)))
         {
             return true;
         }
@@ -167,6 +167,41 @@ public static class FolderToolPolicy
         // Every write-protected folder, a tree hooks folder included (section 5.1): a git folder kept somewhere else, or
         // inside the tree under another name, cannot be told from a hooks folder by its name.
         return folder.WriteProtected.Any(protectedFolder => FolderPaths.IsInside(full, protectedFolder));
+    }
+
+    /// <summary>
+    /// ADR 0081: the path, resolved, is or is in a folder of the working folder that git can use as a repository though nothing
+    /// in its name says so: a bare one, or one a <c>.git</c> file names. Known as git knows one, by <c>HEAD</c> with
+    /// <c>objects</c> and <c>refs</c> or with the <c>commondir</c> that says where they are. The working folder itself is one
+    /// only with no <c>.git</c> in it, which git reads first. Asked of a path a call names, not of a listing: a search of a
+    /// project that holds such a folder is no breach.
+    /// </summary>
+    private static bool InUnnamedGitFolder(string path, FolderPolicy folder)
+    {
+        if (FolderPaths.Resolved(folder.WorkingDirectory) is not string root || FolderPaths.Resolved(Unresolved(path, folder.WorkingDirectory)) is not string full)
+        {
+            return true;
+        }
+
+        for (string? each = Path.TrimEndingDirectorySeparator(full); each is not null && FolderPolicy.RelativeInside(each, root) is not null; each = Path.GetDirectoryName(each))
+        {
+            if (IsRepository(each))
+            {
+                return true;
+            }
+        }
+
+        return !Holds(root, GitFolder) && IsRepository(root);
+    }
+
+    private static bool IsRepository(string folder) =>
+        Holds(folder, "HEAD") && ((Holds(folder, "objects") && Holds(folder, "refs")) || Holds(folder, "commondir"));
+
+    /// <summary>An entry of that name, a link that leads nowhere among them (an empty repository's <c>HEAD</c> may be one).</summary>
+    private static bool Holds(string folder, string name)
+    {
+        string path = Path.Combine(folder, name);
+        return Path.Exists(path) || new FileInfo(path).LinkTarget is not null;
     }
 
     /// <summary>A '/'-separated relative path with a part that is <c>.git</c>, in any case.</summary>

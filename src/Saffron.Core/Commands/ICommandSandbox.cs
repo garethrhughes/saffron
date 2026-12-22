@@ -196,7 +196,8 @@ public sealed class SandboxStartException : Exception
 
     /// <summary>
     /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>), when it is in
-    /// Saffron's own mount namespace; null when not known. Shown to the user only (<see cref="SandboxMessages.For(string, string?)"/>):
+    /// Saffron's own mount namespace; null when not known. For <see cref="SandboxReasons.GitFolderUnsafe"/>: the path of the
+    /// <c>.git</c> at fault, below the working folder. Shown to the user only (<see cref="SandboxMessages.For(string, string?)"/>):
     /// never logged, never in what the agent is told.
     /// </summary>
     public string? HeldBy { get; init; }
@@ -303,9 +304,14 @@ public static class SandboxMessages
     private const string FolderTooLargeText =
         "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.";
 
-    /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
+    /// <summary>PLACEHOLDER wording (ADR 0081). The row's alone goes on with <see cref="GitFolderAtText"/> and the place.</summary>
     private const string GitFolderUnsafeText =
         "Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081): the row's, before the place.</summary>
+    private const string GitFolderAtText = " It is at: ";
+
+    private const char Elided = '\u2026';
 
     /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
     private const string TooManyGitFoldersText =
@@ -344,13 +350,24 @@ public static class SandboxMessages
     /// <summary>The most characters of a program's name a refusal shows.</summary>
     public const int LongestProgramName = 32;
 
+    /// <summary>The most characters of a git folder's place a refusal shows, cut in the middle: where it starts and what it is both help.</summary>
+    public const int LongestPlace = 120;
+
     /// <summary>
     /// As <see cref="For(string)"/>; for a host socket held by a program Saffron could name (<paramref name="heldBy"/>), the
     /// refusal names it, cleaned of hidden characters and cut to <see cref="LongestProgramName"/>, and says closing it lets
-    /// commands run again (infosec N-1, the owner's answer, 2026-12-15).
+    /// commands run again (infosec N-1, the owner's answer, 2026-12-15). For a git folder that could not be protected
+    /// (ADR 0081), <paramref name="heldBy"/> is its path: last, so nothing in it can pass for Saffron's own words.
     /// </summary>
     public static string For(string reason, string? heldBy)
     {
+        if (reason == SandboxReasons.GitFolderUnsafe && !string.IsNullOrEmpty(heldBy))
+        {
+            // Cut first: half a character left by the cut is cleaned with the rest.
+            string place = heldBy.Length > LongestPlace ? heldBy[..(LongestPlace / 2)] + Elided + heldBy[^((LongestPlace / 2) - 1)..] : heldBy;
+            return GitFolderUnsafeText + GitFolderAtText + Text.HiddenCharacters.Replace(place);
+        }
+
         if (reason != SandboxReasons.HostSocketUnsafe || string.IsNullOrEmpty(heldBy))
         {
             return For(reason);

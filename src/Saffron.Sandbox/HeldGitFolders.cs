@@ -93,7 +93,7 @@ internal sealed class HeldGitFolders : IDisposable
                 if (!stat.IsDirectory && !(last && stat.IsRegular))
                 {
                     // A link, or no folder: not what was found.
-                    throw new SandboxStartException(SandboxReasons.GitFolderUnsafe);
+                    throw GitFolderSearch.Unsafe(path, root);
                 }
             }
 

@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-03
 **Status:** Accepted, 2026-12-03: on record (ADR 0042), and point 3's residual (R-054) by the owner, option (b) ([owner review](owner-review-2026-12-03.md), item 4): Claude hides the main repository's `.git/config` from a worktree's commands, and `/mnt`, `/media` and `/srv`; until then it stands as built. Earlier: Accepted on record (ADR 0042), 2026-12-03 except point 3's residual (R-054, reads outside the home folder), which is for the owner, item 4 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed, pending review by Gareth Hughes. Built as slice 2e
-([feature 0006](../features/0006-slice-2e-command-sandbox.md)); the design follows ADR 0038 and proposal 0002, which he
-accepted; the points below are the build's reading of them, taken on his behalf.
+([feature 0006](../features/0006-slice-2e-command-sandbox.md)); the design follows ADR 0038 and proposal 0002, which the owner
+accepted; the points below are the build's reading of them, taken on the owner's behalf.
 **Amends:** [0025](0025-slice-2b-permissions-and-approval.md) (one more fixed rule),
 [0030](0030-git-guard-refuses-commit-and-publish.md) (the guard now holds the agent's git alone; no CLI deny rules),
 [0008](0008-process-boundaries.md) (the bridge carries a second tool)

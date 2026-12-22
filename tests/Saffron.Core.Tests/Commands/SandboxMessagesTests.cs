@@ -91,8 +91,28 @@ public sealed class SandboxMessagesTests
     }
 
     [Fact]
+    public void A_git_folder_refusal_says_where_it_is_to_the_user()
+    {
+        SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git")
+            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + " It is at: deep/sub/.git");
+    }
+
+    [Fact]
+    public void The_place_of_a_git_folder_is_cleaned_of_hidden_characters_and_cut_in_the_middle()
+    {
+        string message = SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "a\n\u202Eb" + new string('x', 300) + "/.git");
+
+        string shown = message[(message.IndexOf("It is at: ", StringComparison.Ordinal) + 10)..];
+        shown.Length.ShouldBe(SandboxMessages.LongestPlace);
+        shown.ShouldStartWith("a\uFFFD\uFFFDbx");
+        shown.ShouldContain("x\u2026x");
+        shown.ShouldEndWith("x/.git");
+    }
+
+    [Fact]
     public void A_refusal_with_no_program_known_reads_as_before()
     {
+        SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: null).ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe));
         SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: null).ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
     }
 }

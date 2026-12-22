@@ -561,15 +561,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// (<see cref="HostSockets.Covers"/>), and every socket file in a folder the command may write or the rest of its work
     /// tree (<see cref="SocketWalk"/>, <see cref="WalkRoots"/>). Throws <see cref="SandboxStartException"/>
     /// when any of it cannot be read or placed: the command is refused, never run with a host socket in reach.
-    /// <paramref name="git"/> is shown every folder walked (ADR 0081).
+    /// <paramref name="git"/> is shown every folder walked (ADR 0081), and has <see cref="KeptOutside"/> walked too.
     /// </summary>
     private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> mounts = BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
         (IReadOnlyList<string> named, MountTable table) = Named(mounts, cancellationToken);
+        if (git is not null)
+        {
+            git.Shown = KeptOutside(resolved, mounts);
+        }
+
         long started = Stopwatch.GetTimestamp();
-        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, resolved.ReadOnlyAround), mounts: table, git: git, cancellationToken: cancellationToken);
+        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, [.. resolved.ReadOnlyAround, .. git?.Shown ?? []]), mounts: table, git: git, cancellationToken: cancellationToken);
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         SharedFoldersWalked(logger, entries, milliseconds);
         IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, inShared);
@@ -613,6 +618,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
         }
     }
+
+    /// <summary>
+    /// ADR 0081: where a git folder shown read-only outside the working folder keeps other repositories, which are walked for
+    /// their settings: a worktree thread's main repository has its submodules in <c>modules</c>, and those a worktree made in
+    /// <c>worktrees</c>. Only a real folder the command is shown.
+    /// </summary>
+    private static List<string> KeptOutside(SandboxPolicy resolved, IReadOnlyList<string> mounts) =>
+        [.. resolved.ReadOnlyInside.Where(folder => !BwrapArguments.IsInside(folder, resolved.WorkingDirectory))
+            .SelectMany(folder => new[] { Path.Combine(folder, "modules"), Path.Combine(folder, "worktrees") })
+            .Where(folder => new DirectoryInfo(folder) is { Exists: true, LinkTarget: null } && HostSockets.SeenAt(mounts, folder).Contains(folder, StringComparer.Ordinal))];
 
     /// <summary>
     /// The folders walked for sockets: each a command may write and shares with the host, and the rest of the work tree it is

@@ -138,6 +138,34 @@ public sealed class NestedRepositoryProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_bare_repository_that_also_holds_a_git_folder_is_read_only_with_it()
+    {
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "both"));
+        SandboxRig.Git(_rig.Work, "init", "-q", "--bare", "both");
+        SandboxRig.Git(Path.Combine(_rig.Work, "both"), "init", "-q");
+
+        CommandResult result = await _rig.ShAsync("for p in both/hooks/h both/config both/.git/hooks/h both/.git/config; do echo x >> $p && echo WROTE; done; echo end");
+
+        result.Kept.ShouldEndWith("end\n");
+        result.Kept.ShouldContain("Read-only file system");
+        result.Kept.ShouldNotContain("WROTE");
+    }
+
+    [Fact]
+    public async Task A_working_folder_whose_own_git_folder_is_protected_stays_writable_whatever_else_it_holds()
+    {
+        // Git reads its .git first, never the folder itself as a repository.
+        foreach (string name in (string[])["objects", "refs"])
+        {
+            Directory.CreateDirectory(Path.Combine(_rig.Work, name));
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(_rig.Work, "HEAD"), "ref: refs/heads/main\n", TestContext.Current.CancellationToken);
+
+        (await RunAsync(Checkout(_rig.Work), "echo x > new && echo wrote")).Kept.ShouldBe("wrote\n");
+    }
+
+    [Fact]
     public async Task Every_repository_under_a_folder_that_is_not_one_is_read_only()
     {
         string projects = Path.Combine(_rig.Root, "projects");
@@ -188,6 +216,7 @@ public sealed class NestedRepositoryProbeTests : IDisposable
 
         (result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.GitFolderUnsafe, string.Empty));
         result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe));
+        result.HeldBy.ShouldBe("other/.git");
     }
 
     [Fact]
@@ -198,7 +227,9 @@ public sealed class NestedRepositoryProbeTests : IDisposable
         Directory.CreateSymbolicLink(Path.Combine(_rig.Work, "way"), Path.Combine(_rig.Work, "real"));
         await File.WriteAllTextAsync(Path.Combine(_rig.Work, "sub", ".git"), "gitdir: ../way/g\n", TestContext.Current.CancellationToken);
 
-        (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.GitFolderUnsafe);
+        CommandResult result = await _rig.ShAsync("echo ran");
+
+        (result.SandboxFailure, result.HeldBy).ShouldBe((SandboxReasons.GitFolderUnsafe, "sub/.git"));
     }
 
     [Fact]
@@ -209,7 +240,19 @@ public sealed class NestedRepositoryProbeTests : IDisposable
         await File.WriteAllTextAsync(pointer, "gitdir: ../odd\n", TestContext.Current.CancellationToken);
         File.SetUnixFileMode(pointer, UnixFileMode.None);
 
-        (await _rig.ShAsync("echo ran")).SandboxFailure.ShouldBe(SandboxReasons.GitFolderUnsafe);
+        CommandResult result = await _rig.ShAsync("echo ran");
+
+        (result.SandboxFailure, result.HeldBy).ShouldBe((SandboxReasons.GitFolderUnsafe, "sub/.git"));
+    }
+
+    [Fact]
+    public async Task A_repository_whose_name_is_not_plain_text_refuses_the_command_and_is_named()
+    {
+        Directory.CreateDirectory(Path.Combine(_rig.Work, "a\nb", ".git"));
+
+        CommandResult result = await _rig.ShAsync("echo ran");
+
+        (result.SandboxFailure, result.HeldBy).ShouldBe((SandboxReasons.GitFolderUnsafe, "a\nb/.git"));
     }
 
     [Fact]
@@ -260,7 +303,9 @@ public sealed class NestedRepositoryProbeTests : IDisposable
         Directory.Move(place, Path.Combine(_rig.Root, "moved"));
         Directory.CreateSymbolicLink(place, Path.Combine(_rig.Root, "moved"));
 
-        Should.Throw<SandboxStartException>(() => HeldGitFolders.Open(_rig.Work, [git])).Reason.ShouldBe(SandboxReasons.GitFolderUnsafe);
+        SandboxStartException refusal = Should.Throw<SandboxStartException>(() => HeldGitFolders.Open(_rig.Work, [git]));
+
+        (refusal.Reason, refusal.HeldBy).ShouldBe((SandboxReasons.GitFolderUnsafe, swapped));
     }
 
     [Fact]
@@ -388,6 +433,58 @@ public sealed class NestedRepositoryProbeTests : IDisposable
         result.Kept.ShouldNotContain("example.invalid");
         result.Kept.ShouldContain("status\n M hello.txt\nlog\n");
         result.Kept.ShouldContain(" init\ndiff\n hello.txt | 1 +");
+    }
+
+    [Theory]
+    [InlineData(false, "main")]
+    [InlineData(false, "wt")]
+    [InlineData(false, "other")]
+    [InlineData(true, "main")]
+    public async Task A_worktree_threads_command_cannot_read_a_token_in_the_settings_of_a_submodule(bool hiddenHome, string madeIn)
+    {
+        // Submodules named by relative addresses, one inside the other, take the superproject's address, token and all. The
+        // addresses lead nowhere: the clones come from beside, as the user's own settings for this run say.
+        string remotes = Path.Combine(_rig.Root, "remotes");
+        foreach ((string name, string? inner) in ((string, string?)[])[("inner", null), ("mod", "inner"), ("super", "mod")])
+        {
+            string folder = Path.Combine(remotes, name + ".git");
+            Directory.CreateDirectory(folder);
+            SandboxRig.Git(folder, "init", "-q", "-b", "main");
+            await File.WriteAllTextAsync(Path.Combine(folder, "a.txt"), "a\n", TestContext.Current.CancellationToken);
+            if (inner is not null)
+            {
+                SandboxRig.Git(folder, "-c", "protocol.file.allow=always", "clone", "-q", Path.Combine(remotes, inner + ".git"), inner);
+                await File.WriteAllTextAsync(Path.Combine(folder, ".gitmodules"), $"[submodule \"{inner}\"]\n\tpath = {inner}\n\turl = ../{inner}.git\n", TestContext.Current.CancellationToken);
+            }
+
+            SandboxRig.Git(folder, "-c", "advice.addEmbeddedRepo=false", "add", ".");
+            SandboxRig.Git(folder, "-c", "user.name=p", "-c", "user.email=p@invalid", "commit", "-qm", "first");
+        }
+
+        string home = hiddenHome ? Path.Combine(_rig.Root, "home") : Home;
+        string main = Path.Combine(hiddenHome ? home : _rig.Root, "main");
+        string tree = Path.Combine(_rig.Root, "wt");
+        string address = $"https://probe:{Token}@example.invalid/";
+        string[] beside = ["-c", $"url.{remotes}/.insteadOf={address}", "-c", "protocol.file.allow=always"];
+        Directory.CreateDirectory(Path.GetDirectoryName(main)!);
+        SandboxRig.Git(_rig.Root, [.. beside, "clone", "-q", address + "super.git", main]);
+        SandboxRig.Git(main, "worktree", "add", "-q", tree, "-b", "probe");
+        SandboxRig.Git(main, "worktree", "add", "-q", Path.Combine(_rig.Root, "other"), "-b", "other");
+        SandboxRig.Git(madeIn == "main" ? main : Path.Combine(_rig.Root, madeIn), [.. beside, "submodule", "--quiet", "update", "--init", "--recursive"]);
+        string common = Path.Combine(main, ".git");
+        string git = Path.Combine(common, "worktrees", "wt");
+        string modules = Path.Combine(madeIn == "main" ? common : Path.Combine(common, "worktrees", madeIn), "modules", "mod");
+        foreach (string settings in (string[])[modules, Path.Combine(modules, "modules", "inner")])
+        {
+            File.ReadAllText(Path.Combine(settings, "config")).ShouldContain(Token);
+        }
+
+        SandboxPolicy policy = CommandPolicy.HidingRepositoryConfig(CommandPolicy.For(tree, [git, common, Path.Combine(tree, ".git")], home, _rig.Data, git, tree), common);
+
+        CommandResult result = await RunAsync(
+            policy, $"grep -rs {Token} {common}; {OwnGit} git --git-dir={modules} --work-tree=/tmp log --format=%s; git --git-dir={modules}/modules/inner --work-tree=/tmp log --format=%s; echo end");
+
+        result.Kept.ShouldBe("first\nfirst\nend\n");
     }
 
     [Fact]

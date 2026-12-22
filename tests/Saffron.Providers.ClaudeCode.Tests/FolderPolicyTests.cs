@@ -225,4 +225,75 @@ public sealed class FolderPolicyTests
         string input = Fixture.ToolUseInput("project-grep-in-git-folder.jsonl", holding: "\".git\"");
         Verdict(InCheckout, "Grep", input).ShouldBe(ToolVerdict.Repository);
     }
+
+    [Fact]
+    public void A_file_tool_in_a_bare_repository_or_any_folder_git_can_use_as_one_is_refused_as_repository()
+    {
+        // ADR 0081: such a folder has no .git in its path, whether it stands alone or a .git file names it.
+        using TempRoot root = new();
+        GitFolder(root.Path, "repos/bare.git", "HEAD", "objects/", "refs/");
+        GitFolder(root.Path, "linked", "HEAD", "commondir");
+        GitFolder(root.Path, "plain", "HEAD", "objects/");
+        Directory.CreateSymbolicLink(Path.Combine(root.Path, "way"), Path.Combine(root.Path, "repos"));
+        foreach (FolderKind kind in Enum.GetValues<FolderKind>())
+        {
+            FolderPolicy folder = new(root.Path, kind, []);
+            foreach (string tool in (string[])["Read", "Edit", "Write"])
+            {
+                foreach (string path in (string[])["repos/bare.git/hooks/post-receive", "repos/bare.git/config", "linked/hooks/deep/new", "way/bare.git/config", root.Path + "/linked/HEAD"])
+                {
+                    Verdict(folder, tool, FilePath(path)).ShouldBe(ToolVerdict.Repository, $"{kind} {tool} {path}");
+                }
+
+                foreach (string path in (string[])["repos/file", "plain/HEAD", "new/file", "file"])
+                {
+                    Verdict(folder, tool, FilePath(path)).ShouldBe(ToolVerdict.Allowed, $"{kind} {tool} {path}");
+                }
+            }
+
+            Verdict(folder, "Grep", """{"pattern":"x","path":"repos/bare.git"}""").ShouldBe(ToolVerdict.Repository);
+            Verdict(folder, "Glob", """{"pattern":"*","path":"repos/bare.git/hooks"}""").ShouldBe(ToolVerdict.Repository);
+
+            // A search of the folder above that lists its names is no breach: a project may hold one.
+            FolderToolPolicy.ListingVerdict("repos/bare.git/HEAD\nfile", folder, "Glob").ShouldBe(ToolVerdict.Allowed);
+        }
+    }
+
+    [Fact]
+    public void A_working_folder_that_is_a_bare_repository_is_refused_and_one_with_its_own_git_folder_is_not()
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, ".", "HEAD", "objects/", "refs/");
+        FolderPolicy folder = FolderPolicy.Scratchpad(root.Path);
+
+        Verdict(folder, "Write", FilePath("hooks/post-receive")).ShouldBe(ToolVerdict.Repository);
+
+        // Git reads the .git first, never the folder itself.
+        File.WriteAllText(Path.Combine(root.Path, ".git"), "gitdir: elsewhere\n");
+        Verdict(folder, "Write", FilePath("hooks/post-receive")).ShouldBe(ToolVerdict.Allowed);
+    }
+
+    private sealed class TempRoot : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("saffron-folder-policy-").FullName;
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
+    private static void GitFolder(string root, string relative, params string[] entries)
+    {
+        string folder = Path.Combine(root, relative);
+        Directory.CreateDirectory(folder);
+        foreach (string entry in entries)
+        {
+            if (entry.EndsWith('/'))
+            {
+                Directory.CreateDirectory(Path.Combine(folder, entry));
+            }
+            else
+            {
+                File.WriteAllText(Path.Combine(folder, entry), "x");
+            }
+        }
+    }
 }

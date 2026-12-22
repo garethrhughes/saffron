@@ -8,15 +8,16 @@ namespace Saffron.Sandbox;
 /// ADR 0081: what the walk of a command's folders (<see cref="SocketWalk"/>) finds of git, before each command. In the working
 /// folder, every git folder there now, to be bound read-only: each <c>.git</c> folder; each <c>.git</c> file, with the folder it
 /// names when that is in the working folder too (a submodule, a linked worktree); and each bare repository, known as git knows
-/// one, by its <c>HEAD</c>, <c>objects</c> and <c>refs</c>. In every folder walked, the settings of each repository, a submodule's
+/// one, by its <c>HEAD</c>, <c>objects</c> and <c>refs</c>, with any <c>.git</c> in it. In every folder walked, the settings of each repository, a submodule's
 /// inside its parent's git folder included, to be shown as <see cref="CommandPolicy.RepositoryConfigKept"/> keeps them.
 /// No link is followed. A <c>.git</c> that is a link, a <c>.git</c> file that cannot be read or leads through a link in the
 /// working folder, and a path that is not plain text cannot be protected: the command is refused
-/// (<see cref="SandboxReasons.GitFolderUnsafe"/>), as it is past the limits (<see cref="SandboxReasons.TooManyGitFolders"/>).
+/// (<see cref="SandboxReasons.GitFolderUnsafe"/>, naming the place to the user), as it is past the limits (<see cref="SandboxReasons.TooManyGitFolders"/>).
 /// </summary>
 /// <param name="work">The working folder, resolved.</param>
 /// <param name="passedOver">Folders whose git needs nothing here: read-only already, or hidden from the command.</param>
 /// <param name="covered">Settings files already laid over.</param>
+/// <param name="mostFolders">The most git folders found before the command is refused.</param>
 internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedOver, IReadOnlyList<string> hidden, IReadOnlyList<string> covered, int mostFolders = GitFolderSearch.MostFolders)
 {
     /// <summary>
@@ -38,11 +39,17 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
     private readonly string _work = Path.TrimEndingDirectorySeparator(work);
     private readonly byte[] _workBytes = Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(work));
     private readonly List<string> _folders = [];
-    private readonly List<(string Folder, string Target)> _pointers = [];
+    private readonly List<(string Place, string Target)> _pointers = [];
     private readonly List<SandboxFile> _settings = [];
 
     /// <summary>The settings of every repository found, as a command may read them, each at its own path.</summary>
     public IReadOnlyList<SandboxFile> Settings => _settings;
+
+    /// <summary>
+    /// Folders outside the working folder walked for settings alone (<see cref="LinuxCommandSandbox.KeptOutside"/>), each known
+    /// to be shown to the command: a hidden folder around one does not hide it.
+    /// </summary>
+    public IReadOnlyList<string> Shown { get; set; } = [];
 
     /// <summary>Looks at one folder the walk has listed, open at <paramref name="folder"/>.</summary>
     public void Look(int folder, byte[] path, IReadOnlyList<(byte[] Name, byte Type)> entries)
@@ -73,7 +80,7 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
         bool repository = head && objects && refs;
         if (config && (repository || IsGit(LastStep(path))))
         {
-            Setting(folder, Text(path) + "/config");
+            Setting(folder, Named(path) + "/config");
         }
 
         if ((git is null && !repository) || !IsInWork(path))
@@ -83,11 +90,11 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
 
         if (git is null)
         {
-            Add(Text(path));
+            Add(Named(path));
             return;
         }
 
-        string place = Text([.. path, (byte)'/', .. git]);
+        string place = Named([.. path, (byte)'/', .. git]);
         if (IsPassedOver(place))
         {
             return;
@@ -101,7 +108,7 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
 
         if (stat.IsLink)
         {
-            throw new SandboxStartException(SandboxReasons.GitFolderUnsafe);
+            throw Unsafe(place, _work);
         }
 
         if (stat.IsDirectory)
@@ -111,20 +118,27 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
         else if (stat.IsRegular)
         {
             Add(place);
-            string pointer = Decoded(Posix.ReadRegularFileAt(folder, git, LargestFile) ?? throw new SandboxStartException(SandboxReasons.GitFolderUnsafe));
+            string pointer = Posix.ReadRegularFileAt(folder, git, LargestFile) is byte[] content && Decoded(content) is string text ? text : throw Unsafe(place, _work);
             if (pointer.StartsWith(PointerStart, StringComparison.Ordinal))
             {
-                _pointers.Add((Text(path), pointer[PointerStart.Length..].TrimEnd('\n', '\r')));
+                _pointers.Add((place, pointer[PointerStart.Length..].TrimEnd('\n', '\r')));
             }
+        }
+
+        if (repository)
+        {
+            // Bare, with a .git in it. One read-only already (above) is the thread's own, which git reads before the folder
+            // around it: that folder stays the thread's to write.
+            Add(Named(path));
         }
     }
 
     /// <summary>Every git folder and <c>.git</c> file found in the working folder, with what the files name; none inside another.</summary>
     public IReadOnlyList<string> Folders()
     {
-        foreach ((string folder, string target) in _pointers)
+        foreach ((string place, string target) in _pointers)
         {
-            if (Named(folder, target) is string named && !IsPassedOver(named))
+            if (LedTo(place, target) is string named && !IsPassedOver(named))
             {
                 Add(named);
             }
@@ -143,21 +157,21 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
         return outermost;
     }
 
-    /// <summary>The folder a <c>.git</c> file names, when it is there and in the working folder; null for one that is not.</summary>
-    private string? Named(string folder, string target)
+    /// <summary>The folder the <c>.git</c> file at <paramref name="place"/> names, when it is there and in the working folder; null for one that is not.</summary>
+    private string? LedTo(string place, string target)
     {
         if (target.Length == 0 || target.Contains('\0', StringComparison.Ordinal))
         {
             return null;
         }
 
-        string written = Path.Combine(folder, target);
+        string written = Path.Combine(Path.GetDirectoryName(place)!, target);
         string plain = Path.TrimEndingDirectorySeparator(Path.GetFullPath(written));
         string? resolved = FolderPaths.Resolved(written) is string found ? Path.TrimEndingDirectorySeparator(found) : null;
         if (BwrapArguments.IsInside(plain, _work) && !string.Equals(plain, resolved, StringComparison.Ordinal))
         {
             // Through a link a command could point elsewhere, or not to be told.
-            throw new SandboxStartException(SandboxReasons.GitFolderUnsafe);
+            throw Unsafe(place, _work);
         }
 
         // A link outside the working folder is not a command's to change: a project known by another path is followed to this one.
@@ -181,7 +195,7 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
 
     private void Setting(int folder, string place)
     {
-        if (hidden.Any(each => BwrapArguments.IsInside(place, each)) || covered.Contains(place, StringComparer.Ordinal)
+        if (hidden.Any(each => BwrapArguments.IsInside(place, each) && !Shown.Any(shown => BwrapArguments.IsInside(place, shown) && BwrapArguments.IsInside(shown, each))) || covered.Contains(place, StringComparer.Ordinal)
             || Posix.LstatAt(folder, "config"u8.ToArray()) is not { IsRegular: true })
         {
             return;
@@ -208,21 +222,23 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
 
     private static ReadOnlySpan<byte> LastStep(byte[] path) => path.AsSpan(path.AsSpan().LastIndexOf((byte)'/') + 1);
 
-    private static string Text(byte[] path)
-    {
-        string text = Decoded(path);
-        return text.Any(char.IsControl) ? throw new SandboxStartException(SandboxReasons.GitFolderUnsafe) : text;
-    }
+    /// <summary>The path as text; one that is not plain text refuses the command.</summary>
+    private string Named(byte[] path) =>
+        Decoded(path) is string text && !text.Any(char.IsControl) ? text : throw Unsafe(Encoding.UTF8.GetString(path), _work);
 
-    private static string Decoded(byte[] bytes)
+    private static string? Decoded(byte[] bytes)
     {
         try
         {
             return StrictUtf8.GetString(bytes);
         }
-        catch (DecoderFallbackException failure)
+        catch (DecoderFallbackException)
         {
-            throw new SandboxStartException(SandboxReasons.GitFolderUnsafe, failure);
+            return null;
         }
     }
+
+    /// <summary>The refusal for the git folder at <paramref name="place"/>, which it names from the working folder <paramref name="work"/> for the user alone.</summary>
+    internal static SandboxStartException Unsafe(string place, string work) =>
+        new(SandboxReasons.GitFolderUnsafe) { HeldBy = place.StartsWith(work + "/", StringComparison.Ordinal) ? place[(work.Length + 1)..] : place };
 }
