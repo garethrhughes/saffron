@@ -21,6 +21,7 @@ public sealed class LogEventIdTests
         ("Saffron.Contracts", "Saffron.Contracts"),
         ("Saffron.Core", "Saffron.Core"),
         ("Saffron.Git", "Saffron.Git"),
+        ("Saffron.Hosts.GitHub", "Saffron.Hosts.GitHub"),
         ("Saffron.Sandbox", "Saffron.Sandbox"),
         ("Saffron.Storage.Sqlite", "Saffron.Storage.Sqlite"),
         ("Saffron.Providers.ClaudeCode", "Saffron.Providers.ClaudeCode"),
@@ -77,6 +78,11 @@ public sealed class LogEventIdTests
         git.ShouldContain(6020);
         git.ShouldContain(6021);
         sandbox.ShouldContain(7000);
+
+        // Feature 0036, AC-16: the GitHub host's own range, 8000 to 8019.
+        int[] host = [.. EventIds("Saffron.Hosts.GitHub", "Saffron.Hosts.GitHub", required: true).Select(entry => entry.Id)];
+        host.ShouldContain(8000);
+        host.ShouldAllBe(id => id >= 8000 && id <= 8019);
     }
 
     /// <summary>The event id of every method in <paramref name="assembly"/> that carries <c>[LoggerMessage]</c>, with the type and method it is on.</summary>

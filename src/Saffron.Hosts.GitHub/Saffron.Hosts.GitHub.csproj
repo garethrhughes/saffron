@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The GitHub.com adapter behind Core's IPullRequestHost (feature 0036, AC-1, AC-4, AC-16; ADR 0076, point 4). The only place
+       GitHub's API address, headers and JSON shapes appear (HostPlacementTests). References Saffron.Core only; its one package is
+       Microsoft.Extensions.Http, for the typed client through IHttpClientFactory. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Hosts.GitHub</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Saffron.Hosts.GitHub.Tests" />
+  </ItemGroup>
+</Project>

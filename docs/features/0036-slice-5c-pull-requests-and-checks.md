@@ -46,10 +46,12 @@ request and, once it merges, removes the worktree and local branch if neither ch
   - `ReadPushDestinationAsync` gains the one effective push URL's host and path (`PushDestination.Address`, in memory only). It is
     null when there are several push URLs, a local folder, or an `ext::` URL. The URL is never stored or logged; this holds as in
     5b.
-  - Core asks each registered `IPullRequestHost` whether the address is its own. The GitHub adapter accepts only a host of exactly
-    `github.com`, compared after lower-casing.
-  - The adapter reads the owner and repository from `https://github.com/o/r(.git)`, `ssh://git@github.com/o/r(.git)` and
-    `git@github.com:o/r(.git)`, with a trailing `/` dropped.
+  - Core asks each registered `IPullRequestHost` whether the address is its own (`Recognise(PushAddress)`). `PushAddress` is the
+    scheme, the host (lower case, plain ASCII), the port and the path, with any user name and password dropped by `Saffron.Git`. The
+    GitHub adapter accepts only a host of exactly `github.com`, compared ordinally; on that host, a scheme other than `https` or
+    `ssh`, or any port, is `no_repository`.
+  - The adapter reads the owner and repository from the path of `https://github.com/o/r(.git)`, `ssh://git@github.com/o/r(.git)` and
+    `git@github.com:o/r(.git)`, with a trailing `/` and then `.git` dropped.
   - Owner: `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`. Repository: `^[A-Za-z0-9._-]{1,100}$`, not `.` or `..`. Anything else, or extra
     path parts, is `no_repository`.
   - The PR switch's unavailable reasons (each needs a sentence, DQ-249):
@@ -58,8 +60,10 @@ request and, once it merges, removes the worktree and local branch if neither ch
     - `local_folder`;
     - `no_repository`;
     - `no_push_destination` (5b's reason, shown as for the push switch).
-  - Each URL shape and each refusal has a test in `Saffron.Hosts.GitHub.Tests`. Look-alikes have tests too: `github.com.evil.example`,
-    `githhub.com`, `xn--gthub-…`, `GITHUB.COM`, and a user name or port in the URL.
+  - Each raw URL shape and each look-alike has a test of `PushUrls.Address` in `Saffron.Git.Tests`: `github.com.evil.example`,
+    `githhub.com`, `xn--gthub-…`, `GITHUB.COM`, `github.com@evil.example`, a user name (dropped) and a port (kept); a fullwidth or
+    percent-encoded host gives no address at all. The adapter's rules on `PushAddress` values (host, scheme, port including `443`,
+    and each path refusal, a leading `/` among them) have tests in `Saffron.Hosts.GitHub.Tests`.
   - *As built (stream A1):*
     - `PushAddress(Scheme, Host, Port, Path)` is in Core. The scheme is lower case, and the scp form reads as `ssh`. The port is
       null when the URL names none. The path is as written, without the `/` that ends a URL's authority. The user name and
@@ -190,7 +194,7 @@ request and, once it merges, removes the worktree and local branch if neither ch
     - couldn't check, with its reason.
   - A check counts as failed when its conclusion is `failure`, `timed_out`, `cancelled`, `action_required` or `startup_failure`,
     or a status is `failure` or `error`. It counts as passed when it is `success`, `neutral` or `skipped`. Anything else is
-    running.
+    running: a conclusion such as `stale`, a run not yet `completed`, and a status of `pending` or any state GitHub adds later.
   - The wait never changes the thread's state. It reads the token once per wait (AC-3). On `rate_limited`, the next read waits
     until the reset, within the 60 minutes.
   - `checks_wait_until` is stored. At start, a wait that has time left resumes.
