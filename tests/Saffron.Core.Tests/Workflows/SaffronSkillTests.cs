@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Saffron.Core.Definitions;
+using Saffron.Core.Projects;
 using Saffron.Core.Workflows;
 using Saffron.Yaml;
 using Shouldly;
@@ -155,6 +156,22 @@ public sealed partial class SaffronSkillTests
 
         RunStepOutput.BaselineTypes.Keys.Concat(PublishOutput.Types.Keys.Where(name => !name.Contains('.', StringComparison.Ordinal)))
             .Append(BlockedField.Name).Where(name => !returned.Contains("`" + name + "`", StringComparison.Ordinal)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Format_md_gives_the_reserved_ids_the_name_limits_the_passed_over_line_and_the_commands_Saffron_finds()
+    {
+        // Issue #41: each is the code's own value.
+        string file = Section(FormatText, "## The file").ReplaceLineEndings(" ");
+        string commands = Section(FormatText, "## commands.yml");
+
+        file.ShouldContain($"`{StartingCheck.StepId}` and `{StartingCheck.GateId}` are not allowed as ids");
+        (References.StepIdPattern().IsMatch(new string('a', 64)), References.StepIdPattern().IsMatch(new string('a', 65))).ShouldBe((true, false));
+        file.ShouldContain("A step id is at most 64 characters");
+        Section(FormatText, "### `report`").ShouldContain($"at most {WorkflowParser.MaxHeadlineTitleLength} characters");
+        Section(FormatText, "### `agent`").ReplaceLineEndings(" ").ShouldContain(GivenValues.PassedOverFormat.Replace("{0}", "N", StringComparison.Ordinal).Replace("{1}", "<loop>", StringComparison.Ordinal));
+        new[] { CommandDetection.Install, CommandDetection.Build, CommandDetection.Lint, CommandDetection.Test, CommandDetection.Check }
+            .Where(name => !commands.Contains("`" + name + "`", StringComparison.Ordinal)).ShouldBeEmpty();
     }
 
     [Fact]

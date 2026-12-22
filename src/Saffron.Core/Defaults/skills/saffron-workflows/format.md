@@ -32,7 +32,8 @@ steps:
 
 Names (an input, a `with:` entry, a returned field) are lower-case letters, digits and underscores, starting with a
 letter. A step id is lower-case letters, digits, hyphens and underscores, starting with a letter or digit; `inputs`,
-`thread` and `project` are not allowed as ids. Every id is used once. YAML anchors and aliases are refused.
+`thread`, `project`, `baseline` and `baseline-gate` are not allowed as ids. A step id is at most 64 characters. Every id is
+used once. YAML anchors and aliases are refused.
 
 Limits: the file is at most 256 KiB, with at most 200 blocks, nested at most 8 deep.
 
@@ -84,8 +85,8 @@ steps:
 
 The step is sent its `with:` values first, each under its name and marked as data, then the thread's task last. A
 reference to a step that has not run, or did not return that field, is sent as `(none)`. A reference to a step passed
-over in the latest round gives the fields of the round it last ran in, after a first line `(from round N; passed over
-since)`, so the agent knows they are old. Conditions never read those old fields. The agent
+over in the latest round gives the fields of the round it last ran in, after a first line `(from round N of <loop>;
+passed over since)`, so the agent knows they are old. Conditions never read those old fields. The agent
 runs with its own tools and model, and must return the JSON its `returns:` declares.
 
 ### `loop`
@@ -218,10 +219,10 @@ steps:
 ```
 
 - `id`: required.
-- `run`: a command, one line, at most 4,096 characters; or `project.commands.<name>`, a command from the project's
-  `.saffron/commands.yml` (see commands.yml).
+- `run`: a command, one line, at most 4,096 characters; or `project.commands.<name>`, one of the project's
+  commands, from its `.saffron/commands.yml` or kept in Saffron (see commands.yml).
 - `optional`: `true` or `false`, the default. Only for `run: project.commands.<name>`; on a command written in full it
-  is a problem. An optional step whose command the project does not have (no `commands.yml`, or no such name) does
+  is a problem. An optional step whose command the project does not have (see commands.yml) does
   not run: it is skipped, as an `if` passes a step over, so `<id> is skipped` holds and its fields read none. Stages, the report and the event log say why, for `check` "No check command; no tests ran." and for another
   name "No <name> command; it did not run.", and the report's headline adds ", no tests ran" (", no <name> command"
   for another name). A `commands.yml` that is there and cannot be used (a folder, a link, unreadable) is still a
@@ -293,7 +294,8 @@ steps:
   say `<title>: <the field's last value>`, its underscores as spaces. When the loop holding that step ran out of rounds
   with the field's own part of its `until` false, it adds `, accepted at the round limit` (`on_exhausted: ask`) or
   `, rounds ran out` (`on_exhausted: continue`). It says `skipped` when an `if` passed the step over, `not run` when it
-  never ran, and `no value` when it ended without the field. The title may not hold a character that draws as nothing.
+  never ran, and `no value` when it ended without the field. The title is
+  at most 64 characters, and may not hold a character that draws as nothing.
 - `id`: optional.
 
 The report lists every step run so far, in order, with its round, its outcome and the fields it returned; for a `run`
@@ -482,8 +484,18 @@ A workflow whose agent cannot be found or loaded is listed with that problem and
 
 ## commands.yml
 
-A `run` step that names `project.commands.<name>` runs that command from the project's `.saffron/commands.yml`,
-whichever folder the workflow is in. The file maps names to one-line commands:
+A `run` step that names `project.commands.<name>` runs the project's command of that name, whichever folder the workflow is
+in. Saffron takes the first of these that has the name:
+
+1. one the user set in Saffron;
+2. the project's `.saffron/commands.yml`;
+3. one an agent of Saffron's own found in the project;
+4. one Saffron detected from the project's build files: `install`, `build`, `lint`, `test` or `check`.
+
+Only `commands.yml` is a file you can read: Saffron keeps the others itself. So a name that is not in the file may still
+have a command, and a name added to the file takes the place of one an agent found or Saffron detected.
+
+The file maps names to one-line commands:
 
 ```yaml
 # .saffron/commands.yml
@@ -492,13 +504,14 @@ test: make test
 ```
 
 A name is lower-case letters, digits, hyphens and underscores. At most 64 commands, each at most 4,096 characters; the
-file at most 64 KiB. A workflow naming a command the file does not have, or run where there is no project, is listed
-with that problem and cannot be chosen, unless every step that names it is `optional: true`: then, in a project, those
-steps are skipped. A file that cannot be used is a problem either way.
+file at most 64 KiB. A workflow naming a command the project has from none of these, or run where there is no project, is
+listed with that problem and cannot be chosen, unless every step that names it is `optional: true`: then, in a project,
+those steps are skipped. For `check`, Saffron's own agent may first look for the project's commands when the thread
+starts. A file that cannot be used is a problem either way.
 
 ## The thread's copy
 
-When a thread starts, it copies the workflow, every agent it names, their skills and the project's `commands.yml`.
+When a thread starts, it copies the workflow, every agent it names, their skills and the project's commands.
 The thread runs from that copy: changing the files later changes only threads started after.
 So a thread started with no check command keeps skipping its optional check: add `check` to `commands.yml`, and
 the next thread runs it.
