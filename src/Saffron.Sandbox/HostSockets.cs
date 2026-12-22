@@ -82,7 +82,6 @@ internal static class HostSockets
         List<(string Target, string? Source)> laid = Laid(mounts);
         List<(string Target, string? Source)> raw = [.. laid.Select(mount => (Raw(mount.Target), mount.Source is null ? null : Raw(mount.Source)))];
         SortedSet<string> covers = new(StringComparer.Ordinal);
-        counts?.Refused = null;
         Dictionary<(string Name, uint Inode, HostDevice Device), (IReadOnlyList<string> Places, SandboxStartException? Problem)> looked = [];
         foreach (DiagSocket socket in sockets)
         {

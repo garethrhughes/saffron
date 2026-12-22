@@ -734,8 +734,21 @@ public sealed class HostSocketTests : IDisposable
         RefusalOf(new FakeFiles { Unsaid = true }, processes, socket).Socket.ShouldBeNull("a kernel that does not say which mount a file is on");
         RefusalOf(new FakeFiles(), new FakeProcesses { Unreadable = true }, Socket(Chromium, 11, Root)).Socket.ShouldBeNull("processes that cannot be read, which decide here");
 
-        // Asked about again, a second socket with that file is no more to blame.
-        RefusalOf(ownLocked, processes, socket, socket).Socket.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_second_socket_with_a_file_already_looked_for_is_no_more_to_blame_than_the_first()
+    {
+        // The first has closed since, so it is the second that refuses, from what the look for the first found.
+        FakeFiles ownLocked = new FakeFiles().Resolves("/opt/thing", null).Denied("/opt/thing/s.sock", owner: FakeFiles.ThisUser);
+        DiagSocket socket = Socket("/opt/thing/s.sock", 11, Root);
+        SocketCounts look = new();
+        int asked = 0;
+
+        Should.Throw<SandboxStartException>(() => HostSockets.Covers(
+            Mounts, [socket, socket], new HashSet<HostDevice> { Root }, ownLocked, stillListed: _ => ++asked == 2, processes: new FakeProcesses(), counts: look));
+
+        (asked, look.Refused, ownLocked.Looked.Count(path => path == "/opt/thing")).ShouldBe((2, null, 1));
     }
 
     [Theory]

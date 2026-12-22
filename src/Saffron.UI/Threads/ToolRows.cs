@@ -145,7 +145,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public partial ToolCallStatus Status { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height))]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName))]
     public partial string? Tail { get; private set; }
 
     /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
@@ -173,6 +173,9 @@ public sealed partial class ToolCallRow : TranscriptRow
         && Tail?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > MaxCommandTailLines } lines
             ? [.. lines.Select(line => new OutputLine(line))]
             : null;
+
+    /// <summary>The opened box's name in the accessible tree: the command's output, or why it was not run.</summary>
+    public string OutputDescription => Reason is null ? RunSentences.OutputOf(Target) : RunSentences.WhyNotRun(Target);
 
     /// <summary>Opens or closes the output: a press, or Enter or Space on the focused row (AC-3).</summary>
     public IRelayCommand ToggleCommand { get; }
@@ -283,12 +286,12 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
     public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
 
-    /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4).</summary>
+    /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4), or ", reason shown" (issue #31).</summary>
     public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
-        + (IsOpen ? ", " + RunSentences.OutputShown : string.Empty);
+        + (!IsOpen ? string.Empty : ", " + (Reason is null ? RunSentences.OutputShown : RunSentences.ReasonShown));
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
     public bool Update(ToolCallItem item)

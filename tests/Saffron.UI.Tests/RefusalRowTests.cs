@@ -35,6 +35,21 @@ public sealed class RefusalRowTests
     }
 
     [Theory]
+    [InlineData(ToolCallStatus.Refused, Refusal, "reason shown", "Why dotnet test was not run")]
+    [InlineData(ToolCallStatus.Denied, Refusal, "reason shown", "Why dotnet test was not run")]
+    [InlineData(ToolCallStatus.Failed, "one\ntwo", "output shown", "Output of dotnet test")]
+    public void An_opened_row_says_whether_it_shows_the_reason_or_the_output(ToolCallStatus status, string tail, string shown, string described)
+    {
+        ToolCallRow row = Row(status, tail);
+        row.AccessibleName.ShouldNotContain("shown");
+
+        row.ToggleCommand.Execute(null);
+
+        row.AccessibleName.ShouldEndWith(", " + shown);
+        row.OutputDescription.ShouldBe(described);
+    }
+
+    [Theory]
     [InlineData(ToolCallStatus.Refused)]
     [InlineData(ToolCallStatus.Denied)]
     public void A_refusal_its_row_draws_whole_does_not_open(ToolCallStatus status)
