@@ -198,6 +198,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly MachineNotices _notices;
     private readonly Commands.ToolchainSettingsService _toolchains;
     private readonly Commands.Registry.RegistrySettingsService _registries;
+    private readonly RunSettingsService _runSettings;
 
     /// <summary>Where runs get their proxy sockets; null without a socket folder (feature 0025).</summary>
     private readonly Commands.Registry.RegistryRoutes? _registryRoutes;
@@ -243,6 +244,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             store, options.CommandSandbox, options.HomeDirectory, options.Paths.DataDirectory, options.RuntimeFolders,
             () => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot], time);
         _registries = new Commands.Registry.RegistrySettingsService(store, time);
+        _runSettings = new RunSettingsService(store, time);
         Definitions.IYamlReader yaml = options.Yaml ?? new NoYamlReader();
         _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileCheck, time);
         _threads = new ThreadEngine(
@@ -298,7 +300,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     public Contracts.Sandbox.IRegistrySettings Registries => _registries;
 
     /// <summary>How many threads work at once, and the notifications switch (feature 0037, AC-8).</summary>
-    public IRunSettings RunSettings { get; } = new RunSettingsService();
+    public IRunSettings RunSettings => _runSettings;
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
@@ -407,6 +409,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _notices.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _toolchains.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _registries.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _runSettings.LoadAsync(cancellationToken).ConfigureAwait(false);
         _registryRoutes?.SweepStale();
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
