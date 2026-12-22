@@ -147,7 +147,7 @@ internal sealed partial class ThreadEngine
             row = BackToWorkingIfNoneWait(entry, ops);
             notification = TakeNotificationIfNoneWait(entry);
             PostCard(entry);
-            written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+            written = QueueOrFail(new WriteCommand(ops, Flush: true, entry.Id));
         }
 
         if (row is not null)
@@ -159,7 +159,7 @@ internal sealed partial class ThreadEngine
         {
             await written.ConfigureAwait(false);
         }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or System.Threading.Channels.ChannelClosedException)
+        catch
         {
             // Review fixes B (reviewer 5, F6): the request is already off the thread, so nothing else would ever answer it.
             // An answer that is not durable is not given: the call is denied, and the failure goes back to the caller.
@@ -213,6 +213,7 @@ internal sealed partial class ThreadEngine
     /// decided by it, as they would have been had they come after it: each was offered an allowance, so every rule before
     /// the allowances had already let it through. Nothing is given to an agent before its decision is written. A request whose own
     /// write is still on its way is left: it settles itself here once it is saved, and is never decided if the store refuses it (issue #55).
+    /// Nothing is settled for a turn that is stopping: its end decides what still waits.
     /// </summary>
     private async Task SettleCoveredAsync(ThreadEntry entry)
     {
@@ -222,7 +223,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         using (entry.Enter())
         {
-            settled = entry.Deleted ? [] : [.. entry.Pending.Where(waiting => waiting.IsSaved && waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed))];
+            settled = entry.Deleted || entry.Turn is not { Reason: StopReason.None } ? [] : [.. entry.Pending.Where(waiting => waiting.IsSaved && waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed))];
             if (settled.Count == 0)
             {
                 return;
@@ -242,7 +243,7 @@ internal sealed partial class ThreadEngine
             row = BackToWorkingIfNoneWait(entry, ops);
             notification = TakeNotificationIfNoneWait(entry);
             PostCard(entry);
-            written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+            written = QueueOrFail(new WriteCommand(ops, Flush: true, entry.Id));
         }
 
         if (row is not null)
@@ -255,9 +256,11 @@ internal sealed partial class ThreadEngine
         {
             await written.ConfigureAwait(false);
         }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or System.Threading.Channels.ChannelClosedException)
+#pragma warning disable CA1031 // The requests are off the thread, so nothing else would ever answer them: whatever was thrown, they are denied.
+        catch (Exception failure)
+#pragma warning restore CA1031
         {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            LogNotWritten(failure);
             answer = new PermissionDenied(PermissionMessages.NotRecorded);
         }
 
@@ -796,15 +799,15 @@ internal sealed partial class ThreadEngine
         ThreadRow? row = null;
         string? notification;
         ValueTask written = ValueTask.CompletedTask;
+        bool taken;
         using (entry.Enter())
         {
-            if (!entry.Pending.Remove(pending))
+            taken = !entry.Pending.Remove(pending);
+            if (taken)
             {
-                // Answered as it was cancelled: the answer stands, and is committed before it is given.
-                return await pending.Answer.Task.ConfigureAwait(false);
+                // Answered as it was cancelled: awaited below, outside the lock, which the answer may need before it is given.
             }
-
-            if (stopping)
+            else if (stopping)
             {
                 // Section 7.2: answered deny at once, so the runtime is not left waiting while it is asked to stop. The
                 // decision is written with the turn's end, in its transaction (section 9).
@@ -822,7 +825,14 @@ internal sealed partial class ThreadEngine
                 written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
             }
 
-            notification = TakeNotificationIfNoneWait(entry);
+            notification = taken ? null : TakeNotificationIfNoneWait(entry);
+        }
+
+        if (taken)
+        {
+            // The answer stands, and is committed before it is given.
+            await new Hosting.SignalledAwait(pending.Answer.Task, Signals.TakenAnswerAwaited);
+            return await pending.Answer.Task.ConfigureAwait(false);
         }
 
         Withdraw(entry, notification);

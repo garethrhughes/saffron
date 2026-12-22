@@ -424,6 +424,24 @@ internal sealed partial class ThreadEngine(
     /// <summary>Hands a write to the store. Called under the thread's lock, so writes reach the store in the order their sequence numbers were given, and an observer that takes the lock afterwards and then flushes is behind every one of them. The caller awaits the result after it has let go of the lock.</summary>
     private ValueTask Queue(WriteCommand command) => store.WriteAsync(command, CancellationToken.None);
 
+    /// <summary>
+    /// The same, for a caller that must handle a write that fails in one place: what the store throws as it is given the command fails the
+    /// write, as what it throws later does. Not for a caller that puts its change back under the lock when the command is refused.
+    /// </summary>
+    private ValueTask QueueOrFail(WriteCommand command)
+    {
+#pragma warning disable CA1031 // Nothing is swallowed: whoever awaits the write is thrown it.
+        try
+        {
+            return Queue(command);
+        }
+        catch (Exception failure)
+        {
+            return ValueTask.FromException(failure);
+        }
+#pragma warning restore CA1031
+    }
+
     /// <summary>The store could not write something a run depends on: that run stops as failed (section 3.3).</summary>
     public void OnStoreWriteFailed(StoreWriteFailure failure)
     {
@@ -1196,6 +1214,7 @@ internal sealed partial class ThreadEngine(
     private async Task RunTurnAsync(ThreadEntry entry, ActiveTurn turn, string text, string stepExecutionId, RunId runId)
     {
         string executionId = stepExecutionId;
+        bool ending = false;
         List<IDisposable?> scopes = [];
         try
         {
@@ -1218,6 +1237,7 @@ internal sealed partial class ThreadEngine(
                     if (taken.Asks is IReadOnlyList<WriteOp> asks)
                     {
                         // AC-7: the cursor moves on to the next step, which waits on the acceptance card, in the same command.
+                        ending = true;
                         await FinishAsync(entry, turn, executionId, taken.End, run.Characters, between: null, asks, asksCard: true).ConfigureAwait(false);
                         await AfterFoundCommandsStoredAsync(entry).ConfigureAwait(false);
                         return;
@@ -1248,14 +1268,24 @@ internal sealed partial class ThreadEngine(
                         continue;
                     }
 
-                    EndOfTurn ending = (EndOfTurn)after;
-                    await FinishAsync(entry, turn, executionId, ending.End, run.Characters, ending.Between, ending.Carried).ConfigureAwait(false);
+                    EndOfTurn stop = (EndOfTurn)after;
+                    ending = true;
+                    await FinishAsync(entry, turn, executionId, stop.End, run.Characters, stop.Between, stop.Carried).ConfigureAwait(false);
                     return;
                 }
 
+                ending = true;
                 await FinishAsync(entry, turn, executionId, run.End, run.Characters).ConfigureAwait(false);
                 return;
             }
+        }
+#pragma warning disable CA1031 // Issue #56: past a step's own catches (the check before the next step, say) an exception would leave the thread working, with a slot and no turn.
+        catch (Exception failure) when (!ending)
+#pragma warning restore CA1031
+        {
+            // As a restart would end it. An end that throws itself is not tried again: it may be half made.
+            LogNotWritten(failure);
+            await FinishAsync(entry, turn, executionId, new Failed(RunErrorKind.Interrupted, Retryable: true, RetryAfter: null, "turn_threw"), characters: 0).ConfigureAwait(false);
         }
         finally
         {
@@ -2131,16 +2161,9 @@ internal sealed partial class ThreadEngine(
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             TurnEnded(logger, outcome, characters);
-#pragma warning disable CA1031 // The end is whole in memory by now: whatever the store throws as it is given it is one that was not written, below (issue #56).
-            try
-            {
-                written = Queue(new WriteCommand(ops, Flush: true));
-            }
-            catch (Exception failure)
-            {
-                written = ValueTask.FromException(failure);
-            }
-#pragma warning restore CA1031
+
+            // The end is whole in memory by now: whatever the store throws as it is given it is one that was not written, below (issue #56).
+            written = QueueOrFail(new WriteCommand(ops, Flush: true));
         }
 
         catalog.RowChanged(entry);

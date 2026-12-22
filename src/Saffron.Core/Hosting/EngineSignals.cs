@@ -134,4 +134,10 @@ public sealed class EngineSignals
     /// task first. Only a test sets it, to bring two starts to their claim together.
     /// </summary>
     public Func<Task>? BeforeSlotClaim { get; set; }
+
+    /// <summary>
+    /// A command's wait for the user ended (a stop, or the runtime gave up) after its answer was taken, and waits for that answer to be
+    /// written. Called as it starts to wait.
+    /// </summary>
+    public Action? TakenAnswerAwaited { get; set; }
 }

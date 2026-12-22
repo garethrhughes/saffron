@@ -82,6 +82,38 @@ public sealed class AnswerThrewTests : IAsyncDisposable
         await LoggedAsync();
     }
 
+    [Fact]
+    public async Task The_check_before_the_next_step_fails_the_thread_with_retry()
+    {
+        // Code review of the fix: past a step's own catches, and before the handoff has anything to put back.
+        Flow("steps:\n  - agent: developer\n  - id: again\n    agent: developer\n");
+        await StartAsync();
+        ThreadId thread = await StartFlowAsync(
+            new FakeTurn().Session().Host((_, _) =>
+            {
+                Fixture.Secrets.HoldExists = () =>
+                {
+                    Fixture.Secrets.HoldExists = null;
+                    return Task.FromException(new TimeoutException());
+                };
+                return Task.CompletedTask;
+            }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()),
+            started: true);
+
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.Interrupted, true));
+        await _world.StateAsync(thread, ThreadState.Failed);
+        await SlotIsFreeAsync();
+
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await _world.StateAsync(thread, ThreadState.Done);
+        _world.StepsStarted(thread).ShouldBe(3);
+        await LoggedAsync();
+    }
+
     [Theory]
     [InlineData(HandedOver)]
     [InlineData(OnItsWay)]

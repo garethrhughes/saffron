@@ -468,7 +468,11 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
         return new Transaction(this);
     }
 
-    internal readonly struct Transaction(ThreadEntry entry) : IDisposable
+    /// <summary>
+    /// A <c>ref struct</c> on purpose: the lock belongs to a thread, so an <c>await</c> while it is held must not compile (infosec over
+    /// the fix of issue #55, M-1). One did, and kept the thread's lock for ever.
+    /// </summary>
+    internal readonly ref struct Transaction(ThreadEntry entry) : IDisposable
     {
         public void Dispose()
         {

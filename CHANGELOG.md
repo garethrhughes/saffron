@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Stop pressed right after Allow no longer freezes a thread.** If Saffron was still saving your answer, the thread, and then closing Saffron, could hang for good. The same goes for an answer that failed to save in an unexpected way: the command is now refused, and you can go on.
 - **New worktrees work when git is set to write relative links.** With `worktree.useRelativePaths` on, a thread in a new worktree failed on its first turn. For a worktree made before this, run `git -c worktree.useRelativePaths=false worktree repair <its folder>` in the project.
 - **An answer that fails to start no longer leaves a thread working.** If something unexpected went wrong as a step began, or handed on to the next, the thread said Working until Saffron was restarted, and closing Saffron could hang. Now you can answer, send or retry again.
 - **A request Saffron couldn't save no longer keeps its card.** The command never ran, but the card stayed up, and answering it with Always allow kept a rule for it. Now the card and its notification go, the row says why it didn't run, and the thread carries on.
