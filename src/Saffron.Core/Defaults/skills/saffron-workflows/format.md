@@ -48,7 +48,7 @@ Each item of a `steps` list is one block, chosen by the one key it has of these:
 | `gate` | Waits for the user's answer, showing fields from earlier steps | yes |
 | `run` | Runs one command in the thread's folder, after the user allows it; it takes no `with` | yes |
 | `report` | Writes a Markdown record of every step into the thread's folder | yes |
-| `publish` | Stops for the user to commit, and push, what the thread changed | yes |
+| `publish` | Stops for the user to commit, push and, with `pull_request`, open the pull request | yes |
 | `call` | Runs another workflow | no |
 
 `call` is read and checked, but this version of Saffron cannot run it: a workflow that has one is listed and cannot be
@@ -313,8 +313,10 @@ steps:
 - `id`: required.
 - `pull_request`: optional, with `body_from`: one field of an earlier step, `<id>.<field>`, which that step returns (an
   agent's declared field, a gate's `decision` or `feedback`, a run's fields, a report's `path`, a publish step's). A
-  workflow whose `body_from` names anything else does not load. Opening the pull request comes in a later version of
-  Saffron; today the key is checked and the step commits and pushes only.
+  workflow whose `body_from` names anything else does not load. With `pull_request`, the step also opens the pull request
+  on GitHub.com once the branch is pushed: the Commit panel shows its title and body (the commit message, then that
+  field's text) for the user to edit, and sends exactly what they leave there. The step ends only once the pull request is
+  open, or found already open; it never waits for the checks.
 
 The thread stops at the step, needing the user, with the Commit panel open. Saffron never commits or pushes by itself,
 and an agent never does: the user commits, commits and pushes, pushes what is already committed, finishes without
@@ -323,9 +325,10 @@ commit, a push or "Finish without publishing" ends the step and the workflow goe
 stop where it is. When there is nothing to commit and nothing to push (or no remote), the step is passed over and the
 workflow goes on; Stages says `skipped, nothing to publish`.
 
-The step returns `committed` and `pushed` (booleans), and `commit`, `remote` and `branch` (text; none when nothing was
-committed or pushed). The remote is its name, such as `origin`, never its address. Put it before a `report` so the
-report says what was published.
+The step returns `committed`, `pushed` and `opened` (booleans), `commit`, `remote` and `branch` (text; none when nothing
+was committed or pushed), and `pull_request` (none when no pull request was opened): `pull_request.number` (a number) and
+`pull_request.url` (text, the pull request's page). The remote is its name, such as `origin`, never its address. Put it
+before a `report` so the report says what was published, or test `pr.opened == true` in an `if`.
 
 ### `call`
 

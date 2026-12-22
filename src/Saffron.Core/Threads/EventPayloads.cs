@@ -74,8 +74,26 @@ public static class EventKinds
     /// </summary>
     public const string BranchPushed = "branch_pushed";
 
-    /// <summary>The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7), and a push's (feature 0035, AC-11).</summary>
-    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade, BranchPushed];
+    /// <summary>
+    /// The thread's pull request was opened, or found already open with its head and taken as the thread's (feature 0036, AC-8): its
+    /// host, number, draft flag, head commit and whether it was already open. Never its title, body, repository or address.
+    /// </summary>
+    public const string PullRequestOpened = "pull_request_opened";
+
+    /// <summary>The wait for the pull request's checks ended (feature 0036, AC-10): the conclusion and the counts. Never a check's name.</summary>
+    public const string ChecksFinished = "checks_finished";
+
+    /// <summary>The pull request merged and Saffron removed the thread's worktree (feature 0036, AC-12): whether the local branch went too.</summary>
+    public const string WorktreeRemovedAfterMerge = "worktree_removed_after_merge";
+
+    /// <summary>The merge watch ended and kept everything (feature 0036, AC-11 and AC-12): one of <see cref="WorktreeKeptReasons"/>.</summary>
+    public const string WorktreeKept = "worktree_kept";
+
+    /// <summary>
+    /// The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7), a push's (feature 0035, AC-11), and a pull
+    /// request's opening and its merge watch's end (feature 0036, AC-8 and AC-12).
+    /// </summary>
+    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade, BranchPushed, PullRequestOpened, WorktreeRemovedAfterMerge, WorktreeKept];
 }
 
 /// <summary>A <c>tool_result</c>'s outcome. <see cref="Interrupted"/> is written by Core for a call still open when its turn ended.</summary>
@@ -413,6 +431,54 @@ public sealed record CommitStepPayload(string Name, Contracts.Commits.StepRanSta
 /// <param name="SetUpstream">The push set the branch's upstream.</param>
 public sealed record BranchPushedPayload(string Remote, string Branch, string Destination, string Commit, bool HooksRan, bool SetUpstream);
 
+/// <summary>A <c>pull_request_opened</c> (feature 0036, AC-8; PIA 0005). Never the title, body, repository or address.</summary>
+/// <param name="Host">The host's name, such as <c>github.com</c>.</param>
+/// <param name="HeadCommit">The commit the pull request's head was at, as the host reported it.</param>
+/// <param name="AlreadyOpen">It was open before Saffron asked: Saffron opened nothing.</param>
+public sealed record PullRequestOpenedPayload(string Host, int Number, bool Draft, string HeadCommit, bool AlreadyOpen);
+
+/// <summary>A <c>checks_finished</c> (feature 0036, AC-10): one of <see cref="ChecksConclusions"/>, the counts and how long Saffron waited.</summary>
+public sealed record ChecksFinishedPayload(string Conclusion, int Total, int Passed, int Failed, int Running, long WaitedMs);
+
+/// <summary>A <c>worktree_removed_after_merge</c> (feature 0036, AC-12): whether the local branch was deleted too. Never the remote's.</summary>
+public sealed record WorktreeRemovedPayload(bool BranchDeleted);
+
+/// <summary>A <c>worktree_kept</c> (feature 0036, AC-11 and AC-12): why the merge watch kept everything.</summary>
+public sealed record WorktreeKeptPayload(string Reason);
+
+/// <summary>How a wait for checks ended (feature 0036, AC-10).</summary>
+public static class ChecksConclusions
+{
+    public const string Passed = "passed";
+
+    public const string Failed = "failed";
+
+    /// <summary>No check appeared in the first 5 minutes.</summary>
+    public const string None = "none";
+
+    /// <summary>60 minutes passed.</summary>
+    public const string StoppedWaiting = "stopped_waiting";
+}
+
+/// <summary>Why the merge watch kept the worktree and the branch (feature 0036, AC-11 and AC-12).</summary>
+public static class WorktreeKeptReasons
+{
+    /// <summary>The branch is not at the commit Saffron last pushed for the thread.</summary>
+    public const string BranchMoved = "branch_moved";
+
+    /// <summary>The work tree has uncommitted changes, or untracked files that are not ignored.</summary>
+    public const string WorkTreeChanged = "work_tree_changed";
+
+    /// <summary>The pull request was closed without merging.</summary>
+    public const string ClosedUnmerged = "closed_unmerged";
+
+    /// <summary>14 days passed since the pull request opened.</summary>
+    public const string WatchExpired = "watch_expired";
+
+    /// <summary>Git could not remove the worktree.</summary>
+    public const string RemovalFailed = "removal_failed";
+}
+
 /// <summary>A review that covered a commit: the agent and its execution.</summary>
 public sealed record CommitReviewPayload(string Agent, string StepExecutionId, string? Step = null);
 
@@ -522,6 +588,10 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(ReportWrittenPayload))]
 [JsonSerializable(typeof(CommitMadePayload))]
 [JsonSerializable(typeof(BranchPushedPayload))]
+[JsonSerializable(typeof(PullRequestOpenedPayload))]
+[JsonSerializable(typeof(ChecksFinishedPayload))]
+[JsonSerializable(typeof(WorktreeRemovedPayload))]
+[JsonSerializable(typeof(WorktreeKeptPayload))]
 [JsonSerializable(typeof(ReviewWaivedPayload))]
 [JsonSerializable(typeof(WorkflowCursor))]
 [JsonSerializable(typeof(ConditionPayload))]

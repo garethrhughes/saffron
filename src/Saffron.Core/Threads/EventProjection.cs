@@ -100,6 +100,14 @@ public static class EventProjection
                     return CommitOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.CommitMadePayload)!, stored.At);
                 case EventKinds.BranchPushed:
                     return PushOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.BranchPushedPayload)!, stored.At);
+                case EventKinds.PullRequestOpened:
+                    return PullRequestOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.PullRequestOpenedPayload)!, stored.At);
+                case EventKinds.WorktreeRemovedAfterMerge:
+                    return new MergeOutcomeItem(
+                        stored.Seq, Contracts.Commits.MergeWatchStatus.Removed, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeRemovedPayload)!.BranchDeleted, stored.At);
+                case EventKinds.WorktreeKept:
+                    return new MergeOutcomeItem(
+                        stored.Seq, KeptStatusOf(JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeKeptPayload)!.Reason), BranchDeleted: false, stored.At);
                 default:
                     return null;
             }
@@ -154,6 +162,23 @@ public static class EventProjection
             seq, HiddenCharacters.Replace(payload.Remote), HiddenCharacters.Replace(payload.Branch), HiddenCharacters.Replace(payload.Destination), shortCommit,
             payload.HooksRan, payload.SetUpstream, at);
     }
+
+    /// <summary>A pull request's row (feature 0036, AC-8; DQ-255): its host and number, as the event holds them.</summary>
+    public static PullRequestItem PullRequestOf(long seq, PullRequestOpenedPayload payload, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        return new PullRequestItem(seq, payload.Number, HiddenCharacters.Replace(payload.Host), payload.Draft, payload.AlreadyOpen, at);
+    }
+
+    /// <summary>The merge watch's line for a <c>worktree_kept</c> reason (feature 0036, AC-12); an unknown one reads as a removal that failed.</summary>
+    public static Contracts.Commits.MergeWatchStatus KeptStatusOf(string reason) => reason switch
+    {
+        WorktreeKeptReasons.BranchMoved => Contracts.Commits.MergeWatchStatus.KeptBranchMoved,
+        WorktreeKeptReasons.WorkTreeChanged => Contracts.Commits.MergeWatchStatus.KeptWorkTreeChanged,
+        WorktreeKeptReasons.ClosedUnmerged => Contracts.Commits.MergeWatchStatus.KeptClosedUnmerged,
+        WorktreeKeptReasons.WatchExpired => Contracts.Commits.MergeWatchStatus.KeptWatchExpired,
+        _ => Contracts.Commits.MergeWatchStatus.KeptRemovalFailed,
+    };
 
     /// <summary>
     /// DQ-75: a turn's end whose snapshot failed is a divider in the transcript; any other snapshot draws nothing. A failed
@@ -699,6 +724,31 @@ public static class EventProjection
                     fields.Add(new EventLogField("commit", pushed.Commit.Length <= ShownCommitLength ? pushed.Commit : pushed.Commit[..ShownCommitLength]));
                     fields.Add(Flag("hooks_ran", pushed.HooksRan));
                     fields.Add(Flag("set_upstream", pushed.SetUpstream));
+                    break;
+                case EventKinds.PullRequestOpened:
+                    // Feature 0036, AC-8 and AC-15: the host, the number, the flags and the head's short id; never a title, body, repository or address.
+                    PullRequestOpenedPayload opened = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.PullRequestOpenedPayload)!;
+                    fields.Add(new EventLogField("host", HiddenCharacters.Replace(opened.Host)));
+                    fields.Add(Number("number", opened.Number));
+                    fields.Add(Flag("draft", opened.Draft));
+                    fields.Add(Flag("already_open", opened.AlreadyOpen));
+                    fields.Add(new EventLogField("head_commit", opened.HeadCommit.Length <= ShownCommitLength ? opened.HeadCommit : opened.HeadCommit[..ShownCommitLength]));
+                    break;
+                case EventKinds.ChecksFinished:
+                    // Feature 0036, AC-10: the conclusion and the counts; never a check's name.
+                    ChecksFinishedPayload checks = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ChecksFinishedPayload)!;
+                    fields.Add(new EventLogField("conclusion", checks.Conclusion));
+                    fields.Add(Number("total", checks.Total));
+                    fields.Add(Number("passed", checks.Passed));
+                    fields.Add(Number("failed", checks.Failed));
+                    fields.Add(Number("running", checks.Running));
+                    fields.Add(Number("waited_ms", checks.WaitedMs));
+                    break;
+                case EventKinds.WorktreeRemovedAfterMerge:
+                    fields.Add(Flag("branch_deleted", JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeRemovedPayload)!.BranchDeleted));
+                    break;
+                case EventKinds.WorktreeKept:
+                    fields.Add(new EventLogField("reason", JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeKeptPayload)!.Reason));
                     break;
                 case EventKinds.ReviewWaived:
                     // Feature 0020, AC-5: that the user chose it; the tree is the thread's own and not shown.

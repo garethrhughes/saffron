@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace Saffron.Core.Workflows;
 
 /// <summary>
-/// What a <c>publish</c> step returns (feature 0035, AC-2; ADR 0075, point 1): <c>{ committed, commit, pushed, remote, branch }</c>,
+/// What a <c>publish</c> step returns (feature 0035, AC-2; ADR 0075, point 1): <c>{ committed, commit, pushed, remote, branch }</c>, and since
+/// feature 0036 (AC-9) <c>opened</c> and <c>pull_request { number, url }</c>,
 /// kept on its <c>step_finished</c> like an agent's returned JSON, so later conditions and <c>with:</c> read it. The remote is
 /// named, never its URL.
 /// </summary>
@@ -24,6 +25,12 @@ public static class PublishOutput
     /// <summary>The branch committed on or pushed; null for neither.</summary>
     public const string Branch = "branch";
 
+    /// <summary>True when the step's answer opened a pull request, or found one already open (feature 0036, AC-9).</summary>
+    public const string Opened = "opened";
+
+    /// <summary>The pull request: <c>{ number, url }</c>; null when none was opened.</summary>
+    public const string PullRequest = "pull_request";
+
     /// <summary>Each field's type, in order, for the thread's returned block, a gate's shown field and <c>body_from</c>'s check.</summary>
     public static IReadOnlyDictionary<string, string> Types { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -32,13 +39,17 @@ public static class PublishOutput
         [Pushed] = "boolean",
         [Remote] = "text",
         [Branch] = "text",
+        [Opened] = "boolean",
+        [PullRequest] = "object",
+        [PullRequest + ".number"] = "number",
+        [PullRequest + ".url"] = "text",
     };
 
     /// <summary>What the step returns when it sent nothing: "Finish without publishing", and a step with nothing to publish.</summary>
     public static JsonElement Nothing { get; } = Of(committed: false, commit: null, pushed: false, remote: null, branch: null);
 
     /// <summary>The step's output. Confidential as any step's output is: never logged.</summary>
-    public static JsonElement Of(bool committed, string? commit, bool pushed, string? remote, string? branch)
+    public static JsonElement Of(bool committed, string? commit, bool pushed, string? remote, string? branch, PublishedPullRequest? pullRequest = null)
     {
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
@@ -49,6 +60,19 @@ public static class PublishOutput
             writer.WriteBoolean(Pushed, pushed);
             WriteText(writer, Remote, remote);
             WriteText(writer, Branch, branch);
+            writer.WriteBoolean(Opened, pullRequest is not null);
+            if (pullRequest is null)
+            {
+                writer.WriteNull(PullRequest);
+            }
+            else
+            {
+                writer.WriteStartObject(PullRequest);
+                writer.WriteNumber("number", pullRequest.Number);
+                writer.WriteString("url", pullRequest.Url);
+                writer.WriteEndObject();
+            }
+
             writer.WriteEndObject();
         }
 
@@ -68,3 +92,6 @@ public static class PublishOutput
         }
     }
 }
+
+/// <summary>The pull request a <c>publish</c> step's answer opened or found (feature 0036, AC-9): its number and the link Saffron built.</summary>
+public sealed record PublishedPullRequest(int Number, string Url);

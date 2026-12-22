@@ -197,6 +197,9 @@ public sealed record PublishBlock(string StepId, int Line, string? BodyFrom)
     : WorkflowBlock(StepId, Line)
 {
     public override string Kind => "publish";
+
+    /// <summary>The step names <c>pull_request:</c> (feature 0036, AC-9): it completes only once the pull request is open.</summary>
+    public bool PullRequest { get; init; }
 }
 
 public sealed record CallBlock(string? Id, int Line, string Workflow, IReadOnlyList<WithEntry> With)

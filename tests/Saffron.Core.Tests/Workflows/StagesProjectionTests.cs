@@ -128,7 +128,7 @@ public sealed class StagesProjectionTests
     [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b"}""", "committed and pushed")]
     [InlineData("""{"committed":true,"commit":"abc","pushed":false,"remote":null,"branch":"b"}""", "committed")]
     [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b"}""", "pushed")]
-    [InlineData("""{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""", "not published")]
+    [InlineData("""{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""", "not published")]
     public void A_completed_publish_step_is_a_numbered_row_saying_what_it_published(string output, string label)
     {
         // Feature 0035, AC-1.
@@ -156,7 +156,7 @@ public sealed class StagesProjectionTests
         log.End("e1", "developer", Developer, DeveloperTypes);
         log.Handoff("e1", "developer", "publish");
         log.Step("e2", "publish", [new(1)], begins: null, agent: string.Empty);
-        log.End("e2", "publish", """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null}""", PublishOutput.Types, skipped: SkipReasons.NothingToPublish);
+        log.End("e2", "publish", """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""", PublishOutput.Types, skipped: SkipReasons.NothingToPublish);
         log.State("done");
 
         StageRow row = StagesProjection.Build(log.Events, Parse(Published)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
