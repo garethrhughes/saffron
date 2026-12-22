@@ -121,6 +121,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "  elif [ -d \"$path\" ]; then if [ -n \"$(ls -A \"$path\" 2>/dev/null)\" ]; then echo FAIL:masked; fi\n"
         + "  elif [ -s \"$path\" ]; then echo FAIL:masked; fi\n"
         + "done\n"
+        + "export " + OwnSocketFolder + "=; if [ $network = 1 ]; then " + OwnSocketFolder + "=/tmp/; fi\n"
         + "if command -v python3 >/dev/null; then python3 -c " + PythonSocketProbe + " \"${targets[@]}\" || echo FAIL:own-socket\n"
         + "elif command -v perl >/dev/null; then perl -e " + PerlSocketProbe + " -- \"${targets[@]}\" || echo FAIL:own-socket\n"
         + "else echo FAIL:socket-probe-not-run; fi\n"
@@ -139,9 +140,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "done; fi\n";
 
     /// <summary>
-    /// ADR 0067, points 1 and 2, for the self-test, in python3: a socket pair and a listening socket in the working folder,
-    /// each used, then removed; no session bus at its usual path; and no connection to any address given (a path, or
-    /// <c>@</c> and an abstract name), each a host socket. The own socket is bound by a relative name, and each path is
+    /// The variable that tells the probes where to make their own socket: empty, the working folder; else a folder and its
+    /// closing slash. A network self-test's is the sandbox's own <c>/tmp</c> (issue #66). It shares the host's network, so its
+    /// sockets are in the host's list, where a relative name refuses every other command (R-077); that <c>/tmp</c> is a file
+    /// system of the sandbox alone, which no other command sees, so the cover passes its sockets over by their device, as it
+    /// does any command's there, whatever their names. The other self-tests have a network of their own, in no other list.
+    /// </summary>
+    internal const string OwnSocketFolder = "SAFFRON_SELF_TEST_OWN";
+
+    /// <summary>
+    /// ADR 0067, points 1 and 2, for the self-test, in python3: a socket pair and a listening socket of its own
+    /// (<see cref="OwnSocketFolder"/>), each used, then removed; no session bus at its usual path; and no connection to any
+    /// address given (a path, or <c>@</c> and an abstract name), each a host socket. The own socket's name is random: self-tests
+    /// share a folder, one that is stopped leaves its socket there, and every sandbox numbers its processes from 1 (issue #66).
+    /// In the working folder it is bound by a relative name, and each path is
     /// connected to from inside its folder by its own name, so no path's length matters (the 108-byte limit of a socket's
     /// address). Only "refused" and "no such file" count as out of reach; any other error fails the probe, which then proved
     /// nothing (review of round 2). In single quotes for bash; it holds none itself.
@@ -150,7 +162,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         "'import errno, os, socket, sys\n"
         + "h = os.getcwd()\n"
         + "a, b = socket.socketpair(); a.sendall(b\"x\"); assert b.recv(1) == b\"x\"\n"
-        + "p = \".saffron-self-test-%d.sock\" % os.getpid()\n"
+        + "p = os.environ.get(\"" + OwnSocketFolder + "\", \"\") + \".saffron-self-test-\" + os.urandom(8).hex() + \".sock\"\n"
         + "s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)\n"
         + "try:\n"
         + "  c = socket.socket(socket.AF_UNIX); c.connect(p); d, _ = s.accept(); c.sendall(b\"y\"); assert d.recv(1) == b\"y\"\n"
@@ -175,7 +187,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         "'use strict; use Socket; use Cwd; use Errno;\n"
         + "my $h = getcwd();\n"
         + "socketpair(my $a, my $b, AF_UNIX, SOCK_STREAM, 0) or die; syswrite($a, \"x\"); sysread($b, my $r, 1); $r eq \"x\" or die;\n"
-        + "my $p = \".saffron-self-test-$$.sock\";\n"
+        + "open(my $q, \"<\", \"/dev/urandom\") or die; read($q, my $n, 8) == 8 or die;\n"
+        + "my $p = ($ENV{" + OwnSocketFolder + "} // \"\") . \".saffron-self-test-\" . unpack(\"H*\", $n) . \".sock\";\n"
         + "socket(my $s, AF_UNIX, SOCK_STREAM, 0) or die; bind($s, pack_sockaddr_un($p)) or die; listen($s, 1) or die;\n"
         + "socket(my $c, AF_UNIX, SOCK_STREAM, 0) or die; my $d; my $ok = connect($c, pack_sockaddr_un($p)) && accept($d, $s)\n"
         + "  && syswrite($c, \"y\") && sysread($d, $r, 1) && $r eq \"y\"; unlink $p; $ok or die;\n"

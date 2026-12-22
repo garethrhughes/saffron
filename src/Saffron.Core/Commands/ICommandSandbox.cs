@@ -310,6 +310,20 @@ public static class SandboxMessages
     private const string NetworkSelfTestNeverEndsText =
         "Saffron didn't run this command with the network: the check of its sandbox for network runs keeps running out of time. It runs again with the first network run 5 minutes after the last check. Run it without the network; other commands and the file tools still work.";
 
+    /// <summary>
+    /// PLACEHOLDER wording (issue #66), with what may follow it. The reason also stands for sockets Saffron could not list or
+    /// count, so the words claim only what holds for each. One refusal says nothing of the next command.
+    /// </summary>
+    private const string HostSocketUnsafeText =
+        "Saffron didn't run this command: it couldn't be sure of keeping it from other programs' sockets on this computer. Other commands may still run, and this one can be tried again. If it is refused again, don't keep trying in this turn; the file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (issue #66): the row's, on either side of the program's name.</summary>
+    private const string HostSocketHeldText =
+        "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. It is held by ";
+
+    private const string HostSocketHeldTail =
+        "; closing that program lets commands run again. Until then other commands may still run, and this one can be tried again; the file tools still work.";
+
     /// <summary>The most characters of a program's name a refusal shows.</summary>
     public const int LongestProgramName = 32;
 
@@ -327,7 +341,7 @@ public static class SandboxMessages
 
         string name = Text.HiddenCharacters.Replace(heldBy);
         name = name.Length > LongestProgramName ? name[..LongestProgramName] : name;
-        return Lead + Cause(reason) + " It is held by " + name + "; closing that program lets commands run again." + Tail;
+        return HostSocketHeldText + name + HostSocketHeldTail;
     }
 
     public static string For(string reason) => reason switch
@@ -337,6 +351,7 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.ScopeUnavailable =>
             "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
+        SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.SelfTestNeverEnds => SelfTestNeverEndsText,
@@ -357,7 +372,7 @@ public static class SandboxMessages
         SandboxReasons.SelfTestFailed => "Saffron's sandbox failed its check.",
         SandboxReasons.ProtectedPathUnsafe => "a protected folder in this thread's folder is a link, missing or moved.",
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
-        SandboxReasons.HostSocketUnsafe => "a socket on this machine is at a path Saffron can't cover safely.",
+        SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
