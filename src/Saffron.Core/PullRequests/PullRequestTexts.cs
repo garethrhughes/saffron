@@ -21,10 +21,21 @@ internal static class PullRequestTexts
     public const string CutNote = "(cut at 8 KiB)";
 
     /// <summary>
+    /// The widest run of white space kept inside a line of a <c>body_from</c> value, its indentation included, in columns of an ordinary
+    /// space (issue #51): room for deep indentation and a table's padding, and still in the editor's width.
+    /// </summary>
+    private const int MostBlankColumns = 40;
+
+    private const int TabColumns = 8;
+
+    /// <summary>The columns of any other blank: at most an ideographic space's two or an em space's three or so, rounded up.</summary>
+    private const int WideBlankColumns = 4;
+
+    /// <summary>
     /// The title from the message's first line, the body from the rest, trimmed, and <paramref name="bodyFromText"/> (a <c>publish</c>
     /// step's <c>body_from</c> value) under it after a blank line. Line ends as LF; hidden characters other than LF and tab removed. The
-    /// <c>body_from</c> value is an agent's text: no line keeps trailing white space, no run of blank lines is longer than one, and it adds
-    /// at most 8 KiB, the draft saying where it was cut (infosec over feature 0036, M-2), so nothing hides below what the editor shows.
+    /// <c>body_from</c> value is an agent's text: no line keeps trailing white space, no run of blank lines is longer than one, no run
+    /// of white space inside a line is wider than 40 columns (issue #51), and it adds at most 8 KiB, the draft saying where it was cut (infosec over feature 0036, M-2), so nothing hides below what the editor shows.
     /// </summary>
     public static PullRequestText Draft(string message, string? bodyFromText, string? bodyFrom)
     {
@@ -33,7 +44,7 @@ internal static class PullRequestTexts
         string title = Strip(parts[0]).Trim();
         string body = parts.Length > 1 ? Strip(parts[1]).Trim() : string.Empty;
         int added = 0;
-        if (bodyFromText is not null && Tidy(Strip(Lines(bodyFromText))) is { Length: > 0 } tidied)
+        if (bodyFromText is not null && Tidy(Strip(BlankSymbolsAsSpaces(Lines(bodyFromText)))) is { Length: > 0 } tidied)
         {
             (string kept, bool cut) = Cut(tidied);
             added = kept.Split('\n').Length;
@@ -77,14 +88,57 @@ internal static class PullRequestTexts
         _ => JsonSerializer.Serialize(value, PullRequestTextJson.Default.JsonElement),
     };
 
-    /// <summary>Each line without trailing white space, runs of blank lines as one, and the whole trimmed.</summary>
+    /// <summary>
+    /// The symbols that draw as blank, though Unicode calls them neither white space nor ignorable, as spaces: the musical null notehead and
+    /// the two hieroglyph blanks. Before <see cref="Strip"/>, which would keep a variation selector after the first, a symbol, as an emoji's.
+    /// </summary>
+    private static string BlankSymbolsAsSpaces(string text) => text
+        .Replace("\U0001D159", " ", StringComparison.Ordinal)
+        .Replace("\U00013441", " ", StringComparison.Ordinal)
+        .Replace("\U00013442", " ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// <paramref name="line"/> with each run of white space wider than <see cref="MostBlankColumns"/> as that many ordinary spaces; a
+    /// narrower one exactly as it was. Hidden characters are gone by now, so none can split a run.
+    /// </summary>
+    private static string CapBlanks(string line)
+    {
+        StringBuilder capped = new(line.Length);
+        int start = 0;
+        while (start < line.Length)
+        {
+            bool isBlank = char.IsWhiteSpace(line[start]);
+            int end = start;
+            int columns = 0;
+            while (end < line.Length && char.IsWhiteSpace(line[end]) == isBlank)
+            {
+                columns += line[end] switch { ' ' => 1, '\t' => TabColumns, _ => WideBlankColumns };
+                end++;
+            }
+
+            if (isBlank && columns > MostBlankColumns)
+            {
+                capped.Append(' ', MostBlankColumns);
+            }
+            else
+            {
+                capped.Append(line, start, end - start);
+            }
+
+            start = end;
+        }
+
+        return capped.ToString();
+    }
+
+    /// <summary>Each line without trailing white space and its other runs of it capped (<see cref="CapBlanks"/>), runs of blank lines as one, and the whole trimmed.</summary>
     private static string Tidy(string text)
     {
         StringBuilder tidied = new(text.Length);
         bool blank = false;
         foreach (string line in text.Split('\n'))
         {
-            string kept = line.TrimEnd();
+            string kept = CapBlanks(line.TrimEnd());
             if (kept.Length == 0)
             {
                 blank = tidied.Length > 0;

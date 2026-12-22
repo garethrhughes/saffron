@@ -285,3 +285,11 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
 - **A GitHub OAuth app:** this needs an app registered for Saffron. It may come with releases (slice 9), as ADR 0063 says.
 - **Webhooks for the merge:** Saffron has no listening port (ADR 0008) and no server.
 - **Polly for retries:** one hand-written GET retry is enough for a few calls a minute, and adds no dependency to an AOT build.
+
+## Amendment (accepted on record, 2026-12-23): white space inside a line of `body_from` text (issue #51)
+
+In the `body_from` part only, a run of white space inside a line, its indentation included, is at most 40 columns: a longer one becomes 40
+ordinary spaces. A tab counts as 8 columns, an ordinary space as 1 and any other blank, such as U+3000 or a no-break space, as 4. Hidden and
+zero-width characters are removed first, so they cannot split a run; three symbols that draw as blank (U+1D159, U+13441, U+13442) count as
+white space. A shorter run is kept exactly, so indentation, code blocks and tables read as written. The commit message's part and the
+user's own edit are untouched, and the editor's text is what is sent.

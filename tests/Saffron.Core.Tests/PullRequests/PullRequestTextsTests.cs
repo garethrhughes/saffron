@@ -55,6 +55,55 @@ public sealed class PullRequestTextsTests
             .ShouldBe((false, false, "Summary.\n\nHidden below."));
     }
 
+    // Issue #51: nor in a run of white space inside a line, whatever it is made of.
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("\t")]
+    [InlineData("\u3000")]
+    [InlineData("\u00A0")]
+    [InlineData("\u2003")]
+    [InlineData("\u1680")]
+    [InlineData(" \u200B")]
+    [InlineData("\u3000\u2060\u3164\u2800")]
+    [InlineData("\U0001D159")]
+    [InlineData("\U0001D159\uFE0F")]
+    [InlineData("\U00013441\U00013442")]
+    public void A_long_run_of_white_space_in_a_body_from_line_is_forty_spaces(string blank)
+    {
+        string run = string.Concat(Enumerable.Repeat(blank, 500));
+
+        PullRequestText draft = PullRequestTexts.Draft("Title", $"Summary.{run}Hidden.\n{run}Also hidden.", "developer.pr_draft");
+
+        string gap = new(' ', 40);
+        draft.Body.ShouldBe($"Summary.{gap}Hidden.\n{gap}Also hidden.");
+        PullRequestTexts.Refusal(new PullRequestEdit(draft.Title, draft.Body, Draft: false)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("- One\n    - Two\n        - Three")]
+    [InlineData("```\n\t\t\tif (x)\n                    return y;    // why\n```")]
+    [InlineData("| Name                           | Value |\n| ------------------------------ | ----- |\n| a                              | 1     |")]
+    [InlineData("\u65E5\u672C\u3000\u8A9E\n10\u00A0000\n\u3000\u3000Indented")]
+    public void Indentation_code_and_tables_in_a_body_from_value_are_kept_exactly(string text)
+    {
+        PullRequestTexts.Draft("Title", text, "developer.pr_draft").Body.ShouldBe(text);
+    }
+
+    [Theory]
+    [InlineData(40, 40)]
+    [InlineData(41, 40)]
+    public void A_run_is_kept_up_to_forty_columns(int spaces, int kept) =>
+        PullRequestTexts.Draft("Title", "a" + new string(' ', spaces) + "b", "developer.pr_draft").Body.ShouldBe("a" + new string(' ', kept) + "b");
+
+    [Fact]
+    public void The_commit_messages_own_white_space_is_left_alone()
+    {
+        string line = "a" + new string(' ', 100) + "b";
+
+        PullRequestTexts.Draft("Title\n\n" + line, "From the developer.", "developer.pr_draft").Body.ShouldBe(line + "\n\nFrom the developer.");
+    }
+
     [Fact]
     public void The_draft_says_how_many_lines_the_agent_part_adds()
     {
