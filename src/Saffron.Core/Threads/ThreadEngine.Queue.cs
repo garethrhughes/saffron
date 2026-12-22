@@ -447,11 +447,11 @@ internal sealed partial class ThreadEngine
         catch (Exception failure) when (undo is not null)
 #pragma warning restore CA1031
         {
-            PutBackHeldStep(entry, undo, entry.Turn, failure);
+            PutBackHeldStep(entry, undo.Apply, entry.Turn, failure);
             return NotSaved();
         }
 
-        if (!await HeldStepWrittenAsync(entry, written, undo, begun?.Turn).ConfigureAwait(false))
+        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, begun?.Turn).ConfigureAwait(false))
         {
             return NotSaved();
         }

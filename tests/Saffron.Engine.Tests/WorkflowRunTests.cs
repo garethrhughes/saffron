@@ -43,6 +43,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
     private readonly EngineFixture _fixture;
     private readonly string _home;
+    private readonly ThrowingTime _time = new();
     private readonly ConcurrentQueue<WriteCommand> _writes = new();
 
     /// <summary>Text the YAML reader throws on from now on, as a copy no check foresaw would; null for none.</summary>
@@ -53,7 +54,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
     public WorkflowRunTests()
     {
-        _fixture = new EngineFixture
+        _fixture = new EngineFixture(_time)
         {
             WrapStore = store => _store = new InterceptingStore(store) { BeforeWrite = _writes.Enqueue },
             WrapYaml = yaml => new ThrowingYaml(yaml, text => _yamlThrowsOn is string marker && text.Contains(marker, StringComparison.Ordinal)),
@@ -74,6 +75,29 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     private string HomeRoot => Path.Combine(_home, AppIdentity.GlobalFolderName);
 
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    /// <summary>The system's clock, which throws once when it is told to: something every end reads and no catch foresees.</summary>
+    private sealed class ThrowingTime : TimeProvider
+    {
+        private Action? _throwOnce;
+
+        /// <summary>Called as the next look at the time throws.</summary>
+        public Action? ThrowOnce
+        {
+            set => Volatile.Write(ref _throwOnce, value);
+        }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Interlocked.Exchange(ref _throwOnce, null) is not Action thrown)
+            {
+                return base.GetUtcNow();
+            }
+
+            thrown();
+            throw new NotSupportedException("A failure no catch foresaw.");
+        }
+    }
 
     [Fact]
     public async Task Two_steps_run_top_to_bottom_each_as_its_own_agent_and_the_thread_ends_done()
@@ -673,23 +697,22 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     public async Task A_quit_after_a_turn_threw_past_its_end_stops_and_the_next_launch_recovers_the_thread_as_failed()
     {
         // Re-review of 4a's second round, item 2: a turn whose task throws something no catch foresaw never takes itself off
-        // the thread. The quit must not wait on it for ever; the next launch recovers the thread as one left working.
+        // the thread. The quit must not wait on it for ever; the next launch recovers the thread as one left working. A turn that throws
+        // is ended as failed (issue #56), so it is that end that throws here: the clock does, as its first event is made.
         await _fixture.StartAsync();
-        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _store!.HoldWrite = command =>
+        TaskCompletionSource ending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
         {
-            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff))
+            _fixture.Secrets.HoldExists = () =>
             {
-                return null;
-            }
-
-            _store.HoldWrite = null;
-            writing.SetResult();
-            return System.Threading.Tasks.Task.FromException(new NotSupportedException("A failure no catch foresaw."));
-        };
-        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+                _fixture.Secrets.HoldExists = null;
+                _time.ThrowOnce = ending.SetResult;
+                return System.Threading.Tasks.Task.FromException(new NotSupportedException("A failure no catch foresaw."));
+            };
+            return System.Threading.Tasks.Task.CompletedTask;
+        }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
         ThreadId thread = await StartAsync();
-        await writing.Task;
+        await ending.Task.WaitAsync(Patience.Limit, Token);
 
         await _fixture.RestartAsync();
 
@@ -697,6 +720,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Failed);
         view.Failure.ShouldNotBeNull().CanRetry.ShouldBeTrue();
         _fixture.Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["interrupted"]);
     }
 
     [Fact]

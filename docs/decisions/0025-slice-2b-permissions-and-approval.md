@@ -115,7 +115,10 @@ found ways to stretch it into running other code.
     once; its `decision` (`stopped`, or `app_closed` on quit) is written in the turn's end
     transaction with 2a's `interrupted` closes and the retryable `app_exited` error; the thread is
     Failed with "Saffron was closed while the agent was waiting for you. Retry asks again." Recovery
-    does the same for a thread left `needs_you` or working.
+    does the same for a thread left `needs_you` or working. *As built after issue #55 (2026-12-23):* a
+   request still being saved as its turn ends is decided only once the store has it, in a write of its
+   own. A quit in that moment can close the store first, so the log may hold a request with no
+   decision. Nothing runs: the call is answered deny at the turn's end, and no answer to it is taken.
 11. **The tripwire stays (D-21, X2b-B5).** A success for a call the hub never allowed, or denied, is
     a breach (`policy_breach`); the hub's answers are kept per call id in order.
 

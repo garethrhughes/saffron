@@ -90,7 +90,8 @@ repository an agent planted; and git followed a `.git` link the agent could rewr
    `GIT_OPTIONAL_LOCKS=0` on reading commands; never an inherited `GIT_*`. As
    `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` pairs (which beat every file): `core.hooksPath=/dev/null`,
    `core.fsmonitor=false`, `submodule.recurse=false`, `diff.ignoreSubmodules=all`, `gc.auto=0`,
-   `maintenance.auto=false`, `protocol.allow=never`, `credential.helper=`; and for every filter
+   `maintenance.auto=false`, `protocol.allow=never`, `credential.helper=`, and since issue #57
+   `worktree.useRelativePaths=false` (point 6 needs the absolute link); and for every filter
    driver defined in local or worktree scope, `smudge`, `clean` and `process` emptied and
    `required=false` (without it git fails the checkout). More than 64 local drivers is
    `repository_unsupported`. `--no-pager` on every call. System and global config stay (Git LFS),

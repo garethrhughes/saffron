@@ -1111,80 +1111,82 @@ internal sealed partial class ThreadEngine
         Completed completed = new(Returned: returned) { Skipped = skipped };
         string text;
         ValueTask written;
-        HandOffUndo undo;
+        HandOffUndo? undo = null;
         List<WriteOp> closes = [];
         List<ThreadItem> shown = [];
         StepHeaderItem? handedOff;
         long firstSeq;
-        using (entry.Enter())
-        {
-            if (entry.Deleted || turn.Reason == StopReason.StorageFailed)
-            {
-                return new EndOfTurn(completed, Between: null);
-            }
-
-            if (turn.Token.IsCancellationRequested || block != SendBlock.None)
-            {
-                return new EndOfTurn(completed, turn.Token.IsCancellationRequested ? ThreadStateReason.Paused : ThreadStateReason.None);
-            }
-
-            ThreadWorkflow workflow = entry.Workflow!;
-            Walk walk = workflow.AfterStep(returned);
-            if (walk.Stop != WalkStop.Step)
-            {
-                // Not reached: the caller hands off only to a step. The turn's end takes the walk.
-                return new EndOfTurn(completed, Between: null);
-            }
-
-            if (entry.Live is not null)
-            {
-                closes.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
-            }
-
-            CloseOpenCalls(entry, stepExecutionId, closes);
-            List<WriteOp> ops = [.. closes];
-            undo = new HandOffUndo(workflow, entry, turn);
-            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry), Skipped: skipped).WithDiff(turn.TakeGivenDiff()));
-            StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
-            ops.Add(new AppendEvent(stepEnd));
-            firstSeq = stepEnd.Seq;
-            if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem returnedItem)
-            {
-                shown.Add(returnedItem);
-            }
-
-            WriteHandOff(entry, workflow, walk, returned, stepExecutionId, ops, out handedOff);
-            turn.Approval = approval;
-            entry.FinishedCalls = 0;
-            entry.ReplyStarted = false;
-            entry.CommandDirectory = null;
-            entry.CommandResults.Clear();
-            entry.DeniedTails.Clear();
-            entry.SandboxTails.Clear();
-            // Feature 0016: a run or report step is sent nothing; Saffron runs it as the turn goes on.
-            text = workflow.Running is null ? string.Empty : workflow.Compose();
-            StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: workflow.Running is null ? null : text.Length), nextStep);
-            ops.Add(new AppendEvent(started));
-            if (workflow.Running is not null)
-            {
-                workflow.Header = NewHeader(started);
-                workflow.BegunAt = workflow.Frames;
-                shown.Add(workflow.Header!);
-            }
-
-            written = Queue(new WriteCommand(ops, Flush: true));
-        }
-
         try
         {
+            using (entry.Enter())
+            {
+                if (entry.Deleted || turn.Reason == StopReason.StorageFailed)
+                {
+                    return new EndOfTurn(completed, Between: null);
+                }
+
+                if (turn.Token.IsCancellationRequested || block != SendBlock.None)
+                {
+                    return new EndOfTurn(completed, turn.Token.IsCancellationRequested ? ThreadStateReason.Paused : ThreadStateReason.None);
+                }
+
+                ThreadWorkflow workflow = entry.Workflow!;
+                Walk walk = workflow.AfterStep(returned);
+                if (walk.Stop != WalkStop.Step)
+                {
+                    // Not reached: the caller hands off only to a step. The turn's end takes the walk.
+                    return new EndOfTurn(completed, Between: null);
+                }
+
+                if (entry.Live is not null)
+                {
+                    closes.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
+                }
+
+                CloseOpenCalls(entry, stepExecutionId, closes);
+                List<WriteOp> ops = [.. closes];
+                undo = new HandOffUndo(workflow, entry, turn);
+                StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry), Skipped: skipped).WithDiff(turn.TakeGivenDiff()));
+                StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
+                ops.Add(new AppendEvent(stepEnd));
+                firstSeq = stepEnd.Seq;
+                if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem returnedItem)
+                {
+                    shown.Add(returnedItem);
+                }
+
+                WriteHandOff(entry, workflow, walk, returned, stepExecutionId, ops, out handedOff);
+                turn.Approval = approval;
+                entry.FinishedCalls = 0;
+                entry.ReplyStarted = false;
+                entry.CommandDirectory = null;
+                entry.CommandResults.Clear();
+                entry.DeniedTails.Clear();
+                entry.SandboxTails.Clear();
+                // Feature 0016: a run or report step is sent nothing; Saffron runs it as the turn goes on.
+                text = workflow.Running is null ? string.Empty : workflow.Compose();
+                StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: workflow.Running is null ? null : text.Length), nextStep);
+                ops.Add(new AppendEvent(started));
+                if (workflow.Running is not null)
+                {
+                    workflow.Header = NewHeader(started);
+                    workflow.BegunAt = workflow.Frames;
+                    shown.Add(workflow.Header!);
+                }
+
+                written = Queue(new WriteCommand(ops, Flush: true));
+            }
+
             await written.ConfigureAwait(false);
         }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+#pragma warning disable CA1031 // As in HeldStepWrittenAsync: any other exception would leave the thread working with no turn (issue #56).
+        catch (Exception failure) when (undo is not null)
+#pragma warning restore CA1031
         {
             // Review of 4a, item 5: nothing of the handoff is stored, so memory goes back to the finishing step, which fails
             // there and is run again by Retry. No view was shown the next step. The step's message and calls, closed in
             // memory, are written with its failure (infosec N-5).
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            LogNotWritten(failure);
             using (entry.Enter())
             {
                 undo.Apply();
@@ -1307,7 +1309,7 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// What a move of the cursor changes in a workflow's memory, as it was before, to put back when the store refuses the
     /// command that moves it (review of 4a, item 5; review of feature 0016's stream A, Major 1): the cursor, the step that ran
-    /// last, the latest header and where it began, the outputs, the skips and the sessions.
+    /// last, the latest header and where it began, the outputs and their rounds, the skips, the sessions, and why a loop ended.
     /// </summary>
     private sealed class WorkflowMemory(ThreadWorkflow workflow)
     {
@@ -1323,6 +1325,10 @@ internal sealed partial class ThreadEngine
         private readonly LoopEndReason? _loopEnd = workflow.LoopEnd;
         private readonly string? _blockedBy = workflow.BlockedBy;
         private readonly string? _roundDiff = workflow.RoundDiff;
+        private readonly Dictionary<string, IReadOnlyList<int>> _outputRounds = new(workflow.OutputRounds, StringComparer.Ordinal);
+        private readonly bool _blockedRoundRan = workflow.BlockedRoundRan;
+        private readonly bool _blockedRoundMet = workflow.BlockedRoundMet;
+        private readonly bool _blockedRoundChanged = workflow.BlockedRoundChanged;
 
         public void Restore()
         {
@@ -1331,6 +1337,10 @@ internal sealed partial class ThreadEngine
             workflow.LoopEnd = _loopEnd;
             workflow.BlockedBy = _blockedBy;
             workflow.RoundDiff = _roundDiff;
+            Put(workflow.OutputRounds, _outputRounds);
+            workflow.BlockedRoundRan = _blockedRoundRan;
+            workflow.BlockedRoundMet = _blockedRoundMet;
+            workflow.BlockedRoundChanged = _blockedRoundChanged;
             workflow.Frames = _frames;
             workflow.LastRan = _lastRan;
             workflow.BegunAt = _begunAt;

@@ -139,10 +139,10 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Waits for the command of a held thread's change. False when it was not written, whatever was thrown (infosec over feature 0037, L-3):
-    /// memory is put back, and the turn, if one was made, is over.
+    /// Waits for the command of a held thread's change, or of an answer to a workflow's question. False when it was not written, whatever
+    /// was thrown (infosec over feature 0037, L-3; issue #56): memory is put back, and the turn, if one was made, is over.
     /// </summary>
-    private async Task<bool> HeldStepWrittenAsync(ThreadEntry entry, ValueTask written, CommandsUndo undo, ActiveTurn? turn)
+    private async Task<bool> HeldStepWrittenAsync(ThreadEntry entry, ValueTask written, Action undo, ActiveTurn? turn)
     {
         try
         {
@@ -158,8 +158,22 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    /// <summary>A held thread's change that was not written: memory as it was, and the turn, if one was made, over.</summary>
-    private void PutBackHeldStep(ThreadEntry entry, CommandsUndo undo, ActiveTurn? turn, Exception failure)
+    /// <summary>A held thread's change, or an answer, that was not written: memory as it was, and the turn, if one was made, over.</summary>
+    private void PutBackHeldStep(ThreadEntry entry, Action undo, ActiveTurn? turn, Exception failure)
+    {
+        LogNotWritten(failure);
+        using (entry.Enter())
+        {
+            undo();
+            PrepareStep(entry, begins: false, ops: null);
+        }
+
+        turn?.MarkDone();
+        turn?.Dispose();
+    }
+
+    /// <summary>Why a thread's change was not written: the store's code, or the type alone of an exception nobody expected.</summary>
+    private void LogNotWritten(Exception failure)
     {
         if (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
         {
@@ -169,15 +183,6 @@ internal sealed partial class ThreadEngine
         {
             HeldStepThrew(logger, failure.GetType().Name);
         }
-
-        using (entry.Enter())
-        {
-            undo.Apply();
-            PrepareStep(entry, begins: false, ops: null);
-        }
-
-        turn?.MarkDone();
-        turn?.Dispose();
     }
 
     /// <summary>Shows a held thread's change, once the store holds it; a turn that began as the app closed is paused like any other.</summary>
@@ -275,41 +280,51 @@ internal sealed partial class ThreadEngine
             }
 
             undo = new CommandsUndo(entry);
-            firstSeq = entry.NextSeq;
-            count = card.Commands.Count;
-            // Infosec over feature 0034, I-3: an Accept whose hashes or lines are not those of the copy accepts nothing; it
-            // takes effect as Not now, and is written and logged as Not now (review of stream E, item 2).
-            refused = accepts && !asked.MatchesItsLines(entry.CommandSet);
-            accepts &= !refused;
-            List<WriteOp> ops = [];
-            DecisionPayload answered = new(
-                CallId: null, requestSeq, accepts ? GateAnswers.Accept : GateAnswers.NotNow, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null,
-                WorkflowDecisions.ProjectCommands);
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(answered, EventJson.Default.DecisionPayload), stepExecutionId: null)));
-            if (accepts && entry.ProjectId is string projectId)
+            try
             {
-                // ADR 0074 point 7: the content's hash for the project, and this thread's copy marked accepted.
-                if (asked.FileSha256 is string file)
+                firstSeq = entry.NextSeq;
+                count = card.Commands.Count;
+                // Infosec over feature 0034, I-3: an Accept whose hashes or lines are not those of the copy accepts nothing; it
+                // takes effect as Not now, and is written and logged as Not now (review of stream E, item 2).
+                refused = accepts && !asked.MatchesItsLines(entry.CommandSet);
+                accepts &= !refused;
+                List<WriteOp> ops = [];
+                DecisionPayload answered = new(
+                    CallId: null, requestSeq, accepts ? GateAnswers.Accept : GateAnswers.NotNow, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null,
+                    WorkflowDecisions.ProjectCommands);
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(answered, EventJson.Default.DecisionPayload), stepExecutionId: null)));
+                if (accepts && entry.ProjectId is string projectId)
                 {
-                    ops.Add(new AcceptProjectCommandsFile(projectId, file));
+                    // ADR 0074 point 7: the content's hash for the project, and this thread's copy marked accepted.
+                    if (asked.FileSha256 is string file)
+                    {
+                        ops.Add(new AcceptProjectCommandsFile(projectId, file));
+                    }
+
+                    if (asked.AgentSha256 is string agents)
+                    {
+                        ops.Add(new AcceptAgentProjectCommands(projectId, agents));
+                    }
+
+                    ReplaceCommandCopy(entry, entry.CommandSet.Accepted(asked), ops);
                 }
 
-                if (asked.AgentSha256 is string agents)
-                {
-                    ops.Add(new AcceptAgentProjectCommands(projectId, agents));
-                }
-
-                ReplaceCommandCopy(entry, entry.CommandSet.Accepted(asked), ops);
+                entry.GateCard = null;
+                entry.CommandsAsked = null;
+                begun = BeginHeldStep(entry, approval, typed, ops);
+                owed = OweNotification(entry);
+                written = Queue(new WriteCommand(ops, Flush: true));
             }
-
-            entry.GateCard = null;
-            entry.CommandsAsked = null;
-            begun = BeginHeldStep(entry, approval, typed, ops);
-            owed = OweNotification(entry);
-            written = Queue(new WriteCommand(ops, Flush: true));
+#pragma warning disable CA1031 // As in HeldStepWrittenAsync: whatever was thrown, the thread waits as it did (issue #56). Under the lock, so no other answer comes between.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                PutBackHeldStep(entry, undo.Apply, entry.Turn, failure);
+                return SendBlock.NotSaved;
+            }
         }
 
-        if (!await HeldStepWrittenAsync(entry, written, undo, begun.Turn).ConfigureAwait(false))
+        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, begun.Turn).ConfigureAwait(false))
         {
             return SendBlock.NotSaved;
         }
@@ -353,7 +368,7 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    [LoggerMessage(EventId = 1299, Level = LogLevel.Error, Message = "A held thread's change was put back: {ExceptionType}")]
+    [LoggerMessage(EventId = 1299, Level = LogLevel.Error, Message = "A thread's change was not written: {ExceptionType}")]
     private static partial void HeldStepThrew(ILogger logger, string exceptionType);
 
     // Feature 0034, AC-12: counts only; never a name, a line or a hash.
