@@ -336,6 +336,9 @@ public enum CommitRefusal
     /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
     ConfigurationInTree,
 
+    /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
+    ProgramInTree,
+
     GitUnavailable,
 
     TimedOut,
@@ -423,6 +426,9 @@ public enum PushUnavailable
 
     /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
     ConfigurationInTree,
+
+    /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
+    ProgramInTree,
 
     TimedOut,
 
@@ -538,6 +544,9 @@ public enum PushRefusal
 
     /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
     ConfigurationInTree,
+
+    /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
+    ProgramInTree,
 
     /// <summary>Where the push goes changed while it was being made: another host or repository (issue #47).</summary>
     DestinationChanged,

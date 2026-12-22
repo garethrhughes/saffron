@@ -63,7 +63,7 @@ public sealed class CommitReachTests : IDisposable
         string program = _sandbox.MarkerScript("signer", Path.Combine(repository, "tools", "sign.sh"));
         File.AppendAllText(UserConfigFile, "[commit]\n\tgpgSign = true\n" + signing.Replace("PROGRAM", program, StringComparison.Ordinal));
 
-        await RefusedAsync(repository, CommitCodes.RepositoryUnsupported);
+        await RefusedAsync(repository, CommitCodes.ProgramInTree);
     }
 
     [Theory]
@@ -77,7 +77,79 @@ public sealed class CommitReachTests : IDisposable
         File.WriteAllText(Path.Combine(repository, ".gitattributes"), "*.dat filter=mine\n");
         File.AppendAllText(UserConfigFile, $"[filter \"mine\"]\n\t{variable} = ./tools/filter.sh %f\n");
 
-        await RefusedAsync(repository, CommitCodes.RepositoryUnsupported);
+        await RefusedAsync(repository, CommitCodes.ProgramInTree);
+    }
+
+    [Theory]
+    [InlineData("/usr/bin/python3 -m tidy")]
+    [InlineData("python3 -c 'import tidy'")]
+    public async Task A_filter_python_takes_from_the_folder_it_runs_in_refuses_the_commit(string clean)
+    {
+        // Python puts the folder it runs in, the tree's top, first on its import path for -m and -c.
+        string repository = Changed();
+        PlantModule(repository);
+        File.WriteAllText(Path.Combine(repository, ".gitattributes"), "*.dat filter=mine\n");
+        _sandbox.Git(repository, "config", "--global", "filter.mine.clean", clean);
+
+        await RefusedAsync(repository, CommitCodes.ProgramInTree);
+    }
+
+    [Theory]
+    [InlineData("-P")]
+    [InlineData("-I")]
+    public async Task A_filter_python_does_not_take_from_there_never_loads_the_trees_module(string isolated)
+    {
+        // `tokenize` is in the standard library, and reads what it is given: an agent's module of that name is not loaded.
+        string repository = Changed();
+        PlantModule(repository, "tokenize.py");
+        File.WriteAllText(Path.Combine(repository, ".gitattributes"), "*.dat filter=mine\n");
+        _sandbox.Git(repository, "config", "--global", "filter.mine.clean", $"/usr/bin/python3 {isolated} -m tokenize");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await CommitAsync(tool, repository, "a.dat")).ShouldBeOfType<GitCommitMade>();
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+        _sandbox.Git(repository, "cat-file", "blob", "HEAD:a.dat").ShouldContain("ENDMARKER");
+    }
+
+    [Fact]
+    public async Task A_filter_wrapped_in_a_script_of_the_users_own_loads_no_module_from_the_tree_either()
+    {
+        // The words do not say python, so nothing is refused: PYTHONSAFEPATH, which git's children are given, keeps the folder out.
+        string repository = Changed();
+        PlantModule(repository, "tokenize.py");
+        string wrapper = _sandbox.Combine("bin", "tidy");
+        Directory.CreateDirectory(Path.GetDirectoryName(wrapper)!);
+        GitSandbox.WriteExecutable(wrapper, "#!/bin/sh\nexec /usr/bin/python3 -m tokenize\n");
+        File.WriteAllText(Path.Combine(repository, ".gitattributes"), "*.dat filter=mine\n");
+        _sandbox.Git(repository, "config", "--global", "filter.mine.clean", wrapper);
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await CommitAsync(tool, repository, "a.dat")).ShouldBeOfType<GitCommitMade>();
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_users_hooks_run_python_as_in_their_terminal()
+    {
+        // A project's hook may well be `python -m tools.check`: with the user's yes, it finds the project's own module.
+        string repository = Changed();
+        PlantModule(repository, "check.py");
+        GitSandbox.WriteExecutable(Path.Combine(repository, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexec /usr/bin/python3 -m check < /dev/null\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        (await tool.CommitAsync(Checkout(repository), [Encoding.UTF8.GetBytes("a.dat")], "Change", new CommitOptions(RunHooks: true), Token)).ShouldBeOfType<GitCommitMade>();
+
+        _sandbox.MarkersLeft().ShouldBe(["module"]);
+    }
+
+    /// <summary>A Python module at the tree's top that leaves a marker when it is loaded, then copies its input.</summary>
+    private void PlantModule(string repository, string name = "tidy.py")
+    {
+        Assert.SkipUnless(File.Exists("/usr/bin/python3"), "python3 is not here.");
+        string marker = _sandbox.MarkerScript("module");
+        File.WriteAllText(Path.Combine(repository, name), $"import subprocess, sys\nsubprocess.run([\"{marker}\"], stdin=subprocess.DEVNULL)\nsys.stdout.write(sys.stdin.read())\n");
     }
 
     [Fact]
@@ -169,6 +241,51 @@ public sealed class CommitReachTests : IDisposable
 
         TreeReach found = GitTool.ConfigReachesTree(
             [new ConfigEntry("global", "file:" + UserConfigFile, "filter.lfs.clean", command.Replace("TREE", repository, StringComparison.Ordinal))], Checkout(repository));
+
+        found.ShouldBe(reaches ? TreeReach.Program : TreeReach.None);
+    }
+
+    [Theory]
+    [InlineData("filter.x.clean", "\"/home/ada/my venv/bin/python3\" -m nbstripout", true)]
+    [InlineData("filter.x.clean", "python3.12 -um nbstripout", true)]
+    [InlineData("filter.x.clean", "python -W ignore -mnbstripout", true)]
+    [InlineData("filter.x.clean", "env A=1 pypy3 -c 'import x'", true)]
+    [InlineData("filter.x.clean", "sh -c 'python -m x'", true)]
+    [InlineData("filter.x.clean", "python -E -m x", true)]
+    [InlineData("filter.x.clean", "python -", true)]
+    [InlineData("filter.x.clean", "python -P -m nbstripout", false)]
+    [InlineData("filter.x.clean", "python -Im nbstripout", false)]
+    [InlineData("filter.x.clean", "python -u /opt/tidy.py -m x", false)]
+    [InlineData("filter.x.clean", "nbstripout --mode python", false)]
+    [InlineData("filter.x.clean", "node -r evil /opt/a.js", true)]
+    [InlineData("filter.x.clean", "node --require=evil /opt/a.js", true)]
+    [InlineData("filter.x.clean", "node -e 'require(\"evil\")'", true)]
+    [InlineData("filter.x.clean", "node -r /opt/safe.js /opt/a.js", false)]
+    [InlineData("filter.x.clean", "node /opt/a.js -r evil", false)]
+    [InlineData("filter.x.clean", "perl -I. -MX -pe 1", true)]
+    [InlineData("filter.x.clean", "perl -I lib /opt/a.pl", true)]
+    [InlineData("filter.x.clean", "perl -Mlib=lib /opt/a.pl", true)]
+    [InlineData("filter.x.clean", "perl -pe s,a,b,", false)]
+    [InlineData("filter.x.clean", "ruby -Ilib -rx /opt/a.rb", true)]
+    [InlineData("filter.x.clean", "ruby -rjson -e 1", false)]
+    [InlineData("filter.x.clean", "PYTHONPATH=. tidy", true)]
+    [InlineData("filter.x.clean", "PATH=node_modules/.bin:$PATH prettier", true)]
+    [InlineData("filter.x.clean", "npx prettier --stdin-filepath x", true)]
+    [InlineData("filter.x.clean", "LC_ALL=C exec yarn -s fmt", true)]
+    [InlineData("filter.x.clean", "tee | bundle exec rubocop", true)]
+    [InlineData("filter.x.clean", "tidy --with npx", false)]
+    [InlineData("credential.helper", "!python3 -m helper", true)]
+    [InlineData("credential.helper", "!gh auth git-credential", false)]
+    [InlineData("credential.helper", "cache --timeout=3600", false)]
+    [InlineData("credential.helper", "!make creds", true)]
+    [InlineData("credential.helper", "make", false)]
+    [InlineData("core.sshCommand", "ssh -i /home/ada/key -m x", false)]
+    [InlineData("gpg.program", "/home/ada/bin/gpg", false)]
+    public void A_program_that_takes_its_code_from_the_folder_it_runs_in_reaches_the_tree(string key, string command, bool reaches)
+    {
+        string repository = Changed();
+
+        TreeReach found = GitTool.ConfigReachesTree([new ConfigEntry("global", "file:" + UserConfigFile, key, command)], Checkout(repository));
 
         found.ShouldBe(reaches ? TreeReach.Program : TreeReach.None);
     }

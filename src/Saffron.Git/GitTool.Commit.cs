@@ -63,6 +63,7 @@ public sealed partial class GitTool
             {
                 PushUnavailableCodes.TimedOut => CommitCodes.TimedOut,
                 PushUnavailableCodes.ConfigurationInTree => CommitCodes.ConfigurationInTree,
+                PushUnavailableCodes.ProgramInTree => CommitCodes.ProgramInTree,
                 _ => CommitCodes.RepositoryUnsupported,
             });
         }
@@ -150,11 +151,12 @@ public sealed partial class GitTool
 
         // Staging can run hooks too (post-index-change), so it follows the user's answer as the commit does.
         GitCall user = new(UserHooks: options.RunHooks);
+        GitCall staging = user with { Staging = true };
         if (present.Count > 0)
         {
             GitRun added = await _runner.RunAsync(
                 git, "commit_add", GitCommands.StagePaths(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, cancellationToken,
-                user with { Input = NulJoined(present) }).ConfigureAwait(false);
+                staging with { Input = NulJoined(present) }).ConfigureAwait(false);
             if (!added.Succeeded)
             {
                 return await UnstageAsync(git, place, paths, Classified(added)).ConfigureAwait(false);
@@ -165,7 +167,7 @@ public sealed partial class GitTool
         {
             GitRun removed = await _runner.RunAsync(
                 git, "commit_remove", GitCommands.StageRemovals(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, cancellationToken,
-                user with { Input = NulJoined(missing) }).ConfigureAwait(false);
+                staging with { Input = NulJoined(missing) }).ConfigureAwait(false);
             if (!removed.Succeeded)
             {
                 return await UnstageAsync(git, place, paths, Classified(removed)).ConfigureAwait(false);

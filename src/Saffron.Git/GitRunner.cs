@@ -43,7 +43,8 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
 /// size of what it printed, the credential, is not logged.
 /// </param>
 /// <param name="Quiet">A credential fill the user did not start: no display variables.</param>
-internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false, bool Credential = false, bool Quiet = false)
+/// <param name="Staging">With <paramref name="UserHooks"/>, a call that stages: filters run in it, and no hook of the commit's (<see cref="GitEnvironment.PythonSafePathVariable"/>).</param>
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false, bool Credential = false, bool Quiet = false, bool Staging = false)
 {
     /// <summary>Git starts through <see cref="GitOptions.NewSessionProgram"/>, with no controlling terminal, and is killed by its process group.</summary>
     public bool OwnSession => Network || Credential;
@@ -99,7 +100,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false, call?.Staging ?? false))
         {
             start.Environment[name] = value;
         }

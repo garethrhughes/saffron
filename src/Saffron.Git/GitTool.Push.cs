@@ -100,6 +100,7 @@ public sealed partial class GitTool
                 PushUnavailableCodes.GitUnavailable => PushCodes.GitUnavailable,
                 PushUnavailableCodes.RepositoryUnsupported => PushCodes.RepositoryUnsupported,
                 PushUnavailableCodes.ConfigurationInTree => PushCodes.ConfigurationInTree,
+                PushUnavailableCodes.ProgramInTree => PushCodes.ProgramInTree,
                 PushUnavailableCodes.TimedOut => PushCodes.TimedOut,
                 _ => PushCodes.NoDestination,
             }), false);
@@ -315,7 +316,7 @@ public sealed partial class GitTool
         {
             TreeReach.None => (null, entries, config),
             TreeReach.Configuration => (PushUnavailableCodes.ConfigurationInTree, [], null),
-            _ => (PushUnavailableCodes.RepositoryUnsupported, [], null),
+            _ => (PushUnavailableCodes.ProgramInTree, [], null),
         };
     }
 
@@ -357,8 +358,9 @@ public sealed partial class GitTool
     /// The configuration reaches into the work tree, which an agent can write (infosec over feature 0035, M-2): a file git read it from is
     /// there; an include (the user's or the system's) names a file there, read now or not; or a program the commit or the push may run is there: a
     /// credential helper, <c>core.sshCommand</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, a remote's <c>receivepack</c> or
-    /// <c>uploadpack</c>, a signing program, or a filter's <c>clean</c>, <c>smudge</c> or <c>process</c> (issue #47). Saffron's own command-line pairs are not looked at. An origin that is not a full path is
-    /// taken to be inside.
+    /// <c>uploadpack</c>, a signing program, or a filter's <c>clean</c>, <c>smudge</c> or <c>process</c> (issue #47); or such a program takes its code from the
+    /// folder it runs in (<see cref="FolderSearch"/>). Saffron's own command-line pairs are not looked at. An origin that is not a full path
+    /// is taken to be inside.
     /// </summary>
     internal static TreeReach ConfigReachesTree(IReadOnlyList<ConfigEntry> entries, CommitPlace place)
     {
@@ -385,7 +387,9 @@ public sealed partial class GitTool
                 return TreeReach.Configuration;
             }
 
-            if ((IsProgramKey(key) && WorkTreeReach.CommandReaches(value, place)) || (IsFilterProgramKey(key) && WorkTreeReach.FilterReaches(value, place)))
+            bool filter = IsFilterProgramKey(key);
+            if ((filter && WorkTreeReach.FilterReaches(value, place)) || (IsProgramKey(key) && WorkTreeReach.CommandReaches(value, place))
+                || ((filter || IsProgramKey(key)) && FolderSearch.TakesCode(CommandOf(key, value))))
             {
                 return TreeReach.Program;
             }
@@ -393,6 +397,10 @@ public sealed partial class GitTool
 
         return TreeReach.None;
     }
+
+    /// <summary>The command git makes of a program key's value: <c>credential.helper = cache</c> is <c>git-credential-cache</c>, unless it starts with <c>!</c> or is a full path.</summary>
+    private static string CommandOf(string key, string value) =>
+        key.StartsWith("credential.", StringComparison.OrdinalIgnoreCase) && value[0] != '!' && !Path.IsPathFullyQualified(value) ? "git-credential-" + value : value;
 
     private const string FileOrigin = "file:";
 

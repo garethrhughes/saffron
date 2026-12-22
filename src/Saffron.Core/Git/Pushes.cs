@@ -124,6 +124,12 @@ public static class PushUnavailableCodes
     /// </summary>
     public const string ConfigurationInTree = "configuration_in_tree";
 
+    /// <summary>
+    /// A program the user's git configuration runs (a filter, a signing program, a credential helper) is where an agent can write, or loads
+    /// its code from there, as <c>python -m</c> and <c>npx</c> do.
+    /// </summary>
+    public const string ProgramInTree = "program_in_tree";
+
     /// <summary>A local git read (the configuration, the branch, a ref) ran past Saffron's command limit and was killed.</summary>
     public const string TimedOut = "timed_out";
 
@@ -207,6 +213,9 @@ public static class PushCodes
 
     /// <summary>As <see cref="PushUnavailableCodes.ConfigurationInTree"/>.</summary>
     public const string ConfigurationInTree = "configuration_in_tree";
+
+    /// <summary>As <see cref="PushUnavailableCodes.ProgramInTree"/>.</summary>
+    public const string ProgramInTree = "program_in_tree";
 
     /// <summary>A hooks folder inside the work tree differs from the thread's start, with hooks set to run (as <see cref="CommitCodes.HooksChanged"/>).</summary>
     public const string HooksChanged = "hooks_changed";
