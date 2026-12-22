@@ -227,6 +227,25 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         (await PlanAsync()).Skills.ShouldHaveSingleItem().Files.Select(file => file.Path).ShouldContain("rules/1/2/3/4/5/6/7/deep.md");
     }
 
+    /// <summary>The two folders become one skill, whose folders are counted together: 49 pairs in each are 198, 50 are 202.</summary>
+    [Theory]
+    [InlineData(49, true)]
+    [InlineData(50, false)]
+    public async Task Shared_folders_are_counted_for_the_skill_made_of_both(int pairs, bool planned)
+    {
+        Write("agents/developer.md", Agent("developer"));
+        for (int index = 0; index < pairs; index++)
+        {
+            Write($"rules/a{index}/b/f.md", "x");
+            Write($"templates/a{index}/b/f.md", "x");
+        }
+
+        ImportPlan plan = await PlanAsync();
+
+        (plan.Skills.Count > 0).ShouldBe(planned);
+        plan.Notices.Contains(new ImportNotice(ImportNoticeKind.Problem, ClaudeFormat.SharedSkill, "RULES.md, rules/, templates/: The skill has more than 200 folders.")).ShouldBe(!planned);
+    }
+
     [Fact]
     public async Task The_fingerprint_changes_when_the_providers_models_do()
     {

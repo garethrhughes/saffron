@@ -762,7 +762,17 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
         FolderPaths.Resolved(root) is string realRoot
         && string.Equals(Path.GetRelativePath(realRoot, real), Path.GetRelativePath(root, folder), StringComparison.Ordinal);
 
-    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, string, FileOpening>? openRegular = null, List<string>? leftOut = null, string? root = null)
+    /// <summary>The folders on the way to a skill's file, <c>a</c> and <c>a/b</c> for <c>a/b/c.md</c>: what it adds to those the skill may have.</summary>
+    internal static IEnumerable<string> FoldersOf(string relative)
+    {
+        for (int slash = relative.IndexOf('/', StringComparison.Ordinal); slash >= 0; slash = relative.IndexOf('/', slash + 1))
+        {
+            yield return relative[..slash];
+        }
+    }
+
+    /// <param name="folders">Given each folder in the skill, an empty one too: those <see cref="MaxSkillFolders"/> counts.</param>
+    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, string, FileOpening>? openRegular = null, List<string>? leftOut = null, string? root = null, List<string>? folders = null)
     {
         // The folder itself is never a link, and its real place is fixed before the walk, so every file is opened inside the
         // folder whose entries were checked (infosec re-check of 3e step 2, M-1 and L-1).
@@ -781,7 +791,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
         long total = 0;
         Stack<(string Folder, int Depth)> pending = new([(real, 0)]);
         List<string> found = [];
-        int folders = 0;
+        int walked = 0;
         while (pending.TryPop(out (string Folder, int Depth) next))
         {
             foreach (string entry in Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly))
@@ -806,11 +816,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
                         throw OfTheFile(null, $"The skill has folders more than {MaxSkillDepth} deep.");
                     }
 
-                    if (++folders > MaxSkillFolders)
+                    if (++walked > MaxSkillFolders)
                     {
                         throw OfTheFile(null, $"The skill has more than {MaxSkillFolders} folders.");
                     }
 
+                    folders?.Add(relative);
                     pending.Push((entry, next.Depth + 1));
                     continue;
                 }

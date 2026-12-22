@@ -1,5 +1,6 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Definitions;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -51,6 +52,26 @@ public sealed class SkillFilesTests : IAsyncDisposable
     }
 
     private string Read(string relative) => File.ReadAllText(Path.Combine(HomeRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+
+    /// <summary>An add that made one folder too many would leave a skill that no longer loads.</summary>
+    [Fact]
+    public async Task An_added_files_new_folders_count_towards_the_most_a_skill_has()
+    {
+        for (int index = 0; index < DefinitionStore.MaxSkillFolders - 2; index++)
+        {
+            Directory.CreateDirectory(Path.Combine(SkillFolder, "empty" + index));
+        }
+
+        await _fixture.StartAsync();
+
+        DefinitionNotSaved refused = (await Threads.AddSkillFileAsync(Place, Caveman, "one/two/new.md", Token)).ShouldBeOfType<DefinitionNotSaved>();
+
+        (refused.Reason, refused.Detail).ShouldBe((DefinitionSaveRefusal.Problem, "A skill has at most 200 folders."));
+        Directory.Exists(Path.Combine(SkillFolder, "one")).ShouldBeFalse();
+        (await Threads.AddSkillFileAsync(Place, Caveman, "one/new.md", Token)).ShouldBeOfType<DefinitionSaved>();
+        (await Threads.AddSkillFileAsync(Place, Caveman, "one/another.md", Token)).ShouldBeOfType<DefinitionSaved>();
+        (await Threads.AddSkillFileAsync(Place, Caveman, "two/new.md", Token)).ShouldBeOfType<DefinitionNotSaved>();
+    }
 
     [Fact]
     public async Task A_skill_lists_its_files_with_their_subfolders_SKILL_md_first_and_the_agents_that_carry_it()

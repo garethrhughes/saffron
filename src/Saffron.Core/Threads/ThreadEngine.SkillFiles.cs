@@ -280,7 +280,8 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
+            List<string> folders = [];
+            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener, folders: folders).ConfigureAwait(false);
             if (files.Count + 1 > DefinitionStore.MaxSkillFiles)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"A skill has at most {DefinitionStore.MaxSkillFiles} files.");
@@ -295,6 +296,11 @@ internal sealed partial class ThreadEngine
             {
                 // DQ-140, as the designer answered it (review 0001, 3e n7).
                 return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"{onTheWay} is a file, not a folder.");
+            }
+
+            if (folders.Union(DefinitionStore.FoldersOf(file), StringComparer.Ordinal).Count() > DefinitionStore.MaxSkillFolders)
+            {
+                return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"A skill has at most {DefinitionStore.MaxSkillFolders} folders.");
             }
 
             // Each folder on the way is made one at a time, none a link, and taken away again if the add is refused; the file

@@ -5,7 +5,7 @@
 check that writes nothing. The points below settle what the scope left to the brief; accepted on record (ADR 0042).
 **Amends:** [0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md) point 1 (Saffron ships a second skill);
 [0008](0008-process-boundaries.md) and [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) in that `saffron-bridge` gets a third tool.
-**Built:** 2026-12-23, not yet reviewed. What was settled while building is in the feature's "As built".
+**Built:** 2026-12-23. Reviewed 2026-12-23: reviewer PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, fixed. What was settled while building is in the feature's "As built".
 **Feature:** [0038](../features/0038-the-assistant-and-saffrons-own-files.md)
 
 ## Context

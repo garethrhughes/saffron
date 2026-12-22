@@ -1,7 +1,7 @@
 # 0038 — The assistant and Saffron's own files
 
 **Date:** 2026-12-23
-**Status:** Built, not yet reviewed (2026-12-23). See [As built](#as-built)
+**Status:** Built (2026-12-23). Reviewed 2026-12-23: reviewer PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, fixed. See [As built](#as-built)
 **Source:** Issue #40 and its scope comment (2026-12-22). Issue #41, the test of the skills' snippets, is built.
 **Decision:** [ADR 0082](../decisions/0082-the-assistant-knows-saffrons-own-files.md)
 **Builds on:** features 0007 (agents and skills), 0019 (the workflow skill), 0034 (project commands), 0006 (the `run` tool and the bridge)

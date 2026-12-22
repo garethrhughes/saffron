@@ -151,6 +151,29 @@ public sealed class YamlLimitsTests : IDisposable
         (problem.Line, problem.Message).ShouldBe((YamlDotNetReader.MaxNodes, "The YAML has too many values."));
     }
 
+    /// <summary>
+    /// Refused as the limit is passed, not once the whole file is read: five times the values cost no more. Read whole, this one
+    /// would take tens of MiB, so that a failure is only a failure.
+    /// </summary>
+    [Fact]
+    public void What_a_long_flat_list_costs_does_not_grow_past_the_limit()
+    {
+        Cost(12_000);
+
+        long shorter = Cost(12_000);
+        long longer = Cost(60_000);
+
+        longer.ShouldBeLessThan(shorter * 3 / 2);
+
+        static long Cost(int values)
+        {
+            string yaml = "list:\n" + string.Concat(Enumerable.Repeat("- x\n", values));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Refused(yaml).Message.ShouldBe("The YAML has too many values.");
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
     [Fact]
     public void A_big_ordinary_file_still_loads()
     {

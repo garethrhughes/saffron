@@ -136,12 +136,15 @@ the skill. Other files in the folder are part of the skill.
 
 ### 1.4 Limits (D-6)
 
-An agent file at most 256 KiB; a skill at most 200 files, 8 folder levels and 4 MiB in all; no file is followed through
+An agent file at most 256 KiB; a skill at most 200 files, 200 folders, 8 folder levels and 4 MiB in all; no file is followed through
 a symlink, and a symlink anywhere from the root folder (`.saffron` itself) down to the file is a load error: a linked
 `.saffron`, `agents`, `skills` or skill folder offers nothing, and a skill is walked one folder at a time so no link is
 ever entered (a skill must not carry a link to `~/.ssh` into the thread's copy; infosec review, M-1). Files are read as
 UTF-8; a byte-order mark is allowed, invalid UTF-8 is a load error. YAML anchors, aliases, tags and `%` directives are refused, as are more
 than 10,000 values and nesting deeper than 32 (M-3); a value with a control character is refused (L-1).
+Refusing tags and directives came with the reviews of feature 0038 (accepted on record, 2026-12-23,
+[0042](../decisions/0042-what-comes-to-the-owner.md)): nothing in Saffron reads a tag, a file with one loaded with it
+silently dropped, and each value a `%TAG` names copied its whole prefix, so a small file could take gigabytes.
 
 ## 2. The store
 

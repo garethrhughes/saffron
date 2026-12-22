@@ -265,6 +265,11 @@ internal static class ClaudeImportPlanner
                 throw new DefinitionFormatException(null, $"The skill has more than {DefinitionStore.MaxSkillFiles} files.");
             }
 
+            if (files.SelectMany(file => DefinitionStore.FoldersOf(file.Path)).Distinct(StringComparer.Ordinal).Count() > DefinitionStore.MaxSkillFolders)
+            {
+                throw new DefinitionFormatException(null, $"The skill has more than {DefinitionStore.MaxSkillFolders} folders.");
+            }
+
             if (files.Sum(file => (long)file.Bytes.Length) > DefinitionStore.MaxSkillBytes)
             {
                 throw new DefinitionFormatException(null, $"The skill is larger than {DefinitionStore.MaxSkillBytes / (1024 * 1024)} MiB.");
