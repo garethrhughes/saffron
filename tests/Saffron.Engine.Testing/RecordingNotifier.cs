@@ -3,25 +3,31 @@ using Saffron.Core.Notifications;
 
 namespace Saffron.Engine.Testing;
 
+/// <summary>A notification as the engine asked for it.</summary>
+public sealed record SentNotification(ThreadId Thread, string Id, NotificationKind Kind, string? Title);
+
 /// <summary>
-/// Keeps every notification sent and withdrawn (feature 0003, section 8.3). <see cref="Showing"/> is what is still up: as
-/// on the desktop, withdrawing a notification before it is sent takes nothing away (infosec N-2 of streams A and B).
+/// Keeps every notification asked for and withdrawn (feature 0003, section 8.3; feature 0037, AC-14). <see cref="Showing"/> is what
+/// is still up: a thread has one place on the desktop, by the same rule as the real notifier (<see cref="NotificationSlots"/>).
+/// Nothing here reaches a desktop.
 /// </summary>
 public sealed class RecordingNotifier : IUserNotifier
 {
     private readonly Lock _gate = new();
-    private readonly List<(ThreadId Thread, string Id)> _sent = [];
-    private readonly List<(ThreadId Thread, string Id)> _showing = [];
+    private readonly List<SentNotification> _sent = [];
+    private readonly List<SentNotification> _showing = [];
     private readonly List<string> _withdrawn = [];
+    private NotificationSlots _slots = new();
     private readonly List<(int Count, TaskCompletionSource Done)> _waiting = [];
 
     /// <summary>Called as a notification is about to be sent, before it is: a test's hook into that moment.</summary>
     public Action<ThreadId, string>? BeforeSend { get; set; }
 
-    /// <summary>Called as a notification is withdrawn.</summary>
+    /// <summary>Called once a notification is withdrawn.</summary>
     public Action<string>? OnWithdraw { get; set; }
 
-    public IReadOnlyList<(ThreadId Thread, string Id)> Sent
+    /// <summary>Every notification asked for, shown or not.</summary>
+    public IReadOnlyList<SentNotification> Sent
     {
         get
         {
@@ -43,8 +49,8 @@ public sealed class RecordingNotifier : IUserNotifier
         }
     }
 
-    /// <summary>Notifications sent and not withdrawn.</summary>
-    public IReadOnlyList<(ThreadId Thread, string Id)> Showing
+    /// <summary>What is up, at most one a thread.</summary>
+    public IReadOnlyList<SentNotification> Showing
     {
         get
         {
@@ -55,13 +61,22 @@ public sealed class RecordingNotifier : IUserNotifier
         }
     }
 
-    public void NeedsYou(ThreadId thread, string notificationId)
+    /// <summary>What is still up saying that a thread needs the user.</summary>
+    public IReadOnlyList<SentNotification> Asking => [.. Showing.Where(notification => notification.Kind == NotificationKind.NeedsYou)];
+
+    public void Send(ThreadId thread, string notificationId, NotificationKind kind, string? title)
     {
         BeforeSend?.Invoke(thread, notificationId);
         lock (_gate)
         {
-            _sent.Add((thread, notificationId));
-            _showing.Add((thread, notificationId));
+            SentNotification notification = new(thread, notificationId, kind, title);
+            _sent.Add(notification);
+            if (_slots.TryPut(thread, notificationId, kind))
+            {
+                _showing.RemoveAll(up => up.Thread == thread);
+                _showing.Add(notification);
+            }
+
             foreach ((int Count, TaskCompletionSource Done) waiter in _waiting.Where(pending => pending.Count <= _sent.Count))
             {
                 waiter.Done.TrySetResult();
@@ -102,14 +117,31 @@ public sealed class RecordingNotifier : IUserNotifier
         }
     }
 
-    public void Withdraw(string notificationId)
+    public void Withdraw(ThreadId thread, string notificationId)
     {
         lock (_gate)
         {
             _withdrawn.Add(notificationId);
-            _showing.RemoveAll(sent => sent.Id == notificationId);
+            if (_slots.Take(thread, notificationId) is not null)
+            {
+                _showing.RemoveAll(up => up.Thread == thread);
+            }
         }
 
         OnWithdraw?.Invoke(notificationId);
+    }
+
+    /// <summary>Called as the app closes the notifier, before anything is taken down.</summary>
+    public Action? OnClose { get; set; }
+
+    /// <summary>The app closed: nothing is up, and the next run of it begins with no slots of its own.</summary>
+    public void Close()
+    {
+        OnClose?.Invoke();
+        lock (_gate)
+        {
+            _showing.Clear();
+            _slots = new NotificationSlots();
+        }
     }
 }

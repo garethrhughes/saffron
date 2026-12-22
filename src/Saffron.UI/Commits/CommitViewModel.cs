@@ -41,6 +41,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private CommitState? _state;
     private bool _draftAsked;
     private bool _shown;
+    private bool _draftsHeld;
     private bool _disposed;
     private bool _savingReport;
     private CancellationTokenSource? _pushCancel;
@@ -361,6 +362,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         if (!_settingDraft)
         {
+            // Text put in the box is the user's act too; as below, it starts nothing by itself.
+            _draftsHeld = false;
             _typed = value.Trim().Length > 0;
             if (_typed && DraftLine != CommitSentences.Drafting)
             {
@@ -639,6 +642,28 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         StartPullRequestDraftIfWanted();
     }
 
+    /// <summary>
+    /// The thread was opened by something that may not be the user (feature 0037, AC-15): neither the diff nor the message is sent
+    /// for a draft, even with the panel shown, until <see cref="AllowDrafts"/>. On the UI thread.
+    /// </summary>
+    public void HoldDrafts() => _draftsHeld = true;
+
+    /// <summary>
+    /// The user acts in the window: a draft that was held starts. Each of the panel's own commands calls it too, for a tool that
+    /// works through accessibility actions and presses no key and no pointer button. On the UI thread.
+    /// </summary>
+    public void AllowDrafts()
+    {
+        if (!_draftsHeld)
+        {
+            return;
+        }
+
+        _draftsHeld = false;
+        StartDraftIfWanted();
+        StartPullRequestDraftIfWanted();
+    }
+
     /// <summary>The thread is working again: nothing is offered until it stops and the state is read again. On the UI thread.</summary>
     public void Withdraw()
     {
@@ -674,7 +699,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void StartDraftIfWanted()
     {
-        if (!_shown || _disposed || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        if (!_shown || _draftsHeld || _disposed || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
         {
             return;
         }
@@ -831,15 +856,27 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void ViewWholeDiff() => WholeDiffRequested?.Invoke();
+    private void ViewWholeDiff()
+    {
+        AllowDrafts();
+        WholeDiffRequested?.Invoke();
+    }
 
     /// <summary>Commit (AC-3): asks the hooks question first when it has not been answered.</summary>
     [RelayCommand]
-    private Task CommitAsync() => CommitCoreAsync(withoutReview: false);
+    private Task CommitAsync()
+    {
+        AllowDrafts();
+        return CommitCoreAsync(withoutReview: false);
+    }
 
     /// <summary>"Commit without review" (AC-5): asks first, in the window's dialog, and says the thread records it.</summary>
     [RelayCommand]
-    private Task CommitWithoutReviewAsync() => CommitCoreAsync(withoutReview: true);
+    private Task CommitWithoutReviewAsync()
+    {
+        AllowDrafts();
+        return CommitCoreAsync(withoutReview: true);
+    }
 
     private async Task CommitCoreAsync(bool withoutReview)
     {
@@ -973,6 +1010,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task TogglePushAsync()
     {
+        AllowDrafts();
         if (_commits is null || !ShowsPushSwitch)
         {
             return;
@@ -1007,6 +1045,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task PushAsync()
     {
+        AllowDrafts();
         if (_commits is null || _state is not { Push: { CanPush: true, Commit: { } head } } state || IsBusy || IsPushing)
         {
             return;
@@ -1052,15 +1091,27 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Cancel while a push is under way (DQ-246): git is killed and the push is refused as cancelled.</summary>
     [RelayCommand(CanExecute = nameof(IsPushing))]
-    private void CancelPush() => _pushCancel?.Cancel();
+    private void CancelPush()
+    {
+        AllowDrafts();
+        _pushCancel?.Cancel();
+    }
 
     /// <summary>"Finish without publishing" at a publish stop (AC-2): the step completes with nothing sent.</summary>
     [RelayCommand]
-    private Task FinishWithoutPublishingAsync() => AnswerPublishAsync(stop: false);
+    private Task FinishWithoutPublishingAsync()
+    {
+        AllowDrafts();
+        return AnswerPublishAsync(stop: false);
+    }
 
     /// <summary>Stop at a publish stop (AC-2): the thread stops, as a gate's Stop stops it, with no question first.</summary>
     [RelayCommand]
-    private Task StopAtPublishAsync() => AnswerPublishAsync(stop: true);
+    private Task StopAtPublishAsync()
+    {
+        AllowDrafts();
+        return AnswerPublishAsync(stop: true);
+    }
 
     private async Task AnswerPublishAsync(bool stop)
     {
@@ -1273,7 +1324,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     private void StartPullRequestDraftIfWanted()
     {
-        if (!_shown || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
+        if (!_shown || _draftsHeld || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
         {
             return;
         }
@@ -1362,6 +1413,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task TogglePullRequestAsync()
     {
+        AllowDrafts();
         if (_commits is null || PullRequests is not { } pullRequests || !ShowsPullRequestToggle)
         {
             return;
@@ -1392,6 +1444,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ToggleDraftAsync()
     {
+        AllowDrafts();
         if (PullRequests is not { } pullRequests || !WantsPullRequest)
         {
             return;
@@ -1414,6 +1467,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ToggleRemoveWhenMergedAsync()
     {
+        AllowDrafts();
         if (PullRequests is not { } pullRequests || !ShowsRemoveToggle)
         {
             return;
@@ -1430,6 +1484,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task OpenPullRequestAsync()
     {
+        AllowDrafts();
         if (PullRequests is not { } pullRequests || !CanOfferOpen || !CanSendPullRequest || IsBusy || IsPushing)
         {
             return;
@@ -1464,6 +1519,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task OpenLinkAsync()
     {
+        AllowDrafts();
         if (PullRequests is not { } pullRequests || !HasPullRequest)
         {
             return;
@@ -1484,6 +1540,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task WaitAgainAsync()
     {
+        AllowDrafts();
         if (PullRequests is not { } pullRequests || !CanWaitAgain)
         {
             return;
@@ -1496,12 +1553,17 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The saved token's Replace (AC-3): the same dialog as a paste.</summary>
     [RelayCommand]
-    private Task ReplaceTokenAsync() => AskForTokenAsync(CommitSentences.ReplaceTokenTitle, []);
+    private Task ReplaceTokenAsync()
+    {
+        AllowDrafts();
+        return AskForTokenAsync(CommitSentences.ReplaceTokenTitle, []);
+    }
 
     /// <summary>The saved token's Remove (AC-3).</summary>
     [RelayCommand]
     private async Task RemoveTokenAsync()
     {
+        AllowDrafts();
         if (PullRequests is not { } pullRequests)
         {
             return;
@@ -1602,6 +1664,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task EditRuleAsync()
     {
+        AllowDrafts();
         if (Rules is null || _state?.ProjectId is not { } project)
         {
             return;
@@ -1619,6 +1682,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void CancelRule()
     {
+        AllowDrafts();
         IsEditingRule = false;
         RuleProblem = string.Empty;
     }
@@ -1627,6 +1691,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SaveRuleAsync()
     {
+        AllowDrafts();
         if (Rules is null || _state?.ProjectId is not { } project)
         {
             return;
@@ -1647,10 +1712,18 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private Task AcceptSuggestionAsync() => AnswerSuggestionAsync(accept: true);
+    private Task AcceptSuggestionAsync()
+    {
+        AllowDrafts();
+        return AnswerSuggestionAsync(accept: true);
+    }
 
     [RelayCommand]
-    private Task RefuseSuggestionAsync() => AnswerSuggestionAsync(accept: false);
+    private Task RefuseSuggestionAsync()
+    {
+        AllowDrafts();
+        return AnswerSuggestionAsync(accept: false);
+    }
 
     private async Task AnswerSuggestionAsync(bool accept)
     {
@@ -1673,6 +1746,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SaveReportAsync()
     {
+        AllowDrafts();
         if (ThreadFiles is null || ReportName is not { } report || _savingReport)
         {
             return;

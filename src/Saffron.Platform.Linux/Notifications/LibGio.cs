@@ -5,7 +5,7 @@ namespace Saffron.Platform.Linux.Notifications;
 /// <summary>
 /// <c>GNotification</c> through the process's default <c>GApplication</c>, by source-generated P/Invoke into GLib's own
 /// libraries (feature 0003, section 6.5, D-20). The notification is built and sent on GLib's main context, the thread
-/// the GTK head runs it on: <c>g_main_context_invoke</c> runs it there, at once when called from that thread.
+/// the GTK head runs it on, always through its queue, so that what was asked first is done first whichever thread asked.
 /// </summary>
 public sealed unsafe partial class LibGio : IGioNotificationApi
 {
@@ -26,9 +26,20 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
         (Gio, "g_application_send_notification"),
         (Gio, "g_application_withdraw_notification"),
         (GLib, "g_variant_new_string"),
+        (GLib, "g_idle_add_full"),
         (GLib, "g_main_context_invoke"),
+        (Gio, "g_application_get_dbus_connection"),
+        (Gio, "g_dbus_connection_flush_sync"),
         (GObject, "g_object_unref"),
     ];
+
+    /// <summary>How long a quit waits for the main loop to ask the desktop; it is answered in milliseconds.</summary>
+    private static readonly TimeSpan ClosePatience = TimeSpan.FromSeconds(1);
+
+    /// <summary><c>G_PRIORITY_DEFAULT</c>: work of one priority runs in the order it was added.</summary>
+    private const int DefaultPriority = 0;
+
+    private volatile bool _closed;
 
     public bool TryGetApplicationId(out string? applicationId)
     {
@@ -49,7 +60,7 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
         OnMainContext(() =>
         {
             nint application = g_application_get_default();
-            if (application == 0)
+            if (application == 0 || _closed)
             {
                 return;
             }
@@ -88,10 +99,51 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
         });
     }
 
-    private static void OnMainContext(Action work)
+    /// <summary>
+    /// Runs at once where the main loop has ended (GTK's shutdown) or is this thread's; from any other thread, a signal's quit,
+    /// it is queued and waited for. The connection is flushed, as the process may end next.
+    /// </summary>
+    public void Close(IReadOnlyList<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        _closed = true;
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        GCHandle handle = GCHandle.Alloc((Action)(() =>
+        {
+            try
+            {
+                nint application = g_application_get_default();
+                if (application == 0)
+                {
+                    return;
+                }
+
+                foreach (string id in ids)
+                {
+                    g_application_withdraw_notification(application, id);
+                }
+
+                nint connection = g_application_get_dbus_connection(application);
+                if (connection != 0)
+                {
+                    // As GApplication does itself when its loop ends. Whether it failed changes nothing: the app is closing.
+                    _ = g_dbus_connection_flush_sync(connection, 0, 0);
+                }
+            }
+            finally
+            {
+                done.TrySetResult();
+            }
+        }));
+        g_main_context_invoke(0, &Run, GCHandle.ToIntPtr(handle));
+        done.Task.Wait(ClosePatience);
+    }
+
+    /// <summary>Queues the work, in order, even from the main loop's own thread.</summary>
+    internal static void OnMainContext(Action work)
     {
         GCHandle handle = GCHandle.Alloc(work);
-        g_main_context_invoke(0, &Run, GCHandle.ToIntPtr(handle));
+        _ = g_idle_add_full(DefaultPriority, &Run, GCHandle.ToIntPtr(handle), 0);
     }
 
     /// <summary>A <c>GSourceFunc</c>: runs the work once and returns <c>G_SOURCE_REMOVE</c>.</summary>
@@ -145,6 +197,15 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
 
     [LibraryImport(GLib, StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint g_variant_new_string(string value);
+
+    [LibraryImport(Gio)]
+    private static partial nint g_application_get_dbus_connection(nint application);
+
+    [LibraryImport(Gio)]
+    private static partial int g_dbus_connection_flush_sync(nint connection, nint cancellable, nint error);
+
+    [LibraryImport(GLib)]
+    private static partial uint g_idle_add_full(int priority, delegate* unmanaged<nint, int> function, nint data, nint notify);
 
     [LibraryImport(GLib)]
     private static partial void g_main_context_invoke(nint context, delegate* unmanaged<nint, int> function, nint data);

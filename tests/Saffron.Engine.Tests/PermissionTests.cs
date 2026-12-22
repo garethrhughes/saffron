@@ -4,6 +4,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Notifications;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
@@ -77,7 +78,10 @@ public sealed class PermissionTests : IAsyncDisposable
             card.OfferLabel.ShouldBeNull();
             card.MoreWaiting.ShouldBe(0);
             view.ToolCalls.Single(call => call.Seq == card.CallSeq).Status.ShouldBe(ToolCallStatus.WaitingForYou);
-            _fixture.Notifier.Showing.ShouldHaveSingleItem().Thread.ShouldBe(thread);
+
+            // The notification goes out once the store holds the request, just after the card: wait for it (ADR 0056).
+            await _fixture.Notifier.SentAsync(1, Token);
+            _fixture.Notifier.Asking.ShouldHaveSingleItem().Thread.ShouldBe(thread);
 
             // A second observer that opens the thread now sees the same card and row.
             await using ThreadView later = _fixture.Observe(thread);
@@ -115,7 +119,7 @@ public sealed class PermissionTests : IAsyncDisposable
             (await first.Decided.WaitAsync(Token)).ShouldBeOfType<PermissionAllowed>();
             await view.WaitForStateAsync(ThreadState.Done);
             view.Approval.ShouldBeNull();
-            _fixture.Notifier.Showing.ShouldBeEmpty();
+            _fixture.Notifier.Asking.ShouldBeEmpty();
             _fixture.Notifier.Withdrawn.ShouldHaveSingleItem();
 
             FakeAsk again = FakeAsk.Command("c2", Npm);
@@ -242,7 +246,7 @@ public sealed class PermissionTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForTurnAsync(2, ThreadState.Done);
         Count("request").ShouldBe(0);
-        _fixture.Notifier.Sent.ShouldBeEmpty();
+        _fixture.Notifier.Sent.ShouldNotContain(sent => sent.Kind == NotificationKind.NeedsYou);
         _fixture.Column("SELECT json_extract(payload_json, '$.by') || '/' || json_extract(payload_json, '$.rule') FROM event WHERE kind = 'decision' ORDER BY seq")
             .ShouldBe(["fixed/fixed:folder", "fixed/fixed:folder"]);
     }
@@ -287,7 +291,7 @@ public sealed class PermissionTests : IAsyncDisposable
 
         (await ask.Decided.WaitAsync(Token)).ShouldBe(new PermissionDenied(message));
         Count("request").ShouldBe(0);
-        _fixture.Notifier.Showing.ShouldBeEmpty();
+        _fixture.Notifier.Asking.ShouldBeEmpty();
         _fixture.Column("SELECT json_extract(payload_json, '$.outcome') || '/' || json_extract(payload_json, '$.rule') FROM event WHERE kind = 'decision'").ShouldBe([decision]);
         _fixture.Column("SELECT state FROM thread").ShouldBe(["done"]);
     }
@@ -446,7 +450,7 @@ public sealed class PermissionTests : IAsyncDisposable
         {
             ask.GiveUp();
             await view.WaitForAsync(seen => seen.Approval is null && seen.Header!.State == ThreadState.Done);
-            _fixture.Notifier.Showing.ShouldBeEmpty();
+            _fixture.Notifier.Asking.ShouldBeEmpty();
         }
 
         _fixture.Column("SELECT json_extract(payload_json, '$.outcome') || '/' || json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision'").ShouldBe(["deny/expired"]);
@@ -463,7 +467,7 @@ public sealed class PermissionTests : IAsyncDisposable
 
             (await ask.Decided.WaitAsync(Token)).ShouldBe(new PermissionDenied("The thread was stopped."));
             await view.WaitForAsync(seen => seen.Header!.State == ThreadState.Stopped && seen.Approval is null);
-            _fixture.Notifier.Showing.ShouldBeEmpty();
+            _fixture.Notifier.Asking.ShouldBeEmpty();
         }
 
         _fixture.Column("SELECT json_extract(payload_json, '$.outcome') || '/' || json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision'").ShouldBe(["deny/stopped"]);

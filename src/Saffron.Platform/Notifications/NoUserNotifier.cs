@@ -6,11 +6,15 @@ namespace Saffron.Platform.Notifications;
 /// <summary>Windows and macOS until slice 9 (feature 0003, section 6.5): no system notification; the in-app diamond and card remain.</summary>
 public sealed class NoUserNotifier : IUserNotifier
 {
-    public void NeedsYou(ThreadId thread, string notificationId)
+    public void Send(ThreadId thread, string notificationId, NotificationKind kind, string? title)
     {
     }
 
-    public void Withdraw(string notificationId)
+    public void Close()
+    {
+    }
+
+    public void Withdraw(ThreadId thread, string notificationId)
     {
     }
 }

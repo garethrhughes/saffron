@@ -86,7 +86,11 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     {
         _lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(selection);
-        _catalog.Select(selection);
+        if (_catalog.Select(selection) && selection is ThreadSelected opened)
+        {
+            _threads.OnOpened(opened.Id);
+        }
+
         return Task.CompletedTask;
     }
 

@@ -1,0 +1,187 @@
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Notifications;
+using Saffron.Core.Storage;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// The system notifications (feature 0037, AC-14; ADR 0077 points 13, 15 and 16). A thread has at most one, held in
+/// <see cref="ThreadEntry.Notification"/>. It is reserved under the thread's lock where the state changes, and sent outside the
+/// lock once the store holds that state; whoever answers, runs, opens, stops or deletes the thread takes it and withdraws it.
+/// </summary>
+internal sealed partial class ThreadEngine
+{
+    private long _notifications;
+
+    /// <summary>The switch in Settings (ADR 0077 point 16), read before each notification; at the merge with stream A it reads the run settings.</summary>
+    public Func<CancellationToken, Task<bool>> NotificationsOn { get; init; } = static _ => Task.FromResult(true);
+
+    /// <summary>What a thread's new state owes the user, reserved under its lock.</summary>
+    /// <param name="Id">The notification to send, or null when the state sends none.</param>
+    /// <param name="Replaces">The thread's notification until now, which the new state makes out of date; null when it had none.</param>
+    private readonly record struct OwedNotification(string? Id, NotificationKind Kind, string? Replaces);
+
+    /// <summary>
+    /// Reserves the notification for the state the thread was just given, and gives up the one it had. Under the thread's lock,
+    /// once a change. Only a thread that needs the user, finished or failed notifies; never one being deleted, nor one the
+    /// app's quit is ending.
+    /// </summary>
+    private OwedNotification OweNotification(ThreadEntry entry)
+    {
+        string? replaces = TakeNotification(entry);
+        NotificationKind? kind = entry.State switch
+        {
+            ThreadState.NeedsYou => NotificationKind.NeedsYou,
+            ThreadState.Done => NotificationKind.Finished,
+            ThreadState.Failed => NotificationKind.Failed,
+            _ => null,
+        };
+        if (kind is null || entry.Deleted || !lifecycle.IsReady)
+        {
+            return new OwedNotification(Id: null, default, replaces);
+        }
+
+        entry.Notification = NotificationSlots.IdOf(Interlocked.Increment(ref _notifications));
+        return new OwedNotification(entry.Notification, kind.Value, replaces);
+    }
+
+    /// <summary>
+    /// Sends what <see cref="OweNotification"/> reserved, once the store holds the state, and withdraws what it replaces. Sent
+    /// outside the lock: an answer, a deletion or a later notification can overtake it, and the notifier, which knows their order
+    /// by their ids, then does not show it (infosec N-2 of slice 4b's streams A and B; issue #46). Never fails its caller.
+    /// </summary>
+    private async Task NotifyAsync(ThreadEntry entry, OwedNotification owed)
+    {
+        ThreadId thread = new(entry.Id);
+#pragma warning disable CA1031 // A notification is an extra: whatever goes wrong with one, the thread's own work goes on.
+        try
+        {
+            if (owed.Id is string id && await NotificationsOn(CancellationToken.None).ConfigureAwait(false) && IsStillOwed(entry, id, out string? title))
+            {
+                notifier.Send(thread, id, owed.Kind, title);
+            }
+        }
+        catch (Exception failure)
+        {
+            NotificationNotSent(logger, failure.GetType().Name);
+        }
+#pragma warning restore CA1031
+
+        Withdraw(entry, owed.Replaces);
+        Signals.NotificationSettled?.Invoke();
+    }
+
+    /// <summary>The state was never stored: its notification is not sent, and what it replaced goes, as what it was about is over.</summary>
+    private void DropNotification(ThreadEntry entry, OwedNotification owed)
+    {
+        using (entry.Enter())
+        {
+            if (owed.Id is not null && entry.Notification == owed.Id)
+            {
+                entry.Notification = null;
+            }
+        }
+
+        Withdraw(entry, owed.Replaces);
+        Signals.NotificationSettled?.Invoke();
+    }
+
+    /// <summary>
+    /// A command's request was never stored. While an earlier request still waits, its notification stays the thread's own;
+    /// otherwise as <see cref="DropNotification"/>.
+    /// </summary>
+    private void PutBackNotification(ThreadEntry entry, OwedNotification owed, PendingApproval refused)
+    {
+        using (entry.Enter())
+        {
+            if (owed.Replaces is not null && entry.Notification == owed.Id && entry.Pending.Any(waiting => waiting != refused))
+            {
+                entry.Notification = owed.Replaces;
+                owed = default;
+            }
+        }
+
+        DropNotification(entry, owed);
+    }
+
+    /// <param name="title">The thread's short title; null while it has only its first line, which is task text (PIA 0006).</param>
+    private bool IsStillOwed(ThreadEntry entry, string id, out string? title)
+    {
+        using (entry.Enter())
+        {
+            title = entry.TitleSource == ThreadTitleSource.Named && !string.IsNullOrWhiteSpace(entry.Title) ? entry.Title : null;
+            return entry.Notification == id && lifecycle.IsReady;
+        }
+    }
+
+    /// <summary>The thread's notification, no longer its own: the caller withdraws it outside the lock. Under the thread's lock.</summary>
+    private static string? TakeNotification(ThreadEntry entry)
+    {
+        string? taken = entry.Notification;
+        entry.Notification = null;
+        return taken;
+    }
+
+    /// <summary>The same, once none of the thread's commands waits for the user any more. Under the thread's lock.</summary>
+    private static string? TakeNotificationIfNoneWait(ThreadEntry entry) => entry.Pending.Count == 0 ? TakeNotification(entry) : null;
+
+    private void Withdraw(ThreadEntry entry, string? notificationId)
+    {
+        if (notificationId is not null)
+        {
+            notifier.Withdraw(new ThreadId(entry.Id), notificationId);
+        }
+    }
+
+    /// <summary>The user opened the thread: its notification has done its work.</summary>
+    public void OnOpened(ThreadId thread)
+    {
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return;
+        }
+
+        string? opened;
+        using (entry.Enter())
+        {
+            opened = TakeNotification(entry);
+        }
+
+        Withdraw(entry, opened);
+    }
+
+    /// <summary>Takes down every thread's notification: the user turned them off.</summary>
+    public void WithdrawNotifications()
+    {
+        foreach (ThreadEntry entry in catalog.All())
+        {
+            string? taken;
+            using (entry.Enter())
+            {
+                taken = TakeNotification(entry);
+            }
+
+            Withdraw(entry, taken);
+        }
+    }
+
+    /// <summary>The app is closing; called once no notification is owed any more. A notifier that fails never keeps it open.</summary>
+    public void CloseNotifications()
+    {
+#pragma warning disable CA1031 // As for one that cannot be sent: the threads are still to be paused and the store flushed.
+        try
+        {
+            notifier.Close();
+        }
+        catch (Exception failure)
+        {
+            NotificationNotSent(logger, failure.GetType().Name);
+        }
+#pragma warning restore CA1031
+    }
+
+    // The exception's type only: its message could name a path.
+    [LoggerMessage(EventId = 1298, Level = LogLevel.Warning, Message = "A notification was not sent: {Failure}")]
+    private static partial void NotificationNotSent(ILogger logger, string failure);
+}

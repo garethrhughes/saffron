@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Notifications;
 using Saffron.Platform.Notifications;
 using Saffron.Platform.Processes;
 using Saffron.Testing;
@@ -41,8 +42,8 @@ public sealed class UnavailableProcessesTests
 
         Should.NotThrow(() =>
         {
-            notifier.NeedsYou(new ThreadId("t"), "n");
-            notifier.Withdraw("n");
+            notifier.Send(new ThreadId("t"), "n", NotificationKind.Finished, "A title");
+            notifier.Withdraw(new ThreadId("t"), "n");
         });
     }
 }

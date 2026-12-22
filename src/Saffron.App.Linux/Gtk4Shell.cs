@@ -5,9 +5,11 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
+using Saffron.Core.Notifications;
 using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Input;
+using Saffron.Platform.Linux.Notifications;
 using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Startup;
 using Saffron.UI.Controls;
@@ -60,10 +62,23 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         _palette = palette;
         _window = window;
         Gtk4SingleInstance.ServePresent(window);
-        if (options.FidelityFixture is { } fixture && page.BindingContext is ShellViewModel shell)
+        if (_services.GetService<IUserNotifier>() is { } notifier && Gio.Application.GetDefault() is { } application)
         {
-            shell.FixtureName = fixture;
+            // Feature 0037, AC-14: the main loop has just ended and the session bus is still there. A signal's quit goes through the engine's stop.
+            application.OnShutdown += (_, _) => notifier.Close();
         }
+
+        if (page.BindingContext is ShellViewModel shell)
+        {
+            // Feature 0037, AC-15: GTK activates an application's actions on its main loop, which is the UI thread.
+            OpenThreadAction.Serve(window.Present, thread => _ = shell.OpenThreadAsync(thread));
+            UserInput.Watch(window, shell.UserActed);
+            if (options.FidelityFixture is { } fixture)
+            {
+                shell.FixtureName = fixture;
+            }
+        }
+
         Gtk4Stylesheet.Load(Gtk4Stylesheet.Build(StylesheetFor(palette)), error => StylesheetRejected(logger, error));
         chrome.Attach(window);
         keyboard.Attach(window);

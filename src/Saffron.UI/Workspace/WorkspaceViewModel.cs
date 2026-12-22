@@ -127,6 +127,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     private IDisposable? _openFolderKey;
     private int _picking;
     private ITimer? _refusalTimer;
+
+    // The thread an opening from outside the window asked for, until it is shown. One that never was is held when it next is:
+    // the user's next key or press lets it go.
+    private ThreadId? _openingUnasked;
+
     private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
     private bool _hasSnapshot;
     private MachineNoticeKind? _noticeShowing;
@@ -226,6 +231,27 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     /// <summary>The pill: opens <see cref="NextWaitingThread"/>. Does nothing when nothing waits.</summary>
     [RelayCommand]
     public Task OpenNextWaitingAsync() => NextWaitingThread is { } thread ? SelectAsync(new ThreadSelected(thread)) : Task.CompletedTask;
+
+    /// <summary>The thread is listed, and no dialog waits for an answer about what is on screen (feature 0037, AC-15). On the UI thread.</summary>
+    public bool CanOpen(ThreadId thread) => Dialogs.Current is null && RowOf(thread) is not null;
+
+    /// <summary>
+    /// Opens a thread as a click on its row does, but any program on the session bus can ask for it: nothing is sent for a draft
+    /// until the user acts in the window (<see cref="UserActed"/>; infosec over stream C, L-3). On the UI thread.
+    /// </summary>
+    public Task OpenFromNotificationAsync(ThreadId thread)
+    {
+        ThreadSelected selection = new(thread);
+        if (!Equals(_snapshot.Selection, selection))
+        {
+            _openingUnasked = thread;
+        }
+
+        return SelectAsync(selection);
+    }
+
+    /// <summary>The user pressed a key or a pointer button in the window. On the UI thread.</summary>
+    public void UserActed() => (Current as ThreadViewModel)?.Commit.AllowDrafts();
 
     /// <summary>The footer row: the whole row opens Providers (delta 2026-12-01, footer when not connected).</summary>
     [RelayCommand]
@@ -704,6 +730,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                         _ = NewScratchpadThreadAsync();
                     }
                 };
+                if (_openingUnasked == selected.Id)
+                {
+                    _openingUnasked = null;
+                    thread.Commit.HoldDrafts();
+                }
+
                 Current = thread;
                 thread.Activate();
                 break;
@@ -774,8 +806,10 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         (NextWaitingThread, NextWaitingTitle) = (next, TitleOf(next));
     }
 
-    private string TitleOf(ThreadId id) =>
-        _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).FirstOrDefault(row => row.Id == id)?.Title ?? string.Empty;
+    private string TitleOf(ThreadId id) => RowOf(id)?.Title ?? string.Empty;
+
+    private ThreadRow? RowOf(ThreadId id) =>
+        _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).FirstOrDefault(row => row.Id == id);
 
     private string? ProjectName(string? projectId) =>
         projectId is null ? null : _snapshot.Projects.FirstOrDefault(project => project.Id == projectId)?.Name ?? projectId;

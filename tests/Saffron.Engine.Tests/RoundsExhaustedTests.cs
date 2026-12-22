@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Notifications;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -88,6 +89,45 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
 
         view.Rounds.ShouldBeNull();
         _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, NotificationKind.Finished)]
+    [InlineData(true, NotificationKind.Failed)]
+    public async Task An_answer_that_ends_the_workflow_sends_how_it_ended_in_the_questions_place(bool insideALoopThatFails, NotificationKind kind)
+    {
+        // Feature 0037, AC-14. The loop is the last step; or it is all of an outer loop that has no round left.
+        string loop = """
+            loop:
+              until: reviewer.verdict == "approved"
+              max_rounds: 1
+              on_exhausted: ask
+              steps:
+                - agent: developer
+                - agent: reviewer
+            """;
+        string outer = """
+            loop:
+              until: reviewer.verdict == "approved"
+              max_rounds: 1
+              on_exhausted: fail
+              steps:
+                - LOOP
+            """;
+        string step = insideALoopThatFails ? outer.Replace("LOOP", loop.ReplaceLineEndings("\n      "), StringComparison.Ordinal) : loop;
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Review loop\nsteps:\n  - " + step.ReplaceLineEndings("\n    ") + "\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Changes));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(rested => rested.Rounds is not null);
+        await _fixture.Notifier.SentAsync(1, Token);
+
+        (await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.None);
+
+        _fixture.Notifier.Sent.Select(sent => sent.Kind).ShouldBe([NotificationKind.NeedsYou, kind]);
+        _fixture.Notifier.Showing.ShouldHaveSingleItem().Kind.ShouldBe(kind);
     }
 
     [Fact]

@@ -51,7 +51,7 @@ internal sealed partial class ThreadEngine
     /// For stream C (mid-thread): call it in the command that ends the step before the one to hold, with the workflow's cursor
     /// already on that next step and its <c>step_started</c> not written; rest the thread at <see cref="ThreadState.NeedsYou"/>
     /// with <see cref="ThreadStateReason.Gate"/> in the same command, and show the card only once the store holds it (as
-    /// <c>FinishAsync</c> does for a gate: <c>QuestionUnsaved</c>, then <c>GateCardChanged</c> and <c>NotifyQuestion</c>).
+    /// <c>FinishAsync</c> does for a gate: <c>QuestionUnsaved</c>, then <c>GateCardChanged</c> and <c>NotifyAsync</c>).
     /// Either answer then begins the step at the cursor, as a gate's Approve begins the step after it.
     /// </remarks>
     /// <param name="askFile">False for a step mid-thread, which asks only about the agent set it named (see <see cref="ProjectCommandSet.ToAsk"/>).</param>
@@ -251,7 +251,7 @@ internal sealed partial class ThreadEngine
         HeldStep begun;
         ValueTask written;
         long firstSeq;
-        string? withdrawn;
+        OwedNotification owed;
         CommandsUndo undo;
         int count;
         bool refused;
@@ -276,7 +276,6 @@ internal sealed partial class ThreadEngine
 
             undo = new CommandsUndo(entry);
             firstSeq = entry.NextSeq;
-            withdrawn = entry.QuestionNotification;
             count = card.Commands.Count;
             // Infosec over feature 0034, I-3: an Accept whose hashes or lines are not those of the copy accepts nothing; it
             // takes effect as Not now, and is written and logged as Not now (review of stream E, item 2).
@@ -305,8 +304,8 @@ internal sealed partial class ThreadEngine
 
             entry.GateCard = null;
             entry.CommandsAsked = null;
-            entry.QuestionNotification = null;
             begun = BeginHeldStep(entry, approval, typed, ops);
+            owed = OweNotification(entry);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
@@ -316,7 +315,7 @@ internal sealed partial class ThreadEngine
         }
 
         ShowHeldStep(entry, begun.Header is StepHeaderItem header ? [header] : [], firstSeq, begun.Turn);
-        Withdraw(withdrawn);
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
         if (refused)
         {
             CommandsAcceptRefused(logger);
@@ -337,7 +336,7 @@ internal sealed partial class ThreadEngine
         private readonly GateCard? _gate = entry.GateCard;
         private readonly CommandsAsked? _asked = entry.CommandsAsked;
         private readonly ProjectCommandSet _set = entry.CommandSet;
-        private readonly string? _notification = entry.QuestionNotification;
+        private readonly string? _notification = entry.Notification;
         private readonly FailureCard? _failure = entry.Failure;
 
         public void Apply()
@@ -348,7 +347,7 @@ internal sealed partial class ThreadEngine
             entry.GateCard = _gate;
             entry.CommandsAsked = _asked;
             entry.CommandSet = _set;
-            entry.QuestionNotification = _notification;
+            entry.Notification = _notification;
             entry.Failure = _failure;
             entry.Turn = null;
         }

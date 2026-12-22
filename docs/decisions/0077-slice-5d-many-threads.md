@@ -101,8 +101,13 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
       count as first-line, because nothing recorded otherwise.
 14. **Clicking a notification opens its thread.** The Linux head registers `open-thread`, taking a string, beside
     `Gtk4SingleInstance`'s present action. Any program on the user's session bus can activate it, so it does one thing only: present the
-    window and select the thread with that id. An id that is not a thread's is ignored. It never starts, answers or changes anything.
-15. **A thread's notification is withdrawn** when it is answered, runs again, is opened, or is deleted.
+    window and select the thread with that id. An id that is not a thread's is ignored. It never starts or answers anything.
+    - *As built (infosec over stream C, L-3):* selecting a thread does more than show it. It withdraws the thread's notification; for a
+      thread whose merge is being watched it asks GitHub, quietly, whether the pull request merged, as any selection does; and with the
+      Changes panel left open it would send the diff to the model for a commit message or a pull request's text. After an opening through
+      this action those drafts wait until the user presses a key or a pointer button in the window, or uses the panel.
+15. **A thread's notification is withdrawn** when it is answered, runs again, is opened, or is deleted. *As built:* also when the switch is
+    turned off, and every one still up when Saffron closes, because the desktop may not let a later run withdraw it.
 
 ### Settings
 

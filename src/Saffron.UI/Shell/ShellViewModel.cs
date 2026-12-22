@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Agents;
 using Saffron.UI.Controls;
@@ -248,6 +249,27 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectedDestination = RailDestination.Workspace;
         return workspace.OpenNextWaitingAsync();
     }
+
+    /// <summary>
+    /// A click on a thread's notification (feature 0037, AC-15): the Workspace, with that thread open. Any program on the
+    /// session bus can ask for it, so it only selects a thread that is listed: any other id, or one that comes before the
+    /// engine is ready or while a dialog asks something, changes nothing. Unsaved changes are asked about first.
+    /// Call on the UI thread.
+    /// </summary>
+    public Task OpenThreadAsync(ThreadId thread)
+    {
+        if (Workspace is not { } workspace || !workspace.CanOpen(thread))
+        {
+            return Task.CompletedTask;
+        }
+
+        Task opened = Task.CompletedTask;
+        Go(RailDestination.Workspace, () => opened = workspace.OpenFromNotificationAsync(thread));
+        return opened;
+    }
+
+    /// <summary>The user pressed a key or a pointer button in the window: what an opening from outside held back may go on. On the UI thread.</summary>
+    public void UserActed() => Workspace?.UserActed();
 
     /// <summary>Quit on a start-up page: closing the one window ends the app.</summary>
     [RelayCommand]

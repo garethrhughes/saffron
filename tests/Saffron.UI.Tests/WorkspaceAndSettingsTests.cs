@@ -512,6 +512,118 @@ public sealed class SettingsAndSessionTests
         harness.Ui.Run(() => shell.SelectedDestination).ShouldBe(RailDestination.Workspace);
         harness.World.Workspace.Selections.ShouldContain(new ThreadSelected(Fixtures.WorkflowFileThread));
     }
+
+    /// <summary>Feature 0037, AC-15: a click on a thread's notification, from whichever destination is on screen.</summary>
+    [Fact]
+    public async Task A_notifications_click_moves_to_the_workspace_and_opens_its_thread()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+
+        harness.Ui.Run(() => shell.SelectedDestination).ShouldBe(RailDestination.Workspace);
+        harness.World.Workspace.Selections.ShouldBe([new ThreadSelected(Fixtures.WorkflowFileThread)]);
+    }
+
+    /// <summary>Feature 0037, AC-15: any program on the session bus can name a thread; one Saffron does not list (deleted, or never one) changes nothing.</summary>
+    [Fact]
+    public async Task A_thread_that_is_not_listed_changes_neither_the_destination_nor_the_selection()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+
+        // Before the engine is ready there is nothing to open.
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(new ThreadId("01a29c2dca937ab583fc17921c284204")));
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(default));
+
+        harness.Ui.Run(() => shell.SelectedDestination).ShouldBe(RailDestination.Settings);
+        harness.World.Workspace.Selections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task While_a_dialog_asks_something_a_notifications_click_opens_nothing_under_it()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+        harness.Ui.Post(() => _ = harness.Dialogs.ShowAsync(new DialogRequest("Delete this thread?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)));
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+
+        harness.World.Workspace.Selections.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Infosec over feature 0037's stream C, L-3: with the Changes panel left open, a thread's diff would go to the model for a
+    /// commit message as it is shown. Any program on the session bus can ask for it to be shown, so the draft waits for the user.
+    /// </summary>
+    [Fact]
+    public async Task A_thread_opened_from_a_notification_sends_no_diff_for_a_draft_until_the_user_acts_in_the_window()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+        await harness.Ui.RunAsync(() => shell.Workspace!.NewScratchpadThreadAsync());
+        await harness.Ui.Until(() => shell.Workspace?.Current is not ThreadViewModel);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.MainThread));
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit.HasArrived: true });
+
+        harness.Ui.Run(() => (((ThreadViewModel)shell.Workspace!.Current!).ShowsCommit, ((ThreadViewModel)shell.Workspace!.Current!).Commit.IsDrafting)).ShouldBe((true, false));
+        harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+
+        harness.Ui.Post(shell.UserActed);
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
+    /// <summary>The thread was on screen already, so nothing is held: neither then, nor when the user comes back to it.</summary>
+    [Fact]
+    public async Task A_notifications_click_on_the_open_thread_holds_no_draft_when_the_user_opens_it_again()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.MainThread));
+        await harness.Ui.RunAsync(() => shell.Workspace!.NewScratchpadThreadAsync());
+        await harness.Ui.Until(() => shell.Workspace?.Current is not ThreadViewModel);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+        harness.World.Workspace.Publish(new SelectionChanged(new ThreadSelected(Fixtures.MainThread)));
+
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
+    [Fact]
+    public async Task A_thread_the_user_opens_with_the_panel_open_is_drafted_for_at_once()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+        await harness.Ui.RunAsync(() => shell.Workspace!.NewScratchpadThreadAsync());
+        await harness.Ui.Until(() => shell.Workspace?.Current is not ThreadViewModel);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+
+        harness.World.Workspace.Publish(new SelectionChanged(new ThreadSelected(Fixtures.MainThread)));
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
 }
 
 public sealed class EventLogViewModelTests

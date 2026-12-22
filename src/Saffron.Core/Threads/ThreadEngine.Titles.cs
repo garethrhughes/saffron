@@ -209,7 +209,15 @@ internal sealed partial class ThreadEngine
                 return ended;
             }
 
+            // Infosec over stream C, L-1: an answer that is the first line again is still task text, so the thread keeps its
+            // first-line title and its source, and no notification carries it.
+            if (IsFirstLine(entry.Title, title))
+            {
+                return TitleOutcomes.FirstLine;
+            }
+
             entry.Title = title;
+            entry.TitleSource = ThreadTitleSource.Named;
             Post(entry, new HeaderChanged(Header(entry)));
             written = Queue(new WriteCommand([new SetThreadTitle(entry.Id, title)], Flush: true));
         }
@@ -220,6 +228,11 @@ internal sealed partial class ThreadEngine
         await written.ConfigureAwait(false);
         return TitleOutcomes.Named;
     }
+
+    /// <summary>The model's title is the first-line title again: ignoring case, the space around it, and what cleaning takes off both.</summary>
+    private static bool IsFirstLine(string firstLine, string title) =>
+        string.Equals(firstLine.Trim(), title.Trim(), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(ThreadTitles.Cleaned(firstLine), title.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The title call's host: the credential as a turn reads it, its process recorded against the thread, no bridge and every tool refused.</summary>
     private sealed class TitleHost(ThreadEngine engine, ThreadEntry entry) : ITurnHost
@@ -239,6 +252,7 @@ internal sealed partial class ThreadEngine
     /// <summary>How a title call ended, for the log: a closed set.</summary>
     private static class TitleOutcomes
     {
+        public const string FirstLine = "first_line";
         public const string Named = "named";
         public const string Unsupported = "unsupported";
         public const string Failed = "failed";

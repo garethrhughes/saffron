@@ -198,7 +198,7 @@ public sealed class GateTests : IAsyncDisposable
             .ShouldBe(["""{"decision":"accept","feedback":null}"""]);
         _fixture.Column("SELECT group_concat(kind, ',') FROM (SELECT kind FROM event WHERE seq > (SELECT seq FROM event WHERE kind = 'decision') AND kind IN ('step_finished', 'condition', 'step_started') ORDER BY seq)")
             .ShouldBe(["step_finished,condition,step_started,step_finished"]);
-        _fixture.Notifier.Showing.ShouldBeEmpty();
+        _fixture.Notifier.Asking.ShouldBeEmpty();
     }
 
     [Fact]
@@ -506,6 +506,7 @@ public sealed class GateTests : IAsyncDisposable
             """);
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
+
         ThreadId thread = await StartAsync();
         long asked = await AskedAsync(thread);
         await _fixture.Notifier.SentAsync(1, Token);
@@ -513,13 +514,22 @@ public sealed class GateTests : IAsyncDisposable
         {
             _fixture.Notifier.BeforeSend = null;
             TaskCompletionSource withdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _fixture.Notifier.OnWithdraw = _ => withdrawn.TrySetResult();
+
+            // The delete's withdrawal is the one that names this notification; any other is the first question's.
+            _fixture.Notifier.OnWithdraw = id =>
+            {
+                if (id == notification)
+                {
+                    withdrawn.TrySetResult();
+                }
+            };
             _ = Threads.DeleteAsync(sent, Token);
-            withdrawn.Task.Wait(Token);
+            Patience.Block(withdrawn.Task, "the delete withdrew the notification", Token);
         };
 
         (await Threads.AnswerGateAsync(thread, asked, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
 
+        _fixture.Notifier.Sent.Count.ShouldBe(2);
         _fixture.Notifier.Showing.ShouldBeEmpty();
     }
 

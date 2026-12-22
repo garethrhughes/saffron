@@ -41,7 +41,6 @@ internal sealed partial class ThreadEngine
     public Permissions.SystemPrograms? Programs { get; init; }
 
     private Permissions.SystemPrograms ProgramLookup => _programs ??= Programs ?? new Permissions.SystemPrograms(() => Toolchains?.Current ?? []);
-    private const string NotificationPrefix = "saffron-approval-";
 
     /// <summary>The <c>request</c>'s reason, as the state's: the thread needs the user's approval.</summary>
     private const string ApprovalReason = "approval";
@@ -60,6 +59,7 @@ internal sealed partial class ThreadEngine
 
         PendingApproval? pending;
         PermissionDecision decision;
+        string? notification;
         ThreadRow? row = null;
         ValueTask written;
         CommandRule? added = null;
@@ -136,6 +136,7 @@ internal sealed partial class ThreadEngine
             entry.Decisions[pending.CallId] = decidedBy;
             PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId], decidedBy, network);
             row = BackToWorkingIfNoneWait(entry, ops);
+            notification = TakeNotificationIfNoneWait(entry);
             PostCard(entry);
             written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
         }
@@ -153,7 +154,7 @@ internal sealed partial class ThreadEngine
         {
             // Review fixes B (reviewer 5, F6): the request is already off the thread, so nothing else would ever answer it.
             // An answer that is not durable is not given: the call is denied, and the failure goes back to the caller.
-            notifier.Withdraw(pending.NotificationId);
+            Withdraw(entry, notification);
             pending.Answer.TrySetResult(new PermissionDenied(PermissionMessages.NotRecorded));
             throw;
         }
@@ -180,7 +181,7 @@ internal sealed partial class ThreadEngine
             AllowanceGiven(logger, held);
         }
 
-        notifier.Withdraw(pending.NotificationId);
+        Withdraw(entry, notification);
         long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
         bool noted = !string.IsNullOrWhiteSpace(note) && answer == ApprovalAnswer.Deny;
         PermissionAnswered(logger, decision is PermissionAllowed ? Allow : Deny, PermissionBy.User, scope, waited, noted);
@@ -207,6 +208,7 @@ internal sealed partial class ThreadEngine
     {
         List<PendingApproval> settled;
         ThreadRow? row;
+        string? notification;
         ValueTask written;
         using (entry.Enter())
         {
@@ -228,6 +230,7 @@ internal sealed partial class ThreadEngine
             }
 
             row = BackToWorkingIfNoneWait(entry, ops);
+            notification = TakeNotificationIfNoneWait(entry);
             PostCard(entry);
             written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
         }
@@ -248,9 +251,9 @@ internal sealed partial class ThreadEngine
             answer = new PermissionDenied(PermissionMessages.NotRecorded);
         }
 
+        Withdraw(entry, notification);
         foreach (PendingApproval waiting in settled)
         {
-            notifier.Withdraw(waiting.NotificationId);
             string loggedTool = ToolNames.ForLog(waiting.Card.Tool, provider.KnownToolNames);
             string rule = PermissionRules.Allowance(waiting.Offer.Allowance!.Value);
             PermissionDecidedByRule(logger, loggedTool, ToolEffect.Runs, rule, answer is PermissionAllowed ? Allow : Deny);
@@ -405,6 +408,7 @@ internal sealed partial class ThreadEngine
         }
         PendingApproval? pending = null;
         PermissionEvaluation evaluation;
+        OwedNotification owed = default;
         ThreadRow? row = null;
         ValueTask written;
         using (entry.Enter())
@@ -452,7 +456,7 @@ internal sealed partial class ThreadEngine
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
                     CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                     evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders));
-                pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq, request.Effect);
+                pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)
                 {
@@ -465,6 +469,7 @@ internal sealed partial class ThreadEngine
                     row = entry.Row;
                 }
 
+                owed = OweNotification(entry);
                 PostWaitingRow(entry, call.Seq, ToolCallStatus.WaitingForYou, tail: null);
                 PostCard(entry);
             }
@@ -498,7 +503,16 @@ internal sealed partial class ThreadEngine
             catalog.RowChanged(entry);
         }
 
-        await written.ConfigureAwait(false);
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch when (pending is not null)
+        {
+            PutBackNotification(entry, owed, pending);
+            throw;
+        }
+
         if (pending is null)
         {
             bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
@@ -507,7 +521,7 @@ internal sealed partial class ThreadEngine
         }
 
         PermissionRequested(logger, loggedTool, evaluation.Rule, pending.Offer.Kind);
-        notifier.NeedsYou(new ThreadId(entry.Id), pending.NotificationId);
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -680,6 +694,7 @@ internal sealed partial class ThreadEngine
 
         bool stopping = turn.Token.IsCancellationRequested;
         ThreadRow? row = null;
+        string? notification;
         ValueTask written = ValueTask.CompletedTask;
         using (entry.Enter())
         {
@@ -706,7 +721,11 @@ internal sealed partial class ThreadEngine
                 PostCard(entry);
                 written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
             }
+
+            notification = TakeNotificationIfNoneWait(entry);
         }
+
+        Withdraw(entry, notification);
 
         if (row is not null)
         {
@@ -714,7 +733,6 @@ internal sealed partial class ThreadEngine
         }
 
         await written.ConfigureAwait(false);
-        notifier.Withdraw(pending.NotificationId);
         long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
         if (stopping)
         {
@@ -746,7 +764,11 @@ internal sealed partial class ThreadEngine
         {
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(pending.CallId, pending.RequestSeq, Deny, by, null, null, null), stepExecutionId, refSeq: pending.CallSeq)));
             pending.Answer.TrySetResult(new PermissionDenied(PermissionMessages.Stopped));
-            notifier.Withdraw(pending.NotificationId);
+        }
+
+        if (closing.Count > 0)
+        {
+            Withdraw(entry, TakeNotification(entry));
         }
 
         return closing.Count > 0 && turn.Reason == StopReason.Quit;

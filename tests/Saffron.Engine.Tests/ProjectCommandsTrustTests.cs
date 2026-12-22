@@ -240,6 +240,23 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_card_at_start_sends_needs_you_and_its_answer_takes_it_away_as_the_turn_begins()
+    {
+        // Feature 0037, AC-14.
+        await ArrangeAsync(Source.Repository, accepted: false);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(new TurnGate()));
+
+        ThreadId thread = await StartAgentThreadAsync();
+        await _fixture.Notifier.SentAsync(1, Token);
+        SentNotification sent = _fixture.Notifier.Showing.ShouldHaveSingleItem();
+        (sent.Thread, sent.Kind).ShouldBe((thread, Core.Notifications.NotificationKind.NeedsYou));
+        await using ThreadView view = _fixture.Observe(thread);
+        await PastTheCardAsync(thread, view, GateAnswers.NotNow);
+
+        _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task The_card_lists_only_the_commands_to_accept()
     {
         _fixture.CommandDetector.Set(Project, "fp-1", ("build", "dotnet build"));
