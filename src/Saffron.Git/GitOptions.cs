@@ -5,7 +5,8 @@ public sealed record GitOptions
 {
     /// <summary>
     /// The variables of <see cref="GitEnvironment.CapturedNames"/> the head captured. PATH is where git is looked for. Every call is given
-    /// <see cref="GitEnvironment.PassThroughNames"/> of them; only the push is given <see cref="GitEnvironment.NetworkPassThroughNames"/>.
+    /// <see cref="GitEnvironment.PassThroughNames"/> of them; only the push is given <see cref="GitEnvironment.NetworkPassThroughNames"/>, and
+    /// only the credential fill <see cref="GitEnvironment.CredentialPassThroughNames"/>.
     /// </summary>
     public required IReadOnlyDictionary<string, string> PassThroughEnvironment { get; init; }
 
@@ -38,6 +39,15 @@ public sealed record GitOptions
     /// started, after this.
     /// </summary>
     public TimeSpan PushTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// <c>git credential fill</c> when the user pressed something (feature 0036, AC-2): the user's helper may show its own window and wait
+    /// for them. Killed, with every process it started, after this.
+    /// </summary>
+    public TimeSpan CredentialTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary><c>git credential fill</c> for a check the user did not start (the merge watch's timer): no window can appear.</summary>
+    public TimeSpan QuietCredentialTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// The program that starts the push in a session of its own, with no controlling terminal (feature 0035, AC-6): util-linux's

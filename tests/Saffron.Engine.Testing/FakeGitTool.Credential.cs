@@ -1,0 +1,39 @@
+using Saffron.Core.Git;
+
+namespace Saffron.Engine.Testing;
+
+/// <summary>
+/// The credential helper and the tip's message in memory (feature 0036, AC-2 and AC-5): answers a test sets, and every request asked
+/// for remembered with whether it was quiet.
+/// </summary>
+public sealed partial class FakeGitTool
+{
+    private readonly List<FakeCredentialAsk> _credentialAsks = [];
+
+    /// <summary>What <see cref="FillCredentialAsync"/> answers: by default no helper.</summary>
+    public CredentialFill Credential { get; set; } = new CredentialNotFound(CredentialCodes.None);
+
+    /// <summary>What <see cref="ReadTipMessageAsync"/> answers: by default nothing could be read.</summary>
+    public string? TipMessage { get; set; }
+
+    /// <summary>Every credential asked for, in order.</summary>
+    public IReadOnlyList<FakeCredentialAsk> CredentialAsks => Locked(() => (IReadOnlyList<FakeCredentialAsk>)[.. _credentialAsks]);
+
+    public Task<CredentialFill> FillCredentialAsync(CommitPlace place, CredentialRequest request, bool quiet, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(request);
+        lock (_gate)
+        {
+            _calls.Add("credential_fill");
+            _credentialAsks.Add(new FakeCredentialAsk(place, request, quiet));
+            return Task.FromResult(Credential);
+        }
+    }
+
+    public Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken) =>
+        Task.FromResult(Locked(() => TipMessage));
+}
+
+/// <summary>A credential the fake was asked for: where, for what, and whether quietly.</summary>
+public sealed record FakeCredentialAsk(CommitPlace Place, CredentialRequest Request, bool Quiet);

@@ -183,25 +183,13 @@ public sealed partial class GitTool
             return (Unavailable(PushUnavailableCodes.Failed), null);
         }
 
-        if (!SamePath(place.GitDirectory, place.CommonDirectory) && !LinkIntactAt(place))
+        (string? refused, IReadOnlyList<ConfigEntry> entries, ConfigFacts? scannedConfig) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
+        if (refused is not null)
         {
-            return (Unavailable(PushUnavailableCodes.RepositoryUnsupported), null);
+            return (Unavailable(refused), null);
         }
 
-        GitRun scanned = await _runner.RunAsync(
-            git, "config_scan", GitCommands.ConfigScanWithOriginsAt(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
-        if (!scanned.Succeeded)
-        {
-            return (Unavailable(scanned.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.RepositoryUnsupported), null);
-        }
-
-        IReadOnlyList<ConfigEntry> entries = GitConfigScan.Entries(scanned.Output, withOrigins: true);
-        ConfigFacts config = GitConfigScan.Parse(entries);
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers
-            || await Task.Run(() => ConfigReachesTree(entries, place), cancellationToken).ConfigureAwait(false))
-        {
-            return (Unavailable(PushUnavailableCodes.RepositoryUnsupported), null);
-        }
+        ConfigFacts config = scannedConfig!;
 
         GitRun current = await _runner.RunAsync(git, "push_branch", GitCommands.CurrentBranch(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string reference = current.Text.Trim();
@@ -267,6 +255,7 @@ public sealed partial class GitTool
                 SetsUpstream = setsUpstream,
                 Host = pushTo.Host,
                 LocalFolder = pushTo.LocalFolder,
+                Address = pushTo.Address,
             }), config);
         }
 
@@ -281,14 +270,47 @@ public sealed partial class GitTool
             SetsUpstream = setsUpstream,
             Host = pushTo.Host,
             LocalFolder = pushTo.LocalFolder,
+            Address = pushTo.Address,
         }), config);
+    }
+
+    /// <summary>
+    /// The scan before a call that runs the user's own programs (the push, the credential fill): the worktree's link is git's, and the
+    /// configuration, read with each entry's origin, has no include in the repository's own scopes, no <c>core.worktree</c>, not too many
+    /// filter drivers, and nothing that reaches into the work tree (<see cref="ConfigReachesTree"/>). A refusal is one of
+    /// <see cref="PushUnavailableCodes"/>, with no entries.
+    /// </summary>
+    private async Task<(string? Refused, IReadOnlyList<ConfigEntry> Entries, ConfigFacts? Config)> ScanUserConfigurationAsync(string git, CommitPlace place, CancellationToken cancellationToken)
+    {
+        if (!SamePath(place.GitDirectory, place.CommonDirectory) && !LinkIntactAt(place))
+        {
+            return (PushUnavailableCodes.RepositoryUnsupported, [], null);
+        }
+
+        GitRun scanned = await _runner.RunAsync(
+            git, "config_scan", GitCommands.ConfigScanWithOriginsAt(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        if (!scanned.Succeeded)
+        {
+            return (scanned.TimedOut ? PushUnavailableCodes.TimedOut : PushUnavailableCodes.RepositoryUnsupported, [], null);
+        }
+
+        IReadOnlyList<ConfigEntry> entries = GitConfigScan.Entries(scanned.Output, withOrigins: true);
+        ConfigFacts config = GitConfigScan.Parse(entries);
+        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers
+            || await Task.Run(() => ConfigReachesTree(entries, place), cancellationToken).ConfigureAwait(false))
+        {
+            return (PushUnavailableCodes.RepositoryUnsupported, [], null);
+        }
+
+        return (null, entries, config);
     }
 
     /// <summary>
     /// Where a push to <paramref name="remote"/> really goes (infosec over feature 0035, M-2 and L-4): every effective push URL, read
     /// locally. A folder inside the work tree (whose receive hooks would run whatever the hooks answer) or an <c>ext::</c> command that
     /// reaches into it is refused; otherwise the hosts, distinct and joined, and whether one is a folder on this computer. The URLs are
-    /// never logged or kept. On failure, the unavailable code and a null place.
+    /// never logged or kept; with exactly one, its parts are handed on in memory (<see cref="PushDestination.Address"/>). On failure, the
+    /// unavailable code and a null place.
     /// </summary>
     private async Task<(string? Code, PushWhere? Where)> PushWhereAsync(string git, CommitPlace place, string remote, CancellationToken cancellationToken)
     {
@@ -312,7 +334,9 @@ public sealed partial class GitTool
 
         PushWhere[] places = [.. urls.Select(PushUrls.Where)];
         string[] hosts = [.. places.Select(each => each.Host).OfType<string>().Distinct(StringComparer.Ordinal)];
-        return (null, new PushWhere(hosts.Length == 0 ? null : string.Join(", ", hosts), places.Any(each => each.LocalFolder)));
+        // Feature 0036, AC-1: the one push URL's parts, for a host adapter; none when the push goes to several places.
+        PushAddress? address = urls.Length == 1 ? PushUrls.Address(urls[0]) : null;
+        return (null, new PushWhere(hosts.Length == 0 ? null : string.Join(", ", hosts), places.Any(each => each.LocalFolder), address));
     }
 
     /// <summary>

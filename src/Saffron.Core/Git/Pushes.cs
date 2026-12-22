@@ -37,8 +37,33 @@ public sealed record PushDestination(string Remote, string Branch, string Destin
     /// <summary>A push URL is a folder on this computer: a local path or <c>file://</c>, outside the work tree.</summary>
     public bool LocalFolder { get; init; }
 
+    /// <summary>
+    /// The one effective push URL's scheme, host, port and path (feature 0036, AC-1; ADR 0076, point 2), for a host adapter to read the
+    /// repository from. Held in memory only: never stored or logged. Null when there are several push URLs, or the one is a folder on
+    /// this computer, a remote helper's (<c>ext::</c> among them), or not a plain address (no host, a query or a fragment).
+    /// </summary>
+    public PushAddress? Address { get; init; }
+
     /// <summary>Something to push, as far as Saffron can tell without the network: ahead of the remote's copy, or no copy known yet.</summary>
     public bool SomethingToPush => !DestinationKnown || CommitsAhead > 0;
+}
+
+/// <summary>
+/// Where the one effective push URL points (feature 0036, AC-1; ADR 0076, point 2), with any user name and password dropped. Held in
+/// memory only: never stored or logged, and <see cref="ToString"/> leaves the path out.
+/// </summary>
+/// <param name="Scheme">
+/// The URL's scheme, lower case (<c>https</c>, <c>ssh</c>, …); <c>ssh</c> for git's scp-like form <c>[user@]host:path</c>.
+/// </param>
+/// <param name="Host">The host, lower case, as <see cref="PushDestination.Host"/> names it.</param>
+/// <param name="Port">The port the URL names; null when it names none.</param>
+/// <param name="Path">
+/// The path on the host as written, without the one <c>/</c> that ends the authority of a URL with a scheme (so
+/// <c>https://github.com/o/r.git</c> and <c>git@github.com:o/r.git</c> both give <c>o/r.git</c>). Percent-escapes are kept as written.
+/// </param>
+public sealed record PushAddress(string Scheme, string Host, int? Port, string Path)
+{
+    public override string ToString() => $"PushAddress {{ Scheme = {Scheme}, Host = {Host} }}";
 }
 
 /// <summary>What reading a place's push destination came to (feature 0035, AC-5).</summary>

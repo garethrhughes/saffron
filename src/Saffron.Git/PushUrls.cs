@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
+using Saffron.Core.Git;
 
 namespace Saffron.Git;
 
 /// <summary>Where one push URL goes: its host, lower case, with no user name or port; or a folder on this computer.</summary>
-internal sealed record PushWhere(string? Host, bool LocalFolder);
+/// <param name="Address">For a remote with exactly one push URL, that URL's <see cref="PushUrls.Address"/>; otherwise null.</param>
+internal sealed record PushWhere(string? Host, bool LocalFolder, PushAddress? Address = null);
 
 /// <summary>
 /// Reads a push URL as <c>remote get-url --push</c> prints it (infosec over feature 0035, M-2 and L-4), by git's own rules: a
@@ -48,6 +50,64 @@ internal static partial class PushUrls
         string before = url[..url.IndexOf(':', StringComparison.Ordinal)];
         return new PushWhere(HostOf(before[(before.LastIndexOf('@') + 1)..].Trim('[', ']')), false);
     }
+
+    /// <summary>
+    /// The scheme, host, port and path of a push URL (feature 0036, AC-1), for a host adapter to read the repository from; any user name and
+    /// password dropped. Null for a folder on this computer, a remote helper's URL (<c>ext::</c> among them), a URL with a query or a
+    /// fragment, one whose host is not plainly a host name or an address, or whose port is not a port.
+    /// </summary>
+    public static PushAddress? Address(string url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (url.Length == 0 || Helper(url) is not null || LocalPath(url) is not null || url.IndexOfAny(['?', '#']) >= 0)
+        {
+            return null;
+        }
+
+        int scheme = url.IndexOf(SchemeMark, StringComparison.Ordinal);
+        if (scheme >= 0)
+        {
+            string rest = url[(scheme + SchemeMark.Length)..];
+            int slash = rest.IndexOf('/', StringComparison.Ordinal);
+            string authority = slash < 0 ? rest : rest[..slash];
+            string path = slash < 0 ? string.Empty : rest[(slash + 1)..];
+            return Address(url[..scheme].ToLowerInvariant(), authority[(authority.LastIndexOf('@') + 1)..], path);
+        }
+
+        // git's scp-like form, [user@]host:path, which is ssh.
+        int colon = url.IndexOf(':', StringComparison.Ordinal);
+        string before = url[..colon];
+        return Address(SshScheme, before[(before.LastIndexOf('@') + 1)..], url[(colon + 1)..], scpLike: true);
+    }
+
+    private const string SshScheme = "ssh";
+    private const int MostPort = 65535;
+
+    /// <param name="authority">The host, an address in brackets, either with <c>:port</c>; the user name already dropped.</param>
+    private static PushAddress? Address(string scheme, string authority, string path, bool scpLike = false)
+    {
+        string hostPart = authority;
+        string? portText = null;
+        int close = authority.StartsWith('[') ? authority.IndexOf(']', StringComparison.Ordinal) : -1;
+        int colon = authority.IndexOf(':', close + 1);
+        if (colon >= 0)
+        {
+            hostPart = authority[..colon];
+            portText = authority[(colon + 1)..];
+        }
+
+        string? host = HostOf(hostPart);
+        if (!Transport().IsMatch(scheme) || host is null || (portText is not null && (scpLike || !IsPort(portText))))
+        {
+            return null;
+        }
+
+        return new PushAddress(scheme, host, portText is null ? null : int.Parse(portText, System.Globalization.CultureInfo.InvariantCulture), path);
+    }
+
+    private static bool IsPort(string text) =>
+        text.Length is > 0 and <= 5 && text.All(char.IsAsciiDigit) && int.Parse(text, System.Globalization.CultureInfo.InvariantCulture) is > 0 and <= MostPort;
+
 
     /// <summary>The folder a local push URL names, as written (relative to where git runs, the work tree's top); null for any other URL.</summary>
     public static string? LocalPath(string url)
