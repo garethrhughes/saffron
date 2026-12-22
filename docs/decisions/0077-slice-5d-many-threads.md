@@ -1,0 +1,117 @@
+# 0077. Slice 5d: the running cap, the queue, All threads, and notifications
+
+**Status:** Accepted. The owner (Gareth Hughes) answered 5d's two questions on 2026-12-22:
+- "Run at once", for a message or Retry on an existing thread at rest while the cap is full (point 3);
+- "Start by themselves", for threads still queued when Saffron was quit (point 8).
+
+The rest builds on settled records (0011, 0063 row 5d and point 7, the `WsAll` and `SettingsGeneral` frames) or is accepted on
+record ([0042](0042-what-comes-to-the-owner.md)). One point is open with the owner: point 11's way back to All threads.
+Not built yet.
+**Amends:**
+- [0011](0011-thread-model.md): only a new thread queues. A thread that has begun never waits for a slot, so the cap can be passed.
+- Feature 0001, decision A-16: Saffron opens on All threads, not on the last thread (as [0063](0063-slice-5-in-four-parts.md) row 5d
+  already says).
+- Feature 0003, O-7 and DQ-40: a notification may carry the thread's title and state (0063 point 7), with point 13's limit.
+
+**Builds on:** [0034's card](0074-project-commands-with-no-wiring.md) (a thread held before its first step),
+[0070](0070-a-small-model-names-each-thread.md) (short titles), [0056](0056-tests-wait-on-definite-signals.md) (tests wait on signals).
+**Brief:** [feature 0037](../features/0037-slice-5d-many-threads.md). **PIA:** [0006](../privacy/0006-thread-titles-in-notifications.md).
+
+## Context
+
+Today every start runs at once. `ThreadState.Queued` exists in the enum, the database's CHECK and a few guards, but nothing enters
+it. A working thread is one whose `State` is `Working`, and that state is written in about a dozen places. Saffron opens on the last
+thread; there is no screen that shows them all. A notification says only "An agent is waiting for you.", is sent only when a thread
+needs the user, and clicking it does nothing: `app.open-thread` was never registered.
+
+## Decision
+
+### The cap and the queue
+
+1. **The cap counts threads whose state is `working`.** `needs_you` holds no slot (0011), nor does any thread at rest. A title call
+   and a commit-message draft are not threads and are not counted. The default is 2.
+2. **A new thread takes a slot or waits in `queued`.** It takes one only when a slot is free and nothing is already queued, so a new
+   thread never passes an older one. The order is the thread's `created_at`, then its id.
+3. **Everything else runs at once, even over the cap** (owner, "Run at once"): a message, Retry, Run it again, and any answer (an
+   approval, a gate, rounds, a publish step). While the count is at or over the cap, nothing leaves the queue.
+4. **The project-commands card comes before the queue** (0074 point 7). A thread that asks starts in `needs_you` and takes no slot. Its
+   answer begins the first step at once, as 0011 says of every answered thread. It does not join the queue.
+5. **One place decides who has a slot.** A new `RunSlots` in Core, with its own lock, holds the set of threads working and the queue.
+   - `Claim(thread)` decides in one step: a slot, or a place in the queue. It is called before the thread is written, because a thread
+     is in the catalog only after its write; counting the catalog would let two starts both see the last free slot.
+   - A slot follows the state. The setter of `ThreadEntry.State` tells `RunSlots`, so every present and later writer of the state,
+     an undo after a refused write included, takes or frees the slot without a call of its own to forget.
+   - Its lock is a leaf: nothing else is locked while it is held.
+6. **A queued thread has begun nothing.** The start follows `HoldForCommands`: one flushed write holds the thread, its copies, its
+   workspace, the user's message, `draft` to `queued`, and the walk to its first step. No `step_started`, no turn, no
+   provider call for the thread's work. The worktree is made at the start, so the base is the one shown when the user pressed Start. The
+   title call runs at the start, as today.
+7. **One loop starts queued threads.** It wakes when a slot is freed, the cap is raised, a thread is queued, the engine becomes ready, or
+   the provider's block changes. Each pass claims for the oldest, checks the provider and the folder as `ContinueAsync` does, and
+   begins the step at the cursor with `queued` to `working` and `step_started` in one write.
+   - **The provider is blocked** (signed out, a locked keyring, an untrusted CLI): every queued thread would meet the same block, so the
+     queue holds. The threads stay `queued`, and the row says what it waits for. Nothing fails.
+   - **The thread's own folder is blocked** (the project moved, the worktree is gone): that thread becomes `failed` with
+     `WorkspaceMissing`, and the next one is tried.
+   - **The write is refused:** the thread stays `queued` and is tried at the next wake, not in a tight loop.
+8. **After a restart, queued threads start by themselves** (owner), oldest first, as slots allow. The store already says `queued`, so
+   nothing is recovered. The first pass runs after the engine is ready. A quit leaves queued threads as they are.
+9. **Start now** begins one queued thread, over the cap if need be, once. The cap does not change. A start by the loop and by Start now
+   meet under the thread's lock, and only one of them begins it. A blocked provider refuses, with the composer's own reason.
+10. **A queued thread takes no message and cannot be paused.** The composer refuses with a new block, `Queued`. The ways out are Start now,
+    its turn coming, and Delete, which removes it like any thread at rest (`WsStates`). A stop would leave an agent thread at rest whose
+    first message was never sent.
+
+### All threads
+
+11. **All threads is a selection of its own** (`AllThreadsSelected`). Saffron opens on it, and it is what a deleted selection becomes. With
+    no threads at all, the new-thread form opens instead, as now. The remembered selection (`workspace.selection`) is no longer
+    written or read, and is removed. *Provisional, with the owner:* pressing Workspace in the rail while already in the Workspace goes to
+    All threads; from another destination it returns to what was open. The top bar's pill still opens the next waiting thread (item 19).
+12. **The groups are Needs you, Working, Queued, Done**, in that order, an empty one hidden (`WsAll`).
+
+    | Group | States | Order | Button |
+    |---|---|---|---|
+    | Needs you | `needs_you`, then `failed` and `stopped` ("Shown like failed", `WsStates`) | waiting longest first, then latest first | Review; Retry when the failure can be retried; otherwise Open |
+    | Working | `working` | latest first | Open |
+    | Queued | `queued` | oldest first | Start now |
+    | Done | `done` | latest first | Open |
+
+    The pill still counts `needs_you` only.
+
+### Notifications
+
+13. **A notification is sent when a thread comes to need the user, finishes, or fails**, while the window is not focused. Its title is
+    the thread's title, and its body is one fixed sentence for the state. A workflow sends one at its end, not one per step.
+    `stopped` and `queued` send none.
+    - **A title that is still the task's first line is never sent.** Until the small model has named the thread (or if it never does),
+      the notification says "Saffron" and the sentence only. The first line is task text, which 0063 point 7 forbids. This is stricter
+      than what the owner accepted, so it is on record. A new column, `thread.title_source`, says which title it is; existing threads
+      count as first-line, because nothing recorded otherwise.
+14. **Clicking a notification opens its thread.** The Linux head registers `open-thread`, taking a string, beside
+    `Gtk4SingleInstance`'s present action. Any program on the user's session bus can activate it, so it does one thing only: present the
+    window and select the thread with that id. An id that is not a thread's is ignored. It never starts, answers or changes anything.
+15. **A thread's notification is withdrawn** when it is answered, runs again, is opened, or is deleted.
+
+### Settings
+
+16. **The cap is `threads.running_cap`** in the user's settings: 1 to 10, default 2, and 2 when missing or unreadable. It is edited in
+    Settings, General ("Threads running at once", `SettingsGeneral`). Raising it starts queued threads at once; lowering it stops nothing.
+    General also gets "Send a notification" (`notifications.enabled`, on at first). Its other rows are not drawn until they are built.
+
+## Consequences
+
+- Slice 5's exit, second half: two threads run while a third waits.
+- Agents can begin working, and using tokens, as Saffron opens, with no press. The owner chose this. Those runs have only the permissions
+  any new thread has, and stop at the same cards.
+- The cap limits what starts, not what runs: several answered threads can work at once.
+- A queued worktree thread works from the base as it was when Start was pressed.
+- A thread's short title can show on a lock screen (PIA 0006). The switch in point 16 turns that off.
+
+## Alternatives considered
+
+- **Counting working threads in the catalog at each start:** two starts at once would both pass (point 5).
+- **A full turn that waits for its slot before running:** its `step_started` would already be written, so a restart would read it as cut off
+  and fail it. Holding before anything begins needs no recovery.
+- **Failing queued threads when the provider is blocked:** a keyring still locked at launch would fail the whole queue.
+- **Queueing messages and Retry too:** offered to the owner, who chose "Run at once".
