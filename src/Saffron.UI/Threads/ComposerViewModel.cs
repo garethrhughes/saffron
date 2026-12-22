@@ -221,6 +221,18 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public string RunAgainText { get; } = RunSentences.RunItAgain;
 
+    /// <summary>Start now, on the same line of a queued thread (feature 0037, AC-13; DQ-264, provisional). Set by the thread.</summary>
+    public IAsyncRelayCommand? StartNowCommand { get; init; }
+
+    /// <summary>The thread waits in the queue. Its line keeps Start now whatever the block, so a refused one can be pressed again.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersStartNow))]
+    public partial bool IsQueued { get; set; }
+
+    public bool OffersStartNow => IsQueued && StartNowCommand is not null;
+
+    public string StartNowText { get; } = RunSentences.StartNow;
+
     private IReadOnlyList<ComposerChip> _chips = [];
 
     /// <summary>The form's own say over a chip as drawn: the new thread's chosen agent, its model and its menu (feature 0007, section 5).</summary>

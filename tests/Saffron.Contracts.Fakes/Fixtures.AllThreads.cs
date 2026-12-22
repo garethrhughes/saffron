@@ -8,6 +8,15 @@ public static partial class Fixtures
 {
     public const string WsAll = "WsAll";
 
+    /// <summary>All threads with no done thread, drawn with the Done filter chosen (DQ-262).</summary>
+    public const string AllThreadsEmpty = "all-threads-empty";
+
+    /// <summary>The frame's queued thread, open (AC-13; DQ-264).</summary>
+    public const string ThreadQueued = "thread-queued";
+
+    /// <summary>docs/design/SettingsGeneral.dc.html: Settings, General (AC-16).</summary>
+    public const string SettingsGeneral = "SettingsGeneral";
+
     private const string AllThreadsCommand = "npm install --save-dev msw";
 
     public static readonly ThreadId CoverPhotoThread = new("fixture-cover-photo");
@@ -43,6 +52,20 @@ public static partial class Fixtures
             new ThreadRowChanged(new ThreadRow(WorkflowFileThread, rows[3].Title, rows[3].State, rows[3].Reason), ProjectSaffron, 1),
             new NeedsYouChanged([MainThread]));
         world.Workspace.PublishAllThreads(new AllThreadsReset(rows, RunSettings.DefaultCap));
+        return world;
+    }
+
+    private static FakeWorld WithNoneDone(TimeProvider? time)
+    {
+        FakeWorld world = WithAllThreads(time);
+        world.Workspace.PublishAllThreads(new AllThreadsRowRemoved(PrintOrderThread));
+        return world;
+    }
+
+    private static FakeWorld WithQueuedThreadOpen(TimeProvider? time)
+    {
+        FakeWorld world = WithAllThreads(time);
+        world.Workspace.Publish(new SelectionChanged(new ThreadSelected(QueuedThread)));
         return world;
     }
 

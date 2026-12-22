@@ -1,0 +1,178 @@
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.UI.Settings;
+using Saffron.UI.Shell;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Workspace;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0037, AC-10 and AC-12: getting to All threads and away from it (ADR 0077, point 11; the way back is DQ-263, provisional).</summary>
+public sealed class AllThreadsNavigationTests
+{
+    private sealed class Chrome : Saffron.Contracts.Windowing.IWindowChrome
+    {
+        public bool DrawsWindowControls => true;
+
+        public void Minimise()
+        {
+        }
+
+        public void ToggleMaximise()
+        {
+        }
+
+        public void Close()
+        {
+        }
+    }
+
+    private static async Task<ShellViewModel> StartAsync(Harness harness)
+    {
+        ShellViewModel shell = harness.Ui.Run(() => new ShellViewModel(new Chrome(), new TestKeyboard()));
+        AppSession session = new(harness.World.Host, harness.Ui, shell, () =>
+            new SessionViewModels(harness.Providers, new WorkspaceViewModel(harness.World.Workspace, harness.Services, harness.Folders), new SettingsViewModel(harness.Providers)));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is not null);
+        return shell;
+    }
+
+    private static void Press(Harness harness, ShellViewModel shell, RailDestination destination) => harness.Ui.Post(() =>
+    {
+        RailItem item = shell.Destinations.Concat(shell.BottomDestinations).Single(candidate => candidate.Destination == destination);
+        item.SelectCommand.Execute(item);
+    });
+
+    [Fact]
+    public async Task The_selection_all_threads_shows_the_screen_with_its_rows()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsAll)!);
+
+        ShellViewModel shell = await StartAsync(harness);
+        WorkspaceViewModel workspace = shell.Workspace!;
+        await harness.Ui.Until(() => workspace.AllThreads.HasCap);
+
+        harness.Ui.Run(() => (workspace.IsAllThreads, workspace.IsThread, workspace.IsNewThread)).ShouldBe((true, false, false));
+        harness.Ui.Run(() => workspace.AllThreads.Rows.Count).ShouldBe(10);
+        harness.Ui.Run(() => workspace.AllThreads.Rows.Rows.OfType<AllThreadsThread>().First().Project).ShouldBe("saffron");
+        harness.Ui.Run(() => shell.WindowTitle).ShouldBe(ShellViewModel.AppName);
+    }
+
+    [Fact]
+    public async Task Workspace_pressed_while_in_the_workspace_goes_to_all_threads()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        ShellViewModel shell = await StartAsync(harness);
+
+        Press(harness, shell, RailDestination.Workspace);
+        await harness.Ui.Until(() => shell.Workspace!.IsAllThreads);
+
+        harness.World.Workspace.Selections.ShouldBe([new AllThreadsSelected()]);
+    }
+
+    [Fact]
+    public async Task Workspace_pressed_from_another_destination_returns_to_what_was_open()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        ShellViewModel shell = await StartAsync(harness);
+
+        Press(harness, shell, RailDestination.Settings);
+        Press(harness, shell, RailDestination.Workspace);
+        harness.Ui.Run(() => (shell.ShowsWorkspace, shell.Workspace!.IsThread)).ShouldBe((true, true));
+
+        // The next press is the first that asks the engine for anything.
+        Press(harness, shell, RailDestination.Workspace);
+        await harness.Ui.Until(() => shell.Workspace!.IsAllThreads);
+        harness.World.Workspace.Selections.ShouldBe([new AllThreadsSelected()]);
+    }
+
+    [Fact]
+    public async Task With_no_threads_workspace_pressed_again_stays_on_the_new_thread_form()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.FirstRun)!);
+        ShellViewModel shell = await StartAsync(harness);
+
+        await harness.Ui.RunAsync(() => shell.Workspace!.ShowAllThreadsAsync());
+
+        harness.Ui.Run(() => shell.Workspace!.IsNewThread).ShouldBeTrue();
+        harness.World.Workspace.Selections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_row_opens_its_thread_and_the_rail_comes_back_with_the_filter_kept()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsAll)!);
+        ShellViewModel shell = await StartAsync(harness);
+        WorkspaceViewModel workspace = shell.Workspace!;
+        await harness.Ui.Until(() => workspace.AllThreads.HasCap);
+        harness.Ui.Post(() => workspace.AllThreads.Filters[1].SelectCommand.Execute(workspace.AllThreads.Filters[1]));
+
+        await harness.Ui.RunAsync(() => workspace.AllThreads.Rows.Rows.OfType<AllThreadsThread>().First().OpenCommand.ExecuteAsync(null));
+        await harness.Ui.Until(() => workspace.IsThread);
+        harness.Ui.Run(() => workspace.OpenThread!.Id).ShouldBe(Fixtures.MainThread);
+
+        Press(harness, shell, RailDestination.Workspace);
+        await harness.Ui.Until(() => workspace.IsAllThreads);
+        harness.Ui.Run(() => workspace.AllThreads.Filter).ShouldBe(AllThreadsFilter.NeedsYou);
+    }
+
+    [Fact]
+    public async Task All_threads_reads_the_engines_rows_only_while_it_is_shown()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsAll)!);
+        ShellViewModel shell = await StartAsync(harness);
+        WorkspaceViewModel workspace = shell.Workspace!;
+        await harness.Ui.Until(() => workspace.AllThreads.HasCap);
+
+        await harness.World.Workspace.SelectAsync(new ThreadSelected(Fixtures.MainThread), TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => workspace.IsThread);
+        await harness.World.Workspace.AllThreadsLeft.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        harness.World.Workspace.PublishAllThreads(new RunningCapChanged(7));
+        harness.Ui.Run(() => workspace.AllThreads.CapText).ShouldBe("2");
+
+        await harness.World.Workspace.SelectAsync(new AllThreadsSelected(), TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => workspace.AllThreads.CapText == "7");
+    }
+
+    [Fact]
+    public async Task The_waiting_list_the_pill_uses_orders_all_threads_too()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsAll)!);
+        ShellViewModel shell = await StartAsync(harness);
+        WorkspaceViewModel workspace = shell.Workspace!;
+        await harness.Ui.Until(() => workspace.AllThreads.HasCap);
+
+        harness.World.Workspace.Publish(new NeedsYouChanged([Fixtures.CoverPhotoThread, Fixtures.MainThread]));
+        await harness.Ui.Until(() => workspace.NeedsYouCount == 2);
+
+        harness.Ui.Run(() => workspace.AllThreads.Rows.Rows.OfType<AllThreadsThread>().First().Id).ShouldBe(Fixtures.CoverPhotoThread);
+    }
+
+    [Fact]
+    public async Task The_headers_new_thread_opens_the_scratchpad_form()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsAll)!);
+        ShellViewModel shell = await StartAsync(harness);
+
+        harness.Ui.Post(() => shell.Workspace!.AllThreads.NewThreadCommand.Execute(null));
+        await harness.Ui.Until(() => shell.Workspace!.IsNewThread);
+
+        harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ScratchpadSource())]);
+    }
+
+    [Fact]
+    public async Task An_open_thread_that_goes_gives_way_to_all_threads()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        ShellViewModel shell = await StartAsync(harness);
+        WorkspaceViewModel workspace = shell.Workspace!;
+
+        harness.Ui.Post(() => workspace.OpenThread!.Apply(new ThreadDeltaBatch([new ThreadRemoved()])));
+        await harness.Ui.Until(() => workspace.IsAllThreads);
+
+        harness.World.Workspace.Selections.ShouldBe([new AllThreadsSelected()]);
+    }
+}

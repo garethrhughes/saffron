@@ -51,7 +51,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _windowChrome = windowChrome;
         _clipboard = clipboard;
         CommandBarShortcut = keyboard.Describe(CommandBarChord);
-        RelayCommand<RailItem> select = new(item => Go(item!.Destination));
+        RelayCommand<RailItem> select = new(item => PressRail(item!.Destination));
         Destinations =
         [
             new RailItem(RailDestination.Workspace, "Workspace", IconPaths.Workspace, select),
@@ -270,6 +270,21 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         Settings?.Select(SettingsViewModel.ProvidersSection);
         Go(RailDestination.Settings);
+    }
+
+    /// <summary>
+    /// A destination pressed in the rail. The way back to All threads (feature 0037, ADR 0077 point 11): Workspace pressed while
+    /// already in the Workspace. Provisional (DQ-263), and only here: another way in calls <see cref="WorkspaceViewModel.ShowAllThreadsAsync"/>.
+    /// </summary>
+    private void PressRail(RailDestination destination)
+    {
+        if (destination == RailDestination.Workspace && ShowsWorkspace)
+        {
+            _ = Workspace?.ShowAllThreadsAsync();
+            return;
+        }
+
+        Go(destination);
     }
 
     /// <summary>

@@ -126,7 +126,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync), StartNowCommand = new AsyncRelayCommand(StartNowAsync) };
 
         // Feature 0031, AC-6: Remove in the permission chip's list withdraws the allowance; the engine's composer state follows.
         Composer.WithdrawAllowance = allowance => Task.Run(() => _services.Threads.WithdrawAllowanceAsync(Id, allowance, CancellationToken.None));
@@ -285,8 +285,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public partial string LocationLabel { get; private set; } = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsActivityDot))]
+    [NotifyPropertyChangedFor(nameof(ShowsActivityDot), nameof(IsQueued))]
     public partial ThreadState State { get; private set; }
+
+    /// <summary>The thread waits for a free slot (feature 0037, AC-13).</summary>
+    public bool IsQueued => State == ThreadState.Queued;
 
     /// <summary>
     /// The header's status while the thread works (ThreadSingle, DQ-17): "Thinking" until a reply's first text or tool
@@ -781,7 +784,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         if (State != ThreadState.Working)
         {
-            ActivityText = State == ThreadState.NeedsYou && _heldAtPublish ? CommitSentences.HeldPublish : string.Empty;
+            ActivityText = State switch
+            {
+                ThreadState.NeedsYou when _heldAtPublish => CommitSentences.HeldPublish,
+                ThreadState.Queued => RunSentences.Queued,
+                _ => string.Empty,
+            };
             return;
         }
 
@@ -1252,6 +1260,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         });
     }
 
+    /// <summary>Start now (feature 0037, AC-5): begins over the cap. A refusal is said above the composer; busy means the queue began it first.</summary>
+    private async Task StartNowAsync()
+    {
+        SendBlock block = await Task.Run(() => _services.Threads.StartNowAsync(Id, CancellationToken.None)).ConfigureAwait(false);
+        if (block is not (SendBlock.None or SendBlock.ThreadBusy))
+        {
+            _services.Ui.Post(() => Composer.Block = block);
+        }
+    }
+
     private async Task SendMessageAsync(string text)
     {
         SendBlock block = await Task.Run(() => _services.Threads.SendAsync(Id, text, CancellationToken.None)).ConfigureAwait(false);
@@ -1322,6 +1340,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         bool heldBefore = _heldAtPublish;
         _heldAtPublish = header.State == ThreadState.NeedsYou && (header.Reason == ThreadStateReason.HeldPublish || header.PublishStep is not null);
         State = header.State;
+        Composer.IsQueued = IsQueued;
         CanPause = header.CanPause;
         if (header.Location.Workspace != WorkspaceKind.Scratchpad && (first || before != header.State || heldBefore != _heldAtPublish))
         {

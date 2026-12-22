@@ -1,0 +1,131 @@
+{
+ "frame": "ThreadQueued",
+ "note": "Feature 0037. Regression guard measured from the app, not a designer frame. A queued thread's own view (DQ-264, provisional): Queued in the header, the line above the composer and Start now beside it. The composer's input settles at 22 or 26 px from run to run (issue #7), so its height, the transcript's, and Start now's own y are not compared: Start now is placed against the input.",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Projects and threads"
+  },
+  {
+   "id": "p:Workspace"
+  },
+  {
+   "id": "span:Needs you"
+  },
+  {
+   "id": "span:Working"
+  },
+  {
+   "id": "button:Open folder"
+  },
+  {
+   "id": "button:Provider footer"
+  },
+  {
+   "id": "span:Connected"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:thread"
+  },
+  {
+   "id": "h1:thread-title"
+  },
+  {
+   "id": "span:thread-activity"
+  },
+  {
+   "id": "button:Changes"
+  },
+  {
+   "id": "button:More"
+  },
+  {
+   "id": "list:transcript",
+   "compare": [
+    "x",
+    "y",
+    "w"
+   ]
+  },
+  {
+   "id": "button:Start now",
+   "anchor": "input:#dr-msg"
+  },
+  {
+   "id": "input:#dr-msg",
+   "compare": [
+    "x",
+    "w"
+   ]
+  },
+  {
+   "id": "button:developer"
+  },
+  {
+   "id": "button:sonnet"
+  },
+  {
+   "id": "button:Ask before edits"
+  },
+  {
+   "id": "button:Send"
+  }
+ ]
+}

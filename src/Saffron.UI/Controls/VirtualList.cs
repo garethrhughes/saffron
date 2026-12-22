@@ -85,7 +85,11 @@ public sealed class VirtualList : ScrollView
     internal Action<Action>? Post { get; set; }
 
     /// <summary>The list that answers Page Up, Page Down, Home and End: the last one shown that asked to.</summary>
-    public static VirtualList? KeyTarget { get; private set; }
+    public static VirtualList? KeyTarget => Shown.Count > 0 ? Shown[^1] : null;
+
+    // The lists that take the paging keys and are shown, the last one shown at the end: when it is hidden (All threads left for
+    // a thread, feature 0037) the one before it answers again. UI thread only.
+    private static readonly List<VirtualList> Shown = [];
 
     /// <summary>How many times a row view was measured, for the test that a closed block is not measured again.</summary>
     public int MeasureCount { get; private set; }
@@ -141,6 +145,15 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>Set for rows of one height: none is ever measured.</summary>
     public double FixedRowHeight { get; set; } = -1;
+
+    /// <summary>
+    /// Set for a list that knows each row's height without a measure (All threads' headings and rows, feature 0037, AC-12): the
+    /// heights are exact, fractions included, so every row's place is right before its view exists. No row is measured for its height.
+    /// </summary>
+    public Func<object, double>? RowHeight { get; set; }
+
+    /// <summary>True when each row's height is given, one for all or one per row, so none is measured to learn it.</summary>
+    private bool KnowsHeights => FixedRowHeight > 0 || RowHeight is not null;
 
     /// <summary>Empty space above the first row.</summary>
     public double TopInset { get; set; }
@@ -262,13 +275,10 @@ public sealed class VirtualList : ScrollView
         base.OnPropertyChanged(propertyName);
         if (propertyName == nameof(IsVisible) || propertyName == nameof(Window))
         {
+            Shown.Remove(this);
             if (TakesPagingKeys && IsVisible && Window is not null)
             {
-                KeyTarget = this;
-            }
-            else if (ReferenceEquals(KeyTarget, this))
-            {
-                KeyTarget = null;
+                Shown.Add(this);
             }
         }
     }
@@ -300,6 +310,7 @@ public sealed class VirtualList : ScrollView
     {
         _layout = new VirtualListLayout(RowEstimate, Overscan) { FixedRowHeight = FixedRowHeight > 0 ? FixedRowHeight : null, FollowsTail = FollowsTail };
         _layout.Reset(Source?.Count ?? 0);
+        TakeKnownHeights(0, _layout.Count);
         ReleaseAll();
         _restore = null;
         if (!FollowsTail && (ScrollY > 0 || ScrollX > 0))
@@ -319,9 +330,12 @@ public sealed class VirtualList : ScrollView
             _pinnedIndex += count;
         }
 
-        // A page prepended above the view must not move what the view shows.
-        RowAnchor? anchor = _layout.StickToBottom ? null : Place().After(index, count);
+        // A page prepended above the view must not move what the view shows. A list read from its top and still there stays
+        // there instead: a row that comes in first (All threads' newest waiting thread, feature 0037) is seen.
+        bool atTop = !FollowsTail && _restore is null && ScrollY <= ScrollTolerance;
+        RowAnchor? anchor = _layout.StickToBottom || atTop ? null : Place().After(index, count);
         _layout.Insert(index, count);
+        TakeKnownHeights(index, count);
         _restore = anchor ?? _restore;
         Refresh();
     }
@@ -359,7 +373,22 @@ public sealed class VirtualList : ScrollView
     private void OnInvalidated(int index)
     {
         _layout.Invalidate(index);
+        TakeKnownHeights(index, 1);
         Refresh();
+    }
+
+    /// <summary>Gives the layout the heights <see cref="RowHeight"/> knows for <paramref name="count"/> rows from <paramref name="first"/>.</summary>
+    private void TakeKnownHeights(int first, int count)
+    {
+        if (RowHeight is not { } heightOf || Source is not { } source)
+        {
+            return;
+        }
+
+        for (int index = first; index < first + count; index++)
+        {
+            _layout.SetHeight(index, heightOf(source.RowAt(index)));
+        }
     }
 
     /// <summary>
@@ -405,18 +434,21 @@ public sealed class VirtualList : ScrollView
             TrackFocus();
             if (_measuredWidth != CanvasWidth)
             {
-                // Wrapping depends on the width: every height is stale.
+                // Wrapping depends on the width: every height is stale, but for heights that are given.
                 _measuredWidth = CanvasWidth;
-                if (FixedRowHeight > 0)
+                if (KnowsHeights)
                 {
-                    foreach (View view in _realised.Values)
+                    foreach ((object row, View view) in _realised)
                     {
-                        ((IView)view).Measure(CanvasWidth, FixedRowHeight);
+                        ((IView)view).Measure(CanvasWidth, FixedRowHeight > 0 ? FixedRowHeight : RowHeight!(row));
                     }
                 }
-                for (int index = 0; index < _layout.Count; index++)
+                else
                 {
-                    _layout.Invalidate(index);
+                    for (int index = 0; index < _layout.Count; index++)
+                    {
+                        _layout.Invalidate(index);
+                    }
                 }
             }
 
@@ -474,7 +506,7 @@ public sealed class VirtualList : ScrollView
                 _realised.Add(row, view);
             }
 
-            if (FixedRowHeight > 0 || (!isNew && !_layout.IsDirty(index)))
+            if (KnowsHeights || (!isNew && !_layout.IsDirty(index)))
             {
                 continue;
             }
@@ -577,9 +609,9 @@ public sealed class VirtualList : ScrollView
         {
             view = RowTemplate.Create(key);
             _canvas.Add(view);
-            if (FixedRowHeight > 0)
+            if (KnowsHeights)
             {
-                // No row of a fixed-height list is measured, but a view that was never measured has no desired size
+                // No row of a list that knows its heights is measured, but a view that was never measured has no desired size
                 // and its centred content is arranged at nothing: each pooled view is measured once, in the layout
                 // pass that first places it. Not now: a view just added may have no size to give yet.
                 _unmeasured.Add(view);
@@ -768,7 +800,7 @@ public sealed class VirtualList : ScrollView
 
                 double top = list.TopInset + list._layout.TopOf(index);
                 double bottom = top + list._layout.HeightOf(index);
-                if (list.FixedRowHeight > 0)
+                if (list.KnowsHeights)
                 {
                     // Rows of a fractional height (a 20.4px diff line) are placed edge to edge on whole pixels:
                     // the backend cuts an arranged size down to whole pixels (gap 3), which would leave a
@@ -779,7 +811,7 @@ public sealed class VirtualList : ScrollView
 
                 if (list._unmeasured.Remove(view))
                 {
-                    ((IView)view).Measure(rowWidth, list.FixedRowHeight);
+                    ((IView)view).Measure(rowWidth, list._layout.HeightOf(index));
                 }
 
                 ((IView)view).Arrange(new Rect(0, top, rowWidth, bottom - top));

@@ -58,6 +58,9 @@ public static class RunSentences
 
         // Feature 0036, AC-12. Provisional (DQ-257): no frame draws a thread whose worktree went when its pull request merged.
         SendBlock.WorktreeRemoved => WorktreeRemoved,
+
+        // Feature 0037, AC-13. Provisional (DQ-264): no frame draws a queued thread's own view.
+        SendBlock.Queued => QueuedThread,
         _ => null,
     };
 
@@ -67,7 +70,16 @@ public static class RunSentences
     /// </summary>
     public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval
         or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone or SendBlock.NotSaved
-        or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain or SendBlock.WorktreeRemoved);
+        or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain or SendBlock.WorktreeRemoved or SendBlock.Queued);
+
+    /// <summary>Feature 0037, AC-13. Provisional (DQ-264): the line above a queued thread's composer, beside <see cref="StartNow"/>.</summary>
+    public const string QueuedThread = "This thread is queued. It starts when a running thread finishes.";
+
+    /// <summary>Feature 0037 (WsAll): begins a queued thread now, over the cap.</summary>
+    public const string StartNow = "Start now";
+
+    /// <summary>Feature 0037, AC-13. Provisional (DQ-264): the header's word while a thread waits in the queue.</summary>
+    public const string Queued = "Queued";
 
     /// <summary>Feature 0036, AC-12. Provisional (DQ-257): the composer's line once the merge watch removed the thread's worktree.</summary>
     public const string WorktreeRemoved = "This thread's worktree was removed when its pull request merged. You can read it, but not send it more.";
@@ -658,9 +670,14 @@ public static class RunSentences
         return $"Saffron was tested with {tested}. {(older ? "An older" : "A newer")} version {Rest}";
     }
 
-    /// <summary>The line under the new-thread composer.</summary>
-    public static string RunsLine(int otherWorkingThreads) => otherWorkingThreads switch
+    /// <summary>
+    /// The line under the new-thread composer. Feature 0037, AC-9: with no free slot it says the thread would wait. Provisional
+    /// (DQ-265): no frame draws that line.
+    /// </summary>
+    public static string RunsLine(int otherWorkingThreads, bool wouldQueue = false) => otherWorkingThreads switch
     {
+        <= 0 when wouldQueue => "Waits in Queued behind the threads before it.",
+        _ when wouldQueue => "Waits in Queued until a running thread finishes.",
         <= 0 => "Runs now.",
         1 => "Runs now. One other thread is working.",
         _ => string.Create(CultureInfo.InvariantCulture, $"Runs now. {otherWorkingThreads} other threads are working."),

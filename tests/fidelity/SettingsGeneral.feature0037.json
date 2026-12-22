@@ -1,0 +1,100 @@
+{
+  "frame": "SettingsGeneral.dc.html",
+  "note": "Feature 0037, AC-16, on the SettingsGeneral fixture. The update banner, the log-in and tray rows and the Data section are not built and not drawn (DQ-267), so what is under them sits higher than in the frame: x, width and height are compared, and the notification switch from its own section's label.",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Settings sections"
+    },
+    {
+      "id": "main",
+      "reference": "main:GeneralHow Saffron starts, runs and tells you th"
+    },
+    {
+      "id": "header:general",
+      "reference": "header:GeneralHow Saffron starts, runs and tells you th"
+    },
+    {
+      "id": "h1:General"
+    },
+    {
+      "id": "h2:Running",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Fewer",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:More",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "h2:When a thread needs you",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "span:notify switch",
+      "reference": "span:#3",
+      "anchor": "h2:When a thread needs you"
+    }
+  ]
+}

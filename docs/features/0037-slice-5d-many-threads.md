@@ -142,6 +142,34 @@ Each goes through `create-feature`: the developer, then the reviewer, then infos
 
 B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a turn ends (`FinishAsync`): C merges after A.
 
+## As built: stream B (2026-12-22)
+
+Built on the fakes; the real engine's `StartNowAsync`, `ObserveAllThreadsAsync` and `RunSettings` come with stream A. The Linux head
+composes `SaffronEngine.RunSettings`.
+
+- **The way back is in one place:** `ShellViewModel.PressRail`. The screen lives as long as the window, so its filter is kept; it reads the
+  engine's rows only while it is shown.
+- **The groups are lines of one `VirtualList`,** which now can be told each row's height (`RowHeight`), so there is no box per group to
+  compare with the frame's `section`s. A list read from its top stays there when a row comes in first.
+- **Filters:** Needs you holds the failed and stopped threads too, as its group does. Queued shows only under All, which has no filter of its own.
+- **Start now that finds the thread already begun is not a refusal.** A refused Retry or Start now is said in the row's sentence until the
+  thread changes, and to a screen reader.
+- **Differs from `WsAll`:** a Done row says "Finished" where the frame says "Sent" (the row has no such fact); the side panel draws no
+  project as the open one; `Open folder` is drawn, as everywhere. An approval always "wants to run a command", as a row names no tool.
+- **Differs from `SettingsGeneral`:** only the two rows of AC-16 are drawn, so they sit higher than in the frame.
+
+Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `GeneralSettingsViewModel`:
+
+| Question | Sentences |
+|---|---|
+| DQ-260, waiting | "The agent wants to run a command"; "Waiting for your sign-off"; "... has a question for you"; "the loop stopped and asks you"; "Waiting for you" |
+| DQ-260, the rest | "Working"; "paused"; "stopped"; "stopped, ..." for each failure; "Finished"; "That didn't start. Open the thread to see why." |
+| DQ-260, a queue that is held | "Waits: ..." with: add your token in Settings; the provider didn't accept it; the keychain can't be reached, or is locked; the CLI isn't installed, or hasn't been checked; the project's folder is missing; Saffron can't start it yet |
+| DQ-262 | "Nothing needs you."; "No thread is working."; "No thread is done yet."; "No threads yet." |
+| DQ-264 | "Queued" in the header; "This thread is queued. It starts when a running thread finishes." above the composer, Start now beside it |
+| DQ-265 | "Waits in Queued until a running thread finishes."; "Waits in Queued behind the threads before it." |
+| DQ-267 | "Couldn't read these settings."; "Couldn't save the change."; the footer's "Settings, General" is text, not a link |
+
 ## Designer questions
 
 For the designer's note, DQ-260 to DQ-267. Until answered, each is provisional.

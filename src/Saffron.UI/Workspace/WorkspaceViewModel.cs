@@ -140,6 +140,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         _files = files ?? folders as IFileChooser;
         Agents = new Agents.AgentsViewModel(services, () => CurrentPlace, NewThreadWithAgentAsync, ImportFromFolderAsync, this);
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
+        AllThreads = new AllThreadsViewModel(workspace, services, thread => SelectAsync(new ThreadSelected(thread)), NewScratchpadThreadCommand);
         OpenFolderKeyCap = services.Keyboard.Describe(OpenFolderChord);
         services.Providers.Changed += OnProvidersChanged;
         services.Dialogs.PropertyChanged += OnDialogChanged;
@@ -188,12 +189,13 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     /// <summary>The side panel's lines, top to bottom.</summary>
     public ObservableCollection<SidePanelEntry> Entries { get; } = [];
 
-    /// <summary>What the main region shows: a <see cref="NewThreadViewModel"/> or a <see cref="ThreadViewModel"/>.</summary>
+    /// <summary>What the main region shows: a <see cref="NewThreadViewModel"/>, a <see cref="ThreadViewModel"/> or <see cref="AllThreads"/>.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NewThread))]
     [NotifyPropertyChangedFor(nameof(OpenThread))]
     [NotifyPropertyChangedFor(nameof(IsNewThread))]
     [NotifyPropertyChangedFor(nameof(IsThread))]
+    [NotifyPropertyChangedFor(nameof(IsAllThreads))]
     public partial object? Current { get; private set; }
 
     public NewThreadViewModel? NewThread => Current as NewThreadViewModel;
@@ -203,6 +205,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     public bool IsNewThread => Current is NewThreadViewModel;
 
     public bool IsThread => Current is ThreadViewModel;
+
+    /// <summary>All threads (feature 0037): one for the life of the window, so its filter is kept; it reads the engine only while it is shown.</summary>
+    public AllThreadsViewModel AllThreads { get; }
+
+    public bool IsAllThreads => Current is AllThreadsViewModel;
 
     /// <summary>How many threads wait on the user: the top bar's pill.</summary>
     [ObservableProperty]
@@ -548,6 +555,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     [RelayCommand]
     public Task NewScratchpadThreadAsync() => SelectAsync(new NewThreadSelected(new ScratchpadSource()));
 
+    /// <summary>All threads, when there is any; with none it stays where it is (feature 0037, ADR 0077 point 11).</summary>
+    public Task ShowAllThreadsAsync() => HasThreadOtherThan(null) ? SelectAsync(new AllThreadsSelected()) : Task.CompletedTask;
+
+    private bool HasThreadOtherThan(ThreadId? id) =>
+        _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).Any(row => row.Id != id);
+
     /// <summary>
     /// Where the Workspace is (feature 0010, AC-2): the new-thread form's place, or the project of the open thread; the
     /// Scratchpad otherwise.
@@ -592,6 +605,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         _openFolderKey?.Dispose();
         _subscription?.Dispose();
         (Current as IDisposable)?.Dispose();
+        AllThreads.Dispose();
     }
 
     /// <summary>
@@ -691,9 +705,21 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
     private void Show(WorkspaceSelection selection)
     {
-        (Current as IDisposable)?.Dispose();
+        if (Current is AllThreadsViewModel left)
+        {
+            left.Deactivate();
+        }
+        else
+        {
+            (Current as IDisposable)?.Dispose();
+        }
+
         switch (selection)
         {
+            case AllThreadsSelected:
+                Current = AllThreads;
+                AllThreads.Activate();
+                break;
             case ThreadSelected selected:
                 ThreadViewModel thread = new(_services, selected.Id, ChangesPanel) { OpenAgent = OpenAgent };
                 thread.Removed += () =>
@@ -701,7 +727,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     // The engine moves the selection when a thread goes; until that arrives, show nothing stale.
                     if (ReferenceEquals(Current, thread))
                     {
-                        _ = NewScratchpadThreadAsync();
+                        _ = HasThreadOtherThan(thread.Id) ? ShowAllThreadsAsync() : NewScratchpadThreadAsync();
                     }
                 };
                 Current = thread;
@@ -838,6 +864,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         }
 
         NewThread?.SetProjects(_snapshot.Projects);
+        AllThreads.Update(_snapshot.NeedsYou, _snapshot.Projects);
     }
 
     private SidePanelEntry ThreadEntry(SidePanelEntryKind kind, ThreadRow row, ThreadId? selected) => new(kind, row.Title, _select)

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Settings, General (docs/design/SettingsGeneral.dc.html; feature 0037, AC-16): how many threads run at once and the
+     notification switch. The frame's other rows (updates, log-in, the tray, Data) are not built and not drawn (DQ-267). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.GeneralView"
+             x:DataType="s:GeneralSettingsViewModel">
+    <ContentView.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="{x:Static d:Metrics+Providers.CardBorder}" />
+            <Setter Property="Stroke" Value="{DynamicResource Color.BorderColor}" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Providers.CardRadius}" />
+            </Setter>
+        </Style>
+    </ContentView.Resources>
+
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
+        <VerticalStackLayout Grid.Row="0" d:DesignId.Id="header:general" Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
+                             Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
+            <Label x:Name="Title" d:DesignId.Id="h1:General" Text="{Binding Title}" Style="{StaticResource Text.PageTitle}"
+                   TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" SemanticProperties.HeadingLevel="Level1" />
+            <Label Text="{Binding Subtitle}" Style="{StaticResource Text.Body}"
+                   TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+        </VerticalStackLayout>
+        <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+Providers.CardBorder}" Color="{DynamicResource Color.BorderColor}" />
+
+        <ScrollView Grid.Row="2">
+            <VerticalStackLayout x:Name="Sections" Padding="{x:Static d:Metrics+Providers.ContentPadding}" HorizontalOptions="Start"
+                                 Spacing="{x:Static d:Metrics+General.SectionGap}">
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+General.LabelGap}">
+                    <Label d:DesignId.Id="h2:Running" Text="{Binding RunningLabel}" Style="{StaticResource Text.GroupLabel}"
+                           TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                    <Border Style="{StaticResource Card}">
+                        <Grid Padding="{x:Static d:Metrics+General.RowPadding}" ColumnDefinitions="*,Auto"
+                              ColumnSpacing="{x:Static d:Metrics+General.RowGap}">
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+General.TextGap}" VerticalOptions="Center">
+                                <Label Text="{Binding CapTitle}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Label Text="{Binding CapDetail}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            </VerticalStackLayout>
+                            <Border Grid.Column="1" d:DesignId.Id="div:stepper" StrokeThickness="{x:Static d:Metrics+General.StepperBorder}"
+                                    Stroke="{DynamicResource Color.BorderColor}" VerticalOptions="Center">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+General.StepperRadius}" />
+                                </Border.StrokeShape>
+                                <HorizontalStackLayout Spacing="0">
+                                    <c:ContentButton x:Name="Fewer" Variant="Segment" d:DesignId.Id="button:Fewer"
+                                                     SemanticProperties.Description="Fewer threads running at once" SemanticProperties.Hint="{Binding CapText}"
+                                                     IsEnabled="{Binding CanDecrease}" Command="{Binding DecreaseCommand}">
+                                        <Grid WidthRequest="{x:Static d:Metrics+General.StepperButton}" HeightRequest="{x:Static d:Metrics+General.StepperButton}">
+                                            <Label Text="−" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TitleInk}"
+                                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                                        </Grid>
+                                    </c:ContentButton>
+                                    <Label Text="{Binding CapText}" Style="{StaticResource Text.StepperValue}" TextColor="{DynamicResource Color.TitleInk}"
+                                           WidthRequest="{x:Static d:Metrics+General.StepperValue}" HorizontalTextAlignment="Center" VerticalOptions="Center"
+                                           d:DesignId.Id="span:cap" />
+                                    <c:ContentButton x:Name="More" Variant="Segment" d:DesignId.Id="button:More"
+                                                     SemanticProperties.Description="More threads running at once" SemanticProperties.Hint="{Binding CapText}"
+                                                     IsEnabled="{Binding CanIncrease}" Command="{Binding IncreaseCommand}">
+                                        <Grid WidthRequest="{x:Static d:Metrics+General.StepperButton}" HeightRequest="{x:Static d:Metrics+General.StepperButton}">
+                                            <Label Text="+" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TitleInk}"
+                                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                                        </Grid>
+                                    </c:ContentButton>
+                                </HorizontalStackLayout>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+General.LabelGap}">
+                    <Label d:DesignId.Id="h2:When a thread needs you" Text="{Binding NotifyLabel}" Style="{StaticResource Text.GroupLabel}"
+                           TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                    <Border Style="{StaticResource Card}">
+                        <Grid Padding="{x:Static d:Metrics+General.RowPadding}" ColumnDefinitions="*,Auto"
+                              ColumnSpacing="{x:Static d:Metrics+General.RowGap}">
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+General.TextGap}" VerticalOptions="Center">
+                                <Label Text="{Binding NotifyTitle}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Label Text="{Binding NotifyDetail}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            </VerticalStackLayout>
+                            <c:ContentButton Grid.Column="1" Variant="Switch" d:DesignId.Id="span:notify switch" VerticalOptions="Center"
+                                             IsEnabled="{Binding CanToggle}" Command="{Binding ToggleNotificationsCommand}"
+                                             SemanticProperties.Description="{Binding NotifyTitle}" SemanticProperties.Hint="{Binding NotifyState}">
+                                <Border StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Skills.SwitchWidth}"
+                                        HeightRequest="{x:Static d:Metrics+Skills.SwitchHeight}" Padding="{x:Static d:Metrics+Skills.SwitchPadding}"
+                                        BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.SwitchRadius}" />
+                                    </Border.StrokeShape>
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding Notifies}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Primary}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+                                    <Border StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Skills.SwitchThumb}"
+                                            HeightRequest="{x:Static d:Metrics+Skills.SwitchThumb}" HorizontalOptions="Start"
+                                            BackgroundColor="{DynamicResource Color.SwitchThumb}">
+                                        <Border.StrokeShape>
+                                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.SwitchThumbRadius}" />
+                                        </Border.StrokeShape>
+                                        <Border.Triggers>
+                                            <DataTrigger TargetType="Border" Binding="{Binding Notifies}" Value="True">
+                                                <Setter Property="HorizontalOptions" Value="End" />
+                                            </DataTrigger>
+                                        </Border.Triggers>
+                                    </Border>
+                                </Border>
+                            </c:ContentButton>
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+
+                <Label Text="{Binding Problem}" IsVisible="{Binding HasProblem}" Style="{StaticResource Text.CaptionWrap}"
+                       TextColor="{DynamicResource Color.Danger}" />
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentView>

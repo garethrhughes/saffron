@@ -133,6 +133,9 @@ public static partial class Fixtures
         WsDonePullRequestFull,
         CommitRowLong,
         WsAll,
+        AllThreadsEmpty,
+        ThreadQueued,
+        SettingsGeneral,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -219,6 +222,9 @@ public static partial class Fixtures
             FileView => WithFileView(time, new FileViewText(FileViewPlan.ReplaceLineEndings("\n"), IsMarkdown: true)),
             FileViewRefused => WithFileView(time, new FileViewRefused(FileViewRefusal.OutsideThread)),
             WsAll => WithAllThreads(time),
+            AllThreadsEmpty => WithNoneDone(time),
+            ThreadQueued => WithQueuedThreadOpen(time),
+            SettingsGeneral => Connected(time, FixtureScreen.General),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
             _ => null,
         };

@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **All threads, on one screen.** Press Workspace in the rail while there to see every thread by what it needs: Needs you, Working, Queued, Done, with filters and Review, Retry, Open or Start now. A queued thread says why it waits. Settings, General sets how many run at once and notifications.
 - **Open a pull request on GitHub.** Commit and push can open one in the repository the PR switch names, with a title and body you check and edit first, as a draft if you like. Saffron watches its checks and, if asked, removes a clean worktree once it merges. Uses your token.
 - **Push a thread's branch.** The Commit panel's Push the branch pushes with your own git credentials, to the branch's upstream or only remote, never forced; off at first, then as you left it in that project. A workflow's publish step stops for you; Build with review ends with one.
 - **Projects work with no command setup.** Saffron finds a project's build, lint and test commands (.NET, npm, pnpm, yarn, Cargo, Go, pytest, make), or an agent names them, kept in Saffron. A repo's .saffron/commands.yml or an agent's list is asked to Accept once, Saffron's own too after updating.

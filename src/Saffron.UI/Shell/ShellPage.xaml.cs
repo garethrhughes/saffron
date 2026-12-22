@@ -36,14 +36,14 @@ public sealed partial class ShellPage : ContentPage
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(SettingsViewModel.IsProviders))
+        if (args.PropertyName == nameof(SettingsViewModel.IsBuilt))
         {
             Follow();
         }
     }
 
     // What XAML cannot say without a converter: the panel's design id follows the destination, and the
-    // "not built" page is shown for every Settings section but Providers.
+    // "not built" page is shown for every Settings section that has none.
     private void Follow()
     {
         if (!ReferenceEquals(_settings, _shell.Settings))
@@ -68,6 +68,6 @@ public sealed partial class ShellPage : ContentPage
         };
         DesignId.SetId(SidePanel, panel);
         SemanticProperties.SetDescription(SidePanel, panel[(panel.IndexOf(':', StringComparison.Ordinal) + 1)..]);
-        SectionNotBuilt.IsVisible = _settings is { IsProviders: false };
+        SectionNotBuilt.IsVisible = _settings is { IsBuilt: false };
     }
 }

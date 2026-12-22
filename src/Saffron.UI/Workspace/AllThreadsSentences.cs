@@ -1,0 +1,136 @@
+using System.Globalization;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.UI.Commits;
+using Saffron.UI.Threads;
+
+namespace Saffron.UI.Workspace;
+
+/// <summary>
+/// Every word All threads writes (feature 0037, AC-12). The engine sends codes, a step's number and its name; the sentence is
+/// written here. "Step 2 · developer wants to run a command", "Reply drafted, waiting to send", "Step 1 · stopped, the provider
+/// dropped out", "Step 1 · technical-writer" and "Starts when a running thread finishes" are WsAll's own; every other sentence
+/// is provisional (DQ-260), and the empty filters' are DQ-262.
+/// </summary>
+public static class AllThreadsSentences
+{
+    public const string Title = "All threads";
+    public const string Scratchpad = PlaceSentences.Scratchpad;
+
+    /// <summary>The footer, in three runs: the number between them is drawn in Geist Mono (WsAll). DQ-267: "Settings, General" is text, not a link.</summary>
+    public const string FooterLead = "Running at most ";
+
+    /// <summary>One row's sentence: a fragment with no full stop, as WsAll writes them.</summary>
+    public static string For(AllThreadsRow row, ProviderWords words)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(words);
+        return row.State switch
+        {
+            ThreadState.NeedsYou => ForWaiting(row),
+            ThreadState.Working => row.Step is { } step ? Step(step) + step.Name : RunSentences.Working,
+            ThreadState.Failed => AfterStep(row.Step, row.Failure is { } kind ? "stopped, " + ForFailure(kind, words) : "stopped"),
+            ThreadState.Stopped => AfterStep(row.Step, row.Reason == ThreadStateReason.Paused ? "paused" : "stopped"),
+            ThreadState.Queued => ForQueue(row.QueueBlock, words),
+            ThreadState.Done => "Finished",
+            _ => string.Empty,
+        };
+    }
+
+    /// <summary>What the footer says after the number.</summary>
+    public static string FooterTail(int cap) => $" {(cap == 1 ? "thread" : "threads")} at once. Change it in Settings, General.";
+
+    public static string GroupName(AllThreadsGroup group) => group switch
+    {
+        AllThreadsGroup.NeedsYou => "Needs you",
+        AllThreadsGroup.Working => RunSentences.Working,
+        AllThreadsGroup.Queued => RunSentences.Queued,
+        _ => "Done",
+    };
+
+    public static string ActionName(AllThreadsAction action) => action switch
+    {
+        AllThreadsAction.Review => "Review",
+        AllThreadsAction.Retry => RunSentences.Retry,
+        AllThreadsAction.StartNow => RunSentences.StartNow,
+        _ => "Open",
+    };
+
+    /// <summary>Provisional (DQ-262): what the list says when the filter has nothing in it.</summary>
+    public static string EmptyText(AllThreadsFilter filter) => filter switch
+    {
+        AllThreadsFilter.NeedsYou => "Nothing needs you.",
+        AllThreadsFilter.Working => "No thread is working.",
+        AllThreadsFilter.Done => "No thread is done yet.",
+        _ => "No threads yet.",
+    };
+
+    /// <summary>
+    /// Provisional (DQ-260): the row's sentence after its Retry or Start now was refused, until the thread's next change: the
+    /// composer's own words for the block, or that nothing happened.
+    /// </summary>
+    public static string ForRefusal(SendBlock block, ProviderWords words) => RunSentences.ForBlock(block, words) ?? "That didn't start. Open the thread to see why.";
+
+    private static string ForWaiting(AllThreadsRow row) => row.Reason switch
+    {
+        ThreadStateReason.Approval => Who(row.Step) + " wants to run a command",
+        ThreadStateReason.Gate => row.Step is { } gate ? Step(gate) + gate.Name + " waits for your sign-off" : "Waiting for your sign-off",
+        ThreadStateReason.Question => Who(row.Step) + " has a question for you",
+        ThreadStateReason.RoundsExhausted => AfterStep(row.Step, "the loop stopped and asks you"),
+        ThreadStateReason.HeldSend => "Reply drafted, waiting to send",
+        ThreadStateReason.HeldPublish => CommitSentences.HeldPublish,
+        _ => "Waiting for you",
+    };
+
+    private static string ForQueue(SendBlock block, ProviderWords words) => block switch
+    {
+        SendBlock.None => "Starts when a running thread finishes",
+        SendBlock.CredentialMissing => $"Waits: add your {words.Credential} in Settings",
+        SendBlock.CredentialRejected => $"Waits: {words.Provider} didn't accept your {words.Credential}",
+        SendBlock.SecretStoreUnavailable => "Waits: Saffron can't reach your keychain",
+        SendBlock.SecretStoreLocked => "Waits: your keychain is locked",
+        SendBlock.RuntimeMissing => $"Waits: {words.Runtime} isn't installed",
+        SendBlock.RuntimeNotTrusted or SendBlock.IsolationNotChecked => $"Waits: {words.Runtime} hasn't been checked",
+        SendBlock.ProjectMissing => "Waits: the project's folder is missing",
+        _ => "Waits: Saffron can't start it yet",
+    };
+
+    // After "stopped, ": short enough for the row. The thread's own card says the rest.
+    private static string ForFailure(RunErrorKind kind, ProviderWords words) => kind switch
+    {
+        RunErrorKind.CredentialMissing => $"your {words.Credential} is missing",
+        RunErrorKind.CredentialRejected => $"{words.Provider} didn't accept your {words.Credential}",
+        RunErrorKind.SecretStoreUnavailable => "Saffron can't reach your keychain",
+        RunErrorKind.RuntimeMissing => $"{words.Runtime} isn't installed",
+        RunErrorKind.RuntimeIncompatible => $"this version of {words.Runtime} doesn't work with Saffron",
+        RunErrorKind.RuntimeNotTrusted => $"{words.Runtime} hasn't been checked",
+        RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings Saffron can't check",
+        RunErrorKind.UsageLimit => "you've reached your plan's usage limit",
+        RunErrorKind.ModelUnavailable => "the model isn't available on your plan",
+        RunErrorKind.ProviderError => "the provider dropped out",
+        RunErrorKind.TimedOut => "the run stopped responding",
+        RunErrorKind.ProcessExited => "the run ended unexpectedly",
+        RunErrorKind.Interrupted => "the run was interrupted",
+        RunErrorKind.StorageFailed => "Saffron couldn't save it",
+        RunErrorKind.FolderUnsafe => "its folder holds an unsafe file",
+        RunErrorKind.SandboxUnavailable => "the sandbox couldn't run commands",
+        RunErrorKind.SandboxCheckoutGit => "commands can't run in your checkout",
+        RunErrorKind.WorkspaceMissing => "its folder was moved or deleted",
+        RunErrorKind.ClosedWhileWaiting => "Saffron was closed while it waited for you",
+        RunErrorKind.OutputInvalid => "the agent didn't return its fields",
+        RunErrorKind.AgentCopyUnreadable => "its copy of the agent can't be read",
+        RunErrorKind.WorkflowCopyUnreadable => "its copy of the workflow can't be read",
+        RunErrorKind.RoundsExhausted => "the loop used all its rounds",
+        RunErrorKind.RunDenied => "its command wasn't allowed",
+        RunErrorKind.RunFailed => "its command couldn't run",
+        RunErrorKind.ReportRefused => "its report couldn't be written",
+        _ => "the run broke",
+    };
+
+    private static string Step(AllThreadsStep step) => string.Create(CultureInfo.InvariantCulture, $"Step {step.Number} · ");
+
+    private static string Who(AllThreadsStep? step) => step is null ? "The agent" : Step(step) + step.Name;
+
+    // "Step 1 · stopped", or "Stopped" for a thread with no steps.
+    private static string AfterStep(AllThreadsStep? step, string words) => step is null ? char.ToUpperInvariant(words[0]) + words[1..] : Step(step) + words;
+}

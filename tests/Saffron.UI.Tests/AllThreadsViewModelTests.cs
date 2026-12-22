@@ -1,0 +1,344 @@
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Saffron.UI.Workspace;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0037, AC-12: All threads' groups, rows, filters, buttons and footer, on the fakes.</summary>
+public sealed class AllThreadsViewModelTests : IDisposable
+{
+    private readonly Harness _harness = new(Fixtures.Create(Fixtures.WsAll)!);
+    private readonly List<ThreadId> _opened = [];
+    private readonly AllThreadsViewModel _all;
+
+    public AllThreadsViewModelTests()
+    {
+        _all = new AllThreadsViewModel(
+            _harness.World.Workspace,
+            _harness.Services,
+            id =>
+            {
+                _opened.Add(id);
+                return Task.CompletedTask;
+            },
+            new RelayCommand(() => { }));
+        _harness.Ui.Post(() => _all.Update(_harness.World.Workspace.Snapshot.NeedsYou, _harness.World.Workspace.Snapshot.Projects));
+    }
+
+    public void Dispose()
+    {
+        _all.Dispose();
+        _harness.Dispose();
+    }
+
+    private Task ShowAsync()
+    {
+        _harness.Ui.Post(_all.Activate);
+        return _harness.Ui.Until(() => _all.CapText.Length > 0);
+    }
+
+    private void Apply(params AllThreadsDelta[] deltas) => _harness.Ui.Post(() => _all.Apply(new AllThreadsDeltaBatch(deltas)));
+
+    private string Lines() => _harness.Ui.Run(() => string.Join("|", _all.Rows.Rows.Select(entry => entry is AllThreadsHeading heading ? "# " + heading.Name : ((AllThreadsThread)entry).Title)));
+
+    private AllThreadsThread Thread(ThreadId id) => _harness.Ui.Run(() => _all.Rows.Rows.OfType<AllThreadsThread>().Single(row => row.Id == id));
+
+    private void Choose(AllThreadsFilter filter) => _harness.Ui.Post(() =>
+    {
+        AllThreadsFilterItem item = _all.Filters.Single(candidate => candidate.Filter == filter);
+        item.SelectCommand.Execute(item);
+    });
+
+    [Fact]
+    public async Task The_groups_come_in_the_frames_order_with_the_frames_rows()
+    {
+        await ShowAsync();
+
+        Lines().ShouldBe(
+            "# Needs you|Model calls behind a Provider|Cover photo for the spring issue|Tighten the storage meter copy"
+            + "|# Working|Document the workflow file|# Queued|Infosec sweep of the provider layer|# Done|Print order question");
+    }
+
+    [Fact]
+    public async Task A_row_has_the_frames_mark_project_sentence_and_button()
+    {
+        await ShowAsync();
+
+        _harness.Ui.Run(() => _all.Rows.Rows.OfType<AllThreadsThread>().Select(row => (row.Mark, row.MarkName, row.Project, row.Sentence, row.ActionText)).ToList()).ShouldBe(
+        [
+            (StatusMarkKind.NeedsYou, "Needs you", "saffron", "Step 2 · developer wants to run a command", "Review"),
+            (StatusMarkKind.NeedsYou, "Needs you", "Scratchpad", "Reply drafted, waiting to send", "Review"),
+            (StatusMarkKind.Stopped, "Stopped", "squirrel-notes", "Step 1 · stopped, the provider dropped out", "Retry"),
+            (StatusMarkKind.Working, "Working", "saffron", "Step 1 · technical-writer", "Open"),
+            (StatusMarkKind.Queued, "Queued", "saffron", "Starts when a running thread finishes", "Start now"),
+            (StatusMarkKind.Done, "Done", "Scratchpad", "Finished", "Open"),
+        ]);
+    }
+
+    [Fact]
+    public async Task A_row_and_its_button_are_named_with_the_threads_title()
+    {
+        await ShowAsync();
+
+        AllThreadsThread row = Thread(Fixtures.QueuedThread);
+        row.AccessibleName.ShouldBe("Infosec sweep of the provider layer, Queued: Starts when a running thread finishes, saffron");
+        row.ActionLabel.ShouldBe("Start now Infosec sweep of the provider layer");
+    }
+
+    [Fact]
+    public async Task An_empty_group_is_not_drawn_and_the_first_heading_has_no_gap_above_it()
+    {
+        await ShowAsync();
+
+        Apply(new AllThreadsRowRemoved(Fixtures.MainThread), new AllThreadsRowRemoved(Fixtures.CoverPhotoThread), new AllThreadsRowRemoved(Fixtures.StorageMeterThread));
+
+        Lines().ShouldStartWith("# Working|");
+        _harness.Ui.Run(() => string.Join(",", _all.Rows.Rows.OfType<AllThreadsHeading>().Select(heading => heading.Height))).ShouldBe("20.5,44.5,44.5");
+    }
+
+    [Fact]
+    public async Task A_heading_that_becomes_the_first_is_given_its_new_height()
+    {
+        await ShowAsync();
+        List<int> invalidated = [];
+        _harness.Ui.Post(() => _all.Rows.Invalidated += invalidated.Add);
+
+        Apply(new AllThreadsRowRemoved(Fixtures.MainThread), new AllThreadsRowRemoved(Fixtures.CoverPhotoThread), new AllThreadsRowRemoved(Fixtures.StorageMeterThread));
+
+        invalidated.ShouldBe([0]);
+    }
+
+    [Theory]
+    [InlineData(AllThreadsFilter.NeedsYou, "# Needs you|Model calls behind a Provider|Cover photo for the spring issue|Tighten the storage meter copy")]
+    [InlineData(AllThreadsFilter.Working, "# Working|Document the workflow file")]
+    [InlineData(AllThreadsFilter.Done, "# Done|Print order question")]
+    public async Task A_filter_leaves_its_own_group(AllThreadsFilter filter, string lines)
+    {
+        await ShowAsync();
+
+        Choose(filter);
+
+        Lines().ShouldBe(lines);
+        _harness.Ui.Run(() => _all.Filters.Single(item => item.IsSelected).Filter).ShouldBe(filter);
+    }
+
+    [Fact]
+    public async Task The_filters_are_the_frames_four_and_say_which_is_selected()
+    {
+        await ShowAsync();
+
+        _harness.Ui.Run(() => string.Join("|", _all.Filters.Select(item => item.AccessibleName))).ShouldBe("All, selected|Needs you|Working|Done");
+    }
+
+    [Fact]
+    public async Task A_filter_with_nothing_in_it_says_so()
+    {
+        await ShowAsync();
+        Apply(new AllThreadsRowRemoved(Fixtures.PrintOrderThread));
+        _harness.Ui.Run(() => _all.IsEmpty).ShouldBeFalse();
+
+        Choose(AllThreadsFilter.Done);
+
+        _harness.Ui.Run(() => (_all.IsEmpty, _all.EmptyText)).ShouldBe((true, "No thread is done yet."));
+    }
+
+    [Fact]
+    public void Nothing_is_called_empty_before_the_engine_has_answered()
+    {
+        _harness.Ui.Run(() => _all.IsEmpty).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(1, " thread at once. Change it in Settings, General.")]
+    [InlineData(3, " threads at once. Change it in Settings, General.")]
+    public async Task The_footer_says_the_real_cap_and_follows_it(int cap, string tail)
+    {
+        await ShowAsync();
+        _harness.Ui.Run(() => (_all.CapText, _all.FooterTail)).ShouldBe(("2", " threads at once. Change it in Settings, General."));
+
+        await _harness.World.RunSettings.SetRunningCapAsync(cap, TestContext.Current.CancellationToken);
+
+        await _harness.Ui.Until(() => _all.CapText != "2");
+        _harness.Ui.Run(() => (_all.CapText, _all.FooterTail)).ShouldBe((cap.ToString(System.Globalization.CultureInfo.InvariantCulture), tail));
+    }
+
+    [Fact]
+    public async Task A_press_on_a_row_and_review_and_open_open_the_thread()
+    {
+        await ShowAsync();
+
+        await _harness.Ui.RunAsync(() => Thread(Fixtures.QueuedThread).OpenCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => Thread(Fixtures.MainThread).ActCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => Thread(Fixtures.PrintOrderThread).ActCommand.ExecuteAsync(null));
+
+        _opened.ShouldBe([Fixtures.QueuedThread, Fixtures.MainThread, Fixtures.PrintOrderThread]);
+        _harness.World.Threads.NowStarts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Retry_runs_the_thread_again_and_stays_on_all_threads()
+    {
+        await ShowAsync();
+
+        await _harness.Ui.RunAsync(() => Thread(Fixtures.StorageMeterThread).ActCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _all.Rows.Rows.OfType<AllThreadsThread>().Single(row => row.Id == Fixtures.StorageMeterThread).ActionText == "Open");
+
+        _harness.World.Threads.Retries.ShouldBe([(Fixtures.StorageMeterThread, (string?)null)]);
+        _opened.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Start_now_begins_the_queued_thread_and_stays_on_all_threads()
+    {
+        await ShowAsync();
+
+        await _harness.Ui.RunAsync(() => Thread(Fixtures.QueuedThread).ActCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _all.Rows.Rows.OfType<AllThreadsThread>().Single(row => row.Id == Fixtures.QueuedThread).ActionText == "Open");
+
+        _harness.World.Threads.NowStarts.ShouldBe([Fixtures.QueuedThread]);
+        _opened.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refused_start_now_says_why_in_the_row_until_the_thread_changes()
+    {
+        await ShowAsync();
+        _harness.World.Threads.StartNowResult = SendBlock.SecretStoreLocked;
+        List<string> announced = [];
+        _harness.Ui.Post(() => _all.Announced += announced.Add);
+        AllThreadsThread row = Thread(Fixtures.QueuedThread);
+
+        await _harness.Ui.RunAsync(() => row.ActCommand.ExecuteAsync(null));
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
+        _harness.Ui.Run(() => row.AccessibleName).ShouldContain("Your keychain is locked.");
+        announced.ShouldBe(["Your keychain is locked."]);
+
+        Apply(new AllThreadsRowChanged(row.Row! with { Title = "Infosec sweep" }));
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Starts when a running thread finishes");
+    }
+
+    [Fact]
+    public async Task A_thread_that_began_by_itself_as_start_now_was_pressed_is_not_called_refused()
+    {
+        await ShowAsync();
+        _harness.World.Threads.StartNowResult = SendBlock.ThreadBusy;
+        AllThreadsThread row = Thread(Fixtures.QueuedThread);
+
+        await _harness.Ui.RunAsync(() => row.ActCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Starts when a running thread finishes");
+    }
+
+    [Fact]
+    public async Task A_refused_retry_says_so_in_the_row()
+    {
+        await ShowAsync();
+        _harness.World.Threads.RetryResult = SendBlock.ThreadBusy;
+        AllThreadsThread row = Thread(Fixtures.StorageMeterThread);
+
+        await _harness.Ui.RunAsync(() => row.ActCommand.ExecuteAsync(null));
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("That didn't start. Open the thread to see why.");
+    }
+
+    [Fact]
+    public async Task A_change_that_moves_no_thread_changes_the_row_in_place()
+    {
+        await ShowAsync();
+        AllThreadsThread row = Thread(Fixtures.WorkflowFileThread);
+        int moved = 0;
+        _harness.Ui.Post(() =>
+        {
+            _all.Rows.WasReset += () => moved++;
+            _all.Rows.Inserted += (_, _) => moved++;
+            _all.Rows.Removed += (_, _) => moved++;
+        });
+
+        Apply(new AllThreadsRowChanged(row.Row! with { Step = new AllThreadsStep(2, "reviewer") }));
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Step 2 · reviewer");
+        Thread(Fixtures.WorkflowFileThread).ShouldBeSameAs(row);
+        moved.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_thread_that_changes_group_is_the_only_row_moved()
+    {
+        await ShowAsync();
+        List<string> moves = [];
+        _harness.Ui.Post(() =>
+        {
+            _all.Rows.WasReset += () => moves.Add("reset");
+            _all.Rows.Inserted += (index, count) => moves.Add($"+{index}x{count}");
+            _all.Rows.Removed += (index, count) => moves.Add($"-{index}x{count}");
+        });
+
+        Apply(new AllThreadsRowChanged(Thread(Fixtures.CoverPhotoThread).Row! with { State = ThreadState.Working, LatestActivity = DateTimeOffset.MaxValue }));
+
+        Lines().ShouldBe(
+            "# Needs you|Model calls behind a Provider|Tighten the storage meter copy"
+            + "|# Working|Cover photo for the spring issue|Document the workflow file|# Queued|Infosec sweep of the provider layer|# Done|Print order question");
+        moves.ShouldBe(["-2x1", "+4x1"]);
+    }
+
+    [Fact]
+    public async Task The_waiting_list_orders_the_threads_that_need_the_user()
+    {
+        await ShowAsync();
+
+        _harness.Ui.Post(() => _all.Update([Fixtures.CoverPhotoThread, Fixtures.MainThread], _harness.World.Workspace.Snapshot.Projects));
+
+        Lines().ShouldStartWith("# Needs you|Cover photo for the spring issue|Model calls behind a Provider|");
+    }
+
+    [Fact]
+    public async Task A_project_is_called_by_its_name()
+    {
+        await ShowAsync();
+        IReadOnlyList<ProjectRow> projects = [.. _harness.World.Workspace.Snapshot.Projects.Select(project => project with { Name = "The " + project.Name })];
+
+        _harness.Ui.Post(() => _all.Update([], projects));
+
+        _harness.Ui.Run(() => Thread(Fixtures.MainThread).Project).ShouldBe("The saffron");
+        _harness.Ui.Run(() => Thread(Fixtures.PrintOrderThread).Project).ShouldBe("Scratchpad");
+    }
+
+    [Fact]
+    public async Task A_queue_the_provider_blocks_uses_the_providers_words_when_they_arrive()
+    {
+        await ShowAsync();
+        Apply(new AllThreadsRowChanged(Thread(Fixtures.QueuedThread).Row! with { QueueBlock = SendBlock.CredentialMissing }));
+        _harness.Ui.Run(() => Thread(Fixtures.QueuedThread).Sentence).ShouldBe("Waits: add your Claude token in Settings");
+
+        _harness.Ui.Post(() =>
+        {
+            ProviderCard card = _harness.Providers.Cards[0];
+            _harness.Providers.Apply([card with { Credential = card.Credential with { Label = "API key" } }]);
+        });
+
+        _harness.Ui.Run(() => Thread(Fixtures.QueuedThread).Sentence).ShouldBe("Waits: add your API key in Settings");
+    }
+
+    [Fact]
+    public async Task A_screen_left_is_told_nothing_more_and_catches_up_when_it_is_shown_again()
+    {
+        await ShowAsync();
+        _harness.Ui.Post(_all.Deactivate);
+        await _harness.World.Workspace.AllThreadsLeft.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _harness.World.Workspace.PublishAllThreads(new AllThreadsRowRemoved(Fixtures.PrintOrderThread), new RunningCapChanged(5));
+        _harness.Ui.Run(() => _all.CapText).ShouldBe("2");
+
+        _harness.Ui.Post(_all.Activate);
+        await _harness.Ui.Until(() => _all.CapText == "5");
+
+        Lines().ShouldNotContain("Print order question");
+    }
+}

@@ -211,6 +211,18 @@ public sealed class NewThreadViewModelTests : IDisposable
         new(Source, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), draft, new ComposerState(block, []), others);
 
     [Fact]
+    public void The_line_says_the_thread_would_queue_and_changes_as_a_slot_frees()
+    {
+        using NewThreadViewModel form = Create();
+
+        _harness.Ui.Post(() => form.Apply(State(others: 2) with { WouldQueue = true }));
+        _harness.Ui.Run(() => form.RunsLine).ShouldBe("Waits in Queued until a running thread finishes.");
+
+        _harness.Ui.Post(() => form.Apply(State(others: 1)));
+        _harness.Ui.Run(() => form.RunsLine).ShouldBe("Runs now. One other thread is working.");
+    }
+
+    [Fact]
     public void The_stored_draft_fills_the_form_once_and_later_states_do_not_overwrite_what_is_typed()
     {
         using NewThreadViewModel form = Create();
