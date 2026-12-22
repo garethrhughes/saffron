@@ -12,49 +12,47 @@ namespace Saffron.Sandbox;
 /// </summary>
 internal sealed class SocketDumps(Func<byte[], IReadOnlyList<byte[]>> dump, Func<uint> nextSequence)
 {
-    private HashSet<(uint Socket, uint? File, HostDevice? Device)>? _again;
-
-    /// <summary>Every socket either of two dumps lists, once each.</summary>
-    public IReadOnlyList<DiagSocket> Listed()
-    {
-        List<DiagSocket> listed = [];
-        HashSet<string> seen = new(StringComparer.Ordinal);
-        foreach (DiagSocket socket in Once().Concat(Once()))
-        {
-            if (seen.Add(Key(socket)))
-            {
-                listed.Add(socket);
-            }
-        }
-
-        return listed;
-    }
+    private readonly HashSet<string> _listed = new(StringComparer.Ordinal);
+    private Further? _again;
 
     /// <summary>
-    /// This socket is in one of two further dumps, or they could not be made. It is known by its own inode and its file's, not by
-    /// its file's alone (issue #63): a file system gives a removed file's number to the next one made, so another program's new
-    /// socket was taken for one that had closed. A further dump made for an earlier socket proves only that one is gone: what it
-    /// still lists may have closed since, so it is looked for again.
+    /// Every socket either of two dumps lists, once each. A listener and each connection it accepted have one name and one file
+    /// between them, and are each listed: only the listener may be left when one of them is asked about (infosec M-1, issue #63).
+    /// </summary>
+    public IReadOnlyList<DiagSocket> Listed() => [.. Once().Concat(Once()).Where(socket => _listed.Add(Key(socket)))];
+
+    /// <summary>
+    /// This socket is in one of two further dumps, or they could not be made. It is known by its own inode, not by its file's
+    /// alone (issue #63): a file system gives a removed file's number to the next one made, so another program's new socket was
+    /// taken for one that had closed. A socket <see cref="Listed"/> did not list, with this one's name and file, counts as this
+    /// one: no one else asks about it, and it may be the listener of this closed connection, missed by both dumps. A further dump
+    /// made for an earlier socket proves only that one is gone: what it still lists may have closed since, so it is looked for again.
     /// </summary>
     public bool StillListed(DiagSocket socket)
     {
         ArgumentNullException.ThrowIfNull(socket);
-        (uint, uint?, HostDevice?) one = (socket.SocketInode, socket.FileInode, socket.FileDevice);
-        if (_again is not null && !_again.Contains(one))
+        if (_again is not null && !_again.Has(socket))
         {
             return false;
         }
 
         try
         {
-            _again = [.. Once().Concat(Once()).Select(listed => (listed.SocketInode, listed.FileInode, listed.FileDevice))];
+            List<DiagSocket> found = [.. Once().Concat(Once())];
+            _again = new([.. found.Select(Key)], [.. found.Where(each => !_listed.Contains(Key(each))).Select(PlaceOf)]);
         }
         catch (SandboxStartException)
         {
             return true;
         }
 
-        return _again.Contains(one);
+        return _again.Has(socket);
+    }
+
+    /// <summary>The sockets of the further dumps, and the name and file of each that <see cref="Listed"/> did not list.</summary>
+    private sealed record Further(HashSet<string> Sockets, HashSet<string> NotListed)
+    {
+        public bool Has(DiagSocket socket) => Sockets.Contains(Key(socket)) || NotListed.Contains(PlaceOf(socket));
     }
 
     private IReadOnlyList<DiagSocket> Once()
@@ -70,7 +68,11 @@ internal sealed class SocketDumps(Func<byte[], IReadOnlyList<byte[]>> dump, Func
         }
     }
 
-    private static string Key(DiagSocket socket) =>
+    /// <summary>One socket: its own inode, and its name and file.</summary>
+    private static string Key(DiagSocket socket) => socket.SocketInode.ToString(System.Globalization.CultureInfo.InvariantCulture) + '|' + PlaceOf(socket);
+
+    /// <summary>A name and a file, which a listener shares with its connections.</summary>
+    private static string PlaceOf(DiagSocket socket) =>
         string.Join(
             '|',
             socket.IsAbstract ? "a" : "p",

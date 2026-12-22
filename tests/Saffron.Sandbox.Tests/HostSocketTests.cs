@@ -42,7 +42,7 @@ public sealed class HostSocketTests : IDisposable
     // --- the dump
 
     [Fact]
-    public void A_dump_gives_each_sockets_raw_name_and_file_and_tells_abstract_unnamed_and_accepted_ones_apart()
+    public void A_dump_gives_each_sockets_raw_name_and_file_and_tells_abstract_unnamed_and_fileless_ones_apart()
     {
         byte[] latin = [.. "/srv/caf"u8, 0xE9, .. ".sock"u8];
         IReadOnlyList<DiagSocket> sockets = UnixDiag.Parse(
@@ -751,6 +751,90 @@ public sealed class HostSocketTests : IDisposable
 
         dumps.StillListed(Socket("/srv/a.sock", 1, Root)).ShouldBeTrue();
         dumps.StillListed(Socket("/srv/b.sock", 2, Root) with { SocketInode = 9002 }).ShouldBeFalse();
+    }
+
+    // --- several sockets of one name and file (infosec M-1 on issue #63): a listener and each connection it accepted
+
+    private const string Service = "/var/lib/thing/s.sock";
+
+    private static byte[] Of(uint socket) => PathSocket(Encoding.UTF8.GetBytes(Service), 11, Root, socket);
+
+    /// <summary>The covers for what the first two of the dumps list, the rest being those made to ask whether a socket has closed.</summary>
+    private static IReadOnlyList<string> CoversFrom(SocketDumps dumps, FakeFiles files, IProcessTable? processes = null) =>
+        HostSockets.Covers(Mounts, dumps.Listed(), new HashSet<HostDevice> { Root }, files, dumps.StillListed, processes);
+
+    private static void RefusedFrom(SocketDumps dumps, FakeFiles files) =>
+        Should.Throw<SandboxStartException>(() => CoversFrom(dumps, files)).Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
+
+    [Fact]
+    public void A_renamed_listener_listed_after_its_connection_that_closes_refuses_the_command()
+    {
+        byte[][] both = [Of(9002), Of(9001)];
+
+        RefusedFrom(Dumps(both, both, [Of(9001)], [Of(9001)], [Of(9001)], [Of(9001)]), new FakeFiles().Folder("/var/lib/thing"));
+    }
+
+    [Fact]
+    public void A_renamed_listener_only_a_connection_of_which_was_listed_refuses_the_command()
+    {
+        // One dump is not one moment, and two may both miss a socket: the further ones name it by the connection's name and file.
+        RefusedFrom(Dumps([Of(9002)], [Of(9002)], [Of(9001)], [Of(9001)]), new FakeFiles().Folder("/var/lib/thing"));
+    }
+
+    [Fact]
+    public void A_socket_made_between_the_dumps_at_a_closed_ones_name_and_file_number_then_renamed_refuses_the_command()
+    {
+        RefusedFrom(Dumps([Of(9001)], [Of(9002)], [Of(9002)], [Of(9002)], [Of(9002)], [Of(9002)]), new FakeFiles().Folder("/var/lib/thing"));
+    }
+
+    [Fact]
+    public void A_service_whose_connections_all_close_as_they_are_looked_for_and_whose_listener_is_gone_does_not_refuse()
+    {
+        byte[][] listed = [Of(9001), Of(9002), Of(9003)];
+
+        CoversFrom(Dumps(listed, listed, [], []), new FakeFiles().Folder("/var/lib/thing")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_busy_service_at_its_own_name_is_covered_and_never_asked_about()
+    {
+        // Only two dumps can be made: a third would throw.
+        SocketDumps dumps = Dumps([Of(9002), Of(9001), Of(9003)], [Of(9004), Of(9001), Of(9005)]);
+
+        CoversFrom(dumps, new FakeFiles().Socket(Service, 11, Root)).ShouldBe([Service]);
+    }
+
+    [Fact]
+    public void A_service_with_very_many_connections_is_looked_for_once()
+    {
+        byte[][] listed = [.. Enumerable.Range(1, 5000).Select(number => Of((uint)number))];
+        FakeFiles files = new FakeFiles().Socket(Service, 11, Root);
+
+        CoversFrom(Dumps(listed, listed), files).ShouldBe([Service]);
+
+        files.Looked.Count(path => path == Service).ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_listener_held_here_refuses_the_command_though_its_connection_is_held_only_elsewhere()
+    {
+        // The connection's holder says nothing of the listener's: each is asked by its own inode.
+        byte[] listener = PathSocket("/home/u/staging/s.sock"u8.ToArray(), 11, Root, 9001);
+        byte[] connection = PathSocket("/home/u/staging/s.sock"u8.ToArray(), 11, Root, 9002);
+        FakeProcesses processes = new FakeProcesses().Holds(9002, inOurs: false, "worker").Holds(9001, inOurs: true, "python3");
+        SocketDumps dumps = Dumps([connection, listener], [connection, listener], [connection, listener], [connection, listener]);
+
+        Should.Throw<SandboxStartException>(() => CoversFrom(dumps, new FakeFiles(), processes)).HeldBy.ShouldBe("python3");
+    }
+
+    [Fact]
+    public void A_closed_connection_held_here_does_not_answer_for_its_listener_held_only_elsewhere()
+    {
+        // Behind a folder this user cannot search, the holders decide: the connection's answer is not kept for the listener.
+        FakeProcesses processes = new FakeProcesses().Holds(9002, inOurs: true, "client").Holds(9001, inOurs: false, "service");
+        FakeFiles files = new FakeFiles().Denied(Service);
+
+        CoversFrom(Dumps([Of(9002), Of(9001)], [Of(9002), Of(9001)], [Of(9001)], [Of(9001)]), files, processes).ShouldBeEmpty();
     }
 
     [Fact]

@@ -683,17 +683,27 @@ public sealed class SandboxProbeTests : IDisposable
         control.ShouldNotContain(CommandRunner.ExitMarker);
     }
 
+    /// <summary>
+    /// What the sandbox and the wrapper write on the control stream. Started again, as <see cref="CommandRunner"/> does, when a
+    /// host socket of another process closed as it started (issue #63): this asks the sandbox itself, with no runner to do so.
+    /// </summary>
     private async Task<string> ControlOfAsync(string command)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
-        await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Work, _rig.Work, command));
-        using StreamReader output = new(process.Output);
-        using StreamReader control = new(process.Control);
-        Task<string> written = output.ReadToEndAsync(token);
-        string lines = await control.ReadToEndAsync(token);
-        await written;
-        await process.WaitForExitAsync(token);
-        return lines;
+        for (int start = 1; ; start++)
+        {
+            await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Work, _rig.Work, command));
+            using StreamReader output = new(process.Output);
+            using StreamReader control = new(process.Control);
+            Task<string> written = output.ReadToEndAsync(token);
+            string lines = await control.ReadToEndAsync(token);
+            await written;
+            await process.WaitForExitAsync(token);
+            if (process.StoppedAtCover(lines) is null || start == CommandRunner.MostStarts)
+            {
+                return lines;
+            }
+        }
     }
 
     [Fact]

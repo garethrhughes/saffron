@@ -25,13 +25,16 @@ Two self-tests at once share a folder and could. A self-test that met the first 
 ## Decision
 
 1. **The sandbox is started again, from a new listing**, when bwrap's own first line says it stopped at a covered socket (or a folder
-   pinned above one). Every socket the new listing finds is covered, so no command starts with a looser sandbox. At most 10 starts. A
+   pinned above one). Every socket the new listing finds is covered or refuses the command, as at a first start: starting again loosens nothing. At most 10 starts. A
    socket named at two starts together is there and cannot be covered: `sandbox_start_failed`, as before.
 2. **Never when the command may have run.** The outer shell's first act is a line on the control stream (`SAFFRON-START`), before
    anything of the command's, which cannot take it back. With it, or any output, nothing is started again, so a command that writes
    bwrap's words runs once on one approval. Such a command no longer reads as refused either (0079's consequence).
-3. **A socket is known by its own inode as well as its file's.** It has closed when two further dumps leave it out, and
-   is still open only if two made after it was looked for list it.
+3. **A socket is known by its own inode, not its file's alone.** It has closed when two further dumps leave it out, and is still open
+   only if two made after it was looked for list it. A listener and every connection it accepted have one name and one file between them
+   (seen on kernel 7.0), so each is listed and asked about by itself, for its holder too: a closed connection says nothing of its
+   listener. A socket the first two dumps did not list, with the same name and file as one asked about, counts as that one still open.
+   Where a name and file is found is looked for once, however many connections share it.
 4. **What may pass is not kept, and not called "can't run on this machine".** Two reasons: `host_sockets_closing` (10 starts each met a
    closing socket) and `self_test_timed_out` (the self-test ran out of its 20 s with no probe failed). Both ask to try again, and the
    next command runs the self-test again. With registry access a timeout takes the registries from that run, not the command; after
@@ -47,7 +50,14 @@ The mounts, the seccomp rules, the registry list and the time limits are unchang
 
 ## Consequences
 
-- A new socket that got a closed one's file number is no longer refused by that accident. It was made after the listing: R-076 (a).
+- A new socket that got a closed one's file number under another name no longer refuses a command by that accident. One made after the
+  first two dumps is R-076 (a); one in either of them is placed, or refuses, by itself. One that both missed is not known of; before,
+  such a socket refused a command only when it happened to have a closed one's file number.
+- A busy service at its own name, or renamed within its folder, is covered however its connections come and go, and nothing more is asked.
+  One moved out of its folder refuses every command while its listener or a connection is open (R-077), as before. Once the listener
+  is closed no new connection comes, and the refusals end with the last one.
+- The first form of this fix (commit c306472e) listed only one of the sockets sharing a name and file. A connection that closed as it was
+  looked for hid its moved listener, and a command ran with the listener in reach. Infosec found it (M-1) before it was merged.
 - A program that opens and closes sockets without end can still refuse a command, after 10 starts, and says so.
 - Not changed: when a covered socket in the *working* folder closes in that moment, bwrap can make the place itself, and an empty file
   is left there.

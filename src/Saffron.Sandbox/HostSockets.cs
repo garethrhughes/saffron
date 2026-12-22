@@ -80,9 +80,11 @@ internal static class HostSockets
         List<(string Target, string? Source)> laid = Laid(mounts);
         List<(string Target, string? Source)> raw = [.. laid.Select(mount => (Raw(mount.Target), mount.Source is null ? null : Raw(mount.Source)))];
         SortedSet<string> covers = new(StringComparer.Ordinal);
+        Dictionary<(string Name, uint Inode, HostDevice Device), IReadOnlyList<string>?> looked = [];
         foreach (DiagSocket socket in sockets)
         {
-            // Only a socket with a file can be reached by a path; an abstract, unnamed or accepted one has none.
+            // Only a socket with a file can be reached by a path; an abstract or unnamed one has none. An accepted connection
+            // is listed with its listener's name and file (infosec M-1, issue #63), so it is placed as the listener is.
             if (socket.IsAbstract || socket.Name is not byte[] name || socket.FileInode is not uint inode || socket.FileDevice is not HostDevice device)
             {
                 continue;
@@ -105,7 +107,7 @@ internal static class HostSockets
             }
 
             DiagSocket listed = socket;
-            covers.UnionWith(Unless(() => Places(laid, Readable(name), listed, files, processes), listed, stillListed));
+            covers.UnionWith(Unless(() => PlacesOnce(looked, laid, Readable(name), listed, files, processes), listed, stillListed));
         }
 
         return [.. covers];
@@ -314,6 +316,42 @@ internal static class HostSockets
         }
 
         return found.SelectMany(each => SeenAt(laid, Path.Combine(folder, Text(each.Name))));
+    }
+
+    /// <summary>
+    /// <see cref="Places"/>, looked for once for each name and file: a listener and its connections, thousands on a busy service,
+    /// have one between them. Only what does not depend on who holds the socket is kept: where it is, or (null) that it was not
+    /// found. Each socket not found is still asked about by itself (<see cref="Unless"/>).
+    /// </summary>
+    private static IReadOnlyList<string> PlacesOnce(
+        Dictionary<(string Name, uint Inode, HostDevice Device), IReadOnlyList<string>?> looked,
+        List<(string Target, string? Source)> laid,
+        string name,
+        DiagSocket socket,
+        IHostFiles files,
+        IProcessTable? processes)
+    {
+        (string, uint, HostDevice) one = (name, socket.FileInode!.Value, socket.FileDevice!.Value);
+        if (looked.TryGetValue(one, out IReadOnlyList<string>? known))
+        {
+            return known ?? throw Unsafe();
+        }
+
+        try
+        {
+            IReadOnlyList<string> places = [.. Places(laid, name, socket, files, processes)];
+            if (places.Count > 0)
+            {
+                looked[one] = places;
+            }
+
+            return places;
+        }
+        catch (SandboxStartException problem) when (problem.HeldBy is null)
+        {
+            looked[one] = null;
+            throw;
+        }
     }
 
     /// <summary>Where the socket is covered; none when it cannot be placed and has closed since the dump.</summary>

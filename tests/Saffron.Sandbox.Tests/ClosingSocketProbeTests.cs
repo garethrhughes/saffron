@@ -182,6 +182,52 @@ public sealed class ClosingSocketProbeTests : IDisposable
         (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForModel);
     }
 
+    // --- a listener and its connections (infosec M-1): one name and one file between them
+
+    private static async Task<(Socket Client, Socket Accepted)> ConnectedAsync(Socket listener, string path)
+    {
+        Socket client = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        await client.ConnectAsync(new UnixDomainSocketEndPoint(path), Token);
+        return (client, await listener.AcceptAsync(Token));
+    }
+
+    [Fact]
+    public async Task The_kernel_lists_an_accepted_connection_with_its_listeners_name_and_file_and_an_inode_of_its_own()
+    {
+        string path = Listen("service.sock");
+        (Socket client, Socket accepted) = await ConnectedAsync(_listening[path], path);
+        using Socket one = client;
+        using Socket other = accepted;
+
+        DiagSocket[] listed = [.. UnixDiag.Parse(HostSocketSources.System.Dump(UnixDiag.Request(1)), 1).Where(socket => socket.Name is byte[] name && System.Text.Encoding.UTF8.GetString(name) == path)];
+
+        listed.Length.ShouldBe(2);
+        listed.Select(socket => socket.SocketInode).Distinct().Count().ShouldBe(2);
+        listed[0].FileInode.ShouldNotBeNull();
+        (listed[1].FileInode, listed[1].FileDevice, listed[1].IsAbstract).ShouldBe((listed[0].FileInode, listed[0].FileDevice, false));
+    }
+
+    [Fact]
+    public async Task A_moved_listener_whose_connection_closes_as_it_is_looked_for_still_refuses_the_command()
+    {
+        string path = Listen("service.sock");
+        string moved = Path.Combine(Directory.CreateDirectory(Path.Combine(_rig.Root, "elsewhere")).FullName, "service.sock");
+        (Socket client, Socket accepted) = await ConnectedAsync(_listening[path], path);
+        File.Move(path, moved);
+
+        CommandResult result = await RunAsync(
+            Runner(looked =>
+            {
+                if (looked == path)
+                {
+                    client.Dispose();
+                    accepted.Dispose();
+                }
+            }), "echo ran");
+
+        (result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty), result.ForModel);
+    }
+
     // --- two runs with registry access at once
 
     /// <summary>A run with registry access that says it has started, waits on <paramref name="pipe"/>, then uses its proxy.</summary>

@@ -8,9 +8,9 @@ namespace Saffron.Sandbox;
 /// </summary>
 /// <param name="Name">The name as the kernel keeps it, raw: a path without its ending NUL, or an abstract name without its leading NUL; null when it has none.</param>
 /// <param name="IsAbstract">The name is abstract (it began with a NUL byte): it has no place in any file system.</param>
-/// <param name="FileInode">The inode of the socket's file (<c>UNIX_DIAG_VFS</c>, the low 32 bits); null when it has no file: unnamed, abstract, or an accepted connection.</param>
+/// <param name="FileInode">The inode of the socket's file (<c>UNIX_DIAG_VFS</c>, the low 32 bits); null when it has no file: unnamed or abstract. An accepted connection has its listener's name and file.</param>
 /// <param name="FileDevice">The file system the socket's file is on; null when it has none.</param>
-/// <param name="SocketInode">The socket's own inode (<c>udiag_ino</c>): what a holder's descriptor links to, <c>socket:[N]</c>.</param>
+/// <param name="SocketInode">The socket's own inode (<c>udiag_ino</c>): what a holder's descriptor links to, <c>socket:[N]</c>; the only thing that tells a listener from its connections here.</param>
 internal sealed record DiagSocket(byte[]? Name, bool IsAbstract, uint? FileInode, HostDevice? FileDevice, uint SocketInode = 0);
 
 /// <summary>
