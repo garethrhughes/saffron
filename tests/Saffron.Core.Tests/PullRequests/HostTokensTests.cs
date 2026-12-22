@@ -180,6 +180,37 @@ public sealed class HostTokensTests
         held.IsAlive.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task A_disposed_chain_still_in_reach_holds_no_token()
+    {
+        // Review of stream B, M1: the chain's own Dispose lets the token go, not the chain's going out of reach.
+        _git.CredentialAnswer = () => new CredentialFound(new SecretText(HelperToken));
+        (TokenChain chain, WeakReference held) = await UseAndDisposeAsync();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        (held.IsAlive, chain.Source).ShouldBe((false, (TokenSource?)null));
+        GC.KeepAlive(chain);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private async Task<(TokenChain Chain, WeakReference Held)> UseAndDisposeAsync()
+    {
+        WeakReference? seen = null;
+        TokenChain chain = Tokens.Begin(Place, Repository, quiet: false);
+        await chain.RunAsync(
+            (token, _) =>
+            {
+                seen = new WeakReference(token);
+                return Task.FromResult<HostResult<int>>(new HostSucceeded<int>(1));
+            },
+            Token);
+        chain.Dispose();
+        return (chain, seen!);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private async Task<WeakReference> UseAndDropAsync()
     {

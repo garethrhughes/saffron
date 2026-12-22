@@ -215,14 +215,21 @@ internal sealed partial class ThreadEngine
                 record = entry.PullRequest;
             }
 
-            if (Working(entry) || workspace is not { Kind: WorkspaceKind.Worktree } || record is not { State: PullRequestStates.Open })
+            if (workspace is not { Kind: WorkspaceKind.Worktree } || record is not { State: PullRequestStates.Open })
             {
                 return;
             }
 
+            if (Signals.BeforeMergeRemovalHold is { } window)
+            {
+                await window().ConfigureAwait(false);
+            }
+
+            // The push gate keeps a turn from starting now (PushRunning); one already running is looked for under the hold. A worktree is
+            // its one thread's folder: no other thread can be working in it.
             string workTree = PlaceOf(entry)?.WorkTree ?? workspace.WorkingDirectory;
             using CommitFolderHold folderHold = await HoldCommitFolderAsync(workTree, stop).ConfigureAwait(false);
-            if (Working(entry) || AnotherWorkingIn(entry, workTree))
+            if (Working(entry))
             {
                 return;
             }
@@ -240,6 +247,15 @@ internal sealed partial class ThreadEngine
             {
                 await KeepAsync(entry, WorktreeKeptReasons.WorkTreeChanged, PullRequestStates.Kept).ConfigureAwait(false);
                 return;
+            }
+
+            // A deletion that began after the checks above settles the worktree as the user chose: nothing is removed here.
+            lock (entry.Gate)
+            {
+                if (entry.Deleted)
+                {
+                    return;
+                }
             }
 
             // Never a push, a push --delete or any call on the remote: the deletion code's own removal, its moved-branch check included.

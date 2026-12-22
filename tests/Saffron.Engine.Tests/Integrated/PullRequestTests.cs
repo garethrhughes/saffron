@@ -423,6 +423,129 @@ public sealed class PullRequestTests : IAsyncDisposable
         (Host.Calls.Any(call => call.Method == "pull_request"), Directory.Exists(_world.WorkingDirectory(thread))).ShouldBe((false, true));
     }
 
+    // Review of stream B, M1: the race guards, each shown red by removing it.
+
+    [Fact]
+    public async Task A_merge_seen_while_a_turn_runs_removes_nothing_and_a_later_round_removes_the_worktree()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        TurnGate hold = await TurnHeldAsync(thread);
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        Host.DefaultState = PullRequestState.Merged;
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        (bool keptWhileWorking, int outcomes) = (Directory.Exists(folder), OutcomeEvents());
+        hold.Release();
+        await WaitForStateAsync(thread, ThreadState.Done);
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await RemovedAsync(thread);
+
+        (keptWhileWorking, outcomes, Directory.Exists(folder)).ShouldBe((true, 0, false));
+    }
+
+    [Fact]
+    public async Task A_push_after_the_opening_holds_off_the_removal_then_its_commit_is_the_one_removed_at_and_checked()
+    {
+        Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        string started = Path.Combine(_world.Root, "started.fifo");
+        string release = Path.Combine(_world.Root, "release.fifo");
+        MakeFifo(started);
+        MakeFifo(release);
+        StandInExecutable.Write(Path.Combine(_world.Repository, ".git", "hooks", "pre-push"), $"#!/bin/sh\necho go > '{started}'\ncat '{release}' > /dev/null\nexit 0\n");
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", Remote);
+        File.WriteAllText(Path.Combine(folder, "src", "b.txt"), "more\n");
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        string second = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, "More"), Token)).ShouldBeOfType<Committed>().Commit.Commit;
+        Task<PushResult> pushing = Commits.PushAsync(new PushRequest(thread, second), Token);
+        await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience.Limit, Token);
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        Host.DefaultState = PullRequestState.Merged;
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        (bool keptWhilePushing, int outcomes) = (Directory.Exists(folder), OutcomeEvents());
+        await Task.Run(() => File.WriteAllText(release, "go\n"), Token).WaitAsync(Patience.Limit, Token);
+        (await pushing.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<BranchPushed>();
+        int calls = Host.Calls.Count;
+        await NextReadAsync(ThreadEngine.ChecksInterval);
+        await Host.CalledAsync(calls + 1).WaitAsync(Patience.Limit, Token);
+        string? checkedCommit = Host.Calls.Last(call => call.Method == "checks").Commit;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await RemovedAsync(thread);
+
+        (keptWhilePushing, outcomes, checkedCommit, Directory.Exists(folder)).ShouldBe((true, 0, second, false));
+        Fixture.Column("SELECT kind FROM event WHERE kind IN ('worktree_kept', 'worktree_removed_after_merge')").ShouldBe(["worktree_removed_after_merge"]);
+    }
+
+    [Fact]
+    public async Task An_opening_while_a_turn_runs_is_refused_as_working_and_sends_nothing()
+    {
+        (ThreadId thread, _) = await PushedAsync();
+        Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+        TurnGate hold = await TurnHeldAsync(thread);
+
+        PullRequestResult result = await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token);
+        hold.Release();
+
+        (result.ShouldBeOfType<PullRequestRefused>().Reason, Host.Calls.Count).ShouldBe((PullRequestRefusal.ThreadWorking, 0));
+        await WaitForStateAsync(thread, ThreadState.Done);
+    }
+
+    [Fact]
+    public async Task A_deletion_that_begins_during_a_removal_keeps_the_worktree_as_the_user_chose()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        Fixture.Signals.BeforeMergeRemovalHold = async () =>
+        {
+            Fixture.Signals.BeforeMergeRemovalHold = null;
+            await Fixture.Engine.Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token);
+        };
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+    }
+
+    [Fact]
+    public async Task Deleting_with_remove_after_the_removal_leaves_a_new_branch_of_the_same_name_alone()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+        }
+
+        _world.PlainGit(_world.Repository, "branch", pushed.Branch, "main");
+        string mine = LocalTip(pushed.Branch)!;
+        await Fixture.Engine.Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+
+        LocalTip(pushed.Branch).ShouldBe(mine);
+    }
+
+    [Fact]
+    public async Task A_link_the_host_builds_outside_its_own_prefix_is_not_opened()
+    {
+        (ThreadId thread, _) = await OpenedAsync();
+        Host.LinkBase = "https://github.com.example.invalid/";
+
+        LinkOpening opened = await PullRequests.OpenLinkAsync(thread, Token);
+
+        (opened, Fixture.LinkOpener.Opened.Count).ShouldBe((LinkOpening.NoLink, 0));
+    }
+
     // AC-14: the link.
 
     [Fact]
@@ -572,6 +695,36 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         await _time.ArmedAsync(wait => wait <= interval && wait > interval - TimeSpan.FromSeconds(5), Token).WaitAsync(Patience.Limit, Token);
         _time.Advance(interval);
+    }
+
+    /// <summary>A follow-up turn of the thread, running and held until the test releases it; it then returns the developer's output.</summary>
+    private async Task<TurnGate> TurnHeldAsync(ThreadId thread)
+    {
+        TurnGate hold = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(hold).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        (await _world.Threads.SendAsync(thread, "One more thing", Token)).ShouldBe(SendBlock.None);
+        await hold.Reached.WaitAsync(Patience.Limit, Token);
+        return hold;
+    }
+
+    /// <summary>Waits for the watch to remove the thread's worktree; fails at once if it kept everything instead.</summary>
+    private async Task RemovedAsync(ThreadId thread)
+    {
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(
+            seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed,
+            refuted: seen => seen.Items.OfType<MergeOutcomeItem>().FirstOrDefault(item => item.Outcome != MergeWatchStatus.Removed) is MergeOutcomeItem kept ? $"Kept: {kept.Outcome}." : null);
+    }
+
+    /// <summary>How many times the watch has ended keeping or removing: <c>worktree_kept</c> and <c>worktree_removed_after_merge</c> events.</summary>
+    private int OutcomeEvents() =>
+        int.Parse(Fixture.Column("SELECT count(*) FROM event WHERE kind IN ('worktree_kept', 'worktree_removed_after_merge')").Single(), System.Globalization.CultureInfo.InvariantCulture);
+
+    private static void MakeFifo(string path)
+    {
+        using System.Diagnostics.Process made = System.Diagnostics.Process.Start("mkfifo", [path]);
+        made.WaitForExit();
+        made.ExitCode.ShouldBe(0);
     }
 
     private void SetFetchAddress(string address) => _world.PlainGit(_world.Repository, "remote", "set-url", "origin", address);

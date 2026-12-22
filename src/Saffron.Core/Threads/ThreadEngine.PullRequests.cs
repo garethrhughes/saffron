@@ -325,8 +325,10 @@ internal sealed partial class ThreadEngine : IPullRequestService
                 return Refused(PullRequestRefusal.Unavailable, PullRequestUnavailable.NoPushDestination);
             }
 
+            // The push gate, held since before the look, keeps the thread's own turns from starting (PushRunning); another thread in the
+            // same folder (My checkout) is looked for under the folder's hold.
             using CommitFolderHold folderHold = await HoldCommitFolderAsync(looked.Place!.WorkTree, cancellationToken).ConfigureAwait(false);
-            if (Working(entry) || AnotherWorkingIn(entry, looked.Place!.WorkTree))
+            if (AnotherWorkingIn(entry, looked.Place!.WorkTree))
             {
                 return Refused(PullRequestRefusal.ThreadWorking);
             }

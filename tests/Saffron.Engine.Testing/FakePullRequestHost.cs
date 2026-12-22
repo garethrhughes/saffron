@@ -85,10 +85,13 @@ public sealed partial class FakePullRequestHost : IPullRequestHost
             : new NoRepository();
     }
 
+    /// <summary>What <see cref="LinkFor"/> builds its links under; <see cref="LinkPrefix"/> unless a test gives the host a bad one.</summary>
+    public string LinkBase { get; set; } = "https://github.com/";
+
     public Uri LinkFor(PullRequestRepository repository, int number)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        return new Uri($"{LinkPrefix}{repository.Owner}/{repository.Name}/pull/{number}");
+        return new Uri($"{LinkBase}{repository.Owner}/{repository.Name}/pull/{number}");
     }
 
     public async Task<HostResult<HostedRepository>> ReadRepositoryAsync(PullRequestRepository repository, SecretText token, CancellationToken cancellationToken)
