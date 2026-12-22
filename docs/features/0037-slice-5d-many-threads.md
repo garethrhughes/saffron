@@ -145,15 +145,24 @@ B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a 
 ## As built: stream C, notifications
 
 - **One slot a thread.** `ThreadEngine.Notifications.cs` reserves a thread's notification under its lock where the state changes, and sends it
-  once the store holds the state. It is checked again after it is sent, so an answer or a deletion that came meanwhile still takes it away.
+  once the store holds the state. Notifications are numbered in the order they were reserved, and `NotificationSlots`, which the desktop's
+  notifier and the tests' fake share, refuses one that comes after a later one of the thread's or after its own withdrawal.
   Two commands waiting at once show one notification, which goes when the last is answered.
 - **A gate's, a loop's or a publish step's answer that ends the workflow** also sends Finished or Failed: the thread came to that state.
 - **Issue #46 was the test's race, not the question path's.** The first question's own send can withdraw it a second time, late; the test took
-  that for the delete's withdrawal. It now forces that order and waits for the right id. The approval path never looked again after
-  sending, which is a race of the product's own; it is fixed, with tests.
+  that for the delete's withdrawal. It waits for the right id, and with the numbers no second withdrawal is needed. The approval path
+  never looked again after sending, which was a race of the product's own; the same rule closes it.
 - **Notifications of an earlier run** are withdrawn when their thread is next opened, run or deleted. The desktop knows a notification by its
   thread's id, so a new one takes the old one's place. Whether it honours a withdrawal by a later process is up to the desktop.
-- **A quit sends none**, even for a thread that ends Failed because it was waiting.
+- **A quit sends none**, even for a thread that ends Failed because it was waiting, and takes down every notification still up: as GTK's main
+  loop ends, or from the engine's stop when a signal ends the app (which waits at most a second for it). A crash or a kill leaves them up.
+- **A second request the store refuses** leaves the first one's notification up while the first still waits.
+- **A title that only repeats the first line**, ignoring case and the space around it, is not a name: the thread stays `first_line`.
+- **Turning the switch off** takes down what is up: `SaffronEngine.WithdrawNotifications`, to be called at the merge with stream A.
+- **An opening through `app.open-thread` holds the commit message's and the pull request's drafts** until a key or a pointer button is pressed
+  in the window (`UserInput`, `CommitViewModel.HoldDrafts`). The quiet merge check for a watched pull request still runs, as on any selection.
+- **Log 2200 says `send_queued` or `withdraw_queued`**: the desktop is asked later, on the main loop, always in the order asked. A try at an
+  earlier run's notification is not logged, as nothing says there was one.
 - **`app.open-thread` changes nothing under a dialog**, one more guard than AC-15 asks for: the window is presented and the dialog stays.
 - **A notification that cannot be sent never fails the thread:** log 1298, with the type of the failure only.
 - **The switch** is `ThreadEngine.NotificationsOn`, on until stream A's run settings are joined to it.
@@ -193,5 +202,6 @@ For the designer's note, DQ-260 to DQ-267. Until answered, each is provisional.
 
 No new entry is proposed; infosec decides. For its review:
 - **`app.open-thread` can be activated by any program on the session bus.** It only presents the window and selects a thread (AC-15).
+  Selecting can ask GitHub about a watched merge; drafts wait for the user (ADR 0077 point 14). R-089, proposed.
 - **Agents begin at launch with no press.** The owner's choice. They have a new thread's permissions and stop at the same cards.
 - **A title on the lock screen.** The owner accepted title and state (ADR 0063 point 7); first-line titles are kept out (AC-14).
