@@ -130,6 +130,10 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         }
     }
 
+    /// <summary>Feature 0037, AC-11: not built yet, so nothing may call it.</summary>
+    public IAsyncEnumerable<AllThreadsDeltaBatch> ObserveAllThreadsAsync(CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Feature 0037, AC-11: what All threads is told is not built yet.");
+
     public IAsyncEnumerable<NewThreadState> ObserveNewThreadAsync(ThreadSource source, CancellationToken cancellationToken)
     {
         _lifecycle.EnsureReady();

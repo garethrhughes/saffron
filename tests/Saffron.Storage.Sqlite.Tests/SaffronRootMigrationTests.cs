@@ -32,7 +32,8 @@ public sealed class SaffronRootMigrationTests : IAsyncDisposable
         await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(10)]))
         {
             (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
-            await old.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new InsertWorkflowCopy(Copy("t1", "home", File("commands.yml", "check: make\n")))], Flush: true), Token);
+            _fixture.InsertOldThread("t1");
+            await old.WriteAsync(new WriteCommand([new InsertWorkflowCopy(Copy("t1", "home", File("commands.yml", "check: make\n")))], Flush: true), Token);
         }
 
         SqliteThreadStore store = _fixture.Create();

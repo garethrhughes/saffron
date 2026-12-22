@@ -43,6 +43,14 @@ public sealed class StoreFixture : IAsyncDisposable
     public ThreadRecord Thread(string id, ThreadState state = ThreadState.Working) =>
         new(id, null, "A thread", state, ThreadStateReason.None, "provider", "model", null, Time.GetUtcNow(), Time.GetUtcNow());
 
+    /// <summary>
+    /// A thread as a version before 0016 wrote it, through a connection of the test's own. An <see cref="InsertThread"/> writes
+    /// today's columns, which a database of the older scripts does not have (feature 0037).
+    /// </summary>
+    public void InsertOldThread(string id) => Execute(
+        "INSERT INTO thread (id, project_id, title, state, state_reason, provider_id, model_alias, provider_session, created_at, updated_at) "
+        + $"VALUES ('{id}', NULL, 'A thread', 'working', NULL, 'provider', 'model', NULL, {Time.GetUtcNow().ToUnixTimeMilliseconds()}, {Time.GetUtcNow().ToUnixTimeMilliseconds()})");
+
     public StoredEvent Event(string threadId, long seq, string kind = "message", string payload = "{}") =>
         new(threadId, seq, "step", kind, Time.GetUtcNow(), payload);
 

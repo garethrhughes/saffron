@@ -10,6 +10,12 @@ public interface IWorkspaceService
     /// <summary>Remembered across launches. At launch the selection is the last opened thread, or a new Scratchpad thread.</summary>
     Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// What All threads shows (feature 0037, AC-11): an <see cref="AllThreadsReset"/> first, then changes, until cancelled.
+    /// Observed only while the screen is open.
+    /// </summary>
+    IAsyncEnumerable<AllThreadsDeltaBatch> ObserveAllThreadsAsync(CancellationToken cancellationToken);
+
     /// <summary>The draft and what a thread from this source would start with. Changes while the form is open arrive here.</summary>
     IAsyncEnumerable<NewThreadState> ObserveNewThreadAsync(ThreadSource source, CancellationToken cancellationToken);
 

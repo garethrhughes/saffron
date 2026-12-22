@@ -33,6 +33,7 @@ public sealed class FakeWorld
         Host = start is null ? new FakeEngineHost() : new FakeEngineHost(start);
         Threads.HeaderPublished += OnHeaderPublished;
         Threads.TurnStarted += OnTurnStarted;
+        RunSettings.CapChanged += cap => Workspace.PublishAllThreads(new RunningCapChanged(cap));
     }
 
     public FakeEngineHost Host { get; }
@@ -57,6 +58,9 @@ public sealed class FakeWorld
 
     /// <summary>The package registries commands can reach (feature 0025), for the Providers page's placeholder card.</summary>
     public FakeRegistrySettings Registries { get; } = new();
+
+    /// <summary>The running cap and the notifications switch (feature 0037), joined to All threads' footer.</summary>
+    public FakeRunSettings RunSettings { get; } = new();
 
     /// <summary>A thread's commit (feature 0020). Not joined to the others: a fixture or a test sets each thread's state.</summary>
     public FakeCommitService Commits { get; } = new();
@@ -134,6 +138,11 @@ public sealed class FakeWorld
             }
 
             Workspace.Publish([.. removal]);
+            if (Workspace.AllThreads.Any(row => row.Id == id))
+            {
+                Workspace.PublishAllThreads(new AllThreadsRowRemoved(id));
+            }
+
             return;
         }
 
@@ -142,10 +151,13 @@ public sealed class FakeWorld
             ?? (header.Location.Kind == ThreadLocationKind.Project ? snapshot.Projects.FirstOrDefault(candidate => candidate.Name == header.Location.Label) : null);
         IReadOnlyList<ThreadRow> list = project?.Threads ?? snapshot.Scratchpad;
         int existing = list.ToList().FindIndex(thread => thread.Id == id);
-        bool isNew = existing < 0;
+        AllThreadsRow? listed = Workspace.AllThreads.FirstOrDefault(candidate => candidate.Id == id);
+
+        // The WsAll frame lists threads its side panel does not: one that changes there is not new, and selects nothing.
+        bool isNew = existing < 0 && listed is null;
 
         // A new thread goes to the top of its list; a changed one stays where it is.
-        List<WorkspaceDelta> deltas = [new ThreadRowChanged(row, project?.Id, isNew ? 0 : existing)];
+        List<WorkspaceDelta> deltas = [new ThreadRowChanged(row, project?.Id, Math.Max(existing, 0))];
         if (isNew)
         {
             deltas.Add(new SelectionChanged(new ThreadSelected(id)));
@@ -153,5 +165,16 @@ public sealed class FakeWorld
         }
 
         Workspace.Publish([.. deltas]);
+        bool failed = header.State == ThreadState.Failed;
+        AllThreadsRow after = (listed ?? new AllThreadsRow(id, header.Title, project?.Id, header.State, header.Reason, _time.GetUtcNow())) with
+        {
+            Title = header.Title,
+            State = header.State,
+            Reason = header.Reason,
+            LatestActivity = _time.GetUtcNow(),
+            Failure = failed ? listed?.Failure : null,
+            CanRetry = failed && listed is { CanRetry: true },
+        };
+        Workspace.PublishAllThreads(new AllThreadsRowChanged(after));
     }
 }

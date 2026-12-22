@@ -151,6 +151,13 @@ public interface IThreadService
     Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Begins the queued thread now, over the running cap if need be (feature 0037, AC-5). It begins once, whether this or the
+    /// queue gets to it first. <see cref="SendBlock.ThreadBusy"/> for a thread that is not queued; the provider's block, with
+    /// the thread still queued, when nothing can run.
+    /// </summary>
+    Task<SendBlock> StartNowAsync(ThreadId thread, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Answers the waiting request <paramref name="requestSeq"/> (feature 0003, section 6.2). Deny carries
     /// <paramref name="note"/>, which the agent is told; the other answers ignore it. NotPending when it was already
     /// answered, stopped or expired.

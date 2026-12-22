@@ -36,7 +36,7 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
         await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(4)]))
         {
             (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
-            await old.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+            _fixture.InsertOldThread("t1");
         }
 
         _fixture.Count("sqlite_master", "type = 'table' AND name = 'git_snapshot'").ShouldBe(0);

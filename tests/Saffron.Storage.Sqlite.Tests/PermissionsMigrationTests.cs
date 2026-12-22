@@ -31,7 +31,7 @@ public sealed class PermissionsMigrationTests : IAsyncDisposable
         await using (SqliteThreadStore old = new(_fixture.Options([.. MigrationScripts.Embedded.Take(2)]), _fixture.Time, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqliteThreadStore>.Instance))
         {
             (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
-            await old.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+            _fixture.InsertOldThread("t1");
         }
 
         (await _fixture.Create().OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);

@@ -251,6 +251,10 @@ internal sealed partial class ThreadEngine(
         return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => RetryCoreAsync(entry, note, cancellationToken), cancellationToken);
     }
 
+    /// <summary>Feature 0037, AC-5: not built yet, so nothing may call it.</summary>
+    public Task<SendBlock> StartNowAsync(ThreadId thread, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Feature 0037, AC-5: Start now is not built yet.");
+
     public Task StopAsync(ThreadId thread, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();

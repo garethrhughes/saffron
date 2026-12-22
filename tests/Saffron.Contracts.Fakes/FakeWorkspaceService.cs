@@ -20,6 +20,9 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     private readonly List<DraftCall> _drafts = [];
     private readonly List<string> _addedFolders = [];
     private readonly List<string> _removedProjects = [];
+    private readonly Feed<AllThreadsDeltaBatch> _allThreadsFeed;
+    private readonly List<AllThreadsRow> _allThreads = [];
+    private int _runningCap = RunSettings.DefaultCap;
     private WorkspaceSnapshot _snapshot;
     private int _nextProjectId;
 
@@ -27,6 +30,7 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     {
         _snapshot = snapshot ?? new WorkspaceSnapshot([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
         _feed = new Feed<WorkspaceDeltaBatch>(_gate);
+        _allThreadsFeed = new Feed<AllThreadsDeltaBatch>(_gate);
     }
 
     /// <summary>What a new thread's composer starts with when no state was set for its source.</summary>
@@ -111,6 +115,60 @@ public sealed class FakeWorkspaceService : IWorkspaceService
             _feed.Publish(new WorkspaceDeltaBatch(deltas));
         }
     }
+
+    /// <summary>The rows of All threads (feature 0037, AC-11): empty until a fixture, a test or a started thread adds some.</summary>
+    public IReadOnlyList<AllThreadsRow> AllThreads
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _allThreads];
+            }
+        }
+    }
+
+    /// <summary>Applies <paramref name="deltas"/> to the rows of All threads and sends them as one batch.</summary>
+    public void PublishAllThreads(params AllThreadsDelta[] deltas)
+    {
+        lock (_gate)
+        {
+            foreach (AllThreadsDelta delta in deltas)
+            {
+                switch (delta)
+                {
+                    case AllThreadsReset reset:
+                        _allThreads.Clear();
+                        _allThreads.AddRange(reset.Rows);
+                        _runningCap = reset.RunningCap;
+                        break;
+                    case AllThreadsRowChanged { Row: AllThreadsRow row }:
+                        int index = _allThreads.FindIndex(listed => listed.Id == row.Id);
+                        if (index < 0)
+                        {
+                            _allThreads.Add(row);
+                        }
+                        else
+                        {
+                            _allThreads[index] = row;
+                        }
+
+                        break;
+                    case AllThreadsRowRemoved removed:
+                        _allThreads.RemoveAll(listed => listed.Id == removed.Id);
+                        break;
+                    case RunningCapChanged changed:
+                        _runningCap = changed.RunningCap;
+                        break;
+                }
+            }
+
+            _allThreadsFeed.Publish(new AllThreadsDeltaBatch(deltas));
+        }
+    }
+
+    public IAsyncEnumerable<AllThreadsDeltaBatch> ObserveAllThreadsAsync(CancellationToken cancellationToken) =>
+        _allThreadsFeed.ReadAsync(() => new AllThreadsDeltaBatch([new AllThreadsReset([.. _allThreads], _runningCap)]), cancellationToken);
 
     /// <summary>Sets what the new-thread form for <paramref name="state"/>'s source shows, and tells its observers.</summary>
     public void SetNewThread(NewThreadState state)

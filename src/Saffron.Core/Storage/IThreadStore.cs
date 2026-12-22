@@ -4,10 +4,17 @@ using Saffron.Core.Permissions;
 
 namespace Saffron.Core.Storage;
 
+/// <summary>
+/// Which title a thread has (feature 0037, ADR 0077 point 13): the first line of its task, which is task text and never goes in a
+/// notification, or the short name the small model gave it.
+/// </summary>
+public enum ThreadTitleSource { FirstLine, Named }
+
 /// <summary>A row of <c>thread</c> (feature brief 0001, section 3.2).</summary>
 public sealed record ThreadRecord(
     string Id, string? ProjectId, string Title, ThreadState State, ThreadStateReason Reason,
-    string ProviderId, string ModelAlias, string? ProviderSession, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    string ProviderId, string ModelAlias, string? ProviderSession, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    ThreadTitleSource TitleSource = ThreadTitleSource.FirstLine);
 
 /// <summary>A row of <c>event</c>. <paramref name="PayloadJson"/> is one of the payload records in <c>Saffron.Core.Threads</c>.</summary>
 /// <param name="BlobRef">The SHA-256 of the blob that holds the payload's large field, or null (feature 0002, section 4.3).</param>
@@ -25,8 +32,8 @@ public sealed record InsertThread(ThreadRecord Thread) : WriteOp;
 public sealed record UpdateThreadState(string ThreadId, ThreadState State, ThreadStateReason Reason, DateTimeOffset At) : WriteOp;
 
 /// <summary>
-/// Replaces a thread's title (feature 0029: the small model's title for the first-line one). Its last activity is left as it
-/// was: a title is not activity, so the thread keeps its place. Confidential, as the task it names is.
+/// Replaces a thread's title with the small model's (feature 0029), and marks it <see cref="ThreadTitleSource.Named"/>. Its last
+/// activity is left as it was: a title is not activity, so the thread keeps its place. Confidential, as the task it names is.
 /// </summary>
 public sealed record SetThreadTitle(string ThreadId, string Title) : WriteOp;
 

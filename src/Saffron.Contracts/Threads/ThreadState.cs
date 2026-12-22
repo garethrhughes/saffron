@@ -2,7 +2,7 @@ namespace Saffron.Contracts.Threads;
 
 public readonly record struct ThreadId(string Value);
 
-/// <summary>ADR 0011. Slice 1 enters Working, Done, Failed and Stopped only.</summary>
+/// <summary>ADR 0011. Queued: a new thread over the running cap, which has begun nothing (ADR 0077).</summary>
 public enum ThreadState { Draft, Queued, Working, NeedsYou, Failed, Done, Stopped }
 
 /// <summary>ADR 0011. Slice 1 produces None and Paused only.</summary>
@@ -90,4 +90,7 @@ public enum SendBlock
 
     /// <summary>Feature 0036, AC-12: the thread's worktree was removed after its pull request merged; it can be read, not sent to (DQ-257).</summary>
     WorktreeRemoved,
+
+    /// <summary>Feature 0037, AC-7: the thread waits in the queue and has begun nothing. It takes no message and no Retry; Start now begins it.</summary>
+    Queued,
 }

@@ -30,7 +30,8 @@ public sealed class CommandsCopyMigrationTests : IAsyncDisposable
         await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(9)]))
         {
             (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
-            await old.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new InsertWorkflowCopy(before)], Flush: true), Token);
+            _fixture.InsertOldThread("t1");
+            await old.WriteAsync(new WriteCommand([new InsertWorkflowCopy(before)], Flush: true), Token);
         }
 
         SqliteThreadStore store = _fixture.Create();

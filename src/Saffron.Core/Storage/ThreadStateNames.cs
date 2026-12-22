@@ -2,7 +2,7 @@ using Saffron.Contracts.Threads;
 
 namespace Saffron.Core.Storage;
 
-/// <summary>The names thread states and reasons have in the store and in event payloads (ADR 0011).</summary>
+/// <summary>The names thread states, reasons and title sources have in the store, and the states' and reasons' in event payloads (ADR 0011).</summary>
 public static class ThreadStateNames
 {
     public static string Of(ThreadState state) => state switch
@@ -27,6 +27,20 @@ public static class ThreadStateNames
         "done" => ThreadState.Done,
         "stopped" => ThreadState.Stopped,
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Not a thread state."),
+    };
+
+    public static string Of(ThreadTitleSource source) => source switch
+    {
+        ThreadTitleSource.FirstLine => "first_line",
+        ThreadTitleSource.Named => "named",
+        _ => throw new ArgumentOutOfRangeException(nameof(source), source, "Not a title source."),
+    };
+
+    public static ThreadTitleSource TitleSource(string name) => name switch
+    {
+        "first_line" => ThreadTitleSource.FirstLine,
+        "named" => ThreadTitleSource.Named,
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Not a title source."),
     };
 
     /// <summary>Null for no reason: the column is empty then.</summary>

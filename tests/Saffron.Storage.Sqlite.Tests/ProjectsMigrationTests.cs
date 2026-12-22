@@ -31,7 +31,7 @@ public sealed class ProjectsMigrationTests : IAsyncDisposable
         await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(3)]))
         {
             (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
-            await old.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+            _fixture.InsertOldThread("t1");
         }
 
         (await _fixture.Create().OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);

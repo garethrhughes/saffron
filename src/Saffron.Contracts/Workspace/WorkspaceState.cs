@@ -22,6 +22,9 @@ public sealed record NewThreadSelected(ThreadSource Source) : WorkspaceSelection
 
 public sealed record ThreadSelected(ThreadId Id) : WorkspaceSelection;
 
+/// <summary>All threads, by what each needs (feature 0037, ADR 0077 point 11).</summary>
+public sealed record AllThreadsSelected : WorkspaceSelection;
+
 /// <summary>The side panel's footer line: the default provider and how it is signed in.</summary>
 public sealed record ProviderFooter(string ProviderName, string CredentialLabel, ProviderConnection Connection);
 
@@ -80,4 +83,5 @@ public sealed record WorkspaceDeltaBatch(IReadOnlyList<WorkspaceDelta> Deltas);
 
 /// <param name="OtherWorkingThreads">For the line under the composer ("Runs now. One other thread is working.").</param>
 /// <param name="Workspace">The location and base chips' choices for a project; null for the Scratchpad (feature 0004, section 9.2).</param>
-public sealed record NewThreadState(ThreadSource Source, ThreadLocation Location, string DraftText, ComposerState Composer, int OtherWorkingThreads, WorkspaceOptions? Workspace = null);
+/// <param name="WouldQueue">A thread started now would wait in the queue instead of running at once (feature 0037, AC-9).</param>
+public sealed record NewThreadState(ThreadSource Source, ThreadLocation Location, string DraftText, ComposerState Composer, int OtherWorkingThreads, WorkspaceOptions? Workspace = null, bool WouldQueue = false);

@@ -132,6 +132,7 @@ public static partial class Fixtures
         WsDonePullRequestToken,
         WsDonePullRequestFull,
         CommitRowLong,
+        WsAll,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -217,6 +218,7 @@ public static partial class Fixtures
             StagesGivenLong => WithStagesOpen(time, detail: ReviewerRoundOne with { Given = LongGiven }),
             FileView => WithFileView(time, new FileViewText(FileViewPlan.ReplaceLineEndings("\n"), IsMarkdown: true)),
             FileViewRefused => WithFileView(time, new FileViewRefused(FileViewRefusal.OutsideThread)),
+            WsAll => WithAllThreads(time),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
             _ => null,
         };

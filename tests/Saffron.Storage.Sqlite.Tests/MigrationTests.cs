@@ -188,7 +188,7 @@ public sealed class MigrationTests : IAsyncDisposable
     {
         await using SqliteThreadStore store = new(_fixture.Options([MigrationScripts.Embedded[0]]), _fixture.Time, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqliteThreadStore>.Instance);
         await store.OpenAsync(TestContext.Current.CancellationToken);
-        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), TestContext.Current.CancellationToken);
+        _fixture.InsertOldThread("t1");
         Execute("INSERT INTO event (thread_id, seq, step_execution_id, kind, ts, payload_json) VALUES ('t1', 1, NULL, 'message', 0, '{\"role\":\"user\",\"text\":\"kept\"}')");
     }
 

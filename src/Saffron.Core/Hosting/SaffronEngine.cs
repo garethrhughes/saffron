@@ -297,6 +297,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     /// <summary>The package registries agent commands may reach, and the switch, from the user's own settings (feature 0025).</summary>
     public Contracts.Sandbox.IRegistrySettings Registries => _registries;
 
+    /// <summary>How many threads work at once, and the notifications switch (feature 0037, AC-8).</summary>
+    public IRunSettings RunSettings { get; } = new RunSettingsService();
+
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
 

@@ -107,7 +107,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         connection =>
         {
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT id, project_id, title, state, state_reason, provider_id, model_alias, provider_session, created_at, updated_at FROM thread ORDER BY created_at, id";
+            command.CommandText = "SELECT id, project_id, title, state, state_reason, provider_id, model_alias, provider_session, created_at, updated_at, title_source FROM thread ORDER BY created_at, id";
             using SqliteDataReader reader = command.ExecuteReader();
             List<ThreadRecord> threads = [];
             while (reader.Read())
@@ -115,7 +115,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 threads.Add(new ThreadRecord(
                     reader.GetString(0), NullableString(reader, 1), reader.GetString(2), ThreadStateNames.State(reader.GetString(3)),
                     ThreadStateNames.Reason(NullableString(reader, 4)), reader.GetString(5), reader.GetString(6), NullableString(reader, 7),
-                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(8)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9))));
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(8)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)),
+                    ThreadStateNames.TitleSource(reader.GetString(10))));
             }
 
             return threads;
@@ -1001,9 +1002,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 ThreadRecord thread = insert.Thread;
                 Execute(
                     transaction,
-                    "INSERT INTO thread (id, project_id, title, state, state_reason, provider_id, model_alias, provider_session, created_at, updated_at) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j)",
+                    "INSERT INTO thread (id, project_id, title, state, state_reason, provider_id, model_alias, provider_session, created_at, updated_at, title_source) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k)",
                     thread.Id, thread.ProjectId, thread.Title, ThreadStateNames.Of(thread.State), ThreadStateNames.Of(thread.Reason), thread.ProviderId, thread.ModelAlias,
-                    thread.ProviderSession, thread.CreatedAt.ToUnixTimeMilliseconds(), thread.UpdatedAt.ToUnixTimeMilliseconds());
+                    thread.ProviderSession, thread.CreatedAt.ToUnixTimeMilliseconds(), thread.UpdatedAt.ToUnixTimeMilliseconds(), ThreadStateNames.Of(thread.TitleSource));
                 break;
             case UpdateThreadState update:
                 Execute(
@@ -1012,7 +1013,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 break;
             case SetThreadTitle titled:
                 // Feature 0029: not activity, so updated_at stays.
-                Execute(transaction, "UPDATE thread SET title = $a WHERE id = $b", titled.Title, titled.ThreadId);
+                Execute(transaction, "UPDATE thread SET title = $a, title_source = $b WHERE id = $c", titled.Title, ThreadStateNames.Of(ThreadTitleSource.Named), titled.ThreadId);
                 break;
             case SetThreadSession session:
                 Execute(transaction, "UPDATE thread SET provider_session = $a, updated_at = $b WHERE id = $c", session.Session, session.At.ToUnixTimeMilliseconds(), session.ThreadId);

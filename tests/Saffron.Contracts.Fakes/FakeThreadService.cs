@@ -614,6 +614,11 @@ public sealed class FakeThreadService : IThreadService
                 return Task.FromResult(RetryResult);
             }
 
+            if (_threads.TryGetValue(thread, out Record? queued) && queued.Header.State == ThreadState.Queued)
+            {
+                return Task.FromResult(SendBlock.Queued);
+            }
+
             if (!_threads.TryGetValue(thread, out Record? record) || record.Header.State != ThreadState.Failed || record.Failure is not { CanRetry: true })
             {
                 return Task.FromResult(SendBlock.None);
@@ -625,6 +630,40 @@ public sealed class FakeThreadService : IThreadService
         }
 
         Publish(thread, new ItemsAppended([new UserMessageItem(seq, note ?? string.Empty, IsRetry: true, DateTimeOffset.UtcNow)]), new FailureChanged(null), new HeaderChanged(header), new ComposerChanged(composer));
+        TurnStarted?.Invoke(thread);
+        return Task.FromResult(SendBlock.None);
+    }
+
+    private readonly List<ThreadId> _nowStarts = [];
+
+    /// <summary>Every Start now asked for, in order (feature 0037, AC-5).</summary>
+    public IReadOnlyList<ThreadId> NowStarts => Snapshot(_nowStarts);
+
+    /// <summary>What StartNowAsync answers for a queued thread. With None it begins, as the engine would.</summary>
+    public SendBlock StartNowResult { get; set; } = SendBlock.None;
+
+    public Task<SendBlock> StartNowAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        ThreadHeader header;
+        ComposerState composer;
+        lock (_gate)
+        {
+            _nowStarts.Add(thread);
+            if (!_threads.TryGetValue(thread, out Record? record) || record.Header.State != ThreadState.Queued)
+            {
+                return Task.FromResult(SendBlock.ThreadBusy);
+            }
+
+            if (StartNowResult != SendBlock.None)
+            {
+                return Task.FromResult(StartNowResult);
+            }
+
+            header = record.Header with { State = ThreadState.Working, CanPause = true };
+            composer = record.Composer with { Block = SendBlock.ThreadBusy };
+        }
+
+        Publish(thread, new HeaderChanged(header), new ComposerChanged(composer));
         TurnStarted?.Invoke(thread);
         return Task.FromResult(SendBlock.None);
     }
