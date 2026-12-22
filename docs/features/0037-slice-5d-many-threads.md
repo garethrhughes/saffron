@@ -1,7 +1,8 @@
 # 0037 — Slice 5d: many threads (the running cap, the queue, All threads, notifications)
 
 **Date:** 2026-12-22
-**Status:** Planned
+**Status:** Implemented (2026-12-22). Streams A, B and C and the join, each reviewed until it passed; infosec APPROVED WITH EXCEPTION, its
+findings fixed. R-089, R-090 and PIA 0006 wait for the owner. Not run yet: the live S5d scenarios, and a real notification on a desktop.
 **Source:** [ADR 0063](../decisions/0063-slice-5-in-four-parts.md), 5d's row and point 7. The owner on 2026-12-22: "Run at once" and
 "Start by themselves", the second replaced the same day by "Lets change my previous answer, if I re-open the app it pauses until I resume"
 (AC-18).

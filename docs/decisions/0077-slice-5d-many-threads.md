@@ -7,7 +7,7 @@
 
 The rest builds on settled records (0011, 0063 row 5d and point 7, the `WsAll` and `SettingsGeneral` frames) or is accepted on
 record ([0042](0042-what-comes-to-the-owner.md)). One point is open with the owner: point 11's way back to All threads.
-Not built yet.
+Built 2026-12-22 (feature 0037).
 **Amends:**
 - [0011](0011-thread-model.md): only a new thread queues. A thread that has begun never waits for a slot, so the cap can be passed.
 - Feature 0001, decision A-16: Saffron opens on All threads, not on the last thread (as [0063](0063-slice-5-in-four-parts.md) row 5d
