@@ -236,6 +236,25 @@ public sealed class StagesFold
     /// <remarks>Feature 0035, AC-1: and a <c>publish</c> step, which holds the thread for the user.</remarks>
     public static bool IsPill(WorkflowBlock block) => block is AgentBlock or GateBlock or RunBlock or PublishBlock && !block.Own;
 
+    /// <summary>
+    /// The step <paramref name="step"/> as the strip has it: its place among the pills, from 1, and its name. Null for one the strip
+    /// does not count.
+    /// </summary>
+    internal static (int Number, string Name)? PillOf(WorkflowDefinition definition, string step)
+    {
+        int number = 0;
+        foreach (WorkflowBlock pill in definition.AllBlocks().Where(IsPill))
+        {
+            number++;
+            if (pill.Id == step)
+            {
+                return (number, NameOf(pill, step));
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Takes one event. A kind outside <see cref="StagesProjection.Kinds"/>, or a payload that cannot be read, changes nothing.</summary>
     public void Apply(StoredEvent stored)
     {

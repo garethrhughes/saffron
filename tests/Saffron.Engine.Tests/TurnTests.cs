@@ -170,7 +170,7 @@ public sealed class TurnTests : IAsyncDisposable
         answer.Blocks.Select(block => block.Kind).ShouldBe([TextBlockKind.Paragraph, TextBlockKind.ListItem]);
         answer.Blocks[0].Spans.ShouldBe(((AgentMessageItem)before[1]).Blocks[0].Spans);
         WorkspaceSnapshot workspace = await WorkspaceTests.SnapshotAsync(_fixture);
-        workspace.Selection.ShouldBe(new ThreadSelected(thread));
+        workspace.Scratchpad.ShouldHaveSingleItem().Id.ShouldBe(thread);
     }
 
     [Theory]

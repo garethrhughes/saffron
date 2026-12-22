@@ -7,7 +7,7 @@ public interface IWorkspaceService
     /// <summary>A WorkspaceReset first, then changes.</summary>
     IAsyncEnumerable<WorkspaceDeltaBatch> ObserveAsync(CancellationToken cancellationToken);
 
-    /// <summary>Remembered across launches. At launch the selection is the last opened thread, or a new Scratchpad thread.</summary>
+    /// <summary>Not kept across launches: at launch the selection is All threads, or a new Scratchpad thread when there are no threads (feature 0037, AC-10).</summary>
     Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken);
 
     /// <summary>

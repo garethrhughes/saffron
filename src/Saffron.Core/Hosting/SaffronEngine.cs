@@ -418,13 +418,12 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _registryRoutes?.SweepStale();
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
-        // The projects before the selection that may name one.
         await _projects.LoadAsync(cancellationToken).ConfigureAwait(false);
-        WorkspaceSelection selection = await _workspace.ReadSelectionAsync(cancellationToken).ConfigureAwait(false);
+        await _workspace.ForgetSelectionAsync(cancellationToken).ConfigureAwait(false);
 
         // Feature 0003, section 7.4: what a runtime left running when the app last died goes before anything else.
         await _threads.SweepProcessesAsync(cancellationToken).ConfigureAwait(false);
-        await _threads.LoadAsync(selection, cancellationToken).ConfigureAwait(false);
+        await _threads.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _threads.SweepAsync(cancellationToken).ConfigureAwait(false);
         _lifecycle.MarkReady();
 

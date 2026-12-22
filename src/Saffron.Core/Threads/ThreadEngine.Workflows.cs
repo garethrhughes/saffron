@@ -1215,6 +1215,9 @@ internal sealed partial class ThreadEngine
             HandedOff(logger, entry.Workflow!.Place.Number ?? 0, entry.Workflow.Walker.StepCount);
         }
 
+        // Feature 0037, AC-11: the thread works on, so nothing else says that it is at another step.
+        catalog.AllRowsChanged.Publish(entry);
+
         return new NextStepBegun(nextStep, runId, text);
     }
 

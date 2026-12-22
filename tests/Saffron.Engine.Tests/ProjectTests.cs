@@ -34,7 +34,9 @@ public sealed class ProjectTests : IAsyncDisposable
         snapshot.Selection.ShouldBe(new NewThreadSelected(new ProjectSource(id)));
         await _fixture.RestartAsync();
         (await SnapshotAsync()).Projects.Select(project => (project.Id, project.Name)).ShouldBe([(id, "saffron")]);
-        (await SnapshotAsync()).Selection.ShouldBe(new NewThreadSelected(new ProjectSource(id)));
+
+        // Feature 0037, AC-10: what was open is not kept, and there are no threads to list.
+        (await SnapshotAsync()).Selection.ShouldBe(new NewThreadSelected(new ScratchpadSource()));
     }
 
     [Fact]

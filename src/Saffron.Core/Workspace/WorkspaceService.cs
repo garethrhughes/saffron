@@ -25,57 +25,15 @@ internal static class DraftScopes
     };
 }
 
-/// <summary>The <c>workspace.selection</c> setting: the last opened thread, or the new-thread form.</summary>
-internal static class SelectionSettings
-{
-    public const string Key = "workspace.selection";
-
-    private const string Thread = "thread";
-    private const string NewThread = "new";
-
-    public static string ToJson(WorkspaceSelection selection) => JsonSerializer.Serialize(
-        selection switch
-        {
-            ThreadSelected selected => new SelectionSetting(Thread, ThreadId: selected.Id.Value),
-            NewThreadSelected { Source: ProjectSource project } => new SelectionSetting(NewThread, ProjectId: project.ProjectId),
-            _ => new SelectionSetting(NewThread),
-        },
-        EventJson.Default.SelectionSetting);
-
-    /// <summary>A setting that is missing or cannot be read is a new Scratchpad thread (decision A-16).</summary>
-    public static WorkspaceSelection FromJson(string? json)
-    {
-        if (json is not null)
-        {
-            try
-            {
-                SelectionSetting? setting = JsonSerializer.Deserialize(json, EventJson.Default.SelectionSetting);
-                if (setting is { Kind: Thread, ThreadId: string id })
-                {
-                    return new ThreadSelected(new ThreadId(id));
-                }
-
-                if (setting is { Kind: NewThread, ProjectId: string project })
-                {
-                    return new NewThreadSelected(new ProjectSource(project));
-                }
-            }
-            catch (JsonException)
-            {
-                // Falls through to the default.
-            }
-        }
-
-        return new NewThreadSelected(new ScratchpadSource());
-    }
-}
-
 /// <summary>
 /// The side panel and the new-thread form (feature brief 0001, section 2.1; feature 0004, sections 2 and 9): the
 /// Scratchpad's threads, the projects with theirs, and what a new thread in a project can be placed in.
 /// </summary>
 internal sealed partial class WorkspaceService : IWorkspaceService
 {
+    /// <summary>The setting older builds kept the open thread in.</summary>
+    private const string SelectionKey = "workspace.selection";
+
     private readonly IThreadStore _store;
     private readonly ThreadCatalog _catalog;
     private readonly ProviderSettingsService _settings;
@@ -105,13 +63,16 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         _notices.Changed += OnNoticeChanged;
     }
 
-    /// <summary>The remembered selection; a new-thread form for a project no longer listed is the Scratchpad's.</summary>
-    public async Task<WorkspaceSelection> ReadSelectionAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Feature 0037, AC-10: Saffron opens on All threads whatever was open, so what was open is not kept. Migration 0016 deleted the
+    /// setting; one written since by an older build is deleted here, unread.
+    /// </summary>
+    public async Task ForgetSelectionAsync(CancellationToken cancellationToken)
     {
-        WorkspaceSelection selection = SelectionSettings.FromJson(await _store.ReadSettingAsync(SelectionSettings.Key, cancellationToken).ConfigureAwait(false));
-        return selection is NewThreadSelected { Source: ProjectSource project } && _projects.Find(project.ProjectId) is null
-            ? new NewThreadSelected(new ScratchpadSource())
-            : selection;
+        if (await _store.ReadSettingAsync(SelectionKey, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            await _store.WriteAsync(new WriteCommand([new SetSetting(SelectionKey, ValueJson: null, _time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public IAsyncEnumerable<WorkspaceDeltaBatch> ObserveAsync(CancellationToken cancellationToken)
@@ -120,19 +81,20 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         return ObserveCoreAsync(cancellationToken);
     }
 
-    public async Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
+    /// <summary>A thread that does not exist is not selected. Nothing is stored (feature 0037, AC-10).</summary>
+    public Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
     {
         _lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(selection);
-        if (_catalog.Select(selection))
-        {
-            await _store.WriteAsync(new WriteCommand([new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(selection), _time.GetUtcNow())], Flush: false), cancellationToken).ConfigureAwait(false);
-        }
+        _catalog.Select(selection);
+        return Task.CompletedTask;
     }
 
-    /// <summary>Feature 0037, AC-11: not built yet, so nothing may call it.</summary>
-    public IAsyncEnumerable<AllThreadsDeltaBatch> ObserveAllThreadsAsync(CancellationToken cancellationToken) =>
-        throw new NotSupportedException("Feature 0037, AC-11: what All threads is told is not built yet.");
+    public IAsyncEnumerable<AllThreadsDeltaBatch> ObserveAllThreadsAsync(CancellationToken cancellationToken)
+    {
+        _lifecycle.EnsureReady();
+        return _threads.ObserveAllThreadsAsync(cancellationToken);
+    }
 
     public IAsyncEnumerable<NewThreadState> ObserveNewThreadAsync(ThreadSource source, CancellationToken cancellationToken)
     {
@@ -193,6 +155,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     {
         _catalog.Deltas.CompleteAll();
         _catalog.WorkingChanged.CompleteAll();
+        _catalog.AllRowsChanged.CompleteAll();
     }
 
     private void OnNoticeChanged() => _catalog.Deltas.Publish(new WorkspaceDeltaBatch([new MachineNoticeChanged(_notices.Current)]));

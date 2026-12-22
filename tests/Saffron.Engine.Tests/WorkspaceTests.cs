@@ -126,7 +126,7 @@ public sealed class WorkspaceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_selection_is_remembered_and_a_thread_that_does_not_exist_cannot_be_selected()
+    public async Task A_thread_that_does_not_exist_cannot_be_selected()
     {
         await _fixture.StartAsync();
         ThreadId first = await _fixture.RunThreadAsync("First");
@@ -134,7 +134,6 @@ public sealed class WorkspaceTests : IAsyncDisposable
 
         await _fixture.Engine.Workspace.SelectAsync(new ThreadSelected(first), TestContext.Current.CancellationToken);
         await _fixture.Engine.Workspace.SelectAsync(new ThreadSelected(new ThreadId("no-such-thread")), TestContext.Current.CancellationToken);
-        await _fixture.RestartAsync();
 
         (await SnapshotAsync(_fixture)).Selection.ShouldBe(new ThreadSelected(first));
     }

@@ -75,9 +75,8 @@ public sealed class DeletionTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM permission_rule").ShouldBe(["0"]);
         _fixture.Column("SELECT count(*) FROM live_process").ShouldBe(["0"]);
 
-        // 3. The selection that named it.
-        _fixture.Column("SELECT count(*) FROM setting WHERE key = 'workspace.selection'").ShouldBe(["0"]);
-        (await WorkspaceTests.SnapshotAsync(_fixture)).Selection.ShouldBe(new NewThreadSelected(new ScratchpadSource()));
+        // 3. The selection that named it: another thread is left, so All threads shows (feature 0037, AC-10).
+        (await WorkspaceTests.SnapshotAsync(_fixture)).Selection.ShouldBe(new AllThreadsSelected());
 
         // 4. Its working directory, with every file the agent wrote there.
         Directory.Exists(scratch).ShouldBeFalse();

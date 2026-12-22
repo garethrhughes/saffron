@@ -87,6 +87,7 @@ internal sealed partial class ThreadEngine
     {
         CapChanged(logger, cap);
         OnSlotsChanged();
+        catalog.AllRowsChanged.Publish(null);
         WakeQueue();
     }
 
@@ -209,7 +210,12 @@ internal sealed partial class ThreadEngine
             QueuePassFailed(logger, failure.GetType().Name);
         }
 
+        bool changed = _queueHold?.Block != hold?.Block;
         _queueHold = hold;
+        if (changed)
+        {
+            catalog.AllRowsChanged.Publish(null);
+        }
     }
 
     /// <summary>
@@ -237,6 +243,7 @@ internal sealed partial class ThreadEngine
         CommandsUndo undo;
         long firstSeq;
         HeldStep? begun = null;
+        string? problem;
         List<ThreadItem> shown = [];
         ValueTask written;
         using (entry.Enter())
@@ -250,7 +257,7 @@ internal sealed partial class ThreadEngine
             bool providerBlocked = approval is { Block: not SendBlock.None };
             SendBlock folder = WorkspaceBlock(entry);
             block = block is SendBlock.ProjectMissing or SendBlock.WorktreeRemoved ? SendBlock.None : block;
-            string? problem = !providerBlocked && !byUser ? QueuedProblem(entry, folder, unsendable: agentThread && typed is null) : null;
+            problem = !providerBlocked && !byUser ? QueuedProblem(entry, folder, unsendable: agentThread && typed is null) : null;
             if (problem is null)
             {
                 block = block != SendBlock.None ? block : folder;
@@ -299,7 +306,7 @@ internal sealed partial class ThreadEngine
         catalog.RowChanged(entry);
         if (begun is null)
         {
-            LogTurnFailed(logger, entry.Failure?.Kind ?? RunErrorKind.WorkspaceMissing, WorkspaceMissingCode);
+            LogTurnFailed(logger, KindOf(problem!), problem!);
             return (QueueStep.Failed, SendBlock.None);
         }
 
@@ -318,13 +325,15 @@ internal sealed partial class ThreadEngine
         : unsendable ? FirstMessageUnreadableCode
         : null;
 
+    private static RunErrorKind KindOf(string problem) => problem == FirstMessageUnreadableCode ? RunErrorKind.StorageFailed : RunErrorKind.WorkspaceMissing;
+
     /// <summary>
     /// ADR 0077 point 7: a queued thread that cannot begin is failed, having begun nothing: the error and the change of state. Under the
     /// thread's lock; the caller shows it once the store holds it.
     /// </summary>
     private RunErrorItem FailQueued(ThreadEntry entry, string code, List<WriteOp> ops)
     {
-        RunErrorKind kind = code == FirstMessageUnreadableCode ? RunErrorKind.StorageFailed : RunErrorKind.WorkspaceMissing;
+        RunErrorKind kind = KindOf(code);
         StoredEvent error = NewEvent(entry, EventKinds.Error, Error(kind, retryable: false, retryAfter: null, code), stepExecutionId: null);
         ops.Add(new AppendEvent(error));
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(ThreadState.Queued, ThreadState.Failed), stepExecutionId: null)));

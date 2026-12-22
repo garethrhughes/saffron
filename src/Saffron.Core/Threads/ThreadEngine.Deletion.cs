@@ -283,8 +283,8 @@ internal sealed partial class ThreadEngine
 
     private async Task DeleteRowsAndFilesAsync(ThreadEntry entry, WorkspaceRemoval removal, bool removeFiles)
     {
-        // 2 and 3. The rows (the foreign keys cascade), the selection if it names the thread, and in the same
-        // transaction the record that its folders are still to be removed.
+        // 2 and 3. The rows (the foreign keys cascade), and in the same transaction the record that its folders are still to be
+        // removed.
         DateTimeOffset now = time.GetUtcNow();
         string pendingKey = PendingDeletionPrefix + entry.Id;
         // 0 (feature 0003, section 5.3). A recorded process tree of the thread is killed and forgotten, so no command is
@@ -301,11 +301,6 @@ internal sealed partial class ThreadEngine
             new DeleteThread(entry.Id),
             new SetSetting(pendingKey, JsonSerializer.Serialize(pending, EventJson.Default.PendingDeletion), now),
         ]);
-        if (catalog.IsSelected(entry))
-        {
-            ops.Add(new SetSetting(SelectionSettings.Key, ValueJson: null, now));
-        }
-
         try
         {
             await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);

@@ -98,7 +98,7 @@ internal sealed partial class ThreadEngine(
     private sealed record Failed(RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter, string Code, bool ForgetSession = false, IReadOnlyList<string>? Problems = null) : TurnEnd;
 
     /// <summary>Loads the threads, and ends as failed and retryable whatever was running when the app last died (section 3.3).</summary>
-    public async Task LoadAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
+    public async Task LoadAsync(CancellationToken cancellationToken)
     {
         // A preview of a package or a clone held when the app last stopped is gone with it (feature 0012, section 1).
         DropEveryScratch();
@@ -122,6 +122,7 @@ internal sealed partial class ThreadEngine(
                 Session = record.ProviderSession,
                 NextSeq = last + 1,
                 LastEventSeq = last,
+                LatestActivity = record.UpdatedAt,
             };
             // Feature 0034, AC-4 (feature 0023, infosec L-3): the commands it took when it started, never the project's as they are now.
             WorkflowThreadRecord? workflow = await store.ReadWorkflowThreadAsync(record.Id, cancellationToken).ConfigureAwait(false);
@@ -185,7 +186,7 @@ internal sealed partial class ThreadEngine(
 
         // Newest first: a Scratchpad thread by its latest activity (DQ-19), a project's by when it was made.
         entries.Reverse();
-        catalog.Load(entries.OrderByDescending(loaded => loaded.Entry.ProjectId is null ? loaded.UpdatedAt : loaded.Entry.CreatedAt).Select(loaded => loaded.Entry), selection);
+        catalog.Load(entries.OrderByDescending(loaded => loaded.Entry.ProjectId is null ? loaded.UpdatedAt : loaded.Entry.CreatedAt).Select(loaded => loaded.Entry));
         settings.Changed += OnSettingsChanged;
         Slots.Changed += OnSlotsChanged;
         Slots.Freed += WakeQueue;
@@ -578,6 +579,8 @@ internal sealed partial class ThreadEngine(
             }
         }
 
+        catalog.AllRowsChanged.Publish(null);
+
         // Not a pass owed: the loop looks at whether the change could let a held queue go (feature 0037, AC-4).
         _queueWakes.Writer.TryWrite(true);
     }
@@ -593,6 +596,7 @@ internal sealed partial class ThreadEngine(
     private static void Note(ThreadEntry entry, StoredEvent stored)
     {
         entry.LastEventSeq = Math.Max(entry.LastEventSeq, stored.Seq);
+        entry.LatestActivity = stored.At;
         entry.LogRows.Publish(EventProjection.ToRow(stored));
         entry.StageEvents.Publish(stored);
     }
@@ -671,7 +675,7 @@ internal sealed partial class ThreadEngine(
         Definitions.LoadedAgent? Agent = null, Definitions.LoadedWorkflow? Workflow = null);
 
     /// <summary>
-    /// One flushed transaction: the thread, its workspace, its first message, the draft cleared and the selection; then
+    /// One flushed transaction: the thread, its workspace, its first message and the draft cleared; then
     /// the turn. When the write fails, <paramref name="undo"/> removes what was made for it and the caller keeps the draft.
     /// </summary>
     private async Task<StartThreadResult> CreateThreadAsync(NewThread made, Func<Task> undo)
@@ -783,7 +787,6 @@ internal sealed partial class ThreadEngine(
             // First of all: every other row names it.
             ops.Insert(0, new InsertThread(new ThreadRecord(id, projectId, entry.Title, entry.State, entry.Reason, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)));
             ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
-            ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
 
             // Not cancellable: once the write is handed over it may commit, and a caller that gave up at that
             // moment would otherwise be told nothing was made while a row for it exists.

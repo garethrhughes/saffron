@@ -511,6 +511,26 @@ public sealed class QueueTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_whose_own_message_cannot_be_read_back_fails_and_the_next_starts()
+    {
+        ThreadId first = await FullAsync();
+        ThreadId unreadable = await _world.QueuedAsync(Task);
+        ThreadId next = await _world.QueuedAsync("Next");
+        await using (Microsoft.Data.Sqlite.SqliteConnection connection = new($"Data Source={Fixture.Paths.DatabaseFile};Pooling=False"))
+        {
+            await connection.OpenAsync(Token);
+            await using Microsoft.Data.Sqlite.SqliteCommand damage = connection.CreateCommand();
+            damage.CommandText = $"UPDATE event SET payload_json = '{{}}' WHERE thread_id = '{unreadable.Value}' AND kind = 'message'";
+            (await damage.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        }
+
+        TurnGate begun = await FreeASlotAsync(first);
+
+        (_world.Stored(unreadable), _world.Stored(next)).ShouldBe(("failed", "working"));
+        begun.Release();
+    }
+
+    [Fact]
     public async Task A_begin_the_store_refuses_leaves_the_thread_queued_and_is_not_tried_until_the_next_wake()
     {
         ThreadId first = await FullAsync();

@@ -251,6 +251,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The highest sequence number that is an event (written or queued).</summary>
     public long LastEventSeq { get; set; }
 
+    /// <summary>When its last event was written, or, until it has one in this run of the app, when its row last changed (feature 0037, AC-11).</summary>
+    public DateTimeOffset LatestActivity { get; set; } = createdAt;
+
     public ActiveTurn? Turn { get; set; }
 
     public LiveMessage? Live { get; set; }
@@ -483,6 +486,12 @@ internal sealed class ThreadCatalog
     /// <summary>Ticks when the number of working threads may have changed.</summary>
     public Broadcaster<bool> WorkingChanged { get; } = new();
 
+    /// <summary>
+    /// Ticks for All threads (feature 0037, AC-11): the thread whose row may have changed, or null when any may have. An observer
+    /// reads the thread itself, once it is told, so this may be published under any lock.
+    /// </summary>
+    public Broadcaster<ThreadEntry?> AllRowsChanged { get; } = new();
+
     public WorkspaceSelection Selection { get; private set; } = new NewThreadSelected(new ScratchpadSource());
 
     public ThreadEntry? Find(ThreadId id)
@@ -538,8 +547,11 @@ internal sealed class ThreadCatalog
         }
     }
 
-    /// <summary>At start, before anyone observes: no delta is published.</summary>
-    public void Load(IEnumerable<ThreadEntry> newestFirst, WorkspaceSelection selection)
+    /// <summary>
+    /// At start, before anyone observes: no delta is published. Whatever was open last time, All threads is, or a new Scratchpad
+    /// thread when there are no threads (feature 0037, AC-10).
+    /// </summary>
+    public void Load(IEnumerable<ThreadEntry> newestFirst)
     {
         lock (Gate)
         {
@@ -553,7 +565,7 @@ internal sealed class ThreadCatalog
                 }
             }
 
-            Selection = selection is ThreadSelected selected && !_byId.ContainsKey(selected.Id.Value) ? new NewThreadSelected(new ScratchpadSource()) : selection;
+            Selection = AllOrNew();
         }
     }
 
@@ -569,6 +581,7 @@ internal sealed class ThreadCatalog
         }
 
         WorkingChanged.Publish(true);
+        AllRowsChanged.Publish(entry);
     }
 
     /// <summary>
@@ -590,6 +603,8 @@ internal sealed class ThreadCatalog
                 Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(entry.Row, entry.ProjectId, index)]));
             }
         }
+
+        AllRowsChanged.Publish(entry);
     }
 
     /// <summary>
@@ -625,9 +640,10 @@ internal sealed class ThreadCatalog
         }
 
         WorkingChanged.Publish(true);
+        AllRowsChanged.Publish(entry);
     }
 
-    /// <summary>Removes the thread. If it was the selection, the selection becomes a new Scratchpad thread; returns whether it was.</summary>
+    /// <summary>Removes the thread. If it was the selection, All threads becomes it, or a new Scratchpad thread when no thread is left; returns whether it was.</summary>
     public bool Remove(ThreadEntry entry)
     {
         bool wasSelected;
@@ -648,7 +664,7 @@ internal sealed class ThreadCatalog
             wasSelected = Selection is ThreadSelected selected && selected.Id.Value == entry.Id;
             if (wasSelected)
             {
-                Selection = new NewThreadSelected(new ScratchpadSource());
+                Selection = AllOrNew();
                 deltas.Add(new SelectionChanged(Selection));
             }
 
@@ -656,15 +672,8 @@ internal sealed class ThreadCatalog
         }
 
         WorkingChanged.Publish(true);
+        AllRowsChanged.Publish(entry);
         return wasSelected;
-    }
-
-    public bool IsSelected(ThreadEntry entry)
-    {
-        lock (Gate)
-        {
-            return Selection is ThreadSelected selected && selected.Id.Value == entry.Id;
-        }
     }
 
     /// <summary>Returns false, changing nothing, for a thread that does not exist.</summary>
@@ -694,6 +703,8 @@ internal sealed class ThreadCatalog
         _waiting.Add(entry);
         return true;
     }
+
+    private WorkspaceSelection AllOrNew() => _ordered.Count > 0 ? new AllThreadsSelected() : new NewThreadSelected(new ScratchpadSource());
 
     private List<ThreadId> WaitingIds() => [.. _waiting.Select(entry => new ThreadId(entry.Id))];
 }

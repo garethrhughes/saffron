@@ -556,9 +556,6 @@ public static class SnapshotOutcomes
     public const string Failed = "failed";
 }
 
-/// <summary>The value of the <c>workspace.selection</c> setting.</summary>
-public sealed record SelectionSetting(string Kind, string? ThreadId = null, string? ProjectId = null);
-
 /// <summary>
 /// The value of a <c>deletion.pending.&lt;threadId&gt;</c> setting: a thread whose rows are deleted and whose
 /// folders may not be yet. Written with the row delete and removed when the folders are gone.
@@ -606,7 +603,6 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(DecisionPayload))]
 [JsonSerializable(typeof(WorkspacePayload))]
 [JsonSerializable(typeof(SnapshotPayload))]
-[JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
 [JsonSerializable(typeof(PendingDeletion))]
 [JsonSerializable(typeof(PendingWorkspace))]
