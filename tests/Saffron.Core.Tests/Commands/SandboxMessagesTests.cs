@@ -14,6 +14,20 @@ public sealed class SandboxMessagesTests
             .ShouldBe("Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.");
     }
 
+    [Theory]
+    [InlineData(
+        SandboxReasons.GitFolderUnsafe,
+        "Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.")]
+    [InlineData(
+        SandboxReasons.TooManyGitFolders,
+        "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.")]
+    public void A_git_folder_that_cannot_be_protected_is_said_plainly(string reason, string message)
+    {
+        // ADR 0081: about this folder, never "commands can't run on this machine".
+        SandboxMessages.For(reason).ShouldBe(message);
+        SandboxMessages.Cause(reason).ShouldBe(message);
+    }
+
     [Fact]
     public void A_host_socket_refusal_names_the_program_holding_it_and_says_it_can_be_closed()
     {
@@ -77,8 +91,28 @@ public sealed class SandboxMessagesTests
     }
 
     [Fact]
+    public void A_git_folder_refusal_says_where_it_is_to_the_user()
+    {
+        SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git")
+            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + " It is at: deep/sub/.git");
+    }
+
+    [Fact]
+    public void The_place_of_a_git_folder_is_cleaned_of_hidden_characters_and_cut_in_the_middle()
+    {
+        string message = SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "a\n\u202Eb" + new string('x', 300) + "/.git");
+
+        string shown = message[(message.IndexOf("It is at: ", StringComparison.Ordinal) + 10)..];
+        shown.Length.ShouldBe(SandboxMessages.LongestPlace);
+        shown.ShouldStartWith("a\uFFFD\uFFFDbx");
+        shown.ShouldContain("x\u2026x");
+        shown.ShouldEndWith("x/.git");
+    }
+
+    [Fact]
     public void A_refusal_with_no_program_known_reads_as_before()
     {
+        SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: null).ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe));
         SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: null).ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
     }
 }

@@ -254,7 +254,9 @@ public static class PlaceSentences
                 DeleteTitle,
                 [new DialogRun(threadTitle, DialogRunStyle.Strong), new DialogRun(DeleteWorktreeBody)],
                 DeleteWarnings(prompt),
-                [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised), new DialogButton(DeleteThreadAndWorktree, DialogButtonKind.Danger)],
+                prompt.RemovalRefused
+                    ? [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised)]
+                    : [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised), new DialogButton(DeleteThreadAndWorktree, DialogButtonKind.Danger)],
                 FocusedButton: 0,
                 CancelButton: 0,
                 DialogWidth.Wide)
@@ -277,6 +279,12 @@ public static class PlaceSentences
         if (prompt is not { HasWorktree: true })
         {
             return [];
+        }
+
+        if (prompt.RemovalRefused)
+        {
+            // Issue #48. Provisional: no frame draws it. The worktree stays, so nothing in it can be lost and no other row is needed.
+            return [[new DialogRun("Saffron can't remove this worktree: a hook in your git configuration (hook.<name>.command) runs something in the project's folder or the worktree, where an agent could change it. To remove the worktree too, cancel and change that hook first.")]];
         }
 
         List<IReadOnlyList<DialogRun>> rows = [];

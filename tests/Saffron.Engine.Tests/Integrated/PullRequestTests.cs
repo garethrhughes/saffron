@@ -224,6 +224,32 @@ public sealed class PullRequestTests : IAsyncDisposable
         (result.ShouldBeOfType<PullRequestRefused>().Reason, Host.Calls.Count).ShouldBe((PullRequestRefusal.NotPushed, 0));
     }
 
+    [Theory]
+    [InlineData("github.com", "other/place")]
+    [InlineData("other.invalid", Owner + "/" + Name)]
+    public async Task An_opening_in_another_repository_than_the_panel_showed_is_refused_before_the_host_is_asked(string host, string repository)
+    {
+        (ThreadId thread, _) = await PushedAsync();
+        Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+
+        PullRequestResult refused = await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit() with { Host = host, Repository = repository }), Token);
+
+        refused.ShouldBe(new PullRequestRefused(PullRequestRefusal.DestinationChanged));
+        Host.Calls.Count.ShouldBe(0);
+        (await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit() with { Host = "github.com", Repository = $"{Owner}/{Name}" }), Token)).ShouldBeOfType<PullRequestOpened>();
+    }
+
+    [Fact]
+    public async Task Push_and_open_with_another_repository_than_the_panel_showed_pushes_nothing()
+    {
+        (ThreadId thread, string commit, string branch) = await CommittedAsync();
+
+        PushResult result = await Commits.PushAsync(new PushRequest(thread, commit) { PullRequest = Edit() with { Host = "github.com", Repository = "other/place" } }, Token);
+
+        result.ShouldBe(new PushRefused(PushRefusal.DestinationChanged));
+        RemoteTip(branch).ShouldBeNull();
+    }
+
     [Fact]
     public async Task With_no_token_anywhere_the_panel_is_asked_for_one()
     {
@@ -307,7 +333,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         await WaitForStateAsync(thread, ThreadState.Done);
 
         (state.PullRequest.StepAsks, state.PullRequest.On, finishedBefore).ShouldBe((true, true, 0));
-        draft.ShouldBe(new PullRequestText("Change a", "Why it changed.\n\nPR-draft-text.", "developer.pr_draft") { BodyFromLines = 1 });
+        draft.ShouldBe(new PullRequestText("Change a", "Why it changed.\n\nPR-draft-text.", "developer.pr_draft") { BodyFromLines = 1, BodyFromCharacters = 14 });
         Fixture.Column("SELECT json_extract(payload_json, '$.output.opened') || ' ' || json_extract(payload_json, '$.output.pull_request.number') || ' ' || json_extract(payload_json, '$.output.pushed') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'")
             .ShouldBe(["1 12 1"]);
     }
@@ -872,6 +898,37 @@ public sealed class PullRequestTests : IAsyncDisposable
         await KeptAsync(thread, MergeWatchStatus.KeptRemovalFailed);
 
         (File.ReadAllText(notes), LocalTip(pushed.Branch)).ShouldBe(("written after the checks\n", pushed.Commit));
+    }
+
+    [Fact]
+    public async Task A_hook_of_the_users_that_reaches_the_worktree_keeps_it_after_the_merge_and_in_the_delete_question()
+    {
+        // Issue #48: the merge's removal and the question before deleting both say so; nothing is removed.
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        _world.PlainGit(_world.Repository, "config", "--global", "hook.tx.command", Path.Combine(folder, "hook.sh"));
+
+        await KeptAsync(thread, MergeWatchStatus.KeptHooksReachTree);
+        DeletionPrompt prompt = await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token);
+
+        (prompt.HasWorktree, prompt.RemovalRefused).ShouldBe((true, true));
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+    }
+
+    [Fact]
+    public async Task A_filter_of_the_users_an_agent_could_change_keeps_the_worktree_after_the_merge_and_says_its_changes_were_not_checked()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        _world.PlainGit(_world.Repository, "config", "--global", "filter.mine.clean", Path.Combine(_world.Repository, "filter.sh"));
+
+        await KeptAsync(thread, MergeWatchStatus.KeptFiltersReachTree);
+        DeletionPrompt prompt = await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token);
+
+        (prompt.ChangesUnknown, prompt.RemovalRefused).ShouldBe((true, false));
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
     }
 
     [Fact]

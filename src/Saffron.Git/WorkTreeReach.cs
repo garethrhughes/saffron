@@ -1,72 +1,50 @@
-using Saffron.Core.Diagnostics;
-using Saffron.Core.Git;
+using System.Text.RegularExpressions;
 
 namespace Saffron.Git;
 
 /// <summary>
-/// Whether a path, or a command the user's configuration names, reaches into a thread's work tree, which an agent can write (infosec
-/// over feature 0035, M-1 and M-2). A commit or push that would run such a thing, as the user and with their SSH agent, is refused.
+/// Whether a command the user's configuration names reaches into a folder an agent can write (<see cref="AgentTrees"/>; infosec over
+/// feature 0035, M-1 and M-2). A commit or push that would run such a thing, as the user and with their SSH agent, is refused.
 /// The git folders are not the tree: Saffron's sandbox keeps agents out of them. A path counts as inside when it is so as written or
 /// once every link on the way is followed; one that cannot be resolved counts as inside. Nothing here is logged.
 /// </summary>
-internal static class WorkTreeReach
+internal static partial class WorkTreeReach
 {
-    /// <summary>What a shell splits a command's words at, besides white space.</summary>
-    private static readonly char[] ShellBreaks = [';', '&', '|', '(', ')', '<', '>', '{', '}', '`'];
+    /// <summary>What parts a list of paths in one word: <c>--path=/opt/a:/opt/b</c>.</summary>
+    private static readonly char[] ListBreaks = [':', ',', ';'];
 
     /// <summary>The ways a command names its working folder, which is the work tree's top for every program git runs for a commit or a push.</summary>
     private static readonly string[] WorkingFolderWords = ["${PWD}", "$PWD", "$(pwd)", "`pwd`"];
 
     /// <summary>
-    /// <paramref name="fullPath"/> is the work tree or inside it, and not inside either git folder, as written or resolved.
-    /// </summary>
-    public static bool PathInside(string fullPath, CommitPlace place)
-    {
-        ArgumentNullException.ThrowIfNull(fullPath);
-        ArgumentNullException.ThrowIfNull(place);
-        string top = Path.TrimEndingDirectorySeparator(place.WorkTree);
-        string[] gitFolders = [Path.TrimEndingDirectorySeparator(place.GitDirectory), Path.TrimEndingDirectorySeparator(place.CommonDirectory)];
-        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
-        if (Under(full, top) && !gitFolders.Any(folder => Under(full, folder)))
-        {
-            return true;
-        }
-
-        if (FolderPaths.Resolved(full) is not string real || FolderPaths.Resolved(top) is not string realTop)
-        {
-            return true;
-        }
-
-        return Under(real, realTop) && !gitFolders.Any(folder => FolderPaths.Resolved(folder) is not string realFolder || Under(real, realFolder));
-    }
-
-    /// <summary>
-    /// A command (a configuration hook's, a credential helper, <c>core.sshCommand</c>, ...) names a path inside the work tree: a word of it
-    /// with a <c>/</c> (or <c>~/</c>, or the working folder by <c>$PWD</c> or <c>$(pwd)</c>) that resolves there from the tree's top, or a
+    /// A command (a configuration hook's, a credential helper, <c>core.sshCommand</c>, ...) names a path inside one of the folders: a word of it
+    /// with a <c>/</c> (or <c>~/</c>, or the working folder by <c>$PWD</c> or <c>$(pwd)</c>) that resolves there from the top of the tree git runs in, or a
     /// bare word that is a file at the top, which a shell would open as an argument. A credential helper's leading <c>!</c>, quotes and
     /// <c>name=</c> before a value are looked through. A path a command builds some other way at run time is not seen (risk R-086).
     /// </summary>
-    public static bool CommandReaches(string command, CommitPlace place)
+    public static bool CommandReaches(string command, AgentTrees trees)
     {
         ArgumentNullException.ThrowIfNull(command);
-        ArgumentNullException.ThrowIfNull(place);
-        string top = Path.TrimEndingDirectorySeparator(place.WorkTree);
+        ArgumentNullException.ThrowIfNull(trees);
+        string top = trees.RunsIn;
         string text = command.TrimStart().TrimStart('!');
         foreach (string word in WorkingFolderWords)
         {
             text = text.Replace(word, top, StringComparison.Ordinal);
         }
 
-        foreach (char shellBreak in ShellBreaks)
-        {
-            text = text.Replace(shellBreak, ' ');
-        }
+        return ShellLine.Read(text) is not { } line || line.Commands.Any(words => WordsReach(words, top, trees));
+    }
 
-        foreach (string raw in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+    private static bool WordsReach(ShellWord[] words, string top, AgentTrees trees)
+    {
+        bool leading = true;
+        for (int index = 0; index < words.Length; index++)
         {
-            string word = raw.Replace("\"", string.Empty, StringComparison.Ordinal).Replace("'", string.Empty, StringComparison.Ordinal);
-            int equals = word.LastIndexOf('=');
-            if (WordReaches(word, top, place) || (equals >= 0 && WordReaches(word[(equals + 1)..], top, place)))
+            string word = words[index].Text;
+            bool isOperator = word is "<" or ">" or "{" or "}";
+            leading = isOperator || (leading && Assignment().IsMatch(word));
+            if (LoadsFrom(word, top, trees) || (ShellLine.IsLine(words, index) ? CommandReaches(word, trees) : WordNames(word, leading, top, trees) || LaterPathReaches(word, top, trees)))
             {
                 return true;
             }
@@ -74,6 +52,122 @@ internal static class WorkTreeReach
 
         return false;
     }
+
+    /// <summary>One quoted word may be a command line for a program Saffron does not know: <c>x '/usr/bin/env /proj/y'</c>.</summary>
+    private static bool LaterPathReaches(string word, string top, AgentTrees trees) =>
+        word.Split([' ', '\t']).Skip(1).Any(part => part is ['/' or '~', ..] && WordReaches(part, top, trees));
+
+    /// <summary>
+    /// A program setting's value that is not a filter's: as <see cref="CommandReaches"/>, or <see cref="SshCommand"/>'s reading of one <c>ssh</c>
+    /// command. In a helper that is a shell line, the name <c>pass show</c> is given is no file: pass(1) looks for it in its own store alone.
+    /// </summary>
+    public static bool ProgramReaches(string value, AgentTrees trees)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return SshCommand.Reaches(value.TrimStart().TrimStart('!'), trees, inner => ProgramReaches(inner, trees) || FolderSearch.TakesCode(inner))
+            ?? CommandReaches(value.Contains("PASSWORD_STORE", StringComparison.Ordinal) ? value : PassShow().Replace(value, "pass"), trees);
+    }
+
+    [GeneratedRegex(@"(?<=(?:\A|[!;&|({])\s*)pass +show +[A-Za-z0-9_@+][A-Za-z0-9_@+./-]*(?=\s*(?:\z|[;&|)}]))", RegexOptions.CultureInvariant)]
+    private static partial Regex PassShow();
+
+    /// <summary>
+    /// A word names a path in a tree: as a whole, or after its last <c>=</c>. Of an option (<c>--root=/etc</c>) or a variable set before the
+    /// program (<c>ROOT=/etc hook</c>), whose name has no <c>/</c>, only the value is a path.
+    /// </summary>
+    private static bool WordNames(string word, bool leading, string top, AgentTrees trees)
+    {
+        int first = word.IndexOf('=', StringComparison.Ordinal);
+        bool valueOnly = first > 0 && (leading || word[0] == '-') && !word[..first].Contains('/', StringComparison.Ordinal);
+        int last = word.LastIndexOf('=');
+        bool options = LoadingVariable().Match(word).Groups["options"].Success; // Read by LoadsFrom: `-I/opt/lib` is no path as a whole.
+        return (!options && WordReaches(valueOnly ? word[(first + 1)..] : word, top, trees)) || (last >= (options ? first + 1 : 0) && WordReaches(word[(last + 1)..], top, trees));
+    }
+
+    /// <summary>
+    /// The word sets a variable that decides what is run or loaded, to a folder or file that is in a tree or is
+    /// no full path: <c>PATH=bin:$PATH</c>, <c>LD_PRELOAD=x.so</c>, <c>NODE_OPTIONS=--require=x</c>. Another variable in it is not looked into.
+    /// </summary>
+    private static bool LoadsFrom(string word, string top, AgentTrees trees)
+    {
+        Match set = LoadingVariable().Match(word);
+        if (!set.Success)
+        {
+            return false;
+        }
+
+        string value = set.Groups["value"].Value;
+        if (set.Groups["program"].Success)
+        {
+            // A command of its own, by a bare name or a path (which WordNames reads): only whether it takes its code from the folder is left.
+            return FolderSearch.TakesCode(value);
+        }
+
+        if (set.Groups["options"].Success)
+        {
+            return LoadingOption().Matches(value).Select(option => option.Groups["what"].Value).SelectMany(what => what.Split(ListBreaks)).Any(what => !IsFullPath(what) || WordReaches(what, top, trees));
+        }
+
+        // An empty entry of PATH is the folder the program runs in; an empty value of the others is as good as unset.
+        return value.Length == 0
+            ? set.Groups["name"].Value == "PATH"
+            : value.Split([.. ListBreaks, ' ']).Any(entry => !entry.StartsWith('$') && (!IsFullPath(entry) || WordReaches(entry, top, trees)));
+    }
+
+    private static bool IsFullPath(string path) => path.StartsWith('/') || path.StartsWith('~') || path.StartsWith("file:///", StringComparison.Ordinal) || path.StartsWith("node:", StringComparison.Ordinal);
+
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*=", RegexOptions.CultureInvariant)]
+    private static partial Regex Assignment();
+
+    [GeneratedRegex(@"\A(?:(?<options>NODE_OPTIONS|PERL5OPT|RUBYOPT|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS)|(?<program>GIT_SSH|GIT_SSH_COMMAND)|(?<name>PATH|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|NODE_PATH|PERL5LIB|PERLLIB|RUBYLIB|GEM_PATH|GEM_HOME|CLASSPATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH|BASH_ENV|GIT_EXEC_PATH|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|HOME|XDG_CONFIG_HOME|GNUPGHOME|ENV|LUA_PATH|LUA_CPATH|DOTNET_STARTUP_HOOKS))=(?<value>.*)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LoadingVariable();
+
+    [GeneratedRegex(@"(?:\A|\s)(?:(?:--require|--import|--loader|--experimental-loader)[=\s]\s*|-r\s*|-Mlib=|-I\s*|-javaagent:|(?:-cp|-classpath|--class-path)[=\s]\s*|@)(?<what>\S*)", RegexOptions.CultureInvariant)]
+    private static partial Regex LoadingOption();
+
+    /// <summary>
+    /// As <see cref="CommandReaches"/>, for a filter's command (issue #47), except that the plain arguments of git-lfs and git-crypt
+    /// (<c>git-lfs clean -- %f</c>, <c>"git-crypt" smudge</c>) are not taken for files: they are subcommands, and a project may well have a
+    /// file named <c>clean</c>. Only for a command that is that one program and such words, with nothing else a shell would read. The same for
+    /// one <c>sed</c> substitution, whose slashes are no path. Any other also reaches when it takes its code from there (<see cref="FolderSearch"/>).
+    /// </summary>
+    public static bool FilterReaches(string command, AgentTrees trees)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (FileNameAsCode.Reads(command))
+        {
+            return true;
+        }
+
+        Match known = KnownFilter().Match(command);
+        if (!known.Success && Sed().Match(command) is { Success: true } sed && !sed.Groups["script"].Value.Contains('%', StringComparison.Ordinal) && Substitution().IsMatch(sed.Groups["script"].Value))
+        {
+            known = sed;
+        }
+
+        return known.Success ? CommandReaches(known.Groups["program"].Value, trees) : CommandReaches(command, trees) || FolderSearch.TakesCode(command);
+    }
+
+    [GeneratedRegex("""\A"?(?<program>(?:[A-Za-z0-9._/~-]*/)?git-(?:lfs|crypt))"?(?: +[A-Za-z0-9%=_-]+)*\z""", RegexOptions.CultureInvariant)]
+    private static partial Regex KnownFilter();
+
+    /// <summary>
+    /// <c>sed</c> with one substitution and nothing else: it reads its input and writes its output, whatever is in the folder. The script is
+    /// bare, with nothing a shell reads in it (a <c>*</c> could match a name an agent made), or quoted; its flags are <c>g</c>, <c>I</c> and
+    /// numbers, never <c>w</c> or <c>e</c>, which write a file and run a command.
+    /// </summary>
+    [GeneratedRegex("""\As(?<mark>[^\\\sA-Za-z0-9])(?:(?!\k<mark>)[^\\]|\\.)*\k<mark>(?:(?!\k<mark>)[^\\]|\\.)*\k<mark>[gI0-9]*\z""", RegexOptions.CultureInvariant)]
+    private static partial Regex Substitution();
+
+    /// <summary>The words of such a command: <c>sed</c>, its harmless options, and the one script <see cref="Substitution"/> reads.</summary>
+    [GeneratedRegex(
+        """
+        \A(?<program>(?:[A-Za-z0-9._/~-]*/)?sed)(?:\ +-[Eru]+)*(?:\ +-[Eru]*e)?\ +
+        (?:'(?<script>[^'\n]*)'
+          |"(?<script>(?:[^"$`\\\n]|\\[^"$`\\\n])*)"
+          |(?<script>[A-Za-z0-9/,:@%+_=.^-]+))\z
+        """, RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex Sed();
 
     /// <summary>A path a configuration value names, <c>~/</c> taken from the user's home and a relative one from <paramref name="from"/>.</summary>
     public static string FullPath(string written, string from)
@@ -85,7 +179,12 @@ internal static class WorkTreeReach
         return Path.GetFullPath(expanded, from);
     }
 
-    private static bool WordReaches(string word, string top, CommitPlace place)
+    /// <summary>The word, or one part of a list of paths in it, names a path in a tree.</summary>
+    private static bool WordReaches(string word, string top, AgentTrees trees) =>
+        PathReaches(word, top, trees) || (word.IndexOfAny(ListBreaks) >= 0 && word.Split(ListBreaks).Any(part => PathReaches(part, top, trees)));
+
+    /// <summary>One word, taken whole, names a path in a tree, or is a file at the top.</summary>
+    internal static bool PathReaches(string word, string top, AgentTrees trees)
     {
         if (word.Length == 0)
         {
@@ -94,14 +193,11 @@ internal static class WorkTreeReach
 
         if (word.Contains('/', StringComparison.Ordinal) || word == "~")
         {
-            return PathInside(FullPath(word, top), place);
+            return trees.Contains(FullPath(word, top));
         }
 
         // A bare word is looked for at the top only as a file: a program a shell finds by PATH, never there.
         string atTop = Path.Combine(top, word);
-        return (File.Exists(atTop) || new FileInfo(atTop).LinkTarget is not null) && PathInside(atTop, place);
+        return (File.Exists(atTop) || new FileInfo(atTop).LinkTarget is not null) && trees.Contains(atTop);
     }
-
-    private static bool Under(string path, string folder) =>
-        string.Equals(path, folder, StringComparison.Ordinal) || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 }

@@ -52,14 +52,42 @@ public sealed record NotUsable(WorktreeUnavailable Reason, string Code) : ProbeR
 
 /// <summary>A worktree Saffron made for a thread, as recorded with it (feature 0004, section 4.1).</summary>
 /// <param name="BranchTip">The branch's commit when the user chose Remove (review E): the branch is deleted only while it is still there. Null: not known.</param>
-public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, string Path, string Branch, string BaseCommit, string? BranchTip = null);
+public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, string Path, string Branch, string BaseCommit, string? BranchTip = null)
+{
+    /// <summary>The project's top folder, as <see cref="CommitPlace.Checkout"/>.</summary>
+    public string? Checkout { get; init; }
+}
+
+/// <summary>Fixed codes of the worktree calls that the engine answers in its own way.</summary>
+public static class WorktreeCodes
+{
+    /// <summary>
+    /// A hook of the user's configuration (<c>hook.&lt;name&gt;.command</c>) reaches into the project's checkout or the worktree, which an
+    /// agent can write (issue #48): making or removing the worktree could run it, so nothing was done.
+    /// </summary>
+    public const string HooksReachTree = "hooks_reach_tree";
+
+    /// <summary>
+    /// A filter of the user's configuration that the command would run over the worktree's files is where an agent can write, takes its code
+    /// from there, or is named by a file there: git was not run.
+    /// </summary>
+    public const string FiltersReachTree = "filters_reach_tree";
+
+    /// <summary>As <see cref="CommitCodes.ProgramLeftOut"/>.</summary>
+    public const string ProgramLeftOut = CommitCodes.ProgramLeftOut;
+}
 
 /// <summary>What the delete prompt needs to know about a worktree (feature 0004, section 4.5).</summary>
 /// <param name="ChangesChecked">
 /// False when git was not run in the worktree because its <c>.git</c> link is not the one git made (review F3), or the
 /// repository's configuration is refused: whether it has changes is not known.
 /// </param>
-public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, bool ChangesChecked = true);
+/// <param name="RemovalRefused">Saffron would not remove it now: <see cref="WorktreeCodes.HooksReachTree"/>.</param>
+public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, bool ChangesChecked = true, bool RemovalRefused = false)
+{
+    /// <summary><see cref="ChangesChecked"/> is false for <see cref="WorktreeCodes.FiltersReachTree"/>.</summary>
+    public bool FiltersReachTree { get; init; }
+}
 
 /// <summary>What removing a worktree did (feature 0004, section 4.5).</summary>
 /// <param name="Code">Null when everything asked for was done; otherwise a fixed code for the log (1064).</param>
@@ -87,7 +115,7 @@ public interface IGitTool
     Task<IReadOnlyList<BaseBranch>> ListBasesAsync(RepositoryFacts repository, CancellationToken cancellationToken);
 
     /// <summary>Makes a locked worktree at <paramref name="path"/> on a new <paramref name="branch"/> from the commit <paramref name="baseRef"/> names.</summary>
-    /// <exception cref="GitOperationException">With a fixed code: <c>base_gone</c>, <c>branch_exists</c>, <c>path_exists</c>, <c>timed_out</c>, <c>git_failed</c>, <c>git_changed</c>.</exception>
+    /// <exception cref="GitOperationException">With a fixed code: <c>base_gone</c>, <c>branch_exists</c>, <c>path_exists</c>, <c>timed_out</c>, <c>git_failed</c>, <c>git_changed</c>, one of <see cref="WorktreeCodes"/>.</exception>
     Task<WorktreeRecord> AddWorktreeAsync(RepositoryFacts repository, string threadId, string path, string branch, string baseRef, CancellationToken cancellationToken);
 
     Task<WorktreeFacts> InspectAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
@@ -110,7 +138,10 @@ public interface IGitTool
     /// <summary>The worktree's branch's commit, read through the common dir; null when it cannot be read (review E).</summary>
     Task<string?> BranchTipAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
 
-    /// <summary>Unlocks and removes the worktree; deletes the branch when asked. Never prunes other worktrees.</summary>
+    /// <summary>
+    /// Unlocks and removes the worktree; deletes the branch when asked. Never prunes other worktrees. With
+    /// <see cref="WorktreeCodes.HooksReachTree"/> nothing was touched: the worktree, its lock and its branch are as they were.
+    /// </summary>
     Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken);
 
     /// <summary>

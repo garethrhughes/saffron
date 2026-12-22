@@ -82,6 +82,9 @@ public sealed record PullRequestText(string Title, string Body, string? BodyFrom
     /// </summary>
     public int BodyFromLines { get; init; }
 
+    /// <summary>How many characters those lines hold: one long line is not one short one.</summary>
+    public int BodyFromCharacters { get; init; }
+
     /// <summary>The lengths only: never the text.</summary>
     public override string ToString() => $"PullRequestText {{ Title = {Title.Length} chars, Body = {Body.Length} chars, BodyFromLines = {BodyFromLines} }}";
 }
@@ -89,6 +92,15 @@ public sealed record PullRequestText(string Title, string Body, string? BodyFrom
 /// <summary>What the user asks to open: the editor's exact text, and whether it opens as a draft.</summary>
 public sealed record PullRequestEdit(string Title, string Body, bool Draft)
 {
+    /// <summary>
+    /// The host the panel named (<see cref="PullRequestFacts.Host"/>). With <see cref="Repository"/>: when the remote now leads elsewhere,
+    /// nothing is pushed or opened. Null compares nothing: only for a caller that showed none.
+    /// </summary>
+    public string? Host { get; init; }
+
+    /// <summary>The repository the panel named (<see cref="PullRequestFacts.Repository"/>).</summary>
+    public string? Repository { get; init; }
+
     /// <summary>The flag only: never the text.</summary>
     public override string ToString() => $"PullRequestEdit {{ Draft = {Draft} }}";
 }
@@ -237,8 +249,14 @@ public enum MergeWatchStatus
     /// <summary>Merged, and git could not remove the worktree: everything left as git left it.</summary>
     KeptRemovalFailed,
 
+    /// <summary>Merged, and a hook of the user's git configuration reaches into the project's folder or the worktree: everything kept (issue #48).</summary>
+    KeptHooksReachTree,
+
     /// <summary>"Saffron couldn't check the pull request": <see cref="MergeWatchLine.Problem"/> says why. It tries again next time.</summary>
     CouldNotCheck,
+
+    /// <summary>Merged, and a filter of the user's git configuration is where an agent can change it, so the worktree was not checked for changes: everything kept.</summary>
+    KeptFiltersReachTree,
 }
 
 /// <param name="Problem">For <see cref="MergeWatchStatus.CouldNotCheck"/>: the code; else null.</param>
@@ -319,6 +337,9 @@ public enum PullRequestRefusal
 
     /// <summary>The body is longer than <see cref="PullRequestText.MostBodyCharacters"/>.</summary>
     BodyTooLong,
+
+    /// <summary>The remote now leads to another repository than the panel named: nothing was sent.</summary>
+    DestinationChanged,
 
     Failed,
 }

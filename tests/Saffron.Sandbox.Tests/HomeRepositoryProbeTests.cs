@@ -75,6 +75,19 @@ public sealed class HomeRepositoryProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task The_settings_of_a_repository_that_is_not_shown_are_not_laid_where_it_would_be()
+    {
+        // ADR 0081: laying them would make the repository's path in the empty folder that stands for home.
+        string gitDir = Path.Combine(Home, ".git");
+        SandboxPolicy policy = CommandPolicy.HidingRepositoryConfig(CommandPolicy.For(Project, [gitDir], Home, _rig.Data, gitDir, Home), gitDir);
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            policy, $"ls -A '{Home}'", Project, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        result.Kept.ShouldBe("proj\n");
+    }
+
+    [Fact]
     public async Task A_project_in_a_home_folder_kept_as_a_repository_has_no_repository_in_its_commands()
     {
         CommandResult result = await ShAsync("git status --short 2>&1; echo end");

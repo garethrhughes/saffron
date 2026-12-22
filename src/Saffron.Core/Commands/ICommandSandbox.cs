@@ -59,10 +59,35 @@ public sealed record SandboxPolicy(
     /// command runner, with the proxy variables (<see cref="Registry.RegistrySandbox.WithProxy"/>); null for none.
     /// </summary>
     public string? RegistrySocket { get; init; }
+
+    /// <summary>
+    /// ADR 0081, point 10: which repositories the thread's own commands made, for a thread in the Scratchpad or in its whole
+    /// worktree; null for any other, whose every repository there when a command starts is read-only.
+    /// </summary>
+    public ThreadRepositories? Repositories { get; init; }
+}
+
+/// <summary>
+/// ADR 0081, point 10: what one thread's sandbox remembers of the repositories its commands made, so that a later command
+/// may change, move and remove them. Kept in memory with the thread: another thread, or the app started again, knows none.
+/// Used only while the thread's folder is held.
+/// </summary>
+public abstract class ThreadRepositories
+{
+    /// <summary>
+    /// A command given this ended, everything of it included, and its folder is still held. <paramref name="byItself"/>: it ran to its
+    /// own end and its status is known; otherwise nothing it made is remembered, and what was known before is left as it was, to be compared with
+    /// what is there as the next command starts.
+    /// </summary>
+    public abstract void Ended(bool byItself);
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
-public sealed record SandboxFile(string Path, string Content);
+public sealed record SandboxFile(string Path, string Content)
+{
+    /// <summary>The content in place of <see cref="Content"/>, for a file that need not be UTF-8 text.</summary>
+    public ReadOnlyMemory<byte>? Bytes { get; init; }
+}
 
 /// <summary>
 /// Runs one program in a sandbox (proposal 0002, section 4; ADR 0038). One implementation per platform, in
@@ -97,6 +122,9 @@ public interface ICommandSandbox
     /// it never runs unscoped. False only where the kernel cannot scope them: the run goes on, and the card says they are reachable.
     /// </summary>
     bool NetworkRunsScopeAbstractSockets { get; }
+
+    /// <summary>A thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null from a sandbox that keeps none.</summary>
+    ThreadRepositories? NewRepositories() => null;
 
     /// <summary>
     /// The reason in <see cref="SandboxReasons"/> that a sandbox which failed before its program ran reported on its
@@ -167,6 +195,9 @@ public interface ISandboxProcess : IAsyncDisposable
     /// </summary>
     string? StoppedAtCover(string controlText) => null;
 
+    /// <summary>ADR 0081: a repository's reflogs, or one of them, are shown to the program empty, though they are not.</summary>
+    bool HidesReflogs => false;
+
     /// <summary>Ends the sandbox and everything in it at once. Harmless once it has ended.</summary>
     void Kill();
 }
@@ -196,7 +227,8 @@ public sealed class SandboxStartException : Exception
 
     /// <summary>
     /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>), when it is in
-    /// Saffron's own mount namespace; null when not known. Shown to the user only (<see cref="SandboxMessages.For(string, string?)"/>):
+    /// Saffron's own mount namespace; null when not known. For <see cref="SandboxReasons.GitFolderUnsafe"/>: the path of the
+    /// <c>.git</c> at fault, below the working folder. Shown to the user only (<see cref="SandboxMessages.For(string, string?)"/>):
     /// never logged, never in what the agent is told.
     /// </summary>
     public string? HeldBy { get; init; }
@@ -272,6 +304,15 @@ public static class SandboxReasons
     public const string FolderTooLarge = "folder_too_large";
 
     /// <summary>
+    /// ADR 0081: a git folder inside the thread's folder cannot be made read-only: a <c>.git</c> is a link, or a <c>.git</c> file
+    /// cannot be read or leads through one. The command is refused; the next is checked again.
+    /// </summary>
+    public const string GitFolderUnsafe = "git_folder_unsafe";
+
+    /// <summary>ADR 0081: the thread's folder holds more git repositories than one command's sandbox protects. The command is refused.</summary>
+    public const string TooManyGitFolders = "too_many_git_folders";
+
+    /// <summary>
     /// ADR 0068, point 10 (infosec R2-1): the kernel can keep a network run from abstract sockets, but Saffron could not start
     /// it scoped (no scoped mode, or the mode refused). The network run is refused, never run unscoped; ordinary runs go on.
     /// </summary>
@@ -293,6 +334,19 @@ public static class SandboxMessages
     /// <summary>Feature 0023, round 3: the walk's limit, accepted by the owner. The row and the agent read the same sentence.</summary>
     private const string FolderTooLargeText =
         "Saffron could not check the project folder for sockets: it holds more than 1,000,000 files or folders nested deeper than 256.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081). The row's alone goes on with <see cref="GitFolderAtText"/> and the place.</summary>
+    private const string GitFolderUnsafeText =
+        "Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081): the row's, before the place.</summary>
+    private const string GitFolderAtText = " It is at: ";
+
+    private const char Elided = '\u2026';
+
+    /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
+    private const string TooManyGitFoldersText =
+        "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.";
 
     /// <summary>PLACEHOLDER wording (issue #63). The row and the agent read the same sentence.</summary>
     private const string HostSocketsClosingText =
@@ -327,13 +381,24 @@ public static class SandboxMessages
     /// <summary>The most characters of a program's name a refusal shows.</summary>
     public const int LongestProgramName = 32;
 
+    /// <summary>The most characters of a git folder's place a refusal shows, cut in the middle: where it starts and what it is both help.</summary>
+    public const int LongestPlace = 120;
+
     /// <summary>
     /// As <see cref="For(string)"/>; for a host socket held by a program Saffron could name (<paramref name="heldBy"/>), the
     /// refusal names it, cleaned of hidden characters and cut to <see cref="LongestProgramName"/>, and says closing it lets
-    /// commands run again (infosec N-1, the owner's answer, 2026-12-15).
+    /// commands run again (infosec N-1, the owner's answer, 2026-12-15). For a git folder that could not be protected
+    /// (ADR 0081), <paramref name="heldBy"/> is its path: last, so nothing in it can pass for Saffron's own words.
     /// </summary>
     public static string For(string reason, string? heldBy)
     {
+        if (reason == SandboxReasons.GitFolderUnsafe && !string.IsNullOrEmpty(heldBy))
+        {
+            // Cut first: half a character left by the cut is cleaned with the rest.
+            string place = heldBy.Length > LongestPlace ? heldBy[..(LongestPlace / 2)] + Elided + heldBy[^((LongestPlace / 2) - 1)..] : heldBy;
+            return GitFolderUnsafeText + GitFolderAtText + Text.HiddenCharacters.Replace(place);
+        }
+
         if (reason != SandboxReasons.HostSocketUnsafe || string.IsNullOrEmpty(heldBy))
         {
             return For(reason);
@@ -349,6 +414,8 @@ public static class SandboxMessages
         SandboxReasons.ProtectedPathUnsafe =>
             "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work.",
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
+        SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
         SandboxReasons.ScopeUnavailable =>
             "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
         SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
@@ -374,6 +441,8 @@ public static class SandboxMessages
         SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
         SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
+        SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
+        SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.SelfTestNeverEnds => SelfTestNeverEndsText,

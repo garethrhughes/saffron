@@ -1,4 +1,5 @@
 using Saffron.Contracts.Commits;
+using Saffron.Core.Git;
 using Saffron.Core.Threads;
 using Shouldly;
 using Xunit;
@@ -25,5 +26,18 @@ public sealed class RefusalCodeTests
     public void A_refusal_is_logged_by_its_host_code(PullRequestRefusal refusal, string code)
     {
         ThreadEngine.CodeOf(refusal).ShouldBe(code);
+    }
+
+    // ADR 0075: git's own refusals of a push, each said as what it is and none as "failed".
+    [Theory]
+    [InlineData(PushCodes.DestinationChanged, PushRefusal.DestinationChanged)]
+    [InlineData(PushCodes.ConfigurationInTree, PushRefusal.ConfigurationInTree)]
+    [InlineData(PushCodes.ProgramInTree, PushRefusal.ProgramInTree)]
+    [InlineData(PushCodes.ProgramLeftOut, PushRefusal.ProgramLeftOut)]
+    [InlineData(PushCodes.LfsAddressChanged, PushRefusal.LfsAddressChanged)]
+    [InlineData(PushCodes.HooksChanged, PushRefusal.HooksChanged)]
+    public void A_push_git_was_not_run_for_keeps_its_reason(string code, PushRefusal reason)
+    {
+        ThreadEngine.PushRefusalOf(code).ShouldBe(reason);
     }
 }

@@ -321,7 +321,7 @@ The follow-up merged on main (c148c11) with the reviewer passing it with comment
     A `kill -PIPE $$` is ignored.
   - Pipelines behave as before: `yes | head -1` exits 0 (test added).
   - Found on the way, not changed here: because every command inherits SIGPIPE ignored, `yes | head -1` ends with
-    `yes: standard output: Broken pipe` and `PIPESTATUS` 1 instead of a silent end. This was so before feature 0028.
+    `yes: standard output: Broken pipe` and `PIPESTATUS` 1 instead of a silent end. This was so before feature 0028. (Fixed by issue #34: ADR 0079, amendment 1.)
 - **Tests.**
   - `CommandExitTests`: the command's own fd 3 stays empty while the status arrives (red with the old order); fd 10
     cannot be taken; a pipeline exits 0; the HUP, QUIT, USR1, USR2 and ALRM signals (USR1, USR2 and ALRM red before).
@@ -392,7 +392,7 @@ For the designer's note, each a placeholder until answered:
   baseline: " and one of "the run may have been cut short", "its output was too long to keep whole", "its failing tests couldn't all be read",
   "the baseline has no result", "the baseline's failing tests couldn't all be read", "fewer test suites than the baseline",
   "fewer tests than the baseline".
-- DQ-271 (issue #36): the note at a rounds card. The composer's placeholder: "Add a note to go with One more round" ("Try again" outside a
+- DQ-281 (issue #36): the note at a rounds card. The composer's placeholder: "Add a note to go with One more round" ("Try again" outside a
   loop). The line above it once something is typed: "This goes with One more round. Accept as it is and Stop leave it here, not sent." No
   frame draws the composer under a rounds card with a note in it; it is built with the existing composer and its line.
 

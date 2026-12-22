@@ -91,13 +91,53 @@ public sealed class ConfigHookTests : IDisposable
     [InlineData("~/bin/check", false)]
     [InlineData("../outside.sh", false)]
     [InlineData("sh -c 'make check'", false)]
+    // An option's or a leading variable's value is the path, not the whole word.
+    [InlineData("/usr/local/bin/hook --root=/etc", false)]
+    [InlineData("hook --root=TREE/x", true)]
+    [InlineData("hook --root=./x", true)]
+    [InlineData("hook --root=conf/x", true)]
+    [InlineData("hook --root=hook.sh", true)]
+    [InlineData("hook -c/x=/etc", true)]
+    [InlineData("HOOK_ROOT=/etc hook", false)]
+    [InlineData("A=1 HOOK_ROOT=/etc hook", false)]
+    [InlineData("HOOK_ROOT=TREE/x hook", true)]
+    [InlineData("HOOK_ROOT=conf/x hook", true)]
+    [InlineData("true; HOOK_ROOT=/etc hook", false)]
+    [InlineData("sh ROOT=/etc", true)]
+    // A variable that decides what is run or loaded: relative is refused with no slash in it too.
+    [InlineData("PATH=/opt/bin:$PATH hook", false)]
+    [InlineData("PATH=/opt/bin:~/bin:/usr/bin hook", false)]
+    [InlineData("PATH=bin:$PATH hook", true)]
+    [InlineData("PATH=/usr/bin: hook", true)]
+    [InlineData("PATH= hook", true)]
+    [InlineData("PATH=/usr/bin:TREE/bin hook", true)]
+    [InlineData("PATH=/usr/bin:./bin hook", true)]
+    [InlineData("env PATH=/usr/bin:bin hook", true)]
+    [InlineData("PYTHONPATH=/opt/lib hook", false)]
+    [InlineData("PYTHONPATH=lib hook", true)]
+    [InlineData("PYTHONPATH=/opt/lib:TREE/lib hook", true)]
+    [InlineData("LD_PRELOAD=/opt/x.so hook", false)]
+    [InlineData("LD_PRELOAD=x.so hook", true)]
+    [InlineData("LD_PRELOAD=TREE/x.so hook", true)]
+    [InlineData("BASH_ENV=/etc/env hook", false)]
+    [InlineData("BASH_ENV=env.sh hook", true)]
+    [InlineData("NODE_OPTIONS=--max-old-space-size=4096 hook", false)]
+    [InlineData("NODE_OPTIONS=--require=/opt/x.js hook", false)]
+    [InlineData("NODE_OPTIONS='--require /opt/x.js' hook", false)]
+    [InlineData("NODE_OPTIONS=--require=x hook", true)]
+    [InlineData("NODE_OPTIONS='--import x' hook", true)]
+    [InlineData("NODE_OPTIONS='-r ./x.js' hook", true)]
+    [InlineData("PERL5OPT=-Mlib=lib hook", true)]
+    [InlineData("PERL5OPT=-I/opt/lib hook", false)]
+    [InlineData("PERL5OPT=-ITREE/lib hook", true)]
+    [InlineData("RUBYOPT=-Ilib hook", true)]
     public void A_command_reaches_the_tree_when_a_word_of_it_names_a_path_there(string command, bool reaches)
     {
         (string repository, _) = Repository();
         Directory.CreateDirectory(Path.Combine(repository, "scripts"));
         File.WriteAllText(Path.Combine(repository, "hook.sh"), "#!/bin/sh\n");
 
-        WorkTreeReach.CommandReaches(command.Replace("TREE", repository, StringComparison.Ordinal), Checkout(repository)).ShouldBe(reaches);
+        WorkTreeReach.CommandReaches(command.Replace("TREE", repository, StringComparison.Ordinal), AgentTrees.Of(Checkout(repository))).ShouldBe(reaches);
     }
 
     [Fact]
@@ -105,7 +145,7 @@ public sealed class ConfigHookTests : IDisposable
     {
         (string repository, _) = Repository();
 
-        WorkTreeReach.CommandReaches(Path.Combine(repository, ".git", "hooks", "lint"), Checkout(repository)).ShouldBeFalse();
+        WorkTreeReach.CommandReaches(Path.Combine(repository, ".git", "hooks", "lint"), AgentTrees.Of(Checkout(repository))).ShouldBeFalse();
     }
 
     // The facts the panel and the hooks question read.

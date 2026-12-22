@@ -279,6 +279,27 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_command_refused_for_a_git_folder_says_where_it_is_to_the_user_and_never_to_the_agent()
+    {
+        _fixture.CommandSandbox.FailNextStart = SandboxReasons.GitFolderUnsafe;
+        _fixture.CommandSandbox.FailNextStartHeldBy = "deep/sub/.git";
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            CommandReply reply = await first.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe));
+            reply.Text.ShouldNotContain("deep/sub/.git");
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git"));
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldEndWith("deep/sub/.git");
+        }
+    }
+
+    [Fact]
     public async Task A_self_test_refused_for_a_host_socket_is_run_again_for_the_next_command()
     {
         // ADR 0067, point 2: the socket may be gone by the next command; the refusal is not kept for the session.

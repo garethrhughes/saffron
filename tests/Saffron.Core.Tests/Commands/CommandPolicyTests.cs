@@ -51,6 +51,19 @@ public sealed class CommandPolicyTests : IDisposable
     }
 
     [Fact]
+    public void Which_submodules_are_active_is_kept_and_nothing_else_of_them()
+    {
+        // git submodule status reads it: without it an initialised submodule shows as not initialised.
+        const string config =
+            "[submodule]\n\tactive = .\n\trecurse = true\n[submodule \"libs/a.b-c\"]\n\tactive = true\n\turl = https://u:SECRET@h/r\n"
+            + "[submodule \"off\"]\n\tupdate = none\n\tactive = false\n[submodule \"no\"]\n\turl = https://h/r\n"
+            + "[submodule \"https://u:SECRET@h\"]\n\tactive = true\n[Submodule \"a\\\"b\"]\n\tactive = true\n";
+
+        CommandPolicy.RepositoryConfigKept(config).ShouldBe(
+            "[core]\n\trepositoryformatversion = 0\n[submodule]\n\tactive = .\n[submodule \"libs/a.b-c\"]\n\tactive = true\n[submodule \"off\"]\n\tactive = false\n");
+    }
+
+    [Fact]
     public void A_comment_after_a_value_is_dropped_and_a_bare_key_means_true()
     {
         CommandPolicy.RepositoryConfigKept("[CORE]\n  symlinks = false ; on a FAT drive\n  ignorecase\n").ShouldBe(

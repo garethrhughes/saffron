@@ -164,3 +164,107 @@ These were decided while building feature 0035 (streams A, B and C, their review
 
 R-086 now records M-1 and M-2 and what is left after them. R-087 is new: a remote-helper protocol outside the six named ones
 could still beat `protocol.allow=never`, though no non-push call fetches today. Both accepted by the owner, 2026-12-22. Follow-ups: #47 (the commit gains the tree-reach check) and #48 (config hooks on the other git calls).
+
+## Amendment 2 (accepted on record, 2026-12-23): the commit is checked as the push is (issue #47)
+
+1. **The commit runs the push's scan** (`ScanUserConfigurationAsync`, each setting with its origin), so it is refused when the user's
+   configuration reads a file inside the work tree or names a program there (point 8 above).
+2. **More keys are programs,** for both: `filter.<name>.clean`, `smudge` and `process`, and `gpg.ssh.defaultKeyCommand`, which git runs
+   for an SSH signature with no `user.signingKey`. The plain arguments of git-lfs and git-crypt (`clean`, `smudge`, `filter-process`) are
+   not taken for files, so a project with a file named `clean` still commits. Any other filter is read as every command is; `sed`
+   with one substitution is known since amendment 4.
+3. **A configuration file inside the tree has its own code,** `configuration_in_tree`, and its own sentence, for the commit and the push. It
+   is what a user's include of a project file meets, and a project that is the home folder: that one could commit until now and no longer
+   can, from My checkout nor, since amendment 4, from a worktree. Accepted by the owner, 2026-12-23.
+4. **The address is compared again before git pushes:** another host, repository or number of push URLs than the destination just read
+   refuses with `destination_changed`. A folder on this computer is compared as "a folder" only: its path is not kept.
+
+## Amendment 3 (accepted on record, 2026-12-23): hooks in the configuration, at a worktree's making and removal (issue #48)
+
+1. **Making a worktree, its checkout, its removal and its branch's deletion are refused when a hook of the user's configuration
+   (`hook.<name>.command`) reaches into the project's checkout or the worktree,** with `hooks_reach_tree`. Any event counts: which events
+   git fires where differs by version, so the reading fails closed. A hook outside both runs as the user set it. This holds on every git
+   version, also one without such hooks.
+2. **Nothing is half done.** The check comes before the first change. If only the new worktree's configuration shows the hook (an
+   `includeIf`), the worktree and branch just made are removed. A refused removal touches nothing, and a removal already asked for stays
+   pending and is tried again at the next start.
+3. **The user is told what to change:** under the new thread's chips, in the delete question (which then offers only to keep the
+   worktree), and on a merged thread's line. The words are provisional.
+4. **`update-ref` runs only in Saffron's snapshot store,** which reads neither the user's configuration nor the system's, so their hooks
+   cannot fire there. A `hook.*` key in the store's own configuration refuses it as `store_changed`.
+5. **The preflight canary is exempt:** its repository holds only what Saffron planted.
+6. **Not proven against real git:** git 2.53, on the machine this was built on, has no hooks in configuration. The tests prove Saffron's
+   reading and refusal only. A repository whose git folder is not named `.git` in its checkout has only its worktree looked at on removal.
+
+## Amendment 4 (accepted on record, 2026-12-23; point 9 accepted by the owner, 2026-12-23): what a git call runs is looked for wherever an agent can write
+
+1. **Every folder of the repository counts,** not the thread's own alone: the project's checkout and each worktree git lists, since another
+   thread may write there. This holds for the commit, the push, the credential fill, and making, checking and removing a worktree. A hooks
+   folder in any of them, or a hook linked into one, is held to the fingerprint taken at the thread's start.
+2. **A program that takes its code from the folder it runs in is refused** as one in the tree is: Python with `-m`, `-c` or a script on
+   standard input and neither `-I` nor `-P`; `node`, `perl` and `ruby` told to load from a relative path; and runners that read a project file (`npx`,
+   `npm`, `make`, `uv`, `cargo`, `dotnet` and the like). Git's children also get `PYTHONSAFEPATH=1`, but not the user's own hooks.
+3. **How a command is read:** `sed` with `-E`, `-r`, `-u` or `-e` and one `s` script (flags `g`, `I` and digits) names no file. In
+   `--option=/path`, and in `NAME=/path` before the command, the value alone is the path; a variable that changes what is loaded (`PATH`,
+   `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `BASH_ENV` and the like) is refused when its value is relative or in a tree.
+4. **The refusal names the setting** (`filter.x.clean`), never its value, on the panel and in the log: `program_in_tree`.
+5. **Git's children get a `PATH` without its relative and empty entries and without folders an agent can write.** When git then does not
+   find a program, the refusal says that folders were left out: `program_left_out`.
+6. **Filters are checked where they run without a press.** A checkout runs `smudge` and `process`; `status`, and a removal that is not forced,
+   run `clean` and `process`. One an agent could change refuses the new worktree; a look for changes says they were not checked; a merged
+   thread's worktree is kept (`filters_reach_tree`). A forced removal, the user's own delete, runs no filter and still works. Snapshots
+   and diffs run in Saffron's store and run none.
+7. **A worktree that could be neither finished nor removed** keeps its pending record, so a later start removes it.
+8. **What the panel showed is what is done:** the remote, branches, host and "a folder", and the pull request's host and repository, come
+   back with the press. A difference refuses with `destination_changed` before anything is sent.
+9. **A project that is the home folder** (accepted by the owner, 2026-12-23: "yes to all") cannot commit or push from a worktree either, as `~/.gitconfig` is then a file of
+   the checkout, which a My checkout thread can write. Nor does it get a worktree while that file names a filter. To let a worktree
+   commit there, point 1 would have to be loosened for that one file. Refusing stays; the sentence
+   suggests a folder inside it that has its own repository (a plain folder inside is still the same repository), or a terminal.
+   **A dotfiles project whose `gitconfig` is what `~/.gitconfig` links to** is refused in the same way, for the same reason. Its way out,
+   which the sentence gives: make `~/.gitconfig` a real file outside the project.
+10. **Not covered** is listed in R-086.
+
+## Amendment 5 (accepted on record, 2026-12-23): a filter's file name, lists of paths, and where git-lfs sends files
+
+1. **`%f` is a file name an agent chooses.** Git writes it in its own single quotes and hands the line to a shell. It is refused inside quotes or
+   after a backslash, as the command itself, after `-c` (but not that of gzip, bzip2, xz or zstd, which takes no command), and in a line with a
+   command substitution or a program the shell works out as it runs (`$P`). After a shell, an interpreter (Python, perl, ruby, node, php, lua, awk) or a word that starts another
+   command (`timeout`, `sudo`, `if`), it is allowed only behind a script or program named in full right after that word, and after `sed` only
+   behind `-e script --`: `perl -pe s,a,b, %f` would run a file named `x|`, and `sed -e s,a,b, %f` one named `--expression=1e x`. So
+   `python -I -m tidy %f` and `awk '{print}' %f` are refused too. Any other program may take a plain `%f`, as in `git-lfs clean -- %f`.
+   This reads the line's words, not what the shell does with them: a name that reaches an interpreter by another route is not seen. R-086 lists the
+   forms known, and a new one is added there.
+2. **A list of paths in one value** is judged as a whole and part by part, at `:`, `,` and `;`. The variables that decide what is loaded
+   now include `HOME`, `XDG_CONFIG_HOME`, `GNUPGHOME`, `ENV`, `GIT_CONFIG_SYSTEM`, `LUA_PATH`, `DOTNET_STARTUP_HOOKS`, `JDK_JAVA_OPTIONS`, and `GIT_SSH` and
+   `GIT_SSH_COMMAND`, which are read as commands: a bare `ssh` stays allowed.
+3. **Where git-lfs sends large files is compared before a push with hooks on.** Git-lfs reads `.lfsconfig` from the folder, else the index,
+   else `HEAD`, and for each key the user's own configuration wins (its documentation and source; not run here). It uploads to `lfs.pushurl`, else
+   `lfs.url`, else the remote's `lfspushurl` (never from this file), else its `lfsurl`. When the project's file decides, its address settings must be
+   those of the thread's base commit, or of a My checkout thread's first snapshot; else the push is refused with `lfs_address_changed`,
+   naming the host alone. Comments and line ends do not count. `lfs.gitprotocol`, the scheme git-lfs gives a `git://` address, is compared by
+   itself whoever set the address. No other key git-lfs takes from the file moves an upload.
+   Nothing is compared when no `pre-push` hook would run, in the hooks folder or the configuration.
+4. **Refused, changed or not:** a file with an `include`, which git-lfs follows and Saffron does not; a link; one git cannot read. With no
+   base to compare with, an address refuses too. A file unchanged since the base is used as in a terminal.
+
+## Amendment 6 (accepted on record, 2026-12-23): ordinary settings are not refused, and a refusal says what works
+
+1. **A commit does not look at `core.sshCommand`, `core.askPass` or `credential.*.helper`,** unless a hook of the user's runs in it. It
+   can run none of them itself: `GIT_NO_LAZY_FETCH=1` keeps a partial clone from fetching (tried with git 2.53, whose `git add` does run ssh there
+   without it), and git-lfs 3.7.1, run as `clean` and as `filter-process`, started only `git config` and `git rev-parse`. A hook may call a server, so
+   with one they are checked. Another filter that itself reads `core.sshCommand` is not seen. The push and the credential fill check them always,
+   and making a worktree checks `core.sshCommand` and `core.askPass` when a `smudge` or `process` filter is set, as git-lfs may fetch a file there.
+2. **`ssh` is read as ssh reads it:** `-i<path>` and the value of `-o NAME=value` are paths, with `~`, `%d` and `$HOME` the user's home;
+   `ProxyCommand`, `LocalCommand`, `RemoteCommand`, `KnownHostsCommand`, `XAuthLocation` and `Match` are judged as commands; `-F`, `-I`, `PKCS11Provider`,
+   `SecurityKeyProvider` and `Include` as files ssh loads. A line with anything else a shell acts on is read as any other command.
+3. **Credential helpers:** a space after a backslash is part of its word. The name after `pass show` is no file: pass 1.7.4 looks for it only in
+   its own store (read in its source). That holds for this one subcommand with one plain name and no `PASSWORD_STORE_*` in the line; an argument with a `/` to any
+   program Saffron does not know may be a file it reads, so it stays refused.
+4. **`python -m` stays refused,** nbstripout's installer form too, and Python is not run to learn its version. The sentence names `-P` (3.11 or
+   later), `-I`, or the tool's own command.
+5. **The way out follows the cause.** A program found only in a PATH folder left out: install it outside the project, or give the full path of one that is.
+   Hooks that changed: start a new thread, whose own start is then what they are compared with, or use a terminal. No button does this now.
+   `%f` in quotes: remove the quotes.
+6. **One reading of a shell line** serves every check (`ShellLine`): quotes and backslashes as the shell has them, so a quoted path with a space is one
+   word. A quoted argument that is itself a line is read again. A line that ends inside quotes is refused.

@@ -453,11 +453,11 @@ public sealed class PullRequestPanelTests : IDisposable
     [Fact]
     public async Task The_hint_names_the_step_output_the_body_takes()
     {
-        _harness.World.PullRequests.Draft = new PullRequestText("Title", "Body", "developer.pr_draft") { BodyFromLines = 42 };
+        _harness.World.PullRequests.Draft = new PullRequestText("Title", "Body", "developer.pr_draft") { BodyFromLines = 42, BodyFromCharacters = 1900 };
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message + 42 lines from developer.pr_draft. Nothing is sent until you press the button.");
+        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message + 42 lines (1,900 characters) from developer.pr_draft. Nothing is sent until you press the button.");
     }
 
     [Fact]
@@ -474,7 +474,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
-        _harness.World.Commits.Requests.Single().Request.PullRequest.ShouldBe(new PullRequestEdit("My own title", "Line one\n\tLine two", Draft: true));
+        _harness.World.Commits.Requests.Single().Request.PullRequest.ShouldBe(new PullRequestEdit("My own title", "Line one\n\tLine two", Draft: true) { Host = "github.com", Repository = "octo-org/hello.world" });
     }
 
     [Fact]
@@ -499,7 +499,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
-        _harness.World.Commits.Pushes.Single().PullRequest.ShouldBe(new PullRequestEdit("Put model calls behind a Provider", "Core asks the provider for its models.", Draft: false));
+        _harness.World.Commits.Pushes.Single().PullRequest.ShouldBe(new PullRequestEdit("Put model calls behind a Provider", "Core asks the provider for its models.", Draft: false) { Host = "github.com", Repository = "octo-org/hello.world" });
     }
 
     [Fact]
@@ -521,7 +521,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
-        _harness.World.PullRequests.Opens.Single().ShouldBe(new OpenPullRequestRequest(Thread, new PullRequestEdit("Drafted title", "Drafted body", Draft: false)));
+        _harness.World.PullRequests.Opens.Single().ShouldBe(new OpenPullRequestRequest(Thread, new PullRequestEdit("Drafted title", "Drafted body", Draft: false) { Host = "github.com", Repository = "octo-org/hello.world" }));
     }
 
     [Fact]
@@ -856,12 +856,25 @@ public sealed class PullRequestPanelTests : IDisposable
     [InlineData(MergeWatchStatus.KeptClosedUnmerged, "Closed without merging: the worktree is kept")]
     [InlineData(MergeWatchStatus.KeptWatchExpired, "No merge in 14 days: Saffron stopped watching and kept the worktree")]
     [InlineData(MergeWatchStatus.KeptRemovalFailed, "Merged, but git couldn't remove the worktree: it is kept")]
+    [InlineData(MergeWatchStatus.KeptHooksReachTree, "Merged, but a hook in your git configuration (hook.<name>.command) runs something in the project's folder or the worktree: the worktree is kept")]
+    [InlineData(MergeWatchStatus.KeptFiltersReachTree, "Merged, but a filter in your git configuration (filter.<name>.clean) is somewhere an agent could change it, so Saffron didn't check the worktree for changes: it is kept")]
     [InlineData(MergeWatchStatus.CouldNotCheck, "Saffron couldn't check the pull request")]
     public async Task The_merge_watch_line_says_where_the_watch_stands(MergeWatchStatus status, string text)
     {
         await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 with { Watch = new MergeWatchLine(status), RemoveWhenMerged = true } }, somethingToPush: false));
 
         _harness.Ui.Run(() => (_panel.ShowsMergeWatchLine, _panel.MergeWatchText)).ShouldBe((true, text));
+    }
+
+    [Fact]
+    public async Task Every_way_the_watch_ends_takes_the_remove_switch_away()
+    {
+        foreach (MergeWatchStatus status in Enum.GetValues<MergeWatchStatus>())
+        {
+            await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 with { Watch = new MergeWatchLine(status), RemoveWhenMerged = true } }, somethingToPush: false));
+
+            _harness.Ui.Run(() => _panel.ShowsRemoveRow).ShouldBe(status is MergeWatchStatus.Off or MergeWatchStatus.Watching or MergeWatchStatus.CouldNotCheck, status.ToString());
+        }
     }
 
     [Fact]

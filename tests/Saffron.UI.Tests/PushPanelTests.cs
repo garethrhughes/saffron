@@ -170,6 +170,7 @@ public sealed class PushPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
         _harness.World.Commits.Requests.Single().Request.Push.ShouldBeTrue();
+        _harness.World.Commits.Requests.Single().Request.PushShown.ShouldBe(ToOrigin.Shown);
         _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.PushedLine)).ShouldBe((true, "Pushed to origin as saffron/provider-interface"));
     }
 
@@ -207,12 +208,12 @@ public sealed class PushPanelTests : IDisposable
     [Fact]
     public async Task Push_pushes_the_commit_the_panel_showed_and_says_where_it_went()
     {
-        await ShowAsync(NothingToCommit(ToOrigin));
+        await ShowAsync(NothingToCommit(ToOrigin with { Host = "github.com" }));
 
         await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
-        _harness.World.Commits.Pushes.Single().ShouldBe(new PushRequest(Thread, Head));
+        _harness.World.Commits.Pushes.Single().ShouldBe(new PushRequest(Thread, Head) { Shown = new PushShown("origin", Branch, Branch, "github.com", LocalFolder: false) });
         _harness.Ui.Run(() => _panel.PushedLine).ShouldBe("Pushed to origin as saffron/provider-interface");
     }
 
@@ -252,8 +253,18 @@ public sealed class PushPanelTests : IDisposable
     }
 
     [Theory]
+    [InlineData("lfs.example.invalid", "This project's .lfsconfig, changed in this thread, sends large files to lfs.example.invalid, so Saffron won't push. If that's right, push from a terminal; if not, undo the change to .lfsconfig.")]
+    [InlineData(null, "This project's .lfsconfig sends large files to an address Saffron can't read or compare with this thread's start, so Saffron won't push. If that's right, push from a terminal; if not, undo any change to .lfsconfig.")]
+    public void A_push_refused_for_where_large_files_go_names_the_host_and_the_way_out(string? host, string line) =>
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.LfsAddressChanged) { LfsHost = host }).ShouldBe(line);
+
+    [Theory]
     [InlineData(PushRefusal.NothingToPush, null, "There's nothing to push: the remote has this branch as it is.", "")]
     [InlineData(PushRefusal.BranchMoved, null, "The branch moved since you looked. Check it, then push again.", "")]
+    [InlineData(PushRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed. Start a new thread, or push from a terminal.", "")]
+    [InlineData(PushRefusal.ProgramLeftOut, "cannot run ssh", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Install it outside the project, or give the full path of one that is. Nothing was pushed.", "cannot run ssh")]
+    [InlineData(PushRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or push from a terminal.", "")]
+    [InlineData(PushRefusal.DestinationChanged, null, "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.", "")]
     [InlineData(PushRefusal.RejectedNonFastForward, null, "The remote has commits this branch doesn't. Saffron never forces a push: bring them in by hand, then push again.", "")]
     [InlineData(PushRefusal.AuthFailed, "Permission denied (publickey).", "The remote didn't accept your credentials, or needed a terminal to ask for them.", "Permission denied (publickey).")]
     [InlineData(PushRefusal.Unreachable, "Could not resolve host: example.invalid", "Saffron couldn't reach the remote. Nothing was pushed.", "Could not resolve host: example.invalid")]
@@ -268,6 +279,10 @@ public sealed class PushPanelTests : IDisposable
 
         _harness.Ui.Run(() => (_panel.RefusalLine, _panel.RefusalDetail, _panel.ShowsRefusalDetail)).ShouldBe((line, detail, detail.Length > 0));
     }
+
+    [Fact]
+    public void Every_reason_for_no_destination_has_its_own_sentence() =>
+        Enum.GetValues<PushUnavailable>().Select(CommitSentences.NoDestination).Distinct().Count().ShouldBe(Enum.GetValues<PushUnavailable>().Length);
 
     [Fact]
     public void Every_push_refusal_has_its_own_sentence() =>

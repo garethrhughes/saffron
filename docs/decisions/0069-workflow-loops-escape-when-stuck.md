@@ -118,6 +118,13 @@ It is about non-zero exit codes only: a run that ends with 0 passes, as before, 
 A check that ran to its end with only known failures is still judged as 0; each runner has a test for it on recorded output. A test
 that prints one of the cut-short lines itself makes the run unknown, which never passes. What is still not seen is in R-082 (4) and (5).
 
+## Amendment 4 (accepted on record, 2026-12-23): missing test tooling is not being stuck (issue #37)
+
+The shipped `developer` builds the harness, fixture or check a test needs, and never says `blocked` for it; a test whose command cannot run
+at all is still written, and named in the summary. The shipped `reviewer` counts a behaviour changed with no test as a finding, `major`
+where the project has tests, so the next round writes it. The `saffron-workflows` skill now says what `blocked` means in amendment 2's
+words. Only Saffron's own files change: a user's own agents are theirs to edit.
+
 ## Amendment 5 (accepted on record, 2026-12-23): One more round takes a note
 
 Issue #36, asked for by the owner. The card's answers could carry no words, so steering the next round meant Stop, then a message.

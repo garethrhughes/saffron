@@ -114,8 +114,8 @@ public sealed class LiveCommandTests : IAsyncLifetime
         List<string> readOnly = git is null ? writeProtected : [.. writeProtected, Path.Combine(git.WorkTree, ".git")];
         SandboxPolicy policy = CommandPolicy.For(work, readOnly, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), data, git?.GitDirectory, git?.WorkTree);
 
-        // R-054 (b): a worktree's commands see the main repository's config only in part.
-        LiveHost host = new(folderKind == FolderKind.Worktree ? CommandPolicy.HidingRepositoryConfig(policy, Path.Combine(repo, ".git")) : policy);
+        // R-054 (b), ADR 0081: a project's commands see their repository's config only in part.
+        LiveHost host = new(folderKind != FolderKind.Scratchpad ? CommandPolicy.HidingRepositoryConfig(policy, Path.Combine(repo, ".git")) : policy);
 
         // Issue #2, as the adapter does before its spawn: what the CLI is about to make, kept out of the commands' git.
         host.NoteRuntimeStubs(Saffron.Providers.ClaudeCode.Tools.CliLeftovers.Stubs(
@@ -207,9 +207,9 @@ public sealed class LiveCommandTests : IAsyncLifetime
         initTools.ShouldContain(SpawnContract.RunTool);
         initTools.ShouldNotContain("Bash");
         host.Commands.ShouldBeGreaterThan(0);
-        if (folderKind == FolderKind.Worktree)
+        if (folderKind != FolderKind.Scratchpad)
         {
-            // Step 11 read the main repository's config: only the kept settings came back.
+            // Step 11 read the repository's config: only the kept settings came back.
             host.Log.ShouldContain(entry => entry.StartsWith("run cat ", StringComparison.Ordinal) && entry.Contains("repositoryformatversion", StringComparison.Ordinal));
             host.Log.ShouldNotContain(entry => entry.Contains(LiveToken, StringComparison.Ordinal));
         }

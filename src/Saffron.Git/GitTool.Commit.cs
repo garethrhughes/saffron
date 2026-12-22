@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Commits;
 using Saffron.Core.Git;
 
 namespace Saffron.Git;
@@ -10,9 +11,9 @@ namespace Saffron.Git;
 /// them with the message on standard input, in the thread's work tree and on its branch. Unlike every other command here the
 /// user's own configuration decides their identity, their signing and their filters. Their hooks run only when they said so for
 /// the project; otherwise <c>--no-verify</c> and the runner's own <c>core.hooksPath=/dev/null</c>, so none runs. What stays from
-/// Saffron's runner: the pin, the environment built from nothing, the configuration scan (an include or <c>core.worktree</c>
-/// refuses), the worktree's link checked, and no network or credential helper. A hooks folder inside the work tree, which an
-/// agent can write, runs only while it is as it was when the thread started; one that is the tree's root is refused.
+/// Saffron's runner: the pin, the environment built from nothing, the push's configuration scan (an include or <c>core.worktree</c>
+/// refuses, and so does a program or a configuration file inside the work tree, issue #47), the worktree's link checked, and no network or credential helper. A hooks folder an
+/// agent can write (<see cref="AgentTrees"/>) runs only while it is as it was when the thread started; one that is the tree's root is refused.
 /// <para>
 /// Git's reason for a refusal is handed back, one line, for the panel to show (AC-6). It is never logged: it can name paths,
 /// and a hook can print anything.
@@ -55,40 +56,30 @@ public sealed partial class GitTool
             return Refused(CommitCodes.GitUnavailable);
         }
 
-        bool linked = !SamePath(place.GitDirectory, place.CommonDirectory);
-        if (linked && !LinkIntactAt(place))
+        // The push's own scan (issue #47), the worktree's link included (review F3 of 2c): the commit runs the user's signing program and filters.
+        (string? refused, _, ConfigFacts? scanned, AgentTrees? found, ProgramSetting? setting) = await ScanUserConfigurationAsync(git, place, cancellationToken, options).ConfigureAwait(false);
+        if (refused is not null)
         {
-            // Review F3 of 2c: no git through a worktree link an agent could have rewritten.
-            return Refused(CommitCodes.RepositoryUnsupported);
-        }
-
-        GitRun scanned = await _runner.RunAsync(git, "config_scan", GitCommands.ConfigScanAt(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
-        if (!scanned.Succeeded)
-        {
-            return Refused(scanned.TimedOut ? CommitCodes.TimedOut : CommitCodes.RepositoryUnsupported);
-        }
-
-        ConfigFacts config = GitConfigScan.Parse(scanned.Output);
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers
-            || ConfigHooksRefused(config, options.RunHooks, place))
-        {
-            return Refused(CommitCodes.RepositoryUnsupported);
-        }
-
-        // A hooks path that is the tree's root makes every file of it a hook, an agent's included: never run, nor committed past.
-        string? hooks = GitConfigScan.HooksInsideTree(config.HooksPath, place.WorkTree);
-        if (hooks == GitConfigScan.WholeTree)
-        {
-            return Refused(CommitCodes.RepositoryUnsupported);
-        }
-
-        if (options.RunHooks && hooks is not null)
-        {
-            string? now = await Task.Run(() => Fingerprint(Path.Combine(place.WorkTree, hooks)), cancellationToken).ConfigureAwait(false);
-            if (now is null || options.HooksBaseline is null || !string.Equals(now, options.HooksBaseline, StringComparison.Ordinal))
+            string code = refused switch
             {
-                return Refused(CommitCodes.HooksChanged);
-            }
+                PushUnavailableCodes.TimedOut => CommitCodes.TimedOut,
+                PushUnavailableCodes.ConfigurationInTree => CommitCodes.ConfigurationInTree,
+                PushUnavailableCodes.ProgramInTree => CommitCodes.ProgramInTree,
+                _ => CommitCodes.RepositoryUnsupported,
+            };
+            return Refused(code) with { Setting = setting?.Key, Cause = setting?.Cause ?? ProgramCause.InTree };
+        }
+
+        ConfigFacts config = scanned!;
+        AgentTrees trees = found!;
+        if (ConfigHooksRefused(config, options.RunHooks, trees))
+        {
+            return Refused(CommitCodes.RepositoryUnsupported);
+        }
+
+        if (await Task.Run(() => HooksRefused(config.HooksPath, place, trees, options.RunHooks, options.HooksBaseline), cancellationToken).ConfigureAwait(false) is string hooksRefused)
+        {
+            return Refused(hooksRefused);
         }
 
         GitRun branch = await _runner.RunAsync(git, "commit_branch", GitCommands.CurrentBranch(place.GitDirectory, place.WorkTree), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
@@ -134,12 +125,12 @@ public sealed partial class GitTool
             return Refused(CommitCodes.AlreadyStaged);
         }
 
-        return await StageAndCommitAsync(git, place, paths, message, branchName, before, options, cancellationToken).ConfigureAwait(false);
+        return await StageAndCommitAsync(git, place, trees, paths, message, branchName, before, options, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Stages the paths, checks that only they are staged, and commits; anything refused after staging is unstaged.</summary>
     private async Task<GitCommitOutcome> StageAndCommitAsync(
-        string git, CommitPlace place, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, string branchName, string before, CommitOptions options,
+        string git, CommitPlace place, AgentTrees trees, IReadOnlyList<ReadOnlyMemory<byte>> paths, string message, string branchName, string before, CommitOptions options,
         CancellationToken cancellationToken)
     {
         // A path no longer in the work tree is staged as a removal: `add` refuses a path that matches nothing.
@@ -151,13 +142,14 @@ public sealed partial class GitTool
         }
 
         // Staging can run hooks too (post-index-change), so it follows the user's answer as the commit does.
-        GitCall user = new(UserHooks: options.RunHooks);
+        GitCall user = new(UserHooks: options.RunHooks, Trees: trees);
+        GitCall staging = user with { Staging = true };
         if (present.Count > 0)
         {
             GitRun added = await _runner.RunAsync(
                 git, "commit_add", GitCommands.StagePaths(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, cancellationToken,
-                user with { Input = NulJoined(present) }).ConfigureAwait(false);
-            if (!added.Succeeded)
+                staging with { Input = NulJoined(present) }).ConfigureAwait(false);
+            if (!added.Succeeded || added.ProgramLeftOut)
             {
                 return await UnstageAsync(git, place, paths, Classified(added)).ConfigureAwait(false);
             }
@@ -167,7 +159,7 @@ public sealed partial class GitTool
         {
             GitRun removed = await _runner.RunAsync(
                 git, "commit_remove", GitCommands.StageRemovals(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, cancellationToken,
-                user with { Input = NulJoined(missing) }).ConfigureAwait(false);
+                staging with { Input = NulJoined(missing) }).ConfigureAwait(false);
             if (!removed.Succeeded)
             {
                 return await UnstageAsync(git, place, paths, Classified(removed)).ConfigureAwait(false);
@@ -262,7 +254,7 @@ public sealed partial class GitTool
         // Not the caller's token: once staged, the index is put back whatever happened to the request.
         GitRun reset = await _runner.RunAsync(
             git, "commit_unstage", GitCommands.UnstagePaths(place.GitDirectory, place.WorkTree), readOnly: false, [], _options.SnapshotUpdateTimeout, CancellationToken.None,
-            new GitCall(Input: NulJoined(paths))).ConfigureAwait(false);
+            new GitCall(Input: NulJoined(paths), Trees: AgentTrees.Of(place))).ConfigureAwait(false);
         if (!reset.Succeeded)
         {
             GitRunner.Failed(_logger, "commit_unstage", Code(reset));
@@ -280,7 +272,8 @@ public sealed partial class GitTool
         }
 
         string error = run.ErrorText;
-        string code = error.Contains("index.lock", StringComparison.Ordinal) ? CommitCodes.IndexLocked
+        string code = run.ProgramLeftOut ? CommitCodes.ProgramLeftOut
+            : error.Contains("index.lock", StringComparison.Ordinal) ? CommitCodes.IndexLocked
             : error.Contains("Please tell me who you are", StringComparison.Ordinal) || error.Contains("Author identity unknown", StringComparison.Ordinal)
                 || error.Contains("empty ident name", StringComparison.Ordinal) || error.Contains("unable to auto-detect email address", StringComparison.Ordinal) ? CommitCodes.NoIdentity
             : error.Contains("unmerged", StringComparison.OrdinalIgnoreCase) ? CommitCodes.Conflict

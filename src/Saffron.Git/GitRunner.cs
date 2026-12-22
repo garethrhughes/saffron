@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Saffron.Git;
@@ -9,7 +10,7 @@ namespace Saffron.Git;
 /// What one git call returned. <see cref="ErrorText"/> is read only to pick a fixed code: it holds paths and branch
 /// names, so it is never logged, shown or carried past <see cref="GitTool"/>.
 /// </summary>
-internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, bool TimedOut, bool OutputTooLarge)
+internal sealed partial record GitRun(int ExitCode, byte[] Output, string ErrorText, bool TimedOut, bool OutputTooLarge)
 {
     /// <summary>The program could not be started: git, or for the push the program that starts it in a session of its own.</summary>
     public bool NotStarted { get; init; }
@@ -20,6 +21,18 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
     /// feature 0035 stream A, N-1). The push reads its porcelain line even so: what git printed before it exited is all there.
     /// </summary>
     public bool OutputIncomplete { get; init; }
+
+    /// <summary>Folders of the user's PATH were left out of this call's (<see cref="SearchPath"/>).</summary>
+    public bool PathShortened { get; init; }
+
+    /// <summary>
+    /// Git, or a shell it started, said a program was not found while <see cref="PathShortened"/>: that is why. True of a run that succeeded
+    /// too, as git goes on without a filter that is not required. What a remote said is not read.
+    /// </summary>
+    public bool ProgramLeftOut => PathShortened && ErrorText.Split('\n').Any(line => !line.StartsWith("remote:", StringComparison.Ordinal) && ProgramMissing().IsMatch(line));
+
+    [GeneratedRegex(@"cannot (?:run|exec|spawn) |command not found|: not found\s*$|is not a git command", RegexOptions.CultureInvariant)]
+    private static partial Regex ProgramMissing();
 
     public bool Succeeded => ExitCode == 0 && !TimedOut && !OutputTooLarge && !OutputIncomplete;
 
@@ -43,7 +56,9 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
 /// size of what it printed, the credential, is not logged.
 /// </param>
 /// <param name="Quiet">A credential fill the user did not start: no display variables.</param>
-internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false, bool Credential = false, bool Quiet = false)
+/// <param name="Staging">With <paramref name="UserHooks"/>, a call that stages: filters run in it, and no hook of the commit's (<see cref="GitEnvironment.PythonSafePathVariable"/>).</param>
+/// <param name="Trees">Set when the call may run a program of the user's: no folder of the PATH an agent can write is searched for it (<see cref="SearchPath"/>).</param>
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null, bool UserHooks = false, bool Network = false, bool Credential = false, bool Quiet = false, bool Staging = false, AgentTrees? Trees = null)
 {
     /// <summary>Git starts through <see cref="GitOptions.NewSessionProgram"/>, with no controlling terminal, and is killed by its process group.</summary>
     public bool OwnSession => Network || Credential;
@@ -99,7 +114,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false, call?.Staging ?? false, call?.Trees))
         {
             start.Environment[name] = value;
         }
@@ -109,6 +124,8 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             start.Environment[name] = value;
         }
 
+        bool shortened = options.PassThroughEnvironment.TryGetValue(SearchPath.Variable, out string? given) && given.Length > 0
+            && start.Environment.TryGetValue(SearchPath.Variable, out string? kept) && kept != given;
         options.Starting?.Invoke(arguments, start.Environment.ToDictionary(pair => pair.Key, pair => pair.Value ?? string.Empty, StringComparer.Ordinal));
         Stopwatch watch = Stopwatch.StartNew();
         using Process process = new() { StartInfo = start };
@@ -167,7 +184,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         (byte[] bytes, bool tooLarge) = credential ? output.TakenAndZeroed() : output.Taken();
         options.OutputKept?.Invoke(output.KeptCount);
         (byte[] errorBytes, _) = error.Taken();
-        GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge) { OutputIncomplete = !output.Ended };
+        GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge) { OutputIncomplete = !output.Ended, PathShortened = shortened };
         if (credential)
         {
             // Feature 0036, AC-2: what the fill printed is the credential; not even its size is logged.

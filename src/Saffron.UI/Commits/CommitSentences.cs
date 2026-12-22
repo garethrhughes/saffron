@@ -146,7 +146,7 @@ public static class CommitSentences
         ArgumentNullException.ThrowIfNull(push);
         if (push.Unavailable != PushUnavailable.None)
         {
-            return NoDestination(push.Unavailable);
+            return NoDestination(push.Unavailable, push.Setting, push.Cause);
         }
 
         string[] where = [.. new[] { push.Host is string host ? Visible(host) : null, push.LocalFolder ? LocalFolder : null }.OfType<string>()];
@@ -166,11 +166,33 @@ public static class CommitSentences
         Contracts.Commits.PushUnavailable.InvalidName => "The remote's or the branch's name is one Saffron won't hand to git",
         Contracts.Commits.PushUnavailable.GitUnavailable => "Saffron can't run git here",
         Contracts.Commits.PushUnavailable.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with",
+        Contracts.Commits.PushUnavailable.ProgramInTree => ProgramIn(null),
+        Contracts.Commits.PushUnavailable.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it",
         Contracts.Commits.PushUnavailable.TimedOut => "Git took too long to say where this branch would go",
         Contracts.Commits.PushUnavailable.Failed => "Saffron couldn't read where this branch would go",
         Contracts.Commits.PushUnavailable.NoCommitPlace => "This thread has no branch to push",
         _ => string.Empty,
     };
+
+    /// <summary>As <see cref="NoDestination(PushUnavailable)"/>, naming the git setting where there is one to name, and the way out.</summary>
+    private static string NoDestination(PushUnavailable why, string? setting, ProgramCause cause) =>
+        why == Contracts.Commits.PushUnavailable.ProgramInTree ? $"{ProgramIn(setting)}. {ProgramWayOut(cause)}" : NoDestination(why);
+
+    /// <summary>Provisional: a program of the user's git configuration an agent could change, by its setting and never what the setting says.</summary>
+    private static string ProgramIn(string? setting) =>
+        $"A program your git configuration runs{(setting is null ? string.Empty : $" ({Visible(setting)})")} is in a folder an agent can change, or takes its code or a file from there";
+
+    /// <summary>Provisional: what works instead, by why the program was refused.</summary>
+    private static string ProgramWayOut(ProgramCause cause) => cause switch
+    {
+        ProgramCause.PythonModule => "Add -P (Python 3.11 or later) or -I before -m or -c, or use the tool's own command, such as nbstripout, instead of python -m.",
+        ProgramCause.QuotedFileName => "Remove the quotes around %f.",
+        _ => "Use a script outside the project instead; for sed, a delimiter other than /.",
+    };
+
+    /// <summary>Provisional: git could not find a program, and Saffron had left folders of the PATH out.</summary>
+    private const string ProgramNotFound =
+        "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Install it outside the project, or give the full path of one that is.";
 
     /// <summary>Provisional (DQ-246): while a push is under way.</summary>
     public static string Pushing(string remote) => $"Pushing to {Visible(remote)}…";
@@ -204,6 +226,8 @@ public static class CommitSentences
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
         {
+            Contracts.Commits.PushRefusal.Unavailable when refused is { Unavailable: Contracts.Commits.PushUnavailable.ProgramInTree, Setting: string setting } =>
+                $"Nothing was pushed: a{ProgramIn(setting)[1..]}. {ProgramWayOut(refused.Cause)}",
             Contracts.Commits.PushRefusal.Unavailable => $"Nothing was pushed: {NoDestination(refused.Unavailable)}.",
             Contracts.Commits.PushRefusal.NothingToPush => "There's nothing to push: the remote has this branch as it is.",
             Contracts.Commits.PushRefusal.ThreadWorking => "The thread is working; push when it has finished.",
@@ -215,9 +239,17 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.Unreachable => "Saffron couldn't reach the remote. Nothing was pushed.",
             Contracts.Commits.PushRefusal.TimedOut => "The push took more than 10 minutes, so Saffron stopped it.",
             Contracts.Commits.PushRefusal.Cancelled => "You cancelled the push.",
-            Contracts.Commits.PushRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed.",
+            Contracts.Commits.PushRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed. Start a new thread, or push from a terminal.",
             Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
+            Contracts.Commits.PushRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't push. {ProgramWayOut(refused.Cause)}",
+            Contracts.Commits.PushRefusal.ProgramLeftOut => ProgramNotFound + " Nothing was pushed.",
+            Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or push from a terminal.",
+            Contracts.Commits.PushRefusal.LfsAddressChanged when refused.LfsHost is string host =>
+                $"This project's .lfsconfig, changed in this thread, sends large files to {Visible(host)}, so Saffron won't push. If that's right, push from a terminal; if not, undo the change to .lfsconfig.",
+            Contracts.Commits.PushRefusal.LfsAddressChanged =>
+                "This project's .lfsconfig sends large files to an address Saffron can't read or compare with this thread's start, so Saffron won't push. If that's right, push from a terminal; if not, undo any change to .lfsconfig.",
+            Contracts.Commits.PushRefusal.DestinationChanged => "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.",
             _ => "Git didn't push.",
         };
     }
@@ -284,11 +316,11 @@ public static class CommitSentences
     public const string DraftingPullRequest = "Drafting the title and body…";
 
     /// <summary>
-    /// Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any, and how many lines it added
-    /// (AC-5; infosec over feature 0036, M-2): "+ 42 lines from developer.pr_draft".
+    /// Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any, and how many lines and
+    /// characters it added (AC-5; infosec over feature 0036, M-2): "+ 42 lines (1,900 characters) from developer.pr_draft".
     /// </summary>
-    public static string PullRequestDrafted(string? bodyFrom, int bodyFromLines = 0) => bodyFrom is { Length: > 0 } from && bodyFromLines > 0
-        ? string.Create(CultureInfo.InvariantCulture, $"Drafted from the commit message + {bodyFromLines} {(bodyFromLines == 1 ? "line" : "lines")} from {Visible(from)}. Nothing is sent until you press the button.")
+    public static string PullRequestDrafted(string? bodyFrom, int bodyFromLines = 0, int bodyFromCharacters = 0) => bodyFrom is { Length: > 0 } from && bodyFromLines > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"Drafted from the commit message + {bodyFromLines} {(bodyFromLines == 1 ? "line" : "lines")} ({bodyFromCharacters:N0} {(bodyFromCharacters == 1 ? "character" : "characters")}) from {Visible(from)}. Nothing is sent until you press the button.")
         : "Drafted from the commit message. Nothing is sent until you press the button.";
 
     /// <summary>Provisional (DQ-252): while the pull request is opened.</summary>
@@ -324,6 +356,7 @@ public static class CommitSentences
             PullRequestRefusal.ThreadWorking => "The thread is working; open the pull request when it has finished.",
             PullRequestRefusal.Cancelled => "You cancelled opening the pull request.",
             PullRequestRefusal.HiddenCharacters => "The title or body holds a hidden character, such as a direction mark. Remove it to open the pull request.",
+            PullRequestRefusal.DestinationChanged => "The remote now leads to another repository than the one shown here. Nothing was opened. Check it, then open the pull request again.",
             PullRequestRefusal.TitleEmpty => "Write a title to open the pull request.",
             PullRequestRefusal.TitleTooLong => "The title is longer than 256 characters. Shorten it to open the pull request.",
             PullRequestRefusal.BodyTooLong => "The body is longer than 64 KiB. Shorten it to open the pull request.",
@@ -411,6 +444,8 @@ public static class CommitSentences
         MergeWatchStatus.KeptClosedUnmerged => "Closed without merging: the worktree is kept",
         MergeWatchStatus.KeptWatchExpired => "No merge in 14 days: Saffron stopped watching and kept the worktree",
         MergeWatchStatus.KeptRemovalFailed => "Merged, but git couldn't remove the worktree: it is kept",
+        MergeWatchStatus.KeptHooksReachTree => "Merged, but a hook in your git configuration (hook.<name>.command) runs something in the project's folder or the worktree: the worktree is kept",
+        MergeWatchStatus.KeptFiltersReachTree => "Merged, but a filter in your git configuration (filter.<name>.clean) is somewhere an agent could change it, so Saffron didn't check the worktree for changes: it is kept",
         MergeWatchStatus.CouldNotCheck => "Saffron couldn't check the pull request",
         MergeWatchStatus.Watching => "Watching for the merge",
         _ => string.Empty,
@@ -588,11 +623,14 @@ public static class CommitSentences
             CommitRefusal.Conflict => "The repository has unresolved conflicts. Resolve them first.",
             CommitRefusal.NotOnBranch => "The folder isn't on the thread's branch, so Saffron won't commit there.",
             CommitRefusal.NoCommits => "The branch has no commit yet, so Saffron won't commit to it.",
-            CommitRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed.",
+            CommitRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed. Start a new thread, or commit from a terminal.",
             CommitRefusal.HooksNotAnswered => "Say whether your git hooks run, then commit again.",
             CommitRefusal.AnotherThreadWorking => "Another thread is working in this folder. Commit when it has finished.",
             CommitRefusal.SigningFailed => WithGit("Git couldn't sign the commit.", refused.GitReason),
             CommitRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't commit with.",
+            CommitRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't commit. {ProgramWayOut(refused.Cause)}",
+            CommitRefusal.ProgramLeftOut => WithGit(ProgramNotFound + " Nothing was committed.", refused.GitReason),
+            CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or commit from a terminal.",
             CommitRefusal.GitUnavailable => "Saffron can't run git, so nothing was committed.",
             CommitRefusal.TimedOut => "Git took too long, so Saffron stopped it. Nothing was committed.",
             _ => refused.GitReason is { Length: > 0 } reason ? "Git didn't commit: " + reason : "Git didn't commit.",

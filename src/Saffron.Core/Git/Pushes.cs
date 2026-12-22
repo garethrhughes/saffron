@@ -1,3 +1,5 @@
+using Saffron.Contracts.Commits;
+
 namespace Saffron.Core.Git;
 
 /// <summary>
@@ -80,7 +82,17 @@ public sealed record PushDestinationFound(PushDestination Destination) : PushDes
 
 /// <summary>Nothing can be pushed from this place.</summary>
 /// <param name="Code">One of <see cref="PushUnavailableCodes"/>.</param>
-public sealed record PushDestinationUnavailable(string Code) : PushDestinationRead;
+public sealed record PushDestinationUnavailable(string Code) : PushDestinationRead
+{
+    /// <summary>
+    /// For <c>program_in_tree</c>: the configuration key that names the program (<c>filter.x.clean</c>), never its value. Drawn with no hidden
+    /// character and no user name or password of a URL in it; shown and logged.
+    /// </summary>
+    public string? Setting { get; init; }
+
+    /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
+    public ProgramCause Cause { get; init; }
+}
 
 /// <summary>Why a place has no push destination (feature 0035, AC-5; DQ-244 gives each its sentence). Fixed codes, safe to log.</summary>
 public static class PushUnavailableCodes
@@ -118,6 +130,18 @@ public static class PushUnavailableCodes
     /// </summary>
     public const string RepositoryUnsupported = "repository_unsupported";
 
+    /// <summary>
+    /// The user's git configuration, or a file it includes, is inside the work tree, which an agent can write (issue #47): the project is
+    /// the home folder, or the configuration includes one of its files.
+    /// </summary>
+    public const string ConfigurationInTree = "configuration_in_tree";
+
+    /// <summary>
+    /// A program the user's git configuration runs (a filter, a signing program, a credential helper) is where an agent can write, or loads
+    /// its code from there, as <c>python -m</c> and <c>npx</c> do.
+    /// </summary>
+    public const string ProgramInTree = "program_in_tree";
+
     /// <summary>A local git read (the configuration, the branch, a ref) ran past Saffron's command limit and was killed.</summary>
     public const string TimedOut = "timed_out";
 
@@ -134,7 +158,17 @@ public static class PushUnavailableCodes
 /// <see cref="HooksFacts.Fingerprint"/> as it was when the thread started, as for the commit: with <paramref name="RunHooks"/>, a hooks
 /// folder inside the work tree runs only while it is as it was then. Null when not recorded: such a folder's hooks do not run.
 /// </param>
-public sealed record PushOptions(bool RunHooks, string? HooksBaseline = null);
+public sealed record PushOptions(bool RunHooks, string? HooksBaseline = null)
+{
+    /// <summary>
+    /// The thread's base commit, or a My checkout thread's first snapshot: with <paramref name="RunHooks"/>, a <c>.lfsconfig</c> that chooses
+    /// where large files go must be as it was then. Null when not known: one that chooses refuses the push.
+    /// </summary>
+    public ConfigBaseline? LfsBaseline { get; init; }
+}
+
+/// <summary>A commit to read a file of the project from, and the git folder that holds it: the repository's or a thread's snapshot store.</summary>
+public sealed record ConfigBaseline(string GitDirectory, string Commit);
 
 /// <summary>What Saffron's push came to (feature 0035, AC-6).</summary>
 public abstract record GitPushOutcome;
@@ -167,7 +201,17 @@ public sealed record GitPushed(string Remote, string Branch, string DestinationB
 /// <see cref="PushCodes.MostReasonCharacters"/> characters, for the panel to show. Null when git gave none. Never logged and never
 /// written to an event: it can name paths and URLs, and a hook can print anything.
 /// </param>
-public sealed record GitPushRefused(string Code, string? Reason) : GitPushOutcome;
+public sealed record GitPushRefused(string Code, string? Reason) : GitPushOutcome
+{
+    /// <summary>For <see cref="PushCodes.LfsAddressChanged"/>: the host alone; null when it has none to name. Never logged.</summary>
+    public string? LfsHost { get; init; }
+
+    /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
+    public string? Setting { get; init; }
+
+    /// <inheritdoc cref="PushDestinationUnavailable.Cause"/>
+    public ProgramCause Cause { get; init; }
+}
 
 /// <summary>Why a push failed (feature 0035, AC-6). A fixed code: for the log, the event log and the panel's sentence (DQ-246).</summary>
 public static class PushCodes
@@ -195,6 +239,24 @@ public static class PushCodes
 
     /// <summary>The branch is no longer at <see cref="PushDestination.Commit"/>: what would be sent is not what the panel named.</summary>
     public const string BranchMoved = "branch_moved";
+
+    /// <summary>The push would go somewhere else than the destination handed in: another host, repository or number of push URLs (issue #47).</summary>
+    public const string DestinationChanged = "destination_changed";
+
+    /// <summary>
+    /// With hooks set to run, the project's <c>.lfsconfig</c> chooses where git-lfs sends large files and is not as it was at the thread's
+    /// base, or reads another file, or cannot be read: git was not run.
+    /// </summary>
+    public const string LfsAddressChanged = "lfs_address_changed";
+
+    /// <summary>As <see cref="PushUnavailableCodes.ConfigurationInTree"/>.</summary>
+    public const string ConfigurationInTree = "configuration_in_tree";
+
+    /// <summary>As <see cref="PushUnavailableCodes.ProgramInTree"/>.</summary>
+    public const string ProgramInTree = "program_in_tree";
+
+    /// <summary>As <see cref="CommitCodes.ProgramLeftOut"/>.</summary>
+    public const string ProgramLeftOut = "program_left_out";
 
     /// <summary>A hooks folder inside the work tree differs from the thread's start, with hooks set to run (as <see cref="CommitCodes.HooksChanged"/>).</summary>
     public const string HooksChanged = "hooks_changed";

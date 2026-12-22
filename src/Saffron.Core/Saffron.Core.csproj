@@ -11,6 +11,8 @@
     <InternalsVisibleTo Include="Saffron.Platform.Linux.Tests" />
     <!-- Slice 5a review, m1: the commit's window between its first look and the snapshot gate (ThreadEngine.BeforeCommitGate). -->
     <InternalsVisibleTo Include="Saffron.Engine.Tests" />
+    <!-- CommandRunner's clock: a command's time is up when a probe says so (ADR 0081). -->
+    <InternalsVisibleTo Include="Saffron.Sandbox.Tests" />
     <!-- Infosec over feature 0035, N-1: Saffron's git logs a remote's name drawn by Core's one rule for hidden characters. -->
     <InternalsVisibleTo Include="Saffron.Git" />
   </ItemGroup>

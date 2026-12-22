@@ -174,11 +174,10 @@ public sealed class SandboxStartsTests : IDisposable
         CommandRunner runner = Runner(selfTestLimit: TimeSpan.Zero);
 
         string? first = await runner.CheckAsync(Policy(), []);
-        _sandbox.SelfTestOutput = null;
         string? second = await runner.CheckAsync(Policy(), []);
 
         (first, _sandbox.SelfTests).ShouldBe((SandboxReasons.SelfTestTimedOut, 2));
-        second.ShouldBe(SandboxReasons.SelfTestNeverEnds, "the limit is still nothing, but it was run again");
+        second.ShouldBe(SandboxReasons.SelfTestNeverEnds, "it was run again, and did not end then either");
     }
 
     [Theory]
