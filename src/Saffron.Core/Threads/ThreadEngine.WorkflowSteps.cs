@@ -173,10 +173,18 @@ internal sealed partial class ThreadEngine
             entry.CommandResults[callId] = result;
         }
 
+        KeepSandboxTail(entry, callId, result.StatusUnknown ? CommandRunner.StatusUnknownNote : null);
         await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, result.IsError ? ToolOutcome.Failed : ToolOutcome.Succeeded, result.ForModel, OmittedBlocks: 0, result.ExitCode))
             .ConfigureAwait(false);
         // Feature 0028, round 2: a cut tail's first line may be a part of one, and its failures are not all known.
         string output = tail.WholeLines();
+        if (result.StatusUnknown)
+        {
+            // ADR 0079: the step returns nothing, so no condition, baseline or label can read how it ended as anything.
+            RunStepEnded(logger, "status_unknown", exitCode: -1, output.Length);
+            return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, CommandRunner.StatusUnknownCode);
+        }
+
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);
         // A timeout says the limit it ran into, not the moment the kill was seen.
         JsonElement returned = RunStepOutput.Of(result.ExitCode, RunStepOutput.Summary(result.ExitCode, result.TimedOut ? RunStepTimeout : took), output, tail.WasCut);

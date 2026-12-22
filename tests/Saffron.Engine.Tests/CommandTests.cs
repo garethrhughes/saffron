@@ -224,6 +224,25 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_command_whose_status_was_lost_is_an_error_to_the_agent_and_its_row_says_so()
+    {
+        _fixture.CommandSandbox.ReportsExitZero = true;
+        _fixture.CommandSandbox.Control = _ => Stream.Null;
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "echo one"), first));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            CommandReply reply = await first.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            reply.ShouldBe(new CommandReply(CommandRunner.StatusUnknownNote + "\none", IsError: true, Allowed: true));
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(CommandRunner.StatusUnknownNote);
+        }
+    }
+
+    [Fact]
     public async Task A_command_refused_for_a_host_socket_names_the_program_to_the_user_and_never_to_the_agent()
     {
         _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;

@@ -609,6 +609,61 @@ public sealed class SandboxProbeTests : IDisposable
         result.ForModel.ShouldBe("Exit code 3\nout\nerr");
     }
 
+    [Theory]
+    [InlineData("kill -TERM $$", 143)]
+    [InlineData("kill -KILL $$", 137)]
+    [InlineData("exec env --default-signal=HUP bash -c 'kill -HUP $$'", 129)]
+    [InlineData("bash -c 'kill -KILL $$'", 137)]
+    [InlineData("kill -TERM 0", 143)]
+    [InlineData("kill -KILL $PPID", 137)]
+    [InlineData("exec false", 1)]
+    [InlineData("kill -TERM $PPID; true", 0)]
+    [InlineData("exec true", 0)]
+    [InlineData("trap 'echo bye' EXIT; true", 0)]
+    [InlineData("exec 0>&- 1>&- 2>&- 3>&- 10>&-; true", 0)]
+    public async Task However_a_command_ends_its_status_is_told(string command, int status)
+    {
+        // Issue #58, ADR 0079, in the real sandbox. HUP is put back to its default first: a run under nohup ignores it. KILL is
+        // the signal the kernel's OOM killer sends, to the command's shell or to a program it started.
+        CommandResult result = await _rig.ShAsync(command);
+
+        (result.ExitCode, result.IsError).ShouldBe((status, status != 0));
+    }
+
+    [Theory]
+    [InlineData("kill -KILL $$", 137)]
+    [InlineData("exec false", 1)]
+    [InlineData("exec true", 0)]
+    [InlineData("trap 'echo bye' EXIT; true", 0)]
+    public async Task The_status_line_comes_through_the_real_sandbox_without_the_commands_own_shell(string command, int status)
+    {
+        // The line alone, as it decides when the process's own code is a wrong 0.
+        string control = await ControlOfAsync(command);
+
+        CommandRunner.ExitOf(0, control).ShouldBe(status);
+    }
+
+    [Fact]
+    public async Task A_command_that_kills_the_shell_outside_its_own_leaves_no_status_line_and_is_never_a_pass()
+    {
+        string control = await ControlOfAsync("kill -KILL $PPID; read -r _ < <(:)");
+
+        CommandRunner.ExitOf(0, control).ShouldBeNull();
+    }
+
+    private async Task<string> ControlOfAsync(string command)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Work, _rig.Work, command));
+        using StreamReader output = new(process.Output);
+        using StreamReader control = new(process.Control);
+        Task<string> written = output.ReadToEndAsync(token);
+        string lines = await control.ReadToEndAsync(token);
+        await written;
+        await process.WaitForExitAsync(token);
+        return lines;
+    }
+
     [Fact]
     public async Task A_timeout_kills_the_command_and_keeps_what_it_wrote()
     {

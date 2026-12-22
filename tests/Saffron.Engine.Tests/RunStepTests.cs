@@ -219,6 +219,32 @@ public sealed class RunStepTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_check_whose_status_was_lost_fails_the_step_and_never_passes()
+    {
+        // Issue #58, ADR 0079: the process was reported to have exited 0 and no status line came.
+        WriteFlow("printf 'checked\\n'");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        _fixture.CommandSandbox.ReportsExitZero = true;
+        _fixture.CommandSandbox.Control = _ => Stream.Null;
+        (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForAsync(seen => seen.Header?.State is ThreadState.Failed or ThreadState.Done);
+
+        view.Header!.State.ShouldBe(ThreadState.Failed);
+        (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.RunFailed, true));
+        _fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe([CommandRunner.StatusUnknownCode]);
+        view.Items.OfType<ToolCallItem>().Single().ShouldSatisfyAllConditions(
+            row => row.Status.ShouldBe(ToolCallStatus.Failed),
+            row => row.Tail.ShouldBe(CommandRunner.StatusUnknownNote));
+        _fixture.Column("SELECT json_extract(payload_json, '$.output') || coalesce(json_extract(payload_json, '$.exit_code'), 'none') FROM event WHERE kind = 'tool_result'").ShouldBe(["checked\nnone"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.outcome') || ':' || coalesce(json_extract(payload_json, '$.output'), 'none') FROM event WHERE kind = 'step_finished' ORDER BY seq")
+            .ShouldBe(["developer:completed:" + Built, "tests:failed:none"]);
+    }
+
+    [Fact]
     public async Task A_run_step_refused_for_a_host_socket_names_the_program_on_its_row_only()
     {
         // The round-5 decision on record: the name is shown to the user; the recorded output, which a report may carry, is plain.

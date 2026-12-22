@@ -135,6 +135,8 @@ internal sealed partial class ThreadEngine
             entry.CommandResults[request.CallId] = result;
         }
 
+        KeepSandboxTail(entry, request.CallId, result.StatusUnknown ? CommandRunner.StatusUnknownNote : null);
+
         return new CommandReply(told, result.IsError, Allowed: true);
     }
 

@@ -11,12 +11,17 @@ namespace Saffron.Core.Tests.Commands;
 /// status 1 (one in 3,311 commands under load), and a check that passes on a wrong 0 is the false pass loops must never make. The
 /// wrapper's trap writes the shell's own status on the control stream; a non-zero from either the shell or the process is the
 /// command's exit code, so neither a wrong 0 from the runtime nor a status line a command forged can turn a failure into a pass.
+/// Issue #58, ADR 0079: a second shell, outside the command's, writes the status however the command's own ended; a 0 no status line
+/// confirms is unknown, never a pass.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
 public sealed class CommandExitTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("saffron-exit-").FullName;
-    private readonly FakeCommandSandbox _sandbox = new();
+    private const string OwnSignals = "HUP,INT,QUIT,USR1,USR2,ALRM,TERM";
+
+    // Issue #58: whatever this test run was started with. Under nohup it ignores HUP, and so would every command below.
+    private readonly FakeCommandSandbox _sandbox = new() { SignalOption = "--default-signal=" + OwnSignals };
     private readonly CommandRunner _runner;
 
     public CommandExitTests()
@@ -71,6 +76,88 @@ public sealed class CommandExitTests : IDisposable
         result.ExitCode.ShouldBe(status);
     }
 
+    [Fact]
+    public async Task A_signal_ignored_when_saffron_started_does_not_end_the_command_and_its_own_status_is_told()
+    {
+        // Issue #58, its likely cause: a full run started under nohup. Bash can neither trap nor die of a signal ignored when it
+        // starts, so "kill -HUP $$" does nothing and the command goes on to its own end: the 0 seen was its true status.
+        _sandbox.SignalOption = "--ignore-signal=HUP";
+        _sandbox.ReportsExitZero = true;
+
+        (await RunAsync("kill -HUP $$")).ExitCode.ShouldBe(0);
+        (await RunAsync("kill -HUP $$; exit 5")).ExitCode.ShouldBe(5);
+    }
+
+    [Theory]
+    [InlineData("kill -KILL $$", 137)]
+    [InlineData("kill -SEGV $$", 139)]
+    [InlineData("exec bash -c 'exit 3'", 3)]
+    [InlineData("exec bash -c 'kill -KILL $$'", 137)]
+    [InlineData("trap 'echo bye' EXIT; exit 4", 4)]
+    [InlineData("trap - TERM; kill -TERM $$", 143)]
+    [InlineData("exec 10>&-; f() { exit 6; }; f", 6)]
+    [InlineData("exec 0>&- 1>&- 2>&- 3>&- 10>&-; false", 1)]
+    public async Task A_command_whose_shell_never_writes_its_status_still_fails(string command, int status)
+    {
+        // Issue #58: the shell's own trap wrote the status, so a shell killed outright, replaced or with its own trap wrote none.
+        _sandbox.ReportsExitZero = true;
+
+        CommandResult result = await RunAsync(command);
+
+        (result.ExitCode, result.IsError).ShouldBe((status, true));
+    }
+
+    [Theory]
+    [InlineData("exec true")]
+    [InlineData("trap 'echo bye' EXIT; true")]
+    [InlineData("exec 0>&- 1>&- 2>&- 3>&- 10>&-; f() { exit 0; }; f")]
+    [InlineData("head -c 200000 /dev/zero | tr '\\0' x >&10; true")]
+    public async Task A_command_that_ends_normally_without_its_shells_own_lines_passes(string command)
+    {
+        CommandResult result = await RunAsync(command);
+
+        (result.ExitCode, result.IsError).ShouldBe((0, false));
+    }
+
+    [Fact]
+    public async Task A_status_that_never_comes_is_not_success()
+    {
+        _sandbox.ReportsExitZero = true;
+        _sandbox.Control = _ => Stream.Null;
+
+        CommandResult result = await RunAsync("echo out");
+
+        (result.ExitCode, result.TimedOut, result.StatusUnknown, result.IsError).ShouldBe((null, false, true, true));
+        result.ForModel.ShouldBe(CommandRunner.StatusUnknownNote + "\nout");
+    }
+
+    [Fact]
+    public async Task A_failure_the_process_tells_needs_no_status_line()
+    {
+        _sandbox.Control = _ => Stream.Null;
+
+        CommandResult result = await RunAsync("exit 7");
+
+        (result.ExitCode, result.StatusUnknown).ShouldBe((7, false));
+    }
+
+    [Fact]
+    public async Task A_status_that_comes_after_the_process_has_ended_is_waited_for()
+    {
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Task<int>> program = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _sandbox.ReportsExitZero = true;
+        _sandbox.NextProgram = program;
+        _sandbox.Control = stream => new HeldStream(stream, release.Task);
+
+        Task<CommandResult> running = RunAsync("kill -HUP $$");
+        await (await program.Task.WaitAsync(Token)).WaitAsync(Token);
+        running.IsCompleted.ShouldBeFalse();
+        release.SetResult();
+
+        (await running).ExitCode.ShouldBe(129);
+    }
+
     [Theory]
     [InlineData("f() { exit 1; }; f")]
     [InlineData("kill -TERM $$")]
@@ -113,16 +200,17 @@ public sealed class CommandExitTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, "\nSAFFRON-CWD:/w\n", 0)]
+    [InlineData(0, "\nSAFFRON-CWD:/w\n", null)]
     [InlineData(0, "\nSAFFRON-EXIT:1\nSAFFRON-CWD:/w\n", 1)]
     [InlineData(3, "\nSAFFRON-EXIT:0\nSAFFRON-CWD:/w\n", 3)]
     [InlineData(3, "\nSAFFRON-EXIT:5\n", 3)]
     [InlineData(0, "\nSAFFRON-EXIT:0\n", 0)]
-    [InlineData(0, "", 0)]
-    [InlineData(0, "\nSAFFRON-EXIT:x\n", 0)]
+    [InlineData(0, "", null)]
+    [InlineData(0, "\nSAFFRON-EXIT:", null)]
+    [InlineData(0, "\nSAFFRON-EXIT:x\n", null)]
     [InlineData(0, "\nSAFFRON-EXIT:0\nSAFFRON-EXIT:2\n", 2)]
     [InlineData(0, "\nSAFFRON-EXIT:1\nSAFFRON-CWD:/w\nSAFFRON-EXIT:0\n", 1)]
-    public void The_exit_code_is_the_process_s_unless_it_is_0_and_the_shell_said_otherwise(int process, string control, int expected)
+    public void The_exit_code_is_the_process_s_unless_it_is_0_which_a_status_line_must_confirm(int process, string control, int? expected)
     {
         CommandRunner.ExitOf(process, control).ShouldBe(expected);
     }

@@ -370,3 +370,9 @@ returned `blocked` over two review findings it left. The loop stopped before the
 - **Placeholders.** The card's new sentences, "The rest of this round ran, then the loop stopped." and "The rest of this
   round ran and passed, but the agent says it is blocked.", wait on the designer with the other blocked sentences (DQ-236).
 
+
+## Amended by ADR 0079 (issue #58)
+
+The exit status is no longer written by the command's own shell, as rounds 5 and its follow-up describe, but by a shell of
+Saffron's own outside it; the command's shell writes only its folder line. A 0 that no status line confirms is unknown, never a
+pass ([0079](../decisions/0079-a-command-whose-exit-status-is-lost-never-passes.md)).

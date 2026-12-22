@@ -10,13 +10,19 @@ namespace Saffron.Core.Commands;
 /// <param name="ForModel">What the agent is sent: <c>Exit code N</c> first when it is not 0, the output with its middle cut past 30,000 characters, a note on a timeout.</param>
 /// <param name="Kept">The output for the thread's record, up to <see cref="CommandOutput.KeptCharacters"/>.</param>
 /// <param name="KeptTruncated">More arrived than was kept.</param>
-/// <param name="ExitCode">Null when the command did not finish (timed out, or the sandbox failed).</param>
+/// <param name="ExitCode">Null when the command did not finish (timed out, or the sandbox failed), or its status was lost (<see cref="StatusUnknown"/>).</param>
 /// <param name="Directory">The folder the command ended in, for the thread's next command; null when it did not say.</param>
 /// <param name="SandboxFailure">One of <see cref="SandboxReasons"/> when the sandbox itself failed and the command never ran.</param>
 public sealed record CommandResult(string ForModel, string Kept, bool KeptTruncated, int? ExitCode, bool TimedOut, string? Directory, string? SandboxFailure = null)
 {
     /// <summary>The agent is told the call failed: a non-zero exit, a timeout or a sandbox that did not start.</summary>
     public bool IsError => TimedOut || SandboxFailure is not null || ExitCode != 0;
+
+    /// <summary>
+    /// The command ended, and nothing says how (ADR 0079): the process was reported to have exited 0, but the status line that
+    /// must confirm it never came. Never success.
+    /// </summary>
+    public bool StatusUnknown => ExitCode is null && !TimedOut && SandboxFailure is null;
 
     /// <summary>For a refusal for a host socket: the program holding it, for the user's row only; never in <see cref="ForModel"/>.</summary>
     public string? HeldBy { get; init; }
@@ -50,15 +56,15 @@ public sealed partial class CommandRunner
     /// <summary>What the last-directory line starts with on the control stream.</summary>
     public const string DirectoryMarker = "SAFFRON-CWD:";
 
-    /// <summary>What the shell's own exit status line starts with on the control stream (feature 0028, round 5).</summary>
+    /// <summary>What the exit status line starts with on the control stream (feature 0028, round 5; ADR 0079).</summary>
     public const string ExitMarker = "SAFFRON-EXIT:";
 
     /// <summary>
     /// The wrapper (feature 0006, section 3.4): <c>$1</c> the folder to start in, <c>$2</c> the working folder to fall back
     /// to, <c>$3</c> the command. Passed as arguments, never pasted into the script, so no folder name or command text can
     /// change it. Fd 3 is the control stream; the command runs with it closed, which stops a stray write, not a command
-    /// that sets out to forge the line (infosec F-6): the line is only a hint of where the next command starts. The trap also
-    /// writes the shell's own exit status first (feature 0028, round 5), read by <see cref="ExitOf"/>.
+    /// that sets out to forge the line (infosec F-6): the line is only a hint of where the next command starts. The trap writes
+    /// that folder; the shell's exit status is written outside it, by <see cref="Wrapper"/>.
     /// <para>
     /// A command can end the shell from inside the group that closes fd 3 (an <c>exit</c> in a function, a signal it sends
     /// itself); the trap then runs inside the group. There fd 3 is closed, or is a file the command opened itself, and
@@ -77,9 +83,9 @@ public sealed partial class CommandRunner
     /// Review of round 5 and of its follow-up.
     /// </para>
     /// </summary>
-    public const string Wrapper =
+    private const string CommandShell =
         "exec 3>&2 2>&1\n"
-        + "trap 's=$?; if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
+        + "trap 'if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
         + ControlLines + " 2>/dev/null >&3; fi' EXIT\n"
         + "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 138' USR1; trap 'exit 140' USR2; "
         + "trap 'exit 142' ALRM; trap 'exit 143' TERM\n"
@@ -87,19 +93,47 @@ public sealed partial class CommandRunner
         + "{ eval \"$3\"; } 3>&-\n";
 
     /// <summary>
+    /// What the sandbox starts (ADR 0079; issue #58): a small shell of Saffron's own that runs <see cref="CommandShell"/> in a second
+    /// one and writes that one's exit status on the control stream, however it ended. A status written by the command's own shell is
+    /// lost whenever that shell is killed outright, is replaced (<c>exec</c>) or has its EXIT trap or its copy of the control stream
+    /// taken by the command; this one is lost only when this shell is itself killed, and <see cref="ExitOf"/> then never says 0.
+    /// Its <c>$1</c> is <see cref="CommandShell"/>, and the rest that shell's own arguments (<see cref="Arguments"/>).
+    /// The control stream is at fd 3 here, and is only the standard error of the command's shell; bash's own notes on how a program
+    /// died ("Killed") go nowhere. The signals the command's shell traps are caught here too, so one sent to the whole process group
+    /// ends the command and not this shell; a caught signal is back at its default in the shell it starts, where an ignored one
+    /// would stay ignored.
+    /// </summary>
+    private const string Wrapper =
+        "exec 3>&2 2>/dev/null\n"
+        + "trap : HUP INT QUIT USR1 USR2 ALRM TERM\n"
+        + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3 3>&-\n"
+        + "s=$?\n"
+        + "printf \"\\n" + ExitMarker + "%s\\n\" \"$s\" >&3\n"
+        + "exit \"$s\"\n";
+
+    /// <summary>What <see cref="Shell"/> is started with to run <paramref name="command"/> in <paramref name="start"/>, or in <paramref name="fallback"/> when that is gone.</summary>
+    public static IReadOnlyList<string> Arguments(string start, string fallback, string command) =>
+        ["-c", Wrapper, "saffron", CommandShell, start, fallback, command];
+
+    /// <summary>
     /// Where bash keeps fd 3 while the command's group runs: it copies it to the lowest free descriptor from 10, close-on-exec,
     /// and the wrapper holds none from 10 when the group starts. So commands cannot use fd 10: a command's own
     /// <c>exec 10&gt;file</c> silently does nothing, and what it writes on fd 10 goes to Saffron's control stream, never to its
-    /// file or its output. A command that closes fd 10 loses its own status and folder lines when it exits inside the group,
-    /// and its process's exit code is used.
+    /// file or its output. A command that closes fd 10 loses its own folder line when it exits inside the group.
     /// </summary>
     private const string SavedControl = "10";
 
-    /// <summary>The trap's two lines: the shell's status, then the folder it ended in.</summary>
-    private const string ControlLines = "printf \"\\n" + ExitMarker + "%s\\n" + DirectoryMarker + "%s\\n\" \"$s\" \"$PWD\"";
+    /// <summary>The trap's line: the folder the command's shell ended in.</summary>
+    private const string ControlLines = "printf \"\\n" + DirectoryMarker + "%s\\n\" \"$PWD\"";
 
     /// <summary>What a command's result begins with when the last one ended outside the working folder (feature 0022, AC-11).</summary>
     public const string StartedOverNote = "Started in the project folder; the last command ended outside it.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0079): what the agent and the user's row are told when a command's status was lost.</summary>
+    public const string StatusUnknownNote = "Saffron couldn't read how this command ended, so it doesn't count as passed. Run it again.";
+
+    /// <summary>The run error's code for a workflow's command whose status was lost (ADR 0079).</summary>
+    public const string StatusUnknownCode = "exit_status_unknown";
 
     private const string SelfTestOk = "saffron-sandbox-ok";
     private const string SelfTestFail = "FAIL:";
@@ -127,6 +161,10 @@ public sealed partial class CommandRunner
 
     /// <summary>In the self-test's arguments, the mark before the host sockets it must fail to connect to (ADR 0067, point 2).</summary>
     public const string SelfTestUnreachableMark = "--unreachable";
+
+    /// <summary>How many characters of the control stream are kept at its start, and as many at its end.</summary>
+    private const int ControlKept = 32 * 1024;
+
     private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
@@ -414,7 +452,7 @@ public sealed partial class CommandRunner
         try
         {
             (_, control, exit, failure, heldBy) = await StartAndReadAsync(
-                _sandbox, policy, ["-c", Wrapper, "saffron", start, fallback, command], timeout,
+                _sandbox, policy, Arguments(start, fallback, command), timeout,
                 chunk =>
                 {
                     output.Append(chunk);
@@ -435,9 +473,10 @@ public sealed partial class CommandRunner
             return Refused(failure, heldBy);
         }
 
+        bool timedOut = exit is null;
         exit = ExitOf(exit, control);
         string? directory = LastDirectory(control);
-        if (exit is not null && directory is null)
+        if (!timedOut && directory is null)
         {
             // The wrapper always writes its line, unless the sandbox failed before it ran (or the command took the trap away).
             if (_sandbox.ReasonFor(control) is string reason && output.TotalCharacters == 0)
@@ -447,7 +486,7 @@ public sealed partial class CommandRunner
             }
         }
 
-        bool timedOut = exit is null;
+        bool statusUnknown = !timedOut && exit is null;
         StringBuilder model = new();
         if (startedOver)
         {
@@ -457,6 +496,12 @@ public sealed partial class CommandRunner
         if (exit is int code && code != 0)
         {
             model.Append("Exit code ").Append(code.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
+
+        if (statusUnknown)
+        {
+            StatusLost(_logger);
+            model.Append(StatusUnknownNote).Append('\n');
         }
 
         model.Append(output.ForModel());
@@ -533,10 +578,10 @@ public sealed partial class CommandRunner
         new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason) { HeldBy = heldBy };
 
     /// <summary>
-    /// The command's exit code (feature 0028, round 5): the process's, unless it is 0 and a status line on the control stream
-    /// says otherwise. .NET's <c>Process.ExitCode</c> once read 0 for a shell whose EXIT trap saw 1;
-    /// a non-zero from either is taken, so neither that nor a status line a command forged turns a failure into a pass. No exit
-    /// code (a timeout) stays none.
+    /// The command's exit code (feature 0028, round 5; ADR 0079): the process's, unless it is 0, which a status line on the control
+    /// stream must confirm. .NET's <c>Process.ExitCode</c> once read 0 for a shell whose EXIT trap saw 1;
+    /// a non-zero from either is taken, so neither that nor a status line a command forged turns a failure into a pass. A 0 with no
+    /// status line is none: how the command ended is not known. No exit code (a timeout) stays none.
     /// </summary>
     public static int? ExitOf(int? process, string control)
     {
@@ -547,17 +592,22 @@ public sealed partial class CommandRunner
         }
 
         // Infosec, review of round 5: any non-zero line, so a zero line written after the shell's own cannot hide it.
+        int? told = null;
         foreach (string line in control.Split('\n'))
         {
             if (line.StartsWith(ExitMarker, StringComparison.Ordinal)
-                && int.TryParse(line.AsSpan(ExitMarker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int status)
-                && status != 0)
+                && int.TryParse(line.AsSpan(ExitMarker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int status))
             {
-                return status;
+                if (status != 0)
+                {
+                    return status;
+                }
+
+                told = 0;
             }
         }
 
-        return process;
+        return told;
     }
 
     /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>
@@ -598,10 +648,12 @@ public sealed partial class CommandRunner
             StringBuilder controlText = new();
             Task control = ReadTextAsync(process.Control, chunk =>
             {
-                // The control stream holds a line or two; anything longer is not the wrapper's.
-                if (controlText.Length < 64 * 1024)
+                // The control stream holds a line or two; anything longer is a command's own writing on bash's copy of it. Its start
+                // is kept (the sandbox's reason) and its end (the wrapper's lines, the status last), never all of it.
+                controlText.Append(chunk);
+                if (controlText.Length > 2 * ControlKept)
                 {
-                    controlText.Append(chunk);
+                    controlText.Remove(ControlKept, controlText.Length - (2 * ControlKept));
                 }
             });
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -674,6 +726,9 @@ public sealed partial class CommandRunner
 
     [LoggerMessage(EventId = 1092, Level = LogLevel.Information, Message = "Command ran: exit {ExitCode}, timed out {TimedOut}, {Characters} characters out, {Milliseconds} ms")]
     private static partial void CommandRan(ILogger logger, int exitCode, bool timedOut, long characters, long milliseconds);
+
+    [LoggerMessage(EventId = 1140, Level = LogLevel.Warning, Message = "Command ended with its exit status unknown: the process said 0 and no status line came")]
+    private static partial void StatusLost(ILogger logger);
 
     [LoggerMessage(EventId = 1093, Level = LogLevel.Warning, Message = "Command sandbox failed to start: {Reason}, after {Milliseconds} ms")]
     private static partial void CommandFailedToStart(ILogger logger, string reason, long milliseconds);

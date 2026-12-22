@@ -49,6 +49,19 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// </summary>
     public bool ReportsExitZero { get; set; }
 
+    /// <summary>
+    /// When set, what stands between each program's control stream and the engine, the self-test aside (issue #58): a stream
+    /// with nothing in it is a status that never came, a <see cref="HeldStream"/> one that comes late.
+    /// </summary>
+    public Func<Stream, Stream>? Control { get; set; }
+
+    /// <summary>
+    /// When set, one of <c>env</c>'s signal options each program is started with (issue #58). A signal ignored when bash starts
+    /// can be neither trapped nor its death, and a program inherits what its parent ignores: a test run under <c>nohup</c>
+    /// ignores HUP. A test whose command signals itself says here what the command inherits.
+    /// </summary>
+    public string? SignalOption { get; set; }
+
     /// <summary>When set, the next program the engine starts, the self-test aside, does not start: the sandbox throws with this reason; then it is cleared.</summary>
     public string? FailNextStart { get; set; }
 
@@ -108,6 +121,12 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             }
         }
 
+        if (!selfTest && SignalOption is string signals)
+        {
+            arguments = [signals, program, .. arguments];
+            program = "/usr/bin/env";
+        }
+
         ProcessStartInfo info = new(program)
         {
             UseShellExecute = false,
@@ -130,7 +149,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
-        Running running = new(process, !selfTest && ReportsExitZero);
+        Running running = new(process, !selfTest && ReportsExitZero, selfTest ? null : Control);
         if (!selfTest && NextProgram is { } next)
         {
             NextProgram = null;
@@ -188,7 +207,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         return ToolchainRefusals.TryGetValue(folder, out ToolchainRefusal? refusal) ? refusal : null;
     }
 
-    private sealed class Running(Process process, bool reportsExitZero) : ISandboxProcess
+    private sealed class Running(Process process, bool reportsExitZero, Func<Stream, Stream>? control) : ISandboxProcess
     {
         /// <summary>The exit code once the process has ended and been reaped.</summary>
         public Task<int> Exited { get; } = ExitOf(process, reportsExitZero);
@@ -201,7 +220,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
         public Stream Output => process.StandardOutput.BaseStream;
 
-        public Stream Control => process.StandardError.BaseStream;
+        public Stream Control { get; } = control?.Invoke(process.StandardError.BaseStream) ?? process.StandardError.BaseStream;
 
         public async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
         {
