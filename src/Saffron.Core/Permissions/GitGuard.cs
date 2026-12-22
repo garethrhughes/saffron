@@ -40,7 +40,8 @@ public enum GitGuardVerdict
 /// a name starting <c>GIT_</c> or <c>GH_</c> (any case), anywhere in the command, is unsure (review B1).</item>
 /// <item>Publishing subcommands and forge CLIs are refused as publish.</item>
 /// <item>Also unsure, with or without a mention: a command word (at any depth) that holds an expansion, a glob or a
-/// brace, and <c>eval</c>.</item>
+/// brace, and <c>eval</c>. <c>[</c> is an ordinary command word and <c>{ …; }</c> the commands inside it, but beside either
+/// a mention is unsure, and so is anything not read for certain (<see cref="IsReadWhole"/>; issue #35).</item>
 /// </list>
 /// </summary>
 public static partial class GitGuard
@@ -157,6 +158,7 @@ public static partial class GitGuard
         bool unsure = parsed.Malformed && mentions > 0;
         unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command) || NamesGitSteeringPath(command));
         unsure |= HasUnreadableCommandWord(parsed, depth: 0);
+        unsure |= HasTestOrGroup(parsed, depth: 0) && (mentions > 0 || !IsReadWhole(parsed, depth: 0));
 
         bool publish = false;
         int accounted = 0;
@@ -518,10 +520,12 @@ public static partial class GitGuard
         public bool IsLiteral => !Expands && !Globs;
     }
 
-    /// <param name="Commands">The simple commands at top level and in <c>( … )</c> subshells, in order.</param>
+    /// <param name="Commands">The simple commands at top level, in <c>( … )</c> subshells and in <c>{ …; }</c> groups, in order.</param>
     /// <param name="Substitutions">The text inside every <c>$( )</c>, backticks and process substitution, and every expanding here-document body.</param>
     /// <param name="Malformed">An unclosed quote or substitution.</param>
-    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed);
+    /// <param name="HasTestOrGroup">A <c>[</c> is a command word, or a group is opened or closed (issue #35).</param>
+    /// <param name="Uncertain">A form bash may read differently, or a group not opened and closed in pairs; asked only with <paramref name="HasTestOrGroup"/>.</param>
+    private sealed record Parsed(IReadOnlyList<IReadOnlyList<Word>> Commands, IReadOnlyList<string> Substitutions, bool Malformed, bool HasTestOrGroup, bool Uncertain);
 
     /// <summary>
     /// A small bash-like lexer (section 6.2, step 2): quotes, backslashes, the operators <c>; &amp;&amp; || | &amp;</c>,
@@ -545,6 +549,13 @@ public static partial class GitGuard
         private bool _malformed;
         private Redirect _redirect;
 
+        // Issue #35: how many groups and parentheses are open, and whether this command is what follows a closed group.
+        private int _groups;
+        private int _parentheses;
+        private bool _afterGroup;
+        private bool _hasTestOrGroup;
+        private bool _uncertain;
+
         private enum Redirect { None, Target, HereDocument, StrippedHereDocument }
 
         private Shell(string text) => _text = text;
@@ -553,7 +564,7 @@ public static partial class GitGuard
         {
             Shell shell = new(text);
             shell.Run();
-            return new Parsed(shell._commands, shell._substitutions, shell._malformed);
+            return new Parsed(shell._commands, shell._substitutions, shell._malformed, shell._hasTestOrGroup, shell._uncertain || shell._groups > 0 || shell._parentheses > 0);
         }
 
         private void Run()
@@ -580,7 +591,19 @@ public static partial class GitGuard
                         }
 
                         break;
-                    case ';' or '(' or ')':
+                    case '(':
+                        // After a word it is a function, an array or a pattern, and doubled it is arithmetic.
+                        _uncertain |= next == '(' || _inWord || _afterGroup || !_words.TrueForAll(word => word.IsLiteral && CommandFollows.Contains(word.Value));
+                        _parentheses++;
+                        EndCommand();
+                        _index++;
+                        break;
+                    case ')':
+                        _uncertain |= --_parentheses < 0;
+                        EndCommand();
+                        _index++;
+                        break;
+                    case ';':
                         EndCommand();
                         _index++;
                         break;
@@ -605,6 +628,7 @@ public static partial class GitGuard
                         // A line continuation joins two lines into one word; any other escaped character is literal.
                         if (next != '\n')
                         {
+                            _uncertain |= IsHiddenSubstitution(_index + 1);
                             Append(next == '\0' ? string.Empty : next.ToString(), quoted: true);
                         }
 
@@ -661,8 +685,7 @@ public static partial class GitGuard
                     _pendingBodies.Add((value, _redirect == Redirect.StrippedHereDocument, !_quoted));
                     break;
                 default:
-                    bool assignment = _words.TrueForAll(word => word.IsAssignment) && IsAssignment(value);
-                    _words.Add(new Word(value, _expands, _globs, assignment));
+                    AddWord(value);
                     break;
             }
 
@@ -674,9 +697,42 @@ public static partial class GitGuard
             _quoted = false;
         }
 
+        private void AddWord(string value)
+        {
+            if (_globs && !_quoted && !_expands && value == "{" && _words.TrueForAll(word => word.IsLiteral && CommandFollows.Contains(word.Value)))
+            {
+                // A group: the commands inside it are read as any others.
+                _hasTestOrGroup = true;
+                _uncertain |= _afterGroup;
+                _groups++;
+                if (_words.Count > 0)
+                {
+                    _commands.Add([.. _words]);
+                    _words.Clear();
+                }
+
+                return;
+            }
+
+            if (_globs && !_quoted && !_expands && value == "}" && _words.Count == 0 && _groups > 0)
+            {
+                _groups--;
+                _afterGroup = true;
+                return;
+            }
+
+            // Only redirections and another closing brace may follow a closed group.
+            _uncertain |= _afterGroup;
+            bool test = value == "[" && _globs && !_expands && _words.TrueForAll(word => word.IsAssignment || (word.IsLiteral && CommandFollows.Contains(word.Value)));
+            _hasTestOrGroup |= test && _words.TrueForAll(word => word.IsAssignment);
+            bool assignment = _words.TrueForAll(word => word.IsAssignment) && IsAssignment(value);
+            _words.Add(new Word(value, _expands, _globs && !test, assignment));
+        }
+
         private void EndCommand()
         {
             EndWord();
+            _afterGroup = false;
             if (_words.Count > 0)
             {
                 _commands.Add([.. _words]);
@@ -684,7 +740,11 @@ public static partial class GitGuard
             }
         }
 
-        private static bool IsAssignment(string value)
+        /// <summary>From <paramref name="at"/>, text taken as written that bash evaluates when a command reads it as a variable's subscript.</summary>
+        private bool IsHiddenSubstitution(int at) =>
+            at < _text.Length && (_text[at] == '`' || string.CompareOrdinal(_text, at, "$(", 0, 2) == 0);
+
+        public static bool IsAssignment(string value)
         {
             int equals = value.IndexOf('=', StringComparison.Ordinal);
             if (equals <= 0 || !(char.IsAsciiLetter(value[0]) || value[0] == '_'))
@@ -734,6 +794,9 @@ public static partial class GitGuard
 
             _index += length;
             _redirect = kind;
+
+            // Where a here-document ends is not read as bash does in every case, and what it holds may be a shell's input.
+            _uncertain |= kind != Redirect.Target;
         }
 
         private void SkipHereDocumentBodies()
@@ -788,6 +851,11 @@ public static partial class GitGuard
                 return;
             }
 
+            for (int at = _index + 1; at < close; at++)
+            {
+                _uncertain |= IsHiddenSubstitution(at);
+            }
+
             Append(_text[(_index + 1)..close], quoted: true);
             _index = close + 1;
         }
@@ -809,6 +877,7 @@ public static partial class GitGuard
                         char escaped = _text[_index + 1];
                         if (escaped != '\n')
                         {
+                            _uncertain |= IsHiddenSubstitution(_index + 1);
                             _value.Append(escaped is '$' or '`' or '"' or '\\' ? escaped.ToString() : "\\" + escaped);
                         }
 
@@ -838,17 +907,21 @@ public static partial class GitGuard
             switch (next)
             {
                 case '(':
+                    // Doubled, it is arithmetic, which evaluates what its variables hold.
+                    _uncertain |= _index + 2 < _text.Length && _text[_index + 2] == '(';
                     _index++;
                     Substitute(')');
                     break;
                 case '{':
                     int close = _text.IndexOf('}', _index + 2);
                     _malformed |= close < 0;
+                    _uncertain |= close < 0 || !PlainExpansion().IsMatch(_text[_index..(close + 1)]);
                     _value.Append(close < 0 ? _text[_index..] : _text[_index..(close + 1)]);
                     _index = close < 0 ? _text.Length : close + 1;
                     break;
                 case '\'' or '"':
-                    // $'…' and $"…": quoted text that bash transforms; never a literal.
+                    // $'…' and $"…": quoted text that bash transforms; never a literal, and its end may be another.
+                    _uncertain = true;
                     _index++;
                     if (next == '\'')
                     {
@@ -862,6 +935,7 @@ public static partial class GitGuard
                     _expands = true;
                     break;
                 default:
+                    _uncertain |= next == '[';
                     _value.Append('$');
                     _index++;
                     break;
@@ -900,6 +974,7 @@ public static partial class GitGuard
                 if (c == closing && --depth == 0)
                 {
                     _substitutions.Add(_text[start.._index]);
+                    _uncertain |= HasUncertainEnd().IsMatch(_text[start.._index]);
                     _value.Append(_text[(start - 1).._index]);
                     _index++;
                     return;
@@ -932,6 +1007,9 @@ public static partial class GitGuard
             }
 
             _substitutions.Add(_text[(_index + 1)..index]);
+
+            // Its escapes are taken off before it is read as a command, which this lexer does not do.
+            _uncertain |= _text.AsSpan((_index + 1)..index).Contains('\\');
             _index = index + 1;
         }
     }

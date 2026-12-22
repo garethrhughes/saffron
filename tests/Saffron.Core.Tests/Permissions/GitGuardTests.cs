@@ -62,6 +62,10 @@ public sealed class GitGuardTests
     [InlineData("hub pull-request")]
     [InlineData("hub push")]
     [InlineData("glab mr create")]
+    [InlineData("{ git push; }")]
+    [InlineData("f() { git push; }; f")]
+    [InlineData("[ -d x ] && git push")]
+    [InlineData("if [ -d x ]; then ls; fi; { ls; git commit -m x; } > out.txt")]
     public void A_command_that_commits_or_publishes_is_refused_as_publish(string command)
     {
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Publish);
@@ -116,7 +120,6 @@ public sealed class GitGuardTests
     [InlineData("/usr/bin/gi* push")]
     [InlineData("/usr/bin/gi[t] push")]
     [InlineData("{g,}it push")]
-    [InlineData("{ git push; }")]
     [InlineData("eval \"$CMD\"")]
     [InlineData("eval git push")]
     [InlineData("eval ls")]
@@ -144,7 +147,6 @@ public sealed class GitGuardTests
     [InlineData("git status 'unclosed")]
     [InlineData("echo $(git status")]
     [InlineData("alias gp='git push'; gp")]
-    [InlineData("f() { git push; }; f")]
     public void A_command_that_names_git_in_a_way_saffron_cannot_prove_harmless_is_refused_as_unsure(string command)
     {
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
@@ -382,6 +384,173 @@ public sealed class GitGuardTests
     public void A_command_that_does_not_name_git_says_nothing(string command)
     {
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.None);
+    }
+
+    // Issue #35: `[` is an ordinary command word, and a group is the commands inside it.
+
+    [Theory]
+    [InlineData("[ 1 = 0 ]")]
+    [InlineData("{ node x; }")]
+    [InlineData("[ 1 = 1")]
+    [InlineData("[ -f a.txt ] && cat a.txt || echo none")]
+    [InlineData("[ \"$f\" = 0 ]")]
+    [InlineData("[ \"$(cat out.txt)\" = ok ]")]
+    [InlineData("[ -n \"`date`\" ]")]
+    [InlineData("[ \"${1:-x}\" = x ]")]
+    [InlineData("A=1 [ 1 = 1 ]")]
+    [InlineData("! [ -e x ]")]
+    [InlineData("if [ -d src ]; then { make; }; else { npm ci; npm test; }; fi")]
+    [InlineData("for p in tests/*; do { [ -d \"$p\" ] && echo \"$p\"; }; done")]
+    [InlineData("while [ ! -e ready ]; do { sleep 1; }; done")]
+    [InlineData("{ { node a; }; ( node b ); } 2>&1 | tail -5")]
+    [InlineData("{ node a; node b; } > \"$OUT\" 2>&1")]
+    [InlineData("{\n  npm ci # first\n  npm test\n}")]
+    [InlineData("{ x=1; echo \"$x\"; }")]
+    [InlineData("echo \"$({ date; })\"")]
+    [InlineData("[ -x build.sh ] && bash build.sh Release")]
+    [InlineData("{ bash -eu build.sh; }")]
+    [InlineData("f=0 && for p in tests/*.Tests; do dotnet \"$p/bin/${p#tests/}.dll\" -noColor || f=1; done && { node --test a.mjs || f=1; } && [ \"$f\" = 0 ]")]
+    public void A_test_or_a_group_with_no_git_in_it_says_nothing(string command)
+    {
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.None);
+    }
+
+    [Theory]
+    [InlineData("[ -d x ] && git status")]
+    [InlineData("{ git status; }")]
+    [InlineData("[ \"$(git rev-parse HEAD)\" = x ]")]
+    [InlineData("[ `git push` ]")]
+    [InlineData("{ env git push; }")]
+    [InlineData("{ sh -c 'git push'; }")]
+    [InlineData("{ echo git; }")]
+    [InlineData("{ git status; } > .git/config")]
+    [InlineData("[ 1 = 1 ]; echo {git,push}")]
+    public void A_test_or_a_group_beside_a_mention_of_git_is_refused_as_before(string command)
+    {
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Theory]
+    [InlineData("$G push")]
+    [InlineData("${G} push")]
+    [InlineData("${x:-$($G push)}")]
+    [InlineData("echo ${x:-$($G push)}")]
+    [InlineData("echo ${!x}")]
+    [InlineData("echo $(command $G push)")]
+    [InlineData("echo $((a[$i]))")]
+    [InlineData("(( a[$i] ))")]
+    [InlineData("echo $[ a[$i] ]")]
+    [InlineData("echo `\\$G push`")]
+    [InlineData("{g,}it push")]
+    [InlineData("echo ok; {g,}it push")]
+    [InlineData("env {g,}it push")]
+    [InlineData("env /usr/bin/g?t push")]
+    [InlineData("command $G push")]
+    [InlineData("env $G push")]
+    [InlineData("env A=1 \"$G\" push")]
+    [InlineData("nohup $G push")]
+    [InlineData("timeout 9 $G push")]
+    [InlineData("some-runner $G push")]
+    [InlineData("time $G push")]
+    [InlineData("exec $G push")]
+    [InlineData("find . -exec $G push \\;")]
+    [InlineData("find /usr/bin -name 'g?t' -exec {} push \\;")]
+    [InlineData("printf 'g%s push' it | xargs env")]
+    [InlineData("printf 'g%s push' it | bash")]
+    [InlineData("printf 'g%s push' it | env sh")]
+    [InlineData("eval \"$X\"")]
+    [InlineData("eval ls")]
+    [InlineData("source ./x.sh")]
+    [InlineData(". ./x.sh")]
+    [InlineData("alias p=\"$X\"; p")]
+    [InlineData("trap 'G=gi; ${G}t push' EXIT")]
+    [InlineData("sh -c 'G=gi; ${G}t push'")]
+    [InlineData("bash -lc \"$X\"")]
+    [InlineData("env bash -c 'G=gi; ${G}t push'")]
+    [InlineData("node -e \"$X\"")]
+    [InlineData("awk 'BEGIN { system(\"$G push\") }'")]
+    [InlineData("f() { \"$@\"; }; f ls")]
+    [InlineData("f() { env \"$@\"; }; f ls")]
+    [InlineData("function f { ls; }")]
+    [InlineData("bash <<EOF\nG=gi; ${G}t push\nEOF")]
+    [InlineData("bash <<'EOF'\nG=gi; ${G}t push\nEOF")]
+    [InlineData("cat <<EOF\n$($G push)\nEOF")]
+    [InlineData("cat <<EOF\nEO\\\nF\n$G push\nEOF")]
+    [InlineData("bash < x.sh")]
+    [InlineData("bash /dev/stdin")]
+    [InlineData("bash <<< \"$X\"")]
+    [InlineData("if $G push; then ls; fi")]
+    [InlineData("if A=$B $G push; then ls; fi")]
+    [InlineData("echo $(case x in a) $G push;; esac)")]
+    [InlineData("case x in a) $G push;; esac")]
+    [InlineData("echo $'\\''; $G push; : \\'")]
+    [InlineData("echo ${x:-'}'}; $G push #'")]
+    [InlineData("echo \"$(true # )\n$G push)\"")]
+    [InlineData("echo \"$(echo \"\\\")\")\"; $G push; echo \"")]
+    [InlineData("[ -v 'a[$($G push)]' ]")]
+    [InlineData("[ -v \"$X\" ]")]
+    [InlineData("test -v \"$X\"")]
+    [InlineData("[ $($G push) ]")]
+    [InlineData("[ \"$($G push)\" = x ]")]
+    [InlineData("[ x ] | $G push")]
+    [InlineData("[[ -n $($G push) ]]")]
+    [InlineData("(( $($G push) ))")]
+    [InlineData("ls > \"$($G push)\"")]
+    [InlineData("ls < <($G push)")]
+    [InlineData("coproc $G push")]
+    [InlineData("a=(g it); \"${a[@]}\" push")]
+    [InlineData("echo $(unclosed")]
+    public void What_could_reach_git_without_naming_it_is_unsure_beside_a_test_or_in_a_group(string inner)
+    {
+        // Each was refused only for the bracket or the brace beside it, or is refused by itself: neither may let it through.
+        foreach (string command in (string[])[
+            "[ 1 = 1 ]; " + inner, "[ 1 = 1 ] && " + inner, inner + "\n[ 1 = 1 ]", "{ " + inner + "\n}", "{ ls; }; " + inner,
+            "if [ 1 = 1 ]; then { " + inner + "\n}; fi", "echo \"$({ ls; })\"; " + inner, "( { " + inner + "\n} )"])
+        {
+            GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure, command);
+        }
+    }
+
+    [Theory]
+    [InlineData("{ $G push; } > out.txt")]
+    [InlineData("{ ls; } > \"$($G push)\"")]
+    [InlineData("{ ls; } < <($G push)")]
+    [InlineData("{ bash; } < x.sh")]
+    [InlineData("{ bash; } <<EOF\nls\nEOF")]
+    [InlineData("{ ls; } | bash")]
+    [InlineData("{ ls")]
+    [InlineData("{ ls }")]
+    [InlineData("{ ls; { cat; }")]
+    [InlineData("ls; }")]
+    [InlineData("{ ls; } $G push")]
+    [InlineData("{ ls; } then")]
+    [InlineData("{ls; }")]
+    [InlineData("\"\"{ ls; }")]
+    [InlineData("A=1 { ls; }")]
+    [InlineData("[[ -d x ]]")]
+    [InlineData("[ 1 = 1 ]; echo 'unclosed")]
+    [InlineData("\\[ $G ] && $G push")]
+    public void An_unclosed_group_and_what_is_not_quite_one_is_unsure(string command)
+    {
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Fact]
+    public void No_command_these_tests_refuse_gets_through_beside_a_test_or_in_a_group()
+    {
+        string[] refused = [.. typeof(GitGuardTests).GetMethods().SelectMany(method => method.GetCustomAttributes(typeof(InlineDataAttribute), inherit: false))
+            .Select(data => (string)((InlineDataAttribute)data).Data[0]!)
+            .Where(command => GitGuard.Check(command) is GitGuardVerdict.Unsure or GitGuardVerdict.Publish)];
+
+        refused.Length.ShouldBeGreaterThan(200);
+        foreach (string command in refused)
+        {
+            foreach (string wrapped in (string[])["[ 1 = 1 ]; " + command, command + "\n[ 1 = 1 ]", "{ " + command + "\n}", "{ ls; }; " + command])
+            {
+                GitGuard.Check(wrapped).ShouldNotBe(GitGuardVerdict.None, wrapped);
+                GitGuard.Check(wrapped).ShouldNotBe(GitGuardVerdict.Plain, wrapped);
+            }
+        }
     }
 
     [Fact]

@@ -130,3 +130,27 @@ without the guard: the sandbox makes the repository read-only and gives commands
   [0026](0026-exception-r-030-exact-always-allow.md),
   [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md),
   [0028](0028-saffron-runs-git-against-untrusted-repositories.md)
+
+## Amendment 1 (accepted on record, 2026-12-23): `[ … ]` and `{ …; }` are read
+
+Issue #35. Point 3's rule on command words also refused any command with a `[ … ]` test or a `{ …; }` group, with no git in it, the
+owner's own check among them. Now:
+
+1. **`[` is an ordinary command word, and a group is the commands inside it**, each looked at as any other. A group must open where
+   bash reads a command and be closed; `{g,}it`, `[[ … ]]` and an unclosed group are unsure, as before.
+2. **With a mention of git, nothing is let through that was not.** Such a command beside a test or in a group stays refused, even
+   `{ git status; }`. Only the words change: one that commits or publishes in a group is now `git_publish`.
+3. **With no mention, everything in the command must be read for certain**, or it is unsure. The brace or bracket used to refuse these
+   by accident, and what the guard does not look at elsewhere must not get through with it: a command that is not on a short list of
+   those that run no argument may expand nothing (`env "$G" push`); a shell may only run a script by its name; `eval`, `source`,
+   `alias`, `trap`, `xargs`, `case` and the like, functions, here-documents, arithmetic, and quoting this reader may end elsewhere than
+   bash does are unsure. So `[ -f x ] && npm test -- "$name"` is still refused, wrongly but safely.
+4. **A command with neither form is read exactly as before**, with its known limits (point 8): `env $G push` alone still says nothing.
+   So does a script the command itself wrote (`echo … > x.sh; bash x.sh`), beside a test or not.
+
+The allowance for reading and builds ([0072](0072-allow-reading-and-builds-for-a-thread.md)) has a reader of its own, which refuses both
+forms; it is unchanged, so such a command is still asked about each time.
+
+Checked by `GitGuardTests`, which also puts every command it refuses beside a test and in a group, and once by comparing the old and new
+guard on 1.9 million random commands: none with a mention of git was let through, and about 9,000 of those newly let through, run in
+bash with a stand-in `git`, never reached it.
