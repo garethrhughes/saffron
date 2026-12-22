@@ -11,9 +11,6 @@ namespace Saffron.Git;
 /// </summary>
 internal static partial class FolderSearch
 {
-    /// <summary>What ends one command of a shell line and starts another.</summary>
-    private static readonly char[] CommandBreaks = [';', '&', '|', '(', ')', '`', '\n'];
-
     /// <summary>Programs that run what a file of the folder they start in names.</summary>
     private static readonly HashSet<string> Runners = new(StringComparer.Ordinal)
     {
@@ -42,47 +39,60 @@ internal static partial class FolderSearch
         Folder,
     }
 
-    private static CodeFrom Find(string command)
+    /// <param name="starts">False for a line that is an argument of some other program: only an interpreter in it counts.</param>
+    private static CodeFrom Find(string command, bool starts = true)
     {
         ArgumentNullException.ThrowIfNull(command);
-        foreach (string one in command.TrimStart().TrimStart('!').Split(CommandBreaks))
+        if (ShellLine.Read(command.TrimStart().TrimStart('!')) is not { } line)
         {
-            string[] words = [.. WorkTreeReach.Words(one).Where(word => word.Length > 0)];
-            if (RunsFromFolder(words))
-            {
-                return CodeFrom.Folder;
-            }
+            return CodeFrom.Folder;
+        }
 
+        foreach (ShellWord[] words in line.Commands)
+        {
+            string[] texts = [.. words.Select(word => word.Text)];
             for (int index = 0; index < words.Length; index++)
             {
-                string program = Path.GetFileName(words[index]);
-                ReadOnlySpan<string> rest = words.AsSpan(index + 1);
-                if (Python().IsMatch(program) && PythonTakes(rest))
+                string program = Path.GetFileName(texts[index]);
+                ReadOnlySpan<string> rest = texts.AsSpan(index + 1);
+                CodeFrom found = ShellLine.IsLine(words, index) ? Find(texts[index], starts: false) : CodeFrom.Nowhere;
+                if (found != CodeFrom.Nowhere || (Python().IsMatch(program) && PythonTakes(rest)))
                 {
-                    return CodeFrom.PythonPath;
+                    return found != CodeFrom.Nowhere ? found : CodeFrom.PythonPath;
                 }
 
-                if ((program is "node" or "nodejs" && NodeTakes(rest, one)) || (program is "perl" or "ruby" && IncludesFolder(rest)))
+                if ((program is "node" or "nodejs" && NodeTakes(rest)) || (program is "perl" or "ruby" && IncludesFolder(rest)))
                 {
                     return CodeFrom.Folder;
                 }
+            }
+
+            if (starts && RunsFromFolder(words))
+            {
+                return CodeFrom.Folder;
             }
         }
 
         return CodeFrom.Nowhere;
     }
 
-    private static bool RunsFromFolder(string[] words)
+    private static bool RunsFromFolder(ShellWord[] words)
     {
-        foreach (string word in words)
+        for (int index = 0; index < words.Length; index++)
         {
+            string word = words[index].Text;
+            if (ShellLine.IsLine(words, index) && !Assignment().IsMatch(word))
+            {
+                return Find(word) != CodeFrom.Nowhere;
+            }
+
             string program = Path.GetFileName(word);
             if (Runners.Contains(program))
             {
                 return true;
             }
 
-            if (!Prefixes.Contains(program) && !Assignment().IsMatch(word) && !word.StartsWith('-') && !char.IsAsciiDigit(word[0]))
+            if (!Prefixes.Contains(program) && !Assignment().IsMatch(word) && !word.StartsWith('-') && !char.IsAsciiDigit(word.FirstOrDefault()))
             {
                 return false;
             }
@@ -136,7 +146,7 @@ internal static partial class FolderSearch
     }
 
     /// <summary>A module by a name or a relative path (<c>-r x</c>), or code on the command line that loads one.</summary>
-    private static bool NodeTakes(ReadOnlySpan<string> words, string whole)
+    private static bool NodeTakes(ReadOnlySpan<string> words)
     {
         for (int index = 0; index < words.Length && words[index].StartsWith('-'); index++)
         {
@@ -144,7 +154,8 @@ internal static partial class FolderSearch
             string option = equals < 0 ? words[index] : words[index][..equals];
             if (NodeCodeOptions.Contains(option, StringComparer.Ordinal))
             {
-                return whole.Contains("require", StringComparison.Ordinal) || whole.Contains("import", StringComparison.Ordinal);
+                string code = string.Join(' ', words[index..].ToArray());
+                return code.Contains("require", StringComparison.Ordinal) || code.Contains("import", StringComparison.Ordinal);
             }
 
             if (NodeModuleOptions.Contains(option, StringComparer.Ordinal))

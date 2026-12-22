@@ -38,6 +38,7 @@ public sealed class PushLfsAddressTests : IDisposable
         File.WriteAllText(Path.Combine(repository, "one.txt"), "one\n");
         _sandbox.Commit(repository, "base");
         string git = Path.Combine(repository, ".git");
+        GitSandbox.WriteExecutable(Path.Combine(git, "hooks", "pre-push"), "#!/bin/sh\nexit 0\n");
         ConfigBaseline from = new(git, _sandbox.Git(repository, "rev-parse", "HEAD").Trim());
         File.WriteAllText(Path.Combine(repository, "two.txt"), "two\n");
         _sandbox.Commit(repository, "work");
@@ -72,6 +73,7 @@ public sealed class PushLfsAddressTests : IDisposable
     [InlineData(Url, "[lfs]\n\turl = https://other.invalid/a/b\n", "other.invalid")]
     [InlineData("[lfs]\n\tfetchexclude = a\n", Url, "lfs.example.invalid")]
     [InlineData(Url, Url + "\tpushurl = https://other.invalid\n", "other.invalid")]
+    [InlineData(Url, Url + "\turl = https://last.invalid\n", "last.invalid")]
     [InlineData(Url, Url + "[include]\n\tpath = more\n", null)]
     [InlineData("[include]\n\tpath = more\n", "[include]\n\tpath = more\n", null)]
     [InlineData(Url, "[lfs\n", null)]
@@ -89,6 +91,7 @@ public sealed class PushLfsAddressTests : IDisposable
     [InlineData(Url, Url)]
     [InlineData(Url, "[lfs]\r\n\turl = https://ada:secret@lfs.example.invalid/a/b\r\n")]
     [InlineData(null, "[lfs]\n\tfetchexclude = big\n[remote \"other\"]\n\tlfsurl = https://other.invalid\n")]
+    [InlineData(Url, Url + "\tfetchexclude = big\n\tlocksverify = false\n")]
     [InlineData(null, "[remote \"origin\"]\n\tlfspushurl = https://ignored.invalid\n")]
     public async Task A_file_as_it_was_or_one_that_sets_no_address_for_this_remote_is_pushed(string? atBase, string? now)
     {
@@ -221,6 +224,44 @@ public sealed class PushLfsAddressTests : IDisposable
 
         (await PushAsync(place, from: null)).ShouldBe(Refused("lfs.example.invalid"));
         (await PushAsync(place, start with { Commit = new string('0', 40) })).ShouldBe(Refused("lfs.example.invalid"));
+    }
+
+    [Fact]
+    public async Task An_empty_address_of_the_users_is_none_and_the_files_is_looked_at()
+    {
+        (CommitPlace place, ConfigBaseline from) = Made(atBase: null);
+        File.AppendAllText(Path.Combine(_sandbox.Home, ".gitconfig"), "[lfs]\n\turl =\n");
+        Write(place, Url);
+
+        (await PushAsync(place, from)).ShouldBe(Refused("lfs.example.invalid"));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("not executable")]
+    public async Task With_no_pre_push_hook_nothing_sends_large_files_and_the_push_is_made(string hook)
+    {
+        (CommitPlace place, ConfigBaseline from) = Made(atBase: null);
+        Write(place, Url);
+        string prePush = Path.Combine(place.GitDirectory, "hooks", "pre-push");
+        File.Delete(prePush);
+        if (hook != "none")
+        {
+            File.WriteAllText(prePush, "#!/bin/sh\n");
+        }
+
+        (await PushAsync(place, from)).ShouldBeOfType<GitPushed>();
+    }
+
+    [Fact]
+    public async Task A_hook_in_the_configuration_could_send_them_so_the_address_is_looked_at()
+    {
+        (CommitPlace place, ConfigBaseline from) = Made(atBase: null);
+        Write(place, Url);
+        File.Delete(Path.Combine(place.GitDirectory, "hooks", "pre-push"));
+        _sandbox.Git(place.WorkTree, "config", "--global", "hook.lfs.command", "git-lfs pre-push");
+
+        (await PushAsync(place, from)).ShouldBe(Refused("lfs.example.invalid"));
     }
 
     [Fact]

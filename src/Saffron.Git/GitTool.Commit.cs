@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Commits;
 using Saffron.Core.Git;
 
 namespace Saffron.Git;
@@ -66,7 +67,7 @@ public sealed partial class GitTool
                 PushUnavailableCodes.ProgramInTree => CommitCodes.ProgramInTree,
                 _ => CommitCodes.RepositoryUnsupported,
             };
-            return Refused(code) with { Setting = setting?.Key, IsPythonModule = setting?.IsPythonModule == true };
+            return Refused(code) with { Setting = setting?.Key, Cause = setting?.Cause ?? ProgramCause.InTree };
         }
 
         ConfigFacts config = scanned!;

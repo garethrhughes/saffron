@@ -683,6 +683,7 @@ public sealed class PublishTests : IAsyncDisposable
         }
 
         AddRemote();
+        _world.MarkerScript("pre-push", Path.Combine(_world.Repository, ".git", "hooks", "pre-push"));
         await _world.StartAsync();
         Fixture.Provider.Enqueue(_world.Acting(folder =>
         {
@@ -813,9 +814,10 @@ public sealed class PublishTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("./tidy", false)]
-    [InlineData("python3 -m nbstripout", true)]
-    public async Task A_refused_program_reaches_the_panel_with_its_setting_and_whether_it_is_python(string clean, bool isPython)
+    [InlineData("./tidy", ProgramCause.InTree)]
+    [InlineData("python3 -m nbstripout", ProgramCause.PythonModule)]
+    [InlineData("tidy '%f'", ProgramCause.QuotedFileName)]
+    public async Task A_refused_program_reaches_the_panel_with_its_setting_and_its_cause(string clean, ProgramCause cause)
     {
         ThreadId thread = await HeldAsync();
         File.AppendAllText(Path.Combine(_world.Home, ".gitconfig"), $"[filter \"x\"]\n\tclean = {clean}\n");
@@ -824,9 +826,9 @@ public sealed class PublishTests : IAsyncDisposable
         CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, state.Push.Commit ?? "x"), Token);
 
-        committed.ShouldBe(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = isPython });
-        pushed.ShouldBe(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = isPython });
-        (state.Push.Setting, state.Push.IsPythonModule).ShouldBe(("filter.x.clean", isPython));
+        committed.ShouldBe(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause });
+        pushed.ShouldBe(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", Cause = cause });
+        (state.Push.Setting, state.Push.Cause).ShouldBe(("filter.x.clean", cause));
     }
 
     [Fact]

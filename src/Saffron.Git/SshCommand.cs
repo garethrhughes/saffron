@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Saffron.Git;
@@ -25,13 +24,15 @@ internal static partial class SshCommand
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(commandReaches);
-        if (Words(command) is not { } words)
+        if (ShellLine.Read(command) is not { Commands: [ShellWord[] line] } || line.Any(word => !word.IsPlain))
         {
             return null;
         }
 
+        string[] words = [.. line.Select(word => word.Text)];
+
         int index = words.TakeWhile(word => Assignment().IsMatch(word)).Count();
-        if (index == words.Count || Path.GetFileName(words[index]) is not ("ssh" or "ssh.exe"))
+        if (index == words.Length || Path.GetFileName(words[index]) is not ("ssh" or "ssh.exe"))
         {
             return null;
         }
@@ -43,7 +44,7 @@ internal static partial class SshCommand
 
         // Ssh reads options after the host too; from the second word that is none, all is for the other computer.
         bool host = false;
-        for (index++; index < words.Count; index++)
+        for (index++; index < words.Length; index++)
         {
             string word = words[index];
             if (word.Length < 2 || word[0] != '-')
@@ -68,7 +69,7 @@ internal static partial class SshCommand
                 continue;
             }
 
-            string value = letter + 1 < word.Length ? word[(letter + 1)..] : ++index < words.Count ? words[index] : string.Empty;
+            string value = letter + 1 < word.Length ? word[(letter + 1)..] : ++index < words.Length ? words[index] : string.Empty;
             char option = word[letter];
             if (option == 'o' ? OptionReaches(value, trees, commandReaches)
                 : Paths.Contains(option, StringComparison.Ordinal) ? PathReaches(value, trees)
@@ -103,84 +104,6 @@ internal static partial class SshCommand
 
     /// <summary>A path taken as it stands: a <c>~</c> the shell did not expand is a folder of that name.</summary>
     private static bool FileReaches(string path, AgentTrees trees) => WorkTreeReach.PathReaches(path.StartsWith('~') ? "./" + path : path, trees.RunsIn, trees);
-
-    /// <summary>The words as a shell passes them, with <c>~/</c> and <c>$HOME</c> expanded; null when the line holds anything else a shell acts on.</summary>
-    private static List<string>? Words(string command)
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        List<string> words = [];
-        StringBuilder word = new();
-        bool started = false;
-        char quote = '\0';
-        for (int index = 0; index < command.Length; index++)
-        {
-            char one = command[index];
-            if (quote == '\'' ? one == '\'' : quote == '"' ? one == '"' : one is '\'' or '"')
-            {
-                quote = quote == '\0' ? one : '\0';
-                started = true;
-            }
-            else if (quote == '\'')
-            {
-                word.Append(one);
-            }
-            else if (one == '$' && HomeVariable().Match(command, index) is { Success: true } variable)
-            {
-                word.Append(home);
-                started = true;
-                index += variable.Length - 1;
-            }
-            else if (one is '$' or '`')
-            {
-                return null;
-            }
-            else if (one == '\\')
-            {
-                if (++index == command.Length || command[index] == '\n')
-                {
-                    return null;
-                }
-
-                word.Append(quote == '"' && command[index] is not ('"' or '\\' or '$' or '`') ? "\\" : string.Empty).Append(command[index]);
-                started = true;
-            }
-            else if (quote == '"')
-            {
-                word.Append(one);
-            }
-            else if (one is ' ' or '\t')
-            {
-                End();
-            }
-            else if (one is '\n' or '\r' or ';' or '&' or '|' or '(' or ')' or '<' or '>' or '{' or '}' or '*' or '?' or '[' or '#')
-            {
-                return null;
-            }
-            else
-            {
-                bool isHome = one == '~' && !started && (index + 1 == command.Length || command[index + 1] is '/' or ' ' or '\t');
-                word.Append(isHome ? home : one.ToString());
-                started = true;
-            }
-        }
-
-        End();
-        return quote == '\0' ? words : null;
-
-        void End()
-        {
-            if (started)
-            {
-                words.Add(word.ToString());
-            }
-
-            word.Clear();
-            started = false;
-        }
-    }
-
-    [GeneratedRegex(@"\G\$(?:HOME(?![A-Za-z0-9_])|\{HOME\})", RegexOptions.CultureInvariant)]
-    private static partial Regex HomeVariable();
 
     [GeneratedRegex(@"\A(?:%d|\$\{HOME\})(?=/|\z)", RegexOptions.CultureInvariant)]
     private static partial Regex Home();

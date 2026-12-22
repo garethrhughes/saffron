@@ -1,4 +1,5 @@
 using System.Text;
+using Saffron.Contracts.Commits;
 using Saffron.Core.Git;
 using Saffron.Testing;
 using Shouldly;
@@ -153,17 +154,18 @@ public sealed class CommitReachTests : IDisposable
     }
 
     [Theory]
-    [InlineData("filter.x.clean", "\"/usr/bin/python3\" -m nbstripout", true)]
-    [InlineData("credential.helper", "!python3 -m helper", true)]
-    [InlineData("filter.x.clean", "python3 -m nbstripout ./x", false)]
-    [InlineData("filter.x.clean", "python3 -m nbstripout '%f'", false)]
-    [InlineData("filter.x.clean", "npx tidy", false)]
-    [InlineData("filter.x.clean", "./tidy", false)]
-    public void Only_a_python_that_would_load_from_the_folder_is_told_apart(string key, string command, bool isPythonModule)
+    [InlineData("filter.x.clean", "\"/usr/bin/python3\" -m nbstripout", ProgramCause.PythonModule)]
+    [InlineData("credential.helper", "!python3 -m helper", ProgramCause.PythonModule)]
+    [InlineData("filter.x.clean", "python3 -m nbstripout ./x", ProgramCause.InTree)]
+    [InlineData("filter.x.clean", "python3 -m nbstripout '%f'", ProgramCause.QuotedFileName)]
+    [InlineData("filter.x.clean", "npx tidy", ProgramCause.InTree)]
+    [InlineData("filter.x.clean", "./tidy", ProgramCause.InTree)]
+    [InlineData("filter.x.clean", "tidy \"%f\"", ProgramCause.QuotedFileName)]
+    public void Why_a_program_is_refused_is_told_apart(string key, string command, ProgramCause cause)
     {
         (_, ProgramSetting? program) = GitTool.FindReach([new ConfigEntry("global", "file:" + UserConfigFile, key, command)], AgentTrees.Of(Checkout(Changed())));
 
-        program.ShouldBe(new ProgramSetting(key, isPythonModule));
+        program.ShouldBe(new ProgramSetting(key, cause));
     }
 
     [Fact]
@@ -173,8 +175,8 @@ public sealed class CommitReachTests : IDisposable
         _sandbox.Git(repository, "config", "--global", "filter.x.clean", "\"/usr/bin/python3\" -m nbstripout");
         GitTool tool = await _sandbox.ToolAsync();
 
-        (await CommitAsync(tool, repository, "a.dat")).ShouldBe(new GitCommitRefused(CommitCodes.ProgramInTree, Reason: null) { Setting = "filter.x.clean", IsPythonModule = true });
-        (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBe(new PushDestinationUnavailable(PushUnavailableCodes.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true });
+        (await CommitAsync(tool, repository, "a.dat")).ShouldBe(new GitCommitRefused(CommitCodes.ProgramInTree, Reason: null) { Setting = "filter.x.clean", Cause = ProgramCause.PythonModule });
+        (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBe(new PushDestinationUnavailable(PushUnavailableCodes.ProgramInTree) { Setting = "filter.x.clean", Cause = ProgramCause.PythonModule });
     }
 
     /// <summary>A file of the tree, by each setting that only a call to a server uses, each leaving a marker when it is run.</summary>
@@ -454,30 +456,56 @@ public sealed class CommitReachTests : IDisposable
     [InlineData("lua -e %f", true)]
     [InlineData("lua5.4 -e 1 %f", true)]
     [InlineData("luajit %f", true)]
-    [InlineData("php -r 1 %f", false)]
+    [InlineData("php -r 1 %f", true)]
     [InlineData("php /opt/a.php %f", false)]
     [InlineData("lua /opt/a.lua %f", false)]
-    [InlineData("lua -e 1 /opt/a.lua %f", false)]
+    [InlineData("lua -e 1 /opt/a.lua %f", true)]
+    [InlineData("perl -ne print -- %f", true)]
+    [InlineData("sed -e s,a,b, %f", true)]
+    [InlineData("sed -- %f", true)]
+    [InlineData("sed -f -- %f", true)]
+    [InlineData("sed -n -- %f", true)]
+    [InlineData("sed -l 5 -- %f", true)]
+    [InlineData("perl /opt/a.pl < x; perl -ne print %f", true)]
+    [InlineData("env -u A %f", true)]
+    [InlineData("env -i %f", true)]
+    [InlineData("< x %f", true)]
+    [InlineData("eval /opt/a %f", true)]
+    [InlineData("timeout 5 perl -ne print %f", true)]
+    [InlineData("perl -ne /opt/x %f", true)]
+    [InlineData("python %f /opt/a.py", true)]
+    [InlineData("perl5.38 -ne 1 %f", true)]
+    [InlineData("if %f", true)]
+    [InlineData("tidy '", true)]
+    [InlineData("tidy \\", true)]
+    [InlineData("tidy 'it %f'", true)]
+    [InlineData("perl /opt/a.pl %f", false)]
+    [InlineData("python3.12 ~/tidy.py -x %f", false)]
+    [InlineData("env LC_ALL=C sh /opt/a.sh %f", false)]
+    [InlineData("env A=1 tidy %f", false)]
+    [InlineData("LC_ALL=C tidy %f", false)]
+    [InlineData("sed -E -e s,a,b, -- %f", false)]
+    [InlineData("timeout /opt/tidy %f", false)]
     [InlineData("tidy . %f", false)]
     [InlineData("tidy < %f", false)]
     [InlineData("< %f tidy", false)]
     [InlineData("tidy -c %f", true)]
-    [InlineData("nbstripout --mode python %f", false)]
-    [InlineData("sh -c 'tidy \"$1\"' sh %f", false)]
+    [InlineData("nbstripout --mode python %f", true)]
+    [InlineData("sh -c 'tidy \"$1\"' sh %f", true)]
     [InlineData("sh /opt/a.sh %f", false)]
-    [InlineData("bash -e -o pipefail /opt/a.sh -x %f", false)]
-    [InlineData("perl -pe s,a,b, %f", false)]
-    [InlineData("perl -i.bak -lane 1 -- %f", false)]
-    [InlineData("ruby -E UTF-8 /opt/a.rb %f", false)]
-    [InlineData("node -r /opt/s.js /opt/a.js -e %f", false)]
-    [InlineData("python -u /opt/tidy.py -x %f", false)]
-    [InlineData("python -I -m tidy %f", false)]
-    [InlineData("awk -v name=%f 1", false)]
-    [InlineData("awk -F: '{print $1}' %f", false)]
-    [InlineData("awk -f /opt/a.awk %f", false)]
+    [InlineData("bash -e -o pipefail /opt/a.sh -x %f", true)]
+    [InlineData("perl -pe s,a,b, %f", true)]
+    [InlineData("perl -i.bak -lane 1 -- %f", true)]
+    [InlineData("ruby -E UTF-8 /opt/a.rb %f", true)]
+    [InlineData("node -r /opt/s.js /opt/a.js -e %f", true)]
+    [InlineData("python -u /opt/tidy.py -x %f", true)]
+    [InlineData("python -I -m tidy %f", true)]
+    [InlineData("awk -v name=%f 1", true)]
+    [InlineData("awk -F: '{print $1}' %f", true)]
+    [InlineData("awk -f /opt/a.awk %f", true)]
     [InlineData("tidy 2>&1 %f", false)]
     [InlineData("tidy --name=%f 'a b' -- %f", false)]
-    [InlineData("sh -c 'tidy \"$1\"' _ %f", false)]
+    [InlineData("sh -c 'tidy \"$1\"' _ %f", true)]
     [InlineData("tidy it\\'s %f", false)]
     [InlineData("sed -i s/a/b/", true)]
     [InlineData("sed -n s/a/b/", true)]
@@ -559,6 +587,21 @@ public sealed class CommitReachTests : IDisposable
     [InlineData("filter.x.clean", "GIT_SSH_COMMAND='python -m x' tidy", true)]
     [InlineData("filter.x.clean", "GIT_SSH_COMMAND='ssh -i /home/ada/key' tidy", false)]
     [InlineData("filter.x.clean", "tidy --with npx", false)]
+    [InlineData("filter.x.clean", "\"/home/ada/my venv/bin/python3\" -P -m nbstripout", false)]
+    [InlineData("filter.x.clean", "'/home/ada/my tools/tidy' --conf '/home/ada/my conf/x'", false)]
+    [InlineData("filter.x.clean", "\"TREE/my venv/bin/tidy\"", true)]
+    [InlineData("filter.x.clean", "tidy 'my conf/x'", true)]
+    [InlineData("filter.x.clean", "sh -c '/opt/x y/z'", true)]
+    [InlineData("filter.x.clean", "sh -c 'true; make x'", true)]
+    [InlineData("filter.x.clean", "tidy --note 'make it so'", false)]
+    [InlineData("filter.x.clean", "tidy 'unclosed", true)]
+    [InlineData("core.sshCommand", "ssh -o 'ProxyCommand=PATH=bin:$PATH nc'", true)]
+    [InlineData("core.sshCommand", "ssh -o 'RemoteCommand=PATH=bin:$PATH x'", true)]
+    [InlineData("core.sshCommand", "ssh -o 'LocalCommand=PATH=bin:$PATH x'", true)]
+    [InlineData("core.sshCommand", "ssh -o 'KnownHostsCommand=PATH=bin:$PATH x'", true)]
+    [InlineData("core.sshCommand", "ssh -o 'XAuthLocation=PATH=bin:$PATH x'", true)]
+    [InlineData("core.sshCommand", "ssh -o 'Match=exec PATH=bin:$PATH x'", true)]
+    [InlineData("credential.helper", "!export PASSWORD_STORE_DIR=store; pass show git/token", true)]
     [InlineData("credential.helper", "!python3 -m helper", true)]
     [InlineData("credential.helper", "!gh auth git-credential", false)]
     [InlineData("credential.helper", "cache --timeout=3600", false)]

@@ -264,15 +264,15 @@ public sealed class CommitPanelTests : IDisposable
             .ShouldBe("Nothing was pushed: a program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there. Use a script outside the project instead; for sed, a delimiter other than /.");
     }
 
-    [Fact]
-    public void A_refused_python_is_told_what_works()
+    [Theory]
+    [InlineData(ProgramCause.PythonModule, "Add -P (Python 3.11 or later) or -I before -m or -c, or use the tool's own command, such as nbstripout, instead of python -m.")]
+    [InlineData(ProgramCause.QuotedFileName, "Remove the quotes around %f.")]
+    public void A_refused_program_is_told_what_works_by_its_cause(ProgramCause cause, string wayOut)
     {
-        const string WayOut = "Add -P (Python 3.11 or later) or -I before -m or -c, or use the tool's own command, such as nbstripout, instead of python -m.";
-
-        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("so Saffron won't commit. " + WayOut);
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("so Saffron won't push. " + WayOut);
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("from there. " + WayOut);
-        CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean", IsPythonModule = true }).ShouldEndWith("from there. " + WayOut);
+        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("so Saffron won't commit. " + wayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("so Saffron won't push. " + wayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("from there. " + wayOut);
+        CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("from there. " + wayOut);
     }
 
     [Fact]

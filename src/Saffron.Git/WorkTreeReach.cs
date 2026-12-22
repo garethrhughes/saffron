@@ -10,9 +10,6 @@ namespace Saffron.Git;
 /// </summary>
 internal static partial class WorkTreeReach
 {
-    /// <summary>What a shell splits a command's words at, besides white space.</summary>
-    private static readonly char[] ShellBreaks = [';', '&', '|', '(', ')', '<', '>', '{', '}', '`'];
-
     /// <summary>What parts a list of paths in one word: <c>--path=/opt/a:/opt/b</c>.</summary>
     private static readonly char[] ListBreaks = [':', ',', ';'];
 
@@ -36,39 +33,25 @@ internal static partial class WorkTreeReach
             text = text.Replace(word, top, StringComparison.Ordinal);
         }
 
-        // Its list is parted by what also ends a command, so it is read whole, in its quotes.
-        if (QuotedLuaPath().Matches(text).SelectMany(set => set.Groups["value"].Value.Split(';')).Any(entry => entry.Length > 0 && !entry.StartsWith('$') && !IsFullPath(entry)))
-        {
-            return true;
-        }
+        return ShellLine.Read(text) is not { } line || line.Commands.Any(words => WordsReach(words, top, trees));
+    }
 
-        foreach (string one in text.Split(ShellBreaks))
+    private static bool WordsReach(ShellWord[] words, string top, AgentTrees trees)
+    {
+        bool leading = true;
+        for (int index = 0; index < words.Length; index++)
         {
-            string[] words = Words(one);
-            bool leading = true;
-            for (int index = 0; index < words.Length; index++)
+            string word = words[index].Text;
+            bool isOperator = word is "<" or ">" or "{" or "}";
+            leading = isOperator || (leading && Assignment().IsMatch(word));
+            if (LoadsFrom(word, top, trees) || (ShellLine.IsLine(words, index) ? CommandReaches(word, trees) : WordNames(word, leading, top, trees)))
             {
-                string word = words[index];
-                leading &= Assignment().IsMatch(word);
-                if (LoadsFrom(words.AsSpan(index), top, trees) || WordNames(word, leading, top, trees))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
         return false;
     }
-
-    /// <summary>The words of one command, without their quotes; a space after a backslash is part of its word.</summary>
-    internal static string[] Words(string one) => [.. Word().Matches(one).Select(word => EscapeOrQuote().Replace(word.Value, "${plain}"))];
-
-    [GeneratedRegex(@"(?:\\.|\S)+", RegexOptions.CultureInvariant)]
-    private static partial Regex Word();
-
-    /// <summary>A quote, escaped or not, goes; of any other escaped character the backslash does.</summary>
-    [GeneratedRegex("""\\?["']|\\(?<plain>.)""", RegexOptions.CultureInvariant)]
-    private static partial Regex EscapeOrQuote();
 
     /// <summary>
     /// A program setting's value that is not a filter's: as <see cref="CommandReaches"/>, or <see cref="SshCommand"/>'s reading of one <c>ssh</c>
@@ -98,12 +81,12 @@ internal static partial class WorkTreeReach
     }
 
     /// <summary>
-    /// The first of <paramref name="words"/> sets a variable that decides what is run or loaded, to a folder or file that is in a tree or is
+    /// The word sets a variable that decides what is run or loaded, to a folder or file that is in a tree or is
     /// no full path: <c>PATH=bin:$PATH</c>, <c>LD_PRELOAD=x.so</c>, <c>NODE_OPTIONS=--require=x</c>. Another variable in it is not looked into.
     /// </summary>
-    private static bool LoadsFrom(ReadOnlySpan<string> words, string top, AgentTrees trees)
+    private static bool LoadsFrom(string word, string top, AgentTrees trees)
     {
-        Match set = LoadingVariable().Match(words[0]);
+        Match set = LoadingVariable().Match(word);
         if (!set.Success)
         {
             return false;
@@ -113,14 +96,12 @@ internal static partial class WorkTreeReach
         if (set.Groups["program"].Success)
         {
             // A command of its own, by a bare name or a path (which WordNames reads): only whether it takes its code from the folder is left.
-            return FolderSearch.TakesCode(value + " " + string.Join(' ', words[1..].ToArray()));
+            return FolderSearch.TakesCode(value);
         }
 
         if (set.Groups["options"].Success)
         {
-            // A quoted value may go on over the next words, where nothing but such an option looks like one.
-            string rest = value + " " + string.Join(' ', words[1..].ToArray());
-            return LoadingOption().Matches(rest).Select(option => option.Groups["what"].Value).SelectMany(what => what.Split(ListBreaks)).Any(what => !IsFullPath(what) || WordReaches(what, top, trees));
+            return LoadingOption().Matches(value).Select(option => option.Groups["what"].Value).SelectMany(what => what.Split(ListBreaks)).Any(what => !IsFullPath(what) || WordReaches(what, top, trees));
         }
 
         // An empty entry of PATH is the folder the program runs in; an empty value of the others is as good as unset.
@@ -139,9 +120,6 @@ internal static partial class WorkTreeReach
 
     [GeneratedRegex(@"(?:\A|\s)(?:(?:--require|--import|--loader|--experimental-loader)[=\s]\s*|-r\s*|-Mlib=|-I\s*|-javaagent:|(?:-cp|-classpath|--class-path)[=\s]\s*|@)(?<what>\S*)", RegexOptions.CultureInvariant)]
     private static partial Regex LoadingOption();
-
-    [GeneratedRegex("""(?<![A-Za-z0-9_])LUA_C?PATH=(?:'(?<value>[^']*)'|"(?<value>[^"]*)")""", RegexOptions.CultureInvariant)]
-    private static partial Regex QuotedLuaPath();
 
     /// <summary>
     /// As <see cref="CommandReaches"/>, for a filter's command (issue #47), except that the plain arguments of git-lfs and git-crypt

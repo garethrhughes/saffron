@@ -1,3 +1,5 @@
+using Saffron.Contracts.Commits;
+
 namespace Saffron.Core.Git;
 
 /// <summary>
@@ -88,8 +90,8 @@ public sealed record PushDestinationUnavailable(string Code) : PushDestinationRe
     /// </summary>
     public string? Setting { get; init; }
 
-    /// <summary>With <see cref="Setting"/>: the program is Python, refused only because it loads modules from the folder it runs in.</summary>
-    public bool IsPythonModule { get; init; }
+    /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
+    public ProgramCause Cause { get; init; }
 }
 
 /// <summary>Why a place has no push destination (feature 0035, AC-5; DQ-244 gives each its sentence). Fixed codes, safe to log.</summary>
@@ -207,8 +209,8 @@ public sealed record GitPushRefused(string Code, string? Reason) : GitPushOutcom
     /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
     public string? Setting { get; init; }
 
-    /// <inheritdoc cref="PushDestinationUnavailable.IsPythonModule"/>
-    public bool IsPythonModule { get; init; }
+    /// <inheritdoc cref="PushDestinationUnavailable.Cause"/>
+    public ProgramCause Cause { get; init; }
 }
 
 /// <summary>Why a push failed (feature 0035, AC-6). A fixed code: for the log, the event log and the panel's sentence (DQ-246).</summary>

@@ -310,6 +310,41 @@ public sealed class WorktreeHookTests : IDisposable
         _sandbox.MarkersLeft().ShouldBeEmpty();
     }
 
+    /// <summary>A look for changes fetches nothing: only a checkout may.</summary>
+    [Fact]
+    public async Task A_look_for_changes_passes_over_what_only_a_checkout_uses()
+    {
+        (GitTool tool, RepositoryFacts facts, string path) = await FilteredAsync();
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", path, Branch, "refs/heads/main", Token);
+        Filter("clean", "cat");
+        _sandbox.Git(facts.TopLevel, "config", "--global", "core.sshCommand", Planted(facts.TopLevel));
+
+        (await tool.InspectAsync(made, Token)).FiltersReachTree.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_deletion_of_a_branch_is_given_no_folder_of_the_path_an_agent_can_write()
+    {
+        (_, RepositoryFacts facts, string path) = await ReadyAsync();
+        List<string> paths = [];
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = Path.Combine(facts.TopLevel, "bin") + ":" + _sandbox.PathValue, ["HOME"] = _sandbox.Home },
+            Starting = (arguments, environment) =>
+            {
+                if (GitCommands.Subcommand(arguments) == "branch")
+                {
+                    paths.Add(environment["PATH"]);
+                }
+            },
+        });
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", path, Branch, "refs/heads/main", Token);
+
+        (await tool.RemoveAsync(made, deleteBranch: true, Token)).BranchDeleted.ShouldBeTrue();
+
+        paths.ShouldBe([_sandbox.PathValue]);
+    }
+
     [Fact]
     public async Task The_users_own_filter_still_runs_in_a_checkout_a_look_and_a_clean_removal()
     {

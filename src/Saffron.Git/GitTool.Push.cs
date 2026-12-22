@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Commits;
 using Saffron.Core.Git;
 using Saffron.Core.Text;
 
@@ -104,7 +105,7 @@ public sealed partial class GitTool
                 PushUnavailableCodes.TimedOut => PushCodes.TimedOut,
                 _ => PushCodes.NoDestination,
             };
-            return (PushRefused(code) with { Setting = unavailable.Setting, IsPythonModule = unavailable.IsPythonModule }, false);
+            return (PushRefused(code) with { Setting = unavailable.Setting, Cause = unavailable.Cause }, false);
         }
 
         PushDestination now = ((PushDestinationFound)read).Destination;
@@ -136,12 +137,13 @@ public sealed partial class GitTool
             return (PushRefused(hooksRefused == CommitCodes.HooksChanged ? PushCodes.HooksChanged : PushCodes.RepositoryUnsupported), false);
         }
 
-        if (options.RunHooks && await LfsAddressRefusedAsync(git, place, now.Remote, config!, options.LfsBaseline, cancellationToken).ConfigureAwait(false) is { } elsewhere)
+        // Git-lfs sends large files from the pre-push hook alone.
+        bool hooksRan = options.RunHooks && PrePushRuns(config!.HooksPath, place);
+        if ((hooksRan || (options.RunHooks && config!.HasConfigHooks)) && await LfsAddressRefusedAsync(git, place, now.Remote, config!, options.LfsBaseline, cancellationToken).ConfigureAwait(false) is { } elsewhere)
         {
             return (elsewhere, false);
         }
 
-        bool hooksRan = options.RunHooks && PrePushRuns(config!.HooksPath, place);
         GitRun pushed = await _runner.RunAsync(
             git, "push", GitCommands.Push(place.GitDirectory, place.WorkTree, now.Remote, now.Branch, now.DestinationBranch, options.RunHooks, now.SetsUpstream),
             readOnly: false, [], _options.PushTimeout, cancellationToken, new GitCall(UserHooks: options.RunHooks, Network: true, Trees: trees)).ConfigureAwait(false);
@@ -193,7 +195,7 @@ public sealed partial class GitTool
         (string? refused, IReadOnlyList<ConfigEntry> entries, ConfigFacts? scannedConfig, AgentTrees? trees, ProgramSetting? setting) = await ScanUserConfigurationAsync(git, place, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
-            return (new PushDestinationUnavailable(refused) { Setting = setting?.Key, IsPythonModule = setting?.IsPythonModule == true }, null, null);
+            return (new PushDestinationUnavailable(refused) { Setting = setting?.Key, Cause = setting?.Cause ?? ProgramCause.InTree }, null, null);
         }
 
         ConfigFacts config = scannedConfig!;
@@ -410,8 +412,10 @@ public sealed partial class GitTool
                 ? WorkTreeReach.FilterReaches(value, trees)
                 : IsProgramKey(key) && (serverPrograms || !IsServerProgramKey(key)) && (WorkTreeReach.ProgramReaches(value, trees) || FolderSearch.TakesCode(command)))
             {
-                bool names = (isFilter && FileNameAsCode.Reads(value)) || WorkTreeReach.ProgramReaches(value, trees);
-                return (TreeReach.Program, new ProgramSetting(key, !names && FolderSearch.TakesPythonModule(command)));
+                ProgramCause cause = isFilter && FileNameAsCode.IsQuoted(value) ? ProgramCause.QuotedFileName
+                    : FolderSearch.TakesPythonModule(command) && !WorkTreeReach.ProgramReaches(value, trees) && !(isFilter && FileNameAsCode.Reads(value)) ? ProgramCause.PythonModule
+                    : ProgramCause.InTree;
+                return (TreeReach.Program, new ProgramSetting(key, cause));
             }
         }
 
@@ -585,9 +589,8 @@ public sealed partial class GitTool
     private static partial void PushUnavailableLog(ILogger logger, string code);
 }
 
-/// <summary>The setting that names a refused program.</summary>
-/// <param name="IsPythonModule">It is refused only because Python would load modules from the folder it runs in.</param>
-internal sealed record ProgramSetting(string Key, bool IsPythonModule);
+/// <summary>The setting that names a refused program, and why it is refused.</summary>
+internal sealed record ProgramSetting(string Key, ProgramCause Cause);
 
 /// <summary>How the user's configuration reaches into a folder an agent can write (issue #47).</summary>
 internal enum TreeReach

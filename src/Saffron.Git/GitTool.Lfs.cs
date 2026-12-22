@@ -17,7 +17,7 @@ public sealed partial class GitTool
     private const string GitScheme = "lfs.gitprotocol";
 
     /// <summary>
-    /// The refusal of a push whose large files the project's file sends elsewhere, unless the file says what it said at <paramref name="baseline"/>;
+    /// The refusal of a push whose large files the project's file sends elsewhere, unless what it says of addresses is as at <paramref name="baseline"/>;
     /// null when the push may be made. An include refuses, changed or not: git-lfs follows it to a file that is not compared.
     /// </summary>
     private async Task<GitPushRefused?> LfsAddressRefusedAsync(string git, CommitPlace place, string remote, ConfigFacts config, ConfigBaseline? baseline, CancellationToken cancellationToken)
@@ -36,7 +36,8 @@ public sealed partial class GitTool
         }
 
         LfsConfig? before = now.ReadsMore ? null : await ReadLfsBaselineAsync(git, baseline, cancellationToken).ConfigureAwait(false);
-        if (before is not null && (chosen ? before.Entries.SequenceEqual(now.Entries) : before.Values(GitScheme).SequenceEqual(now.Values(GitScheme))))
+        string[] keys = chosen ? ["lfs.pushurl", "lfs.url", $"remote.{remote}.lfsurl", GitScheme] : [GitScheme];
+        if (before is not null && keys.Where(key => !config.LfsAddressKeys.Contains(key)).All(key => before.Values(key).SequenceEqual(now.Values(key))))
         {
             return null;
         }

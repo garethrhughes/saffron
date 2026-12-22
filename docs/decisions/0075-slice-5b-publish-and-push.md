@@ -227,19 +227,21 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 
 ## Amendment 5 (accepted on record, 2026-12-23): a filter's file name, lists of paths, and where git-lfs sends files
 
-1. **`%f` is a file name an agent chooses.** Git writes it in its own single quotes and hands the line to a shell, so a filter with `%f`
-   inside quotes, after a backslash, or as a shell's script (`sh -c %f`, `eval`) is refused, and so is a `sed` script with any `%`. So is `%f` as the
-   program itself, as the script of a shell, `.`, `source`, Python, perl, ruby, node, php, lua, awk or sed, or as the code after their `-c`, `-e` and the
-   like. A plain `%f`, as in `git-lfs clean -- %f`, is fine.
+1. **`%f` is a file name an agent chooses.** Git writes it in its own single quotes and hands the line to a shell. It is refused inside quotes or
+   after a backslash, as the command itself, and after `-c`. After a shell, an interpreter (Python, perl, ruby, node, php, lua, awk) or a word that starts another
+   command (`timeout`, `sudo`, `if`), it is allowed only behind a script or program named in full right after that word, and after `sed` only
+   behind `-e script --`: `perl -pe s,a,b, %f` would run a file named `x|`, and `sed -e s,a,b, %f` one named `--expression=1e x`. So
+   `python -I -m tidy %f` and `awk '{print}' %f` are refused too. Any other program may take a plain `%f`, as in `git-lfs clean -- %f`.
 2. **A list of paths in one value** is judged as a whole and part by part, at `:`, `,` and `;`. The variables that decide what is loaded
    now include `HOME`, `XDG_CONFIG_HOME`, `GNUPGHOME`, `ENV`, `GIT_CONFIG_SYSTEM`, `LUA_PATH`, `DOTNET_STARTUP_HOOKS`, `JDK_JAVA_OPTIONS`, and `GIT_SSH` and
    `GIT_SSH_COMMAND`, which are read as commands: a bare `ssh` stays allowed.
 3. **Where git-lfs sends large files is compared before a push with hooks on.** Git-lfs reads `.lfsconfig` from the folder, else the index,
    else `HEAD`, and for each key the user's own configuration wins (its documentation and source; not run here). It uploads to `lfs.pushurl`, else
-   `lfs.url`, else the remote's `lfspushurl` (never from this file), else its `lfsurl`. When the project's file decides, its settings must be
+   `lfs.url`, else the remote's `lfspushurl` (never from this file), else its `lfsurl`. When the project's file decides, its address settings must be
    those of the thread's base commit, or of a My checkout thread's first snapshot; else the push is refused with `lfs_address_changed`,
    naming the host alone. Comments and line ends do not count. `lfs.gitprotocol`, the scheme git-lfs gives a `git://` address, is compared by
    itself whoever set the address. No other key git-lfs takes from the file moves an upload.
+   Nothing is compared when no `pre-push` hook would run, in the hooks folder or the configuration.
 4. **Refused, changed or not:** a file with an `include`, which git-lfs follows and Saffron does not; a link; one git cannot read. With no
    base to compare with, an address refuses too. A file unchanged since the base is used as in a terminal.
 
@@ -260,3 +262,6 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    later), `-I`, or the tool's own command.
 5. **The way out follows the cause.** A program found only in a PATH folder left out: install it outside the project, or give the full path of one that is.
    Hooks that changed: start a new thread, whose own start is then what they are compared with, or use a terminal. No button does this now.
+   `%f` in quotes: remove the quotes.
+6. **One reading of a shell line** serves every check (`ShellLine`): quotes and backslashes as the shell has them, so a quoted path with a space is one
+   word. A quoted argument that is itself a line is read again. A line that ends inside quotes is refused.
