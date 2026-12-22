@@ -389,6 +389,6 @@ For the designer's note, each a placeholder until answered:
   it doesn't count as passed. Run it again." The workflow's error card: "Saffron couldn't read how the workflow's command ended, so it
   doesn't count as passed. Retry runs it again." All threads: "stopped, how its command ended couldn't be read".
   And why a check was not judged against its baseline (issue #60), after the step's "Exited 1 after 3 s.": "Not judged against the
-  baseline: " and one of "the run was cut short", "its output was too long to keep whole", "its failing tests couldn't all be read",
+  baseline: " and one of "the run may have been cut short", "its output was too long to keep whole", "its failing tests couldn't all be read",
   "the baseline has no result", "the baseline's failing tests couldn't all be read", "fewer test suites than the baseline",
   "fewer tests than the baseline".

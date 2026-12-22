@@ -1,0 +1,7 @@
+--- FAIL: TestA (0.00s)
+    a_test.go:14: status:
+        
+          want PASS
+          got FAIL
+FAIL	demo	0.002s
+FAIL

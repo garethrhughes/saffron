@@ -513,6 +513,33 @@ public sealed class TestFailuresTests
         TestFailures.LessThan(Sample("node-complete"), twice).ShouldNotBe(RanLess.No);
     }
 
+    [Theory]
+    [InlineData("go-exited-message-one")]
+    [InlineData("go-exited-message-sub")]
+    [InlineData("go-exited-message-lines")]
+    [InlineData("go-exited-message-output")]
+    public void A_known_go_failure_whose_message_ends_in_FAIL_does_not_hide_a_test_that_exited(string sample)
+    {
+        // TestB called os.Exit, so TestC's new failure never ran. What a test logs is indented and its line ended by Go itself.
+        TestFailures.Of(1, Sample(sample)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("0%\r")]
+    [InlineData("0%\u001b[2K\u001b[1G")]
+    public void A_go_message_drawn_over_from_the_start_of_its_line_does_not_hide_it_either(string drawn)
+    {
+        string output = Sample("go-exited-message-one").Replace("want PASS, got FAIL", drawn + "FAIL", StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_go_run_whose_tests_print_dots_is_read()
+    {
+        TestFailures.Of(1, Sample("go-dots")).ShouldBe(Known("demo TestA"), Comparer.Instance);
+    }
+
     [Fact]
     public void A_go_run_killed_after_another_run_ended_is_unknown()
     {

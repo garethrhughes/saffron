@@ -106,8 +106,10 @@ It is about non-zero exit codes only: a run that ends with 0 passes, as before, 
    for it (`kill $p; wait $p`), and such a check did run to its end; bash 5.3 prints nothing there, nor for a plain `kill`. So a
    later stage ended by SIGTERM under a shell script that then exits 1 is not seen.
 5. **Go's `FAIL` may end another line.** A passing test that prints with no line end has it written straight after its text, so the end
-   of the line right before the package's counts too. What is lost: a test that prints a line ending in `FAIL` and then calls
-   `os.Exit` is taken for a package that ended.
+   of the line right before the package's counts too. An indented line (four spaces or a tab) does not: that is what a test logs, and
+   Go ends it itself, so a known failure's "want PASS, got FAIL" is not the end of its package. What is lost: a test that prints a
+   line ending in `FAIL` itself, not indented, and then calls `os.Exit` is taken for a package that ended; and a run whose last test
+   printed an indented text with no line end is not judged.
 6. **A count must be ASCII digits and fit.** One that does not fit counts as cut short; totals stop at the largest number.
 7. **The step says why it was not judged.** A failing check with a `baseline:` that was not judged ends its `summary`, which the shipped
    workflows give their agents as `check`, with "Not judged against the baseline: " and one of seven fixed reasons (placeholders,

@@ -186,7 +186,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         OutputField("check", "baseline_failures").ShouldBe("""["demo TestA"]""");
         OutputField("check", "new_exit_code").ShouldBe(exit.ToString(CultureInfo.InvariantCulture));
         Steps().ShouldNotContain("closer");
-        _fixture.Provider.Requests[1].UserMessage.ShouldContain("Not judged against the baseline: the run was cut short.");
+        _fixture.Provider.Requests[1].UserMessage.ShouldContain("Not judged against the baseline: the run may have been cut short.");
     }
 
     // --- AC-5: an agent can say it is blocked

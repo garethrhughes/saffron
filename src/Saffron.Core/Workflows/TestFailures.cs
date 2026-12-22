@@ -135,6 +135,11 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             reading.Abort();
         }
 
+        if (output.Split('\n').Any(HidesGoEnd))
+        {
+            reading.HiddenGoEnd();
+        }
+
         foreach (string raw in OutputText.Lines(OutputText.Clean(output, complete: true)))
         {
             reading.Take(CutMarker().Replace(raw, string.Empty));
@@ -143,6 +148,14 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         reading.End();
         return reading;
     }
+
+    /// <summary>What a Go test logs, which Go indents and ends itself: its FAIL is the test's own word, never the end of the package.</summary>
+    private static bool IsGoLog(string line) => line.StartsWith("    ", StringComparison.Ordinal) || line.StartsWith('\t');
+
+    /// <summary>A line a Go test logged that a carriage return drew over, so that its FAIL looks like Go's own once cleaned.</summary>
+    private static bool HidesGoEnd(string raw) =>
+        IsGoLog(raw) && raw.TrimEnd('\r').Contains('\r', StringComparison.Ordinal)
+        && OutputText.Clean(raw, complete: true).TrimEnd().EndsWith("FAIL", StringComparison.Ordinal);
 
     private static string Capped(string name)
     {
@@ -200,6 +213,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         private bool _strayGoFail;
         private bool _goSeen;
         private bool _goEnded;
+        private bool _goEndHidden;
         private bool _cargoRunning;
         private bool _xunitRunning;
         private bool _platformSeen;
@@ -219,6 +233,8 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         public int PlatformTests { get; private set; }
 
         public void Abort() => _aborted = true;
+
+        public void HiddenGoEnd() => _goEndHidden = true;
 
         public void Take(string line)
         {
@@ -250,6 +266,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             // Infosec round 3, C-1: Go fail text the line pattern did not read, in a Go run, may be a real fail line written
             // onto the end of a test's unterminated output. Outside a Go run it is another runner's text.
             _aborted |= _strayGoFail && _goSeen;
+            _cutShort |= _goEndHidden && _goSeen;
 
             // Issue #60: a test binary or app that began and never printed its result was cut short.
             _cutShort |= _cargoRunning || _xunitRunning;
@@ -494,9 +511,10 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
                 // Each failed package names at least one failed test; its tests are the ones printed since the last package.
                 // Issue #60: a test binary that ran to its end prints FAIL after them; one a test killed or exited does not.
                 // A passing test that printed with no line end has that FAIL written after its text ("doneFAIL"): the line right
-                // before the package's is taken for it. A test that prints such a line itself and calls os.Exit then goes unseen.
+                // before the package's is taken for it, unless a test logged it: a known failure's "want PASS, got FAIL" is not the
+                // end. A test that prints such a line itself, not indented, and calls os.Exit then goes unseen.
                 _goUnaccounted |= _goPending.Count == 0;
-                _cutShort |= !_goEnded && !_previous.TrimEnd().EndsWith("FAIL", StringComparison.Ordinal);
+                _cutShort |= !_goEnded && (IsGoLog(_previous) || !_previous.TrimEnd().EndsWith("FAIL", StringComparison.Ordinal));
                 _goEnded = false;
                 _go.AddRange(_goPending.Select(entry => (entry.Line, Capped(package.Groups["package"].Value + " " + entry.Test))));
                 _goPending.Clear();

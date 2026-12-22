@@ -1,0 +1,4 @@
+--- FAIL: TestA (0.00s)
+    got FAIL
+FAIL	demo	0.002s
+FAIL

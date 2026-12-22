@@ -214,9 +214,9 @@ public sealed class RunStepOutputTests
     // --- Issue #60, code review: the summary says why a check was not judged, in Saffron's own fixed words (DQ-270)
 
     [Theory]
-    [InlineData(137, "pytest-known-failure", "pytest-known-failure", "the run was cut short")]
-    [InlineData(1, "go-killed", "go-killed", "the run was cut short")]
-    [InlineData(1, "pytest-then-sh-killed", "pytest-known-failure", "the run was cut short")]
+    [InlineData(137, "pytest-known-failure", "pytest-known-failure", "the run may have been cut short")]
+    [InlineData(1, "go-killed", "go-killed", "the run may have been cut short")]
+    [InlineData(1, "pytest-then-sh-killed", "pytest-known-failure", "the run may have been cut short")]
     [InlineData(1, "go-build-failed", "go-two-packages", "its failing tests couldn't all be read")]
     [InlineData(1, "pytest-known-failure", "pytest-interrupted", "the baseline's failing tests couldn't all be read")]
     [InlineData(1, "node-killed", "node-complete", "fewer tests than the baseline")]
