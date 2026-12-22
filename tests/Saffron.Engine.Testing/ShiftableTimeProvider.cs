@@ -14,7 +14,7 @@ public sealed class ShiftableTimeProvider : TimeProvider
 
     private readonly Lock _gate = new();
     private readonly List<LongTimerEntry> _timers = [];
-    private readonly List<(Func<TimeSpan, bool> Which, TaskCompletionSource Armed)> _waiters = [];
+    private readonly List<(Func<TimeSpan, bool> Which, int Count, TaskCompletionSource Armed)> _waiters = [];
     private readonly DateTimeOffset _startedAt = System.GetUtcNow();
     private readonly long _startedTicks = System.GetTimestamp();
     private long _shiftTicks;
@@ -47,18 +47,21 @@ public sealed class ShiftableTimeProvider : TimeProvider
     }
 
     /// <summary>Completes once a long timer whose wait <paramref name="which"/> accepts is armed and has not fired, or at once if one is.</summary>
-    public Task ArmedAsync(Func<TimeSpan, bool> which, CancellationToken cancellationToken)
+    public Task ArmedAsync(Func<TimeSpan, bool> which, CancellationToken cancellationToken) => ArmedAsync(which, 1, cancellationToken);
+
+    /// <summary>Completes once <paramref name="count"/> long timers whose wait <paramref name="which"/> accepts are armed and have not fired.</summary>
+    public Task ArmedAsync(Func<TimeSpan, bool> which, int count, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(which);
         lock (_gate)
         {
-            if (_timers.Any(timer => which(timer.Wait)))
+            if (_timers.Count(timer => which(timer.Wait)) >= count)
             {
                 return Task.CompletedTask;
             }
 
             TaskCompletionSource armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _waiters.Add((which, armed));
+            _waiters.Add((which, count, armed));
             return armed.Task.WaitAsync(cancellationToken);
         }
     }
@@ -115,9 +118,10 @@ public sealed class ShiftableTimeProvider : TimeProvider
             timer.DueTicks = due;
             timer.Wait = wait;
             _timers.Add(timer);
-            foreach ((Func<TimeSpan, bool> which, TaskCompletionSource armed) in _waiters.Where(waiter => waiter.Which(wait)).ToList())
+            foreach ((Func<TimeSpan, bool> which, int count, TaskCompletionSource armed) in
+                _waiters.Where(waiter => _timers.Count(armedTimer => waiter.Which(armedTimer.Wait)) >= waiter.Count).ToList())
             {
-                _waiters.Remove((which, armed));
+                _waiters.Remove((which, count, armed));
                 reached.Add(armed);
             }
         }

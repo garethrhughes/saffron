@@ -87,4 +87,10 @@ public sealed class EngineSignals
     /// engine waits for the task before taking it. Only a test sets it, to delete the thread in that window (review of stream B).
     /// </summary>
     public Func<Task>? BeforeMergeRemovalHold { get; set; }
+
+    /// <summary>
+    /// A checks wait the user started (feature 0036, AC-10) found no token and has shown the line that asks for one, and is about to end:
+    /// the engine waits for the task first. Only a test sets it, to save a token in that window (re-review of stream B).
+    /// </summary>
+    public Func<Task>? ChecksAskedForToken { get; set; }
 }
