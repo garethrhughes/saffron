@@ -21,7 +21,7 @@ public sealed class PullRequestMigrationTests : IAsyncDisposable
 
     private static PullRequestRecord Record(string thread) => new(
         thread, "github.com", "octo/repo", 12, "https://github.com/octo/repo/pull/12", new string('a', 40), new string('b', 40), At, Draft: true,
-        AlreadyOpen: true, RemoveWhenMerged: true, ChecksUntil: At.AddMinutes(60), WatchUntil: At.AddDays(14), PullRequestStates.Merged);
+        AlreadyOpen: true, RemoveWhenMerged: true, ChecksUntil: At.AddMinutes(60), WatchUntil: At.AddDays(14), PullRequestStates.Removed);
 
     [Fact]
     public void The_script_is_the_fifteenth_and_its_hash_is_in_the_shipped_list()

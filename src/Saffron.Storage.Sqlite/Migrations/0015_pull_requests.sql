@@ -17,5 +17,5 @@ CREATE TABLE thread_pull_request (
     remove_when_merged INTEGER NOT NULL CHECK (remove_when_merged IN (0, 1)),
     checks_until       INTEGER,
     watch_until        INTEGER NOT NULL,
-    state              TEXT    NOT NULL CHECK (state IN ('open', 'merged', 'closed', 'removed', 'kept'))
+    state              TEXT    NOT NULL CHECK (state IN ('open', 'closed', 'removed', 'kept'))
 ) STRICT, WITHOUT ROWID;

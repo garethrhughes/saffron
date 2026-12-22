@@ -264,6 +264,7 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         Host.QueueChecks(new HostSucceeded<ChecksReport>(new ChecksReport([new CheckResult("build-check-8d2f", CheckState.Running)], false)));
         Host.QueueChecks(new HostSucceeded<ChecksReport>(new ChecksReport([new CheckResult("build-check-8d2f", CheckState.Failed), new CheckResult("lint", CheckState.Passed)], false)));
+        long before = _time.GetTimestamp();
         (ThreadId thread, _) = await OpenedAsync();
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.PullRequest?.Checks is { Status: ChecksStatus.Running, Total: 1 });
@@ -272,9 +273,10 @@ public sealed class PullRequestTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.PullRequest?.Checks.Status == ChecksStatus.Failed);
 
         (view.PullRequest!.Checks.Failed, view.PullRequest.Checks.Passed, string.Join(",", view.PullRequest.Checks.FailedNames)).ShouldBe((1, 1, "build-check-8d2f"));
+        long elapsed = (long)_time.GetElapsedTime(before).TotalMilliseconds;
         view.Header!.State.ShouldBe(ThreadState.Done);
-        // The clock runs in real time as well as moved by hand: the wait took the one 30 s step and the few milliseconds of the test itself.
-        Fixture.Column("SELECT json_extract(payload_json, '$.conclusion') || ' ' || (json_extract(payload_json, '$.waited_ms') BETWEEN 30000 AND 59999) FROM event WHERE kind = 'checks_finished'")
+        // The clock runs in real time as well as moved by hand: the wait took the one 30 s step, and no more than the test's own clock moved.
+        Fixture.Column($"SELECT json_extract(payload_json, '$.conclusion') || ' ' || (json_extract(payload_json, '$.waited_ms') BETWEEN 30000 AND {elapsed}) FROM event WHERE kind = 'checks_finished'")
             .ShouldBe(["failed 1"]);
         Fixture.Column("SELECT count(*) FROM thread_pull_request WHERE checks_until IS NULL").ShouldBe(["1"]);
     }
@@ -301,17 +303,17 @@ public sealed class PullRequestTests : IAsyncDisposable
         (ThreadId thread, _) = await OpenedAsync();
         await using ThreadView view = Fixture.Observe(thread);
 
-        for (int read = 0; read < 120; read++)
-        {
-            await NextReadAsync(ThreadEngine.ChecksInterval);
-        }
-
+        // The wait's next read is armed 30 s on; the clock moved past the wait's 60 minutes, that read is its last.
+        await _time.ArmedAsync(wait => wait <= ThreadEngine.ChecksInterval && wait > ThreadEngine.ChecksInterval - TimeSpan.FromSeconds(5), Token).WaitAsync(Patience.Limit, Token);
+        _time.Advance(ThreadEngine.ChecksWaitLength);
         await view.WaitForAsync(seen => seen.PullRequest?.Checks.Status == ChecksStatus.StoppedWaiting);
         int reads = Host.Calls.Count(call => call.Method == "checks");
+        int calls = Host.Calls.Count;
         (await PullRequests.WaitForChecksAgainAsync(thread, Token)).ShouldBeTrue();
-        await Host.CalledAsync(Host.Calls.Count + 1).WaitAsync(Patience.Limit, Token);
+        await Host.CalledAsync(calls + 1).WaitAsync(Patience.Limit, Token);
 
-        (reads, Fixture.Column("SELECT json_extract(payload_json, '$.conclusion') FROM event WHERE kind = 'checks_finished'").Single()).ShouldBe((121, "stopped_waiting"));
+        (reads, Host.Calls[^1].Method, Fixture.Column("SELECT json_extract(payload_json, '$.conclusion') FROM event WHERE kind = 'checks_finished'").Single())
+            .ShouldBe((2, "checks", "stopped_waiting"));
     }
 
     [Fact]
@@ -320,11 +322,67 @@ public sealed class PullRequestTests : IAsyncDisposable
         Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
         await OpenedAsync();
         int before = Host.Calls.Count(call => call.Method == "checks");
+        int calls = Host.Calls.Count;
 
         await Fixture.RestartAsync();
-        await Host.CalledAsync(Host.Calls.Count + 1).WaitAsync(Patience.Limit, Token);
+        await Host.CalledAsync(calls + 1).WaitAsync(Patience.Limit, Token);
 
         (Host.Calls.Count(call => call.Method == "checks"), Fixture.Secrets.Prompts[^1]).ShouldBe((before + 1, SecretPrompt.Never));
+    }
+
+    [Fact]
+    public async Task A_quiet_wait_with_no_token_says_it_could_not_check_and_reads_again_at_the_next_interval()
+    {
+        // Decided on record (review of stream B): a wait the user did not start tries again, like the merge watch, until its time is up.
+        Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
+        (ThreadId thread, _) = await OpenedAsync();
+        await Fixture.Secrets.DeleteAsync(HostTokens.KeyFor("github.com"), SecretPrompt.Never, Token);
+        await Fixture.RestartAsync();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Checks is { Status: ChecksStatus.CouldNotCheck, Problem: PullRequestCodes.NoToken });
+        Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+        int calls = Host.Calls.Count;
+
+        await NextReadAsync(ThreadEngine.ChecksInterval);
+        await Host.CalledAsync(calls + 1).WaitAsync(Patience.Limit, Token);
+
+        (Host.Calls[^1].Method, Host.Calls[^1].Token).ShouldBe(("checks", SavedToken));
+        await view.WaitForAsync(seen => seen.PullRequest?.Checks.Status == ChecksStatus.Running);
+    }
+
+    [Fact]
+    public async Task A_wait_the_user_started_with_no_token_ends_and_a_saved_token_begins_it_again()
+    {
+        Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
+        (ThreadId thread, _) = await OpenedAsync();
+        await Fixture.Secrets.DeleteAsync(HostTokens.KeyFor("github.com"), SecretPrompt.Never, Token);
+        await using ThreadView view = Fixture.Observe(thread);
+        (await PullRequests.WaitForChecksAgainAsync(thread, Token)).ShouldBeTrue();
+        await view.WaitForAsync(seen => seen.PullRequest?.Checks is { Status: ChecksStatus.CouldNotCheck, Problem: PullRequestCodes.NoToken });
+        int calls = Host.Calls.Count;
+
+        (await PullRequests.SaveTokenAsync(thread, new SecretText(SavedToken), Token)).ShouldBe(TokenSaveResult.Saved);
+        await Host.CalledAsync(calls + 2).WaitAsync(Patience.Limit, Token);
+
+        string.Join(",", Host.Calls.Skip(calls).Select(call => call.Method)).ShouldBe("repository,checks");
+    }
+
+    [Fact]
+    public async Task A_rate_limited_read_says_it_could_not_check_and_waits_until_the_host_says()
+    {
+        DateTimeOffset reset = _time.GetUtcNow() + TimeSpan.FromMinutes(5);
+        Host.QueueChecks(new HostFailed<ChecksReport>(PullRequestCodes.RateLimited, reset));
+        (ThreadId thread, _) = await OpenedAsync();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Checks is { Status: ChecksStatus.CouldNotCheck, Problem: PullRequestCodes.RateLimited });
+
+        // The next read is armed for the host's time, not 30 seconds on.
+        await _time.ArmedAsync(wait => wait > TimeSpan.FromMinutes(4) && wait <= TimeSpan.FromMinutes(5), Token).WaitAsync(Patience.Limit, Token);
+        int calls = Host.Calls.Count;
+        _time.Advance(TimeSpan.FromMinutes(5));
+        await Host.CalledAsync(calls + 1).WaitAsync(Patience.Limit, Token);
+
+        Host.Calls[^1].Method.ShouldBe("checks");
     }
 
     // AC-11, AC-12: the merge watch and the removal.
@@ -413,9 +471,11 @@ public sealed class PullRequestTests : IAsyncDisposable
         (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
         int before = Host.Calls.Count(call => call.Method == "pull_request");
         int prompts = Fixture.Secrets.Prompts.Count;
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
 
         await NextReadAsync(ThreadEngine.MergeInterval);
-        await Host.CalledAsync(Host.Calls.Count + 1).WaitAsync(Patience.Limit, Token);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
 
         (Host.Calls.Count(call => call.Method == "pull_request"), Fixture.Secrets.Prompts.Skip(prompts).Distinct().Single()).ShouldBe((before + 1, SecretPrompt.Never));
         _ = thread;
@@ -433,6 +493,28 @@ public sealed class PullRequestTests : IAsyncDisposable
         (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
 
         (Host.Calls.Any(call => call.Method == "pull_request"), Directory.Exists(_world.WorkingDirectory(thread))).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task One_threads_failed_merge_check_neither_stops_the_round_nor_the_watch_nor_the_engines_stop()
+    {
+        (ThreadId first, _) = await OpenedAsync(removeWhenMerged: true);
+        ThreadId second = await AnotherOpenedAsync(number: 13);
+        Host.ThrowNextPullRequestRead = true;
+        Host.DefaultState = PullRequestState.Merged;
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+
+        // The round's first check throws, whichever thread it is; the other is still checked, and removed.
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        int kept = new[] { first, second }.Count(thread => Directory.Exists(_world.WorkingDirectory(thread)));
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        int keptAfter = new[] { first, second }.Count(thread => Directory.Exists(_world.WorkingDirectory(thread)));
+        await Fixture.Engine.StopAsync(Token);
+
+        (kept, keptAfter).ShouldBe((1, 0));
     }
 
     // Review of stream B, M1: the race guards, each shown red by removing it.
@@ -647,7 +729,7 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         Host.QueueChecks(new HostSucceeded<ChecksReport>(new ChecksReport([new CheckResult("check-name-61be", CheckState.Failed)], false)));
         Host.DefaultState = PullRequestState.Merged;
-        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
         await using (ThreadView view = Fixture.Observe(thread))
         {
             await view.WaitForAsync(seen => seen.PullRequest is { Watch.Status: MergeWatchStatus.Removed, Checks.Status: ChecksStatus.Failed });
@@ -656,7 +738,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         await Fixture.Engine.StopAsync(Token);
         string log = string.Join("\n", Directory.GetFiles(Fixture.LogDirectory).Select(File.ReadAllText));
 
-        foreach (string secret in new[] { SavedToken, Title, Body, Owner, Name, "check-name-61be" })
+        foreach (string secret in new[] { SavedToken, Title, Body, Owner, Name, "check-name-61be", pushed.Branch, pushed.Branch.Split('/')[^1] })
         {
             log.ShouldNotContain(secret);
         }
@@ -817,6 +899,26 @@ public sealed class PullRequestTests : IAsyncDisposable
     {
         Directory.CreateDirectory(Path.Combine(folder, ".github", "workflows"));
         File.WriteAllText(Path.Combine(folder, ".github", "workflows", "ci.yml"), "on: push\n");
+    }
+
+    /// <summary>A second worktree thread in the same project, its change committed, pushed to the bare remote and opened as <paramref name="number"/>, watched.</summary>
+    private async Task<ThreadId> AnotherOpenedAsync(int number)
+    {
+        _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", Remote);
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "c.txt"), "three\n")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it too", SnapshotWorld.Worktree, "developer", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForStateAsync(thread, ThreadState.Done);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        string commit = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>().Commit.Commit;
+        (await Commits.PushAsync(new PushRequest(thread, commit), Token)).ShouldBeOfType<BranchPushed>();
+        _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", $"https://github.com/{Owner}/{Name}.git");
+        (await PullRequests.SetRemoveWhenMergedAsync(thread, removeOn: true, Token)).ShouldBeTrue();
+        Host.NextNumber = number;
+        int calls = Host.Calls.Count;
+        (await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token)).ShouldBeOfType<PullRequestOpened>().PullRequest.Number.ShouldBe(number);
+        await Host.CalledAsync(calls + 2).WaitAsync(Patience.Limit, Token);
+        return thread;
     }
 
     /// <summary>A follow-up turn of the thread, running and held until the test releases it; it then returns the developer's output.</summary>

@@ -95,11 +95,18 @@ internal sealed partial class ThreadEngine
     {
         try
         {
-            await WaitForChecksCoreAsync(entry, quiet, stop.Token).ConfigureAwait(false);
+            await WaitForChecksCoreAsync(entry, quiet, stop).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             // Wait again, a deletion or the engine's stop: the next wait, if any, is already under way.
+        }
+#pragma warning disable CA1031 // A wait that fails ends, logged by its type; "Wait again" begins another (review of stream B).
+        catch (Exception failure) when (failure is not OperationCanceledException || !stop.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            string kind = failure.GetType().Name;
+            ChecksWaitFailed(logger, kind);
         }
         finally
         {
@@ -115,8 +122,9 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    private async Task WaitForChecksCoreAsync(ThreadEntry entry, bool quiet, CancellationToken stop)
+    private async Task WaitForChecksCoreAsync(ThreadEntry entry, bool quiet, CancellationTokenSource source)
     {
+        CancellationToken stop = source.Token;
         if (PullRequestOf(entry) is not { ChecksUntil: DateTimeOffset until } record || HostOf(record.Host) is not IPullRequestHost host
             || RepositoryOf(record) is not PullRequestRepository repository)
         {
@@ -127,67 +135,92 @@ internal sealed partial class ThreadEngine
         long started = time.GetTimestamp();
         ChecksStarted(logger, record.Host, record.Number, quiet);
 
-        // AC-3: one token for the whole wait, dropped when it ends.
-        using TokenChain chain = Tokens.Begin(HelperPlaceOf(entry), repository, quiet);
-        while (true)
+        // AC-3: one token for the whole wait, dropped when it ends; a quiet wait that found none begins another chain at its next read.
+        TokenChain chain = Tokens.Begin(HelperPlaceOf(entry), repository, quiet);
+        try
         {
-            string commit = PullRequestOf(entry)?.PushedCommit ?? record.PushedCommit;
-            HostResult<ChecksReport> read = await chain.RunAsync((token, inner) => BoundedAsync((_, bound) => host.ReadChecksAsync(repository, commit, token, bound), inner), stop)
-                .ConfigureAwait(false);
-            stop.ThrowIfCancellationRequested();
-            DateTimeOffset now = time.GetUtcNow();
-            DateTimeOffset next = now + ChecksInterval;
-            if (read is HostSucceeded<ChecksReport> { Value: ChecksReport report })
+            while (true)
             {
-                CheckTally tally = CheckTally.Of(report);
-                ChecksReadLog(logger, record.Number, tally.Total, tally.Passed, tally.Failed, tally.Running);
-                if (tally.Finished)
-                {
-                    await FinishChecksAsync(entry, tally.Failed > 0 ? ChecksConclusions.Failed : ChecksConclusions.Passed, tally, started).ConfigureAwait(false);
-                    return;
-                }
-
-                if (tally.Total == 0 && now >= began + NoChecksAfter)
-                {
-                    await FinishChecksAsync(entry, ChecksConclusions.None, tally, started).ConfigureAwait(false);
-                    return;
-                }
-
-                ShowChecks(entry, tally.Line());
-            }
-            else
-            {
-                HostFailed<ChecksReport> failed = (HostFailed<ChecksReport>)read;
-                ChecksNotRead(logger, failed.Code);
-                ShowChecks(entry, CouldNotCheck(entry, failed.Code));
-                if (failed.Code is PullRequestCodes.NoToken || TokenChain.MovesOn(failed.Code))
-                {
-                    // The panel asks for a token; the wait keeps its time, and a saved token begins it again.
-                    return;
-                }
-
-                if (failed.RetryAt is DateTimeOffset reset && reset > next)
-                {
-                    next = reset;
-                }
-            }
-
-            if (now >= until)
-            {
-                CheckTally last = CheckTally.Of(new ChecksReport([], MoreThanRead: false));
-                ChecksLine shown;
-                lock (entry.Gate)
-                {
-                    shown = entry.Checks;
-                }
-
-                await FinishChecksAsync(entry, ChecksConclusions.StoppedWaiting, last with { Total = shown.Total, Passed = shown.Passed, Failed = shown.Failed, Running = shown.Running }, started)
+                string commit = PullRequestOf(entry)?.PushedCommit ?? record.PushedCommit;
+                HostResult<ChecksReport> read = await chain.RunAsync((token, inner) => BoundedAsync((_, bound) => host.ReadChecksAsync(repository, commit, token, bound), inner), stop)
                     .ConfigureAwait(false);
-                return;
-            }
+                stop.ThrowIfCancellationRequested();
+                DateTimeOffset now = time.GetUtcNow();
+                DateTimeOffset next = now + ChecksInterval;
+                if (read is HostSucceeded<ChecksReport> { Value: ChecksReport report })
+                {
+                    CheckTally tally = CheckTally.Of(report);
+                    ChecksReadLog(logger, record.Number, tally.Total, tally.Passed, tally.Failed, tally.Running);
+                    if (tally.Finished)
+                    {
+                        await FinishChecksAsync(entry, tally.Failed > 0 ? ChecksConclusions.Failed : ChecksConclusions.Passed, tally, started).ConfigureAwait(false);
+                        return;
+                    }
 
-            DateTimeOffset wake = next < until ? next : until;
-            await Task.Delay(wake - now, time, stop).ConfigureAwait(false);
+                    if (tally.Total == 0 && now >= began + NoChecksAfter)
+                    {
+                        await FinishChecksAsync(entry, ChecksConclusions.None, tally, started).ConfigureAwait(false);
+                        return;
+                    }
+
+                    ShowChecks(entry, tally.Line());
+                }
+                else
+                {
+                    HostFailed<ChecksReport> failed = (HostFailed<ChecksReport>)read;
+                    ChecksNotRead(logger, failed.Code);
+                    bool noToken = failed.Code is PullRequestCodes.NoToken || TokenChain.MovesOn(failed.Code);
+                    if (noToken && !quiet)
+                    {
+                        // The panel asks for a token; the wait keeps its time, and a saved token begins it again. It is no longer the
+                        // thread's wait before the line is shown, so a token saved on seeing it finds none running.
+                        lock (entry.Gate)
+                        {
+                            if (ReferenceEquals(entry.ChecksWait, source))
+                            {
+                                entry.ChecksWait = null;
+                            }
+                        }
+
+                        ShowChecks(entry, CouldNotCheck(entry, failed.Code));
+                        return;
+                    }
+
+                    ShowChecks(entry, CouldNotCheck(entry, failed.Code));
+                    if (noToken)
+                    {
+                        // A quiet wait cannot ask: it reads again at the next interval, with a new chain, until its time is up.
+                        chain.Dispose();
+                        chain = Tokens.Begin(HelperPlaceOf(entry), repository, quiet);
+                    }
+
+                    if (failed.RetryAt is DateTimeOffset reset && reset > next)
+                    {
+                        next = reset;
+                    }
+                }
+
+                if (now >= until)
+                {
+                    CheckTally last = CheckTally.Of(new ChecksReport([], MoreThanRead: false));
+                    ChecksLine shown;
+                    lock (entry.Gate)
+                    {
+                        shown = entry.Checks;
+                    }
+
+                    await FinishChecksAsync(entry, ChecksConclusions.StoppedWaiting, last with { Total = shown.Total, Passed = shown.Passed, Failed = shown.Failed, Running = shown.Running }, started)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                DateTimeOffset wake = next < until ? next : until;
+                await Task.Delay(wake - now, time, stop).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            chain.Dispose();
         }
     }
 
@@ -384,13 +417,24 @@ internal sealed partial class ThreadEngine
             running = [.. _pullRequestWork];
         }
 
-        try
+        // Each ends at its own cancellation; one that failed (each catches its own, so none should) does not stop the engine's stop.
+        foreach (Task work in running)
         {
-            await Task.WhenAll(running).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Each ends at its own cancellation.
+            try
+            {
+                await work.ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The engine is stopping: a failed piece of background work is logged by its type, never thrown.
+            catch (Exception failure) when (failure is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                string kind = failure.GetType().Name;
+                ChecksWaitFailed(logger, kind);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ended at its cancellation.
+            }
         }
     }
 
@@ -405,6 +449,9 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1282, Level = LogLevel.Warning, Message = "Checks not read: {Code}")]
     private static partial void ChecksNotRead(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 1291, Level = LogLevel.Warning, Message = "Pull request background work failed: {Kind}")]
+    private static partial void ChecksWaitFailed(ILogger logger, string kind);
 
     [LoggerMessage(EventId = 1289, Level = LogLevel.Error, Message = "The thread's pull request could not be stored: {ResultCode}")]
     private static partial void PullRequestStoreFailed(ILogger logger, int resultCode);

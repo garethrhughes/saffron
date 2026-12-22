@@ -81,7 +81,18 @@ internal sealed partial class ThreadEngine
         {
             while (true)
             {
-                await MergeRoundAsync(only: null, waitForRound: true, stop).ConfigureAwait(false);
+                try
+                {
+                    await MergeRoundAsync(only: null, waitForRound: true, stop).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // A round that fails outside its threads' own checks is logged by its type; the watch goes on (review of stream B).
+                catch (Exception failure) when (failure is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    string kind = failure.GetType().Name;
+                    MergeCheckFailed(logger, 0, kind);
+                }
+
                 await Task.Delay(MergeInterval, time, stop).ConfigureAwait(false);
             }
         }
@@ -121,7 +132,18 @@ internal sealed partial class ThreadEngine
                     chains[key] = chain;
                 }
 
-                await CheckMergeAsync(entry, record, host, repository, chain, stop).ConfigureAwait(false);
+                try
+                {
+                    await CheckMergeAsync(entry, record, host, repository, chain, stop).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // One thread's failed check never ends the round or the watch (review of stream B): logged by its type, and checked again next round.
+                catch (Exception failure) when (failure is not OperationCanceledException || !stop.IsCancellationRequested)
+#pragma warning restore CA1031
+                {
+                    string kind = failure.GetType().Name;
+                    MergeCheckFailed(logger, record.Number, kind);
+                }
+
                 checkedThreads++;
             }
         }
@@ -314,6 +336,9 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1284, Level = LogLevel.Information, Message = "Merge check for #{Number}: {Outcome}")]
     private static partial void MergeChecked(ILogger logger, int number, string outcome);
+
+    [LoggerMessage(EventId = 1290, Level = LogLevel.Warning, Message = "Merge check for #{Number} failed: {Kind}")]
+    private static partial void MergeCheckFailed(ILogger logger, int number, string kind);
 
     [LoggerMessage(EventId = 1285, Level = LogLevel.Information, Message = "Worktree removed after #{Number} merged: branch deleted {BranchDeleted}, recorded {Recorded}")]
     private static partial void RemovedAfterMerge(ILogger logger, int number, bool branchDeleted, bool recorded);

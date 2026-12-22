@@ -21,7 +21,7 @@ public interface IPullRequestService
 
     /// <summary>
     /// "Open a pull request" (AC-8), with everything already pushed: the destination read again, the host asked for an open pull
-    /// request with that head, and only then a new one opened from exactly <see cref="OpenPullRequestRequest.Text"/>. A thread holds
+    /// request with that head, and only then a new one opened from exactly <see cref="OpenPullRequestRequest.Edit"/>. A thread holds
     /// at most one: when it has one, that one is returned and nothing is sent. At a <c>publish</c> stop, an opening that succeeded
     /// completes the step. Cancelling <paramref name="cancellationToken"/> stops it (<see cref="PullRequestRefusal.Cancelled"/>).
     /// </summary>
