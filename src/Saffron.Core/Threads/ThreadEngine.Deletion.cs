@@ -287,8 +287,8 @@ internal sealed partial class ThreadEngine
         List<WriteOp> ops = await KillThreadTreesAsync(entry.Id).ConfigureAwait(false);
 
         // Review E: Remove deletes the branch only at the tip it has now, when the user chose; recorded for a removal cut short.
-        string? tip = removal == WorkspaceRemoval.Remove && entry.Workspace is { Kind: WorkspaceKind.Worktree } chosen && entry.PullRequest is not { State: PullRequestStates.Removed }
-            ? await BranchTipQuietlyAsync(WorktreeOf(chosen)).ConfigureAwait(false)
+        string? tip = removal == WorkspaceRemoval.Remove && WorktreeLeft(entry) is WorktreeRecord chosen
+            ? await BranchTipQuietlyAsync(chosen).ConfigureAwait(false)
             : null;
         PendingDeletion pending = Pending(entry, removal, now, tip);
         ops.AddRange(
@@ -353,10 +353,17 @@ internal sealed partial class ThreadEngine
     /// <summary>What a deletion must still do, recorded with the row delete (feature 0004, section 4.5, step 1).</summary>
     private static PendingDeletion Pending(ThreadEntry entry, WorkspaceRemoval removal, DateTimeOffset at, string? branchTip) => new(
         entry.ProviderId, entry.Session, at.ToUnixTimeMilliseconds(),
-        entry.Workspace is { Kind: WorkspaceKind.Worktree } worktree && entry.PullRequest is not { State: PullRequestStates.Removed } ? WorktreeOf(worktree) with { BranchTip = branchTip } : null,
+        WorktreeLeft(entry) is WorktreeRecord worktree ? worktree with { BranchTip = branchTip } : null,
         RemoveWorktree: removal == WorkspaceRemoval.Remove,
         entry.Workspace?.WorkingDirectory,
         WorkingDirectoryShared: entry.Workspace is { Kind: WorkspaceKind.Checkout });
+
+    /// <summary>
+    /// The thread's worktree, or null when it has none: a Scratchpad or My checkout thread, or one whose worktree was removed after its pull
+    /// request merged (feature 0036, AC-12), whose branch name a new branch may have since taken.
+    /// </summary>
+    private static WorktreeRecord? WorktreeLeft(ThreadEntry entry) =>
+        entry.Workspace is { Kind: WorkspaceKind.Worktree } worktree && entry.PullRequest is not { State: PullRequestStates.Removed } ? WorktreeOf(worktree) : null;
 
     /// <summary>The branch's tip, or null when git cannot say: a removal then deletes the branch as before.</summary>
     private async Task<string?> BranchTipQuietlyAsync(WorktreeRecord worktree)

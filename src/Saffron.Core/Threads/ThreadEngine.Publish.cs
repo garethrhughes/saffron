@@ -86,10 +86,10 @@ internal sealed partial class ThreadEngine
     /// Where the thread's branch would be pushed (AC-5), read locally, and whether the user's <c>pre-push</c> hook would run. The
     /// names are drawn with each hidden character as U+FFFD; the commit is handed back as it is.
     /// </summary>
-    private async Task<PushFacts> ReadPushFactsAsync(CommitPlace place, HooksFacts hooks, CancellationToken cancellationToken)
+    private async Task<(PushFacts Facts, PushDestinationRead Read)> ReadPushFactsAsync(CommitPlace place, HooksFacts hooks, CancellationToken cancellationToken)
     {
         PushDestinationRead read = await git.ReadPushDestinationAsync(place, cancellationToken).ConfigureAwait(false);
-        return read switch
+        return (read switch
         {
             PushDestinationFound { Destination: var destination } => new PushFacts(
                 PushUnavailable.None, HiddenCharacters.Replace(destination.Remote), HiddenCharacters.Replace(destination.Branch),
@@ -103,7 +103,7 @@ internal sealed partial class ThreadEngine
             },
             PushDestinationUnavailable { Code: var code } => PushFacts.None with { Unavailable = UnavailableOf(code), PrePushHookWillRun = hooks.PrePushWillRun },
             _ => PushFacts.None,
-        };
+        }, read);
     }
 
     /// <summary>

@@ -39,6 +39,12 @@ public sealed partial class FakeGitTool
 
     public Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken) =>
         Task.FromResult(Locked(() => TipMessage));
+
+    /// <summary>What <see cref="ReadNamesChangedAsync"/> answers: by default no name.</summary>
+    public IReadOnlyList<string> NamesChanged { get; set; } = [];
+
+    public Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>?>(Locked(() => NamesChanged.Select(name => (ReadOnlyMemory<byte>)System.Text.Encoding.UTF8.GetBytes(name)).ToList()));
 }
 
 /// <summary>A credential the fake was asked for: where, for what, and whether quietly.</summary>

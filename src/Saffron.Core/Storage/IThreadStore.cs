@@ -180,9 +180,6 @@ public static class PullRequestStates
     /// <summary>Open on the host, as far as Saffron last read.</summary>
     public const string Open = "open";
 
-    /// <summary>Merged, and the worktree not yet removed: the next check tries again (the thread was working).</summary>
-    public const string Merged = "merged";
-
     /// <summary>Closed without merging: the watch ended and everything was kept.</summary>
     public const string Closed = "closed";
 

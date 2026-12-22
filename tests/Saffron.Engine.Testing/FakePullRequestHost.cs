@@ -34,6 +34,9 @@ public sealed partial class FakePullRequestHost : IPullRequestHost
 
     public PullRequestState DefaultState { get; set; } = PullRequestState.Open;
 
+    /// <summary>When set, the next merge read throws, as a host adapter with a bug might; then it is cleared.</summary>
+    public bool ThrowNextPullRequestRead { get; set; }
+
     /// <summary>When set, every call waits for it before answering (a test holds the host while it looks at the engine).</summary>
     public Task? Hold { get; set; }
 
@@ -85,10 +88,13 @@ public sealed partial class FakePullRequestHost : IPullRequestHost
             : new NoRepository();
     }
 
+    /// <summary>What <see cref="LinkFor"/> builds its links under; <see cref="LinkPrefix"/> unless a test gives the host a bad one.</summary>
+    public string LinkBase { get; set; } = "https://github.com/";
+
     public Uri LinkFor(PullRequestRepository repository, int number)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        return new Uri($"{LinkPrefix}{repository.Owner}/{repository.Name}/pull/{number}");
+        return new Uri($"{LinkBase}{repository.Owner}/{repository.Name}/pull/{number}");
     }
 
     public async Task<HostResult<HostedRepository>> ReadRepositoryAsync(PullRequestRepository repository, SecretText token, CancellationToken cancellationToken)
@@ -115,6 +121,18 @@ public sealed partial class FakePullRequestHost : IPullRequestHost
     public async Task<HostResult<PullRequestStatus>> ReadPullRequestAsync(PullRequestRepository repository, int number, SecretText token, CancellationToken cancellationToken)
     {
         await NoteAsync(new FakeHostCall("pull_request", Reveal(token), repository) { Number = number }, cancellationToken).ConfigureAwait(false);
+        bool throws;
+        lock (_gate)
+        {
+            throws = ThrowNextPullRequestRead;
+            ThrowNextPullRequestRead = false;
+        }
+
+        if (throws)
+        {
+            throw new InvalidOperationException("The fake host's merge read failed.");
+        }
+
         return Locked(() => _pullRequests.Count > 0
             ? _pullRequests.Dequeue()
             : new HostSucceeded<PullRequestStatus>(new PullRequestStatus(number, DefaultState, HeadCommit ?? new string('a', 40))));

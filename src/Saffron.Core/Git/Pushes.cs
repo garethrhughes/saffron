@@ -44,6 +44,12 @@ public sealed record PushDestination(string Remote, string Branch, string Destin
     /// </summary>
     public PushAddress? Address { get; init; }
 
+    /// <summary>The push goes to more than one URL (feature 0036, AC-1), on one host or several.</summary>
+    public bool SeveralPushUrls { get; init; }
+
+    /// <summary>The commit of the remote's copy of the destination branch, as last fetched; null when no copy is known.</summary>
+    public string? KnownCommit { get; init; }
+
     /// <summary>Something to push, as far as Saffron can tell without the network: ahead of the remote's copy, or no copy known yet.</summary>
     public bool SomethingToPush => !DestinationKnown || CommitsAhead > 0;
 }

@@ -6,7 +6,8 @@ namespace Saffron.Git;
 
 /// <summary>Where one push URL goes: its host, lower case, with no user name or port; or a folder on this computer.</summary>
 /// <param name="Address">For a remote with exactly one push URL, that URL's <see cref="PushUrls.Address"/>; otherwise null.</param>
-internal sealed record PushWhere(string? Host, bool LocalFolder, PushAddress? Address = null);
+/// <param name="Several">The remote pushes to more than one URL.</param>
+internal sealed record PushWhere(string? Host, bool LocalFolder, PushAddress? Address = null, bool Several = false);
 
 /// <summary>
 /// Reads a push URL as <c>remote get-url --push</c> prints it (infosec over feature 0035, M-2 and L-4), by git's own rules: a

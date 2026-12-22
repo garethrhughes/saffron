@@ -379,6 +379,13 @@ public static class GitCommands
     public static IReadOnlyList<string> TipMessage(string gitDirectory, string reference) =>
         [NoPager, GitDir + gitDirectory, "log", "-1", "--no-show-signature", "--no-notes", "--no-mailmap", "--encoding=UTF-8", "--format=%B", EndOfOptions, reference];
 
+    /// <summary>
+    /// Every name changed between two commits (both object ids, checked by the caller), NUL-separated, a rename by both names. No diff is
+    /// made, so no external diff or text conversion the user configured runs. Reads only.
+    /// </summary>
+    public static IReadOnlyList<string> NamesChanged(string gitDirectory, string from, string to) =>
+        [NoPager, GitDir + gitDirectory, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", from, to];
+
     /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
     public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];
 }

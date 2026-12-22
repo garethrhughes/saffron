@@ -240,7 +240,7 @@ request and, once it merges, removes the worktree and local branch if neither ch
   is called only from the user's click, through the engine, which checks the `https://github.com/` prefix again first. The UI
   never starts a process.
 - **AC-15. Logging.** Log codes, the host, the pull request's number, counts and milliseconds only. Never an address beyond its
-  host, a repository or branch name, a title, a body, a token, a check name or a response body. Event ids: Core 1271 to 1289,
+  host, a repository or branch name, a title, a body, a token, a check name or a response body. Event ids: Core 1271 to 1291,
   `Saffron.Git` 6019 to 6024, `Saffron.Hosts.GitHub` 8000 to 8019. A test runs a full open, wait and merge against the fake
   handler, and searches the log for each of those values.
 - **AC-16. Placement.**
@@ -300,10 +300,17 @@ Each stream goes through `create-feature`: the developer works test first, then 
 |---|---|---|
 | **A1, Git** | `FillCredentialAsync`, the `Credential` and `quiet` environment, `PushDestination.Address`, the commit-message read, `GitArgumentsTests` | — |
 | **A2, the GitHub adapter** | `Saffron.Hosts.GitHub`: the typed client, the repository parse, each endpoint, status mapping, `HostPlacementTests`, the log range 8000 to 8019 | the `IPullRequestHost` contract (written first, in B's first commit or A2's) |
-| **B, Engine** | `IPullRequestHost` and `ILinkOpener` in Core, `HostTokens`, opening, the publish output, the checks wait, the merge watch, removal, migration 0015, events, settings, logs 1271 to 1289; the Contracts types the panel reads | A1; A2 for its fake's shape |
+| **B, Engine** | `IPullRequestHost` and `ILinkOpener` in Core, `HostTokens`, opening, the publish output, the checks wait, the merge watch, removal, migration 0015, events, settings, logs 1271 to 1291; the Contracts types the panel reads | A1; A2 for its fake's shape |
 | **C, UI and platform** | The panel's switches, editor, dialog, lines, buttons and Actions warning; `ILinkOpener` in `Saffron.Platform.Linux`; the composition in the heads; the guard frames | B's contracts |
 
 A1 and A2 run side by side. C can start on B's contracts with a fake engine, as 5b's stream C did.
+
+*As built (stream B, after its review; accepted on record, ADR 0076 point 18):* "remove once merged" before the opening, and
+"couldn't check", are held in memory only (a restart loses them); the merge check on opening a thread is quiet;
+`thread_pull_request.already_open` and the payload's `host` were added, and the state `merged` was dropped; at a step asking for a
+pull request the push switch is on too, unsaved, and a step whose PR switch the user turned off stays held after the push until
+"Finish without publishing"; a quiet checks wait with no token tries again each interval; AC-17 also reads the commits waiting to
+be pushed; several push URLs on one host give `several_push_urls`.
 
 ## Designer questions
 

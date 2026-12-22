@@ -63,6 +63,16 @@ public sealed class ShiftableTimeProvider : TimeProvider
         }
     }
 
+    /// <summary>How many long timers whose wait <paramref name="which"/> accepts are armed and have not fired, now.</summary>
+    public int ArmedCount(Func<TimeSpan, bool> which)
+    {
+        ArgumentNullException.ThrowIfNull(which);
+        lock (_gate)
+        {
+            return _timers.Count(timer => which(timer.Wait));
+        }
+    }
+
     /// <summary>Moves the clock forward by <paramref name="by"/>, firing every long timer that is then due, in the order they fall due.</summary>
     public void Advance(TimeSpan by)
     {

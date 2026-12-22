@@ -71,4 +71,7 @@ public sealed class UnavailableGitTool : IGitTool
         Task.FromResult<CredentialFill>(new CredentialNotFound(CredentialCodes.GitUnavailable));
 
     public Task<string?> ReadTipMessageAsync(CommitPlace place, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    public Task<IReadOnlyList<ReadOnlyMemory<byte>>?> ReadNamesChangedAsync(CommitPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>?>(null);
 }
