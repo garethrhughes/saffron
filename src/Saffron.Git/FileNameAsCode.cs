@@ -24,9 +24,9 @@ internal static partial class FileNameAsCode
         }
 
         return Enumerable.Range(first, Math.Max(0, words.Length - first)).Where(at => HasName(words[at])).Any(at =>
-            at == first || words[at - 1] == "-c" || Enumerable.Range(first, at - first).Any(by => Path.GetFileName(words[by]) switch
+            at == first || CommandOption().IsMatch(words[at - 1]) || CommandOption().IsMatch(words[at]) || Enumerable.Range(first, at - first).Any(by => Path.GetFileName(words[by]) switch
             {
-                "eval" => true,
+                "eval" or "trap" => true,
                 "sed" => !Enumerable.Range(by, at - by).Any(end => end > by + 2 && words[end] == "--" && words[end - 2] == "-e"),
                 "." or "source" when by != first => false,
                 string program => RunsAnother().IsMatch(program) && (by + 1 == at || !words[by + 1].StartsWith('/')),
@@ -41,6 +41,10 @@ internal static partial class FileNameAsCode
         @"\A(?:(?:(?:ba|da|z|k|a|mk|fi|c|tc)?sh|perl|python|pypy|ruby|node|nodejs|php|lua|luajit|[gmn]?awk)[0-9.]*[a-z]?"
         + @"|env|exec|command|nohup|nice|ionice|time|timeout|setsid|xargs|stdbuf|sudo|doas|busybox|if|then|elif|else|while|until|do|!|\{|\.|source)\z", RegexOptions.CultureInvariant)]
     private static partial Regex RunsAnother();
+
+    /// <summary>An option whose value is a command, and the name as that value: <c>-lc</c>, <c>--command=%f</c>.</summary>
+    [GeneratedRegex(@"\A(?:-[A-Za-z]*c|--command)(?:\z|=?%f)", RegexOptions.CultureInvariant)]
+    private static partial Regex CommandOption();
 
     [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*=", RegexOptions.CultureInvariant)]
     private static partial Regex Assignment();

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Saffron.Git;
 
 /// <param name="Text">Without its quotes and backslashes; <c>~/</c> at its start and <c>$HOME</c> are the user's home folder.</param>
-/// <param name="IsPlain">False when the shell would still act on something in it (<c>$X</c>, <c>`x`</c>, <c>*</c>), or it is one of <c>&lt; &gt; { }</c>.</param>
+/// <param name="IsPlain">False when the shell would still act on something in it (<c>$X</c>, <c>`x`</c>, <c>*</c>), or it is <c>&lt;</c> or <c>&gt;</c>, or has a brace.</param>
 internal sealed record ShellWord(string Text, bool IsPlain);
 
 /// <summary>A line of configuration that git hands to a shell, as the shell splits it: its commands, each as its words.</summary>
@@ -15,7 +15,7 @@ internal sealed partial record ShellLine(IReadOnlyList<ShellWord[]> Commands, bo
     private static readonly SearchValues<char> LineCharacters = SearchValues.Create(" \t\r\n;&|()`<>");
     private static readonly SearchValues<char> Breaks = SearchValues.Create("\n;&|()`<>");
 
-    /// <summary>Null for a line that ends inside quotes or in a backslash: a caller refuses it.</summary>
+    /// <summary>Null for a line that ends inside quotes or in a backslash, or that a backslash joins to the next: a caller refuses it.</summary>
     public static ShellLine? Read(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
@@ -42,7 +42,7 @@ internal sealed partial record ShellLine(IReadOnlyList<ShellWord[]> Commands, bo
             }
             else if (one == '\\' && quote != '\'')
             {
-                if (rest.IsEmpty)
+                if (rest.IsEmpty || rest[0] == '\n')
                 {
                     return null;
                 }
@@ -66,7 +66,7 @@ internal sealed partial record ShellLine(IReadOnlyList<ShellWord[]> Commands, bo
             {
                 End();
             }
-            else if (one is '<' or '>' or '{' or '}')
+            else if (one is '<' or '>' || (one is '{' or '}' && word is null && (rest.IsEmpty || LineCharacters.Contains(rest[0]))))
             {
                 End();
                 words.Add(new ShellWord(one.ToString(), IsPlain: false));
@@ -79,7 +79,7 @@ internal sealed partial record ShellLine(IReadOnlyList<ShellWord[]> Commands, bo
             }
             else
             {
-                isPlain &= one is not ('$' or '*' or '?' or '[') && (one != '#' || word is not null);
+                isPlain &= one is not ('$' or '*' or '?' or '[' or '{' or '}') && (one != '#' || word is not null);
                 Add(one == '~' && word is null && (rest.IsEmpty || rest[0] is '/' or ' ' or '\t') ? home : one.ToString());
             }
         }
@@ -104,17 +104,20 @@ internal sealed partial record ShellLine(IReadOnlyList<ShellWord[]> Commands, bo
 
     /// <summary>
     /// A quoted word may be a command line of its own (<c>sh -c 'cat x'</c>), and is then read again, unless it is a full path with a space in it
-    /// that no option such as <c>-c</c> takes for a command.
+    /// that no word before it, such as <c>-c</c>, takes for a command.
     /// </summary>
     public static bool IsLine(ShellWord[] words, int index)
     {
         string text = words[index].Text;
         return text.Length > 1 && text.AsSpan().ContainsAny(LineCharacters)
-            && (text[0] is not ('/' or '~') || text.AsSpan().ContainsAny(Breaks) || (index > 0 && TakesLine().IsMatch(words[index - 1].Text)));
+            && (text[0] is not ('/' or '~') || text.AsSpan().ContainsAny(Breaks) || words[..index].Any(TakesLine));
     }
 
-    [GeneratedRegex(@"\A(?:-[A-Za-z]*[cS]|eval)\z", RegexOptions.CultureInvariant)]
-    private static partial Regex TakesLine();
+    /// <summary>The word after it is a command line, whatever the program: <c>su -lc x</c>, <c>eval x</c>.</summary>
+    public static bool TakesLine(ShellWord word) => LineOption().IsMatch(word.Text);
+
+    [GeneratedRegex(@"\A(?:-[A-Za-z]*[cS]|--command|--split-string|eval|trap)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LineOption();
 
     [GeneratedRegex(@"\G\$(?:HOME(?![A-Za-z0-9_])|\{HOME\})", RegexOptions.CultureInvariant)]
     private static partial Regex HomeVariable();

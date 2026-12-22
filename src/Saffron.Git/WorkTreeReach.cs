@@ -44,7 +44,7 @@ internal static partial class WorkTreeReach
             string word = words[index].Text;
             bool isOperator = word is "<" or ">" or "{" or "}";
             leading = isOperator || (leading && Assignment().IsMatch(word));
-            if (LoadsFrom(word, top, trees) || (ShellLine.IsLine(words, index) ? CommandReaches(word, trees) : WordNames(word, leading, top, trees)))
+            if (LoadsFrom(word, top, trees) || (ShellLine.IsLine(words, index) ? CommandReaches(word, trees) : WordNames(word, leading, top, trees) || LaterPathReaches(word, top, trees)))
             {
                 return true;
             }
@@ -52,6 +52,10 @@ internal static partial class WorkTreeReach
 
         return false;
     }
+
+    /// <summary>One quoted word may be a command line for a program Saffron does not know: <c>x '/usr/bin/env /proj/y'</c>.</summary>
+    private static bool LaterPathReaches(string word, string top, AgentTrees trees) =>
+        word.Split([' ', '\t']).Skip(1).Any(part => part is ['/' or '~', ..] && WordReaches(part, top, trees));
 
     /// <summary>
     /// A program setting's value that is not a filter's: as <see cref="CommandReaches"/>, or <see cref="SshCommand"/>'s reading of one <c>ssh</c>

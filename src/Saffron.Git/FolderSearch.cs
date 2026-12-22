@@ -55,7 +55,7 @@ internal static partial class FolderSearch
             {
                 string program = Path.GetFileName(texts[index]);
                 ReadOnlySpan<string> rest = texts.AsSpan(index + 1);
-                CodeFrom found = ShellLine.IsLine(words, index) ? Find(texts[index], starts: false) : CodeFrom.Nowhere;
+                CodeFrom found = ShellLine.IsLine(words, index) ? Find(texts[index], starts: index > 0 && ShellLine.TakesLine(words[index - 1])) : CodeFrom.Nowhere;
                 if (found != CodeFrom.Nowhere || (Python().IsMatch(program) && PythonTakes(rest)))
                 {
                     return found != CodeFrom.Nowhere ? found : CodeFrom.PythonPath;
