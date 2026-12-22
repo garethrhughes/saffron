@@ -1,10 +1,11 @@
 using System.Globalization;
+using System.Text;
 using Saffron.Core.Commands;
 
 namespace Saffron.Sandbox;
 
-/// <summary>A process holding a socket: whether it shares Saffron's mount namespace, and its program name (<c>comm</c>), raw.</summary>
-internal readonly record struct SocketOwner(bool InOurMountNamespace, string Command);
+/// <summary>A process holding a socket: whether it shares Saffron's mount namespace, its program name (<c>comm</c>), raw, and its id.</summary>
+internal readonly record struct SocketOwner(bool InOurMountNamespace, string Command, uint Process);
 
 /// <summary>Who holds a socket, by its own inode; a test stands in for it (infosec N-1).</summary>
 internal interface IProcessTable
@@ -14,6 +15,9 @@ internal interface IProcessTable
     /// <see cref="SandboxStartException"/> (<see cref="SandboxReasons.HostSocketUnsafe"/>) when the processes cannot be read.
     /// </summary>
     IReadOnlyList<SocketOwner> OwnersOf(uint socketInode);
+
+    /// <summary>What the process is, by its command line, for the user's row (issue #31); <see cref="SocketHolderKind.Program"/> when it cannot be read.</summary>
+    SocketHolderKind KindOf(uint process);
 }
 
 /// <summary>
@@ -35,6 +39,26 @@ internal sealed class SystemProcessTable(string proc = "/proc", Func<string, IEn
         return _owners.TryGetValue(socketInode, out List<SocketOwner>? owners) ? owners : [];
     }
 
+    /// <summary>The most of a command line read: what tells a .NET server is at its start.</summary>
+    private const int MostOfCommandLine = 16 * 1024;
+
+    public SocketHolderKind KindOf(uint process)
+    {
+        try
+        {
+            using FileStream file = File.OpenRead(Path.Combine(proc, process.ToString(CultureInfo.InvariantCulture), "cmdline"));
+            byte[] start = new byte[MostOfCommandLine];
+            int length = file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+
+            // Each argument ends with a NUL. It may hold a secret: nothing of it is kept or shown.
+            return DotnetPrograms.KindOf(Encoding.UTF8.GetString(start, 0, length).TrimEnd('\0').Split('\0'));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return SocketHolderKind.Program;
+        }
+    }
+
     private Dictionary<uint, List<SocketOwner>> Read()
     {
         string ours = LinkOf(Path.Combine(proc, "self", "ns", "mnt")) ?? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
@@ -43,7 +67,7 @@ internal sealed class SystemProcessTable(string proc = "/proc", Func<string, IEn
         {
             foreach (string process in (list ?? Directory.EnumerateDirectories)(proc))
             {
-                if (!uint.TryParse(Path.GetFileName(process), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                if (!uint.TryParse(Path.GetFileName(process), NumberStyles.None, CultureInfo.InvariantCulture, out uint id))
                 {
                     continue;
                 }
@@ -56,7 +80,7 @@ internal sealed class SystemProcessTable(string proc = "/proc", Func<string, IEn
                     continue;
                 }
 
-                SocketOwner owner = new(string.Equals(theirs, ours, StringComparison.Ordinal), command);
+                SocketOwner owner = new(string.Equals(theirs, ours, StringComparison.Ordinal), command, id);
                 foreach (uint socket in held)
                 {
                     if (!owners.TryGetValue(socket, out List<SocketOwner>? each))

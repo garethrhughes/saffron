@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Saffron.Core.Commands;
 
 /// <summary>
@@ -226,12 +228,17 @@ public sealed class SandboxStartException : Exception
     public string Reason { get; }
 
     /// <summary>
-    /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>), when it is in
-    /// Saffron's own mount namespace; null when not known. For <see cref="SandboxReasons.GitFolderUnsafe"/>: the path of the
-    /// <c>.git</c> at fault, below the working folder. Shown to the user only (<see cref="SandboxMessages.For(string, string?)"/>):
-    /// never logged, never in what the agent is told.
+    /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>); null when not
+    /// known. For <see cref="SandboxReasons.GitFolderUnsafe"/>: the path of the <c>.git</c> at fault, below the working folder.
+    /// Shown to the user only (<see cref="SandboxMessages.For(string, RefusalDetail?)"/>): never logged, never in what the agent is told.
     /// </summary>
     public string? HeldBy { get; init; }
+
+    /// <summary>For <see cref="SandboxReasons.HostSocketUnsafe"/>: which socket, when one is at fault (issue #31). For the user only, as <see cref="HeldBy"/>.</summary>
+    public HostSocketAtFault? Socket { get; init; }
+
+    /// <summary>What only the user is told; null when there is nothing more than the reason.</summary>
+    public RefusalDetail? Detail => HeldBy is null && Socket is null ? null : new RefusalDetail(HeldBy, Socket);
 }
 
 /// <summary>
@@ -371,12 +378,12 @@ public static class SandboxMessages
     private const string HostSocketUnsafeText =
         "Saffron didn't run this command: it couldn't be sure of keeping it from other programs' sockets on this computer. Other commands may still run, and this one can be tried again. If it is refused again, don't keep trying in this turn; the file tools still work.";
 
-    /// <summary>PLACEHOLDER wording (issue #66): the row's, on either side of the program's name.</summary>
-    private const string HostSocketHeldText =
-        "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. It is held by ";
+    /// <summary>PLACEHOLDER wording (issues #31 and #66): the row's, before what is known of the socket at fault.</summary>
+    private const string HostSocketAtFaultText =
+        "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. ";
 
-    private const string HostSocketHeldTail =
-        ". Closing that program lets commands run again; until then other commands may be refused too. The file tools still work.";
+    /// <summary>PLACEHOLDER wording (issue #31): the row's, before the socket's name, which ends it.</summary>
+    private const string HostSocketNameText = " Until then other commands may be refused too. The file tools still work. The socket's name: ";
 
     /// <summary>The most characters of a program's name a refusal shows.</summary>
     public const int LongestProgramName = 32;
@@ -385,29 +392,66 @@ public static class SandboxMessages
     public const int LongestPlace = 120;
 
     /// <summary>
-    /// As <see cref="For(string)"/>; for a host socket held by a program Saffron could name (<paramref name="heldBy"/>), the
-    /// refusal names it, cleaned of hidden characters and cut to <see cref="LongestProgramName"/>, and says closing it lets
-    /// commands run again (infosec N-1, the owner's answer, 2026-12-15). For a git folder that could not be protected
-    /// (ADR 0081), <paramref name="heldBy"/> is its path: last, so nothing in it can pass for Saffron's own words.
+    /// As <see cref="For(string)"/>; for a git folder that could not be protected (ADR 0081), with its path,
+    /// <paramref name="heldBy"/>: last, so nothing in it can pass for Saffron's own words.
     /// </summary>
     public static string For(string reason, string? heldBy)
     {
         if (reason == SandboxReasons.GitFolderUnsafe && !string.IsNullOrEmpty(heldBy))
         {
-            // Cut first: half a character left by the cut is cleaned with the rest.
-            string place = heldBy.Length > LongestPlace ? heldBy[..(LongestPlace / 2)] + Elided + heldBy[^((LongestPlace / 2) - 1)..] : heldBy;
-            return GitFolderUnsafeText + GitFolderAtText + Text.HiddenCharacters.Replace(place);
+            return GitFolderUnsafeText + GitFolderAtText + Place(heldBy);
         }
 
-        if (reason != SandboxReasons.HostSocketUnsafe || string.IsNullOrEmpty(heldBy))
-        {
-            return For(reason);
-        }
-
-        string name = Text.HiddenCharacters.Replace(heldBy);
-        name = name.Length > LongestProgramName ? name[..LongestProgramName] : name;
-        return HostSocketHeldText + name + HostSocketHeldTail;
+        return For(reason);
     }
+
+    /// <summary>A path or a socket's name, cut in the middle to <see cref="LongestPlace"/>, each hidden character drawn as a mark.</summary>
+    private static string Place(string path) =>
+        // Cut first: half a character left by the cut is cleaned with the rest.
+        Text.HiddenCharacters.Replace(path.Length > LongestPlace ? path[..(LongestPlace / 2)] + Elided + path[^((LongestPlace / 2) - 1)..] : path);
+
+    /// <summary>
+    /// Issue #31: the row's words for a socket at fault: who holds it, what the user can do in that case, and last its name, so
+    /// nothing in it can pass for Saffron's own words. The program's is cleaned and cut to <see cref="LongestProgramName"/>.
+    /// PLACEHOLDER wording throughout.
+    /// </summary>
+    private static string ForSocket(HostSocketAtFault socket)
+    {
+        if (socket.TooMany is int count)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"Saffron didn't run this command: the folders it can see hold {count} sockets, and Saffron can keep a command from at most {socket.Most}. Programs can leave socket files behind: delete the ones in this project that no program uses, or close programs that hold others, then try again. The file tools still work. One of them: {Place(socket.Name)}");
+        }
+
+        if (socket.NameUnusable)
+        {
+            return "Saffron didn't run this command: a socket file in this project has a name Saffron can't use, so it couldn't keep the command from it. Close the program that uses it, if one does, and delete the file, then try again."
+                + HostSocketNameText + Place(socket.Name);
+        }
+
+        if (socket.Holder is not SocketHolder holder)
+        {
+            return HostSocketAtFaultText + "Saffron can't see which program holds it. If you know which one does, close it, then try again." + HostSocketNameText + Place(socket.Name);
+        }
+
+        string program = Text.HiddenCharacters.Replace(holder.Program);
+        program = program.Length > LongestProgramName ? program[..LongestProgramName] : program;
+        string held = string.Create(CultureInfo.InvariantCulture, $"It is held by {program} (process {holder.Process})");
+        string rest = (holder.Kind, socket.OtherHolders) switch
+        {
+            (SocketHolderKind.DotnetBuildServer, 0) => ", a .NET build server. Once it is idle, `dotnet build-server shutdown` from the same .NET SDK ends it; or close that program. Then try again.",
+            (SocketHolderKind.DotnetTestRun, 0) => ", part of a .NET test run. Wait for that run to end, or stop it; if it is over, close that program. Then try again.",
+            (_, 0) => ". Close that program, then try again.",
+            (_, 1) => " and 1 other process. Close them all, then try again.",
+            (_, int others) => string.Create(CultureInfo.InvariantCulture, $" and {others} other processes. Close them all, then try again."),
+        };
+        return HostSocketAtFaultText + held + rest + HostSocketNameText + Place(socket.Name);
+    }
+
+    /// <summary>What the user's row says of a refusal: as <see cref="For(string)"/>, with the detail only the user is told.</summary>
+    public static string For(string reason, RefusalDetail? detail) =>
+        reason == SandboxReasons.HostSocketUnsafe && detail?.Socket is HostSocketAtFault socket ? ForSocket(socket) : For(reason, detail?.HeldBy);
 
     public static string For(string reason) => reason switch
     {
@@ -464,12 +508,15 @@ public sealed class SelfTestListeners(IReadOnlyList<string> addresses, IDisposab
     public void Dispose() => lease?.Dispose();
 }
 
-/// <summary>The self-test's answer: null when commands may run, else one of <see cref="SandboxReasons"/>, with the program holding a host socket when known.</summary>
-public sealed record SandboxCheck(string? Reason, string? HeldBy)
+/// <summary>The self-test's answer: null when commands may run, else one of <see cref="SandboxReasons"/>, with what only the user is told of it.</summary>
+public sealed record SandboxCheck(string? Reason, RefusalDetail? Detail = null)
 {
+    /// <summary>The program holding a host socket, when known.</summary>
+    public string? HeldBy => Detail?.HeldBy;
+
     /// <summary>What the agent is told; null when commands may run. Never names a program: it goes to the provider.</summary>
     public string? Message => Reason is null ? null : SandboxMessages.For(Reason);
 
-    /// <summary>What the user's row says: the program named when one is known (decided on record, feature 0023 round 5); null when commands may run.</summary>
-    public string? ForUser => Reason is null ? null : SandboxMessages.For(Reason, HeldBy);
+    /// <summary>What the user's row alone says: the socket and the program named when known (feature 0023 round 5; issue #31); null when it says no more than <see cref="Message"/>.</summary>
+    public string? ForUserOnly => Reason is null || Detail is null ? null : SandboxMessages.For(Reason, Detail);
 }

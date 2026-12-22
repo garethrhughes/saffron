@@ -94,7 +94,8 @@ public sealed class SelfTestSocketProbeTests : IDisposable
         CommandResult first = await running;
         CommandResult after = await BesideAsync();
 
-        (beside.SandboxFailure, beside.HeldBy, beside.ForModel).ShouldBe((SandboxReasons.HostSocketUnsafe, null, SandboxMessages.For(SandboxReasons.HostSocketUnsafe)));
+        (beside.SandboxFailure, beside.HeldBy, beside.ForModel).ShouldBe((SandboxReasons.HostSocketUnsafe, "python3", SandboxMessages.For(SandboxReasons.HostSocketUnsafe)));
+        beside.Detail!.Socket!.Name.ShouldBe(".saffron-self-test-0123456789abcdef.sock");
         (first.SandboxFailure, first.ExitCode).ShouldBe((null, 0), first.ForModel);
         (after.SandboxFailure, after.Kept).ShouldBe((null, "ran\n"), after.ForModel);
     }

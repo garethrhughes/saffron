@@ -32,7 +32,7 @@ public sealed class ProcessTableTests : IDisposable
         Process(100, Ours, "python3", 9001);
         Process(200, Theirs, "chromium", 9001, 9002);
 
-        new SystemProcessTable(_proc).OwnersOf(9001).ShouldBe([new SocketOwner(true, "python3"), new SocketOwner(false, "chromium")], ignoreOrder: true);
+        new SystemProcessTable(_proc).OwnersOf(9001).ShouldBe([new SocketOwner(true, "python3", 100), new SocketOwner(false, "chromium", 200)], ignoreOrder: true);
     }
 
     [Fact]
@@ -88,6 +88,48 @@ public sealed class ProcessTableTests : IDisposable
         _ = table.OwnersOf(9003);
 
         listed.ShouldBe(1);
+    }
+
+    // --- what a holder is, for the user's row (issue #31)
+
+    public static TheoryData<SocketHolderKind, string[]> CommandLines => new()
+    {
+        // As seen on this machine, SDK 11.0.101.
+        { SocketHolderKind.DotnetBuildServer, ["/home/u/.dotnet/sdk/11.0.101/MSBuild", "/nologo", "/nodemode:8"] },
+        { SocketHolderKind.DotnetBuildServer, ["/home/u/.dotnet/sdk/11.0.101/Roslyn/bincore/VBCSCompiler", "-pipename:atyd"] },
+        { SocketHolderKind.DotnetBuildServer, ["/usr/bin/dotnet", "/usr/lib/dotnet/sdk/9.0.1/MSBuild.dll", "/nologo", "/nodemode:1", "/nodeReuse:true"] },
+        { SocketHolderKind.DotnetBuildServer, ["dotnet", "exec", "/usr/lib/dotnet/sdk/9.0.1/Roslyn/bincore/VBCSCompiler.dll", "-pipename:x"] },
+        { SocketHolderKind.DotnetBuildServer, ["dotnet", "exec", "--depsfile", "/x/rzc.deps.json", "/x/rzc.dll", "server", "-p", "x"] },
+        { SocketHolderKind.DotnetTestRun, ["dotnet", "test", "--solution", "/w/a.slnx"] },
+        { SocketHolderKind.DotnetTestRun, ["/usr/bin/dotnet", "exec", "--runtimeconfig", "/w/a.json", "/w/testhost.dll", "--port", "1"] },
+        { SocketHolderKind.DotnetTestRun, ["/w/bin/A.Tests", "--server", "dotnettestcli", "--dotnet-test-pipe", "/tmp/x"] },
+
+        // Not a server: no such command ends it, or it is only named in what another program was given.
+        { SocketHolderKind.Program, ["/home/u/.dotnet/sdk/11.0.101/MSBuild", "a.slnx", "/nodemode:2"] },
+        { SocketHolderKind.Program, ["dotnet", "/usr/lib/dotnet/sdk/9.0.1/MSBuild.dll", "a.slnx"] },
+        { SocketHolderKind.Program, ["dotnet", "run", "MSBuild.dll", "/nodemode:1"] },
+        { SocketHolderKind.Program, ["dotnet", "/w/server.dll", "test"] },
+        { SocketHolderKind.Program, ["vim", "/x/VBCSCompiler.dll"] },
+        { SocketHolderKind.Program, ["dotnet"] },
+        { SocketHolderKind.Program, [""] },
+        { SocketHolderKind.Program, [] },
+    };
+
+    [Theory]
+    [MemberData(nameof(CommandLines))]
+    public void A_dotnet_build_server_and_test_run_are_known_by_their_command_line(SocketHolderKind kind, string[] arguments)
+    {
+        Self(Ours);
+        Process(100, Ours, "any", 9001);
+        File.WriteAllText(Path.Combine(_proc, "100", "cmdline"), string.Concat(arguments.Select(argument => argument + "\0")));
+
+        new SystemProcessTable(_proc).KindOf(100).ShouldBe(kind);
+    }
+
+    [Fact]
+    public void A_process_whose_command_line_cannot_be_read_is_only_a_program()
+    {
+        new SystemProcessTable(_proc).KindOf(100).ShouldBe(SocketHolderKind.Program);
     }
 
     private static IEnumerable<string> PartWay(string folder)

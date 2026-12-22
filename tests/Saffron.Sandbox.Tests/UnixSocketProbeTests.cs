@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
 using Saffron.Testing;
 using Shouldly;
@@ -170,6 +171,10 @@ public sealed class UnixSocketProbeTests : IDisposable
             // The name is the user's, kept apart; what the agent is told never carries it (round 5).
             (result.SandboxFailure, result.HeldBy).ShouldBe((SandboxReasons.HostSocketUnsafe, "python3"));
             result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+
+            // Issue #31: the row says which socket, by the name it was made with, and which process.
+            result.Detail!.Socket.ShouldBe(new HostSocketAtFault(Path.Combine(staging, "bound.sock")) { Holder = new SocketHolder("python3", (uint)_helpers.Single().Id, SocketHolderKind.Program) });
+            result.ForUserOnly!.ShouldEndWith("/bound.sock");
         }
         finally
         {
@@ -332,6 +337,87 @@ public sealed class UnixSocketProbeTests : IDisposable
         await HelperAsync("bwrap", "--unshare-net", "--die-with-parent", "--bind", "/", "/", "python3", "-c", ListenAtFirstArgument, path);
 
         Refused(await ConnectAsync(path));
+    }
+
+    // Issue #31: may a socket file nothing listens on be left uncovered? No: these two are why, with the container's socket above.
+
+    [Fact]
+    public async Task A_datagram_socket_which_never_listens_cannot_be_connected_to()
+    {
+        string path = Path.Combine(_rig.Work, "datagram.sock");
+        Socket socket = new(AddressFamily.Unix, SocketType.Dgram, ProtocolType.Unspecified);
+        _listening.Add(socket);
+        socket.Bind(new UnixDomainSocketEndPoint(path));
+
+        Refused(await _rig.ShAsync(
+            "python3 -c \"import socket,sys\ns=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)\ntry:\n  s.connect(sys.argv[1]); print('CONNECTED')\nexcept OSError as e: print('refused', e.errno)\" '" + path + "'"));
+    }
+
+    [Fact]
+    public async Task A_server_that_starts_again_over_its_left_over_socket_file_after_the_look_cannot_be_connected_to()
+    {
+        // The file has no listener in any list when Saffron looks; it is covered all the same, by its name, and so is the socket
+        // the program then makes there before bwrap mounts. Left uncovered, the command would reach it.
+        string path = Path.Combine(_rig.Work, "server.sock");
+        LeaveFileAt(path);
+        LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System))
+        {
+            GitFoldersHeld = () =>
+            {
+                File.Delete(path);
+                Listen(path);
+            },
+        };
+
+        CommandResult result = await new CommandRunner(sandbox, NullLogger.Instance).RunAsync(
+            _rig.Policy, "python3 -c \"import socket\ns=socket.socket(socket.AF_UNIX)\ntry:\n  s.connect('server.sock'); print('CONNECTED')\nexcept OSError as e: print('refused', e.errno)\"",
+            _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        Refused(result);
+    }
+
+    /// <summary>A socket file whose socket has closed, as a program that ends without removing it leaves.</summary>
+    private static void LeaveFileAt(string path)
+    {
+        // Closed by its handle: .NET's Socket removes the file of one it bound when it is disposed.
+        using Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(path + ".made"));
+        File.Move(path + ".made", path);
+    }
+
+    [Fact]
+    public async Task More_left_over_socket_files_than_can_be_covered_refuse_the_command_and_the_row_says_how_many()
+    {
+        for (int index = 0; index <= HostSockets.MostCovers; index++)
+        {
+            LeaveFileAt(Path.Combine(_rig.Work, $"{index:D4}.sock"));
+        }
+
+        CapturingLogger<LinuxCommandSandbox> log = new();
+        CommandRunner runner = new(new LinuxCommandSandbox(log, TestRunner.Sources(HostSocketSources.System)), NullLogger.Instance);
+
+        CommandResult result = await runner.RunAsync(_rig.Policy, "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+        HostSocketAtFault socket = result.Detail!.Socket!;
+        socket.Name.ShouldBe(Path.Combine(_rig.Work, "0000.sock"));
+        socket.TooMany!.Value.ShouldBeGreaterThan(HostSockets.MostCovers);
+        socket.Most.ShouldBe(HostSockets.MostCovers);
+        string said = log.Entries.Single(entry => entry.Id.Id == 7007).Message;
+        said.ShouldMatch($@"^Command refused over the host's sockets: host_socket_unsafe; \d+ listed, \d+ listening, {socket.TooMany} placed to cover$");
+    }
+
+    [Fact]
+    public async Task A_left_over_socket_file_in_the_project_with_a_name_saffron_cannot_use_is_named_on_the_row()
+    {
+        string path = Path.Combine(_rig.Work, "a\nb.sock");
+        LeaveFileAt(path);
+
+        CommandResult result = await _rig.ShAsync("echo ran");
+
+        result.Detail!.Socket.ShouldBe(new HostSocketAtFault(path) { NameUnusable = true });
+        result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
+        result.ForUserOnly!.ShouldEndWith("/a\uFFFDb.sock");
     }
 
     [Fact]

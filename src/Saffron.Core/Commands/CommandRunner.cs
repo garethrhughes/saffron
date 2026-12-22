@@ -24,8 +24,14 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     /// </summary>
     public bool StatusUnknown => ExitCode is null && !TimedOut && SandboxFailure is null;
 
-    /// <summary>For a refusal for a host socket: the program holding it, for the user's row only; never in <see cref="ForModel"/>.</summary>
-    public string? HeldBy { get; init; }
+    /// <summary>For a refusal: what only the user's row says of it (the host socket and its program, a git folder's place); never in <see cref="ForModel"/>.</summary>
+    public RefusalDetail? Detail { get; init; }
+
+    /// <summary>The program holding the host socket, or the git folder's place; null when not known.</summary>
+    public string? HeldBy => Detail?.HeldBy;
+
+    /// <summary>For a refusal with a <see cref="Detail"/>: the row's words; null when it says no more than <see cref="ForModel"/>.</summary>
+    public string? ForUserOnly => SandboxFailure is null || Detail is null ? null : SandboxMessages.For(SandboxFailure, Detail);
 
     /// <summary>Every character the command wrote, kept or not: the record's length (review m2).</summary>
     public long TotalCharacters { get; init; }
@@ -386,10 +392,10 @@ public sealed partial class CommandRunner
     {
         long started = Stopwatch.GetTimestamp();
         string? reason = _sandbox is null ? SandboxReasons.UnsupportedPlatform : _sandbox.Unavailable();
-        string? heldBy = null;
+        RefusalDetail? detail = null;
         if (reason is null)
         {
-            (reason, heldBy) = await ProbeAsync(_sandbox!, probe, hiddenFile).ConfigureAwait(false);
+            (reason, detail) = await ProbeAsync(_sandbox!, probe, hiddenFile).ConfigureAwait(false);
         }
 
         // One self-test of a key runs at a time, and its count and time are read only once it is done, so neither needs a lock.
@@ -417,10 +423,10 @@ public sealed partial class CommandRunner
             SelfTestFailedWith(_logger, reason, milliseconds);
         }
 
-        return new SandboxCheck(reason, heldBy);
+        return new SandboxCheck(reason, detail);
     }
 
-    private async Task<(string? Reason, string? HeldBy)> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
+    private async Task<(string? Reason, RefusalDetail? Detail)> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         // Feature 0025, AC-12: a self-test with registry access runs through its own proxy and forwarder, as a command would.
         (probe, RegistryProxy? proxy) = WithRegistry(probe, isSelfTest: true);
@@ -437,7 +443,7 @@ public sealed partial class CommandRunner
     /// <summary>Issue #63: out of time with no probe failed says that the computer is slow, not that the sandbox cannot work.</summary>
     internal static bool RanOutOfTime(int? exit, string output) => exit is null && !output.Contains(SelfTestFail, StringComparison.Ordinal);
 
-    private async Task<(string? Reason, string? HeldBy)> ProbedAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
+    private async Task<(string? Reason, RefusalDetail? Detail)> ProbedAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         // Host sockets, made first so the probe's mounts cover them, that it must fail to reach (ADR 0067, point 2).
         SelfTestListeners listeners;
@@ -467,11 +473,11 @@ public sealed partial class CommandRunner
             probes = [SelfTestRegistryMark, .. probes];
         }
 
-        (string output, ControlText control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
+        (string output, ControlText control, int? exit, string? failure, RefusalDetail? detail) = await StartAndReadAsync(
             sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestLimit, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)
         {
-            return (failure, heldBy);
+            return (failure, detail);
         }
 
         if (exit == 0 && output.Contains(SelfTestOk, StringComparison.Ordinal) && output.EndsWith("\n" + SelfTestEnd + "\n", StringComparison.Ordinal)
@@ -534,11 +540,11 @@ public sealed partial class CommandRunner
         ControlText control;
         int? exit;
         string? failure;
-        string? heldBy;
+        RefusalDetail? detail;
         bool byItself = false;
         try
         {
-            (_, control, exit, failure, heldBy) = await StartAndReadAsync(
+            (_, control, exit, failure, detail) = await StartAndReadAsync(
                 _sandbox, policy, Arguments(start, fallback, command), timeout,
                 chunk =>
                 {
@@ -561,7 +567,7 @@ public sealed partial class CommandRunner
         if (failure is not null)
         {
             CommandFailedToStart(_logger, failure, milliseconds);
-            return Refused(failure, heldBy);
+            return Refused(failure, detail);
         }
 
         bool timedOut = exit is null;
@@ -674,9 +680,9 @@ public sealed partial class CommandRunner
             .OrderBy(around => around.Length)
             .FirstOrDefault() ?? policy.WorkingDirectory;
 
-    /// <summary>A refusal: what the agent is told is plain; the program holding a host socket is kept apart, for the user's row.</summary>
-    private static CommandResult Refused(string reason, string? heldBy = null) =>
-        new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason) { HeldBy = heldBy };
+    /// <summary>A refusal: what the agent is told is plain; the detail (a host socket and its program) is kept apart, for the user's row.</summary>
+    private static CommandResult Refused(string reason, RefusalDetail? detail = null) =>
+        new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason) { Detail = detail };
 
     /// <summary>
     /// The command's exit code (feature 0028, round 5; ADR 0079): the process's, unless it is 0, which a status line on the control
@@ -695,7 +701,7 @@ public sealed partial class CommandRunner
     /// <paramref name="timeout"/> runs from the first start's end: the time Saffron takes to look at the host for it is not the
     /// command's. That of any start after it is, so starting again is bounded by it, and a stop or its end makes no other start.
     /// </summary>
-    private async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy)> StartAndReadAsync(
+    private async Task<(string Output, ControlText Control, int? Exit, string? Failure, RefusalDetail? Detail)> StartAndReadAsync(
         ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
     {
         using CancellationTokenSource clock = new(Timeout.InfiniteTimeSpan, Time);
@@ -703,11 +709,11 @@ public sealed partial class CommandRunner
         string? before = null;
         for (int start = 1; ; start++)
         {
-            (string output, ControlText control, int? exit, string? failure, string? heldBy, string? stoppedAt) =
+            (string output, ControlText control, int? exit, string? failure, RefusalDetail? detail, string? stoppedAt) =
                 await StartedOnceAsync(sandbox, policy, arguments, live, limit, start == 1 ? () => clock.CancelAfter(timeout) : null, cancellationToken).ConfigureAwait(false);
             if (stoppedAt is null || string.Equals(stoppedAt, before, StringComparison.Ordinal))
             {
-                return (output, control, exit, failure, heldBy);
+                return (output, control, exit, failure, detail);
             }
 
             if (start == MostStarts)
@@ -721,8 +727,8 @@ public sealed partial class CommandRunner
     }
 
     /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
-    /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, the program holding a host socket it refused for, and the closed host socket it stopped at before the program ran.</returns>
-    private static async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy, string? StoppedAt)> StartedOnceAsync(
+    /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, what only the user is told of it, and the closed host socket it stopped at before the program ran.</returns>
+    private static async Task<(string Output, ControlText Control, int? Exit, string? Failure, RefusalDetail? Detail, string? StoppedAt)> StartedOnceAsync(
         ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, Action<string>? live, CancellationTokenSource limit, Action? started, CancellationToken cancellationToken)
     {
         ISandboxProcess process;
@@ -739,7 +745,7 @@ public sealed partial class CommandRunner
         }
         catch (SandboxStartException problem)
         {
-            return (string.Empty, new ControlText(), null, problem.Reason, problem.HeldBy, null);
+            return (string.Empty, new ControlText(), null, problem.Reason, problem.Detail, null);
         }
 
         started?.Invoke();
