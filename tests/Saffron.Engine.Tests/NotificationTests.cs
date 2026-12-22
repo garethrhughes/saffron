@@ -437,11 +437,11 @@ public sealed class NotificationTests : IAsyncDisposable
     {
         // The card is shown before the request is stored: its answer can be given, and withdraw, before the notification is sent.
         TaskCompletionSource asking = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<bool> on = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fixture.NotificationsOn = () =>
+        TaskCompletionSource letGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Signals.BeforeNotification = () =>
         {
             asking.TrySetResult();
-            return on.Task;
+            return letGo.Task;
         };
         await _fixture.StartAsync();
         TurnGate gate = new();
@@ -453,7 +453,7 @@ public sealed class NotificationTests : IAsyncDisposable
         await asking.Task.WaitAsync(Patience.Limit, Token);
 
         (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
-        on.SetResult(true);
+        letGo.SetResult();
         await SettledAsync();
 
         Notifier.Sent.ShouldBeEmpty();
@@ -504,15 +504,14 @@ public sealed class NotificationTests : IAsyncDisposable
     [Fact]
     public async Task Turned_off_nothing_is_sent_and_turned_on_again_the_next_one_is()
     {
-        bool on = false;
-        _fixture.NotificationsOn = () => Task.FromResult(on);
         await _fixture.StartAsync();
+        await _fixture.Engine.RunSettings.SetNotificationsAsync(false, Token);
         _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
         ThreadId thread = await _fixture.StartThreadAsync();
         await SettledAsync();
         Notifier.Sent.ShouldBeEmpty();
 
-        on = true;
+        await _fixture.Engine.RunSettings.SetNotificationsAsync(true, Token);
         _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
         await Threads.SendAsync(thread, "Again", Token);
         await SettledAsync();
@@ -521,9 +520,24 @@ public sealed class NotificationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_switch_that_cannot_be_read_sends_nothing_and_leaves_the_thread_unharmed()
+    public async Task A_stored_switch_that_cannot_be_read_sends_nothing()
     {
-        _fixture.NotificationsOn = () => throw new InvalidOperationException("The store is closing.");
+        await _fixture.StartAsync();
+        await _fixture.Store.WriteAsync(new WriteCommand([new SetSetting("notifications.enabled", "maybe", _fixture.Time.GetUtcNow())], Flush: true), Token);
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
+
+        await _fixture.StartThreadAsync();
+        await SettledAsync();
+
+        _fixture.Column("SELECT state FROM thread").ShouldBe(["done"]);
+        Notifier.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_notification_that_fails_on_its_way_is_not_sent_and_leaves_the_thread_unharmed()
+    {
+        _fixture.Signals.BeforeNotification = () => throw new InvalidOperationException("The desktop is gone.");
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(Asking(FakeAsk.Command("c1", Npm)));
         ThreadId thread = await _fixture.StartThreadAsync();
@@ -706,7 +720,7 @@ public sealed class NotificationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Turning_the_switch_off_takes_down_every_notification_and_the_next_one_still_goes_out()
+    public async Task Turning_the_switch_off_takes_down_every_notification_and_turned_on_again_the_next_one_goes_out()
     {
         ThreadId first = await FinishedAsync();
         _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
@@ -714,8 +728,9 @@ public sealed class NotificationTests : IAsyncDisposable
         await SettledAsync();
         Notifier.Showing.Count.ShouldBe(2);
 
-        _fixture.Engine.WithdrawNotifications();
+        await _fixture.Engine.RunSettings.SetNotificationsAsync(false, Token);
         Notifier.Showing.ShouldBeEmpty();
+        await _fixture.Engine.RunSettings.SetNotificationsAsync(true, Token);
 
         _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
         await Threads.SendAsync(first, "Again", Token);
@@ -724,17 +739,56 @@ public sealed class NotificationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_switch_the_store_refuses_to_turn_off_leaves_what_is_up()
+    {
+        await FinishedAsync();
+        _store!.FailWrite = command => command.Ops.Any(op => op is SetSetting { Key: "notifications.enabled" });
+
+        await Should.ThrowAsync<StoreWriteException>(() => _fixture.Engine.RunSettings.SetNotificationsAsync(false, Token));
+
+        Notifier.Showing.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_on_its_way_as_the_switch_is_turned_off_is_not_left_up(bool pastTheSwitch)
+    {
+        await _fixture.StartAsync();
+        void TurnOff() => Patience.Block(_fixture.Engine.RunSettings.SetNotificationsAsync(false, Token), "the switch was turned off", Token);
+        if (pastTheSwitch)
+        {
+            Notifier.BeforeSend = (_, _) => TurnOff();
+        }
+        else
+        {
+            _fixture.Signals.BeforeNotification = () =>
+            {
+                TurnOff();
+                return Task.CompletedTask;
+            };
+        }
+
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
+        await _fixture.StartThreadAsync();
+        await SettledAsync();
+
+        Notifier.Sent.Count.ShouldBe(pastTheSwitch ? 1 : 0);
+        Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Quitting_takes_down_every_notification_and_one_still_on_its_way_is_not_sent()
     {
         // Infosec over stream C, M-1: a later run may not be able to take it away, and it would outlive a deleted thread.
         await FinishedAsync();
         TaskCompletionSource asking = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<bool> on = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource letGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fixture.NotificationsOn = () =>
+        _fixture.Signals.BeforeNotification = () =>
         {
             asking.TrySetResult();
-            return on.Task;
+            return letGo.Task;
         };
         Notifier.OnClose = () => closing.TrySetResult();
         _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
@@ -748,7 +802,7 @@ public sealed class NotificationTests : IAsyncDisposable
         }
         finally
         {
-            on.SetResult(true);
+            letGo.SetResult();
         }
 
         await closed.WaitAsync(Patience.Limit, Token);

@@ -5,6 +5,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
+using Saffron.Core.Hosting;
 using Saffron.Core.Notifications;
 using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Files;
@@ -81,6 +82,13 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
 
         Gtk4Stylesheet.Load(Gtk4Stylesheet.Build(StylesheetFor(palette)), error => StylesheetRejected(logger, error));
         chrome.Attach(window);
+        if (_services.GetService<SaffronEngine>() is { } engine)
+        {
+            // Feature 0037, AC-4: a keychain unlocked in another program tells Saffron nothing, so a queue it holds looks again when the
+            // user comes back. It returns at once, looks off this thread, never prompts and never throws. A fixture may have no engine.
+            chrome.FocusGained = () => _ = engine.LookAgainForQueueAsync();
+        }
+
         keyboard.Attach(window);
         folders.Attach(window, page.Dispatcher);
 

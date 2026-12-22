@@ -14,8 +14,8 @@ internal sealed partial class ThreadEngine
 {
     private long _notifications;
 
-    /// <summary>The switch in Settings (ADR 0077 point 16), read before each notification; at the merge with stream A it reads the run settings.</summary>
-    public Func<CancellationToken, Task<bool>> NotificationsOn { get; init; } = static _ => Task.FromResult(true);
+    /// <summary>The switch in Settings (ADR 0077 point 16), read before each notification.</summary>
+    private bool NotificationsOn => SavedRunSettings.NotificationsOn;
 
     /// <summary>What a thread's new state owes the user, reserved under its lock.</summary>
     /// <param name="Id">The notification to send, or null when the state sends none.</param>
@@ -57,9 +57,17 @@ internal sealed partial class ThreadEngine
 #pragma warning disable CA1031 // A notification is an extra: whatever goes wrong with one, the thread's own work goes on.
         try
         {
-            if (owed.Id is string id && await NotificationsOn(CancellationToken.None).ConfigureAwait(false) && IsStillOwed(entry, id, out string? title))
+            if (owed.Id is string id)
             {
-                notifier.Send(thread, id, owed.Kind, title);
+                if (Signals.BeforeNotification is Func<Task> before)
+                {
+                    await before().ConfigureAwait(false);
+                }
+
+                if (NotificationsOn && IsStillOwed(entry, id, out string? title))
+                {
+                    notifier.Send(thread, id, owed.Kind, title);
+                }
             }
         }
         catch (Exception failure)
@@ -151,8 +159,11 @@ internal sealed partial class ThreadEngine
         Withdraw(entry, opened);
     }
 
-    /// <summary>Takes down every thread's notification: the user turned them off.</summary>
-    public void WithdrawNotifications()
+    /// <summary>
+    /// Takes down every thread's notification: the user turned them off (ADR 0077 point 16). The switch is off already, so one on its
+    /// way is not sent, or, past its look at the switch, comes after its withdrawal and is not shown.
+    /// </summary>
+    private void WithdrawNotifications()
     {
         foreach (ThreadEntry entry in catalog.All())
         {

@@ -56,9 +56,6 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public RecordingNotifier Notifier { get; } = new();
 
-    /// <summary>The notifications switch (feature 0037, AC-14): what a read of it gives. On, unless a test changes it.</summary>
-    public Func<Task<bool>> NotificationsOn { get; set; } = static () => Task.FromResult(true);
-
     /// <summary>Git in memory (feature 0004, section 8.3); kept across restarts, as the user's repositories are.</summary>
     public FakeGitTool Git { get; } = new() { MakesFolders = true };
 
@@ -175,7 +172,6 @@ public sealed class EngineFixture : IAsyncDisposable
             BridgeHub = Hub,
             Processes = Processes,
             Notifier = Notifier,
-            NotificationsOn = _ => NotificationsOn(),
             Changes = Changes,
             CommandSandbox = CommandSandbox,
             AppArmorRestrictsUserNamespaces = () => AppArmorRestricts,

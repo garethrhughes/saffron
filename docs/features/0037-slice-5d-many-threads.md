@@ -126,7 +126,7 @@ finished or failed, and clicking it opens the thread.
 ## Tests
 
 Write each test first, see it fail, then build. Tests wait on signals, never on time (ADR 0056). New `EngineSignals`: `QueuePassEnded` (one pass
-of the loop is over, whatever it did; called last) and `BeforeSlotClaim` (a start is about to claim; the engine waits for the task).
+of the loop is over, whatever it did; called last) and `BeforeSlotClaim` (a start is about to claim; the engine waits for the task). At the merge of A and C: `BeforeNotification`.
 
 - **Engine**, on a real SQLite file and the fake provider, whose turns end when the test says: AC-1 to AC-11, AC-14 with a recording notifier.
 - **`RunSlots` alone:** claims, releases, order, a cap raised and lowered, and many concurrent claims never passing the cap.
@@ -164,14 +164,18 @@ B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a 
   loop ends, or from the engine's stop when a signal ends the app (which waits at most a second for it). A crash or a kill leaves them up.
 - **A second request the store refuses** leaves the first one's notification up while the first still waits.
 - **A title that only repeats the first line**, ignoring case and the space around it, is not a name: the thread stays `first_line`.
-- **Turning the switch off** takes down what is up: `SaffronEngine.WithdrawNotifications`, to be called at the merge with stream A.
+- **Turning the switch off** takes down what is up, once the store holds the change (`RunSettingsService.NotificationsTurnedOff`).
 - **An opening through `app.open-thread` holds the commit message's and the pull request's drafts** until a key or a pointer button is pressed
   in the window, or one of the panel's commands or its button runs, as from an accessibility tool (`UserInput`, `CommitViewModel.HoldDrafts`). The quiet merge check for a watched pull request still runs, as on any selection.
 - **Log 2200 says `send_queued` or `withdraw_queued`**: the desktop is asked later, on the main loop, always in the order asked. A try at an
   earlier run's notification is not logged, as nothing says there was one.
 - **`app.open-thread` changes nothing under a dialog**, one more guard than AC-15 asks for: the window is presented and the dialog stays.
 - **A notification that cannot be sent never fails the thread:** log 1298, with the type of the failure only.
-- **The switch** is `ThreadEngine.NotificationsOn`, on until stream A's run settings are joined to it.
+- **The switch** is read from the run settings in memory before each notification; one that could not be read at the start is off.
+- **A queued thread that fails** (its folder is gone, or its message cannot be read), by the loop or by Start now, sends Failed once; none
+  when the store refuses the failure. Waiting and beginning send nothing, and a begin withdraws what an earlier run left up.
+- **A quit** ends the queue's loop first and closes the notifier next, also when the wait for the loop is given up.
+- **The window gaining focus** makes the queue's quiet look (AC-4): `Gtk4WindowChrome.FocusGained`, joined to the engine in `Gtk4Shell`.
 - **Left as is:** a thread already open, with the window behind another, keeps its notification until it is answered, run or opened again.
 
 ## Designer questions

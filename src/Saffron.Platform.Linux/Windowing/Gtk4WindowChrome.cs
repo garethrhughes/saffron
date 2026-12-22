@@ -21,6 +21,12 @@ public sealed class Gtk4WindowChrome : IWindowChrome
     /// </summary>
     public bool HasFocus() => _focused;
 
+    /// <summary>
+    /// Called on the main thread each time the window gains focus after <see cref="Attach"/>, once <see cref="HasFocus"/> says so. It
+    /// must return at once.
+    /// </summary>
+    public Action? FocusGained { get; set; }
+
     public void Attach(Gtk.Window window)
     {
         _window = window;
@@ -29,9 +35,20 @@ public sealed class Gtk4WindowChrome : IWindowChrome
         {
             if (args.Pspec.GetName() == IsActiveProperty)
             {
-                _focused = window.IsActive;
+                OnActive(window.IsActive);
             }
         };
+    }
+
+    /// <summary>GTK says whether the window is active; it may say the same twice.</summary>
+    internal void OnActive(bool active)
+    {
+        bool gained = active && !_focused;
+        _focused = active;
+        if (gained)
+        {
+            FocusGained?.Invoke();
+        }
     }
 
     public void Minimise() => _window?.Minimize();

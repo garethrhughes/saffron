@@ -61,12 +61,6 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// <summary>The system notification for a thread that waits for the user (section 6.5). None: nothing is sent.</summary>
     public IUserNotifier? Notifier { get; init; }
 
-    /// <summary>
-    /// Whether notifications are on (feature 0037, ADR 0077 point 16), asked before each one. Null, as the heads leave it: on. At
-    /// the merge with stream A this goes, and <see cref="ThreadEngine.NotificationsOn"/> reads <see cref="IRunSettings"/>.
-    /// </summary>
-    internal Func<CancellationToken, Task<bool>>? NotificationsOn { get; init; }
-
     /// <summary>Saffron's own git (feature 0004, section 3). None: every project is My checkout only.</summary>
     public Git.IGitTool? Git { get; init; }
 
@@ -276,13 +270,12 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             LinkOpener = options.LinkOpener,
             Signals = options.Signals,
             Slots = new RunSlots(() => _runSettings.RunningCap),
-            CapSettings = _runSettings,
+            SavedRunSettings = _runSettings,
             Files = files,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
             Registries = _registries,
             SaffronRoot = options.SaffronRoot,
-            NotificationsOn = options.NotificationsOn ?? (static _ => Task.FromResult(true)),
             Programs = options.Programs,
         };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
@@ -298,9 +291,6 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     /// engine is ready or after it has stopped. Never throws, so it need not be awaited.
     /// </summary>
     public Task LookAgainForQueueAsync() => _threads.LookAgainForQueueAsync();
-
-    /// <summary>Takes down every thread's notification: what turning the switch off does (feature 0037, ADR 0077 point 16).</summary>
-    internal void WithdrawNotifications() => _threads.WithdrawNotifications();
 
     /// <summary>A thread's copy of its project's commands (feature 0034, AC-4), or null for a thread not in the catalog.</summary>
     internal Projects.ProjectCommandSet? ThreadProjectCommands(Contracts.Threads.ThreadId thread) => _threads.ProjectCommandsOf(thread);

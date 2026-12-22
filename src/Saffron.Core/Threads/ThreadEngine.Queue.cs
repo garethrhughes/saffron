@@ -353,6 +353,7 @@ internal sealed partial class ThreadEngine
         long firstSeq = 0;
         HeldStep? begun = null;
         string? problem = null;
+        OwedNotification owed = default;
         List<ThreadItem> shown = [];
         ValueTask written;
         try
@@ -399,6 +400,8 @@ internal sealed partial class ThreadEngine
                     }
                 }
 
+                // AC-14: a failure is told; a begin sends nothing, and gives up one an earlier run may have left up.
+                owed = OweNotification(entry);
                 written = Queue(new WriteCommand(ops, Flush: true));
             }
         }
@@ -407,14 +410,12 @@ internal sealed partial class ThreadEngine
 #pragma warning restore CA1031
         {
             PutBackHeldStep(entry, undo, entry.Turn, failure);
-            QueuedNotSaved(logger, entry.Id);
-            return (QueueStep.NotSaved, SendBlock.NotSaved);
+            return NotSaved();
         }
 
         if (!await HeldStepWrittenAsync(entry, written, undo, begun?.Turn).ConfigureAwait(false))
         {
-            QueuedNotSaved(logger, entry.Id);
-            return (QueueStep.NotSaved, SendBlock.NotSaved);
+            return NotSaved();
         }
 
         ShowHeldStep(entry, shown, firstSeq, begun?.Turn);
@@ -422,12 +423,25 @@ internal sealed partial class ThreadEngine
         if (begun is null)
         {
             LogTurnFailed(logger, KindOf(problem!), problem!);
+            await NotifyAsync(entry, owed).ConfigureAwait(false);
             return (QueueStep.Failed, SendBlock.None);
         }
 
         QueuedBegun(logger, entry.Id, byUser);
         RunHeldStep(entry, begun);
+        Withdraw(entry, owed.Replaces);
         return (QueueStep.Begun, SendBlock.None);
+
+        (QueueStep Step, SendBlock Block) NotSaved()
+        {
+            QueuedNotSaved(logger, entry.Id);
+            if (problem is not null)
+            {
+                DropNotification(entry, owed);
+            }
+
+            return (QueueStep.NotSaved, SendBlock.NotSaved);
+        }
     }
 
     /// <summary>

@@ -29,6 +29,9 @@ internal sealed class RunSettingsService(IThreadStore store, TimeProvider time) 
     /// <summary>Raised after the cap has changed, with the new cap. A handler returns at once.</summary>
     public event Action<int>? CapChanged;
 
+    /// <summary>Raised after the switch has been turned off, once the store holds it. A handler returns at once.</summary>
+    public event Action? NotificationsTurnedOff;
+
     /// <summary>How many threads may work before a new one waits in the queue.</summary>
     public int RunningCap => _cap;
 
@@ -71,6 +74,10 @@ internal sealed class RunSettingsService(IThreadStore store, TimeProvider time) 
         {
             await WriteAsync(NotificationsKey, enabled ? "true" : "false").ConfigureAwait(false);
             _notifications = enabled;
+            if (!enabled)
+            {
+                NotificationsTurnedOff?.Invoke();
+            }
         }, cancellationToken);
 
     private static bool InRange(int cap) => cap is >= RunSettings.LeastCap and <= RunSettings.MostCap;

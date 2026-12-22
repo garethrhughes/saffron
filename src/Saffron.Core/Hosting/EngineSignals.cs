@@ -65,6 +65,12 @@ public sealed class EngineSignals
     public Action? NotificationSettled { get; set; }
 
     /// <summary>
+    /// A thread's notification is reserved and about to be sent, unless the switch is off or it was withdrawn meanwhile (feature 0037,
+    /// AC-14): the engine waits for the task first. Only a test sets it, to answer, quit or turn the switch off in that window.
+    /// </summary>
+    public Func<Task>? BeforeNotification { get; set; }
+
+    /// <summary>
     /// A new thread is made and in the catalog, and its title call (feature 0029) is about to be recorded on it. Unlike the hooks
     /// above, the engine does not wait here: this is the one moment between the start's own check that the engine is ready and
     /// the call's check under the thread's lock, so a test can begin quit there (infosec re-check of 0029, 2026-12-21).

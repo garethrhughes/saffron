@@ -20,7 +20,7 @@ internal sealed partial class ThreadEngine
         Channel<ThreadEntry?> ticks = catalog.AllRowsChanged.Add();
         try
         {
-            int cap = CapSettings.RunningCap;
+            int cap = SavedRunSettings.RunningCap;
             Dictionary<string, AllThreadsRow> shown = catalog.All().ToDictionary(entry => entry.Id, AllThreadsRowOf, StringComparer.Ordinal);
             yield return new AllThreadsDeltaBatch([new AllThreadsReset([.. shown.Values], cap)]);
 
@@ -34,7 +34,7 @@ internal sealed partial class ThreadEngine
                 }
 
                 List<AllThreadsDelta> deltas = [];
-                if (CapSettings.RunningCap is int now && now != cap)
+                if (SavedRunSettings.RunningCap is int now && now != cap)
                 {
                     cap = now;
                     deltas.Add(new RunningCapChanged(cap));

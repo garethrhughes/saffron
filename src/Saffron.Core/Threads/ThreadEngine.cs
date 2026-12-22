@@ -42,7 +42,7 @@ internal sealed partial class ThreadEngine(
     public required IFileIdentityReader Files { get; init; }
 
     /// <summary>The running cap, whose change may start queued threads (feature 0037, AC-8).</summary>
-    public required RunSettingsService CapSettings { get; init; }
+    public required RunSettingsService SavedRunSettings { get; init; }
 
     /// <summary>How long a workflow's run step may run (feature 0016, section 6): <see cref="Hosting.EngineOptions.RunStepTimeout"/>.</summary>
     public TimeSpan RunStepTimeout { get; init; } = Commands.CommandRunner.LongestTimeout;
@@ -195,7 +195,8 @@ internal sealed partial class ThreadEngine(
         settings.Changed += OnSettingsChanged;
         Slots.Changed += OnSlotsChanged;
         Slots.Freed += WakeQueue;
-        CapSettings.CapChanged += OnCapChanged;
+        SavedRunSettings.CapChanged += OnCapChanged;
+        SavedRunSettings.NotificationsTurnedOff += WithdrawNotifications;
         if (recovered > 0)
         {
             Recovered(logger, recovered);
