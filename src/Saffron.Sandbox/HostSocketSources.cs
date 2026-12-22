@@ -9,8 +9,8 @@ namespace Saffron.Sandbox;
 internal sealed record HostSocketSources(
     Func<byte[], IReadOnlyList<byte[]>> Dump, Func<string> MountInfo, Func<MountTable?, IHostFiles> Files, IReadOnlyList<string> SharedFolderCandidates)
 {
-    /// <summary>Who holds a socket, by its own inode (infosec N-1): a new table for each command, read only if a socket needs it (C-2).</summary>
-    public Func<IProcessTable> Processes { get; init; } = static () => new SystemProcessTable();
+    /// <summary>Who holds a socket, by its own inode (infosec N-1): a new table for each listing, read only if a socket needs it (C-2), until the start is stopped.</summary>
+    public Func<CancellationToken, IProcessTable> Processes { get; init; } = static stop => new SystemProcessTable(stop: stop);
 
     /// <summary>Hidden wherever it is a folder, sticky or not.</summary>
     public const string AlwaysHidden = "/var/tmp";

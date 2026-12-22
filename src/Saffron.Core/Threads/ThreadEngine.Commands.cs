@@ -36,14 +36,14 @@ internal sealed partial class ThreadEngine
         ArgumentNullException.ThrowIfNull(request);
         SandboxPolicy? policy = WithCurrentRegistries(turn.CommandPolicy);
         SandboxCheck check = policy is null
-            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
+            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
             : await SelfTestFor(policy).WaitAsync(cancellationToken).ConfigureAwait(false);
         string? unavailable = check.Reason;
         string? refusal = check.Message;
         if (unavailable is not null)
         {
             notices.SandboxRefused(unavailable);
-            KeepSandboxTail(entry, request.CallId, check.HeldBy is null ? null : check.ForUser);
+            KeepSandboxTail(entry, request.CallId, check.ForUserOnly);
         }
 
         // Review of c90393f, m3: the folder the check reads is the folder the command starts in, read once.
@@ -75,7 +75,7 @@ internal sealed partial class ThreadEngine
                 }
 
                 notices.SandboxRefused(failed);
-                KeepSandboxTail(entry, request.CallId, networkCheck.HeldBy is null ? null : networkCheck.ForUser);
+                KeepSandboxTail(entry, request.CallId, networkCheck.ForUserOnly);
                 return new CommandReply(networkCheck.Message!, IsError: true, Allowed: true);
             }
         }
@@ -101,7 +101,7 @@ internal sealed partial class ThreadEngine
             if (proven.Reason is string refused)
             {
                 notices.SandboxRefused(refused);
-                KeepSandboxTail(entry, request.CallId, proven.HeldBy is null ? null : proven.ForUser);
+                KeepSandboxTail(entry, request.CallId, proven.ForUserOnly);
                 return new CommandReply(proven.Message!, IsError: true, Allowed: true);
             }
         }
@@ -115,7 +115,7 @@ internal sealed partial class ThreadEngine
         if (result.SandboxFailure is string reason)
         {
             notices.SandboxRefused(reason);
-            KeepSandboxTail(entry, request.CallId, result.HeldBy is null ? null : SandboxMessages.For(reason, result.HeldBy));
+            KeepSandboxTail(entry, request.CallId, result.ForUserOnly);
             // Logged once, by the runner (1093). The agent is told the plain reason: a program's name never goes to the provider.
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }

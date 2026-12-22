@@ -82,7 +82,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
         CommandResult result = await RunAsync(Runner(path => Close(path == closing ? path : string.Empty)), "echo ran; exit 7");
 
         File.Exists(closing).ShouldBeFalse();
-        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 7, "ran\n"), result.ForModel);
+        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 7, "ran\n"), result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
 
         CommandResult result = await RunAsync(runner, Kind(staying) + "; " + Kind(Path.Combine(_shown, "come.sock")) + "; " + Kind(closing));
 
-        result.Kept.ShouldBe("covered\ncovered\nnone\n", result.ForModel);
+        result.Kept.ShouldBe("covered\ncovered\nnone\n", result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
 
         CommandResult result = await RunAsync(Runner(looked => (looked == path ? server : null)?.Dispose()), "echo ran");
 
-        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForModel);
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
                 }
             }), "echo ran");
 
-        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForModel);
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "ran\n"), result.ForUserOnly ?? result.ForModel);
     }
 
     // --- a listener and its connections (infosec M-1): one name and one file between them
@@ -225,7 +225,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
                 }
             }), "echo ran");
 
-        (result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty), result.ForModel);
+        (result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty), result.ForUserOnly ?? result.ForModel);
     }
 
     // --- a program that ends: its socket's name removed, then the socket closed
@@ -271,7 +271,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
         // Listed by the first two dumps and still open in the two that ask again; closed before the next listing.
         CommandResult result = await RunAsync(Ending(path, socket, closesAtDump: 5, () => ++made, out Func<int> looks), "echo ran");
 
-        (result.SandboxFailure, result.Kept, looks()).ShouldBe((null, "ran\n", 1), result.ForModel);
+        (result.SandboxFailure, result.Kept, looks()).ShouldBe((null, "ran\n", 1), result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -282,7 +282,55 @@ public sealed class ClosingSocketProbeTests : IDisposable
 
         CommandResult result = await RunAsync(Ending(path, socket, closesAtDump: -1, () => ++made, out Func<int> looks), "echo ran");
 
-        (result.SandboxFailure, result.Kept, looks()).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty, LinuxCommandSandbox.MostListings), result.ForModel);
+        (result.SandboxFailure, result.Kept, looks()).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty, LinuxCommandSandbox.MostListings), result.ForUserOnly ?? result.ForModel);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Who_holds_a_socket_is_looked_up_once_after_the_last_listing_and_a_stop_ends_it(bool stopped)
+    {
+        // Reading every process took most of a refusal's time when it was done for each listing.
+        using CancellationTokenSource stop = new();
+        using Socket socket = Nameless(out string path);
+        HostSocketSources host = TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] });
+        int dumps = 0;
+        List<int> readAt = [];
+        HostSocketSources sources = host with
+        {
+            Dump = request =>
+            {
+                dumps++;
+                return host.Dump(request);
+            },
+            Processes = token => new SystemProcessTable(list: Listing, stop: token),
+        };
+        CommandRunner runner = new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, sources), NullLogger.Instance);
+
+        Task<CommandResult> run = runner.RunAsync(_rig.Policy, "echo ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, stop.Token);
+        if (stopped)
+        {
+            await Should.ThrowAsync<OperationCanceledException>(() => run);
+        }
+        else
+        {
+            CommandResult result = await run;
+            (result.SandboxFailure, result.Detail?.Socket?.Name, result.Detail?.Socket?.Holder?.Process).ShouldBe((SandboxReasons.HostSocketUnsafe, path, (uint)Environment.ProcessId), result.ForUserOnly ?? result.ForModel);
+        }
+
+        // Two dumps for each listing, and two more that ask again.
+        readAt.ShouldBe([4 * LinuxCommandSandbox.MostListings]);
+
+        IEnumerable<string> Listing(string proc)
+        {
+            readAt.Add(dumps);
+            if (stopped)
+            {
+                stop.Cancel();
+            }
+
+            return Directory.EnumerateDirectories(proc);
+        }
     }
 
     [Theory]
@@ -338,7 +386,8 @@ public sealed class ClosingSocketProbeTests : IDisposable
     /// <summary>A run with registry access that says it has started, waits on <paramref name="pipe"/>, then uses its proxy.</summary>
     private async Task<(Task<CommandResult> Running, Task Started)> HeldRunAsync(CommandRunner runner, SandboxPolicy policy, string pipe)
     {
-        (await runner.CheckedAsync(() => (policy, [_rig.Database]), registries: true)).Reason.ShouldBeNull();
+        SandboxCheck check = await runner.CheckedAsync(() => (policy, [_rig.Database]), registries: true);
+        check.Reason.ShouldBeNull(check.ForUserOnly);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<CommandResult> running = runner.RunAsync(
             policy, $"echo started; read -r line < '{pipe}'; {AskProxy}", policy.WorkingDirectory, TimeSpan.FromMinutes(2), _ => started.TrySetResult(), Token);
@@ -379,8 +428,8 @@ public sealed class ClosingSocketProbeTests : IDisposable
         await File.WriteAllTextAsync(pipe, "go\n", Token);
         CommandResult held = await running;
 
-        (beside.SandboxFailure, beside.ExitCode, beside.Kept, beside.Registry?.RefusedCount).ShouldBe((null, 0, Answered, 1), beside.ForModel);
-        (held.SandboxFailure, held.ExitCode, held.Kept, held.Registry?.RefusedCount).ShouldBe((null, 0, "started\n" + Answered, 1), held.ForModel);
+        (beside.SandboxFailure, beside.ExitCode, beside.Kept, beside.Registry?.RefusedCount).ShouldBe((null, 0, Answered, 1), beside.ForUserOnly ?? beside.ForModel);
+        (held.SandboxFailure, held.ExitCode, held.Kept, held.Registry?.RefusedCount).ShouldBe((null, 0, "started\n" + Answered, 1), held.ForUserOnly ?? held.ForModel);
     }
 
     [Fact]
@@ -399,7 +448,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
 
         exit.ShouldBe(0, said);
         said.ShouldContain("Total: 1, Errors: 0, Failed: 0, Skipped: 0");
-        (held.SandboxFailure, held.ExitCode, held.Kept, held.Registry?.RefusedCount).ShouldBe((null, 0, "started\n" + Answered, 1), held.ForModel);
+        (held.SandboxFailure, held.ExitCode, held.Kept, held.Registry?.RefusedCount).ShouldBe((null, 0, "started\n" + Answered, 1), held.ForUserOnly ?? held.ForModel);
     }
 
     private static async Task<(int Exit, string Said)> OtherProcessAsync(string method)

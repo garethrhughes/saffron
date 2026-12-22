@@ -42,4 +42,26 @@ public sealed class FileCheckRowTests
 
         (row.StatusText, row.StatusColourRole, row.TailText).ShouldBe(("failed", "Color.Danger", "Nothing was checked."));
     }
+
+    /// <summary>
+    /// The check's row beside a refused command's (issue #31), given the same long reason: only the command's opens, and only its name
+    /// ever says that a reason is shown; only the check's word is of a file.
+    /// </summary>
+    [Theory]
+    [InlineData("Check", ToolKind.File, ToolCallStatus.Refused, FileCheckResult.None, "refused", "why who what to do")]
+    [InlineData("Check", ToolKind.File, ToolCallStatus.Succeeded, FileCheckResult.DoesNotLoad, "doesn't load", "")]
+    [InlineData("run", ToolKind.Command, ToolCallStatus.Refused, FileCheckResult.None, "refused", "who\nwhat to do")]
+    public void A_checks_row_and_a_refused_commands_keep_their_own_words(
+        string tool, ToolKind kind, ToolCallStatus status, FileCheckResult check, string word, string drawn)
+    {
+        bool opens = kind == ToolKind.Command;
+        ToolCallRow row = new(new ToolCallItem(1, tool, kind, "x", status, "why\nwho\nwhat to do") { FileCheck = check }, GroupPosition.Only);
+        (row.StatusText, row.TailText, row.AccessibleName, row.CanOpen).ShouldBe((word, drawn, $"{tool} x, {word}", opens));
+
+        row.ToggleCommand.CanExecute(null).ShouldBe(opens);
+        row.ToggleCommand.Execute(null);
+
+        (row.IsOpen, row.AccessibleName).ShouldBe((opens, $"{tool} x, {word}" + (opens ? ", reason shown" : string.Empty)));
+        row.OutputRows.Rows.Select(line => line.Text).ShouldBe(opens ? ["why", "who", "what to do"] : []);
+    }
 }

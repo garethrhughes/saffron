@@ -390,7 +390,18 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         OwnRepositories? own = policy.Repositories as OwnRepositories;
         own?.Looking();
         GitFolderSearch git = new(work, readOnly, unseen, covered, GitLimits, own is null ? null : own.IsOwn);
-        List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, cancellationToken);
+        SocketCounts counts = new();
+        List<string> sockets;
+        try
+        {
+            sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, counts, cancellationToken);
+        }
+        catch (SandboxStartException problem) when (problem.Reason == SandboxReasons.HostSocketUnsafe)
+        {
+            SocketsRefused(logger, problem.Reason, counts.Listed, counts.Listening, counts.Covered);
+            throw;
+        }
+
         using HeldGitFolders held = HeldGitFolders.Open(work, git.Folders());
         IReadOnlyList<SandboxFile> reflogs = git.Reflogs;
         IReadOnlyList<string> emptied = git.EmptiedFolders;
@@ -533,7 +544,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> folders, List<string> files, _) = Planned(policy);
 
             // ADR 0067, point 2: each host socket the probe could see is laid over too, and must not be a socket inside.
-            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), git: null, CancellationToken.None);
+            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), git: null, new SocketCounts(), CancellationToken.None);
             return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent)).Concat(sockets)];
         }
         catch (SandboxStartException)
@@ -590,23 +601,46 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// when any of it cannot be read or placed: the command is refused, never run with a host socket in reach.
     /// <paramref name="git"/> is shown every folder walked (ADR 0081), and has <see cref="KeptOutside"/> walked too.
     /// </summary>
-    private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, CancellationToken cancellationToken)
+    private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, GitFolderSearch? git, SocketCounts counts, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> mounts = BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
-        (IReadOnlyList<string> named, MountTable table) = Named(mounts, cancellationToken);
+        (IReadOnlyList<string> named, MountTable table) = Named(mounts, counts, cancellationToken);
         if (git is not null)
         {
             git.Shown = KeptOutside(resolved, mounts);
         }
 
         long started = Stopwatch.GetTimestamp();
-        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, [.. resolved.ReadOnlyAround, .. git?.Shown ?? []]), mounts: table, git: git, cancellationToken: cancellationToken);
+        IReadOnlyList<string> roots = WalkRoots(mounts, [.. resolved.ReadOnlyAround, .. git?.Shown ?? []]);
+        IReadOnlyList<string> inShared;
+        int entries;
+        try
+        {
+            (inShared, entries) = SocketWalk.Walk(roots, mounts: table, git: git, cancellationToken: cancellationToken);
+        }
+        catch (SandboxStartException refused) when (refused.Socket is { NameUnusable: true } file)
+        {
+            throw new SandboxStartException(refused.Reason, refused) { Socket = file with { Name = InProject(file.Name, roots, resolved.WorkingDirectory) } };
+        }
+
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         SharedFoldersWalked(logger, entries, milliseconds);
         IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, inShared);
         List<string> covers = [.. named.Concat(walked).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        return covers.Count > HostSockets.MostCovers ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) : covers;
+        counts.Covered = covers.Count;
+        if (covers.Count > HostSockets.MostCovers)
+        {
+            // Issue #31: socket files in the project are the ones the user can delete, so one of those is the example.
+            string example = inShared.Where(path => HostSockets.SeenAt(mounts, path).Count > 0)
+                .Select(path => InProject(path, roots, resolved.WorkingDirectory))
+                .OrderBy(path => path.StartsWith('/')).ThenBy(path => path, StringComparer.Ordinal)
+                .FirstOrDefault(covers[0]);
+            HostSocketAtFault fault = new(example) { TooMany = covers.Count, Most = HostSockets.MostCovers };
+            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { Socket = fault };
+        }
+
+        return covers;
     }
 
     /// <summary>
@@ -615,12 +649,13 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// nothing: it covers or refuses for every socket in it, and a socket missing from it is missing from two dumps, as one taken
     /// to have closed is (<see cref="SocketDumps"/>).
     /// </summary>
-    private (IReadOnlyList<string> Named, MountTable Table) Named(IReadOnlyList<string> mounts, CancellationToken cancellationToken)
+    private (IReadOnlyList<string> Named, MountTable Table) Named(IReadOnlyList<string> mounts, SocketCounts counts, CancellationToken cancellationToken)
     {
         for (int listing = 1; ; listing++)
         {
             SocketDumps dumps = new(_sources.Dump, () => (uint)Interlocked.Increment(ref _dumps), cancellationToken);
             IReadOnlyList<DiagSocket> sockets = dumps.Listed();
+            (counts.Listed, counts.Listening, counts.Covered) = (sockets.Count, sockets.Count(socket => socket.Listening), 0);
 
             // The mounts are read after the sockets, each time: a file system mounted since holds none of those listed unseen.
             MountTable table;
@@ -635,13 +670,19 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
             IHostFiles files = _sources.Files(table);
             IReadOnlySet<HostDevice> devices = HostSockets.VisibleDevices(mounts, table, files);
+            IProcessTable processes = _sources.Processes(cancellationToken);
             try
             {
-                return (HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, _sources.Processes()), table);
+                return (HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, processes, counts), table);
             }
             catch (SandboxStartException) when (listing < MostListings)
             {
                 // Listed again.
+            }
+            catch (SandboxStartException refused)
+            {
+                // Issue #31: who holds the socket is looked up here alone, once, as every process is read for it. A stop ends it.
+                throw HostSockets.Naming(refused, counts.Refused, processes);
             }
         }
     }
@@ -669,6 +710,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             .Where(root => !roots.Any(other => !string.Equals(other, root, StringComparison.Ordinal) && BwrapArguments.IsInside(root, other)))
             .Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>
+    /// A walked file's path as the user is told it (issue #31): from the walked folder that holds the working folder, which is
+    /// the project's; whole for a file anywhere else (a main repository's own <c>modules</c>), so it cannot pass for one there.
+    /// </summary>
+    internal static string InProject(string path, IReadOnlyList<string> roots, string working) =>
+        roots.FirstOrDefault(root => BwrapArguments.IsInside(working, root)) is string project && BwrapArguments.IsInside(path, project)
+            ? path[project.TrimEnd('/').Length..].TrimStart('/')
+            : path;
 
     /// <summary>The folder, as the host reaches it, has an entry.</summary>
     private static bool HoldsEntries(string folder)
@@ -1141,6 +1191,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     // ADR 0081: the counts only, never a path.
     [LoggerMessage(EventId = 7005, Level = LogLevel.Debug, Message = "Git folders bound read-only in a command: {Count}; settings files laid over: {Settings}; reflogs laid over: {Reflogs}; reflog folders shown empty: {Emptied}")]
     private static partial void GitFoldersFound(ILogger logger, int count, int settings, int reflogs, int emptied);
+
+    // Issue #31: how often it happens, for the user's own log: the code and counts only, never a path or a program.
+    [LoggerMessage(EventId = 7007, Level = LogLevel.Warning, Message = "Command refused over the host's sockets: {Reason}; {Seen} listed, {Listening} listening, {Covered} placed to cover")]
+    private static partial void SocketsRefused(ILogger logger, string reason, int seen, int listening, int covered);
 
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);

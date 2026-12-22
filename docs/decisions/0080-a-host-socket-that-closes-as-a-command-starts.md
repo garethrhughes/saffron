@@ -1,9 +1,9 @@
 # 0080. A host socket that closes as a command starts does not stop it
 
-**Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)), 2026-12-23. The wording in points 4 and 6 is provisional.
+**Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)), 2026-12-23. The wording in points 4, 6 and 7 is provisional. Points 7 to 9 added the same day.
 **Amends:** [0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md), point 2 as built, and one consequence of
 [0079](0079-a-command-whose-exit-status-is-lost-never-passes.md).
-**Issue:** #63; points 5 and 6, #66.
+**Issue:** #63; points 5 and 6, #66; points 7 to 9, #31.
 
 ## Context
 
@@ -66,7 +66,49 @@ Two self-tests at once share a folder and could. A self-test that met the first 
    the socket is open, by design. The refusal no longer says that commands can't run on this machine: it says that Saffron could not be
    sure of keeping this command from other programs' sockets, that others may still run and that it can be tried again. It does not
    say that a socket *is* in the way, as the reason also stands for a list that could not be read. The program is named only
-   where it was before, in the user's row, which says that other commands may be refused too until it is closed.
+   in the user's row (point 7).
+7. **The user's row names the socket and says what to do** (issue #31; as changed by infosec's review the same day). When one socket
+   refuses the command, the row is told the name the socket was made with, and the program holding it with its process id, whichever mount
+   namespace it is in (which one still decides whether the socket refuses; the name decides nothing).
+   - *What is seen.* The row draws a command's last two lines, each cut at its end, so those two are who is in the way and what to do, and fit
+     the minimum window. Opened, the row shows every line, the socket's name among them. A refused command's row opens only when it has more
+     than two lines to show; the opened row shows them in place of the kept output, which is what the agent was told.
+   - *What to do*, as is true of the case: close the process; for a .NET build server (by its command line, of which nothing is kept), once it is
+     idle; for part of a .NET test run, let it end or close it; with no holder seen, that; delete a socket file in the project whose name Saffron cannot use.
+     More sockets than can be covered are counted, with one of them. No line says to run `dotnet build-server shutdown`: `dotnet` takes its
+     SDK from a `global.json` in or above the folder, whose `sdk.paths` can name a folder in the project, so an agent could have its own code
+     run as the user.
+   - *What must not be closed.* A holder in the user's own login session (the session bus, the compositor, Xwayland) is said to be that, and
+     the row says to log out and in. It is known by its control group (`user@<uid>.service`, its `init.scope` or `session.slice`), which
+     systemd sets and no command can change, and only in Saffron's own mount namespace; never by its name. A desktop not started by systemd
+     keeps its session in the login's own scope with the user's programs, so it is not known, and the row is the plain one. A holder in another
+     mount namespace can be waited for. One that has Saffron among its parents is said to be another command that Saffron runs. When
+     several hold the socket, the one that must not be closed is the one named.
+   - *When.* Who holds it is looked up once, after the last listing has failed, as every process is read for it; a stop ends the look.
+   - *Names are somebody else's words.* A program chooses its own name and its socket's, and a name can hold a sentence, so where it stands protects nothing by
+     itself. Each is quoted, with every quote mark and hidden character in it, a line break too, drawn as U+FFFD, and is said to be what the program or its
+     maker gave; the user is pointed to the process id, which is the kernel's. A holder in another mount namespace is said to be in a
+     sandbox or container, and what its command line says it is counts for nothing. A program's name is cut to 15 characters, the most the
+     kernel keeps. The `.git` at fault (ADR 0081, point 6) is quoted too.
+   - *A file to delete* is given by its path in the project, or whole when it lies outside, and is never cut in the middle, which could read
+     as another file's: past 1,024 characters it is cut at the end and said to be.
+
+   The agent is told the reason alone. When the host is at fault and not a socket (a list, a folder or the
+   processes could not be read, or the kernel does not say which mount a file is on), the row says what the agent is told.
+8. **A socket file nothing listens on is still covered, and counted** (issue #31 asked whether it need be). Outside the working folder and
+   its work tree a left-over file already costs nothing: the kernel's list has no socket for it, so it is neither covered nor counted, and the
+   2,400 in `/tmp` could not refuse a command. In the folders that are walked each is one cover of 1,024. Leaving those out would loosen
+   the guard in cases that were built and run (kernel 7.0):
+   - *a container's socket in the project*: a listener in another network namespace is in no list Saffron can read, so its file looks left
+     over, and it accepts a connection;
+   - *a server that starts again*: its left-over file has no listener at the look; the program removes it and binds the same name before
+     bwrap mounts. The cover is laid by name, so it holds; without it the command connected;
+   - *not listening is not out of reach*: a datagram socket never listens and is connected to; a stream or seqpacket socket that is
+     bound may listen a moment later;
+   - from the kernel's source, not run: `bind` makes the file before the socket is in the list under its name.
+   So nothing was built. The row says how many there are and that the ones no program uses can be deleted.
+9. **Each refusal is counted in the user's own log**: one line with the reason's code and how many sockets were listed, listening and placed
+   to cover. Never a path or a program. No telemetry.
 
 The mounts, the seccomp rules, the registry list and the time limits are unchanged, and there is still no host port.
 
@@ -86,6 +128,9 @@ The mounts, the seccomp rules, the registry list and the time limits are unchang
   is closed no new connection comes, and the refusals end with the last one.
 - The first form of this fix (commit c306472e) listed only one of the sockets sharing a name and file. A connection that closed as it was
   looked for hid its moved listener, and a command ran with the listener in reach. Infosec found it (M-1) before it was merged.
+- A cover is not proof against its program for the whole run: a host program that removes a covered socket's file and binds the name again
+  while a command runs takes the cover away with it, and that command can reach the new socket (seen on kernel 7.0). It is R-076 (a), as
+  before.
 - A program that opens and closes sockets without end can still refuse a command, after 10 starts, and says so.
 - Not changed: when a covered socket in the *working* folder closes in that moment, bwrap can make the place itself, and an empty file
   is left there. It is not removed (issue #66). bwrap marks it in no way: mode 0444, but any program can make such a file. Its device and

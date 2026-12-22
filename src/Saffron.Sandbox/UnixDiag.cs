@@ -11,7 +11,8 @@ namespace Saffron.Sandbox;
 /// <param name="FileInode">The inode of the socket's file (<c>UNIX_DIAG_VFS</c>, the low 32 bits); null when it has no file: unnamed or abstract. An accepted connection has its listener's name and file.</param>
 /// <param name="FileDevice">The file system the socket's file is on; null when it has none.</param>
 /// <param name="SocketInode">The socket's own inode (<c>udiag_ino</c>): what a holder's descriptor links to, <c>socket:[N]</c>; the only thing that tells a listener from its connections here.</param>
-internal sealed record DiagSocket(byte[]? Name, bool IsAbstract, uint? FileInode, HostDevice? FileDevice, uint SocketInode = 0);
+/// <param name="Listening">It is in the kernel's listening state. For a count only: a datagram socket never is, and is reached all the same.</param>
+internal sealed record DiagSocket(byte[]? Name, bool IsAbstract, uint? FileInode, HostDevice? FileDevice, uint SocketInode = 0, bool Listening = false);
 
 /// <summary>
 /// The <c>NETLINK_SOCK_DIAG</c> request for every Unix socket with its name and file (<c>UDIAG_SHOW_NAME | UDIAG_SHOW_VFS</c>),
@@ -37,6 +38,7 @@ internal static class UnixDiag
     private const uint EveryState = 0xFFFFFFFF;
     private const uint ShowName = 0x1;
     private const uint ShowFile = 0x2;
+    private const byte ListenState = 10;
     private const ushort NameAttribute = 0;
     private const ushort FileAttribute = 1;
 
@@ -170,7 +172,7 @@ internal static class UnixDiag
             at = Aligned(at + length);
         }
 
-        return new DiagSocket(name, isAbstract, inode, device, BinaryPrimitives.ReadUInt32LittleEndian(body[4..]));
+        return new DiagSocket(name, isAbstract, inode, device, BinaryPrimitives.ReadUInt32LittleEndian(body[4..]), Listening: body[2] == ListenState);
     }
 
     /// <summary>

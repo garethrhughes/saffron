@@ -59,7 +59,7 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    only over a place the command sees.
 6. **Words (provisional).** `git_folder_unsafe`: "Saffron didn't run this command: it couldn't protect every git repository inside this
    thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work." The user's row goes on
-   "It is at: " and the path, hidden characters replaced and cut to 120; the agent and the log are not told it (as 0067's socket holder).
+   "A .git in this thread's folder is in the way." and its path, quoted, quote marks and hidden characters replaced, whole up to 1,024 characters and cut at the end past that (ADR 0080, point 7); the agent and the log are not told it (as 0067's socket holder).
    `too_many_git_folders`: "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about
    500). The file tools still work." The agents' preamble says that no git folder already in the working folder can be written; point 10 has its words for each kind of thread.
 7. **The file tools refuse a git folder that has no `.git` in its path**: a path at or below a folder of the working folder that holds `HEAD`
@@ -129,8 +129,9 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
       Point 7 is so widened. Kept at the project's own top, beside its `.git`, they are refused by name there: `HEAD`, `refs`, `logs`, `packed-refs`,
       `reftable` and `worktrees`.
     - Words (provisional): "Saffron didn't run this command: a git repository here keeps its branches outside its git folder
-      (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work." The user's row goes on "It is at: " and the
-      path of the `config`, for one that is not the thread's own.
+      (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work." For a repository
+      that is not the thread's own, the user's row ends with two lines: "A git repository here keeps its branches outside its git folder." and
+      "Its settings file: '…'", the path of the `config`, quoted (issue #31).
     - Files and reftables in the git folder, linked worktrees and submodules work as before (git 2.53.0 and 2.56.1).
 
 ## Cost

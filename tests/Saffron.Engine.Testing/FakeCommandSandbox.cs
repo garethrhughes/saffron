@@ -74,11 +74,17 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>With <see cref="FailNextStart"/>: the program the refusal says holds the host socket.</summary>
     public string? FailNextStartHeldBy { get; set; }
 
+    /// <summary>With <see cref="FailNextStart"/>: the host socket the refusal is for (issue #31).</summary>
+    public HostSocketAtFault? FailNextStartSocket { get; set; }
+
     /// <summary>When set, the next self-test does not start: the sandbox throws with this reason; then it is cleared.</summary>
     public string? FailNextSelfTest { get; set; }
 
     /// <summary>With <see cref="FailNextSelfTest"/>: the program the refusal says holds the host socket.</summary>
     public string? FailNextSelfTestHeldBy { get; set; }
+
+    /// <summary>With <see cref="FailNextSelfTest"/>: the host socket the refusal is for (issue #31).</summary>
+    public HostSocketAtFault? FailNextSelfTestSocket { get; set; }
 
     public string SelfTestScript =>
         SelfTestDiesReportedAsZero ? "echo saffron-sandbox-ok; kill -KILL $$; echo saffron-sandbox-checked"
@@ -133,7 +139,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             FailNextStart = null;
             string? heldBy = FailNextStartHeldBy;
             FailNextStartHeldBy = null;
-            throw new SandboxStartException(reason) { HeldBy = heldBy };
+            HostSocketAtFault? socket = FailNextStartSocket;
+            FailNextStartSocket = null;
+            throw new SandboxStartException(reason) { HeldBy = heldBy, Socket = socket };
         }
 
         if (selfTest && FailNextSelfTest is string selfTestReason)
@@ -141,7 +149,9 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             FailNextSelfTest = null;
             string? heldBy = FailNextSelfTestHeldBy;
             FailNextSelfTestHeldBy = null;
-            throw new SandboxStartException(selfTestReason) { HeldBy = heldBy };
+            HostSocketAtFault? socket = FailNextSelfTestSocket;
+            FailNextSelfTestSocket = null;
+            throw new SandboxStartException(selfTestReason) { HeldBy = heldBy, Socket = socket };
         }
 
         if (selfTest && arguments.Count > 3 && arguments[3] == "--registry" && FailRegistrySelfTest is string registryReason)

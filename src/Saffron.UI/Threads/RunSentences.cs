@@ -600,6 +600,12 @@ public static class RunSentences
     /// <summary>Feature 0022, AC-4: what an open command row's name ends with.</summary>
     public const string OutputShown = "output shown";
 
+    /// <summary>PLACEHOLDER wording (issue #31): as <see cref="OutputShown"/>, for a command that was not run, whose open row says why.</summary>
+    public const string ReasonShown = "reason shown";
+
+    /// <summary>PLACEHOLDER wording (issue #31): as <see cref="OutputOf"/>, for a command that was not run.</summary>
+    public static string WhyNotRun(string target) => $"Why {target} was not run";
+
     /// <summary>The opened output's name, one text region in the accessible tree (feature 0022, AC-4).</summary>
     public static string OutputOf(string target) => $"Output of {target}";
 

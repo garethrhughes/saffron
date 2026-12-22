@@ -379,7 +379,7 @@ public sealed partial class TranscriptRowTemplate
                 _output.Source = row.OutputRows;
             }
 
-            SemanticProperties.SetDescription(_output, RunSentences.OutputOf(row.Target));
+            SemanticProperties.SetDescription(_output, row.OutputDescription);
         }
         // The whole height is the row's: the box's edge at the top of the first row, the lines, then the box's
         // edge and the transcript's gap under the last row, or the 3 between rows on any other.
