@@ -49,12 +49,29 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     // Feature 0036: the thread's pull request as last shown, whether a pasted token is saved, and the editor's draft round.
     private PullRequestView? _opened;
 
-    // Issue #53: the newest PullRequestChanged and how many there have been. Written on the UI thread; a read counts from any thread.
+    // Issues #53 and #64: what can change while the state is read, so a read that ends late does not bring back what was.
     private PullRequestView? _changedPullRequest;
-    private int _pullRequestChanges;
+    private readonly Changes _pullRequestChanges = new();
+    private readonly Changes _pushTurns = new();
+    private readonly Changes _pullRequestTurns = new();
+    private readonly Changes _draftTurns = new();
+    private readonly Changes _removeTurns = new();
+    private readonly Changes _hooksAnswers = new();
+    private readonly Changes _tokenChanges = new();
+    private readonly Changes _ruleChanges = new();
 
-    // How many turns of the remove switch the engine has not answered yet (on the UI thread): until it does, only the user moves the switch.
-    private int _removeTurning;
+    // Reads are numbered as they begin: the newest one shown, and the last one begun before the thread was last seen to work.
+    private int _reads;
+    private int _newestShown;
+    private int _withdrawnRead;
+
+    /// <summary>What a read notes before it begins: its number, and how often each thing had changed.</summary>
+    private readonly record struct ReadMark(int Read, int PullRequest, int Push, int PullRequestSwitch, int Draft, int Remove, int Hooks, int Token, int Rule);
+
+    private ReadMark BeginRead() => new(
+        Interlocked.Increment(ref _reads), _pullRequestChanges.Count, _pushTurns.Count, _pullRequestTurns.Count, _draftTurns.Count, _removeTurns.Count,
+        _hooksAnswers.Count, _tokenChanges.Count, _ruleChanges.Count);
+
     private bool _tokenSaved;
     private int _pullRequestDraftRound;
     private bool _pullRequestDraftAsked;
@@ -275,7 +292,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         ArgumentNullException.ThrowIfNull(view);
         _changedPullRequest = view;
-        Interlocked.Increment(ref _pullRequestChanges);
+        _pullRequestChanges.Changed();
         ShowOpened(view);
     }
 
@@ -283,7 +300,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         bool offered = IsOffered;
         _opened = view;
-        if (_removeTurning == 0)
+        if (!_removeTurns.IsUnderWay)
         {
             // The switch follows the engine's word too: a change can be the last thing said of it, after the read that knew more.
             RemoveOn = view.RemoveWhenMerged;
@@ -606,8 +623,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // Counted before the read begins: what changed by then is in it, and what changes from here on may not be.
-        int changesBefore = Volatile.Read(ref _pullRequestChanges);
+        // Noted before the read begins: what changed by then is in it, and what changes from here on may not be.
+        ReadMark mark = BeginRead();
         CommitState? state = null;
         ReviewRuleView? rule = null;
         HostTokenState? tokenState = null;
@@ -638,25 +655,62 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (tokenState is { } token)
+            HasArrived = true;
+            if (state is null || mark.Read < _newestShown)
+            {
+                // It failed, or a read that began after it is shown already.
+                return;
+            }
+
+            _newestShown = mark.Read;
+            if (tokenState is { } token && !_tokenChanges.Since(mark.Token))
             {
                 _tokenSaved = token == HostTokenState.Saved;
             }
 
-            if (state is not null)
+            if (mark.Read > _withdrawnRead)
             {
-                // Issue #53: the pull request changed while the state was read, so the read may be older than the change. The change
-                // stays: were the read the newer one, its own change is on its way too.
-                Apply(changesBefore != _pullRequestChanges && _changedPullRequest is { } changed
-                    ? state with { PullRequest = state.PullRequest with { Opened = changed, RemoveWhenMerged = changed.RemoveWhenMerged } }
-                    : state);
+                Apply(WithNewer(state, mark));
             }
 
-            ApplyRule(rule);
-            HasArrived = true;
+            if (!_ruleChanges.Since(mark.Rule))
+            {
+                ApplyRule(rule);
+            }
+
             StartDraftIfWanted();
             StartPullRequestDraftIfWanted();
         });
+    }
+
+    /// <summary>
+    /// A state read with, in place of what it says of them, the pull request and the switches that changed after it began (on the UI
+    /// thread; issues #53 and #64). Were the read the newer of the two after all, the pull request's own change is on its way, and a
+    /// switch reads as the user left it.
+    /// </summary>
+    private CommitState WithNewer(CommitState read, ReadMark mark)
+    {
+        PullRequestFacts facts = read.PullRequest;
+        if (_pullRequestChanges.Since(mark.PullRequest) && _changedPullRequest is { } changed)
+        {
+            facts = facts with { Opened = changed, RemoveWhenMerged = changed.RemoveWhenMerged };
+        }
+
+        if (_removeTurns.Since(mark.Remove))
+        {
+            facts = facts with { RemoveWhenMerged = RemoveOn, Opened = facts.Opened is { } opened ? opened with { RemoveWhenMerged = RemoveOn } : null };
+        }
+
+        return read with
+        {
+            PushOn = _pushTurns.Since(mark.Push) ? PushOn : read.PushOn,
+            Hooks = _hooksAnswers.Since(mark.Hooks) && _state is { } shown ? shown.Hooks : read.Hooks,
+            PullRequest = facts with
+            {
+                On = _pullRequestTurns.Since(mark.PullRequestSwitch) ? PullRequestOn : facts.On,
+                Draft = _draftTurns.Since(mark.Draft) ? DraftOn : facts.Draft,
+            },
+        };
     }
 
     /// <summary>
@@ -696,9 +750,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         StartPullRequestDraftIfWanted();
     }
 
-    /// <summary>The thread is working again: nothing is offered until it stops and the state is read again. On the UI thread.</summary>
+    /// <summary>
+    /// The thread is working again: nothing is offered until it stops and the state is read again, not even by a read that had already
+    /// begun (issue #64). On the UI thread.
+    /// </summary>
     public void Withdraw()
     {
+        _withdrawnRead = Volatile.Read(ref _reads);
         CommittedLine = string.Empty;
         RefusalLine = string.Empty;
         RefusalDetail = string.Empty;
@@ -811,7 +869,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         bool reachable = state.Unavailable == CommitUnavailable.None;
         ShowsPushSwitch = reachable && state.Push.Unavailable == PushUnavailable.None;
-        PushOn = state.PushOn;
+        if (!_pushTurns.IsUnderWay)
+        {
+            PushOn = state.PushOn;
+        }
+
         PushCaption = reachable ? CommitSentences.PushCaption(state.Push) : string.Empty;
         CanOfferPush = reachable && !state.HasChanges && state.Push.CanPush && state.Push.Commit is not null;
         PushOfferName = ShowsPushSwitch ? CommitSentences.PushOfferName(state.Push) : CommitSentences.PushOffer;
@@ -847,11 +909,26 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         RuleSummary = CommitSentences.RuleSummary(rule);
-        RuleProblem = rule.Problem ?? string.Empty;
+        if (!IsEditingRule)
+        {
+            RuleProblem = rule.Problem ?? string.Empty;
+        }
+
         _suggestionId = rule.Suggestion?.Id;
         SuggestionLine = rule.Suggestion is { } suggestion ? CommitSentences.Suggestion(suggestion) : string.Empty;
         CanAcceptSuggestion = rule.Suggestion is { Problem: null, Adds.Count: > 0 };
-        if (IsEditingRule && rule.Problem is null)
+    }
+
+    /// <summary>
+    /// The engine's answer to the user's Save, Accept or Refuse (on the UI thread): a rule with no problem closes the box, and one with a
+    /// problem says so in it. A read of the rule does neither, as the user may be writing in the box (issue #64).
+    /// </summary>
+    private void ApplyRuleAnswer(ReviewRuleView rule)
+    {
+        _ruleChanges.Changed();
+        ApplyRule(rule);
+        RuleProblem = rule.Problem ?? string.Empty;
+        if (rule.Problem is null)
         {
             IsEditingRule = false;
         }
@@ -983,9 +1060,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         HooksAnswer answer = await Task.Run(() => commits.SetHooksAnswerAsync(_thread, runHooks: hooks == 2, CancellationToken.None)).ConfigureAwait(false);
-        CommitState answered = state with { Hooks = answer };
-        _ui.Post(() => _state = answered);
-        return answered;
+        _ui.Post(() =>
+        {
+            // Only the answer: the state may have been read again while the question was open.
+            _hooksAnswers.Changed();
+            _state = _state is { } shown ? shown with { Hooks = answer } : null;
+        });
+        return state with { Hooks = answer };
     }
 
     /// <summary>Clears the last action's lines before another (on the UI thread).</summary>
@@ -1050,24 +1131,43 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         bool wanted = !PushOn;
         PushOn = wanted;
-        bool kept = await Task.Run(() => _commits.SetPushSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-
-        // Feature 0036, AC-7: a pull request is opened only from a pushed branch, so turning push off turns the PR switch off.
-        bool pullRequestKept = PullRequestOn;
-        if (!kept && PullRequestOn && PullRequests is { } pullRequests)
+        _pushTurns.Begin();
+        bool? kept = null;
+        bool? pullRequestKept = null;
+        try
         {
-            pullRequestKept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, pullRequestOn: false, CancellationToken.None)).ConfigureAwait(false);
-        }
+            kept = await Task.Run(() => _commits.SetPushSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
 
-        _ui.Post(() =>
-        {
-            PushOn = kept;
-            if (_state is { } state)
+            // Feature 0036, AC-7: a pull request is opened only from a pushed branch, so turning push off turns the PR switch off.
+            if (kept == false && PullRequestOn && PullRequests is { } pullRequests)
             {
-                _state = state with { PushOn = kept, PullRequest = state.PullRequest with { On = pullRequestKept } };
-                ApplyPullRequest(_state.PullRequest);
+                pullRequestKept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, pullRequestOn: false, CancellationToken.None)).ConfigureAwait(false);
             }
-        });
+        }
+        finally
+        {
+            _ui.Post(() =>
+            {
+                _pushTurns.End();
+                if (pullRequestKept is not null)
+                {
+                    _pullRequestTurns.Changed();
+                }
+
+                ShowKept(kept ?? !wanted, pullRequestKept);
+            });
+        }
+    }
+
+    /// <summary>What the project kept of the push and the PR switch (on the UI thread); null: that switch was not turned, and stays as it is.</summary>
+    private void ShowKept(bool? push, bool? pullRequest)
+    {
+        PushOn = push ?? PushOn;
+        if (_state is { } state)
+        {
+            _state = state with { PushOn = PushOn, PullRequest = state.PullRequest with { On = pullRequest ?? state.PullRequest.On } };
+            ApplyPullRequest(_state.PullRequest);
+        }
     }
 
     /// <summary>
@@ -1248,9 +1348,17 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private void ApplyPullRequest(PullRequestFacts facts)
     {
         _opened = facts.Opened;
-        PullRequestOn = facts.On;
-        DraftOn = facts.Draft;
-        if (_removeTurning == 0)
+        if (!_pullRequestTurns.IsUnderWay)
+        {
+            PullRequestOn = facts.On;
+        }
+
+        if (!_draftTurns.IsUnderWay)
+        {
+            DraftOn = facts.Draft;
+        }
+
+        if (!_removeTurns.IsUnderWay)
         {
             RemoveOn = facts.Opened?.RemoveWhenMerged ?? facts.RemoveWhenMerged;
         }
@@ -1435,8 +1543,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 OpenedLine = opened.PullRequest.AlreadyOpen ? CommitSentences.AlreadyOpen(opened.PullRequest.Number) : CommitSentences.OpenedPullRequest(opened.PullRequest.Number);
 
                 // Not counted as a change (issue #53): the read that follows an opening may begin before this post runs, and knows more
-                // than the result does. Counted, the older result would win over it.
-                ShowOpened(opened.PullRequest);
+                // than the result does. Counted, the older result would win over it. Nor is it shown over a change of the same pull
+                // request, which the engine sends from the opening on, so it is never the older of the two (issue #64).
+                if (_changedPullRequest?.Number != opened.PullRequest.Number)
+                {
+                    ShowOpened(opened.PullRequest);
+                }
+
                 Announced?.Invoke(OpenedLine);
                 break;
             case PullRequestRefused refused:
@@ -1461,22 +1574,37 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         bool wanted = !PullRequestOn;
         bool pushWanted = wanted && !PushOn && ShowsPushSwitch;
         PullRequestOn = wanted;
+        _pullRequestTurns.Begin();
         if (pushWanted)
         {
             PushOn = true;
+            _pushTurns.Begin();
         }
 
-        bool pushKept = pushWanted ? await Task.Run(() => _commits.SetPushSwitchAsync(_thread, pushOn: true, CancellationToken.None)).ConfigureAwait(false) : PushOn;
-        bool kept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-        _ui.Post(() =>
+        bool? pushKept = null;
+        bool? kept = null;
+        try
         {
-            PushOn = pushKept;
-            if (_state is { } state)
+            if (pushWanted)
             {
-                _state = state with { PushOn = pushKept, PullRequest = state.PullRequest with { On = kept } };
-                ApplyPullRequest(_state.PullRequest);
+                pushKept = await Task.Run(() => _commits.SetPushSwitchAsync(_thread, pushOn: true, CancellationToken.None)).ConfigureAwait(false);
             }
-        });
+
+            kept = await Task.Run(() => pullRequests.SetPullRequestSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ui.Post(() =>
+            {
+                _pullRequestTurns.End();
+                if (pushWanted)
+                {
+                    _pushTurns.End();
+                }
+
+                ShowKept(pushWanted ? pushKept ?? false : null, kept ?? !wanted);
+            });
+        }
     }
 
     /// <summary>"Open as a draft" (AC-6): turned at once, then kept for the project.</summary>
@@ -1491,15 +1619,24 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         bool wanted = !DraftOn;
         DraftOn = wanted;
-        bool kept = await Task.Run(() => pullRequests.SetDraftSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-        _ui.Post(() =>
+        _draftTurns.Begin();
+        bool? kept = null;
+        try
         {
-            DraftOn = kept;
-            if (_state is { } state)
+            kept = await Task.Run(() => pullRequests.SetDraftSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ui.Post(() =>
             {
-                _state = state with { PullRequest = state.PullRequest with { Draft = kept } };
-            }
-        });
+                _draftTurns.End();
+                DraftOn = kept ?? !wanted;
+                if (_state is { } state)
+                {
+                    _state = state with { PullRequest = state.PullRequest with { Draft = DraftOn } };
+                }
+            });
+        }
     }
 
     /// <summary>"Remove the worktree once merged" (AC-11): for this thread only. The engine says what it holds, and the panel reads it again.</summary>
@@ -1514,7 +1651,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         bool wanted = !RemoveOn;
         RemoveOn = wanted;
-        _removeTurning++;
+        _removeTurns.Begin();
+        TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
         bool? kept = null;
         try
         {
@@ -1524,11 +1662,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             _ui.Post(() =>
             {
-                _removeTurning--;
+                _removeTurns.End();
                 RemoveOn = kept ?? !wanted;
+                if (_state is { } state)
+                {
+                    PullRequestView? opened = state.PullRequest.Opened is { } view ? view with { RemoveWhenMerged = RemoveOn } : null;
+                    _state = state with { PullRequest = state.PullRequest with { RemoveWhenMerged = RemoveOn, Opened = opened } };
+                }
+
+                shown.SetResult();
             });
         }
 
+        // The engine answers off when it could not keep the switch, whatever it holds: the read begins after the answer is shown, so what
+        // it says of the switch is shown over it.
+        await shown.Task.ConfigureAwait(false);
         await RefreshAsync().ConfigureAwait(false);
     }
 
@@ -1626,6 +1774,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             if (result == TokenSaveResult.Removed)
             {
+                _tokenChanges.Changed();
                 _tokenSaved = false;
                 ShowsTokenLine = false;
                 Announced?.Invoke(CommitSentences.TokenRemoved);
@@ -1668,6 +1817,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             {
                 _ui.Post(() =>
                 {
+                    _tokenChanges.Changed();
                     _tokenSaved = true;
                     ShowsTokenLine = WantsPullRequest || HasPullRequest;
                     Announced?.Invoke(CommitSentences.TokenKept);
@@ -1756,7 +1906,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         ReviewRuleView view = await Task.Run(() => Rules.SetAsync(project, reviewers, CancellationToken.None)).ConfigureAwait(false);
-        _ui.Post(() => ApplyRule(view));
+        _ui.Post(() => ApplyRuleAnswer(view));
         if (view.Problem is null)
         {
             await RefreshAsync().ConfigureAwait(false);
@@ -1787,7 +1937,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         ReviewRuleView view = await Task.Run(() => accept
             ? Rules.AcceptSuggestionAsync(project, id, CancellationToken.None)
             : Rules.RefuseSuggestionAsync(project, id, CancellationToken.None)).ConfigureAwait(false);
-        _ui.Post(() => ApplyRule(view));
+        _ui.Post(() => ApplyRuleAnswer(view));
         await RefreshAsync().ConfigureAwait(false);
     }
 

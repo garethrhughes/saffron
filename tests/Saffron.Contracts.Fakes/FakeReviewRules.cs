@@ -24,7 +24,24 @@ public sealed class FakeReviewRules : IReviewRules
         }
     }
 
-    public Task<ReviewRuleView> ReadAsync(string projectId, CancellationToken cancellationToken) => Task.FromResult(View(projectId, problem: null));
+    /// <summary>Holds the next read of a rule, once, after it has looked (issue #64).</summary>
+    public TaskCompletionSource? ReadHold { get; set; }
+
+    /// <summary>Completed when a held read has looked.</summary>
+    public TaskCompletionSource ReadHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<ReviewRuleView> ReadAsync(string projectId, CancellationToken cancellationToken)
+    {
+        ReviewRuleView read = View(projectId, problem: null);
+        if (ReadHold is { } hold)
+        {
+            ReadHold = null;
+            ReadHeld.TrySetResult();
+            await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return read;
+    }
 
     public Task<ReviewRuleView> SetAsync(string projectId, IReadOnlyList<ReviewRequirement> reviewers, CancellationToken cancellationToken)
     {

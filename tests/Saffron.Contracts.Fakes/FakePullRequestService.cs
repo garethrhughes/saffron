@@ -163,26 +163,28 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
         return new PullRequestOpened(view);
     }
 
-    public Task<bool> SetPullRequestSwitchAsync(ThreadId thread, bool pullRequestOn, CancellationToken cancellationToken)
+    public async Task<bool> SetPullRequestSwitchAsync(ThreadId thread, bool pullRequestOn, CancellationToken cancellationToken)
     {
+        await HeldSwitchAsync(cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _pullRequestSwitches.Add(pullRequestOn);
         }
 
         commits.Change(thread, state => state with { PullRequest = state.PullRequest with { On = pullRequestOn } });
-        return Task.FromResult(pullRequestOn);
+        return pullRequestOn;
     }
 
-    public Task<bool> SetDraftSwitchAsync(ThreadId thread, bool draft, CancellationToken cancellationToken)
+    public async Task<bool> SetDraftSwitchAsync(ThreadId thread, bool draft, CancellationToken cancellationToken)
     {
+        await HeldSwitchAsync(cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _draftSwitches.Add(draft);
         }
 
         commits.Change(thread, state => state with { PullRequest = state.PullRequest with { Draft = draft } });
-        return Task.FromResult(draft);
+        return draft;
     }
 
     /// <summary>Holds the next switch before it is kept, once, until it completes (issue #64): the user has turned it and it is not saved yet.</summary>
@@ -233,7 +235,24 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
         return Task.FromResult(Link);
     }
 
-    public Task<HostTokenState> ReadTokenStateAsync(ThreadId thread, CancellationToken cancellationToken) => Task.FromResult(TokenState);
+    /// <summary>Holds the next read of the token's state, once, after it has looked (issue #64).</summary>
+    public TaskCompletionSource? TokenReadHold { get; set; }
+
+    /// <summary>Completed when a held read of the token's state has looked.</summary>
+    public TaskCompletionSource TokenReadHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<HostTokenState> ReadTokenStateAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        HostTokenState read = TokenState;
+        if (TokenReadHold is { } hold)
+        {
+            TokenReadHold = null;
+            TokenReadHeld.TrySetResult();
+            await hold.Task.WaitAsync(HoldPatience, cancellationToken).ConfigureAwait(false);
+        }
+
+        return read;
+    }
 
     public Task<TokenSaveResult> SaveTokenAsync(ThreadId thread, SecretText token, CancellationToken cancellationToken)
     {
