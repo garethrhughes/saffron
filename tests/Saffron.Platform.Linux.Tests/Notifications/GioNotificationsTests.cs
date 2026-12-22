@@ -62,7 +62,7 @@ public sealed class GioNotificationsTests
         focused = true;
         notifications.Send(Thread, "request-2", NotificationKind.Failed, ThreadTitle);
 
-        _log.Lines.ShouldBe(["Notification sent: needs_you", "Notification withdrawn: needs_you", "Notification skipped_focused: failed"]);
+        _log.Lines.ShouldBe(["Notification send_queued: needs_you", "Notification withdraw_queued: needs_you", "Notification skipped_focused: failed"]);
     }
 
     [Fact]
@@ -122,9 +122,115 @@ public sealed class GioNotificationsTests
     public void One_an_earlier_run_of_the_app_left_up_can_be_withdrawn()
     {
         // This run sent the thread nothing, so whatever the desktop has under the thread's id is taken away.
-        Create().Withdraw(Thread, "earlier-run");
+        Create().Withdraw(Thread, NotificationSlots.EarlierRun);
 
         _gio.Withdrawn.ShouldBe(["thread-7"]);
+
+        // Nothing says that there was one, so the log does not say one went.
+        _log.Lines.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Withdrawing_an_earlier_runs_leaves_this_runs_up()
+    {
+        GioNotifications notifications = Create();
+        notifications.Send(Thread, "request-1", NotificationKind.Finished, title: null);
+
+        notifications.Withdraw(Thread, NotificationSlots.EarlierRun);
+
+        _gio.Withdrawn.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void One_that_comes_after_a_later_one_is_not_shown()
+    {
+        GioNotifications notifications = Create();
+        notifications.Send(Thread, "request-2", NotificationKind.Finished, title: null);
+
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
+
+        _gio.Sent.ShouldHaveSingleItem().Body.ShouldBe("Finished");
+        _log.Lines.ShouldBe(["Notification send_queued: finished"]);
+    }
+
+    [Fact]
+    public void One_that_comes_after_a_later_one_was_skipped_for_focus_is_not_shown()
+    {
+        bool focused = true;
+        GioNotifications notifications = Create(() => focused);
+        notifications.Send(Thread, "request-2", NotificationKind.Finished, title: null);
+        focused = false;
+
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
+
+        _gio.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Withdrawing_one_that_is_not_up_asks_the_desktop_nothing_and_logs_nothing()
+    {
+        GioNotifications notifications = Create();
+        notifications.Withdraw(Thread, "request-1");
+
+        _gio.Withdrawn.ShouldBeEmpty();
+        _log.Lines.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Closing_takes_down_every_one_still_up_once_and_shows_and_withdraws_nothing_more()
+    {
+        GioNotifications notifications = Create();
+        notifications.Send(Thread, "request-1", NotificationKind.NeedsYou, title: null);
+        notifications.Send(new ThreadId("thread-8"), "request-2", NotificationKind.Finished, title: null);
+        notifications.Send(new ThreadId("thread-9"), "request-3", NotificationKind.Finished, title: null);
+        notifications.Withdraw(new ThreadId("thread-9"), "request-3");
+
+        notifications.Close();
+        notifications.Close();
+        notifications.Send(Thread, "request-4", NotificationKind.Failed, title: null);
+        notifications.Withdraw(Thread, NotificationSlots.EarlierRun);
+
+        _gio.Closed.ShouldHaveSingleItem().ShouldBe(["thread-7", "thread-8"], ignoreOrder: true);
+        _gio.Sent.Count.ShouldBe(3);
+        _gio.Withdrawn.ShouldBe(["thread-9"]);
+    }
+
+    [Fact]
+    public void Closing_with_none_up_asks_the_desktop_nothing()
+    {
+        Create().Close();
+
+        _gio.Closed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Work_for_the_main_loop_is_always_queued_and_runs_in_order()
+    {
+        // Infosec over stream C, I-2: from the loop's own thread it used to run at once, ahead of what another thread had queued.
+        GLib.Module.Initialize();
+        GLib.MainContext loop = GLib.MainContext.Default();
+        if (!loop.Acquire())
+        {
+            Assert.Skip("Another test's main loop is running.");
+        }
+
+        try
+        {
+            List<int> ran = [];
+            LibGio.OnMainContext(() => ran.Add(1));
+            LibGio.OnMainContext(() => ran.Add(2));
+            ran.ShouldBeEmpty();
+
+            while (ran.Count < 2 && loop.Iteration(mayBlock: false))
+            {
+            }
+
+            ran.ShouldBe([1, 2]);
+        }
+        finally
+        {
+            loop.Release();
+        }
     }
 
     [Fact]
@@ -208,5 +314,9 @@ public sealed class GioNotificationsTests
         public void Send(GioNotification notification) => Sent.Add(notification);
 
         public void Withdraw(string id) => Withdrawn.Add(id);
+
+        public List<IReadOnlyList<string>> Closed { get; } = [];
+
+        public void Close(IReadOnlyList<string> ids) => Closed.Add(ids);
     }
 }

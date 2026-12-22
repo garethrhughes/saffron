@@ -23,6 +23,16 @@ public sealed class NotificationTests : IAsyncDisposable
     private const string Npm = "npm install --save-dev msw";
     private const string Built = """{"summary":"Made it."}""";
 
+    /// <summary>A workflow that ends with a gate.</summary>
+    private const string Gated = """
+        name: Signed off
+        steps:
+          - agent: architect
+          - id: ok
+            gate:
+              show: [architect.summary]
+        """;
+
     private readonly EngineFixture _fixture;
     private readonly SemaphoreSlim _settled = new(0);
     private InterceptingStore? _store;
@@ -204,14 +214,7 @@ public sealed class NotificationTests : IAsyncDisposable
     private async Task<ThreadId> AtLastGateAsync()
     {
         WorkflowFiles.Agent(HomeRoot, "architect", "  summary: { type: text }\n");
-        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
-            name: Signed off
-            steps:
-              - agent: architect
-              - id: ok
-                gate:
-                  show: [architect.summary]
-            """);
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), Gated);
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartFlowAsync();
@@ -401,7 +404,7 @@ public sealed class NotificationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task One_being_sent_as_its_thread_is_deleted_is_withdrawn_again()
+    public async Task One_being_sent_as_its_thread_is_deleted_is_not_left_up()
     {
         // Issue #46, for a thread that finishes: the delete finds it reserved but not yet up, so its withdrawal takes nothing away.
         TaskCompletionSource deleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -416,7 +419,7 @@ public sealed class NotificationTests : IAsyncDisposable
                 }
             };
             _ = Threads.DeleteAsync(sent, Token).ContinueWith(_ => deleted.SetResult(), TaskScheduler.Default);
-            withdrawn.Task.Wait(Token);
+            Patience.Block(withdrawn.Task, "the delete withdrew the notification", Token);
         };
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
@@ -467,7 +470,7 @@ public sealed class NotificationTests : IAsyncDisposable
         {
             Notifier.BeforeSend = null;
             long asked = long.Parse(_fixture.Column("SELECT seq FROM event WHERE kind = 'request'").Single(), System.Globalization.CultureInfo.InvariantCulture);
-            Threads.AnswerAsync(sent, asked, ApprovalAnswer.AllowOnce, note: null, Token).Wait(Token);
+            Patience.Block(Threads.AnswerAsync(sent, asked, ApprovalAnswer.AllowOnce, note: null, Token), "the request was answered", Token);
         };
 
         await _fixture.StartThreadAsync();
@@ -533,5 +536,250 @@ public sealed class NotificationTests : IAsyncDisposable
 
         _fixture.Column("SELECT state FROM thread").ShouldBe(["done"]);
         Notifier.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_question_whose_notification_is_late_does_not_take_the_place_of_the_finished_that_came_after_it()
+    {
+        // Reviewer over stream C, 3: a thread has one place on the desktop, and each notification is sent outside the thread's lock.
+        WorkflowFiles.Agent(HomeRoot, "architect", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), Gated);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        TaskCompletionSource sending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource letGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Notifier.BeforeSend = (_, _) =>
+        {
+            Notifier.BeforeSend = null;
+            sending.SetResult();
+            Patience.Block(letGo.Task, "the late notification was let go", Token);
+        };
+        try
+        {
+            ThreadId thread = await StartFlowAsync();
+            await using ThreadView view = _fixture.Observe(thread);
+            await view.WaitForAsync(seen => seen.Gate is not null);
+            await sending.Task.WaitAsync(Patience.Limit, Token);
+            (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);
+            await SettledAsync();
+        }
+        finally
+        {
+            letGo.TrySetResult();
+        }
+
+        await SettledAsync();
+
+        Notifier.Sent.Select(sent => sent.Kind).ShouldBe([NotificationKind.Finished, NotificationKind.NeedsYou]);
+        Notifier.Showing.ShouldHaveSingleItem().Kind.ShouldBe(NotificationKind.Finished);
+    }
+
+    [Fact]
+    public async Task A_second_request_the_store_refused_leaves_the_first_ones_notification_up()
+    {
+        // Reviewer over stream C, 4: the first still waits for the user.
+        await _fixture.StartAsync();
+        TurnGate gate = new();
+        FakeAsk first = FakeAsk.Command("c1", "ls");
+        FakeAsk second = FakeAsk.Command("c2", "pwd");
+        TaskCompletionSource refused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource askSecond = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>
+        {
+            Task waiting = host.RequestPermissionAsync(first.Request, cancellationToken).AsTask();
+            await askSecond.Task.WaitAsync(cancellationToken);
+            try
+            {
+                await host.RequestPermissionAsync(second.Request, cancellationToken);
+            }
+            catch (StoreWriteException)
+            {
+                refused.SetResult();
+            }
+
+            await waiting;
+        }).Wait(gate));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await SettledAsync();
+        string up = Notifier.Showing.ShouldHaveSingleItem().Id;
+        _store!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Request);
+
+        askSecond.SetResult();
+        await refused.Task.WaitAsync(Patience.Limit, Token);
+
+        Notifier.Showing.ShouldHaveSingleItem().Id.ShouldBe(up);
+
+        // It is still the thread's own: the delete takes it away.
+        await Threads.DeleteAsync(thread, Token);
+        Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_second_request_refused_once_the_first_is_answered_leaves_none_up()
+    {
+        await _fixture.StartAsync();
+        FakeAsk first = FakeAsk.Command("c1", "ls");
+        FakeAsk second = FakeAsk.Command("c2", "pwd");
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource refuse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource askSecond = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource refused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>
+        {
+            Task waiting = host.RequestPermissionAsync(first.Request, cancellationToken).AsTask();
+            await askSecond.Task.WaitAsync(cancellationToken);
+            try
+            {
+                await host.RequestPermissionAsync(second.Request, cancellationToken);
+            }
+            catch (StoreWriteException)
+            {
+                refused.SetResult();
+            }
+
+            await waiting;
+        }).Wait(new TurnGate()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await SettledAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Request))
+            {
+                return null;
+            }
+
+            writing.SetResult();
+            return refuse.Task;
+        };
+
+        askSecond.SetResult();
+        await writing.Task.WaitAsync(Patience.Limit, Token);
+        _store.HoldWrite = null;
+        Task<AnswerResult> answered = Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token);
+        refuse.SetException(new StoreWriteException("The test refused this write."));
+        (await answered.WaitAsync(Patience.Limit, Token)).ShouldBe(AnswerResult.Accepted);
+        await refused.Task.WaitAsync(Patience.Limit, Token);
+
+        Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_turn_that_completes_though_its_thread_is_being_deleted_sends_none()
+    {
+        // The CLI's last line was read before the stop reached it, so the turn ends done.
+        await _fixture.StartAsync();
+        TaskCompletionSource<ThreadId> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Task> deleting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (_, cancellationToken) =>
+        {
+            TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using CancellationTokenRegistration registration = cancellationToken.Register(() => stopped.TrySetResult());
+            ThreadId thread = await started.Task;
+            deleting.SetResult(Threads.DeleteAsync(thread, CancellationToken.None));
+            await stopped.Task;
+        }).EmitEvenIfStopped(new TurnCompleted()));
+
+        started.SetResult(await _fixture.StartThreadAsync());
+        await (await deleting.Task.WaitAsync(Patience.Limit, Token)).WaitAsync(Patience.Limit, Token);
+        await SettledAsync();
+
+        Notifier.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_request_the_runtime_gave_up_on_takes_its_notification_away_while_the_turn_goes_on()
+    {
+        await _fixture.StartAsync();
+        TurnGate gate = new();
+        FakeAsk ask = FakeAsk.Command("c1", Npm);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Ask(ask).Wait(gate));
+        await _fixture.StartThreadAsync();
+        await SettledAsync();
+        Notifier.Showing.ShouldHaveSingleItem();
+
+        ask.GiveUp();
+        await gate.Reached.WaitAsync(Patience.Limit, Token);
+
+        Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Turning_the_switch_off_takes_down_every_notification_and_the_next_one_still_goes_out()
+    {
+        ThreadId first = await FinishedAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
+        await _fixture.StartThreadAsync("The second");
+        await SettledAsync();
+        Notifier.Showing.Count.ShouldBe(2);
+
+        _fixture.Engine.WithdrawNotifications();
+        Notifier.Showing.ShouldBeEmpty();
+
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
+        await Threads.SendAsync(first, "Again", Token);
+        await SettledAsync();
+        Notifier.Showing.ShouldHaveSingleItem().Thread.ShouldBe(first);
+    }
+
+    [Fact]
+    public async Task Quitting_takes_down_every_notification_and_one_still_on_its_way_is_not_sent()
+    {
+        // Infosec over stream C, M-1: a later run may not be able to take it away, and it would outlive a deleted thread.
+        await FinishedAsync();
+        TaskCompletionSource asking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> on = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.NotificationsOn = () =>
+        {
+            asking.TrySetResult();
+            return on.Task;
+        };
+        Notifier.OnClose = () => closing.TrySetResult();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
+        await _fixture.StartThreadAsync("The second");
+        await asking.Task.WaitAsync(Patience.Limit, Token);
+
+        Task closed = _fixture.CloseAsync();
+        try
+        {
+            await closing.Task.WaitAsync(Patience.Limit, Token);
+        }
+        finally
+        {
+            on.SetResult(true);
+        }
+
+        await closed.WaitAsync(Patience.Limit, Token);
+        await SettledAsync();
+
+        Notifier.Showing.ShouldBeEmpty();
+        Notifier.Sent.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("firstlinecanary7f3a in the first line")]
+    [InlineData("  FIRSTLINECANARY7F3A in the First Line ")]
+    public async Task A_title_that_only_repeats_the_first_line_is_not_a_name(string answer)
+    {
+        // Infosec over stream C, L-1: it is the task's own words, whoever wrote them down again.
+        TaskCompletionSource titled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Signals.TitleSettled = () => titled.TrySetResult();
+        _fixture.Provider.Titles = (_, _, _) => Task.FromResult<TitleReply?>(new TitleReply(answer));
+        TurnGate gate = new();
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync(Canary + " in the first line\nand more");
+        await titled.Task.WaitAsync(Patience.Limit, Token);
+        gate.Release();
+        await SettledAsync();
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Again"));
+        await Threads.SendAsync(thread, "Again", Token);
+        await SettledAsync();
+
+        Notifier.Sent.Select(sent => sent.Title).ShouldBe([null, null]);
+        _fixture.Column("SELECT title_source FROM thread").ShouldBe(["first_line"]);
     }
 }

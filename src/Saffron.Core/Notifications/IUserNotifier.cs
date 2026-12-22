@@ -15,7 +15,8 @@ public interface IUserNotifier
 {
     /// <summary>
     /// Shows the notification in place of the thread's earlier one; clicking it opens <paramref name="thread"/>.
-    /// <paramref name="notificationId"/> names it for <see cref="Withdraw"/>.
+    /// <paramref name="notificationId"/> names it for <see cref="Withdraw"/>. Ids sort as text in the order they were reserved:
+    /// one that arrives after a later one of the thread's, or after its own withdrawal, is not shown (<see cref="NotificationSlots"/>).
     /// </summary>
     /// <param name="title">The title the small model gave the thread, or null for one that has none: its first-line title is task text and is never passed.</param>
     void Send(ThreadId thread, string notificationId, NotificationKind kind, string? title);
@@ -25,4 +26,10 @@ public interface IUserNotifier
     /// or when a later one of the thread's has taken its place.
     /// </summary>
     void Withdraw(ThreadId thread, string notificationId);
+
+    /// <summary>
+    /// The app is closing: takes down every notification still up, as the desktop may not let a later run do it, and shows none
+    /// from then on. It returns once the desktop was asked, or after a second at most.
+    /// </summary>
+    void Close();
 }

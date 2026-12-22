@@ -3,6 +3,7 @@ using System.Text.Json;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Notifications;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
@@ -78,6 +79,33 @@ public sealed class PublishTests : IAsyncDisposable
         (state.PublishStep, state.HasChanges, state.PushOn).ShouldBe(("publish", true, false));
         (state.Push.Unavailable, state.Push.Remote, state.Push.SomethingToPush).ShouldBe((PushUnavailable.None, "origin", true));
         Fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'").ShouldBe(["0"]);
+    }
+
+    // Feature 0037, AC-14: the stop's notification, and what each answer does to it.
+
+    [Fact]
+    public async Task The_stop_sends_needs_you_and_finishing_without_publishing_sends_finished_in_its_place()
+    {
+        ThreadId thread = await HeldAsync();
+        await Fixture.Notifier.SentAsync(1, Token);
+        Fixture.Notifier.Showing.ShouldHaveSingleItem().Kind.ShouldBe(NotificationKind.NeedsYou);
+
+        await Commits.FinishWithoutPublishingAsync(thread, Token);
+
+        Fixture.Notifier.Sent.Select(sent => sent.Kind).ShouldBe([NotificationKind.NeedsYou, NotificationKind.Finished]);
+        Fixture.Notifier.Showing.ShouldHaveSingleItem().Kind.ShouldBe(NotificationKind.Finished);
+    }
+
+    [Fact]
+    public async Task Stop_at_the_stop_takes_its_notification_away_and_sends_none()
+    {
+        ThreadId thread = await HeldAsync();
+        await Fixture.Notifier.SentAsync(1, Token);
+
+        await Commits.StopAtPublishAsync(thread, Token);
+
+        Fixture.Notifier.Sent.Count.ShouldBe(1);
+        Fixture.Notifier.Showing.ShouldBeEmpty();
     }
 
     [Fact]

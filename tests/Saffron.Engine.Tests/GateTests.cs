@@ -507,14 +507,6 @@ public sealed class GateTests : IAsyncDisposable
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
 
-        // Issue #46: the first question's own send is still ending as it is answered, so it is withdrawn twice, once by the
-        // answer and once by that send, and the second time can come after the delete below begins. Held here, it always does.
-        TaskCompletionSource firstSendLetGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fixture.Notifier.AfterSend = (_, _) =>
-        {
-            _fixture.Notifier.AfterSend = null;
-            firstSendLetGo.Task.Wait(Token);
-        };
         ThreadId thread = await StartAsync();
         long asked = await AskedAsync(thread);
         await _fixture.Notifier.SentAsync(1, Token);
@@ -522,14 +514,17 @@ public sealed class GateTests : IAsyncDisposable
         {
             _fixture.Notifier.BeforeSend = null;
             TaskCompletionSource withdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            TaskCompletionSource firstWithdrawnAgain = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             // The delete's withdrawal is the one that names this notification; any other is the first question's.
-            _fixture.Notifier.OnWithdraw = id => (id == notification ? withdrawn : firstWithdrawnAgain).TrySetResult();
-            firstSendLetGo.SetResult();
-            firstWithdrawnAgain.Task.Wait(Token);
+            _fixture.Notifier.OnWithdraw = id =>
+            {
+                if (id == notification)
+                {
+                    withdrawn.TrySetResult();
+                }
+            };
             _ = Threads.DeleteAsync(sent, Token);
-            withdrawn.Task.Wait(Token);
+            Patience.Block(withdrawn.Task, "the delete withdrew the notification", Token);
         };
 
         (await Threads.AnswerGateAsync(thread, asked, new GateAnswer(GateAnswers.Accept), Token)).ShouldBe(SendBlock.None);

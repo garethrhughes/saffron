@@ -264,9 +264,12 @@ public sealed partial class ShellViewModel : ObservableObject
         }
 
         Task opened = Task.CompletedTask;
-        Go(RailDestination.Workspace, () => opened = workspace.OpenAsync(thread));
+        Go(RailDestination.Workspace, () => opened = workspace.OpenFromNotificationAsync(thread));
         return opened;
     }
+
+    /// <summary>The user pressed a key or a pointer button in the window: what an opening from outside held back may go on. On the UI thread.</summary>
+    public void UserActed() => Workspace?.UserActed();
 
     /// <summary>Quit on a start-up page: closing the one window ends the app.</summary>
     [RelayCommand]

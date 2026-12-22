@@ -19,6 +19,9 @@ public interface IGioNotificationApi
     void Send(GioNotification notification);
 
     void Withdraw(string id);
+
+    /// <summary>The app is closing: withdraws <paramref name="ids"/> at once, ahead of anything still queued, and shows nothing more.</summary>
+    void Close(IReadOnlyList<string> ids);
 }
 
 /// <summary>
@@ -40,13 +43,10 @@ public sealed partial class GioNotifications : IUserNotifier
 
     public const string OpenThreadAction = "app." + Notifications.OpenThreadAction.Name;
 
-    /// <summary>What the log calls the kind of a notification this run did not send.</summary>
-    private const string UnknownKind = "unknown";
-
     private readonly Lock _gate = new();
 
-    /// <summary>The notification each thread has up, as this run sent it.</summary>
-    private readonly Dictionary<string, (string Id, NotificationKind Kind)> _up = new(StringComparer.Ordinal);
+    private readonly NotificationSlots _slots = new();
+    private bool _closed;
     private readonly IGioNotificationApi _gio;
     private readonly ILogger<GioNotifications> _logger;
     private readonly Func<bool> _windowFocused;
@@ -72,42 +72,81 @@ public sealed partial class GioNotifications : IUserNotifier
         string word = LogWord(kind);
         if (_windowFocused())
         {
+            lock (_gate)
+            {
+                _slots.Skip(thread, notificationId);
+            }
+
             LogChanged(_logger, "skipped_focused", word);
             return;
         }
 
-        if (CanNotify(out string applicationId))
+        if (!CanNotify(out string applicationId))
         {
-            lock (_gate)
+            return;
+        }
+
+        lock (_gate)
+        {
+            // Queued under the lock: the desktop is asked in the order the slots changed.
+            if (_closed || !_slots.TryPut(thread, notificationId, kind))
             {
-                _gio.Send(new GioNotification(thread.Value, string.IsNullOrWhiteSpace(title) ? UntitledTitle : title, Sentence(kind), OpenThreadAction, thread.Value, IconName: applicationId));
-                _up[thread.Value] = (notificationId, kind);
+                return;
             }
 
-            LogChanged(_logger, "sent", word);
+            _gio.Send(new GioNotification(thread.Value, string.IsNullOrWhiteSpace(title) ? UntitledTitle : title, Sentence(kind), OpenThreadAction, thread.Value, IconName: applicationId));
         }
+
+        LogChanged(_logger, "send_queued", word);
     }
 
     public void Withdraw(ThreadId thread, string notificationId)
     {
         ArgumentException.ThrowIfNullOrEmpty(notificationId);
-        if (CanNotify(out _))
+        NotificationKind? taken;
+        lock (_gate)
         {
-            string kind;
-            lock (_gate)
-            {
-                if (_up.TryGetValue(thread.Value, out (string Id, NotificationKind Kind) up) && up.Id != notificationId)
-                {
-                    // A later one has taken its place: there is nothing of it left to withdraw.
-                    return;
-                }
+            taken = _slots.Take(thread, notificationId);
 
-                kind = _up.Remove(thread.Value) ? LogWord(up.Kind) : UnknownKind;
-                _gio.Withdraw(thread.Value);
+            // An earlier run's, with none of this run's in its place: only a try, as the desktop may have none, or may not let
+            // a later run take it away.
+            bool earlier = notificationId == NotificationSlots.EarlierRun && !_slots.IsUp(thread);
+            if (_closed || (taken is null && !earlier) || !CanNotify(out _))
+            {
+                return;
             }
 
-            LogChanged(_logger, "withdrawn", kind);
+            _gio.Withdraw(thread.Value);
         }
+
+        if (taken is NotificationKind kind)
+        {
+            string word = LogWord(kind);
+            LogChanged(_logger, "withdraw_queued", word);
+        }
+    }
+
+    public void Close()
+    {
+        IReadOnlyList<(ThreadId Thread, NotificationKind Kind)> up;
+        lock (_gate)
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            _closed = true;
+            up = _slots.TakeAll();
+        }
+
+        if (up.Count == 0 || !_gio.TryGetApplicationId(out string? registered) || string.IsNullOrEmpty(registered))
+        {
+            return;
+        }
+
+        _gio.Close([.. up.Select(notification => notification.Thread.Value)]);
+        LogClosed(_logger, up.Count);
     }
 
     /// <summary>The fixed sentences (ADR 0077 point 13); provisional until the designer answers DQ-266.</summary>
@@ -124,7 +163,7 @@ public sealed partial class GioNotifications : IUserNotifier
         NotificationKind.NeedsYou => "needs_you",
         NotificationKind.Finished => "finished",
         NotificationKind.Failed => "failed",
-        _ => UnknownKind,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
     private bool CanNotify(out string applicationId)
@@ -146,9 +185,12 @@ public sealed partial class GioNotifications : IUserNotifier
         return true;
     }
 
-    // Feature 0037, AC-14: the kind, never the title.
+    // Feature 0037, AC-14: the kind, never the title. "Queued" is all this proves: the desktop is asked on the main loop.
     [LoggerMessage(EventId = 2200, Level = LogLevel.Information, Message = "Notification {Change}: {Kind}")]
     private static partial void LogChanged(ILogger logger, string change, string kind);
+
+    [LoggerMessage(EventId = 2203, Level = LogLevel.Information, Message = "Notifications withdrawn as the app closes: {Count}")]
+    private static partial void LogClosed(ILogger logger, int count);
 
     [LoggerMessage(EventId = 2201, Level = LogLevel.Warning, Message = "Notification failed: {Code}")]
     private static partial void LogFailed(ILogger logger, string code);

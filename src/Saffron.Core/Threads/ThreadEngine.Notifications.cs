@@ -12,11 +12,7 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    /// <summary>
-    /// The notification of a thread read back from the store: an earlier run of the app may have left one on the desktop, and
-    /// withdrawing under this id takes away whatever the thread has up.
-    /// </summary>
-    private const string EarlierRunsNotification = "earlier-run";
+    private long _notifications;
 
     /// <summary>The switch in Settings (ADR 0077 point 16), read before each notification; at the merge with stream A it reads the run settings.</summary>
     public Func<CancellationToken, Task<bool>> NotificationsOn { get; init; } = static _ => Task.FromResult(true);
@@ -46,14 +42,14 @@ internal sealed partial class ThreadEngine
             return new OwedNotification(Id: null, default, replaces);
         }
 
-        entry.Notification = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+        entry.Notification = NotificationSlots.IdOf(Interlocked.Increment(ref _notifications));
         return new OwedNotification(entry.Notification, kind.Value, replaces);
     }
 
     /// <summary>
     /// Sends what <see cref="OweNotification"/> reserved, once the store holds the state, and withdraws what it replaces. Sent
-    /// outside the lock: an answer or a deletion that takes it meanwhile withdraws it before it is up, which takes nothing away,
-    /// so it is withdrawn again once sent (infosec N-2 of slice 4b's streams A and B; issue #46). Never fails its caller.
+    /// outside the lock: an answer, a deletion or a later notification can overtake it, and the notifier, which knows their order
+    /// by their ids, then does not show it (infosec N-2 of slice 4b's streams A and B; issue #46). Never fails its caller.
     /// </summary>
     private async Task NotifyAsync(ThreadEntry entry, OwedNotification owed)
     {
@@ -64,10 +60,6 @@ internal sealed partial class ThreadEngine
             if (owed.Id is string id && await NotificationsOn(CancellationToken.None).ConfigureAwait(false) && IsStillOwed(entry, id, out string? title))
             {
                 notifier.Send(thread, id, owed.Kind, title);
-                if (!IsStillOwed(entry, id, out _))
-                {
-                    notifier.Withdraw(thread, id);
-                }
             }
         }
         catch (Exception failure)
@@ -95,13 +87,31 @@ internal sealed partial class ThreadEngine
         Signals.NotificationSettled?.Invoke();
     }
 
+    /// <summary>
+    /// A command's request was never stored. While an earlier request still waits, its notification stays the thread's own;
+    /// otherwise as <see cref="DropNotification"/>.
+    /// </summary>
+    private void PutBackNotification(ThreadEntry entry, OwedNotification owed, PendingApproval refused)
+    {
+        using (entry.Enter())
+        {
+            if (owed.Replaces is not null && entry.Notification == owed.Id && entry.Pending.Any(waiting => waiting != refused))
+            {
+                entry.Notification = owed.Replaces;
+                owed = default;
+            }
+        }
+
+        DropNotification(entry, owed);
+    }
+
     /// <param name="title">The thread's short title; null while it has only its first line, which is task text (PIA 0006).</param>
-    private static bool IsStillOwed(ThreadEntry entry, string id, out string? title)
+    private bool IsStillOwed(ThreadEntry entry, string id, out string? title)
     {
         using (entry.Enter())
         {
             title = entry.TitleSource == ThreadTitleSource.Named && !string.IsNullOrWhiteSpace(entry.Title) ? entry.Title : null;
-            return entry.Notification == id;
+            return entry.Notification == id && lifecycle.IsReady;
         }
     }
 
@@ -139,6 +149,36 @@ internal sealed partial class ThreadEngine
         }
 
         Withdraw(entry, opened);
+    }
+
+    /// <summary>Takes down every thread's notification: the user turned them off.</summary>
+    public void WithdrawNotifications()
+    {
+        foreach (ThreadEntry entry in catalog.All())
+        {
+            string? taken;
+            using (entry.Enter())
+            {
+                taken = TakeNotification(entry);
+            }
+
+            Withdraw(entry, taken);
+        }
+    }
+
+    /// <summary>The app is closing; called once no notification is owed any more. A notifier that fails never keeps it open.</summary>
+    public void CloseNotifications()
+    {
+#pragma warning disable CA1031 // As for one that cannot be sent: the threads are still to be paused and the store flushed.
+        try
+        {
+            notifier.Close();
+        }
+        catch (Exception failure)
+        {
+            NotificationNotSent(logger, failure.GetType().Name);
+        }
+#pragma warning restore CA1031
     }
 
     // The exception's type only: its message could name a path.

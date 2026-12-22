@@ -41,6 +41,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private CommitState? _state;
     private bool _draftAsked;
     private bool _shown;
+    private bool _draftsHeld;
     private bool _disposed;
     private bool _savingReport;
     private CancellationTokenSource? _pushCancel;
@@ -639,6 +640,25 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         StartPullRequestDraftIfWanted();
     }
 
+    /// <summary>
+    /// The thread was opened by something that may not be the user (feature 0037, AC-15): neither the diff nor the message is sent
+    /// for a draft, even with the panel shown, until <see cref="AllowDrafts"/>. On the UI thread.
+    /// </summary>
+    public void HoldDrafts() => _draftsHeld = true;
+
+    /// <summary>The user acts in the window: a draft that was held starts. On the UI thread.</summary>
+    public void AllowDrafts()
+    {
+        if (!_draftsHeld)
+        {
+            return;
+        }
+
+        _draftsHeld = false;
+        StartDraftIfWanted();
+        StartPullRequestDraftIfWanted();
+    }
+
     /// <summary>The thread is working again: nothing is offered until it stops and the state is read again. On the UI thread.</summary>
     public void Withdraw()
     {
@@ -674,7 +694,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void StartDraftIfWanted()
     {
-        if (!_shown || _disposed || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        if (!_shown || _draftsHeld || _disposed || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
         {
             return;
         }
@@ -1273,7 +1293,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     private void StartPullRequestDraftIfWanted()
     {
-        if (!_shown || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
+        if (!_shown || _draftsHeld || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
         {
             return;
         }

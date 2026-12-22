@@ -10,6 +10,10 @@ public sealed class NoUserNotifier : IUserNotifier
     {
     }
 
+    public void Close()
+    {
+    }
+
     public void Withdraw(ThreadId thread, string notificationId)
     {
     }

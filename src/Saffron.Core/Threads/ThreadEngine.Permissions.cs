@@ -509,7 +509,7 @@ internal sealed partial class ThreadEngine
         }
         catch when (pending is not null)
         {
-            DropNotification(entry, owed);
+            PutBackNotification(entry, owed, pending);
             throw;
         }
 

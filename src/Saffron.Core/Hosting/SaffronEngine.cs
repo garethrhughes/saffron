@@ -180,6 +180,10 @@ internal sealed class SilentNotifier : IUserNotifier
     {
     }
 
+    public void Close()
+    {
+    }
+
     public void Withdraw(ThreadId thread, string notificationId)
     {
     }
@@ -282,6 +286,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     public IThreadService Threads => _threads;
 
+    /// <summary>Takes down every thread's notification: what turning the switch off does (feature 0037, ADR 0077 point 16).</summary>
+    internal void WithdrawNotifications() => _threads.WithdrawNotifications();
+
     /// <summary>A thread's copy of its project's commands (feature 0034, AC-4), or null for a thread not in the catalog.</summary>
     internal Projects.ProjectCommandSet? ThreadProjectCommands(Contracts.Threads.ThreadId thread) => _threads.ProjectCommandsOf(thread);
 
@@ -345,6 +352,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         {
             // Stopped first, so no call starts a turn after the running ones have been paused.
             _lifecycle.MarkStopped();
+
+            // Feature 0037, AC-14: nothing of the app's is left on the desktop, whose history could outlive a deleted thread.
+            _threads.CloseNotifications();
             await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
             // Feature 0036: the checks waits and the merge watch end before the store closes; a wait with time left resumes next start.

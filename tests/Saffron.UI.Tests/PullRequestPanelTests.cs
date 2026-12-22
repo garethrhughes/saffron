@@ -94,6 +94,27 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting && !_panel.IsDraftingPullRequest);
     }
 
+    /// <summary>Infosec over feature 0037's stream C, L-3: the pull request's text is drafted from the diff too, so it is held as the message is.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task While_drafts_are_held_neither_the_message_nor_the_pull_request_is_drafted_and_the_users_act_starts_them(bool hasChanges)
+    {
+        _harness.World.PullRequests.DraftHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.Ui.Post(_panel.HoldDrafts);
+
+        // With nothing to commit the pull request is drafted from the branch, with no message before it.
+        await ShowAsync(hasChanges ? WithChanges(OnGitHub with { On = true }) : NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+
+        _harness.Ui.Run(() => (_panel.PullRequestOn, _panel.IsDrafting, _panel.IsDraftingPullRequest)).ShouldBe((true, false, false));
+        _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+
+        _harness.Ui.Post(_panel.AllowDrafts);
+        await _harness.World.PullRequests.DraftStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        _harness.World.CommitDrafts.Asked.Count.ShouldBe(hasChanges ? 1 : 0);
+        _harness.World.PullRequests.DraftHold.SetResult();
+    }
+
     // AC-1, AC-7 (DQ-249): the PR switch.
 
     [Fact]

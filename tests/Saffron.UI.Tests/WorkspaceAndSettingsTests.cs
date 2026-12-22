@@ -562,6 +562,49 @@ public sealed class SettingsAndSessionTests
 
         harness.World.Workspace.Selections.ShouldBeEmpty();
     }
+
+    /// <summary>
+    /// Infosec over feature 0037's stream C, L-3: with the Changes panel left open, a thread's diff would go to the model for a
+    /// commit message as it is shown. Any program on the session bus can ask for it to be shown, so the draft waits for the user.
+    /// </summary>
+    [Fact]
+    public async Task A_thread_opened_from_a_notification_sends_no_diff_for_a_draft_until_the_user_acts_in_the_window()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+        await harness.Ui.RunAsync(() => shell.Workspace!.NewScratchpadThreadAsync());
+        await harness.Ui.Until(() => shell.Workspace?.Current is not ThreadViewModel);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.MainThread));
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel { Commit.HasArrived: true });
+
+        harness.Ui.Run(() => (((ThreadViewModel)shell.Workspace!.Current!).ShowsCommit, ((ThreadViewModel)shell.Workspace!.Current!).Commit.IsDrafting)).ShouldBe((true, false));
+        harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+
+        harness.Ui.Post(shell.UserActed);
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
+
+    [Fact]
+    public async Task A_thread_the_user_opens_with_the_panel_open_is_drafted_for_at_once()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsDone)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.Workspace?.Current is ThreadViewModel);
+        await harness.Ui.RunAsync(() => shell.Workspace!.NewScratchpadThreadAsync());
+        await harness.Ui.Until(() => shell.Workspace?.Current is not ThreadViewModel);
+        harness.Ui.Post(() => shell.Workspace!.ChangesPanel.IsOpen = true);
+
+        harness.World.Workspace.Publish(new SelectionChanged(new ThreadSelected(Fixtures.MainThread)));
+        await harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        harness.World.CommitDrafts.Asked.ShouldBe([Fixtures.MainThread]);
+    }
 }
 
 public sealed class EventLogViewModelTests

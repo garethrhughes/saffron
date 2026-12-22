@@ -387,6 +387,36 @@ public sealed class ThreadAllowanceTests : IAsyncDisposable
             .ShouldBe(["c1/user/allowance:reading", "c2/thread_allowance/allowance:reading"]);
     }
 
+    // Feature 0037, AC-14: settled by the allowance, the last of them takes the notification away.
+    [Fact]
+    public async Task An_allowance_that_settles_every_waiting_command_takes_the_notification_away()
+    {
+        RunCall first = Run("c1", Reading);
+        RunCall covered = Run("c2", "cat notes.txt | head");
+        TaskCompletionSource bothSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int settled = 0;
+        _fixture.Signals.NotificationSettled = () =>
+        {
+            if (Interlocked.Increment(ref settled) == 2)
+            {
+                bothSettled.SetResult();
+            }
+        };
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(first.Started).Emit(covered.Started)
+            .Host((host, cancellationToken) => Task.WhenAll(first.RunAsync(host, cancellationToken), covered.RunAsync(host, cancellationToken)))
+            .Wait(new TurnGate()));
+        ThreadId thread = await _fixture.StartThreadAsync("Look around");
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 1 });
+        await bothSettled.Task.WaitAsync(Patience.Limit, Token);
+        _fixture.Notifier.Showing.Count.ShouldBe(1);
+
+        await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowForThread, note: null, Token);
+
+        _fixture.Notifier.Showing.ShouldBeEmpty();
+    }
+
     // Round 3 (reviewer B5): giving Reading leaves a waiting build's card, which Reading does not cover.
     [Fact]
     public async Task Giving_reading_leaves_a_waiting_builds_card()

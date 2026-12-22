@@ -115,7 +115,7 @@ internal sealed partial class ThreadEngine(
                 ProviderId = record.ProviderId,
                 Session = record.ProviderSession,
                 TitleSource = record.TitleSource,
-                Notification = EarlierRunsNotification,
+                Notification = Notifications.NotificationSlots.EarlierRun,
                 NextSeq = last + 1,
                 LastEventSeq = last,
             };

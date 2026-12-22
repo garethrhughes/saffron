@@ -34,6 +34,16 @@ public static class Patience
         return new TimeoutException(Message(what, limit, first));
     }
 
+    /// <summary>Blocks until <paramref name="task"/> ends, for a hook that must hold the thread it is called on; no longer than any other wait.</summary>
+    public static void Block(Task task, string what, CancellationToken cancellationToken)
+    {
+        TimeSpan limit = Limit;
+        if (!task.Wait((int)limit.TotalMilliseconds, cancellationToken))
+        {
+            throw RanOut(what, limit);
+        }
+    }
+
     /// <summary>What a wait that ran out says. <paramref name="first"/>: the wait that had run out before it, or null when it is the first.</summary>
     public static string Message(string what, TimeSpan limit, string? first) => first is null || limit > ShortenedLimit
         ? $"Not within {limit.TotalSeconds:0} s: {what}."
