@@ -4,7 +4,8 @@ This is the format as Saffron reads and runs it. Saffron refuses a file with any
 and says which line.
 
 Saffron ships three agents: `developer`, `reviewer` and `workflow-author`. The snippets here use the first two; a
-workflow that names any other agent needs that agent's file in the project's or the home `.saffron/agents/`.
+workflow that names any other agent needs that agent's file in the project's or the home `.saffron/agents/`. A snippet
+whose first line starts `# Refused:` shows what Saffron refuses, with the reason it gives.
 
 ## The file
 
@@ -32,8 +33,8 @@ steps:
 
 Names (an input, a `with:` entry, a returned field) are lower-case letters, digits and underscores, starting with a
 letter. A step id is lower-case letters, digits, hyphens and underscores, starting with a letter or digit; `inputs`,
-`thread`, `project`, `baseline` and `baseline-gate` are not allowed as ids. A step id is at most 64 characters. Every id is
-used once. YAML anchors and aliases are refused.
+`thread`, `project`, `baseline` and `baseline-gate` are not allowed as ids. A step id is at most 64 characters,
+as are these names, a command's name and a `body_from`. Every id is used once. YAML anchors and aliases are refused.
 
 Limits: the file is at most 256 KiB, with at most 200 blocks, nested at most 8 deep.
 
@@ -268,7 +269,8 @@ steps:
             - agent: reviewer
 ```
 
-The user is asked before the command runs, each time it runs. It runs in the thread's folder, in Saffron's own sandbox.
+The user is asked before the command runs, each time it runs, unless they have allowed that project command for the
+thread. It runs in the thread's folder, in Saffron's own sandbox.
 On macOS and Windows commands are paused for now: there a `run` step fails when it is reached, and the thread can
 be retried.
 It returns `exit_code` (a number, or none when it ran out of time), `summary` (Saffron's one line, such as
@@ -368,8 +370,9 @@ Where each may appear:
 - `show:` takes `<id>.<field>` only.
 - A condition reads `<id>.<field>` or `inputs.<name>`, never `thread.*`.
 
-Every id and input a reference names must be in the file, or Saffron refuses it. Saffron does not check that the step
-returns the field: a field it does not return reads as none. Check that yourself (review.md).
+Every id and input a reference names must be in the file, or Saffron refuses it. For a `publish` step's `body_from`
+and a report's `headline` Saffron also checks that the step returns the field, and a workflow with a wrong one does not
+load. Anywhere else a field the step does not return reads as none. Check that yourself (review.md).
 
 In `with:` a plain value with a dot whose first part could be an id is read as a reference. To give such text as it is,
 quote it twice: `'"v1.2"'`. A value with no dot, or a sentence ending in a full stop, is text.
@@ -496,6 +499,9 @@ in. Saffron takes the first of these that has the name:
 Only `commands.yml` is a file you can read: Saffron keeps the others itself, and only under the names `install`, `build`,
 `lint`, `test` and `check`. So one of those five may have a command though the file does not have it, and adding it to the
 file takes the place of the one Saffron has. Any other name must be in the file.
+
+A new or changed file is shown to the user to accept, and only the user accepts it. Until then its commands are not listed
+to agents, and the user is asked on every run.
 
 The file maps names to one-line commands:
 

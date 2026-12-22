@@ -13,7 +13,7 @@ Beside this file:
 - `format.md`: the format as Saffron reads and runs it. Every block, its fields, conditions, references, the types an
   agent returns, where files live and which one wins.
 - `review.md`: the checklist a workflow must pass.
-- `examples/`: whole workflows that load, and the `commands.yml` one of them needs.
+- `examples/`: whole workflows that load, and a `commands.yml` that shows how that file is written.
 
 Read `format.md` before you write or judge a workflow. Do not guess at a field or a block: if `format.md` does not name
 it, Saffron refuses it.

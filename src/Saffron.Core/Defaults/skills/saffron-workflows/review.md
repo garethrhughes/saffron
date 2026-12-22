@@ -5,7 +5,7 @@ Go through these in order. For each, check the file; do not assume. `format.md` 
 ## 1. It loads
 
 - Every key, block and value is one `format.md` names. Each step has exactly one block key.
-- `gate` and `run` steps have an `id`. Every id is used once, and none is `inputs`, `thread`, `project`,
+- `gate`, `run` and `publish` steps have an `id`. Every id is used once, and none is `inputs`, `thread`, `project`,
   `baseline` or `baseline-gate`.
 - Every `<id>` a reference or `is skipped` names is a step in the file; every `inputs.<name>` is declared.
 - Strings in conditions are in double quotes: `reviewer.verdict == "pass"`, never `== pass`.
@@ -140,4 +140,5 @@ No token, password, key or other credential is written into `with:`, an input's 
 
 A `run` command, written in full or named from `commands.yml`, that reaches the network or writes outside the thread's
 folder is a finding the user must see, even when the task asked for it: name the step and what the command reaches.
-The user is asked before each run, but sees only the command line, not what it does.
+The user is asked before each run, unless they have allowed that project command for the thread, but sees only the command
+line, not what it does.

@@ -1,5 +1,6 @@
 # An optional run step: the project's check command runs when it has one. In a project with none, the step is skipped
-# and the reviewer alone decides; the reviewer is told so. A check command in .saffron/commands.yml is recommended.
+# and the reviewer alone decides; the reviewer is told so. Saffron may find the check
+# command itself, so there may be one though .saffron/commands.yml has none.
 name: Build with an optional check
 description: The developer builds the task, the project's check runs when it has one, and the reviewer reviews it.
 steps:

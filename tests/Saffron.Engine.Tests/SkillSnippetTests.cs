@@ -81,7 +81,7 @@ public sealed partial class SkillSnippetTests : IDisposable
             ("a.md, line 1: optional: true", Fragment, "optional: true", false),
             ("a.md, line 1: <id> is skipped", Fragment, "<id> is skipped", false),
             ("a.md, line 1: { from: task }", Fragment, "{ from: task }", false),
-            ("a.md, line 2: == pass", Fragment, "== pass", true),
+            ("a.md, line 2: == pass (a mistake)", Fragment, "== pass", true),
         ]);
     }
 
@@ -105,10 +105,40 @@ public sealed partial class SkillSnippetTests : IDisposable
     [InlineData(Fragment, "reviewer.notes == null", "reviewer.notes, which its step does not return")]
     [InlineData(Fragment, "any: [check.exit == 0, check is skipped]", "check.exit, which its step does not return")]
     [InlineData(Fragment, "'v1.2'", "v1.2")]
+    [InlineData("yaml", "name: A\nsteps:\n  - loop:\n      until: reviewer.verdict in [\"pass\", \"approved\"]\n      steps:\n        - agent: reviewer\n", "reviewer.verdict \"approved\"")]
+    [InlineData(Fragment, "reviewer.verdict != \"passed\"", "reviewer.verdict \"passed\"")]
+    [InlineData("yaml", "name: A\nsteps:\n  - agent: developer\n  - id: pr\n    publish: {}\n  - agent: reviewer\n    with: { a: pr.pull_request.nmber }\n", "pr.pull_request.nmber, which its step does not return")]
     [InlineData(Fragment, "colour: red", "no file for a fragment")]
     public async Task A_broken_snippet_is_named_with_its_problem(string language, string text, string problem)
     {
         (await ProblemAsync(new Snippet("a.md, line 1", language, text), ShownCommands)).ShouldNotBeNull().ShouldContain(problem);
+    }
+
+    [Fact]
+    public async Task YAML_outside_a_fence_is_a_problem()
+    {
+        Snippet snippet = Find("a.md", "Words:\n\n    name: A\n    steps:\n      - agent: developer\n").ShouldHaveSingleItem();
+
+        (snippet.Where, await ProblemAsync(snippet, ShownCommands)).ShouldBe(("a.md, line 4", "A workflow's YAML with no fence; put it in one labelled yaml."));
+    }
+
+    [Fact]
+    public void A_fragment_written_twice_on_a_line_is_one_snippet_unless_one_is_a_mistake()
+    {
+        Find("a.md", "`a.b == 1` or `a.b == 1`, never `a.b == 1`.\n").Select(snippet => snippet.Where)
+            .ShouldBe(["a.md, line 1: a.b == 1", "a.md, line 1: a.b == 1 (a mistake)"]);
+    }
+
+    [Fact]
+    public void Each_file_has_the_fragments_it_had()
+    {
+        // A fragment whose shape is broken ("a.b = 0", "a is skiped", "Optional: true") is no longer seen as one, so only the count tells.
+        Dictionary<string, int> counts = Directory.GetFiles(Shipped, "*.md", SearchOption.AllDirectories)
+            .Select(file => (File: Path.GetFileName(file), Count: Find(Path.GetFileName(file), File.ReadAllText(file)).Count(snippet => snippet.Language == Fragment)))
+            .Where(file => file.Count > 0).ToDictionary(file => file.File, file => file.Count);
+
+        counts.ShouldBe(new Dictionary<string, int> { ["SKILL.md"] = 2, ["format.md"] = 17, ["review.md"] = 11 }, ignoreOrder: true,
+            "Fewer: a fragment may be misspelt and no longer checked. If you added or removed one on purpose, update its file's number here.");
     }
 
     [Fact]
@@ -119,8 +149,9 @@ public sealed partial class SkillSnippetTests : IDisposable
 
     private const string Example = "example";
     private const string Fragment = "fragment";
+    private const string Unfenced = "unfenced";
 
-    /// <param name="Language">A fence's label, <see cref="Example"/> or <see cref="Fragment"/>.</param>
+    /// <param name="Language">A fence's label, <see cref="Example"/>, <see cref="Fragment"/> or <see cref="Unfenced"/>.</param>
     private sealed record Snippet(string Where, string Language, string Text, bool Mistake = false);
 
     private static IEnumerable<Snippet> AllSnippets() =>
@@ -147,11 +178,13 @@ public sealed partial class SkillSnippetTests : IDisposable
             string code = Space().Replace(span.Groups["code"].Value, " ");
             if (FragmentShape().IsMatch(code))
             {
-                found.Add(new Snippet($"{file}, line {LineAt(prose, span.Index)}: {code}", Fragment, code, span.Groups["not"].Success));
+                bool mistake = span.Groups["not"].Success;
+                found.Add(new Snippet($"{file}, line {LineAt(prose, span.Index)}: {code}{(mistake ? " (a mistake)" : string.Empty)}", Fragment, code, mistake));
             }
         }
 
-        return found;
+        found.AddRange(UnfencedSteps().Matches(prose).Select(steps => new Snippet($"{file}, line {LineAt(prose, steps.Index)}", Unfenced, steps.Value)));
+        return [.. found.Distinct()];
     }
 
     private static int LineAt(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
@@ -169,6 +202,8 @@ public sealed partial class SkillSnippetTests : IDisposable
         {
             case Fragment:
                 return await FragmentProblemAsync(text, commands);
+            case Unfenced:
+                return "A workflow's YAML with no fence; put it in one labelled yaml.";
             case "markdown":
                 return await AgentProblemAsync(text);
             case "yaml" or Example when text.StartsWith(CommandsMark, StringComparison.Ordinal):
@@ -293,6 +328,9 @@ public sealed partial class SkillSnippetTests : IDisposable
 
     [GeneratedRegex(@"([a-z][a-z0-9_-]*)(?:\.[a-z]| is skipped)", RegexOptions.CultureInvariant)]
     private static partial Regex StepRead();
+
+    [GeneratedRegex(@"^[ \t]*(?:- )?steps:[ \t]*$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex UnfencedSteps();
 
     [GeneratedRegex("<([a-z]+)>", RegexOptions.CultureInvariant)]
     private static partial Regex Placeholder();
