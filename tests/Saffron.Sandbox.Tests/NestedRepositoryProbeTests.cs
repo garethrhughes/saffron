@@ -615,6 +615,27 @@ public sealed class NestedRepositoryProbeTests : IDisposable
         File.Exists(Path.Combine(_rig.Work, "ran")).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData((1024 * 1024) + 1, true, SandboxReasons.GitFolderUnsafe)]
+    [InlineData(1024 * 1024, true, null)]
+    [InlineData((1024 * 1024) + 1, false, SandboxReasons.GitFolderUnsafe)]
+    public async Task Settings_too_large_to_look_through_refuse_the_command_through_a_link_too(int length, bool linked, string? refusal)
+    {
+        string config = Path.Combine(Repository("sub"), ".git", "config");
+        string file = linked ? Path.Combine(_rig.Work, "settings") : config;
+        if (linked)
+        {
+            File.Move(config, file);
+            File.CreateSymbolicLink(config, file);
+        }
+
+        await File.AppendAllTextAsync(file, new string('#', length - (int)new FileInfo(file).Length), TestContext.Current.CancellationToken);
+
+        CommandResult result = await _rig.ShAsync("echo ran");
+
+        (result.SandboxFailure, result.HeldBy).ShouldBe((refusal, refusal is null ? null : "sub/.git/config"));
+    }
+
     [Fact]
     public async Task Reftables_in_their_repositorys_own_folder_refuse_nothing_and_are_read_only()
     {

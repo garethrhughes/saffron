@@ -216,7 +216,8 @@ public static class FolderToolPolicy
     /// in its name says so: a bare one, or one a <c>.git</c> file names. Known as git knows one, by <c>HEAD</c> with
     /// <c>refs</c> or with the <c>commondir</c> that says where they are; or the folder a repository's references are kept in, apart from it
     /// (point 11), which has no <c>objects</c>, and as a reftable no more than its list of tables. The working folder itself is one
-    /// only with no <c>.git</c> in it, which git reads first. Asked of a path a call names, not of a listing: a search of a
+    /// only with no <c>.git</c> in it, which git reads first; with one, references may still be kept there, and what is theirs is refused by
+    /// name. Asked of a path a call names, not of a listing: a search of a
     /// project that holds such a folder is no breach.
     /// </summary>
     private static bool InUnnamedGitFolder(string path, FolderPolicy folder)
@@ -234,7 +235,7 @@ public static class FolderToolPolicy
             }
         }
 
-        return !Holds(root, GitFolder) && IsRepository(root);
+        return IsRepository(root) && (!Holds(root, GitFolder) || FolderPolicy.RelativeInside(full, root)?.Split('/')[0] is "HEAD" or "refs" or "logs" or "packed-refs" or "reftable" or "worktrees");
     }
 
     internal static bool IsRepository(string folder) =>

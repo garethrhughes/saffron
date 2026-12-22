@@ -260,6 +260,41 @@ public sealed class FolderPolicyTests
         }
     }
 
+    [Theory]
+    [InlineData("HEAD", "refs/", "logs/HEAD")]
+    [InlineData("HEAD", "refs/", "refs/heads/main")]
+    [InlineData("HEAD", "refs/", "HEAD")]
+    [InlineData("HEAD", "refs/", "packed-refs")]
+    [InlineData("HEAD", "refs/", "worktrees/wt/logs/HEAD")]
+    [InlineData("reftable/", "reftable/tables.list", "reftable/new.ref")]
+    [InlineData("reftable/", "reftable/tables.list", "worktrees/wt/reftable/x.ref")]
+    public void References_kept_at_the_projects_own_top_are_refused_and_the_projects_files_are_not(string first, string second, string path)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, ".", ".git/", first, second);
+        FolderPolicy folder = new(root.Path, FolderKind.Checkout, []);
+
+        foreach (string tool in (string[])["Read", "Edit", "Write"])
+        {
+            Verdict(folder, tool, FilePath(path)).ShouldBe(ToolVerdict.Repository, tool);
+            Verdict(folder, tool, FilePath("src/a.cs")).ShouldBe(ToolVerdict.Allowed, tool);
+            Verdict(folder, tool, FilePath("HEADER")).ShouldBe(ToolVerdict.Allowed, tool);
+        }
+
+        Verdict(folder, "Grep", """{"pattern":"x"}""").ShouldBe(ToolVerdict.Allowed);
+    }
+
+    [Theory]
+    [InlineData("HEAD")]
+    [InlineData("logs/")]
+    public void A_project_with_one_such_name_at_its_top_is_no_reference_folder(string entry)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, ".", ".git/", entry);
+
+        Verdict(new FolderPolicy(root.Path, FolderKind.Checkout, []), "Read", FilePath(entry + "x")).ShouldBe(ToolVerdict.Allowed);
+    }
+
     [Fact]
     public void A_folder_a_repositorys_references_are_kept_in_is_refused_as_repository()
     {

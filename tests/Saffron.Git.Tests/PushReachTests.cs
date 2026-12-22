@@ -261,8 +261,16 @@ public sealed class PushReachTests : IDisposable
     // Another helper is a program of that name, which takes the address as it likes; http and its like are git's own.
     [InlineData("elsewhere::https://github.com/octo/widgets.git", null, false)]
     [InlineData("https::https://github.com/octo/widgets.git", "github.com", false)]
+    [InlineData("elsewhere://github.com/octo/widgets.git", null, false)]
+    // Git compares a scheme as written: this one is git-remote-HTTPS's.
+    [InlineData("HTTPS://github.com/octo/widgets.git", null, false)]
+    [InlineData("ssh://git@github.com/octo/widgets.git", "github.com", false)]
+    [InlineData("git+ssh://git@github.com/octo/widgets.git", "github.com", false)]
+    [InlineData("ssh+git://git@github.com/octo/widgets.git", "github.com", false)]
+    [InlineData("ftps://github.com/octo/widgets.git", "github.com", false)]
     public void A_push_url_is_read_as_a_host_or_a_folder(string url, string? host, bool local)
     {
         PushUrls.Where(url).ShouldBe(new PushWhere(host, local));
+        (host is null && PushUrls.Address(url) is not null).ShouldBeFalse();
     }
 }

@@ -15,7 +15,7 @@ public sealed class PushAddressTests
     [InlineData("https://github.com/octo/widgets.git", "https", "github.com", null, "octo/widgets.git")]
     [InlineData("https://github.com/octo/widgets", "https", "github.com", null, "octo/widgets")]
     [InlineData("https://github.com/octo/widgets/", "https", "github.com", null, "octo/widgets/")]
-    [InlineData("HTTPS://GITHUB.COM/Octo/Widgets.git", "https", "github.com", null, "Octo/Widgets.git")]
+    [InlineData("https://GITHUB.COM/Octo/Widgets.git", "https", "github.com", null, "Octo/Widgets.git")]
     [InlineData("https://someone:hunter2@github.com/octo/widgets.git", "https", "github.com", null, "octo/widgets.git")]
     [InlineData("https://github.com:8443/octo/widgets.git", "https", "github.com", 8443, "octo/widgets.git")]
     [InlineData("ssh://git@github.com/octo/widgets.git", "ssh", "github.com", null, "octo/widgets.git")]
@@ -35,6 +35,9 @@ public sealed class PushAddressTests
     [InlineData("../backup.git")]
     [InlineData("file:///home/someone/backup.git")]
     [InlineData("ext::sh -c touch% /tmp/x")]
+    [InlineData("elsewhere://github.com/octo/widgets.git")]
+    // Git asks for a program git-remote-HTTPS (2.53.0, 2.56.1).
+    [InlineData("HTTPS://github.com/octo/widgets.git")]
     [InlineData("https::https://github.com/octo/widgets.git")]
     [InlineData("https://github.com/octo/widgets.git?access_token=abc")]
     [InlineData("https://github.com/octo/widgets.git#main")]
@@ -89,11 +92,12 @@ public sealed class PushAddressTests
 
     [Theory]
     [InlineData("git+ssh://github.com/octo/widgets.git", "git+ssh")]
-    [InlineData("svn.x-y://github.com/octo/widgets.git", "svn.x-y")]
-    public void A_scheme_name_may_hold_a_plus_a_dot_and_a_dash(string url, string scheme)
+    // A scheme all the same, though not git's own: neither a folder nor the scp form, whose host would be its name.
+    [InlineData("svn.x-y://github.com/octo/widgets.git", null)]
+    public void A_scheme_name_may_hold_a_plus_a_dot_and_a_dash(string url, string? scheme)
     {
         PushUrls.LocalPath(url).ShouldBeNull();
-        PushUrls.Address(url).ShouldNotBeNull().Scheme.ShouldBe(scheme);
+        (PushUrls.Address(url)?.Scheme, PushUrls.Where(url)).ShouldBe((scheme, new PushWhere(scheme is null ? null : "github.com", false)));
     }
 
     [Fact]

@@ -279,8 +279,12 @@ internal sealed class GitFolderSearch(
 
         if (state.Stat.IsLink)
         {
-            // Nothing is laid over a link, but git reads through it.
-            RefuseElsewhere(place, FolderPaths.Resolved(place) is string real ? Posix.ReadRegularFile(real, LargestFile) : null);
+            // Nothing is laid over a link, but git reads through it: one that leads to something Saffron cannot look through is refused.
+            if (FolderPaths.Resolved(place) is string real && Path.Exists(real))
+            {
+                RefuseElsewhere(place, Posix.ReadRegularFile(real, LargestFile) ?? throw Unsafe(place, _work));
+            }
+
             return;
         }
 
@@ -307,9 +311,9 @@ internal sealed class GitFolderSearch(
     }
 
     /// <summary>ADR 0081, point 11: a repository whose settings, the file at <paramref name="place"/>, put its references outside its git folder refuses the command.</summary>
-    private void RefuseElsewhere(string place, byte[]? settings)
+    private void RefuseElsewhere(string place, byte[] settings)
     {
-        if (settings is not null && ReferenceStorage.IsElsewhere(Encoding.UTF8.GetString(settings)))
+        if (ReferenceStorage.IsElsewhere(Encoding.UTF8.GetString(settings)))
         {
             throw new SandboxStartException(SandboxReasons.ReferencesElsewhere) { HeldBy = FromWork(place, _work) };
         }

@@ -291,8 +291,10 @@ Points 1 to 3 and 6 to 10 are places that did not hold what this record promises
    Such a condition written with the link's path now has no effect on making a worktree, as it had none on removing one.
 7. **A hook set by a file in one of the repository's folders refuses making and removing a worktree** (`hooks_reach_tree`), whatever it runs: the
    user's configuration can include a file that an agent can write. An event or a switch set there counts as the hook does. Commits and pushes
-   already refuse any such file. **Left (R-086, not yet with the owner):** a file in the project that names no hook when Saffron looks and
-   does when git runs, a moment later.
+   already refuse any such file. **Left (R-086, not yet with the owner):** a file in the project that names nothing when Saffron looks and
+   a hook, or a filter, when git runs, a moment later: a `smudge` for the checkout (`reset --hard`), a `clean` for the `status` that looks at a
+   worktree. The filter needs no new git (2.53 has it too). Another thread's command can write the file over and over, so an agent can win this
+   race. It takes a git settings file of the user's that is in the project, or that includes one there.
 8. **A hook the repository's own configuration sets** (`.git/config` or `config.worktree`) **refuses them too.** Saffron switches off the repository's
    `.git/hooks` and filters on these calls, and git has no such switch for this one. The user keeps their work: the thread can be deleted with its
    worktree and branch left as they are, My checkout works, and their hook still runs on a commit when the hooks answer is Run. The three
@@ -301,6 +303,7 @@ Points 1 to 3 and 6 to 10 are places that did not hold what this record promises
    shows it whole.
 10. **A remote with `remote.<name>.vcs` refuses the push** (`repository_unsupported`): git, on every version, hands it to the program
     `git-remote-<vcs>`, whatever address the panel shows. An address written `<helper>::https://host/...` names that host only for git's own
-    helpers (`http`, `https`, `ftp`, `ftps`); for another the panel names none, as for `ext::`. The rest of what git reads of a remote (`remote.c`, 2.56.1) was
+    helpers (`http`, `https`, `ftp`, `ftps`); for another the panel names none, as for `ext::`. The same goes for a scheme git does not know
+    (`elsewhere://host/...`, and `HTTPS://`, which git compares as written): only those four, `ssh`, `git`, `git+ssh` and `ssh+git` name a host. The rest of what git reads of a remote (`remote.c`, 2.56.1) was
     gone through: `pushurl`, `insteadOf` and `pushInsteadOf` are in the address shown, `receivepack` is checked, `mirror` with a branch
     named is refused by git, and a proxy changes the way, not the place.

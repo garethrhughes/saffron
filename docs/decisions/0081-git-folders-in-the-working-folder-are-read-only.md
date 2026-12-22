@@ -121,11 +121,13 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
     write if it is in the working folder, and whose reflogs it would read whole. Until Saffron supports it:
     - **No command runs** where the thread's own repository, or one in a folder the walk covers, is so (`references_elsewhere`), in a subfolder of such a
       repository too, where Saffron has a git it can ask. Looked for in the text of `config`, not as git reads it: any `refStorage` in any case whose value is not plainly `files` or
-      `reftable`, so a value quoted, continued or relative, and one Saffron does not know. A `config` that is a link is read through for this.
+      `reftable`, so a value quoted, continued or relative, and one Saffron does not know. A `config` that is a link is read through for this, and
+      one that leads to what Saffron cannot read, or to more than 1 MiB, refuses the command as `git_folder_unsafe`.
     - **Saffron's own git does nothing there** (`repository_unsupported`): no worktree is made, and no snapshot, commit or push. The user's own removal of
       a worktree deletes its folder without git and leaves the branch, as for every configuration Saffron refuses.
     - **The file tools refuse such a folder as a git folder**: one with `HEAD` and `refs`, `objects` or not, and one with `reftable/tables.list`.
-      Point 7 is so widened.
+      Point 7 is so widened. Kept at the project's own top, beside its `.git`, they are refused by name there: `HEAD`, `refs`, `logs`, `packed-refs`,
+      `reftable` and `worktrees`.
     - Words (provisional): "Saffron didn't run this command: a git repository here keeps its branches outside its git folder
       (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work." The user's row goes on "It is at: " and the
       path of the `config`, for one that is not the thread's own.
