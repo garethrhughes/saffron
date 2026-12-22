@@ -60,10 +60,13 @@ public sealed class ClosingSocketProbeTests : IDisposable
         }
     }
 
+    /// <summary>The host with no sockets but those in this test's own folder: what others do changes no count and no refusal here.</summary>
+    private HostSocketSources OwnSockets() => TestRunner.Only(_rig.Root, TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] }));
+
     /// <summary>A runner whose sandbox tells <paramref name="looked"/> of each path it looks at, once it has the answer.</summary>
     private CommandRunner Runner(Action<string> looked)
     {
-        HostSocketSources host = TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] });
+        HostSocketSources host = OwnSockets();
         HostSocketSources sources = host with { Files = table => new LookedAtFiles(host.Files(table), looked) };
         LinuxCommandSandbox sandbox = new(NullLogger<LinuxCommandSandbox>.Instance, sources, Landlock.Abi, SandboxRig.BuiltAppWrapper.Value, SandboxRig.BuiltAppForwarder.Value);
         return new CommandRunner(sandbox, NullLogger.Instance) { Registries = new RegistryRoutes(Path.Combine(_rig.Root, "run"), new SystemRegistryNetwork(), TimeProvider.System) };
@@ -228,13 +231,27 @@ public sealed class ClosingSocketProbeTests : IDisposable
         (result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty), result.ForUserOnly ?? result.ForModel);
     }
 
+    [Fact]
+    public void A_listing_of_the_tests_own_sockets_holds_each_of_them_and_no_other_programs()
+    {
+        string own = Listen("own.sock");
+        using Socket nameless = Nameless(out string gone);
+        using SandboxRig another = new();
+        using Socket other = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        other.Bind(new UnixDomainSocketEndPoint(Path.Combine(another.Root, "other.sock")));
+        other.Listen();
+        File.Delete(Path.Combine(another.Root, "other.sock"));
+
+        UnixDiag.Parse(OwnSockets().Dump(UnixDiag.Request(1)), 1).Select(socket => System.Text.Encoding.UTF8.GetString(socket.Name!)).ShouldBe([own, gone], ignoreOrder: true);
+    }
+
     // --- a program that ends: its socket's name removed, then the socket closed
 
-    private static CommandRunner Ending(string path, Socket socket, int closesAtDump, Func<int> dumped, out Func<int> looks)
+    private CommandRunner Ending(string path, Socket socket, int closesAtDump, Func<int> dumped, out Func<int> looks)
     {
         int looked = 0;
         looks = () => looked;
-        HostSocketSources host = TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] });
+        HostSocketSources host = OwnSockets();
         HostSocketSources sources = host with
         {
             Dump = request =>
@@ -293,7 +310,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
         // Reading every process took most of a refusal's time when it was done for each listing.
         using CancellationTokenSource stop = new();
         using Socket socket = Nameless(out string path);
-        HostSocketSources host = TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] });
+        HostSocketSources host = OwnSockets();
         int dumps = 0;
         List<int> readAt = [];
         HostSocketSources sources = host with
@@ -329,7 +346,7 @@ public sealed class ClosingSocketProbeTests : IDisposable
                 stop.Cancel();
             }
 
-            return Directory.EnumerateDirectories(proc);
+            return TestRunner.Without(TestRunner.Ancestors.Value)(proc);
         }
     }
 
