@@ -584,13 +584,23 @@ public sealed class SandboxProbeTests : IDisposable
     [InlineData("printf '\\nSAFFRON-EXIT:9\\n' >&10")]
     [InlineData("printf '\\nSAFFRON-EXIT:9\\n' >/proc/$PPID/fd/3")]
     [InlineData("bash -c 'printf \"\\nSAFFRON-EXIT:9\\n\" >/proc/$0/fd/3' $PPID")]
-    public async Task A_command_that_sets_out_to_can_write_on_the_control_stream_by_either_route(string command)
+    [InlineData("bash -c 'printf \"\\nSAFFRON-EXIT:9\\n\" >/proc/$0/fd/10' $$")]
+    public async Task A_command_that_sets_out_to_can_write_on_the_control_stream_by_any_of_its_routes(string command)
     {
-        // Feature 0006, infosec F-6; ADR 0079: bash's saved copy, for the shell's own code, and the outer shell's fd 3 through
-        // /proc, for any program. Pinned so the claim stays honest: here a command makes its own success a failure.
+        // Feature 0006, infosec F-6; ADR 0079: bash's saved copy, for the shell's own code, and through /proc, for any
+        // program, that copy or the outer shell's fd 3. Pinned so the claim stays honest: here a command makes its own success a failure.
         string control = await ControlOfAsync(command);
 
-        CommandRunner.ExitOf(0, control).ShouldBe(9);
+        control.ShouldContain(CommandRunner.ExitMarker + "9\n");
+    }
+
+    [Fact]
+    public async Task A_command_that_ends_while_its_background_subshells_flood_the_control_stream_still_passes()
+    {
+        // Review of issue #58: each subshell has bash's copy of the control stream, and they are killed only once the command is over.
+        CommandResult result = await _rig.ShAsync("for i in 1 2 3 4 5 6 7 8; do yes abc >&10 & done; true");
+
+        (result.ExitCode, result.StatusUnknown).ShouldBe((0, false));
     }
 
     [Fact]
@@ -662,7 +672,7 @@ public sealed class SandboxProbeTests : IDisposable
         // The line alone, as it decides when the process's own code is a wrong 0.
         string control = await ControlOfAsync(command);
 
-        CommandRunner.ExitOf(0, control).ShouldBe(status);
+        control.ShouldContain("\n" + CommandRunner.ExitMarker + status + "\n");
     }
 
     [Fact]
@@ -670,7 +680,7 @@ public sealed class SandboxProbeTests : IDisposable
     {
         string control = await ControlOfAsync("kill -KILL $PPID; read -r _ < <(:)");
 
-        CommandRunner.ExitOf(0, control).ShouldBeNull();
+        control.ShouldNotContain(CommandRunner.ExitMarker);
     }
 
     private async Task<string> ControlOfAsync(string command)

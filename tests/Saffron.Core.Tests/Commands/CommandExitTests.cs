@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
 using Saffron.Engine.Testing;
@@ -131,6 +132,126 @@ public sealed class CommandExitTests : IDisposable
         result.ForModel.ShouldBe(CommandRunner.StatusUnknownNote + "\nout");
     }
 
+    // --- the lines read as the control stream arrives, whatever a command floods it with
+
+    /// <summary>More than any part of the control stream that is kept.</summary>
+    private static readonly string Flood = string.Concat(Enumerable.Repeat("abc\n", 100_000));
+
+    private const string Lines = "\nSAFFRON-CWD:/usr\n\nSAFFRON-EXIT:0\n";
+
+    [Fact]
+    public async Task A_status_with_a_flood_on_both_sides_is_read()
+    {
+        // Review of issue #58: a command's background subshells still writing on fd 10 pushed the line out of the kept text.
+        CommandResult result = await ControlledAsync(Flood + Lines + Flood);
+
+        (result.ExitCode, result.Directory).ShouldBe((0, "/usr"));
+    }
+
+    [Fact]
+    public async Task A_failure_deep_in_a_flood_wins_over_a_zero_before_and_after_it()
+    {
+        CommandResult result = await ControlledAsync(Lines + Flood + "\nSAFFRON-EXIT:3\n" + Flood + Lines);
+
+        result.ExitCode.ShouldBe(3);
+    }
+
+    [Theory]
+    [InlineData("ab")]
+    [InlineData(null)]
+    public async Task A_status_whose_line_another_writer_began_is_read(string? begun)
+    {
+        // Bash writes the newline before its line and the line itself in two writes, so a flood can come between them; null: a
+        // flood with no newline of its own.
+        string before = begun ?? new string('x', 300_000);
+
+        CommandResult result = await ControlledAsync("\n" + before + "SAFFRON-CWD:/usr\n\n" + before + "SAFFRON-EXIT:0\n");
+
+        (result.ExitCode, result.Directory).ShouldBe((0, "/usr"));
+    }
+
+    [Fact]
+    public async Task A_status_split_just_where_a_line_that_never_ended_is_cut_is_read()
+    {
+        // The cut keeps the end of the line, which is where the marker's first part is.
+        byte[] endless = Encoding.UTF8.GetBytes(new string('x', (2 * ControlText.Kept) - 5));
+
+        CommandResult result = await ControlledAsync([endless, "SAFFRON-EX"u8.ToArray(), "IT:0\n"u8.ToArray()]);
+
+        result.ExitCode.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_line_split_anywhere_between_two_reads_is_read()
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(Lines.Replace("/usr", "/usr/é", StringComparison.Ordinal));
+        for (int at = 1; at < bytes.Length; at++)
+        {
+            CommandResult result = await ControlledAsync([bytes[..at], bytes[at..]]);
+
+            (result.ExitCode, result.Directory).ShouldBe((0, "/usr/é"), $"split at byte {at}");
+        }
+    }
+
+    [Fact]
+    public async Task Bytes_that_are_not_utf_8_before_a_line_do_not_hide_it()
+    {
+        CommandResult result = await ControlledAsync([[0xFF, 0xE2, 0x82], "\nSAFFRON-CWD:/usr\n\n"u8.ToArray(), [0xF0, 0x9F], "SAFFRON-EXIT:0\n"u8.ToArray(), [0xC3]]);
+
+        (result.ExitCode, result.Directory).ShouldBe((0, "/usr"));
+    }
+
+    [Theory]
+    [InlineData("SAFFRON-EXIT:0 and more\n")]
+    [InlineData("SAFFRON-EXIT:-1\n")]
+    [InlineData("SAFFRON-EXIT 0\n")]
+    [InlineData("SAFFRON-EXI\nT:0\n")]
+    public async Task Words_that_are_not_a_status_line_confirm_nothing(string control)
+    {
+        CommandResult result = await ControlledAsync(control);
+
+        result.StatusUnknown.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_folder_line_cut_off_before_its_end_is_not_a_folder()
+    {
+        CommandResult result = await ControlledAsync("\nSAFFRON-EXIT:0\n\nSAFFRON-CWD:/us");
+
+        (result.ExitCode, result.Directory).ShouldBe((0, null));
+    }
+
+    [Fact]
+    public async Task The_sandboxs_own_words_and_no_status_line_are_a_refusal()
+    {
+        _sandbox.ControlReason = SandboxReasons.StartFailed;
+
+        CommandResult result = await ControlledAsync("bwrap: Can't make the namespace\n");
+
+        (result.SandboxFailure, result.StatusUnknown).ShouldBe((SandboxReasons.StartFailed, false));
+        _sandbox.ReasonAskedOf.ShouldBe("bwrap: Can't make the namespace\n");
+    }
+
+    [Fact]
+    public async Task Only_the_start_of_a_flooded_control_stream_is_kept_for_the_sandboxs_reason()
+    {
+        _sandbox.ControlReason = SandboxReasons.StartFailed;
+
+        await ControlledAsync("bwrap: first\n" + Flood);
+
+        (_sandbox.ReasonAskedOf!.StartsWith("bwrap: first\n", StringComparison.Ordinal), _sandbox.ReasonAskedOf.Length <= 64 * 1024).ShouldBe((true, true));
+    }
+
+    private Task<CommandResult> ControlledAsync(string control) => ControlledAsync([Encoding.UTF8.GetBytes(control)]);
+
+    /// <summary>A command that says nothing, its process reported to have exited 0, and whose control stream is exactly <paramref name="pieces"/>.</summary>
+    private Task<CommandResult> ControlledAsync(byte[][] pieces)
+    {
+        _sandbox.ReportsExitZero = true;
+        _sandbox.Control = _ => new PiecesStream(pieces);
+        return RunAsync("true");
+    }
+
     [Fact]
     public async Task A_failure_the_process_tells_needs_no_status_line()
     {
@@ -212,13 +333,17 @@ public sealed class CommandExitTests : IDisposable
     [InlineData(0, "\nSAFFRON-EXIT:1\nSAFFRON-CWD:/w\nSAFFRON-EXIT:0\n", 1)]
     public void The_exit_code_is_the_process_s_unless_it_is_0_which_a_status_line_must_confirm(int process, string control, int? expected)
     {
-        CommandRunner.ExitOf(process, control).ShouldBe(expected);
+        ControlText read = new();
+        read.Append(control);
+        read.End();
+
+        CommandRunner.ExitOf(process, read.Status).ShouldBe(expected);
     }
 
     [Fact]
     public void A_command_that_timed_out_has_no_exit_code_whatever_the_shell_said()
     {
-        CommandRunner.ExitOf(null, "\nSAFFRON-EXIT:1\n").ShouldBeNull();
+        CommandRunner.ExitOf(null, 1).ShouldBeNull();
     }
 
     private Task<CommandResult> RunAsync(string command) =>

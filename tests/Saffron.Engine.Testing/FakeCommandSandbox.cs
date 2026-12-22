@@ -168,7 +168,14 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         return running;
     }
 
-    public string? ReasonFor(string controlText) => ControlReason;
+    public string? ReasonFor(string controlText)
+    {
+        ReasonAskedOf = controlText;
+        return ControlReason;
+    }
+
+    /// <summary>The control text <see cref="ReasonFor"/> was last given.</summary>
+    public string? ReasonAskedOf { get; private set; }
 
     /// <summary>What <see cref="ReasonFor"/> reads from a run's control stream: none, unless a test plays the real sandbox's reading.</summary>
     public string? ControlReason { get; set; }

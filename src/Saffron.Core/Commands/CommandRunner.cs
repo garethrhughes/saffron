@@ -99,7 +99,7 @@ public sealed partial class CommandRunner
     /// lost whenever that shell is killed outright, is replaced (<c>exec</c>) or has its EXIT trap or its copy of the control stream
     /// taken by the command; this one is lost only when this shell is itself killed, and <see cref="ExitOf"/> then never says 0.
     /// Its <c>$1</c> is <see cref="CommandShell"/>, and the rest that shell's own arguments (<see cref="Arguments"/>).
-    /// The control stream is at fd 3 here, and is only the standard error of the command's shell; bash's own notes on how a program
+    /// The control stream is at fd 3 here and in the command's shell, which closes it for the command; bash's own notes on how a program
     /// died ("Killed") go nowhere. The signals the command's shell traps are caught here too, so one sent to the whole process group
     /// ends the command and not this shell; a caught signal is back at its default in the shell it starts, where an ignored one
     /// would stay ignored. The command runs as the same user, so on purpose it can write on the control stream through
@@ -108,7 +108,7 @@ public sealed partial class CommandRunner
     private const string Wrapper =
         "exec 3>&2 2>/dev/null\n"
         + "trap : HUP INT QUIT USR1 USR2 ALRM TERM\n"
-        + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3 3>&-\n"
+        + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3\n"
         + "s=$?\n"
         + "printf \"\\n" + ExitMarker + "%s\\n\" \"$s\" >&3\n"
         + "exit \"$s\"\n";
@@ -171,9 +171,6 @@ public sealed partial class CommandRunner
 
     /// <summary>In the self-test's arguments, the mark before the host sockets it must fail to connect to (ADR 0067, point 2).</summary>
     public const string SelfTestUnreachableMark = "--unreachable";
-
-    /// <summary>How many characters of the control stream are kept at its start, and as many at its end.</summary>
-    private const int ControlKept = 32 * 1024;
 
     private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
@@ -397,7 +394,7 @@ public sealed partial class CommandRunner
             probes = [SelfTestRegistryMark, .. probes];
         }
 
-        (string output, string control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
+        (string output, ControlText control, int? exit, string? failure, string? heldBy) = await StartAndReadAsync(
             sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. probes], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)
         {
@@ -417,7 +414,7 @@ public sealed partial class CommandRunner
         }
 
         // The program never ran (the sandbox said why on its control stream), or a probe did not hold or was not reached.
-        return (output.Contains(SelfTestOk, StringComparison.Ordinal) ? SandboxReasons.SelfTestFailed : sandbox.ReasonFor(control) ?? SandboxReasons.SelfTestFailed, null);
+        return (output.Contains(SelfTestOk, StringComparison.Ordinal) ? SandboxReasons.SelfTestFailed : sandbox.ReasonFor(control.Start) ?? SandboxReasons.SelfTestFailed, null);
     }
 
     /// <summary>
@@ -456,7 +453,7 @@ public sealed partial class CommandRunner
 
         // Feature 0025, AC-2 and AC-5: the run's own proxy, closed with every tunnel when the run ends or is cancelled.
         (policy, RegistryProxy? proxy) = WithRegistry(policy, isSelfTest: false);
-        string control;
+        ControlText control;
         int? exit;
         string? failure;
         string? heldBy;
@@ -485,13 +482,13 @@ public sealed partial class CommandRunner
         }
 
         bool timedOut = exit is null;
-        exit = ExitOf(exit, control);
-        string? directory = LastDirectory(control);
-        if (!timedOut && directory is null && !HasStatusLine(control))
+        exit = ExitOf(exit, control.Status);
+        string? directory = control.Directory;
+        if (!timedOut && directory is null && control.Status is null)
         {
             // The sandbox's own words mean a command that never ran only when no status line says one did (infosec, issue #58): a
             // command can write them on the control stream. One that also kills the outer shell still reads as refused.
-            if (_sandbox.ReasonFor(control) is string reason && output.TotalCharacters == 0)
+            if (_sandbox.ReasonFor(control.Start) is string reason && output.TotalCharacters == 0)
             {
                 CommandFailedToStart(_logger, reason, milliseconds);
                 return Refused(reason);
@@ -595,63 +592,12 @@ public sealed partial class CommandRunner
     /// a non-zero from either is taken, so neither that nor a status line a command forged turns a failure into a pass. A 0 with no
     /// status line is none: how the command ended is not known. No exit code (a timeout) stays none.
     /// </summary>
-    public static int? ExitOf(int? process, string control)
-    {
-        ArgumentNullException.ThrowIfNull(control);
-        if (process is not 0)
-        {
-            return process;
-        }
-
-        // Infosec, review of round 5: any non-zero line, so a zero line written after the shell's own cannot hide it.
-        int? told = null;
-        foreach (int status in StatusLines(control))
-        {
-            if (status != 0)
-            {
-                return status;
-            }
-
-            told = 0;
-        }
-
-        return told;
-    }
-
-    /// <summary>Whether <paramref name="control"/> holds a status line: the wrapper ran, so the command did.</summary>
-    private static bool HasStatusLine(string control) => StatusLines(control).Any();
-
-    private static IEnumerable<int> StatusLines(string control)
-    {
-        foreach (string line in control.Split('\n'))
-        {
-            if (line.StartsWith(ExitMarker, StringComparison.Ordinal)
-                && int.TryParse(line.AsSpan(ExitMarker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int status))
-            {
-                yield return status;
-            }
-        }
-    }
-
-    /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>
-    public static string? LastDirectory(string control)
-    {
-        ArgumentNullException.ThrowIfNull(control);
-        string? found = null;
-        foreach (string line in control.Split('\n'))
-        {
-            if (line.StartsWith(DirectoryMarker, StringComparison.Ordinal) && line.Length > DirectoryMarker.Length && line[DirectoryMarker.Length] == '/')
-            {
-                found = line[DirectoryMarker.Length..];
-            }
-        }
-
-        return found;
-    }
+    /// <param name="told">What the control stream's status lines tell (<see cref="ControlText.Status"/>).</param>
+    internal static int? ExitOf(int? process, int? told) => process is 0 ? told : process;
 
     /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
     /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, and the program holding a host socket it refused for.</returns>
-    private static async Task<(string Output, string Control, int? Exit, string? Failure, string? HeldBy)> StartAndReadAsync(
+    private static async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy)> StartAndReadAsync(
         ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
     {
         ISandboxProcess process;
@@ -661,24 +607,15 @@ public sealed partial class CommandRunner
         }
         catch (SandboxStartException problem)
         {
-            return (string.Empty, string.Empty, null, problem.Reason, problem.HeldBy);
+            return (string.Empty, new ControlText(), null, problem.Reason, problem.HeldBy);
         }
 
         await using (process.ConfigureAwait(false))
         {
             StringBuilder collected = new();
             Task reading = ReadTextAsync(process.Output, live ?? (chunk => collected.Append(chunk)));
-            StringBuilder controlText = new();
-            Task control = ReadTextAsync(process.Control, chunk =>
-            {
-                // The control stream holds a line or two; anything longer is a command's own writing on bash's copy of it. Its start
-                // is kept (the sandbox's reason) and its end (the wrapper's lines, the status last), never all of it.
-                controlText.Append(chunk);
-                if (controlText.Length > 2 * ControlKept)
-                {
-                    controlText.Remove(ControlKept, controlText.Length - (2 * ControlKept));
-                }
-            });
+            ControlText controlText = new();
+            Task control = ReadTextAsync(process.Control, controlText.Append);
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             int? exit;
@@ -695,7 +632,13 @@ public sealed partial class CommandRunner
                 exit = null;
             }
 
-            return (collected.ToString(), controlText.ToString(), exit, null, null);
+            if (control.IsCompleted)
+            {
+                // Not so only after a timeout, with a stray still writing: nothing more is read of it then.
+                controlText.End();
+            }
+
+            return (collected.ToString(), controlText, exit, null, null);
         }
     }
 

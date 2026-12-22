@@ -45,11 +45,13 @@ sandbox process's own code, and a line the command's shell wrote from its EXIT t
 ## Consequences
 
 - Each command starts one more bash. A command's `$PPID` is that shell, and `SHLVL` is one higher.
-- Every command that ends normally keeps its status, whatever it does to its own shell, traps or descriptors.
+- A command that ends normally keeps its status, whatever it does to its own shell, traps or descriptors, and however much its
+  background programs write on the control stream meanwhile: the lines are read as they arrive, not looked for in kept text. The one
+  exception is a command that kills Saffron's outer shell: it reads as that shell's death (137).
 - A command killed by the kernel's OOM killer reads 137, whether its shell or a program it started was killed.
 - A command that sets out to write on the control stream still can (feature 0006, infosec F-6). Its shell's own code can write on
-  bash's saved copy, fd 10, as before; any program it starts can now also open the outer shell's, `/proc/<outer pid>/fd/3`, which it
-  can find as its shell's parent. A non-zero from the process still wins over a forged 0.
+  bash's saved copy, fd 10. Any program it starts can open that copy through `/proc/<its shell's pid>/fd/10`, as it always could, and
+  now the outer shell's as well, `/proc/<outer pid>/fd/3`. A non-zero from the process still wins over a forged 0.
 - So point 6 narrows a false "did not start"; it does not close it. A command that writes the sandbox's words and also kills the outer
   shell leaves no status line and still reads as refused, although it ran.
 - Not changed: Saffron started under `nohup` passes the ignored SIGHUP to commands, as any program does.
