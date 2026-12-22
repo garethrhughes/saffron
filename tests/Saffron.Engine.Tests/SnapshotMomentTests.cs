@@ -394,6 +394,10 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
         await _world.AttemptsAsync(thread, 2);
         await using ThreadView view = Fixture.Observe(thread);
+
+        // The view must have its snapshot before the failure: one that begins later is told of the failure in that snapshot, and then
+        // sees only the recovery as a change (issue #30).
+        await view.WaitForAsync(seen => seen.Header is not null);
         _world.Git.FailNextCapture(SnapshotCodes.GitFailed);
         Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "notes.txt", "one\n")));
 
