@@ -135,14 +135,23 @@ It adds no setting and changes no workflow file.
 2. **It goes to the next agent step to run,** after what that step is given and its task, as the user's own words and never in the fenced
    data. That is the round's first agent step. When the round begins with a command or a sign-off, the note waits for the agent after it.
    When a round runs no agent at all, it goes on to the next agent step that does run, even after the loop: the transcript shows it as
-   sent, so it is not dropped. Two such notes both go, oldest first.
+   sent, so it is not dropped. Two such notes both go, oldest first. When no agent step runs after it (the last loop runs commands
+   alone, or an `if` passes its agent over), it goes ahead of the next message to the agent that ran last, and is done with in the write
+   that records that agent's session; until then a Retry sends it again, with the message. So does a message at a sign-off that was
+   stopped. A workflow always has an agent step (a start without one is refused), so there is always one to send to; at a stopped or
+   failed command or report a message is refused, in words, as before. The next agent may be a reviewer after the loop: the note reaches
+   it like any other, and its review still counts for the commit rule.
 3. **One write.** The `decision` (with `note_chars`, never the text), the user's `message`, the cursor and the step's start are one
    command. The cursor names the message by its seq (`notes`) until the step it went to completes, and says `notes_given` once that
    step's session has begun. So a step begun again in a session without the note (a kill, a quit, a lost session) is sent it again, and
    one whose session has it is not. Memory goes back with a refused write. A message or a Retry that runs one more round does the same.
+   Left open: a kill after Saffron stored the session and before the CLI stored the message loses it to that session, mainly with
+   `context: continue`, whose session is already there. Any message has that window. The transcript still shows the words.
 4. **Accept as it is and Stop send no note,** and leave the text in the composer. After Stop, sending it runs one more round, as before.
    The line above the composer says which answer sends it as soon as something is typed.
-5. This replaces "Answer the card above first" at a rounds card (DQ-176, answered "As built"); a gate that takes no Request changes keeps it.
+5. The user's notes follow the task, so the task is not always last in what a step is sent (ADR 0055, point 5). They are the user's own
+   words, as the task is, and nothing of the message's layout follows either.
+6. This replaces "Answer the card above first" at a rounds card (DQ-176, answered "As built"); a gate that takes no Request changes keeps it.
 
 Found on the way and fixed: at a loop that begins with a command or a report, One more round, Retry and a message were always refused with
 "Saffron couldn't save that"; at one that begins with a sign-off, a message's or a Retry's words were neither stored nor sent; and

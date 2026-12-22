@@ -530,6 +530,23 @@ public sealed class QuestionCardTests : IDisposable
         changed.ShouldContain(nameof(ComposerViewModel.BlockSentence));
     }
 
+    [Fact]
+    public void A_draft_typed_before_the_card_came_is_told_which_answer_sends_it_as_the_card_comes()
+    {
+        // The line is announced by the card's arrival: the text does not change again.
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown());
+        List<string?> changed = [];
+        _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
+        _harness.Ui.Post(() => thread.Composer.PropertyChanged += (_, args) => changed.Add(args.PropertyName));
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new RoundsCardChanged(new RoundsCard(40, 3, "reviewer"))])));
+
+        _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe(RunSentences.RoundNoteTyped("One more round"));
+        changed.ShouldContain(nameof(ComposerViewModel.Placeholder));
+        changed.ShouldContain(nameof(ComposerViewModel.BlockSentence));
+        changed.ShouldContain(nameof(ComposerViewModel.HasBlockSentence));
+    }
+
     [Theory]
     [InlineData("One more round")]
     [InlineData("send")]

@@ -70,7 +70,8 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>
     /// Issue #36 (ADR 0069, amendment 5): the user's messages that began a loop's next round, oldest first, for the next agent step
     /// to run: that round's first, or a later one when the round's steps so far ran no agent. Kept until that step completes, so a
-    /// step begun again in a new session is sent them again. Confidential: never logged.
+    /// step begun again in a new session is sent them again. When no agent step runs after them, they go ahead of the next message
+    /// to the step that ran last (<see cref="AheadOfMessage"/>). Confidential: never logged.
     /// </summary>
     public IReadOnlyList<RoundNote> Notes { get; set; } = [];
 
@@ -272,6 +273,15 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// empty for a run or report step, which Saffron runs itself.
     /// </summary>
     public string ToSend() => Running is null ? string.Empty : string.Join("\n\n", [Compose(), .. Notes.Select(note => note.Text)]);
+
+    /// <summary>Notes wait for an agent, and none runs: past the end, or at a gate or a loop's question. A message to the last agent takes them.</summary>
+    public bool NotesWaitForMessage => Current is null && Notes.Count > 0 && !NotesGiven;
+
+    /// <summary><see cref="Notes"/>, then <paramref name="text"/>: what a message to the agent that ran last sends while they wait.</summary>
+    public string AheadOfMessage(string? text) => string.Join("\n\n", [.. Notes.Select(note => note.Text), .. string.IsNullOrEmpty(text) ? (string[])[] : [text]]);
+
+    /// <summary>The session has begun with <see cref="Notes"/>: a running step keeps them until it completes; after a message they are done with.</summary>
+    public void GaveNotes() => (Notes, NotesGiven) = Running is null ? ([], false) : (Notes, true);
 
     /// <summary>A reference's value as an agent step is given it: <see cref="GivenValues.ForAgent"/> for a step's, else <see cref="Resolve"/>.</summary>
     private JsonElement? ResolveForAgent(Reference reference) => reference.Kind == ReferenceKind.Step
@@ -855,8 +865,9 @@ internal sealed partial class ThreadEngine
         }
 
         entry.Workflow = workflow;
-        workflow.Notes = await NotesFromStoreAsync(entry.Id, stored.Copy.CursorJson, cancellationToken).ConfigureAwait(false);
-        workflow.NotesGiven = workflow.Notes.Count > 0 && ReadPayload(stored.Copy.CursorJson, EventJson.Default.WorkflowCursor)?.NotesGiven == true;
+        WorkflowCursor? cursor = ReadPayload(stored.Copy.CursorJson, EventJson.Default.WorkflowCursor);
+        workflow.Notes = await NotesFromStoreAsync(entry.Id, cursor?.Notes ?? [], cancellationToken).ConfigureAwait(false);
+        workflow.NotesGiven = workflow.Notes.Count > 0 && cursor?.NotesGiven == true;
         workflow.Header = lastHeader is null ? null : await HeaderAsync(entry.Id, lastHeader, cancellationToken).ConfigureAwait(false);
         workflow.BegunAt = begun switch
         {
@@ -867,11 +878,11 @@ internal sealed partial class ThreadEngine
         PrepareStep(entry, begins: false, ops: null);
     }
 
-    /// <summary>The messages the stored cursor names as its notes (issue #36), in its order.</summary>
-    private async Task<IReadOnlyList<RoundNote>> NotesFromStoreAsync(string threadId, string cursorJson, CancellationToken cancellationToken)
+    /// <summary>The messages the stored cursor names as its notes (issue #36), in its order; a seq that is no message of the user's is passed over.</summary>
+    private async Task<IReadOnlyList<RoundNote>> NotesFromStoreAsync(string threadId, IReadOnlyList<long> seqs, CancellationToken cancellationToken)
     {
         List<RoundNote> notes = [];
-        foreach (long seq in ReadPayload(cursorJson, EventJson.Default.WorkflowCursor)?.Notes ?? [])
+        foreach (long seq in seqs)
         {
             IReadOnlyList<StoredEvent> found = await store.ReadEventsAfterAsync(threadId, seq - 1, 1, [EventKinds.Message], cancellationToken).ConfigureAwait(false);
             if (found is [StoredEvent message] && message.Seq == seq && ReadPayload(message.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } payload)
@@ -931,9 +942,17 @@ internal sealed partial class ThreadEngine
     /// What a turn sends when the user sends <paramref name="text"/> (section 4.4): a workflow step with no session yet is sent
     /// what it is given, then the words; anything else, the words alone. Under the thread's lock.
     /// </summary>
-    /// <remarks>Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too.</remarks>
+    /// <remarks>
+    /// Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too; while no agent step
+    /// runs, notes that still wait go ahead of the words to the step that ran last.
+    /// </remarks>
     private static string? StepText(ThreadEntry entry, string? text)
     {
+        if (entry.Workflow is { NotesWaitForMessage: true } waiting)
+        {
+            return waiting.AheadOfMessage(text);
+        }
+
         if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
         {
             return null;

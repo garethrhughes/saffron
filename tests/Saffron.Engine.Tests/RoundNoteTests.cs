@@ -439,6 +439,244 @@ public sealed class RoundNoteTests : IAsyncDisposable
         EngineFixture.FilesContaining(_fixture.LogDirectory, Note).ShouldBeEmpty();
     }
 
+    // --- a note no agent step ran after: it goes ahead of the next message (review of f0cb870b, Major)
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_note_no_agent_ran_after_goes_ahead_of_the_next_message_once(bool agentSkipped)
+    {
+        ThreadId thread = await EndedWithNoteAsync(agentSkipped);
+        Cursor().ShouldContain("\"notes\"");
+        Enqueue(Built, Built);
+
+        await FollowAsync(thread, "FOLLOW");
+        await FollowAsync(thread, "AGAIN");
+
+        Sent()[1..].ShouldBe([Note + "\n\nFOLLOW", "AGAIN"]);
+        _fixture.Provider.Requests[1].Session.ShouldBeOfType<ResumeSession>();
+        UserMessages().ShouldBe([Task, Note, "FOLLOW", "AGAIN"]);
+        Cursor().ShouldNotContain("notes");
+    }
+
+    [Fact]
+    public async Task Two_notes_no_agent_ran_after_go_ahead_of_the_next_message_in_order_after_a_restart()
+    {
+        ThreadId thread = await AskAsync(CommandsLast, Built);
+        await AnswerAsync(thread, "First note");
+        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
+        await AnswerAsync(thread, "Second note");
+        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 3 });
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+        await _fixture.RestartAsync();
+        Enqueue(Built);
+
+        await FollowAsync(thread, "FOLLOW");
+
+        Sent()[^1].ShouldBe("First note\n\nSecond note\n\nFOLLOW");
+    }
+
+    [Fact]
+    public async Task A_kill_before_the_session_sends_the_waiting_note_and_the_message_again_with_Retry()
+    {
+        ThreadId thread = await EndedWithNoteAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        (await Threads.SendAsync(thread, "FOLLOW", Token)).ShouldBe(SendBlock.None);
+        await never.Reached.WaitAsync(Patience.Limit, Token);
+
+        await _fixture.StartAfterAKillAsync();
+        Enqueue(Built);
+        (await Threads.RetryAsync(thread, "And this", Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+
+        Sent()[^1].ShouldBe(Note + "\n\nFOLLOW\n\nAnd this");
+        UserMessages().ShouldBe([Task, Note, "FOLLOW"]);
+    }
+
+    [Fact]
+    public async Task A_kill_after_the_session_does_not_send_the_waiting_note_twice()
+    {
+        ThreadId thread = await EndedWithNoteAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(never));
+        (await Threads.SendAsync(thread, "FOLLOW", Token)).ShouldBe(SendBlock.None);
+        await never.Reached.WaitAsync(Patience.Limit, Token);
+
+        await _fixture.StartAfterAKillAsync();
+        Enqueue(Built);
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+
+        Sent()[^1].ShouldNotContain(Note);
+    }
+
+    [Fact]
+    public async Task A_message_the_store_refuses_leaves_the_note_waiting()
+    {
+        ThreadId thread = await EndedWithNoteAsync();
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.StepStarted))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            throw new StoreWriteException("The test refused this write.");
+        };
+
+        (await Threads.SendAsync(thread, "FOLLOW", Token)).ShouldBe(SendBlock.NotSaved);
+        Sent().Length.ShouldBe(1);
+        Enqueue(Built);
+        await FollowAsync(thread, "FOLLOW");
+
+        Sent()[1..].ShouldBe([Note + "\n\nFOLLOW"]);
+        UserMessages().ShouldBe([Task, Note, "FOLLOW"]);
+    }
+
+    [Fact]
+    public async Task A_session_the_store_refuses_to_record_leaves_the_note_waiting_in_memory_as_in_the_store()
+    {
+        ThreadId thread = await EndedWithNoteAsync();
+        string cursor = Cursor();
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.Any(op => op is SetWorkflowCursor))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            return System.Threading.Tasks.Task.FromException(new StoreWriteException("The test refused this write."));
+        };
+        Enqueue(Built);
+        (await Threads.SendAsync(thread, "FOLLOW", Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Failed);
+        Cursor().ShouldBe(cursor);
+
+        Enqueue(Built);
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+
+        Sent()[^1].ShouldBe(Note + "\n\nFOLLOW");
+        Cursor().ShouldNotContain("notes");
+    }
+
+    [Fact]
+    public async Task A_message_at_a_sign_off_that_was_stopped_takes_the_waiting_note_with_it()
+    {
+        ThreadId thread = await AskAsync(CommandsLast + "  - id: ok\n    gate: {}\n", Built);
+        await AnswerAsync(thread, Note);
+        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+        long first = view.Gate!.RequestSeq;
+        (await Threads.AnswerGateAsync(thread, first, new GateAnswer(GateAnswers.Stop), Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+        Enqueue(Built);
+
+        (await Threads.SendAsync(thread, "FOLLOW", Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Gate is GateCard again && again.RequestSeq != first);
+
+        Sent()[1..].ShouldBe([Note + "\n\nFOLLOW"]);
+        Cursor().ShouldNotContain("notes");
+    }
+
+    // --- what tells a note from nothing, and from anything else in the thread
+
+    [Fact]
+    public async Task Retry_with_no_note_at_a_loop_that_failed_adds_nothing_to_what_is_sent()
+    {
+        WorkflowFiles.Write(Flow, AskingLoop.Replace("max_rounds: 1", "max_rounds: 1\n      on_exhausted: fail", StringComparison.Ordinal));
+        await _fixture.StartAsync();
+        Enqueue(Built, Changes);
+        ThreadId thread = await StartAsync();
+        await StateAsync(thread, ThreadState.Failed);
+        TurnGate held = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(held).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Enqueue(Approved, Built);
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await held.Reached.WaitAsync(Patience.Limit, Token);
+        string cursor = Cursor();
+        held.Release();
+        await StateAsync(thread, ThreadState.Done);
+
+        Sent()[2].ShouldEndWith("\n\n" + Task);
+        cursor.ShouldNotContain("notes");
+    }
+
+    [Theory]
+    [InlineData("SELECT seq FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') <> 'user' ORDER BY seq LIMIT 1")]
+    [InlineData("SELECT max(seq) - 1 FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user'")]
+    public async Task A_damaged_cursor_never_passes_anything_else_off_as_the_users_note(string named)
+    {
+        // The first names an agent's message; the second an event that is no message, just before the user's.
+        WorkflowFiles.Write(Flow, CommandsLast);
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("The agent's own words.")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await RunCommandsAsync(thread, seen => seen.Rounds is not null);
+        await AnswerAsync(thread, Note);
+        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+        string seq = _fixture.Column(named).Single();
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute($"UPDATE thread_workflow SET cursor = json_set(cursor, '$.notes', json('[{seq}]'))");
+        await _fixture.StartAsync();
+        Enqueue(Built);
+
+        await FollowAsync(thread, "FOLLOW");
+
+        Sent()[^1].ShouldBe("FOLLOW");
+    }
+
+    /// <summary>A workflow whose last loop runs a command alone, so nothing after it runs an agent.</summary>
+    private const string CommandsLast = """
+        name: Commands last
+        steps:
+          - agent: developer
+          - loop:
+              until: check.exit_code == 0
+              max_rounds: 1
+              steps:
+                - id: check
+                  run: "exit 1"
+
+        """;
+
+    /// <summary>The same, with an agent in the loop that its condition always passes over.</summary>
+    private const string AgentSkipped = CommandsLast + """
+                - if: check.exit_code == 7
+                  steps:
+                    - agent: closer
+
+        """;
+
+    /// <summary>The workflow has ended, and the note given with its last round has reached no agent.</summary>
+    private async Task<ThreadId> EndedWithNoteAsync(bool agentSkipped = false)
+    {
+        ThreadId thread = await AskAsync(agentSkipped ? AgentSkipped : CommandsLast, Built);
+        await AnswerAsync(thread, Note);
+        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
+        (await Threads.AnswerRoundsAsync(thread, Asked(), RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+        Sent().Length.ShouldBe(1);
+        return thread;
+    }
+
+    private async Task FollowAsync(ThreadId thread, string text)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        (await Threads.SendAsync(thread, text, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && seen.Items.OfType<UserMessageItem>().Any(item => item.Text == text));
+    }
+
     private string Flow => Path.Combine(HomeRoot, "workflows", "flow.yml");
 
     /// <summary>What each agent step was sent, after Saffron's preamble.</summary>
