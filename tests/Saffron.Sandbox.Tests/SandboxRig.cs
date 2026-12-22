@@ -37,7 +37,7 @@ internal sealed class SandboxRig : IDisposable
         Directory.CreateDirectory(Snapshots);
         File.WriteAllText(Database, "not a database");
         File.WriteAllText(Path.Combine(Work, "hello.txt"), "hello\n");
-        Git(Work, "init", "-q");
+        Git(Work, "init", "-q", "-b", "main");
         Git(Work, "add", ".");
         Git(Work, "-c", "user.name=probe", "-c", "user.email=probe@invalid", "commit", "-qm", "init");
         Git(Snapshots, "init", "-q", "--bare");

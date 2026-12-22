@@ -192,9 +192,8 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    worktree), and on a merged thread's line. The words are provisional.
 4. **`update-ref` runs only in Saffron's snapshot store,** which reads neither the user's configuration nor the system's, so their hooks
    cannot fire there. A `hook.*` key in the store's own configuration refuses it as `store_changed`.
-5. **The preflight canary is exempt:** its repository holds only what Saffron planted.
-6. **Not proven against real git:** git 2.53, on the machine this was built on, has no hooks in configuration. The tests prove Saffron's
-   reading and refusal only. A repository whose git folder is not named `.git` in its checkout has only its worktree looked at on removal.
+5. **The preflight canary is exempt:** its repository holds only what Saffron planted. Since amendment 7 no hook of the user's runs there.
+6. **Proven against real git since amendment 7** (2.56.1); git 2.53, on the machine this was built on, has no hooks in configuration. A repository whose git folder is not named `.git` in its checkout has only its worktree looked at on removal.
 
 ## Amendment 4 (accepted on record, 2026-12-23; point 9 accepted by the owner, 2026-12-23): what a git call runs is looked for wherever an agent can write
 
@@ -268,3 +267,21 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    `%f` in quotes: remove the quotes.
 6. **One reading of a shell line** serves every check (`ShellLine`): quotes and backslashes as the shell has them, so a quoted path with a space is one
    word. A quoted argument that is itself a line is read again. A line that ends inside quotes is refused.
+
+## Amendment 7 (accepted on record, 2026-12-23): what git 2.54 to 2.56 changed, tried with git 2.56.1
+
+Three places did not hold what this record promises. Each is fixed with a test that failed first.
+
+1. **A worktree's making reads the configuration where git reads it.** Git makes it from the project's own checkout, but Saffron looked at the
+   repository's common git folder alone. A hook of the user's in a conditional include that matches only the checkout (`includeIf "worktree:"`,
+   new in git 2.56, or `gitdir:` when the project is itself a linked worktree) was not seen, and ran, also one in the project's folder. Both are read now,
+   and amendment 3 point 1 holds for either: the common folder is what the removal reads.
+2. **A group of remotes with the remote's name refuses the push** (`repository_unsupported`). Git 2.55 and later takes `git push <name>` for the group
+   `remotes.<name>` before the remote, so it would send elsewhere than the panel showed (amendment 4, point 8). Refused on every git version.
+3. **The preflight canary's git reads neither the user's configuration nor the system's,** as the snapshot store's does not. From git 2.54 a hook of the
+   user's ran in the canary's repository, and one that failed there would have blocked the CLI.
+4. **What holds, seen on 2.56.1 with a hook for each event that leaves a mark:** no look of Saffron's (probe, bases, status, tip, names, destination),
+   snapshot, prune or skill clone runs one; a commit or push with hooks skipped is refused with none run; several hooks for one event are each looked at.
+   A hook switched off (`enabled = false`, for itself or its event) still refuses: a later file could switch it on. One outside the folders runs as the user set it.
+5. **A git-lfs installed for the whole system** counts as a filter that is set (amendment 6, point 1), so `core.sshCommand` in the project refuses a new
+   worktree there even when the project has no git-lfs file. Unchanged: which files a checkout filters is not worked out first.

@@ -39,6 +39,9 @@ public sealed partial class GitTool : IGitTool
     private const string RemotePrefix = "refs/remotes/";
 
     private readonly GitOptions _options;
+
+    /// <summary>Set on the tool Saffron uses, null on the canary's own.</summary>
+    private readonly GitTool? _canary;
     private readonly GitRunner _runner;
     private readonly GitRuntime _runtime;
     private readonly ILogger<GitTool> _logger;
@@ -53,6 +56,17 @@ public sealed partial class GitTool : IGitTool
         _logger = logger;
         _runner = new GitRunner(options, logger);
         _runtime = new GitRuntime(options, files, _runner, logger);
+        _canary = new GitTool(this);
+    }
+
+    /// <summary>The same git and pin, for the preflight canary's repository: it reads neither the user's configuration nor the system's.</summary>
+    private GitTool(GitTool user)
+    {
+        _options = user._options;
+        _files = user._files;
+        _logger = user._logger;
+        _runner = new GitRunner(user._options, user._logger, userConfiguration: false);
+        _runtime = user._runtime;
     }
 
     public GitAvailability Availability => _runtime.Availability;
@@ -164,6 +178,11 @@ public sealed partial class GitTool : IGitTool
         ArgumentException.ThrowIfNullOrEmpty(threadId);
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentException.ThrowIfNullOrEmpty(baseRef);
+        if (threadId == CanaryRepository.WorktreeOwner && _canary is not null)
+        {
+            return await _canary.AddWorktreeAsync(repository, threadId, path, branch, baseRef, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!WorktreeBranches.IsValid(branch) || !Path.IsPathFullyQualified(path))
         {
             throw Fail("add", FailedCode);
@@ -182,9 +201,13 @@ public sealed partial class GitTool : IGitTool
 
         string git = Git();
 
-        // Issue #48: before anything is made. The preflight canary's repository holds only what Saffron planted: no agent has written there.
+        // Issue #48: before anything is made. Read as git reads it where the worktree is made from, which a conditional include may match and
+        // the common folder not (ADR 0075, amendment 7), and as it reads it at the removal, so what is made can be removed. The preflight
+        // canary's repository holds only what Saffron planted: no agent has written there.
         AgentTrees? trees = threadId == CanaryRepository.WorktreeOwner ? null : TreesOf(new WorktreeRecord(threadId, repository.CommonDirectory, path, branch, string.Empty) { Checkout = repository.TopLevel });
-        IReadOnlyList<string> drivers = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.CommonDirectory), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
+        IReadOnlyList<string> common = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.CommonDirectory), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
+        IReadOnlyList<string> own = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.GitDirectory, repository.TopLevel), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
+        IReadOnlyList<string> drivers = [.. common.Union(own, StringComparer.Ordinal)];
         GitRun resolved = await _runner.RunAsync(git, "base_commit", GitCommands.BaseCommit(repository.CommonDirectory, baseRef), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string sha = resolved.Text.Trim();
         if (!resolved.Succeeded || !IsObjectId(sha))
@@ -245,6 +268,11 @@ public sealed partial class GitTool : IGitTool
     public async Task<RepositoryFacts> MakeCanaryRepositoryAsync(string folder, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(folder);
+        if (_canary is not null)
+        {
+            return await _canary.MakeCanaryRepositoryAsync(folder, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder) || Directory.Exists(Path.Combine(folder, ".git")))
         {
             throw Fail("canary", FailedCode);

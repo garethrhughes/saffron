@@ -179,11 +179,14 @@ protected ones, having no mounts: 20 take 25 ms, not 43 ms; 100 take 75 ms, not 
   - Files shown as they are: `config.worktree`; a `config`, a reflog or a `logs` folder that is a link; a file the settings include; a
     backup of `config`; a credential store a user keeps in the git folder; the reflogs of a repository in git's `reftable` format, which is not
     git's default; an `lfs` folder (not checked: git-lfs is not on this machine).
+  - **Not yet with the owner:** a repository whose references are kept outside its git folder (`extensions.refStorage` with a path, git 2.54 and
+    later, chosen when it is made). Its reflogs are there, shown as they are, and its references can be written if that is in the working folder.
   - Only what stands before the `@` is taken out of a reflog, not a token in an address's query.
   - A Grep for a file type in a folder that holds a bare repository with a reflog of a branch whose name ends as that type.
   - Checked with git 2.53.0 and an address holding a token: `clone`, `fetch`, `pull` (merge, rebase, squash; done, or stopped at a conflict),
     `push`, `gc`, `pack-refs`, and a remote added, renamed and removed. Only `config` and the reflogs kept the token: not `FETCH_HEAD`, `ORIG_HEAD`,
     `MERGE_MSG`, `SQUASH_MSG`, `packed-refs` or the files of a rebase. Git writes no `remotes/`, `branches/` or backup of `config` today.
+    With git 2.56.1 the same three files kept it (clone, fetch, pull, push, stash, worktree, gc, `pack-refs`, a remote added and renamed).
     `git submodule add <address>` writes it to `.gitmodules`, which is the project's file.
 
 ## Related Decisions

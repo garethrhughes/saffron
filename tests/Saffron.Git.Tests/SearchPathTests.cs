@@ -68,6 +68,23 @@ public sealed class SearchPathTests : IDisposable
         _sandbox.MarkersLeft().ShouldBe(["filter-own"]);
     }
 
+    /// <summary>
+    /// A PATH with git and what the marker scripts run, and nothing else: a machine with a real git-lfs on its PATH would find that one, as
+    /// it should.
+    /// </summary>
+    private string PathWithoutGitLfs()
+    {
+        string tools = _sandbox.Combine("tools");
+        Directory.CreateDirectory(tools);
+        foreach (string name in (string[])["git", "cat", "touch"])
+        {
+            string found = _sandbox.PathValue.Split(':').Select(folder => Path.Combine(folder, name)).First(File.Exists);
+            File.CreateSymbolicLink(Path.Combine(tools, name), found);
+        }
+
+        return tools;
+    }
+
     [Theory]
     [InlineData(true)]
     // Git goes on without a filter that is not required, and commits the file as it is: not when Saffron is why it was not found.
@@ -77,7 +94,7 @@ public sealed class SearchPathTests : IDisposable
         string repository = Repository(required);
         string head = _sandbox.Git(repository, "rev-parse", "HEAD");
         _sandbox.MarkerScript("filter-planted", Path.Combine(repository, "node_modules", ".bin", "git-lfs"));
-        GitTool tool = await ToolAsync("./node_modules/.bin:" + _sandbox.PathValue);
+        GitTool tool = await ToolAsync("./node_modules/.bin:" + PathWithoutGitLfs());
 
         GitCommitRefused refused = (await CommitAsync(tool, repository)).ShouldBeOfType<GitCommitRefused>();
 

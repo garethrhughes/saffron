@@ -243,6 +243,12 @@ public sealed partial class GitTool
             return (Unavailable(PushUnavailableCodes.InvalidName), null, null);
         }
 
+        if (entries.Any(entry => entry.Key == RemoteGroupSection + remote))
+        {
+            // ADR 0075, amendment 7: git 2.55 and later pushes to the group of that name, not to the remote whose address is shown.
+            return (Unavailable(PushUnavailableCodes.RepositoryUnsupported), null, null);
+        }
+
         (string? where, PushWhere? pushTo) = await PushWhereAsync(git, place, trees!, remote, cancellationToken).ConfigureAwait(false);
         if (pushTo is null)
         {
@@ -444,6 +450,9 @@ public sealed partial class GitTool
     /// <summary>The command git makes of a program key's value: <c>credential.helper = cache</c> is <c>git-credential-cache</c>, unless it starts with <c>!</c> or is a full path.</summary>
     private static string CommandOf(string key, string value) =>
         key.StartsWith("credential.", StringComparison.OrdinalIgnoreCase) && value[0] != '!' && !Path.IsPathFullyQualified(value) ? "git-credential-" + value : value;
+
+    /// <summary>A group of remotes: <c>remotes.&lt;group&gt;</c>, a key git writes in lower case and compares with the name as given.</summary>
+    private const string RemoteGroupSection = "remotes.";
 
     private const string FileOrigin = "file:";
 
