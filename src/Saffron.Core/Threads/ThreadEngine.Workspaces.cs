@@ -70,7 +70,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>Where a turn runs, the folder policy's kind, what it may not write, and why it cannot run, if it cannot.</summary>
     /// <param name="GitDirectory">The thread's own git folder, and <paramref name="GitWorkTree"/> its root: the agent's git is pinned to them (review round 3).</param>
-    /// <param name="CommonDirectory">A worktree's main repository git folder, whose config its commands see only in part (R-054 b).</param>
+    /// <param name="CommonDirectory">The repository's common git folder (a worktree's main repository's), whose config commands see only in part (R-054 b, ADR 0081).</param>
     private sealed record TurnFolder(
         string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null, string? CommonDirectory = null);
 
@@ -115,7 +115,8 @@ internal sealed partial class ThreadEngine
         }
 
         return new TurnFolder(
-            workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null, workspace.GitDirectory, workspace.GitDirectory is null ? null : workspace.RepositoryRoot);
+            workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null, workspace.GitDirectory, workspace.GitDirectory is null ? null : workspace.RepositoryRoot,
+            workspace.GitDirectory is null ? null : workspace.CommonDirectory);
     }
 
     /// <summary>

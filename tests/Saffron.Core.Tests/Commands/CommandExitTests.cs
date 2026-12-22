@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
@@ -78,15 +79,90 @@ public sealed class CommandExitTests : IDisposable
     }
 
     [Fact]
-    public async Task A_signal_ignored_when_saffron_started_does_not_end_the_command_and_its_own_status_is_told()
+    public async Task A_command_has_every_signal_as_a_terminal_gives_it_whatever_saffron_was_started_with()
     {
-        // Issue #58, its likely cause: a full run started under nohup. Bash can neither trap nor die of a signal ignored when it
-        // starts, so "kill -HUP $$" does nothing and the command goes on to its own end: the 0 seen was its true status.
-        _sandbox.SignalOption = "--ignore-signal=HUP";
+        // Issue #34: .NET's runtime ignores SIGPIPE, and nohup SIGHUP; what a shell starts with ignored, it can neither trap nor
+        // die of (issue #58), and every program it starts ignores it too.
+        _sandbox.SignalOption = "--ignore-signal=HUP,PIPE,TSTP,XFSZ";
         _sandbox.ReportsExit = 0;
 
-        (await RunAsync("kill -HUP $$")).ExitCode.ShouldBe(0);
-        (await RunAsync("kill -HUP $$; exit 5")).ExitCode.ShouldBe(5);
+        (await RunAsync("grep -E '^Sig(Blk|Ign):' /proc/self/status")).Kept.ShouldBe("SigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\n");
+        (await RunAsync("kill -HUP $$; echo not reached")).ExitCode.ShouldBe(129);
+    }
+
+    [Fact]
+    public async Task What_puts_the_signals_back_leaves_nothing_in_the_commands_environment()
+    {
+        // Issue #34: uutils' env, asked for the default signals, says so to what it starts in RUST_SIGPIPE; GNU's does not, so it
+        // is set here, and the test holds under either.
+        ProcessStartInfo info = new(CommandRunner.Shell, CommandRunner.Arguments(Work, Work, "env"))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.Environment["RUST_SIGPIPE"] = "default";
+        info.Environment["KEPT"] = "yes";
+
+        using Process process = Process.Start(info)!;
+        Task<string> error = process.StandardError.ReadToEndAsync(Token);
+        string output = await process.StandardOutput.ReadToEndAsync(Token);
+        await error;
+        await process.WaitForExitAsync(Token);
+
+        output.ShouldContain("KEPT=yes");
+        output.ShouldNotContain("RUST_SIGPIPE");
+    }
+
+    [Theory]
+    [InlineData("kill -PIPE $$; exit 0")]
+    [InlineData("set -o pipefail; yes | head -1")]
+    public async Task A_broken_pipe_that_ends_the_command_is_its_status(string command)
+    {
+        _sandbox.ReportsExit = 0;
+
+        (await RunAsync(command)).ExitCode.ShouldBe(141);
+    }
+
+    [Fact]
+    public async Task A_command_ends_with_its_own_status_when_no_one_reads_the_control_stream_any_more()
+    {
+        // Issue #34: the outer shell goes on ignoring SIGPIPE, and the command's shell does while it writes its folder.
+        ProcessStartInfo info = new("/usr/bin/env")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string argument in (string[])["--default-signal=PIPE", CommandRunner.Shell, .. CommandRunner.Arguments(Work, Work, "echo started; read -r _; exit 7")])
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(info)!;
+        (await process.StandardOutput.ReadLineAsync(Token)).ShouldBe("started");
+        process.StandardError.Close();
+        await process.StandardInput.WriteLineAsync("go".AsMemory(), Token);
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(Token);
+
+        process.ExitCode.ShouldBe(7);
+    }
+
+    [Fact]
+    public async Task A_command_runs_with_the_signals_as_they_came_where_env_cannot_put_them_back()
+    {
+        // An env from before coreutils 8.31 refuses the option: here a program that always fails stands in for it.
+        string[] arguments = [.. CommandRunner.Arguments(Work, Work, "echo ran; exit 7")];
+        arguments[1].ShouldContain("/usr/bin/env --default-signal");
+        arguments[1] = arguments[1].Replace("/usr/bin/env --default-signal", "/bin/false", StringComparison.Ordinal);
+
+        using Process process = Process.Start(new ProcessStartInfo(CommandRunner.Shell, arguments) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        Task<string> control = process.StandardError.ReadToEndAsync(Token);
+        string said = await process.StandardOutput.ReadToEndAsync(Token);
+        await process.WaitForExitAsync(Token);
+
+        (process.ExitCode, said).ShouldBe((7, "ran\n"));
+        (await control).ShouldContain("\n" + CommandRunner.ExitMarker + "7\n");
     }
 
     [Theory]
@@ -324,13 +400,12 @@ public sealed class CommandExitTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pipeline_whose_reader_stops_early_still_exits_normally()
+    public async Task A_pipeline_whose_reader_stops_early_ends_as_in_a_terminal()
     {
-        // The signal traps are the wrapper's shell's own; the programs it starts keep what they inherit. (A process started
-        // by .NET inherits SIGPIPE ignored, so "yes" ends on a write error and says so, as it did before the traps.)
-        CommandResult result = await RunAsync("yes | head -1");
+        // Issue #34: "yes" is ended by SIGPIPE and says nothing, where it ended with 1 and "Broken pipe".
+        CommandResult result = await RunAsync("yes | head -1; echo \"${PIPESTATUS[@]}\"");
 
-        (result.ExitCode, result.Kept.StartsWith("y\n", StringComparison.Ordinal)).ShouldBe((0, true));
+        (result.ExitCode, result.Kept).ShouldBe((0, "y\n141 0\n"));
     }
 
     [Theory]

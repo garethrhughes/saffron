@@ -41,6 +41,16 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// </summary>
     public static IReadOnlyList<string> TestedVersions { get; } = ["2.1.332", "2.1.334", "2.1.335"];
 
+    /// <summary>
+    /// The CLI versions seen to run a Grep with the input Saffron answers its permission request with, git folders left out (ADR 0081).
+    /// On any other a Grep whose filter is not of file types only is refused.
+    /// Trying it is part of adopting a version (M-B7; feature 0003, section 12).
+    /// </summary>
+    private static readonly string[] FilterChangeSeen = ["2.1.332", "2.1.334", "2.1.335", "2.1.347", "2.1.353", "2.1.354", "2.1.355"];
+
+    /// <summary>Whether <paramref name="version"/> is one of them.</summary>
+    public static bool LeavesOutGitFolders(string? version) => FilterChangeSeen.Contains(version);
+
     private const string ErrorTagPrefix = "[claude-code:";
     private const string FolderPlaceholderUnsafe = "folder_placeholder_unsafe";
     private const string PolicyBreachReason = "policy_breach";
@@ -560,12 +570,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
                             // Feature 0006, section 3.6: the bridge's run is Core's command tool; the CLI's own Bash is never granted.
                             string name = SpawnContract.CoreName(use.Name);
-                            ToolVerdict verdict = FolderToolPolicy.Verdict(name, use.InputJson, FolderPolicy.For(request), request.GrantedTools);
+                            string inputJson = FolderToolPolicy.Narrowed(name, use.InputJson);
+                            ToolVerdict verdict = FolderToolPolicy.Verdict(name, inputJson, FolderPolicy.For(request), request.GrantedTools);
                             ToolEffect effect = FolderToolPolicy.Effect(name);
                             string loggedName = ToolNames.ForLog(name, KnownToolNames);
-                            open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, use.InputJson), _time.GetTimestamp()));
-                            ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
-                            yield return new ToolCallStarted(use.Id, name, effect, FolderToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
+                            open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, inputJson), inputJson != use.InputJson ? inputJson : null, _time.GetTimestamp()));
+                            ToolCallSeen(_logger, loggedName, effect, verdict, inputJson.Length);
+                            yield return new ToolCallStarted(use.Id, name, effect, FolderToolPolicy.Target(inputJson, request.WorkingDirectory), inputJson, verdict);
                         }
 
                         break;
@@ -592,7 +603,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             clock.Finished(call.Id);
 
                             // Infosec F4: a listing that names a path outside the folder shows the search left it; Z-4: or went into a git folder.
-                            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, FolderPolicy.For(request), call.Name) : ToolVerdict.Allowed;
+                            ToolVerdict listed = ResultVerdict(call, block, FolderPolicy.For(request));
                             bool listedOutside = listed != ToolVerdict.Allowed;
 
                             // Feature 0003, section 4.5: a success the hub never allowed ran without asking.
@@ -1134,6 +1145,25 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
     }
 
+    /// <summary>
+    /// What a result shows about where its call went: a listing by its paths; a Grep whose input Saffron narrowed (ADR 0081) also by the
+    /// files its matching lines are of, one in a git folder saying the CLI did not take the change.
+    /// </summary>
+    private static ToolVerdict ResultVerdict(OpenCall call, ToolResultBlock block, FolderPolicy folder)
+    {
+        if (block.IsError)
+        {
+            return ToolVerdict.Allowed;
+        }
+
+        if (call.ListsPaths)
+        {
+            return FolderToolPolicy.ListingVerdict(block.Text, folder, call.Name);
+        }
+
+        return call.NarrowedInput is not null && FolderToolPolicy.PrintsGitFile(block.Text, call.NarrowedInput, folder) ? ToolVerdict.Repository : ToolVerdict.Allowed;
+    }
+
     /// <summary>A result in <paramref name="results"/> for an open call that ran outside the policy; logged as a breach.</summary>
     private bool BreachIn(ToolResultLine results, OpenCalls calls)
     {
@@ -1144,7 +1174,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 continue;
             }
 
-            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, calls.Folder, call.Name) : ToolVerdict.Allowed;
+            ToolVerdict listed = ResultVerdict(call, block, calls.Folder);
             bool listedOutside = listed != ToolVerdict.Allowed;
 
             // Feature 0003, section 4.5: a success the hub never allowed ran without asking, here as anywhere.
@@ -1315,5 +1345,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     /// <param name="Name">The tool's name as the runtime gave it; compared, never logged.</param>
     /// <param name="LoggedName">The tool's name as the log may carry it (infosec F6).</param>
-    private sealed record OpenCall(string Id, string Name, string LoggedName, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
+    /// <param name="NarrowedInput">The input it was answered with, when Saffron changed it; never logged.</param>
+    private sealed record OpenCall(string Id, string Name, string LoggedName, ToolVerdict Verdict, bool ListsPaths, string? NarrowedInput, long OpenedAt);
 }

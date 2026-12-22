@@ -20,7 +20,9 @@ public enum GitGuardVerdict
 
 /// <summary>
 /// Refuses commit, push and pull requests, and refuses when unsure (feature 0004, section 6.2; AC-5; D-23 to D-25; review B).
-/// Pure, and **not the lock**: the sandbox's read-only git folders (section 5.3) and no network are. What the guard
+/// Pure, and **not the lock**: the sandbox is. ADR 0081 says which git folders it makes read-only (section 5.3), and the package
+/// registries aside a run has no network, unless the user approved the run with it (ADR 0068): that run may reach a forge, with
+/// any credential it can read (R-003). What the guard
 /// guarantees is narrower: a command it calls Plain names git only as the literal word <c>git</c> (no path) in top-level
 /// command words; holds no assignment of any variable, no builtin that changes the shell's state (<c>export</c>,
 /// <c>unset</c>, <c>source</c>, <c>alias</c>, <c>hash</c>, <c>exec</c> and the rest of <see cref="StateBuiltins"/>) and no
@@ -40,7 +42,8 @@ public enum GitGuardVerdict
 /// a name starting <c>GIT_</c> or <c>GH_</c> (any case), anywhere in the command, is unsure (review B1).</item>
 /// <item>Publishing subcommands and forge CLIs are refused as publish.</item>
 /// <item>Also unsure, with or without a mention: a command word (at any depth) that holds an expansion, a glob or a
-/// brace, and <c>eval</c>.</item>
+/// brace, and <c>eval</c>; save, with no mention, in a command with a <c>[</c> test or a <c>{ …; }</c> group that is made only of
+/// the few forms and commands <see cref="PlainCommand"/> lists (issue #35).</item>
 /// </list>
 /// </summary>
 public static partial class GitGuard
@@ -156,7 +159,7 @@ public static partial class GitGuard
 
         bool unsure = parsed.Malformed && mentions > 0;
         unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command) || NamesGitSteeringPath(command));
-        unsure |= HasUnreadableCommandWord(parsed, depth: 0);
+        unsure |= HasUnreadableCommandWord(parsed, depth: 0) && (mentions > 0 || !PlainCommand.HasTestOrGroupAndIsRead(command));
 
         bool publish = false;
         int accounted = 0;

@@ -663,6 +663,23 @@ public sealed class SandboxProbeTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_command_in_the_sandbox_has_every_signal_as_a_terminal_gives_it(bool network)
+    {
+        // Issue #34. A network run is started through the app's own scoped mode, which is .NET as well.
+        CommandResult result = await _rig.Runner.RunAsync(
+            _rig.Policy with { Network = network }, TerminalSignals, _rig.Work, Wait, live: null, TestContext.Current.CancellationToken);
+
+        result.Kept.ShouldBe(SignalsOfATerminal, result.ForModel);
+    }
+
+    /// <summary>Prints which signals its programs start with blocked and ignored, and how a pipe whose reader stops early ends.</summary>
+    internal const string TerminalSignals = "grep -E '^Sig(Blk|Ign):' /proc/self/status; yes | head -1; echo \"${PIPESTATUS[@]}\"";
+
+    internal const string SignalsOfATerminal = "SigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\ny\n141 0\n";
+
+    [Theory]
     [InlineData("kill -KILL $$", 137)]
     [InlineData("exec false", 1)]
     [InlineData("exec true", 0)]

@@ -84,15 +84,15 @@ public sealed partial class CommandRunner
     /// can write to it, and any program of the command's can open the outer shell's fd 3 through <c>/proc</c> (feature 0006, infosec
     /// F-6; ADR 0079). A signal the shell gets is turned into an exit with
     /// its usual status (128 and the signal's number), so the trap sees that status and not the last command's 0; the
-    /// programs the command starts keep the actions they inherit, so a pipeline whose reader stops early ends as it always
-    /// did. SIGPIPE has no trap: .NET's runtime ignores it and the shell inherits it ignored, and bash cannot trap a signal
-    /// ignored when it starts.
+    /// programs the command starts have each at its default (<see cref="Wrapper"/>). SIGPIPE has no trap, so a shell whose own
+    /// output is no longer read ends at once and says nothing, as in a terminal; only the folder's line is then not written.
+    /// While the EXIT trap writes that line SIGPIPE is ignored, so a control stream no one reads does not change the status.
     /// Review of round 5 and of its follow-up.
     /// </para>
     /// </summary>
     private const string CommandShell =
-        "exec 3>&2 2>&1\n"
-        + "trap 'if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
+        "exec 3>&2 2>&1; unset RUST_SIGPIPE\n"
+        + "trap 'trap \"\" PIPE; if [ -e /dev/fd/" + SavedControl + " ]; then " + ControlLines + " 2>/dev/null >&" + SavedControl + "; else "
         + ControlLines + " 2>/dev/null >&3; fi' EXIT\n"
         + "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 138' USR1; trap 'exit 140' USR2; "
         + "trap 'exit 142' ALRM; trap 'exit 143' TERM\n"
@@ -108,14 +108,23 @@ public sealed partial class CommandRunner
     /// The control stream is at fd 3 here and in the command's shell, which closes it for the command; bash's own notes on how a program
     /// died ("Killed") go nowhere. The signals the command's shell traps are caught here too, so one sent to the whole process group
     /// ends the command and not this shell; a caught signal is back at its default in the shell it starts, where an ignored one
-    /// would stay ignored. The command runs as the same user, so on purpose it can write on the control stream through
+    /// would stay ignored.
+    /// Issue #34: .NET's runtime ignores SIGPIPE, and Saffron may be started with more ignored (<c>nohup</c>'s SIGHUP). Bash cannot
+    /// undo that, so the command's shell is started by coreutils' <c>env --default-signal</c> (GNU 8.31, 2019), which puts every
+    /// signal back at its default, as a terminal has it, and becomes that shell. It is tried first on <c>true</c>, before anything
+    /// of the command's runs: an <c>env</c> without that option leaves the signals as they came. The <c>env</c> of
+    /// uutils (Ubuntu 25.10 on) adds <c>RUST_SIGPIPE</c> to the environment, which the command's shell removes. This shell goes on ignoring
+    /// SIGPIPE, so it writes the status, and exits with it, whoever still reads. The command runs as the same user, so on purpose it can write on the control stream through
     /// <c>/proc/&lt;this shell's pid&gt;/fd/3</c>, or kill this shell: what is read there is never taken as proof against a command.
     /// </summary>
     private const string Wrapper =
         "exec 3>&2 2>/dev/null\n"
         + "printf \"\\n" + StartMarker + "\\n\" >&3\n"
         + "trap : HUP INT QUIT USR1 USR2 ALRM TERM\n"
-        + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3\n"
+        + "trap \"\" PIPE\n"
+        + "d=(/usr/bin/env --default-signal)\n"
+        + "\"${d[@]}\" /bin/true || d=()\n"
+        + "\"${d[@]}\" " + Shell + " -c \"$1\" \"$0\" \"${@:2}\" 2>&3\n"
         + "s=$?\n"
         + "printf \"\\n" + ExitMarker + "%s\\n\" \"$s\" >&3\n"
         + "exit \"$s\"\n";
@@ -140,6 +149,13 @@ public sealed partial class CommandRunner
 
     /// <summary>PLACEHOLDER wording (DQ-270, ADR 0079): what the agent and the user's row are told when a command's status was lost.</summary>
     public const string StatusUnknownNote = "Saffron couldn't read how this command ended, so it doesn't count as passed. Run it again.";
+
+    /// <summary>
+    /// ADR 0081, provisional words: what the agent is told when its command asks for a reflog or a stash and a repository's
+    /// reflogs are shown empty, being more than Saffron looks through: an empty answer is not that there is none.
+    /// </summary>
+    public const string HistoryHiddenNote =
+        "Saffron hid a repository's history log (reflog) from this command, as it couldn't check all of it for passwords. git reflog and git stash list may print nothing, but a stash may still exist.";
 
     /// <summary>The run error's code for a workflow's command whose status was lost (ADR 0079).</summary>
     public const string StatusUnknownCode = "exit_status_unknown";
@@ -249,6 +265,9 @@ public sealed partial class CommandRunner
     /// own files (infosec 3e, M-1 (a)). Waits for a command running there to end.
     /// </summary>
     public Task<IDisposable> HoldFolderAsync(string folder, CancellationToken cancellationToken) => _folders.EnterAsync(folder, cancellationToken);
+
+    /// <summary>A new thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null without a sandbox that keeps one.</summary>
+    public ThreadRepositories? NewRepositories() => _sandbox?.NewRepositories();
 
     /// <summary>The timeout a call asked for, in milliseconds: the default when absent or not positive, at most <see cref="LongestTimeout"/>.</summary>
     public static TimeSpan TimeoutFrom(double? milliseconds) =>
@@ -516,6 +535,7 @@ public sealed partial class CommandRunner
         int? exit;
         string? failure;
         string? heldBy;
+        bool byItself = false;
         try
         {
             (_, control, exit, failure, heldBy) = await StartAndReadAsync(
@@ -526,10 +546,14 @@ public sealed partial class CommandRunner
                     live?.Invoke(chunk);
                 },
                 cancellationToken).ConfigureAwait(false);
+            byItself = failure is null && exit is not null && control.Status is not null;
         }
         finally
         {
             await Closed(proxy).ConfigureAwait(false);
+
+            // ADR 0081: while the folder is held, so nothing of another command is taken for this one's.
+            policy.Repositories?.Ended(byItself);
         }
 
         RegistryTally? registry = proxy?.Tally();
@@ -572,6 +596,11 @@ public sealed partial class CommandRunner
             model.Append(StatusUnknownNote).Append('\n');
         }
 
+        if (control.HidesReflogs && AsksForReflog(command))
+        {
+            model.Append(HistoryHiddenNote).Append('\n');
+        }
+
         model.Append(output.ForModel());
         if (timedOut)
         {
@@ -593,6 +622,10 @@ public sealed partial class CommandRunner
 
         return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry };
     }
+
+    /// <summary>Whether a command, as written, asks git for a reflog or a stash.</summary>
+    private static bool AsksForReflog(string command) =>
+        command.Contains("reflog", StringComparison.Ordinal) || command.Contains("stash", StringComparison.Ordinal) || command.Contains("@{", StringComparison.Ordinal);
 
     /// <summary>The run's proxy closed, with every tunnel, and its socket removed; nothing without one.</summary>
     private static ValueTask Closed(RegistryProxy? proxy) => proxy?.DisposeAsync() ?? ValueTask.CompletedTask;
@@ -719,7 +752,7 @@ public sealed partial class CommandRunner
                 said = true;
                 (live ?? (text => collected.Append(text)))(chunk);
             });
-            ControlText controlText = new();
+            ControlText controlText = new() { HidesReflogs = process.HidesReflogs };
             Task control = ReadTextAsync(process.Control, controlText.Append);
             int? exit;
             try
