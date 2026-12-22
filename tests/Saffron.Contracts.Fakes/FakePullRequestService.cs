@@ -185,8 +185,25 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
         return Task.FromResult(draft);
     }
 
-    public Task<bool> SetRemoveWhenMergedAsync(ThreadId thread, bool removeOn, CancellationToken cancellationToken)
+    /// <summary>Holds the next switch before it is kept, once, until it completes (issue #64): the user has turned it and it is not saved yet.</summary>
+    public TaskCompletionSource? SwitchHold { get; set; }
+
+    /// <summary>Completed when a held switch has been asked for.</summary>
+    public TaskCompletionSource SwitchStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private async Task HeldSwitchAsync(CancellationToken cancellationToken)
     {
+        if (SwitchHold is { } hold)
+        {
+            SwitchHold = null;
+            SwitchStarted.TrySetResult();
+            await hold.Task.WaitAsync(HoldPatience, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<bool> SetRemoveWhenMergedAsync(ThreadId thread, bool removeOn, CancellationToken cancellationToken)
+    {
+        await HeldSwitchAsync(cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _removeSwitches.Add(removeOn);
@@ -201,7 +218,7 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
                 : null;
             return state with { PullRequest = state.PullRequest with { RemoveWhenMerged = held, Opened = opened } };
         });
-        return Task.FromResult(held);
+        return held;
     }
 
     public Task<bool> WaitForChecksAgainAsync(ThreadId thread, CancellationToken cancellationToken)

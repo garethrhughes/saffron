@@ -902,4 +902,76 @@ public sealed class PullRequestPanelTests : IDisposable
 
         _harness.Ui.Run(() => (_panel.ChecksText, _panel.ChecksPassed)).ShouldBe(("All 2 checks passed", true));
     }
+
+    // --- Issue #53, code review: what a change, a read and a switch say, when they cross.
+
+    private Task RunHeldAsync(Func<Task> act) => _harness.Ui.RunAsync(act);
+
+    private static Task WithinAsync(Task task) => task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+    private TaskCompletionSource HoldTheNextRead()
+    {
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Commits.ReadHold = hold;
+        return hold;
+    }
+
+    private TaskCompletionSource HoldTheNextSwitch()
+    {
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.PullRequests.SwitchHold = hold;
+        return hold;
+    }
+
+    [Fact]
+    public async Task The_remove_switch_ends_as_the_engine_has_it_when_an_older_change_crosses_the_read_after_it_is_turned()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 }, somethingToPush: false));
+        TaskCompletionSource read = HoldTheNextRead();
+        Task turning = RunHeldAsync(() => _panel.ToggleRemoveWhenMergedCommand.ExecuteAsync(null));
+        await WithinAsync(_harness.World.Commits.ReadHeld.Task);
+
+        // The checks changed before the switch was kept, and the change arrives only now; the read, which has the switch on, ends after it.
+        _harness.Ui.Post(() => _panel.ShowPullRequest(Open12 with { Checks = new ChecksLine(ChecksStatus.Running, 3, 1, 0, 2, []) }));
+        read.SetResult();
+        await WithinAsync(turning);
+        _harness.Ui.Post(() => _panel.ShowPullRequest(Open12 with { RemoveWhenMerged = true, Watch = new MergeWatchLine(MergeWatchStatus.Watching) }));
+
+        _harness.Ui.Run(() => _panel.RemoveOn).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_change_does_not_turn_back_the_remove_switch_while_it_is_being_kept()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 }, somethingToPush: false));
+        TaskCompletionSource keeping = HoldTheNextSwitch();
+        Task turning = RunHeldAsync(() => _panel.ToggleRemoveWhenMergedCommand.ExecuteAsync(null));
+        await WithinAsync(_harness.World.PullRequests.SwitchStarted.Task);
+
+        _harness.Ui.Post(() => _panel.ShowPullRequest(Open12 with { Checks = new ChecksLine(ChecksStatus.Running, 3, 1, 0, 2, []) }));
+
+        _harness.Ui.Run(() => _panel.RemoveOn).ShouldBeTrue();
+        keeping.SetResult();
+        await WithinAsync(turning);
+        _harness.Ui.Run(() => _panel.RemoveOn).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task What_the_read_after_an_opening_says_is_shown_over_the_openings_own_result()
+    {
+        // The result is posted and the read begins without waiting for the post: counted as a change, the older result would win.
+        await ShowAsync(NothingToCommit(OnGitHub with { RemoveWhenMerged = true }, somethingToPush: false));
+        TaskCompletionSource read = HoldTheNextRead();
+        Task opening;
+        using (_harness.Ui.Hold())
+        {
+            opening = _panel.OpenPullRequestCommand.ExecuteAsync(null);
+            await WithinAsync(_harness.World.Commits.ReadHeld.Task);
+        }
+
+        read.SetResult();
+        await WithinAsync(opening);
+
+        _harness.Ui.Run(() => (_panel.HasPullRequest, _panel.RemoveOn)).ShouldBe((true, true));
+    }
 }

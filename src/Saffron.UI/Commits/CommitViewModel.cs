@@ -52,6 +52,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     // Issue #53: the newest PullRequestChanged and how many there have been. Written on the UI thread; a read counts from any thread.
     private PullRequestView? _changedPullRequest;
     private int _pullRequestChanges;
+
+    // How many turns of the remove switch the engine has not answered yet (on the UI thread): until it does, only the user moves the switch.
+    private int _removeTurning;
     private bool _tokenSaved;
     private int _pullRequestDraftRound;
     private bool _pullRequestDraftAsked;
@@ -280,6 +283,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         bool offered = IsOffered;
         _opened = view;
+        if (_removeTurning == 0)
+        {
+            // The switch follows the engine's word too: a change can be the last thing said of it, after the read that knew more.
+            RemoveOn = view.RemoveWhenMerged;
+        }
+
         if (_state is { } state)
         {
             _state = state with { PullRequest = state.PullRequest with { Opened = view, RemoveWhenMerged = view.RemoveWhenMerged } };
@@ -1241,7 +1250,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         _opened = facts.Opened;
         PullRequestOn = facts.On;
         DraftOn = facts.Draft;
-        RemoveOn = facts.Opened?.RemoveWhenMerged ?? facts.RemoveWhenMerged;
+        if (_removeTurning == 0)
+        {
+            RemoveOn = facts.Opened?.RemoveWhenMerged ?? facts.RemoveWhenMerged;
+        }
+
         ActionsWarning = facts.TouchesActions ? CommitSentences.TouchesActions : string.Empty;
         ShowPullRequestPart();
     }
@@ -1420,6 +1433,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         {
             case PullRequestOpened opened:
                 OpenedLine = opened.PullRequest.AlreadyOpen ? CommitSentences.AlreadyOpen(opened.PullRequest.Number) : CommitSentences.OpenedPullRequest(opened.PullRequest.Number);
+
+                // Not counted as a change (issue #53): the read that follows an opening may begin before this post runs, and knows more
+                // than the result does. Counted, the older result would win over it.
                 ShowOpened(opened.PullRequest);
                 Announced?.Invoke(OpenedLine);
                 break;
@@ -1498,8 +1514,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         bool wanted = !RemoveOn;
         RemoveOn = wanted;
-        bool kept = await Task.Run(() => pullRequests.SetRemoveWhenMergedAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-        _ui.Post(() => RemoveOn = kept);
+        _removeTurning++;
+        bool? kept = null;
+        try
+        {
+            kept = await Task.Run(() => pullRequests.SetRemoveWhenMergedAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ui.Post(() =>
+            {
+                _removeTurning--;
+                RemoveOn = kept ?? !wanted;
+            });
+        }
+
         await RefreshAsync().ConfigureAwait(false);
     }
 
