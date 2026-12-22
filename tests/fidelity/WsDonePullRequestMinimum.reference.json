@@ -1,0 +1,115 @@
+{
+ "frame": "WsDone with the pull request editor at the minimum window (no frame)",
+ "title": "The same at 960 by 640: the body scrolls, the warning and the footer stay whole.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 540,
+   "y": 144.4,
+   "w": 420,
+   "h": 495
+  },
+  {
+   "tag": "button",
+   "label": "switch 1",
+   "x": 910,
+   "y": 519.8,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "switch 2",
+   "x": 910,
+   "y": 571.05,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "input",
+   "label": "pull request title",
+   "x": 557,
+   "y": 646.3,
+   "w": 387,
+   "h": 34
+  },
+  {
+   "tag": "textarea",
+   "label": "pull request body",
+   "x": 557,
+   "y": 709.7,
+   "w": 387,
+   "h": 98
+  },
+  {
+   "tag": "span",
+   "label": "pull request hint",
+   "x": 557,
+   "y": 813.7,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "button",
+   "label": "draft switch",
+   "x": 910,
+   "y": 862.7,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "switch 3",
+   "x": 910,
+   "y": 914.55,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "span",
+   "label": "commit actions line",
+   "x": 557,
+   "y": 541,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 541,
+   "y": 585,
+   "w": 419,
+   "h": 55
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 541,
+   "y": 194.4,
+   "w": 419,
+   "h": 338
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 541,
+   "y": 533,
+   "w": 419,
+   "h": 51
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 753,
+   "y": 596,
+   "w": 191,
+   "h": 33
+  }
+ ]
+}

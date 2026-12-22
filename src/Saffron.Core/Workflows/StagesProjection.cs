@@ -119,6 +119,13 @@ public sealed class StagesFold
 
     public const string NotPublishedLabel = "not published";
 
+    /// <summary>Feature 0036 (DQ-259, provisional): a publish step that opened a pull request, "opened #12", after what it published.</summary>
+    public const string OpenedLabel = "opened #";
+
+    public const string CommittedPushedAndLabel = "committed, pushed and ";
+
+    public const string PushedAndLabel = "pushed and ";
+
     /// <summary>A report's right label (DQ-191 placeholder).</summary>
     public const string WrittenLabel = "written";
 
@@ -645,11 +652,22 @@ public sealed class StagesFold
         };
     }
 
-    /// <summary>What a completed publish step did (feature 0035): committed, pushed, both, or neither.</summary>
+    /// <summary>
+    /// What a completed publish step did (feature 0035): committed, pushed, both, or neither; since feature 0036 (DQ-259, provisional)
+    /// with the pull request it opened or took: "committed, pushed and opened #12", "pushed and opened #12", "opened #12".
+    /// </summary>
     private static string PublishLabel(JsonElement output)
     {
         bool committed = output.TryGetProperty(PublishOutput.Committed, out JsonElement c) && c.ValueKind == JsonValueKind.True;
         bool pushed = output.TryGetProperty(PublishOutput.Pushed, out JsonElement p) && p.ValueKind == JsonValueKind.True;
+        if (OpenedNumber(output) is { } number)
+        {
+            string opened = OpenedLabel + number.ToString(CultureInfo.InvariantCulture);
+            return committed && pushed ? CommittedPushedAndLabel + opened
+                : pushed ? PushedAndLabel + opened
+                : opened;
+        }
+
         return (committed, pushed) switch
         {
             (true, true) => CommittedAndPushedLabel,
@@ -658,6 +676,14 @@ public sealed class StagesFold
             _ => NotPublishedLabel,
         };
     }
+
+    // The pull request's number when the step opened or took one; null otherwise.
+    private static long? OpenedNumber(JsonElement output) =>
+        output.TryGetProperty(PublishOutput.Opened, out JsonElement opened) && opened.ValueKind == JsonValueKind.True
+        && output.TryGetProperty(PublishOutput.PullRequest, out JsonElement pullRequest) && pullRequest.ValueKind == JsonValueKind.Object
+        && pullRequest.TryGetProperty("number", out JsonElement number) && number.TryGetInt64(out long value)
+            ? value
+            : null;
 
     private static string? FirstOneOf(JsonElement output, IReadOnlyDictionary<string, string>? types) =>
         FirstOneOfValue(output, types) is { } value ? Spaced(value) : null;

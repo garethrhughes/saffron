@@ -1,0 +1,91 @@
+{
+ "frame": "WsDone with an open pull request at the minimum window (no frame)",
+ "title": "The same at 960 by 640.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 540,
+   "y": 144.4,
+   "w": 420,
+   "h": 495
+  },
+  {
+   "tag": "button",
+   "label": "switch 3",
+   "x": 910,
+   "y": 236.8,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "label": "token line",
+   "x": 557,
+   "y": 288.65,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "div",
+   "label": "pull request link line",
+   "x": 557,
+   "y": 516.6,
+   "w": 387,
+   "h": 17
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 541,
+   "y": 587,
+   "w": 419,
+   "h": 53
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 541,
+   "y": 194.4,
+   "w": 419,
+   "h": 314
+  },
+  {
+   "tag": "div",
+   "label": "checks line",
+   "x": 557,
+   "y": 538,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "merge watch line",
+   "x": 557,
+   "y": 560,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "pull request link",
+   "x": 557,
+   "y": 516.6,
+   "w": 75,
+   "h": 17
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 541,
+   "y": 508.6,
+   "w": 419,
+   "h": 77
+  }
+ ]
+}

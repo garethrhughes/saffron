@@ -28,6 +28,8 @@ public sealed class FakeWorld
     public FakeWorld(TimeProvider? time = null, EngineStart? start = null)
     {
         _time = time ?? TimeProvider.System;
+        PullRequests = new FakePullRequestService(Commits);
+        Commits.PullRequests = PullRequests;
         Host = start is null ? new FakeEngineHost() : new FakeEngineHost(start);
         Threads.HeaderPublished += OnHeaderPublished;
         Threads.TurnStarted += OnTurnStarted;
@@ -58,6 +60,9 @@ public sealed class FakeWorld
 
     /// <summary>A thread's commit (feature 0020). Not joined to the others: a fixture or a test sets each thread's state.</summary>
     public FakeCommitService Commits { get; } = new();
+
+    /// <summary>A thread's pull request (feature 0036), joined to <see cref="Commits"/> as the engine joins them.</summary>
+    public FakePullRequestService PullRequests { get; }
 
     /// <summary>Each project's review rule (feature 0020): the shipped reviewer until a test sets one.</summary>
     public FakeReviewRules ReviewRules { get; } = new();

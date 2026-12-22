@@ -410,8 +410,10 @@ public sealed class PushPanelTests : IDisposable
     {
         await ShowAsync(NothingToCommit(ToOrigin));
 
-        _harness.Ui.Run(() => _panel.PushOfferName).ShouldBe("Push to origin, as saffron/provider-interface");
-        XamlElementAround("button:Push primary", "<c:ContentButton").ShouldContain("SemanticProperties.Description=\"{Binding PushOfferName}\"");
+        // Feature 0036: the button's name is PushPrimaryName, which is the push's own name unless it also opens a pull request.
+        _harness.Ui.Run(() => (_panel.PushOfferName, _panel.PushPrimaryName))
+            .ShouldBe(("Push to origin, as saffron/provider-interface", "Push to origin, as saffron/provider-interface"));
+        XamlElementAround("button:Push primary", "<c:ContentButton").ShouldContain("SemanticProperties.Description=\"{Binding PushPrimaryName}\"");
     }
 
     // Review of stream C, Major 2 (decided on record by the main session): Commit without review never pushes.

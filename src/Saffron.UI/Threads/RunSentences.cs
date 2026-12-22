@@ -55,6 +55,9 @@ public static class RunSentences
         // Owner, 2026-12-08. PLACEHOLDER (DQ-183): no frame draws a workflow waiting at a step Saffron runs itself.
         SendBlock.RetryOwnStep => OwnStepFailed,
         SendBlock.RunOwnStepAgain => OwnStepStopped,
+
+        // Feature 0036, AC-12. Provisional (DQ-257): no frame draws a thread whose worktree went when its pull request merged.
+        SendBlock.WorktreeRemoved => WorktreeRemoved,
         _ => null,
     };
 
@@ -64,7 +67,10 @@ public static class RunSentences
     /// </summary>
     public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval
         or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone or SendBlock.NotSaved
-        or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain);
+        or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain or SendBlock.WorktreeRemoved);
+
+    /// <summary>Feature 0036, AC-12. Provisional (DQ-257): the composer's line once the merge watch removed the thread's worktree.</summary>
+    public const string WorktreeRemoved = "This thread's worktree was removed when its pull request merged. You can read it, but not send it more.";
 
     /// <summary>
     /// Feature 0016, stream B. PLACEHOLDER (DQ-172): what the composer or a card says when Saffron could not save the

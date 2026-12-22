@@ -47,6 +47,34 @@ public static partial class Fixtures
     /// </summary>
     public const string CommitRowLong = "commit-row-long";
 
+    /// <summary>
+    /// Feature 0036 (WsDone lines 133 and 138): the PR switch on, so the panel draws the title and body editor, Open as a draft, and
+    /// Remove the worktree once merged, and the footer reads Commit, push and open PR; the changes hold a GitHub Actions file (AC-17).
+    /// </summary>
+    public const string WsDonePullRequest = "changes-ws-done-pull-request";
+
+    /// <summary>
+    /// Feature 0036: everything committed and pushed, and the thread's pull request #12 open: its link, the checks running (1 of 4
+    /// done), the merge watch on, and a pasted token saved.
+    /// </summary>
+    public const string WsDonePullRequestOpen = "changes-ws-done-pull-request-open";
+
+    /// <summary>
+    /// Feature 0036 (AC-3; DQ-253): everything pushed and the Open offer, with no token saved: the app presses Open a pull request as
+    /// the fixture opens, and the token dialog asks for one.
+    /// </summary>
+    public const string WsDonePullRequestToken = "changes-ws-done-pull-request-token";
+
+    /// <summary>
+    /// Feature 0036 at its fullest: nine files, every warning (the hooks, pre-push, attributes, commands.yml and GitHub Actions lines),
+    /// and the thread's pull request #12 open as a draft with five checks failed, their names cut, and the merge watch ended keeping the
+    /// worktree. Every line stays over the footer.
+    /// </summary>
+    public const string WsDonePullRequestFull = "changes-ws-done-pull-request-full";
+
+    /// <summary>The pull request the open fixtures show.</summary>
+    public const int WsDonePullRequestNumber = 12;
+
     /// <summary>The tree the WsDone state offers.</summary>
     public const string WsDoneTree = "ws-done-tree";
 
@@ -99,7 +127,79 @@ public static partial class Fixtures
             ProjectId = ProjectSaffron,
             Push = new PushFacts(PushUnavailable.None, "origin", WorktreeBranch, WorktreeBranch, WsDoneHead, SomethingToPush: true, UpstreamSet: false),
             PushOn = true,
+
+            // Feature 0036 (WsDone lines 133 and 134): the push destination is a repository on GitHub, the PR switch as the project
+            // left it (off), and Remove the worktree once merged offered, as for any worktree thread.
+            PullRequest = new PullRequestFacts(PullRequestUnavailable.None) { Host = GitHubHost, RemoveWhenMergedOffered = true },
         };
+
+    private const string GitHubHost = "github.com";
+
+    private static readonly CommitMade WsDoneCommit =
+        new(WsDoneHead, WsDoneHead[..7], WorktreeBranch, "Put model calls behind a Provider interface", WithoutReview: false, [], DateTimeOffset.UnixEpoch);
+
+    /// <summary>Feature 0036: the PR switch on, and the changes touching a GitHub Actions file.</summary>
+    private static FakeWorld DoneWithPullRequest(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        CommitState state = DoneState(DoneFiles, WsDoneReview(time));
+        world.Commits.Set(state with { PullRequest = state.PullRequest with { On = true, TouchesActions = true } });
+        return world;
+    }
+
+    /// <summary>Everything committed and pushed: no files, the branch at its upstream, the last commit this thread's.</summary>
+    private static CommitState PushedState(TimeProvider? time)
+    {
+        CommitState state = DoneState([], WsDoneReview(time));
+        return state with
+        {
+            LastCommit = WsDoneCommit,
+            Push = state.Push with { SomethingToPush = false, UpstreamSet = true },
+        };
+    }
+
+    /// <summary>Feature 0036: pull request #12 open, its checks running, the merge watch on, a token saved.</summary>
+    private static FakeWorld DoneWithOpenPullRequest(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        CommitState state = PushedState(time);
+        PullRequestView opened = new(WsDonePullRequestNumber, GitHubHost, Draft: false, AlreadyOpen: false,
+            new ChecksLine(ChecksStatus.Running, Total: 4, Passed: 1, Failed: 0, Running: 3, []), new MergeWatchLine(MergeWatchStatus.Watching))
+        {
+            RemoveWhenMerged = true,
+        };
+        world.Commits.Set(state with { PullRequest = state.PullRequest with { On = true, Opened = opened, RemoveWhenMerged = true } });
+        world.PullRequests.TokenState = HostTokenState.Saved;
+        return world;
+    }
+
+    /// <summary>Feature 0036: the Open offer with no token saved; the app's Open a pull request is refused for want of one.</summary>
+    private static FakeWorld DoneAskingForToken(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        world.Commits.Set(PushedState(time));
+        world.PullRequests.NextOpen = new PullRequestRefused(PullRequestRefusal.NoToken);
+        return world;
+    }
+
+    /// <summary>Feature 0036 at its fullest: nine files, every warning, and an open draft pull request whose checks failed.</summary>
+    private static FakeWorld DoneWithEverythingAndPullRequest(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        ChangedFile[] files = [.. DoneFiles, .. Enumerable.Range(0, 4).Select(n => new ChangedFile(FileId(10 + n), ChangeKind.Added, $"src/providers/contract/case-{n + 1}.test.ts"))];
+        string[] failed = [.. Enumerable.Range(1, 5).Select(n => $"contract / provider-{n} / cancel-and-resume-under-load-with-a-long-matrix-name-{n}")];
+        PullRequestView opened = new(WsDonePullRequestNumber, GitHubHost, Draft: true, AlreadyOpen: false,
+            new ChecksLine(ChecksStatus.Failed, Total: 9, Passed: 4, Failed: 5, Running: 0, failed), new MergeWatchLine(MergeWatchStatus.KeptWatchExpired));
+        CommitState state = PushWarningsState(time);
+        world.Commits.Set(state with
+        {
+            Files = files,
+            Review = WsDoneReview(time),
+            PullRequest = state.PullRequest with { On = true, TouchesActions = true, Opened = opened },
+        });
+        world.PullRequests.TokenState = HostTokenState.Saved;
+        return world;
+    }
 
     private static FakeWorld DoneWithWarnings(TimeProvider? time)
     {

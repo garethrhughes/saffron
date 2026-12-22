@@ -227,6 +227,239 @@ public static class CommitSentences
     /// <summary>What a screen reader says for the push switch: "Push the branch, on. To origin, as saffron/…".</summary>
     public static string PushSwitchName(bool on, string caption) => $"{Push}, {(on ? "on" : "off")}. {caption}";
 
+    // Feature 0036 (slice 5c): every sentence below is provisional until the designer answers DQ-249 to DQ-259.
+
+    /// <summary>WsDone's primary button with the push and PR switches on and something to commit (AC-7).</summary>
+    public const string CommitPushAndOpen = "Commit, push and open PR";
+
+    /// <summary>Provisional (DQ-252; AC-7): nothing to commit, commits to push, and the PR switch on.</summary>
+    public const string PushAndOpen = "Push and open PR";
+
+    /// <summary>
+    /// Provisional (DQ-249): the PR switch's caption, in place of WsDone's "Title and body come from the plan and the reviewer's
+    /// summary": where it opens, and that the text is seen first.
+    /// </summary>
+    public static string PullRequestCaption(string host) => $"On {Visible(host)}: you check the title and body first";
+
+    /// <summary>Provisional (DQ-249; AC-1): why the PR switch is not offered. With no push destination, the push switch's reason.</summary>
+    public static string NoPullRequest(PullRequestUnavailable why, PushUnavailable push) => why switch
+    {
+        PullRequestUnavailable.OtherHost => "Pull requests for this host come in a later update",
+        PullRequestUnavailable.SeveralPushUrls => "This remote pushes to several places, so Saffron won't open a pull request",
+        PullRequestUnavailable.LocalFolder => "This remote is a folder on this computer, which has no pull requests",
+        PullRequestUnavailable.NoRepository => "Saffron can't tell which repository this remote is",
+        _ => NoDestination(push) is { Length: > 0 } reason ? reason : NoDestination(PushUnavailable.NoCommitPlace),
+    };
+
+    /// <summary>What a screen reader says for the PR switch: "Open a pull request, on. On github.com: …".</summary>
+    public static string PullRequestSwitchName(bool on, string caption) => $"{OpenPullRequest}, {(on ? "on" : "off")}. {caption}";
+
+    /// <summary>Provisional (DQ-251; AC-6).</summary>
+    public const string OpenAsDraft = "Open as a draft";
+
+    /// <summary>Provisional (DQ-251).</summary>
+    public const string DraftCaption = "Reviewers aren't asked until you mark it ready on GitHub";
+
+    /// <summary>What a screen reader says for the draft switch.</summary>
+    public static string DraftSwitchName(bool on) => $"{OpenAsDraft}, {(on ? "on" : "off")}. {DraftCaption}";
+
+    /// <summary>Provisional (DQ-250): the editor's labels.</summary>
+    public const string PullRequestTitleLabel = "Pull request title";
+
+    public const string PullRequestBodyLabel = "Pull request body";
+
+    /// <summary>Provisional (DQ-250): while the title and body are drafted.</summary>
+    public const string DraftingPullRequest = "Drafting the title and body…";
+
+    /// <summary>Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any (AC-5).</summary>
+    public static string PullRequestDrafted(string? bodyFrom) => bodyFrom is { Length: > 0 } from
+        ? $"Drafted from the commit message and from {Visible(from)}. Nothing is sent until you press the button."
+        : "Drafted from the commit message. Nothing is sent until you press the button.";
+
+    /// <summary>Provisional (DQ-252): while the pull request is opened.</summary>
+    public const string OpeningPullRequest = "Opening the pull request…";
+
+    /// <summary>Provisional (DQ-252): while the branch is pushed and the pull request then opened.</summary>
+    public static string PushingAndOpening(string remote) => $"Pushing to {Visible(remote)}, then opening the pull request…";
+
+    /// <summary>What a screen reader says for Cancel while a pull request is opened.</summary>
+    public const string CancelOpeningName = "Cancel opening the pull request";
+
+    /// <summary>Provisional (DQ-250, DQ-252; AC-5, AC-8): one sentence for each reason nothing was opened.</summary>
+    public static string RefusedPullRequest(PullRequestRefused refused, PushUnavailable push = PushUnavailable.None)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return refused.Reason switch
+        {
+            PullRequestRefusal.Unavailable => $"No pull request was opened: {NoPullRequest(refused.Unavailable, push)}.",
+            PullRequestRefusal.NotPushed => "The branch has commits GitHub hasn't got. Push it, then open the pull request.",
+            PullRequestRefusal.NoToken => "Saffron has no GitHub token for this repository. Paste one, then open the pull request.",
+            PullRequestRefusal.TokenRefused => "GitHub didn't accept the token. Paste a new one, then open the pull request.",
+            PullRequestRefusal.NoAccess => "The token can't open pull requests in this repository. Paste one that can.",
+            PullRequestRefusal.RepositoryMoved => "GitHub says this repository moved. Update your remote's address, then try again.",
+            PullRequestRefusal.BaseIsHead => "This branch is the repository's default branch, so there's nothing to open a pull request into.",
+            PullRequestRefusal.NoCommitsBetween => "The default branch already has every commit on this branch. Nothing was opened.",
+            PullRequestRefusal.DraftsUnavailable => "This repository doesn't take draft pull requests. Turn off Open as a draft, then try again.",
+            PullRequestRefusal.Invalid => "GitHub refused the pull request. Nothing was opened.",
+            PullRequestRefusal.RateLimited => "GitHub asked Saffron to wait. Try again in a few minutes.",
+            PullRequestRefusal.Unreachable => "Saffron couldn't reach GitHub. Nothing was opened.",
+            PullRequestRefusal.TimedOut => "GitHub took too long to answer, and no pull request is open for this branch.",
+            PullRequestRefusal.ResponseTooLarge => "GitHub's answer was larger than Saffron reads. Nothing was opened.",
+            PullRequestRefusal.UnexpectedResponse => "GitHub answered in a way Saffron doesn't understand. Nothing was opened.",
+            PullRequestRefusal.ThreadWorking => "The thread is working; open the pull request when it has finished.",
+            PullRequestRefusal.Cancelled => "You cancelled opening the pull request.",
+            PullRequestRefusal.HiddenCharacters => "The title or body holds a hidden character, such as a direction mark. Remove it to open the pull request.",
+            PullRequestRefusal.TitleEmpty => "Write a title to open the pull request.",
+            PullRequestRefusal.TitleTooLong => "The title is longer than 256 characters. Shorten it to open the pull request.",
+            PullRequestRefusal.BodyTooLong => "The body is longer than 64 KiB. Shorten it to open the pull request.",
+            _ => "Saffron couldn't open the pull request.",
+        };
+    }
+
+    /// <summary>Provisional (DQ-254).</summary>
+    public static string AlreadyOpen(int number) => string.Create(CultureInfo.InvariantCulture, $"A pull request is already open: #{number}");
+
+    /// <summary>Provisional (DQ-255): the panel's line, and the transcript's row, once a pull request is opened.</summary>
+    public static string OpenedPullRequest(int number) => string.Create(CultureInfo.InvariantCulture, $"Opened pull request #{number}");
+
+    /// <summary>Provisional (DQ-255): the transcript's row for a pull request found already open.</summary>
+    public static string TookOpenPullRequest(int number) => string.Create(CultureInfo.InvariantCulture, $"Pull request #{number} was already open: it is this thread's now");
+
+    /// <summary>Provisional (DQ-255): the link, "#12 on GitHub".</summary>
+    public static string PullRequestLink(int number, string host) =>
+        string.Create(CultureInfo.InvariantCulture, $"#{number} on {HostName(host)}");
+
+    /// <summary>What a screen reader says for the link.</summary>
+    public static string PullRequestLinkName(int number, string host) =>
+        string.Create(CultureInfo.InvariantCulture, $"Open pull request #{number} on {HostName(host)} in your browser");
+
+    /// <summary>Provisional (DQ-255): the link could not be opened.</summary>
+    public const string LinkNotOpened = "Saffron couldn't open the link in your browser.";
+
+    /// <summary>Provisional (DQ-255): a draft pull request's mark beside its link.</summary>
+    public const string DraftMark = "draft";
+
+    private static string HostName(string host) => string.Equals(host, "github.com", StringComparison.Ordinal) ? "GitHub" : Visible(host);
+
+    /// <summary>Provisional (DQ-256; AC-10): the checks line in each state. Failed checks' names are drawn as they are, hidden characters as U+FFFD.</summary>
+    public static string Checks(ChecksLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return line.Status switch
+        {
+            ChecksStatus.Running when line.Total == 0 => "Waiting for checks…",
+            ChecksStatus.Running => string.Create(CultureInfo.InvariantCulture, $"Checks running: {line.Passed + line.Failed} of {line.Total} done"),
+            ChecksStatus.Passed => line.Total == 1 ? "The check passed" : string.Create(CultureInfo.InvariantCulture, $"All {line.Total} checks passed"),
+            ChecksStatus.Failed => string.Create(CultureInfo.InvariantCulture, $"{line.Failed} of {line.Total} {(line.Total == 1 ? "check" : "checks")} failed")
+                + (line.FailedNames.Count > 0 ? ": " + string.Join(", ", line.FailedNames.Take(ChecksLine.MostFailedNames).Select(name => Visible(Cut(name, ChecksLine.MostNameCharacters)))) : string.Empty),
+            ChecksStatus.NoChecks => "No checks reported",
+            ChecksStatus.StoppedWaiting => "Stopped waiting for checks after 60 minutes",
+            _ => "Saffron couldn't read the checks" + ProblemOf(line.Problem),
+        };
+    }
+
+    /// <summary>Provisional (DQ-256): starts another 60 minutes of waiting.</summary>
+    public const string WaitAgain = "Wait again";
+
+    /// <summary>What a screen reader says for Wait again.</summary>
+    public const string WaitAgainName = "Wait again for the checks";
+
+    /// <summary>Provisional (DQ-257; AC-11): the remove switch's caption, WsDone's.</summary>
+    public const string RemoveCaption = "The thread and its history stay";
+
+    /// <summary>Provisional (DQ-257): why a My checkout thread has no remove switch.</summary>
+    public const string RemoveNotOffered = "A My checkout thread has no worktree to remove";
+
+    /// <summary>What a screen reader says for the remove switch.</summary>
+    public static string RemoveSwitchName(bool on, string caption) => $"{RemoveWorktree}, {(on ? "on" : "off")}. {caption}";
+
+    /// <summary>Provisional (DQ-257; AC-11, AC-12): the merge watch's line in each state; empty when nothing is watched.</summary>
+    public static string MergeWatch(MergeWatchLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return line.Status switch
+        {
+            MergeWatchStatus.Off => string.Empty,
+            MergeWatchStatus.Watching => "Watching for the merge",
+            MergeWatchStatus.CouldNotCheck => "Saffron couldn't check the pull request" + ProblemOf(line.Problem),
+            _ => MergeOutcome(line.Status, branchDeleted: false),
+        };
+    }
+
+    /// <summary>Provisional (DQ-257): how the merge watch ended, in the panel and as the transcript's row.</summary>
+    public static string MergeOutcome(MergeWatchStatus outcome, bool branchDeleted) => outcome switch
+    {
+        MergeWatchStatus.Removed when branchDeleted => "Merged: the worktree and its local branch were removed",
+        MergeWatchStatus.Removed => "Merged: the worktree was removed",
+        MergeWatchStatus.KeptBranchMoved => "Merged, but the branch moved since it was pushed: the worktree is kept",
+        MergeWatchStatus.KeptWorkTreeChanged => "Merged, but the worktree has changes: it is kept",
+        MergeWatchStatus.KeptClosedUnmerged => "Closed without merging: the worktree is kept",
+        MergeWatchStatus.KeptWatchExpired => "No merge in 14 days: Saffron stopped watching and kept the worktree",
+        MergeWatchStatus.KeptRemovalFailed => "Merged, but git couldn't remove the worktree: it is kept",
+        MergeWatchStatus.CouldNotCheck => "Saffron couldn't check the pull request",
+        MergeWatchStatus.Watching => "Watching for the merge",
+        _ => string.Empty,
+    };
+
+    /// <summary>Provisional (DQ-258; AC-17): the changes touch GitHub Actions files.</summary>
+    public const string TouchesActions =
+        "These changes include GitHub Actions files. Once pushed, they run on GitHub with the repository's secrets.";
+
+    /// <summary>Provisional (DQ-253; AC-3): the token dialog.</summary>
+    public const string TokenTitle = "Paste a GitHub token";
+
+    public const string ReplaceTokenTitle = "Replace the GitHub token";
+
+    /// <summary>Provisional (DQ-253): the four permissions, and an expiry.</summary>
+    public const string TokenBody =
+        "Make a fine-grained personal access token for this repository with Pull requests (read and write), Checks (read), Commit statuses (read) and Metadata (read). An expiry of 90 days or less is a good choice. Saffron keeps it only in your keychain, and never shows it again.";
+
+    /// <summary>Provisional (DQ-253): why the dialog asks, when the host refused the token Saffron had.</summary>
+    public const string TokenAskedAgain = "GitHub didn't accept the token Saffron had.";
+
+    public const string TokenField = "Token";
+
+    public const string SaveToken = "Save";
+
+    /// <summary>Provisional (DQ-253): one sentence for each reason a token was not kept.</summary>
+    public static string TokenNotSaved(TokenSaveResult result) => result switch
+    {
+        TokenSaveResult.BadShape => "That doesn't look like a token. Paste it again, with no spaces.",
+        TokenSaveResult.Refused => "GitHub didn't accept that token. Nothing was saved.",
+        TokenSaveResult.NoAccess => "That token can't see this repository. Nothing was saved.",
+        TokenSaveResult.NotChecked => "Saffron couldn't reach GitHub to check the token. Nothing was saved.",
+        TokenSaveResult.KeychainUnavailable => "Your keychain couldn't keep the token, so it wasn't saved anywhere.",
+        TokenSaveResult.NoHost => "This thread's remote isn't on GitHub.com, so no token is needed.",
+        _ => string.Empty,
+    };
+
+    /// <summary>Provisional (DQ-253): the saved token's line, with Replace and Remove.</summary>
+    public const string TokenSaved = "A GitHub token is saved in your keychain.";
+
+    public const string ReplaceToken = "Replace";
+
+    public const string ReplaceTokenName = "Replace the GitHub token";
+
+    public const string RemoveToken = "Remove";
+
+    public const string RemoveTokenName = "Remove the GitHub token";
+
+    /// <summary>Provisional (DQ-253): said once the token is kept, or gone.</summary>
+    public const string TokenKept = "The token is saved. Open the pull request again.";
+
+    public const string TokenRemoved = "The GitHub token was removed from your keychain.";
+
+    private static string ProblemOf(string? problem) => problem switch
+    {
+        null or "" => string.Empty,
+        "rate_limited" => ": GitHub asked it to wait",
+        "unreachable" or "timed_out" => ": GitHub couldn't be reached",
+        "no_token" or "token_refused" or "no_access" => ": it needs a GitHub token",
+        _ => ". It tries again later",
+    };
+
+    private static string Cut(string text, int most) => text.Length <= most ? text : text[..most];
+
     /// <summary>Provisional (DQ-210): the panel when everything is committed.</summary>
     public const string NothingToCommit = "Nothing left to commit.";
 

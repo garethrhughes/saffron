@@ -1,0 +1,52 @@
+{
+  "frame": "WsDone with the pull request editor (no frame)",
+  "note": "Feature 0036 (DQ-249 to DQ-252, DQ-258; all provisional), on the changes-ws-done-pull-request fixture: WsDone with the PR switch on, so the title and body editor, Open as a draft and Remove the worktree once merged are drawn in the body in that order ('below'), and the GitHub Actions warning stays wholly over the footer and under the body ('above', 'below'); the footer reads Commit, push and open PR. A REGRESSION GUARD, not a designer frame: WsDone draws no editor (the owner chose 'Shown, editable').",
+  "elements": [
+    {
+      "id": "aside:Commit"
+    },
+    {
+      "id": "button:switch 1"
+    },
+    {
+      "id": "button:switch 2",
+      "below": "button:switch 1"
+    },
+    {
+      "id": "input:pull request title",
+      "below": "button:switch 2"
+    },
+    {
+      "id": "textarea:pull request body",
+      "below": "input:pull request title"
+    },
+    {
+      "id": "span:pull request hint",
+      "below": "textarea:pull request body"
+    },
+    {
+      "id": "button:draft switch",
+      "below": "span:pull request hint"
+    },
+    {
+      "id": "button:switch 3",
+      "below": "button:draft switch"
+    },
+    {
+      "id": "span:commit actions line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:commit status",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:commit footer"
+    },
+    {
+      "id": "button:Commit primary"
+    }
+  ]
+}

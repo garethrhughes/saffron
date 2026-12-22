@@ -1,0 +1,115 @@
+{
+ "frame": "WsDone with an open pull request at its fullest at the minimum window (no frame)",
+ "title": "The Commit panel at its fullest with an open pull request at 960 by 640: nine files, five warnings, the link, five failed checks and the ended merge watch; the files and the message scroll, the strip and the footer stay whole.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 540,
+   "y": 144.4,
+   "w": 420,
+   "h": 495
+  },
+  {
+   "tag": "span",
+   "label": "commit hooks line",
+   "x": 557,
+   "y": 251.6,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 541,
+   "y": 587,
+   "w": 419,
+   "h": 53
+  },
+  {
+   "tag": "div",
+   "label": "commit body",
+   "x": 541,
+   "y": 194.4,
+   "w": 419,
+   "h": 49
+  },
+  {
+   "tag": "span",
+   "label": "pre-push line",
+   "x": 557,
+   "y": 273.6,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "commit attributes line",
+   "x": 557,
+   "y": 295.6,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "commit commands line",
+   "x": 557,
+   "y": 334.6,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "commit actions line",
+   "x": 557,
+   "y": 373.6,
+   "w": 387,
+   "h": 35
+  },
+  {
+   "tag": "div",
+   "label": "pull request link line",
+   "x": 557,
+   "y": 412.6,
+   "w": 387,
+   "h": 17
+  },
+  {
+   "tag": "div",
+   "label": "checks line",
+   "x": 557,
+   "y": 434,
+   "w": 387,
+   "h": 122
+  },
+  {
+   "tag": "span",
+   "label": "merge watch line",
+   "x": 557,
+   "y": 560,
+   "w": 387,
+   "h": 18
+  },
+  {
+   "tag": "div",
+   "label": "commit status",
+   "x": 541,
+   "y": 243.6,
+   "w": 419,
+   "h": 342
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 811,
+   "y": 597,
+   "w": 133,
+   "h": 33
+  }
+ ]
+}

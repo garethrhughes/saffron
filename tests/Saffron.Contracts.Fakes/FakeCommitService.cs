@@ -89,9 +89,34 @@ public sealed class FakeCommitService : ICommitService
         }
     }
 
-    public Task<CommitResult> CommitAsync(CommitRequest request, CancellationToken cancellationToken) => Commit(request, withoutReview: false);
+    /// <summary>The thread's pull request, joined as the engine joins them (feature 0036): a push with a pull request asked for opens it.</summary>
+    internal FakePullRequestService? PullRequests { get; set; }
+
+    /// <summary>Changes the thread's state, if it has one, as an engine answer would.</summary>
+    public void Change(ThreadId thread, Func<CommitState, CommitState> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (_gate)
+        {
+            if (_states.TryGetValue(thread, out CommitState? state))
+            {
+                _states[thread] = change(state);
+            }
+        }
+    }
+
+    public Task<CommitResult> CommitAsync(CommitRequest request, CancellationToken cancellationToken) => WithPullRequest(Commit(request, withoutReview: false), request.Thread, request.PullRequest);
 
     public Task<CommitResult> CommitWithoutReviewAsync(CommitRequest request, CancellationToken cancellationToken) => Commit(request, withoutReview: true);
+
+    /// <summary>"Commit, push and open PR" (feature 0036, AC-7): once pushed, the pull request is opened from exactly the editor's text.</summary>
+    private async Task<CommitResult> WithPullRequest(Task<CommitResult> committing, ThreadId thread, PullRequestEdit? edit)
+    {
+        CommitResult result = await committing.ConfigureAwait(false);
+        return result is Committed { Push: BranchPushed } committed && edit is not null && PullRequests is { } pullRequests
+            ? committed with { PullRequest = pullRequests.Open(new OpenPullRequestRequest(thread, edit)) }
+            : result;
+    }
 
     private Task<CommitResult> Commit(CommitRequest request, bool withoutReview)
     {
@@ -208,10 +233,16 @@ public sealed class FakeCommitService : ICommitService
             }
         }
 
+        PushResult result;
         lock (_gate)
         {
-            return Push(request);
+            result = Push(request);
         }
+
+        // "Push and open PR" (feature 0036, AC-7): opened once pushed, from exactly the editor's text.
+        return result is BranchPushed pushed && request.PullRequest is { } edit && PullRequests is { } pullRequests
+            ? pushed with { PullRequest = pullRequests.Open(new OpenPullRequestRequest(request.Thread, edit)) }
+            : result;
     }
 
     /// <summary>A push in memory, under the lock: refused as the engine refuses it, else the state has nothing left to push.</summary>

@@ -48,6 +48,8 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         Type type when type == typeof(ChangesNotRecordedRow) => new ChangesNotRecordedRowView(),
         Type type when type == typeof(CommitRow) => new CommitRowView(),
         Type type when type == typeof(PushRow) => new PushRowView(),
+        Type type when type == typeof(PullRequestRow) => new PullRequestRowView(),
+        Type type when type == typeof(MergeOutcomeRow) => new MergeOutcomeRowView(),
         Type type when type == typeof(StepHeaderRow) => new StepHeaderRowView(),
         _ => new InterruptedRowView(),
     };

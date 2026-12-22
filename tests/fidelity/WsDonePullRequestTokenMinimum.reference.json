@@ -1,0 +1,43 @@
+{
+ "frame": "The token dialog at the minimum window (no frame)",
+ "title": "The token dialog at 960 by 640.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "dialog",
+   "x": 220,
+   "y": 188.925,
+   "w": 520,
+   "h": 262
+  },
+  {
+   "tag": "input",
+   "label": "dialog field",
+   "x": 241,
+   "y": 349.075,
+   "w": 478,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "dialog Cancel",
+   "x": 585,
+   "y": 399.075,
+   "w": 69,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "dialog Save",
+   "x": 662,
+   "y": 399.075,
+   "w": 57,
+   "h": 33
+  }
+ ]
+}

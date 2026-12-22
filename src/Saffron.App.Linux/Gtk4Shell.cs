@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
@@ -32,7 +33,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private const bool HasFidelityHooks = false;
 #endif
 
-    // Read by the fidelity hooks, which a release build does not have.
+    // Read by the fidelity hooks, which a release build does not have, and for the link opener (feature 0036).
     private readonly IServiceProvider _services = services;
     private bool _attached;
     private Gtk.Window? _window;
@@ -67,6 +68,9 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         chrome.Attach(window);
         keyboard.Attach(window);
         folders.Attach(window, page.Dispatcher);
+
+        // Feature 0036, AC-14: the pull request's link opens through GTK's URI launcher, parented to this window. A fixture has none.
+        _services.GetService<Saffron.Platform.Linux.Links.Gtk4LinkOpener>()?.Attach(window, page.Dispatcher);
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
         AttachKeyboardStops(page);

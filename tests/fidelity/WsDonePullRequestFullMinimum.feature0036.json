@@ -1,0 +1,63 @@
+{
+  "frame": "WsDone with an open pull request at its fullest at the minimum window (no frame)",
+  "note": "Feature 0036 at its fullest, on the changes-ws-done-pull-request-full fixture at 960 by 640: nine files (eight rows and 'and 1 more'), the hooks, pre-push, attributes, commands.yml and GitHub Actions warnings, and pull request #12 open as a draft with five of nine checks failed, their names cut at 80 characters, and the merge watch ended keeping the worktree. A REGRESSION GUARD, not a designer frame (decision (b), kept by the owner: every warning stays in view, the files and the message scroll): every line of the strip stays wholly over the footer ('above') and under the body ('below').",
+  "elements": [
+    {
+      "id": "aside:Commit"
+    },
+    {
+      "id": "span:commit hooks line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "span:pre-push line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "span:commit attributes line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "span:commit commands line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "span:commit actions line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:pull request link line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:checks line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "span:merge watch line",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:commit body"
+    },
+    {
+      "id": "div:commit status",
+      "above": "div:commit footer",
+      "below": "div:commit body"
+    },
+    {
+      "id": "div:commit footer"
+    },
+    {
+      "id": "button:Commit primary"
+    }
+  ]
+}

@@ -208,3 +208,41 @@ public sealed class PushRow(PushItem item, string time) : TranscriptRow(item.Seq
 
     public string AccessibleName => string.Join(", ", new[] { Pushed, Commit, Time }.Where(part => part.Length > 0));
 }
+
+/// <summary>
+/// A pull request Saffron opened, or found already open, from the Commit panel or a publish step (feature 0036; DQ-255): drawn as
+/// the push row is, "Opened pull request #12" with "draft" beside it when it was opened as one, and the time. Provisional: no frame
+/// draws it.
+/// </summary>
+public sealed class PullRequestRow(PullRequestItem item, string time) : TranscriptRow(item.Seq)
+{
+    /// <summary>"Opened pull request #12", or "Pull request #12 was already open: it is this thread's now" (DQ-255).</summary>
+    public string Opened { get; } = item.AlreadyOpen
+        ? Saffron.UI.Commits.CommitSentences.TookOpenPullRequest(item.Number)
+        : Saffron.UI.Commits.CommitSentences.OpenedPullRequest(item.Number);
+
+    /// <summary>Opened as a draft: "draft" shows beside it.</summary>
+    public bool Draft { get; } = item.Draft && !item.AlreadyOpen;
+
+    public static string DraftMark => Saffron.UI.Commits.CommitSentences.DraftMark;
+
+    public string Time { get; } = time;
+
+    public string AccessibleName => string.Join(", ", new[] { Opened, Draft ? DraftMark : string.Empty, Time }.Where(part => part.Length > 0));
+}
+
+/// <summary>
+/// What the merge watch came to (feature 0036, AC-11, AC-12; DQ-257): the worktree removed, with its branch or not, or kept and
+/// why. Drawn as the push row is, its mark in warn when the worktree was kept. Provisional: no frame draws it.
+/// </summary>
+public sealed class MergeOutcomeRow(MergeOutcomeItem item, string time) : TranscriptRow(item.Seq)
+{
+    public string Outcome { get; } = Saffron.UI.Commits.CommitSentences.MergeOutcome(item.Outcome, item.BranchDeleted);
+
+    /// <summary>The watch ended without removing the worktree: the mark is drawn as a warning.</summary>
+    public bool Kept { get; } = item.Outcome != Saffron.Contracts.Commits.MergeWatchStatus.Removed;
+
+    public string Time { get; } = time;
+
+    public string AccessibleName => string.Join(", ", new[] { Outcome, Time }.Where(part => part.Length > 0));
+}

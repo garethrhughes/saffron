@@ -64,6 +64,11 @@
 #     CardAfterScroll and CardAfterScrollMinimum on the card-after-scroll fixture, tests/fidelity/<Frame>.feature0027.json
 #     against tests/fidelity/<Frame>.reference.json, guards from feature 0027: a long thread scrolled to its top, then an approval
 #     card arrives and must be wholly in view at the bottom;
+#     WsDonePullRequest, WsDonePullRequestOpen and WsDonePullRequestToken, each with its Minimum, and WsDonePullRequestFullMinimum,
+#     on the changes-ws-done-pull-request(-open, -token, -full) fixtures, tests/fidelity/<Frame>.feature0036.json against
+#     tests/fidelity/<Frame>.reference.json, guards from feature 0036: the pull request's editor and switches in order, the link,
+#     checks and merge watch lines and the GitHub Actions warning wholly over the footer, and the token dialog, DQ-249 to DQ-258
+#     provisional;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -125,6 +130,10 @@ fixture_of() {
     WsDoneWarningsPush|WsDoneWarningsPushMinimum) echo "changes-ws-done-warnings-push" ;;
     WsDoneWarningsStop|WsDoneWarningsStopMinimum) echo "changes-ws-done-warnings-stop" ;;
     WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo "changes-ws-done-warnings-stop-full" ;;
+    WsDonePullRequest|WsDonePullRequestMinimum) echo "changes-ws-done-pull-request" ;;
+    WsDonePullRequestOpen|WsDonePullRequestOpenMinimum) echo "changes-ws-done-pull-request-open" ;;
+    WsDonePullRequestToken|WsDonePullRequestTokenMinimum) echo "changes-ws-done-pull-request-token" ;;
+    WsDonePullRequestFullMinimum) echo "changes-ws-done-pull-request-full" ;;
     CommitRowLong|CommitRowLongMinimum) echo "commit-row-long" ;;
     NetworkApproval|NetworkApprovalMinimum) echo "waiting-network" ;;
     RegistryRow|RegistryRowMinimum) echo "registry-row" ;;
@@ -155,6 +164,7 @@ expectations_of() {
     StagesHeadline|StagesHeadlineMinimum|StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo "$REPO/tests/fidelity/$1.slice4c.json" ;;
     WsDone|WsDoneMinimum|WsDoneWarnings|WsDoneWarningsMinimum|CommitRowLong|CommitRowLongMinimum) echo "$REPO/tests/fidelity/$1.slice5a.json" ;;
     WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo "$REPO/tests/fidelity/$1.feature0035.json" ;;
+    WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo "$REPO/tests/fidelity/$1.feature0036.json" ;;
     NetworkApproval|NetworkApprovalMinimum) echo "$REPO/tests/fidelity/$1.feature0024.json" ;;
     RegistryRow|RegistryRowMinimum|RegistryCard|RegistryCardMinimum) echo "$REPO/tests/fidelity/$1.feature0025.json" ;;
     RunRowSource|RunRowSourceMinimum|CommandsCard) echo "$REPO/tests/fidelity/$1.feature0034.json" ;;
@@ -172,6 +182,7 @@ reference_of() {
     MainMinimum|WorkflowStripMinimum|StagesOpenMinimum|FileViewMinimum|WsDoneMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsDoneWarnings|WsDoneWarningsMinimum|CommitRowLong|CommitRowLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     NetworkApproval|NetworkApprovalMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     RegistryRow|RegistryRowMinimum|RegistryCard|RegistryCardMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     RunRowSource|RunRowSourceMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
@@ -201,6 +212,7 @@ judge_of() {
     WsDoneMinimum) echo " (REGRESSION GUARD written from DQ-71, DQ-81 and DQ-91 for WsDone's panel; not a designer frame)" ;;
     WsDoneWarnings|WsDoneWarningsMinimum) echo " (REGRESSION GUARD: the Commit panel's warnings over the footer, review of stream B; not a designer frame)" ;;
     WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo " (REGRESSION GUARD: the warnings and the pre-push line over Commit and push, and at a publish stop, DQ-247 and DQ-248 provisional; not a designer frame)" ;;
+    WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo " (REGRESSION GUARD: the pull request's editor, token dialog, link, checks and merge watch lines, feature 0036, DQ-249 to DQ-258 provisional; not a designer frame)" ;;
     CommitRowLong|CommitRowLongMinimum) echo " (REGRESSION GUARD: a commit row with its longest content, DQ-217 provisional; not a designer frame)" ;;
     NetworkApproval|NetworkApprovalMinimum) echo " (REGRESSION GUARD: the network card and a row with the network label, DQ-231 and DQ-232 provisional; not a designer frame)" ;;
     RegistryRow|RegistryRowMinimum) echo " (REGRESSION GUARD: a command row with its Reached and Refused lines, DQ-233 provisional; not a designer frame)" ;;
@@ -216,7 +228,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum WsDonePullRequest WsDonePullRequestMinimum WsDonePullRequestOpen WsDonePullRequestOpenMinimum WsDonePullRequestToken WsDonePullRequestTokenMinimum WsDonePullRequestFullMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
@@ -277,7 +289,7 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
     fi
 
     # The file view's scrim lies over every sampled point; GateCard samples the same thread without it.
-    if [ "$FRAME" = "FileView" ] || [ "$FRAME" = "FileViewRefused" ] || [ "$FRAME" = "FileViewMinimum" ]; then
+    if [ "$FRAME" = "FileView" ] || [ "$FRAME" = "FileViewRefused" ] || [ "$FRAME" = "FileViewMinimum" ] || [ "$FRAME" = "WsDonePullRequestToken" ] || [ "$FRAME" = "WsDonePullRequestTokenMinimum" ]; then
       echo "$FRAME $THEME colours: not sampled (the dialog's scrim lies over the sampled points; GateCard samples them)"
       continue
     fi
@@ -288,7 +300,8 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
       continue
     fi
 
-    if [ "$FRAME" = "WsDoneMinimum" ] || [ "$FRAME" = "WsDoneWarningsMinimum" ] || [ "$FRAME" = "WsDoneWarningsPushMinimum" ] || [ "$FRAME" = "WsDoneWarningsStopMinimum" ] || [ "$FRAME" = "WsDoneWarningsStopFullMinimum" ]; then
+    if [ "$FRAME" = "WsDoneMinimum" ] || [ "$FRAME" = "WsDoneWarningsMinimum" ] || [ "$FRAME" = "WsDoneWarningsPushMinimum" ] || [ "$FRAME" = "WsDoneWarningsStopMinimum" ] || [ "$FRAME" = "WsDoneWarningsStopFullMinimum" ] \
+        || [ "$FRAME" = "WsDonePullRequestMinimum" ] || [ "$FRAME" = "WsDonePullRequestOpenMinimum" ] || [ "$FRAME" = "WsDonePullRequestFullMinimum" ]; then
       echo "$FRAME $THEME colours: not sampled (the panel over the thread lies on the composer's sampled points; WsDone samples them)"
       continue
     fi

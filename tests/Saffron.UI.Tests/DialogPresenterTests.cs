@@ -213,4 +213,74 @@ public sealed class DialogPresenterTests
         dialogs.Choose(2);
         (await none).ShouldBe(new DialogAnswer(2, false));
     }
+
+    // Feature 0036 (DQ-253): a dialog with a field, such as the token dialog.
+
+    private static DialogRequest TokenDialog() => ThreeButtons() with
+    {
+        Buttons = [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Save", DialogButtonKind.Filled)],
+        Field = new DialogField("Token", IsPassword: true, SubmitButton: 1),
+    };
+
+    [Fact]
+    public void A_dialog_with_a_field_opens_with_focus_in_the_field()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+
+        _ = dialogs.AskAsync(TokenDialog());
+
+        (dialogs.FieldFocused, dialogs.FocusIndex).ShouldBe((true, -1));
+    }
+
+    [Fact]
+    public void Tab_goes_from_the_field_to_the_buttons_and_back()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        _ = dialogs.AskAsync(TokenDialog());
+
+        _keyboard.Press(Tab);
+        (bool, int) first = (dialogs.FieldFocused, dialogs.FocusIndex);
+        _keyboard.Press(Tab);
+        _keyboard.Press(Tab);
+
+        (first, (dialogs.FieldFocused, dialogs.FocusIndex)).ShouldBe(((false, 0), (true, -1)));
+    }
+
+    [Fact]
+    public async Task Enter_in_the_field_saves_and_the_answer_carries_what_was_typed()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        Task<DialogAnswer> answer = dialogs.AskAsync(TokenDialog());
+        dialogs.SetFieldText("github_pat_typed");
+
+        _keyboard.Press(Enter).ShouldBeTrue();
+
+        DialogAnswer answered = await answer;
+        (answered.Button, answered.Field?.Reveal()).ShouldBe((1, "github_pat_typed"));
+    }
+
+    [Fact]
+    public async Task Cancel_carries_nothing_typed_and_the_field_is_emptied()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        Task<DialogAnswer> answer = dialogs.AskAsync(TokenDialog());
+        dialogs.SetFieldText("github_pat_typed");
+
+        _keyboard.Press(Escape);
+
+        ((await answer).Field, dialogs.FieldIsEmpty).ShouldBe((null, true));
+    }
+
+    [Fact]
+    public void A_new_dialog_starts_with_its_field_empty()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        _ = dialogs.AskAsync(TokenDialog());
+        dialogs.SetFieldText("github_pat_typed");
+        dialogs.Choose(1);
+
+        _ = dialogs.AskAsync(TokenDialog());
+
+        dialogs.FieldIsEmpty.ShouldBeTrue();
+    }
 }
