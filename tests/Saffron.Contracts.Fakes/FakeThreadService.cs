@@ -678,6 +678,35 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(SendBlock.None);
     }
 
+    /// <summary>How many times the queue was resumed (feature 0037, AC-18).</summary>
+    public int Resumes { get; private set; }
+
+    /// <summary>The queue was resumed, and which threads were paused until then: what the engine tells All threads of.</summary>
+    internal event Action<IReadOnlyList<ThreadId>>? QueueResumed;
+
+    /// <summary>As the engine: every paused thread only waits for a slot. A fixture's queue begins none by itself.</summary>
+    public Task ResumeQueueAsync(CancellationToken cancellationToken)
+    {
+        List<(ThreadId Id, ComposerState Composer)> resumed;
+        lock (_gate)
+        {
+            Resumes++;
+            resumed =
+            [
+                .. _threads.Where(thread => thread.Value is { Header.State: ThreadState.Queued, Composer.QueueBlock: SendBlock.PausedSinceReopened })
+                    .Select(thread => (thread.Key, thread.Value.Composer with { QueueBlock = SendBlock.None })),
+            ];
+        }
+
+        foreach ((ThreadId id, ComposerState composer) in resumed)
+        {
+            Publish(id, new ComposerChanged(composer));
+        }
+
+        QueueResumed?.Invoke([.. resumed.Select(thread => thread.Id)]);
+        return Task.CompletedTask;
+    }
+
     private readonly List<(ThreadId Thread, long RequestSeq, RoundsAnswer Answer)> _roundsAnswers = [];
 
     /// <summary>Every answer to a rounds-exhausted thread, in order (feature 0016, section 4).</summary>

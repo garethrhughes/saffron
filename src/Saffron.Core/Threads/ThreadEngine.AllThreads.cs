@@ -119,6 +119,12 @@ internal sealed partial class ThreadEngine
             return SendBlock.None;
         }
 
+        if (Slots.IsPaused(entry))
+        {
+            // Before what the provider says: until it is resumed nothing is asked for it, and nothing put right would begin it (AC-18).
+            return SendBlock.PausedSinceReopened;
+        }
+
         QueueHold? hold = _queueHold;
         if (hold is null && AtOwnStep(entry))
         {

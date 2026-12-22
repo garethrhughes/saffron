@@ -158,6 +158,13 @@ public interface IThreadService
     Task<SendBlock> StartNowAsync(ThreadId thread, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lets every thread that was queued when Saffron last closed begin (feature 0037, AC-18): oldest first, under the running cap,
+    /// as any queued thread. Until then each stays queued and paused (<see cref="SendBlock.PausedSinceReopened"/>). Does nothing when
+    /// none is paused, or when Saffron is closing.
+    /// </summary>
+    Task ResumeQueueAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Answers the waiting request <paramref name="requestSeq"/> (feature 0003, section 6.2). Deny carries
     /// <paramref name="note"/>, which the agent is told; the other answers ignore it. NotPending when it was already
     /// answered, stopped or expired.

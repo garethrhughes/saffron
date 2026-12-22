@@ -27,26 +27,70 @@ public sealed class AllThreadsRowTemplate : IVirtualRowTemplate
         return label;
     }
 
-    private sealed class HeadingView : ContentView
+    /// <summary>The bordered button of a line, around <paramref name="text"/>, which the button itself says to a screen reader.</summary>
+    private static ContentButton Action(Label text)
+    {
+        AutomationProperties.SetIsInAccessibleTree(text, false);
+        Border border = new()
+        {
+            StrokeThickness = Metrics.AllThreads.ActionBorder,
+            StrokeShape = new RoundRectangle { CornerRadius = Metrics.AllThreads.ActionRadius },
+            Padding = Metrics.AllThreads.ActionPadding,
+            Content = text,
+        };
+        border.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+        return new ContentButton { Variant = ButtonVariant.Raised, Content = border };
+    }
+
+    /// <summary>A group's heading; the queue's has Resume at the right of its line while any of its threads is paused (AC-18; DQ-269).</summary>
+    internal sealed class HeadingView : ContentView
     {
         private readonly Label _text = Text(TextStyles.Eyebrow, "Color.TextSecondary");
         private readonly Grid _box;
+        private readonly ContentButton _resume;
+        private AllThreadsHeading? _heading;
 
         public HeadingView()
         {
             SemanticProperties.SetHeadingLevel(_text, SemanticHeadingLevel.Level2);
             _box = new Grid { Padding = Metrics.AllThreads.HeadingPadding, Children = { _text } };
-            AllThreadsLine line = [_box];
+            Label resume = Text(TextStyles.CaptionMedium, "Color.TitleInk");
+            resume.Text = AllThreadsSentences.Resume;
+            _resume = Action(resume);
+            _resume.IsVisible = false;
+            SemanticProperties.SetDescription(_resume, AllThreadsSentences.ResumeName);
+            DesignId.SetId(_resume, "button:" + AllThreadsSentences.ResumeName);
+            AllThreadsLine line = [_box, _resume];
             Content = line;
         }
+
+        /// <summary>The heading drawn; null for a view that waits to be used again.</summary>
+        public AllThreadsHeading? Heading => _heading;
+
+        /// <summary>Resume, drawn only while the heading's threads are paused.</summary>
+        public ContentButton ResumeButton => _resume;
 
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            AllThreadsHeading? heading = BindingContext as AllThreadsHeading;
-            _text.Text = heading?.Text ?? string.Empty;
-            DesignId.SetId(_box, heading is null ? null : "h2:" + heading.Name);
+            if (_heading is not null)
+            {
+                _heading.PropertyChanged -= OnHeadingChanged;
+            }
+
+            _heading = BindingContext as AllThreadsHeading;
+            _text.Text = _heading?.Text ?? string.Empty;
+            DesignId.SetId(_box, _heading is null ? null : "h2:" + _heading.Name);
+            _resume.Command = _heading?.ResumeCommand;
+            _resume.AcceptsPointerPress = _heading is { } drawn ? drawn.AcceptsPointerPress : null;
+            _resume.IsVisible = _heading?.IsPaused == true;
+            if (_heading is not null)
+            {
+                _heading.PropertyChanged += OnHeadingChanged;
+            }
         }
+
+        private void OnHeadingChanged(object? sender, PropertyChangedEventArgs args) => _resume.IsVisible = _heading?.IsPaused == true;
     }
 
     /// <summary>
@@ -68,22 +112,14 @@ public sealed class AllThreadsRowTemplate : IVirtualRowTemplate
         public ThreadRowView()
         {
             _face = [_mark, _title, _project, _sentence];
-            foreach (View part in (View[])[_mark, _title, _project, _sentence, _actionText])
+            foreach (View part in (View[])[_mark, _title, _project, _sentence])
             {
                 // The buttons say it all; read again part by part it would be heard twice.
                 AutomationProperties.SetIsInAccessibleTree(part, false);
             }
 
             _open = new ContentButton { Variant = ButtonVariant.SidePanelRow, Content = _face };
-            Border action = new()
-            {
-                StrokeThickness = Metrics.AllThreads.ActionBorder,
-                StrokeShape = new RoundRectangle { CornerRadius = Metrics.AllThreads.ActionRadius },
-                Padding = Metrics.AllThreads.ActionPadding,
-                Content = _actionText,
-            };
-            action.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
-            _action = new ContentButton { Variant = ButtonVariant.Raised, Content = action };
+            _action = Action(_actionText);
             BoxView rule = new() { HeightRequest = Metrics.AllThreads.RowRule };
             rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderLight");
             AutomationProperties.SetIsInAccessibleTree(rule, false);

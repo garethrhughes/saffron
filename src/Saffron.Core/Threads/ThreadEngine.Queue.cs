@@ -64,7 +64,10 @@ internal sealed partial class ThreadEngine
     /// <param name="Before">What the provider's settings held just before it was looked for, so any change since is seen.</param>
     private sealed record QueueHold(SendBlock Block, QueueGate Before);
 
-    /// <summary>Once the engine is ready (AC-6): the loop, with a first pass for the threads that were queued when the app was last closed.</summary>
+    /// <summary>
+    /// Once the engine is ready (AC-6): the loop, with a pass of its own for a thread the user queues before it runs. The threads that were
+    /// queued when the app was last closed are paused by then (AC-18), so it begins none of them.
+    /// </summary>
     public void StartQueue()
     {
         WakeQueue();
@@ -139,6 +142,22 @@ internal sealed partial class ThreadEngine
         return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => StartNowCoreAsync(entry, cancellationToken), cancellationToken);
     }
 
+    public Task ResumeQueueAsync(CancellationToken cancellationToken) =>
+        lifecycle.IsReady ? Task.Run(ResumeQueue, cancellationToken) : Task.CompletedTask;
+
+    /// <summary>
+    /// The user resumed what was queued when Saffron last closed (AC-18): the slots wake the loop, which begins them as any other. Safe while
+    /// a pass runs, and again: only the first finds any paused.
+    /// </summary>
+    private void ResumeQueue()
+    {
+        if (Slots.Resume())
+        {
+            QueueResumed(logger);
+            TellTheQueue();
+        }
+    }
+
     private async Task<SendBlock> StartNowCoreAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
         lock (entry.Gate)
@@ -194,7 +213,7 @@ internal sealed partial class ThreadEngine
         }
         catch (OperationCanceledException) when (_queueStop.IsCancellationRequested)
         {
-            // The app is closing: what is still queued starts by itself next time.
+            // The app is closing: what is still queued is paused when it is opened again (AC-18).
         }
     }
 
@@ -311,10 +330,15 @@ internal sealed partial class ThreadEngine
         _queueUndone = undone;
         if (told)
         {
-            // Each queued thread's row and view say what holds it (AC-11, AC-13).
-            catalog.AllRowsChanged.Publish(null);
-            PostComposers(catalog.All().Where(static entry => entry.State == ThreadState.Queued));
+            TellTheQueue();
         }
+    }
+
+    /// <summary>Each queued thread's row and view say what holds it (AC-11, AC-13).</summary>
+    private void TellTheQueue()
+    {
+        catalog.AllRowsChanged.Publish(null);
+        PostComposers(catalog.All().Where(static entry => entry.State == ThreadState.Queued));
     }
 
     /// <summary>As <see cref="TurnBlockAsync"/> asks for it: only an agent's step in a worktree.</summary>
@@ -501,4 +525,10 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1300, Level = LogLevel.Error, Message = "The look for a queue the provider holds threw {ExceptionType}; the next one is made when the window gains focus")]
     private static partial void QueueLookFailed(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 1301, Level = LogLevel.Information, Message = "{Paused} threads queued when Saffron last closed are paused until the queue is resumed")]
+    private static partial void QueuePaused(ILogger logger, int paused);
+
+    [LoggerMessage(EventId = 1302, Level = LogLevel.Information, Message = "The queue is resumed")]
+    private static partial void QueueResumed(ILogger logger);
 }

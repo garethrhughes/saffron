@@ -3,7 +3,8 @@
 **Date:** 2026-12-22
 **Status:** Planned
 **Source:** [ADR 0063](../decisions/0063-slice-5-in-four-parts.md), 5d's row and point 7. The owner on 2026-12-22: "Run at once" and
-"Start by themselves".
+"Start by themselves", the second replaced the same day by "Lets change my previous answer, if I re-open the app it pauses until I resume"
+(AC-18).
 **Decision:** [ADR 0077](../decisions/0077-slice-5d-many-threads.md)
 **Builds on:**
 - feature 0034 (`ThreadEngine.CommandsCard.cs`: a thread held before its first step, and begun later);
@@ -14,8 +15,8 @@
 
 ## Summary
 
-At most two threads work at once by default. A new thread over the cap waits in Queued and starts by itself when a slot frees, after a
-restart too. All threads shows every thread by what it needs, and is where Saffron opens. A notification says which thread needs you,
+At most two threads work at once by default. A new thread over the cap waits in Queued and starts by itself when a slot frees. Threads
+still queued when Saffron closes are paused when it opens again, until the user resumes them. All threads shows every thread by what it needs, and is where Saffron opens. A notification says which thread needs you,
 finished or failed, and clicking it opens the thread.
 
 ## Scope
@@ -75,8 +76,8 @@ finished or failed, and clicking it opens the thread.
   is unchanged and the next start still queues. For a thread not queued it returns `ThreadBusy`. Racing the loop, the thread begins once: one
   `step_started`, one provider turn.
 - **AC-6. Restart and quit** (point 8).
-  - Quit with one working and two queued: the working one is paused as today, and the queued ones are untouched. The next start runs the
-    two queued ones by themselves, oldest first. With three queued and cap 2, two start.
+  - Quit with one working and two queued: the working one is paused as today, and the queued ones are untouched. The next start begins
+    neither (AC-18). After Resume the two run, oldest first; with three queued and cap 2, two start.
   - Quit while the loop is beginning a thread: it is either still `queued` in the store, or a turn that quit stops and waits for. The
     begin checks `lifecycle.IsReady` under the thread's lock, after which `PauseAllAsync` finds the turn. `StopAsync` waits for the loop.
   - The first pass runs only after `MarkReady`.
@@ -123,6 +124,23 @@ finished or failed, and clicking it opens the thread.
 - **AC-17. Log lines.** Queued, begun (by loop or by Start now), held (the block's code), and cap changed. Thread ids, codes and counts only. Ids
   1292 to 1297, and 1300 for a look at the held queue that threw (its type only).
 
+- **AC-18. Paused after reopening** (point 8, as the owner changed it; the parts after the first are Claude's reading).
+  - Threads that were `queued` when Saffron last closed do not begin at launch, whether it was quit or killed. They stay `queued`, keep their
+    order, and are paused: `SendBlock.PausedSinceReopened` in their row's and their view's `QueueBlock`. It is a reason of its own, apart
+    from a worktree thread passed over.
+  - `IThreadService.ResumeQueueAsync` lets them all go: they begin oldest first, under the cap, through AC-4's checks. A second Resume, one
+    while a pass runs, and one after the engine stopped each do no harm. A quit during it leaves each thread `queued` or stopped by the quit.
+  - Start now begins one and leaves the rest paused.
+  - A thread started in this run works or queues past the paused ones. A freed slot, a raised cap, a new thread, the provider's settings, git
+    coming back and the window's focus each leave them paused.
+  - Nothing is stored: opened a second time without Resume, they are paused again.
+  - Deleting the last paused thread ends the pause.
+  - Before Resume, paused threads alone cause no provider check, no keychain read and no notification.
+  - All threads: a paused row says "Paused when Saffron closed" and keeps Start now. The Queued heading has Resume on its line, named "Resume
+    queued threads", while any thread is paused. It works by keyboard, and takes no pointer press for 400 ms after it comes or moves.
+  - The thread's own view: "This thread is paused. It was queued when Saffron closed.", with Start now and Resume queue.
+  - `WsAll` does not move. `AllThreadsPaused` and `ThreadPaused`, and each at 960 by 640, are guards in three themes.
+
 ## Tests
 
 Write each test first, see it fail, then build. Tests wait on signals, never on time (ADR 0056). New `EngineSignals`: `QueuePassEnded` (one pass
@@ -134,7 +152,7 @@ of the loop is over, whatever it did; called last) and `BeforeSlotClaim` (a star
 - **UI:** the rows' sentences and buttons, filters, order, the empty states, the selection, Settings, the form's line.
 - **Platform.Linux:** the notification built for each kind, with and without a title; the action's target checks.
 - **Live, by hand** (`check-live.sh`, a new S5d launch): two threads run while a third waits, then starts; Start now; quit and reopen with one
-  queued. A notification clicked on the owner's desktop is theirs to try: the private bus has no notification server.
+  queued, which begins only once Resume is pressed. A notification clicked on the owner's desktop is theirs to try: the private bus has no notification server.
 
 ## Streams
 
@@ -236,12 +254,23 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 - **Every row and header draws a title, and every row a project's name, with hidden characters as U+FFFD** (`ThreadTitles.Shown`), and a
   first-line title is stored that way. The worktree's branch is unchanged: its slug keeps letters and digits only.
 
+## As built: paused after reopening (2026-12-22)
+
+- **`RunSlots` keeps the pause:** `PauseQueued` marks what is queued as the engine loads, `Resume` clears the marks, and `First` and `Claim`
+  pass a paused thread over. The mark stays when Start now takes a thread out of the queue, so one put back after a refused write is paused still.
+- **Resume tells every open view and All threads at once,** so a thread that still waits for a slot says that instead.
+- **Resume goes on the engine's answer, not on the press:** the button goes when the rows say nothing is paused. Focus on it then goes to
+  the first queued row's own button, which opens the thread, so a second Enter starts nothing.
+- **The heading is as high as the button while it has one.** As that moves the rows below, they take no pointer press on Start now for 400 ms.
+- **Log lines** 1301 (how many are paused) and 1302 (resumed).
+- **`AllThreadsPaused` and `ThreadPaused`** and their `Minimum`s are guards measured from the app. Provisional until DQ-269 is answered.
+
 ## As built: the join (2026-12-22)
 
 - **The real engine and the real view models are tested together** (`tests/Saffron.Engine.Tests/Integrated/ManyThreadsTests.cs`), composed as the
   Linux head composes them, with no view: what Saffron opens on, a third thread that waits and then starts, Start now from the row and from
   the thread, a locked keychain, the cap changed in Settings, a notification clicked from All threads, a queued thread or Settings, and a
-  quit with one queued. That test project now references `Saffron.UI`.
+  quit with one queued, resumed from its heading and from its own view. That test project now references `Saffron.UI`.
 - **The fakes now answer as the engine does:** an unlisted thread is not selected; when the open thread goes, All threads is shown; a thread
   leaves the waiting list, and its row what it asked for and what held it, once its state changes; Retry of a thread that has not failed says it is
   busy. The fakes still never queue a new thread: a fixture says which thread is queued.
@@ -249,7 +278,7 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 
 ## Designer questions
 
-For the designer's note, DQ-260 to DQ-268. Until answered, each is provisional.
+For the designer's note, DQ-260 to DQ-269. Until answered, each is provisional.
 - DQ-260: the sentence on each All threads row, for every state and reason `WsAll` does not show, and for a queue the provider blocks.
 - DQ-261: stopped threads sit under Needs you, with Open. Is that right for one the user stopped on purpose?
 - DQ-262: All threads with nothing in a filter; and that the new-thread form opens when there are no threads at all.
@@ -260,6 +289,9 @@ For the designer's note, DQ-260 to DQ-268. Until answered, each is provisional.
 - DQ-267: Settings, General with only two rows; and whether "Settings, General" in `WsAll`'s footer is a link.
 - DQ-268: what the empty message box says while a draft is held: a thread opened from its notification with the Changes panel open asks for
   no draft until the user acts in the window. Today the box is empty and nothing says why.
+- DQ-269: threads that were queued when Saffron closed are paused when it opens. All threads: "Paused when Saffron closed" on the row, and
+  Resume at the right of the Queued heading, which makes the heading higher. The thread's own view: "This thread is paused. It was queued when
+  Saffron closed.", with Start now and Resume queue. Are the words, the place and a button in a heading right? `WsAll` draws none.
 
 ## Open questions
 
@@ -284,7 +316,7 @@ For the designer's note, DQ-260 to DQ-268. Until answered, each is provisional.
 No new entry is proposed; infosec decides. For its review:
 - **`app.open-thread` can be activated by any program on the session bus.** It only presents the window and selects a thread (AC-15).
   Selecting can ask GitHub about a watched merge; drafts wait for the user (ADR 0077 point 14). R-089, proposed.
-- **Agents begin at launch and as slots free, with no press.** The owner's choice. The cap limits how many work at once, so the whole queue
+- **Agents begin as slots free, with no press.** None begins at launch: those of an earlier run wait for Resume (AC-18). The cap limits how many work at once, so the whole queue
   can begin in turn with nobody present. They have a new thread's permissions and stop at the same cards; edits in the thread's folder ask
-  for none, and for a My checkout thread that is the user's own working tree, possibly days later. R-090, proposed.
+  for none, and for a My checkout thread that is the user's own working tree. R-090, proposed.
 - **A title on the lock screen.** The owner accepted title and state (ADR 0063 point 7); first-line titles are kept out (AC-14).

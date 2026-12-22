@@ -135,6 +135,8 @@ public static partial class Fixtures
         WsAll,
         AllThreadsEmpty,
         ThreadQueued,
+        AllThreadsPaused,
+        ThreadPaused,
         SettingsGeneral,
     ];
 
@@ -224,6 +226,8 @@ public static partial class Fixtures
             WsAll => WithAllThreads(time),
             AllThreadsEmpty => WithNoneDone(time),
             ThreadQueued => WithQueuedThreadOpen(time),
+            AllThreadsPaused => WithPausedThreads(time),
+            ThreadPaused => WithPausedThreadOpen(time),
             SettingsGeneral => Connected(time, FixtureScreen.General),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
             _ => null,

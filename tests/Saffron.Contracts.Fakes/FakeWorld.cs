@@ -37,6 +37,8 @@ public sealed class FakeWorld
         Threads.HeaderPublished += OnHeaderPublished;
         Threads.TurnStarted += OnTurnStarted;
         RunSettings.CapChanged += cap => Workspace.PublishAllThreads(new RunningCapChanged(cap));
+        Threads.QueueResumed += resumed => Workspace.PublishAllThreads(
+            [.. Workspace.AllThreads.Where(row => resumed.Contains(row.Id)).Select(row => new AllThreadsRowChanged(row with { QueueBlock = SendBlock.None }))]);
     }
 
     public FakeEngineHost Host { get; }

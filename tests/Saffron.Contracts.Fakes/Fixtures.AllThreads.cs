@@ -14,6 +14,12 @@ public static partial class Fixtures
     /// <summary>The frame's queued thread, open (AC-13; DQ-264).</summary>
     public const string ThreadQueued = "thread-queued";
 
+    /// <summary>All threads as Saffron opens with threads that were queued when it closed: paused until Resume (AC-18; DQ-269).</summary>
+    public const string AllThreadsPaused = "all-threads-paused";
+
+    /// <summary>One of them, open (AC-18; DQ-269).</summary>
+    public const string ThreadPaused = "thread-paused";
+
     /// <summary>docs/design/SettingsGeneral.dc.html: Settings, General (AC-16).</summary>
     public const string SettingsGeneral = "SettingsGeneral";
 
@@ -23,6 +29,8 @@ public static partial class Fixtures
     public static readonly ThreadId StorageMeterThread = new("fixture-storage-meter");
     public static readonly ThreadId QueuedThread = new("fixture-infosec-sweep");
     public static readonly ThreadId PrintOrderThread = new("fixture-print-order");
+    public static readonly ThreadId PausedThread = new("fixture-paused");
+    public static readonly ThreadId WaitingThread = new("fixture-waiting");
 
     /// <summary>12:00 on the day the frames were exported; each row's latest activity is some minutes before it.</summary>
     private static readonly DateTimeOffset AllThreadsNoon = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
@@ -69,6 +77,33 @@ public static partial class Fixtures
         return world;
     }
 
+    /// <summary>The queued thread and an older one are from the last run, and paused; the third was started in this one.</summary>
+    private static FakeWorld WithPausedThreads(TimeProvider? time)
+    {
+        FakeWorld world = WithAllThreads(time);
+        AllThreadsRow queued = world.Workspace.AllThreads.Single(row => row.Id == QueuedThread) with { QueueBlock = SendBlock.PausedSinceReopened };
+        AllThreadsRow[] rows =
+        [
+            queued,
+            queued with { Id = PausedThread, Title = "Sort the export menu by last use", ProjectId = ProjectNotes, LatestActivity = AllThreadsNoon.AddMinutes(-15) },
+            queued with { Id = WaitingThread, Title = "Plan the autumn issue", ProjectId = null, LatestActivity = AllThreadsNoon.AddMinutes(-1), QueueBlock = SendBlock.None },
+        ];
+        foreach (AllThreadsRow row in rows)
+        {
+            AddListedThread(world, row);
+        }
+
+        world.Workspace.PublishAllThreads([.. rows.Select(row => new AllThreadsRowChanged(row))]);
+        return world;
+    }
+
+    private static FakeWorld WithPausedThreadOpen(TimeProvider? time)
+    {
+        FakeWorld world = WithPausedThreads(time);
+        world.Workspace.Publish(new SelectionChanged(new ThreadSelected(QueuedThread)));
+        return world;
+    }
+
     /// <summary>The thread behind <paramref name="row"/>, in the same state, with its task and what that state shows.</summary>
     private static void AddListedThread(FakeWorld world, AllThreadsRow row)
     {
@@ -97,7 +132,7 @@ public static partial class Fixtures
         world.Threads.AddThread(
             new ThreadHeader(row.Id, row.Title, location, row.State, row.Reason, CanPause: asks || row.State == ThreadState.Working),
             items,
-            new ComposerState(block, ReplyChips),
+            new ComposerState(block, ReplyChips, row.QueueBlock),
             failure: row.Failure is RunErrorKind kind ? new FailureCard(kind, row.CanRetry, RetryAfter: null, ToolCallsFinished: 0) : null,
             waiting: asks
                 ? [new ApprovalCard(RequestSeq: 3, CallSeq: 2, "Bash", ToolKind.Command, AllThreadsCommand, Reason: null, EveryCommandAsks, ApprovalOfferKind.Exact, OfferLabel: null, MoreWaiting: 0)]

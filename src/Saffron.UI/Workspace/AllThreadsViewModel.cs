@@ -40,7 +40,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     private readonly Func<ThreadId, Task> _open;
     private readonly Dictionary<ThreadId, AllThreadsRow> _rows = [];
     private readonly Dictionary<ThreadId, AllThreadsThread> _threads = [];
-    private readonly AllThreadsHeading[] _headings = [.. Enum.GetValues<AllThreadsGroup>().Select(group => new AllThreadsHeading(group))];
+    private readonly AllThreadsHeading[] _headings;
     private Subscription? _subscription;
     private IReadOnlyList<ThreadId> _needsYou = [];
     private IReadOnlyList<ProjectRow> _projects = [];
@@ -54,6 +54,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         _workspace = workspace;
         _services = services;
         _open = open;
+        _headings = [.. Enum.GetValues<AllThreadsGroup>().Select(group => new AllThreadsHeading(group, ResumeAsync, services.Time))];
         NewThreadCommand = newThread;
         RelayCommand<AllThreadsFilterItem> select = new(item => Choose(item!.Filter));
         Filters =
@@ -119,9 +120,9 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         IsShown = true;
         ForgetRefusals();
         Rebuild();
-        foreach (AllThreadsThread thread in Rows.Rows.OfType<AllThreadsThread>())
+        foreach (AllThreadsEntry line in Rows.Rows)
         {
-            thread.Placed();
+            line.Placed();
         }
 
         _subscription = Subscription.Start(_workspace.ObserveAllThreadsAsync, _services.Ui, Apply);
@@ -254,7 +255,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
             }
         }
 
-        MoveTo(lines, fromTop);
+        MoveTo(lines, _rows.Values.Any(static row => row is { State: ThreadState.Queued, QueueBlock: SendBlock.PausedSinceReopened }), fromTop);
         EmptyText = AllThreadsSentences.EmptyText(Filter);
         IsEmpty = _hasRows && lines.Count == 0;
     }
@@ -263,9 +264,11 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     /// Changes <see cref="Rows"/> into <paramref name="target"/> by removing and inserting only the lines that moved, a run at a
     /// time; with <paramref name="fromTop"/> all of them at once, which takes the list to its top.
     /// </summary>
-    private void MoveTo(List<AllThreadsEntry> target, bool fromTop)
+    /// <param name="paused">The queue's heading has Resume, which makes it higher (AC-18): the lines below it move.</param>
+    private void MoveTo(List<AllThreadsEntry> target, bool paused, bool fromTop)
     {
-        if (!fromTop && target.SequenceEqual(Rows.Rows))
+        AllThreadsHeading queued = _headings.Single(heading => heading.Group == AllThreadsGroup.Queued);
+        if (!fromTop && queued.IsPaused == paused && target.SequenceEqual(Rows.Rows))
         {
             return;
         }
@@ -275,11 +278,19 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         List<int> resized = [];
         for (int index = 0; index < target.Count; index++)
         {
-            if (target[index] is AllThreadsHeading heading && heading.IsFirst != (index == 0))
+            if (target[index] is AllThreadsHeading heading && (heading.IsFirst != (index == 0) || (heading == queued && heading.IsPaused != paused)))
             {
                 heading.IsFirst = index == 0;
                 resized.Add(index);
             }
+        }
+
+        bool changed = queued.IsPaused != paused;
+        queued.IsPaused = paused;
+        if (changed)
+        {
+            // Resume came, or went, where the pointer may be.
+            queued.Placed();
         }
 
         if (fromTop)
@@ -305,9 +316,9 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         // Another filter's rows may each stand anywhere in the view: they have no place before.
         foreach ((AllThreadsEntry line, double top) in Tops(target))
         {
-            if (line is AllThreadsThread thread && (!before.TryGetValue(thread, out double was) || was != top))
+            if (!before.TryGetValue(line, out double was) || was != top)
             {
-                thread.Placed();
+                line.Placed();
             }
         }
 
@@ -407,6 +418,9 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
 
         return thread;
     }
+
+    /// <summary>Resume, on the Queued heading (AC-18): the engine lets every paused thread go, and its rows say so.</summary>
+    private Task ResumeAsync() => Task.Run(() => _services.Threads.ResumeQueueAsync(CancellationToken.None));
 
     private string ProjectName(string? id) =>
         id is null ? AllThreadsSentences.Scratchpad : _projects.FirstOrDefault(project => project.Id == id)?.Name ?? id;

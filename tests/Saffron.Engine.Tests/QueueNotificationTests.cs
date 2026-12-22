@@ -96,8 +96,10 @@ public sealed class QueueNotificationTests : IAsyncDisposable
         Notifier.Withdrawn.ShouldBeEmpty();
         TurnGate begun = _world.HoldNextTurn();
 
-        // The next run's first pass begins Two; Three is begun by hand. The working one, stopped by the quit, is left alone.
+        // Resumed, the next run begins Two; Three is begun by hand. The working one, stopped by the quit, is left alone.
         await _world.StartAsync();
+        Notifier.Withdrawn.ShouldBeEmpty();
+        await _world.Threads.ResumeQueueAsync(Token);
         await QueueWorld.WithinAsync(begun.Reached, "the turn the queue began");
         Notifier.Withdrawn.ShouldBe([NotificationSlots.EarlierRun]);
         TurnGate now = _world.HoldNextTurn();

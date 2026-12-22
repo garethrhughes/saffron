@@ -212,10 +212,27 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool HasBlockSentence => BlockSentence.Length > 0;
 
+    /// <summary>Resume queue (feature 0037, AC-18): lets every thread that was queued when Saffron last closed go; null in the new-thread form.</summary>
+    public IAsyncRelayCommand? ResumeQueueCommand { get; init; }
+
+    public string ResumeQueueText { get; } = RunSentences.ResumeQueue;
+
     /// <summary>For a queued thread: what holds the queue besides a free slot (feature 0037, AC-13).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BlockSentence), nameof(HasBlockSentence), nameof(OffersProviders))]
+    [NotifyPropertyChangedFor(nameof(BlockSentence), nameof(HasBlockSentence), nameof(OffersProviders), nameof(OffersResumeQueue))]
     public partial SendBlock QueueBlock { get; private set; }
+
+    /// <summary>The thread is paused until the queue is resumed (AC-18; DQ-269, provisional).</summary>
+    public bool OffersResumeQueue => IsQueued && QueueBlock == SendBlock.PausedSinceReopened && ResumeQueueCommand is not null;
+
+    partial void OnQueueBlockChanged(SendBlock oldValue, SendBlock newValue)
+    {
+        if (oldValue == SendBlock.PausedSinceReopened || newValue == SendBlock.PausedSinceReopened)
+        {
+            // Resume queue came or went, and Start now beside it moved: neither takes the second click of a double click.
+            StartNowGuard?.Restart();
+        }
+    }
 
     public bool OffersProviders => RunSentences.BlockLeadsToProviders(Block == SendBlock.Queued ? QueueBlock : Block);
 
@@ -232,7 +249,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>The thread waits in the queue. Its line keeps Start now whatever the block, so a refused one can be pressed again.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OffersStartNow))]
+    [NotifyPropertyChangedFor(nameof(OffersStartNow), nameof(OffersResumeQueue))]
     public partial bool IsQueued { get; set; }
 
     public bool OffersStartNow => IsQueued && StartNowCommand is not null;

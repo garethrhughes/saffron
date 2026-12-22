@@ -32,7 +32,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
     // --- AC-6
 
     [Fact]
-    public async Task A_quit_pauses_what_works_and_leaves_the_queue_which_starts_by_itself_oldest_first()
+    public async Task A_quit_stops_what_works_and_leaves_the_queue_which_begins_oldest_first_once_resumed()
     {
         await _world.StartAsync();
         await Fixture.Engine.RunSettings.SetRunningCapAsync(1, Token);
@@ -48,7 +48,8 @@ public sealed class QueueRestartTests : IAsyncDisposable
 
         TurnGate first = _world.HoldNextTurn();
         TurnGate second = _world.HoldNextTurn();
-        await Fixture.StartAsync();
+        await _world.StartAsync();
+        await Threads.ResumeQueueAsync(Token);
         await QueueWorld.WithinAsync(first.Reached, "the older's turn");
         (_world.Stored(older), _world.Stored(younger)).ShouldBe(("working", "queued"));
         first.Release();
@@ -59,7 +60,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Three_queued_and_a_cap_of_two_start_two()
+    public async Task Three_queued_and_a_cap_of_two_start_two_once_resumed()
     {
         await _world.StartAsync();
         await _world.WorkingAsync("One");
@@ -76,6 +77,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
         TurnGate second = _world.HoldNextTurn();
 
         await _world.StartAsync();
+        await Threads.ResumeQueueAsync(Token);
 
         await QueueWorld.WithinAsync(first.Reached, "a turn");
         await QueueWorld.WithinAsync(second.Reached, "a turn");
@@ -83,7 +85,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_crash_leaves_the_queue_as_it_was_and_it_starts_with_a_baseline_and_its_own_message()
+    public async Task A_crash_leaves_the_queue_as_it_was_and_once_resumed_it_starts_with_a_baseline_and_its_own_message()
     {
         await _world.StartAsync();
         (string project, _) = await _world.ProjectAsync();
@@ -93,6 +95,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
         TurnGate begun = _world.HoldNextTurn();
 
         await Fixture.StartAfterAKillAsync();
+        await Threads.ResumeQueueAsync(Token);
 
         await QueueWorld.WithinAsync(begun.Reached, "the turn");
         Fixture.Provider.Requests[^1].UserMessage.ShouldEndWith("The task");
@@ -102,7 +105,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_queued_workflow_begins_its_first_step_after_a_restart()
+    public async Task A_queued_workflow_begins_its_first_step_once_resumed_after_a_restart()
     {
         WorkflowFiles.Agent(_world.HomeRoot, "developer", "  summary: { type: text }\n");
         WorkflowFiles.Write(Path.Combine(_world.HomeRoot, "workflows", "flow.yml"), """
@@ -118,6 +121,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Made it."}"""));
 
         await _world.StartAsync();
+        await Threads.ResumeQueueAsync(Token);
 
         await _world.StateAsync(thread, ThreadState.Done);
         Fixture.Provider.Requests[^1].UserMessage.ShouldContain("The task");
@@ -125,7 +129,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_queued_workflow_already_past_an_if_begins_at_the_step_after_it_after_a_restart()
+    public async Task A_queued_workflow_already_past_an_if_begins_at_the_step_after_it_once_resumed_after_a_restart()
     {
         WorkflowFiles.Agent(_world.HomeRoot, "developer", "  summary: { type: text }\n");
         WorkflowFiles.Agent(_world.HomeRoot, "reviewer", "  summary: { type: text }\n");
@@ -147,6 +151,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Read it."}"""));
 
         await _world.StartAsync();
+        await Threads.ResumeQueueAsync(Token);
 
         await _world.StateAsync(thread, ThreadState.Done);
 

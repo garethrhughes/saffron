@@ -109,6 +109,41 @@ public sealed class QueuedThreadViewTests : IDisposable
     }
 
     [Fact]
+    public async Task One_paused_since_saffron_was_opened_says_so_and_offers_start_now_and_resume_queue()
+    {
+        PopoverHeightTests.Prepare();
+        ThreadViewModel thread = _harness.Ui.Run(Shown);
+        ContentButton[] buttons = _harness.Ui.Run(() => ((IVisualTreeElement)new ComposerView { BindingContext = thread.Composer }).GetVisualTreeDescendants().OfType<ContentButton>().ToArray());
+        ContentButton start = buttons.Single(button => DesignId.GetId(button) == "button:Start now");
+        ContentButton resume = buttons.Single(button => DesignId.GetId(button) == "button:Resume queue");
+        resume.IsVisible.ShouldBeFalse();
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        Told(SendBlock.PausedSinceReopened);
+
+        _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe("This thread is paused. It was queued when Saffron closed.");
+        (start.IsVisible, resume.IsVisible, SemanticProperties.GetDescription(resume)).ShouldBe((true, true, "Resume queue"));
+        _harness.Ui.Run(() => (thread.Composer.OffersProviders, thread.Composer.CanSubmit)).ShouldBe((false, false));
+
+        // The button has just come, and moved the one beside it: the second click of a double click acts on neither.
+        _harness.Ui.Post(resume.Activate);
+        _harness.Ui.Post(start.Activate);
+        _harness.Ui.Run(() => (thread.Composer.ResumeQueueCommand!.ExecutionTask, thread.Composer.StartNowCommand!.ExecutionTask)).ShouldBe((null, null));
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.Ui.Post(resume.Activate);
+        await (_harness.Ui.Run(() => thread.Composer.ResumeQueueCommand!.ExecutionTask) ?? Task.FromException(new InvalidOperationException("It was not pressed.")));
+        _harness.World.Threads.Resumes.ShouldBe(1);
+
+        Told(SendBlock.None);
+        _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe(RunSentences.QueuedThread);
+        (start.IsVisible, resume.IsVisible).ShouldBe((true, false));
+        start.AcceptsPointerPress!().ShouldBeFalse();
+
+        void Told(SendBlock block) => _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ComposerChanged(new ComposerState(SendBlock.Queued, [], block))])));
+    }
+
+    [Fact]
     public async Task Start_now_begins_it()
     {
         ThreadViewModel thread = _harness.Ui.Run(Shown);

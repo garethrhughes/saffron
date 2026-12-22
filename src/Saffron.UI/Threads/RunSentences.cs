@@ -62,6 +62,9 @@ public static class RunSentences
 
         // Feature 0037, AC-13. Provisional (DQ-264): no frame draws a queued thread's own view.
         SendBlock.Queued => QueuedThread,
+
+        // Feature 0037, AC-18. Provisional (DQ-269).
+        SendBlock.PausedSinceReopened => PausedThread,
         _ => null,
     };
 
@@ -71,7 +74,7 @@ public static class RunSentences
     /// </summary>
     public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval
         or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone or SendBlock.NotSaved
-        or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain or SendBlock.WorktreeRemoved or SendBlock.Queued);
+        or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain or SendBlock.WorktreeRemoved or SendBlock.Queued or SendBlock.PausedSinceReopened);
 
     /// <summary>Feature 0037, AC-13. Provisional (DQ-264): the line above a queued thread's composer, beside <see cref="StartNow"/>.</summary>
     public const string QueuedThread = "This thread is queued. It starts when a running thread finishes.";
@@ -81,7 +84,18 @@ public static class RunSentences
     /// thread's end starts it then.
     /// </summary>
     public static string ForQueuedThread(SendBlock queueBlock, ProviderWords words) =>
-        queueBlock == SendBlock.None ? QueuedThread : $"This thread is queued. {AllThreadsSentences.ForQueue(queueBlock, words)}.";
+        queueBlock == SendBlock.None ? QueuedThread
+        : queueBlock == SendBlock.PausedSinceReopened ? PausedThread
+        : $"This thread is queued. {AllThreadsSentences.ForQueue(queueBlock, words)}.";
+
+    /// <summary>
+    /// Feature 0037, AC-18. Provisional (DQ-269): the line of a thread that was queued when Saffron last closed, beside
+    /// <see cref="StartNow"/> and <see cref="ResumeQueue"/>.
+    /// </summary>
+    public const string PausedThread = "This thread is paused. It was queued when Saffron closed.";
+
+    /// <summary>Feature 0037, AC-18. Provisional (DQ-269): lets every paused thread go, from one paused thread's own view.</summary>
+    public const string ResumeQueue = "Resume queue";
 
     /// <summary>Feature 0037 (WsAll): begins a queued thread now, over the cap.</summary>
     public const string StartNow = "Start now";

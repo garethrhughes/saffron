@@ -93,4 +93,10 @@ public enum SendBlock
 
     /// <summary>Feature 0037, AC-7: the thread waits in the queue and has begun nothing. It takes no message and no Retry; Start now begins it.</summary>
     Queued,
+
+    /// <summary>
+    /// Only ever a queued thread's <c>QueueBlock</c> (feature 0037, AC-18): it was queued when Saffron last closed, and waits for the
+    /// user's Resume, or its own Start now, whatever slots are free.
+    /// </summary>
+    PausedSinceReopened,
 }

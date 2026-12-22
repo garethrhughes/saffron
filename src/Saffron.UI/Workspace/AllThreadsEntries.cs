@@ -14,23 +14,60 @@ public abstract class AllThreadsEntry : ObservableObject
 {
     /// <summary>The line's height, known without a measure (<see cref="VirtualList.RowHeight"/>).</summary>
     public abstract double Height { get; }
+
+    /// <summary>The line was put in its place, or moved: a button of it that acts takes no pointer press for a moment.</summary>
+    internal abstract void Placed();
 }
 
 /// <summary>A group's heading (WsAll's h2): one per group for the life of the screen.</summary>
-public sealed class AllThreadsHeading(AllThreadsGroup group) : AllThreadsEntry
+public sealed partial class AllThreadsHeading : AllThreadsEntry
 {
-    public AllThreadsGroup Group { get; } = group;
+    private readonly Func<Task> _resume;
+    private readonly CardPointerGuard _guard;
+
+    /// <param name="resume">What Resume does, on the queue's heading.</param>
+    /// <param name="time">The clock the pointer guard reads.</param>
+    public AllThreadsHeading(AllThreadsGroup group, Func<Task> resume, TimeProvider time)
+    {
+        Group = group;
+        Name = AllThreadsSentences.GroupName(group);
+        Text = Name.ToUpperInvariant();
+        _resume = resume;
+        _guard = new CardPointerGuard(time);
+    }
+
+    public AllThreadsGroup Group { get; }
 
     /// <summary>The group's name; the heading's accessible name.</summary>
-    public string Name { get; } = AllThreadsSentences.GroupName(group);
+    public string Name { get; }
 
     /// <summary>Upper case, as the frame draws it.</summary>
-    public string Text { get; } = AllThreadsSentences.GroupName(group).ToUpperInvariant();
+    public string Text { get; }
 
     /// <summary>The first heading drawn has no gap above it.</summary>
     public bool IsFirst { get; set; }
 
-    public override double Height => (IsFirst ? 0 : Metrics.AllThreads.GroupGap) + Metrics.AllThreads.HeadingHeight;
+    /// <summary>
+    /// Some of the group's threads were queued when Saffron last closed and wait for the user (feature 0037, AC-18): the heading has
+    /// Resume on its line, and the button's height. Provisional (DQ-269).
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsPaused { get; internal set; }
+
+    public override double Height =>
+        (IsFirst ? 0 : Metrics.AllThreads.GroupGap) + (IsPaused ? Metrics.AllThreads.PausedHeadingHeight : Metrics.AllThreads.HeadingHeight);
+
+    internal override void Placed()
+    {
+        _guard.Arm(0);
+        _guard.Restart();
+    }
+
+    /// <summary>Asked before a pointer press on Resume, as for a row's Retry and Start now.</summary>
+    internal bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
+
+    [RelayCommand]
+    private Task ResumeAsync() => _resume();
 }
 
 /// <summary>
@@ -95,7 +132,7 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
     /// The row was put in its place, or its button became another: Retry and Start now take no pointer press for a moment, so the
     /// second click of a double click does not act on the thread that moved under the pointer (feature 0027's guard).
     /// </summary>
-    internal void Placed()
+    internal override void Placed()
     {
         _guard.Arm(0);
         _guard.Restart();

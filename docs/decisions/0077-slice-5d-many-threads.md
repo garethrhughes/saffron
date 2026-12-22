@@ -2,7 +2,8 @@
 
 **Status:** Accepted. The owner (Gareth Hughes) answered 5d's two questions on 2026-12-22:
 - "Run at once", for a message or Retry on an existing thread at rest while the cap is full (point 3);
-- "Start by themselves", for threads still queued when Saffron was quit (point 8).
+- "Start by themselves", for threads still queued when Saffron was quit. **Replaced by the owner the same day:** "Lets change my previous
+  answer, if I re-open the app it pauses until I resume" (point 8).
 
 The rest builds on settled records (0011, 0063 row 5d and point 7, the `WsAll` and `SettingsGeneral` frames) or is accepted on
 record ([0042](0042-what-comes-to-the-owner.md)). One point is open with the owner: point 11's way back to All threads.
@@ -47,8 +48,8 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
    workspace, the user's message, `draft` to `queued`, and the walk to its first step. No `step_started`, no turn, no
    provider call for the thread's work. The worktree is made at the start, so the base is the one shown when the user pressed Start. The
    title call runs at the start, as today.
-7. **One loop starts queued threads.** It wakes when a slot is freed, the cap is raised, a thread is queued, the engine becomes ready, or
-   the provider's block changes. Each pass claims for the oldest, checks the provider and the folder as `ContinueAsync` does, and
+7. **One loop starts queued threads.** It wakes when a slot is freed, the cap is raised, a thread is queued, the engine becomes ready, the queue is
+   resumed (point 8), or the provider's block changes. Each pass claims for the oldest, checks the provider and the folder as `ContinueAsync` does, and
    begins the step at the cursor with `queued` to `working` and `step_started` in one write.
    - **The provider is blocked** (signed out, a locked keyring, an untrusted CLI): every queued thread would meet the same block, so the
      queue holds. The threads stay `queued`, and the row says what it waits for. Nothing fails.
@@ -63,8 +64,19 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
      `WorkspaceMissing`, and the next one is tried.
    - **The write is refused, or anything throws before it is stored:** the thread stays `queued`, with no slot, and is tried at the next
      wake, not in a tight loop. That holds for the write of a failure too.
-8. **After a restart, queued threads start by themselves** (owner), oldest first, as slots allow. The store already says `queued`, so
-   nothing is recovered. The first pass runs after the engine is ready. A quit leaves queued threads as they are.
+8. **After a restart, queued threads are paused until the user resumes them** (owner, 2026-12-22: "Lets change my previous answer, if I
+   re-open the app it pauses until I resume"). This replaces "Start by themselves". A quit leaves queued threads as they are, and at the
+   next launch none of them begins: they stay `queued`, in their order, and paused. The rest of this point is Claude's reading of the
+   answer, on record and not the owner's words:
+   - **One Resume lets them all go.** They then begin oldest first under the cap, through every check of point 7. It can be pressed
+     twice, or while a pass runs, and does nothing once Saffron is closing.
+   - **Start now** on one begins that one alone; the others stay paused.
+   - **A thread started in this run is not paused.** It runs or queues as before. Paused threads are passed over, with their places kept
+     and no slot used, and nothing but Resume lets them go: not a freed slot, the cap, the provider, git, or the window's focus.
+   - **Nothing new is stored.** The pause is what is `queued` as the engine loads, so closing without resuming pauses them again, and a
+     crash does the same. A paused thread that Start now could not begin is still paused.
+   - **Deleting the last paused thread** ends the pause, and its Resume goes.
+   - **Paused threads alone ask for nothing:** no notification, no provider check and no keychain read before Resume.
 9. **Start now** begins one queued thread, over the cap if need be, once. The cap does not change. A start by the loop and by Start now
    meet under the thread's lock, and only one of them begins it. A blocked provider refuses, with the composer's own reason. *Amended 2026-12-22 (the review of
    stream A):* a project folder that is gone refuses too, and the thread stays `queued`, since the user can put it back; a worktree that
@@ -118,10 +130,11 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
 ## Consequences
 
 - Slice 5's exit, second half: two threads run while a third waits.
-- Agents can begin working, and using tokens, as Saffron opens or a slot frees, with no press. The owner chose this. The cap limits how
+- No agent begins as Saffron opens: threads queued in an earlier run wait for a press (point 8). During a run an agent can still begin
+  working, and using tokens, as a slot frees, with no press at that moment. The cap limits how
   many work at once: as each finishes, fails or stops at a card the next begins, so the whole queue can run in turn with nobody present.
   Those runs have only the permissions any new thread has, and stop at the same cards; reading and editing files in the thread's folder
-  asks for no card, and for a My checkout thread that folder is the user's own working tree, possibly days later (R-090).
+  asks for no card, and for a My checkout thread that folder is the user's own working tree (R-090).
 - The cap limits what starts, not what runs: several answered threads can work at once.
 - A queued worktree thread works from the base as it was when Start was pressed.
 - A thread's short title can show on a lock screen (PIA 0006). The switch in point 16 turns that off.
@@ -132,4 +145,6 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
 - **A full turn that waits for its slot before running:** its `step_started` would already be written, so a restart would read it as cut off
   and fail it. Holding before anything begins needs no recovery.
 - **Failing queued threads when the provider is blocked:** a keyring still locked at launch would fail the whole queue.
+- **Queued threads starting by themselves after a restart:** the owner's first answer, replaced (point 8).
+- **Storing the pause:** it would have to be cleared on every way out of the queue, and tells nothing that `queued` at load does not.
 - **Queueing messages and Retry too:** offered to the owner, who chose "Run at once".

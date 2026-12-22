@@ -30,7 +30,7 @@ data folder:
   many    slice 5d (feature 0037), on the same data folder: with the cap at two, two threads work on a loop each while a third
           waits in Queued, and it starts by itself when one is paused; Start now begins another over the cap; one more is
           left in Queued and the window is closed (S5d-1, S5d-2, S5d-3's first half)
-  reopen  the next launch: Saffron opens on All threads and the thread left in Queued starts with no press (S5d-3)
+  reopen  the next launch: Saffron opens on All threads and the thread left in Queued is paused until Resume is pressed (S5d-3)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
@@ -1823,10 +1823,17 @@ def phase_reopen():
     left = (STATE.get("s5d") or {}).get("left")
     ok("S5d-3", "Saffron opens on All threads (AC-10)", wait_for(lambda: has_label("All threads"), 10), "")
     if left is None:
-        skip("S5d-3", "the thread left in Queued starts by itself", "the launch before left none")
+        skip("S5d-3", "the thread left in Queued is paused until Resume is pressed", "the launch before left none")
     else:
+        offered = wait_for(lambda: find("Resume queued threads") is not None, 10)
+        # Both slots are free, so a thread that was not paused would have begun by the time the screen has settled.
+        pump(3)
+        ok("S5d-3", "the thread left in Queued has not begun, and All threads offers Resume (AC-6, AC-18)",
+           offered and state_of(left)[0] == "queued" and not has_begun(left), f"Resume offered {offered}; state {state_of(left)[0]}; begun {has_begun(left)}")
+        pressed = press("Resume queued threads")
         begun = wait_for(lambda: has_begun(left), 30)
-        ok("S5d-3", "the thread left in Queued starts by itself, with no press (AC-6)", begun, f"state {state_of(left)[0]}; begun {begun}")
+        gone = wait_for(lambda: find("Resume queued threads") is None, 10)
+        ok("S5d-3", "Resume begins it and goes (AC-18)", pressed and begun and gone, f"pressed {pressed}; state {state_of(left)[0]}; begun {begun}; Resume gone {gone}")
         if begun and wait_request(left) is not None and open_thread(left):
             press(DENY)
             wait_state(left, ("done", "failed", "stopped"))

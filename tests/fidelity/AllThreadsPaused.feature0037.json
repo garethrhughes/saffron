@@ -1,0 +1,226 @@
+{
+ "frame": "AllThreadsPaused",
+ "note": "Feature 0037. Regression guard measured from the app, not a designer frame. All threads as Saffron opens with threads that were queued when it closed (AC-18; DQ-269, provisional): Resume at the right of the Queued heading's line, over the rows' own buttons, and a thread started since that is not paused.",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Projects and threads"
+  },
+  {
+   "id": "p:Workspace"
+  },
+  {
+   "id": "span:Needs you"
+  },
+  {
+   "id": "span:Working"
+  },
+  {
+   "id": "button:Open folder"
+  },
+  {
+   "id": "button:Provider footer"
+  },
+  {
+   "id": "span:Connected"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:all threads"
+  },
+  {
+   "id": "h1:All threads"
+  },
+  {
+   "id": "div:Filter"
+  },
+  {
+   "id": "button:All"
+  },
+  {
+   "id": "button:Needs you"
+  },
+  {
+   "id": "button:Working"
+  },
+  {
+   "id": "button:Done"
+  },
+  {
+   "id": "button:header New thread"
+  },
+  {
+   "id": "list:all threads"
+  },
+  {
+   "id": "h2:Needs you"
+  },
+  {
+   "id": "row:Model calls behind a Provider"
+  },
+  {
+   "id": "mark:Model calls behind a Provider"
+  },
+  {
+   "id": "sentence:Model calls behind a Provider"
+  },
+  {
+   "id": "action:Model calls behind a Provider"
+  },
+  {
+   "id": "row:Cover photo for the spring issue"
+  },
+  {
+   "id": "mark:Cover photo for the spring issue"
+  },
+  {
+   "id": "sentence:Cover photo for the spring issue"
+  },
+  {
+   "id": "action:Cover photo for the spring issue"
+  },
+  {
+   "id": "row:Tighten the storage meter copy"
+  },
+  {
+   "id": "mark:Tighten the storage meter copy"
+  },
+  {
+   "id": "sentence:Tighten the storage meter copy"
+  },
+  {
+   "id": "action:Tighten the storage meter copy"
+  },
+  {
+   "id": "h2:Working"
+  },
+  {
+   "id": "row:Document the workflow file"
+  },
+  {
+   "id": "mark:Document the workflow file"
+  },
+  {
+   "id": "sentence:Document the workflow file"
+  },
+  {
+   "id": "action:Document the workflow file"
+  },
+  {
+   "id": "h2:Queued"
+  },
+  {
+   "id": "button:Resume queued threads"
+  },
+  {
+   "id": "row:Sort the export menu by last use"
+  },
+  {
+   "id": "mark:Sort the export menu by last use"
+  },
+  {
+   "id": "sentence:Sort the export menu by last use"
+  },
+  {
+   "id": "action:Sort the export menu by last use"
+  },
+  {
+   "id": "row:Infosec sweep of the provider layer"
+  },
+  {
+   "id": "mark:Infosec sweep of the provider layer"
+  },
+  {
+   "id": "sentence:Infosec sweep of the provider layer"
+  },
+  {
+   "id": "action:Infosec sweep of the provider layer"
+  },
+  {
+   "id": "row:Plan the autumn issue"
+  },
+  {
+   "id": "mark:Plan the autumn issue"
+  },
+  {
+   "id": "sentence:Plan the autumn issue"
+  },
+  {
+   "id": "action:Plan the autumn issue"
+  },
+  {
+   "id": "h2:Done"
+  },
+  {
+   "id": "row:Print order question"
+  },
+  {
+   "id": "mark:Print order question"
+  },
+  {
+   "id": "sentence:Print order question"
+  },
+  {
+   "id": "action:Print order question"
+  },
+  {
+   "id": "p:cap"
+  }
+ ]
+}

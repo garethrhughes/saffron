@@ -450,7 +450,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _threads.SweepAsync(cancellationToken).ConfigureAwait(false);
         _lifecycle.MarkReady();
 
-        // Feature 0037, AC-6: threads still queued when the app was last closed start by themselves, the oldest first, as slots allow.
+        // Feature 0037, AC-6 and AC-18: those still queued when the app was last closed were paused as they were loaded, and wait for the
+        // user. From here on the queue begins the ones of this run as slots allow.
         _threads.StartQueue();
 
         // Feature 0005, section 6.1: the snapshots the last run left untaken, one thread at a time, waited for by nobody

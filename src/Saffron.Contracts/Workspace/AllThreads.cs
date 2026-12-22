@@ -39,7 +39,8 @@ public enum WaitingFor
 /// <param name="Failure">Why it failed, while it is Failed; null otherwise.</param>
 /// <param name="CanRetry">The failure can be retried: the row offers Retry.</param>
 /// <param name="QueueBlock">
-/// For a queued thread: what holds the whole queue, such as a locked keychain; <see cref="SendBlock.None"/> while it only
+/// For a queued thread: what holds the whole queue, such as a locked keychain, or that it is paused
+/// (<see cref="SendBlock.PausedSinceReopened"/>); <see cref="SendBlock.None"/> while it only
 /// waits for a slot, and for every other thread.
 /// </param>
 /// <param name="Asks">For a thread that needs the user: what its oldest waiting card asks for.</param>

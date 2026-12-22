@@ -84,6 +84,7 @@ public sealed partial class ComposerView : ContentView
 
         composer.PropertyChanged += OnComposerChanged;
         StartNow.AcceptsPointerPress = composer.AcceptsStartNowPress;
+        ResumeQueue.AcceptsPointerPress = composer.AcceptsStartNowPress;
 
         bool isNew = composer.IsNewThreadForm;
         Box.Padding = isNew ? Metrics.Composer.NewThreadPadding : Metrics.Composer.ReplyPadding;

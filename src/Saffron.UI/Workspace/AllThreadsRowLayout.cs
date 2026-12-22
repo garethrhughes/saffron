@@ -80,7 +80,8 @@ internal sealed class AllThreadsRowFace : Layout
 
 /// <summary>
 /// One line's place in the list: 12 px from its left, 1040 wide at most (WsAll). A thread's line is its 1 px rule, the row's own
-/// button filling the rest, and its action button over that; a heading's is its one label, on the line's bottom edge.
+/// button filling the rest, and its action button over that; a heading's is its label, on the line's bottom edge, with Resume at the
+/// right of it while its threads are paused.
 /// </summary>
 internal sealed class AllThreadsLine : Layout
 {
@@ -103,6 +104,7 @@ internal sealed class AllThreadsLine : Layout
             else
             {
                 line[0].Measure(width, heightConstraint);
+                line[1].Measure(width, heightConstraint);
             }
 
             return new Size(widthConstraint, heightConstraint);
@@ -114,7 +116,19 @@ internal sealed class AllThreadsLine : Layout
             double width = WidthIn(bounds.Width);
             if (line.Face is not { } face)
             {
-                line[0].Arrange(new Rect(x, bounds.Bottom - Metrics.AllThreads.HeadingHeight, width, Metrics.AllThreads.HeadingLineHeight));
+                if (line[1].Visibility != Visibility.Visible)
+                {
+                    line[0].Arrange(new Rect(x, bounds.Bottom - Metrics.AllThreads.HeadingHeight, width, Metrics.AllThreads.HeadingLineHeight));
+                    return bounds.Size;
+                }
+
+                // On a whole pixel, as a row's own button; the text is in the middle of it.
+                Size resume = line[1].Measure(double.PositiveInfinity, double.PositiveInfinity);
+                double left = x + width - Metrics.AllThreads.RowPaddingHorizontal - resume.Width;
+                double y = Math.Floor(bounds.Bottom - Metrics.AllThreads.HeadingGap - resume.Height);
+                line[1].Arrange(new Rect(left, y, resume.Width, resume.Height));
+                double middle = y + ((resume.Height - Metrics.AllThreads.HeadingLineHeight) / 2);
+                line[0].Arrange(new Rect(x, middle, left - x, Metrics.AllThreads.HeadingLineHeight));
                 return bounds.Size;
             }
 

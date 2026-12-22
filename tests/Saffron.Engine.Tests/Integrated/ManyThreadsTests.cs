@@ -213,8 +213,11 @@ public sealed class ManyThreadsTests : IAsyncDisposable
         World.Fixture.Notifier.Withdrawn.ShouldContain(notification.Id);
     }
 
-    [Fact]
-    public async Task Quit_with_a_thread_queued_it_starts_by_itself_and_all_threads_shows_it()
+    /// <summary>AC-6 and AC-18: queued when Saffron closed, it is paused when Saffron opens, says so in both places, and either Resume begins it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Quit_with_a_thread_queued_it_is_paused_until_resume_is_pressed(bool fromTheHeading)
     {
         await FullAsync();
         ThreadId third = await World.QueuedAsync("Three");
@@ -223,9 +226,28 @@ public sealed class ManyThreadsTests : IAsyncDisposable
 
         await _ui.OpenAsync();
 
-        await QueueWorld.WithinAsync(begun.Reached, "the third thread's turn");
-        await _ui.Ui.Until(() => _ui.Workspace.IsAllThreads && _ui.Row(third) is { Sentence: "Working" });
+        await _ui.Ui.Until(() => _ui.Workspace.IsAllThreads && _ui.Row(third) is { Sentence: "Paused when Saffron closed", ActionText: "Start now" });
         _ui.Ui.Run(_ui.List).ShouldStartWith("NeedsYou:");
+        AllThreadsHeading heading = _ui.Ui.Run(() => _ui.AllThreads.Rows.Rows.OfType<AllThreadsHeading>().Single(line => line.Group == AllThreadsGroup.Queued));
+        _ui.Ui.Run(() => heading.IsPaused).ShouldBeTrue();
+        begun.Reached.IsCompleted.ShouldBeFalse();
+        if (fromTheHeading)
+        {
+            await _ui.Ui.RunAsync(() => heading.ResumeCommand.ExecuteAsync(null));
+        }
+        else
+        {
+            await _ui.Ui.RunAsync(() => _ui.Shell.OpenThreadAsync(third));
+            await _ui.Ui.Until(() => _ui.Workspace.OpenThread is { } open && open.Id == third && open.Composer.OffersResumeQueue);
+            ComposerViewModel composer = _ui.Ui.Run(() => _ui.Workspace.OpenThread!.Composer);
+            _ui.Ui.Run(() => (composer.BlockSentence, composer.OffersStartNow)).ShouldBe(("This thread is paused. It was queued when Saffron closed.", true));
+            await _ui.Ui.RunAsync(() => composer.ResumeQueueCommand!.ExecuteAsync(null));
+        }
+
+        await QueueWorld.WithinAsync(begun.Reached, "the third thread's turn");
+        await _ui.ShowAllThreadsAsync();
+        await _ui.Ui.Until(() => _ui.Row(third) is { Sentence: "Working" });
+        _ui.Ui.Run(() => _ui.AllThreads.Rows.Rows.OfType<AllThreadsHeading>().Any(line => line.IsPaused)).ShouldBeFalse();
     }
 
     /// <summary>The window open, and two threads working: the cap.</summary>

@@ -235,6 +235,75 @@ public sealed class RunSlotsTests
         _freed.ShouldBe(1);
     }
 
+    // --- AC-18: paused since Saffron was opened again
+
+    [Fact]
+    public void Threads_paused_at_launch_are_passed_over_and_hold_nobody_up_until_resumed()
+    {
+        ThreadEntry younger = Loaded("b", 1);
+        ThreadEntry older = Loaded("a", 0);
+
+        _slots.PauseQueued();
+
+        (_slots.IsPaused(older), _slots.IsPaused(younger)).ShouldBe((true, true));
+        (_slots.Next(), _slots.NextPassedOver(), _slots.WouldQueue).ShouldBe((null, null, false));
+        _slots.Claim(older).ShouldBeFalse();
+
+        // Those of this run go by, first into the slots and then in a queue of their own.
+        Claim("c", 2).Took.ShouldBeTrue();
+        ThreadEntry second = Claim("d", 3).Thread;
+        ThreadEntry waiting = Claim("e", 4).Thread;
+        (_slots.IsPaused(waiting), _slots.WouldQueue).ShouldBe((false, true));
+        second.State = ThreadState.Done;
+        _slots.Next().ShouldBeSameAs(waiting);
+        (int freed, int changed) = (_freed, _changed);
+
+        _slots.Resume().ShouldBeTrue();
+
+        (_slots.IsPaused(older), _slots.IsPaused(younger)).ShouldBe((false, false));
+        (_freed, _changed).ShouldBe((freed + 1, changed + 1));
+        _slots.Next().ShouldBeSameAs(older);
+        _slots.Resume().ShouldBeFalse();
+        (_freed, _changed).ShouldBe((freed + 1, changed + 1));
+    }
+
+    [Fact]
+    public void A_paused_thread_put_back_in_its_place_is_still_paused_unless_the_queue_was_resumed_meanwhile()
+    {
+        ThreadEntry thread = Loaded("a", 0);
+        _slots.PauseQueued();
+
+        // A begin by hand the store refused, then a deletion it refused.
+        thread.State = ThreadState.Working;
+        _slots.IsPaused(thread).ShouldBeFalse();
+        thread.State = ThreadState.Queued;
+        (_slots.IsPaused(thread), _slots.Next()).ShouldBe((true, null));
+        _slots.Remove(thread);
+        _slots.Follow(thread, ThreadState.Queued, again: true);
+        (_slots.IsPaused(thread), _slots.Next()).ShouldBe((true, null));
+
+        thread.State = ThreadState.Working;
+        _slots.Resume();
+        thread.State = ThreadState.Queued;
+        (_slots.IsPaused(thread), _slots.Next()).ShouldBe((false, thread));
+    }
+
+    [Fact]
+    public void Looking_again_at_threads_passed_over_resumes_none_that_is_paused()
+    {
+        ThreadEntry paused = Loaded("a", 0);
+        _slots.PauseQueued();
+        _cap = 0;
+        ThreadEntry aside = Claim("b", 1).Thread;
+        _cap = 2;
+        _slots.PassOver(aside);
+
+        _slots.NextPassedOver().ShouldBeSameAs(aside);
+        _slots.LookAgain();
+
+        (_slots.IsPaused(paused), _slots.Next()).ShouldBe((true, aside));
+    }
+
     [Fact]
     public async Task Many_claims_at_once_never_pass_the_cap()
     {
@@ -256,6 +325,14 @@ public sealed class RunSlotsTests
             took.Count(slot => slot).ShouldBe(3);
             slots.WouldQueue.ShouldBeTrue();
         }
+    }
+
+    /// <summary>A thread the store said was queued, as a launch loads it.</summary>
+    private ThreadEntry Loaded(string id, int second)
+    {
+        ThreadEntry thread = Entry(id, second);
+        thread.State = ThreadState.Queued;
+        return thread;
     }
 
     private (ThreadEntry Thread, bool Took) Claim(string id, int second)

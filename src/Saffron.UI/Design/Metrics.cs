@@ -235,6 +235,9 @@ public static class Metrics
         public const double ActionHeight = 17.4 + (2 * ActionPaddingVertical) + (2 * ActionBorder);
         public const double RowHeight = RowRule + (2 * RowPaddingVertical) + ActionHeight;
 
+        /// <summary>The Queued heading while its threads are paused: Resume, of a row's action's height, on its line (DQ-269, provisional).</summary>
+        public const double PausedHeadingHeight = ActionHeight + HeadingGap;
+
         /// <summary>The mark's slot: 7 px with 2 px each side for the diamond, 12 for every other (WsAll).</summary>
         public const double MarkSlot = 12;
         public const double DiamondSlot = 11;

@@ -192,6 +192,14 @@ internal sealed partial class ThreadEngine(
         // Newest first: a Scratchpad thread by its latest activity (DQ-19), a project's by when it was made.
         entries.Reverse();
         catalog.Load(entries.OrderByDescending(loaded => loaded.Entry.ProjectId is null ? loaded.UpdatedAt : loaded.Entry.CreatedAt).Select(loaded => loaded.Entry));
+
+        // The owner, 2026-12-22 (AC-18): what was queued when Saffron last closed waits for the user. Worked out from the store at each
+        // launch, with nothing kept of its own, so it is the same after a crash, and again if Saffron is closed without a Resume.
+        if (Slots.PauseQueued() is > 0 and int paused)
+        {
+            QueuePaused(logger, paused);
+        }
+
         settings.Changed += OnSettingsChanged;
         Slots.Changed += OnSlotsChanged;
         Slots.Freed += WakeQueue;

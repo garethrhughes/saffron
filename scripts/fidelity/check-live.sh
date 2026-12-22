@@ -35,8 +35,8 @@
 # developer and reviewer are Saffron's shipped ones, not ones written for the check, so it costs the most of the six
 # launches. It runs only when PHASES names it.
 # S5d is slice 5d (feature 0037): many, then reopen, one after the other on the same data folder. With two threads working a
-# third waits and then starts, Start now begins one over the cap, and one left in Queued at the quit starts at the next
-# launch. They too run only when PHASES names them: written 2026-12-22 and not yet run. A notification is not checked, as the
+# third waits and then starts, Start now begins one over the cap, and one left in Queued at the quit is paused at the
+# next launch until Resume is pressed. They too run only when PHASES names them: written 2026-12-22 and not yet run. A notification is not checked, as the
 # private bus has no notification server: that is tried on a real desktop.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)

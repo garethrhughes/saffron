@@ -152,6 +152,18 @@
                                AutomationProperties.IsInAccessibleTree="False" />
                     </Border>
                 </c:ContentButton>
+                <!-- Feature 0037, AC-18 (DQ-269, provisional): it was queued when Saffron last closed; this lets every such thread go. -->
+                <c:ContentButton x:Name="ResumeQueue" Variant="Raised" d:DesignId.Id="button:Resume queue" SemanticProperties.Description="{Binding ResumeQueueText}"
+                                 Command="{Binding ResumeQueueCommand}" IsVisible="{Binding OffersResumeQueue}" VerticalOptions="Center">
+                    <Border StrokeThickness="{x:Static d:Metrics+TextButton.Border}" Stroke="{DynamicResource Color.BorderColor}"
+                            Padding="{x:Static d:Metrics+TextButton.Padding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+TextButton.Radius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{Binding ResumeQueueText}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}"
+                               AutomationProperties.IsInAccessibleTree="False" />
+                    </Border>
+                </c:ContentButton>
             </HorizontalStackLayout>
         </Grid>
 

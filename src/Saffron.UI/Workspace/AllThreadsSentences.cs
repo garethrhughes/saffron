@@ -37,6 +37,12 @@ public static class AllThreadsSentences
         };
     }
 
+    /// <summary>Feature 0037, AC-18. Provisional (DQ-269): the Queued heading's button while any thread is paused, and its accessible name.</summary>
+    public const string Resume = "Resume";
+
+    /// <inheritdoc cref="Resume"/>
+    public const string ResumeName = "Resume queued threads";
+
     /// <summary>What the footer says after the number.</summary>
     public static string FooterTail(int cap) => $" {(cap == 1 ? "thread" : "threads")} at once. Change it in Settings, General.";
 
@@ -102,6 +108,9 @@ public static class AllThreadsSentences
         // The check in a worktree was tried and could not be made: git may be gone, or the check did not pass.
         SendBlock.IsolationNotChecked => $"Waits: Saffron can't check {words.Runtime} yet",
         SendBlock.ProjectMissing => "Waits: the project's folder is missing",
+
+        // Feature 0037, AC-18. Provisional (DQ-269): it does not wait for anything but the user.
+        SendBlock.PausedSinceReopened => "Paused when Saffron closed",
         _ => "Waits: Saffron can't start it yet",
     };
 

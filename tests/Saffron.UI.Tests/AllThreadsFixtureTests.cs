@@ -50,6 +50,20 @@ public sealed class AllThreadsFixtureTests
     }
 
     [Fact]
+    public async Task The_paused_fixture_has_two_threads_of_the_last_run_paused_until_a_resume_and_one_of_this_run_that_is_not()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.AllThreadsPaused)!;
+        Blocks().ShouldBe([(Fixtures.QueuedThread, SendBlock.PausedSinceReopened), (Fixtures.PausedThread, SendBlock.PausedSinceReopened), (Fixtures.WaitingThread, SendBlock.None)]);
+
+        await world.Threads.ResumeQueueAsync(Cancel);
+
+        world.Threads.Resumes.ShouldBe(1);
+        Blocks().Select(row => row.Item2).ShouldAllBe(block => block == SendBlock.None);
+
+        List<(ThreadId, SendBlock)> Blocks() => [.. world.Workspace.AllThreads.Where(row => row.State == ThreadState.Queued).Select(row => (row.Id, row.QueueBlock))];
+    }
+
+    [Fact]
     public async Task Start_now_begins_a_queued_thread_once_and_stays_on_all_threads()
     {
         (await _world.Threads.StartNowAsync(Fixtures.QueuedThread, Cancel)).ShouldBe(SendBlock.None);
