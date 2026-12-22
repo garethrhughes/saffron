@@ -448,7 +448,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
         await ReadyAsync(State());
         FailTheNextSave(which);
 
-        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+        await WithinAsync(TurnAsync(which));
         bool afterTheFailure = Shown(which);
         await RefreshAsync();
 
@@ -464,7 +464,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     {
         await ReadyAsync(State());
         FailTheNextSave(which);
-        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+        await WithinAsync(TurnAsync(which));
 
         await WithinAsync(TurnAsync(which));
         await RefreshAsync();
@@ -480,23 +480,147 @@ public sealed class CommitPanelLateReadTests : IDisposable
         await ShowAsync(State() with { PushOn = which != "push", PullRequest = State().PullRequest with { On = false } });
         FailTheNextSave(which);
 
-        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+        await WithinAsync(TurnAsync(which));
 
         Shown(which).ShouldBeFalse();
     }
 
+    private static CommitState With(CommitState state, string which, bool on) => which switch
+    {
+        "push" => state with { PushOn = on },
+        "pull request" => state with { PullRequest = state.PullRequest with { On = on } },
+        "draft" => state with { PullRequest = state.PullRequest with { Draft = on } },
+        _ => state with { PullRequest = state.PullRequest with { RemoveWhenMerged = on } },
+    };
+
     [Theory]
-    [InlineData("draft")]
-    [InlineData("remove")]
-    public async Task The_draft_and_remove_switches_go_back_to_what_is_kept_when_a_save_fails(string which)
+    [InlineData("push", true, false)]
+    [InlineData("pull request", true, false)]
+    [InlineData("draft", true, true)]
+    [InlineData("draft", false, false)]
+    [InlineData("remove", true, true)]
+    [InlineData("remove", false, false)]
+    public async Task A_switch_whose_held_save_fails_says_so_and_a_later_read_can_move_it(string which, bool before, bool after)
+    {
+        await ShowAsync(With(State(), which, before));
+        FailTheNextSave(which);
+        (Task turning, TaskCompletionSource keep) = await BeginTurnAsync(which);
+        Shown(which).ShouldBe(!before);
+
+        keep.SetResult();
+        await WithinAsync(turning);
+
+        Shown(which).ShouldBe(after);
+        _harness.Ui.Run(() => _panel.RefusalLine).ShouldBe(which is "push" or "pull request" ? CommitSentences.SwitchNotSavedOff : CommitSentences.SwitchNotSaved);
+
+        // The store agrees with the panel, then another thread of the project turns the switch: each read is followed again.
+        await ShowAsync(With(State(), which, after));
+        Shown(which).ShouldBe(after);
+        await ShowAsync(With(State(), which, !after));
+        Shown(which).ShouldBe(!after);
+    }
+
+    [Fact]
+    public async Task A_read_that_crossed_a_failed_save_does_not_stand_for_the_store_saying_off()
     {
         await ShowAsync(State());
-        bool before = Shown(which);
-        FailTheNextSave(which);
+        (Task read, TaskCompletionSource end) = await BeginReadAsync();
+        FailTheNextSave("push");
+        await WithinAsync(TurnAsync("push"));
 
-        await Should.ThrowAsync<IOException>(() => WithinAsync(TurnAsync(which)));
+        end.SetResult();
+        await WithinAsync(read);
+        await RefreshAsync();
 
-        Shown(which).ShouldBe(before);
+        Shown("push").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Turning_a_switch_again_takes_the_line_of_its_failed_save_away()
+    {
+        await ShowAsync(State());
+        FailTheNextSave("push");
+        await WithinAsync(TurnAsync("push"));
+
+        await WithinAsync(TurnAsync("push"));
+
+        _harness.Ui.Run(() => (_panel.RefusalLine, _panel.PushOn)).ShouldBe((string.Empty, true));
+    }
+
+    [Fact]
+    public async Task The_remove_switch_shows_on_again_when_the_engine_answers_off_and_still_holds_it_on()
+    {
+        await ShowAsync(With(State(), "remove", on: true));
+        _harness.World.PullRequests.RemoveAnswersOffAndKeepsOn = true;
+        (Task turning, TaskCompletionSource keep) = await BeginTurnAsync("remove");
+
+        using (_harness.Ui.Hold())
+        {
+            Task answered = _harness.Ui.QueuedAsync();
+            keep.SetResult();
+            await answered;
+        }
+
+        await WithinAsync(turning);
+        Shown("remove").ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_read_that_begins_after_a_rule_is_refused_keeps_the_reason_while_the_box_is_open()
+    {
+        await ShowAsync(State());
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.EditRuleCommand.ExecuteAsync(null)));
+        _harness.World.ReviewRules.RefuseNextSet = "Mine is not an agent's name.";
+        _harness.Ui.Post(() => _panel.RuleDraft = "Mine: ok == true");
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.SaveRuleCommand.ExecuteAsync(null)));
+
+        await RefreshAsync();
+
+        _harness.Ui.Run(() => (_panel.RuleProblem, _panel.IsEditingRule)).ShouldBe(("Mine is not an agent's name.", true));
+    }
+
+    [Fact]
+    public async Task An_older_read_does_not_show_the_old_rule_when_the_read_after_the_save_failed()
+    {
+        await ShowAsync(State());
+        TaskCompletionSource end = Hold();
+        _harness.World.ReviewRules.ReadHold = end;
+        Task read = _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await WithinAsync(_harness.World.ReviewRules.ReadHeld.Task);
+        _harness.Ui.Post(() => _panel.RuleDraft = "infosec: verdict == \"approved\"");
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.SaveRuleCommand.ExecuteAsync(null)));
+
+        end.SetResult();
+        await WithinAsync(read);
+
+        _harness.Ui.Run(() => _panel.RuleSummary).ShouldContain("infosec");
+    }
+
+    [Fact]
+    public async Task After_a_commit_only_a_read_begun_since_offers_or_drafts_the_next()
+    {
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await ShowAsync(State() with { PushOn = false });
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+        int drafts = _harness.World.CommitDrafts.Asked.Count;
+        (Task older, TaskCompletionSource end) = await BeginReadAsync();
+
+        // The read after the commit fails, so the older one is the only one to end.
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
+        _harness.Ui.Post(() => _panel.Message = "Again");
+        _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.CanCommit, _panel.CanCommitWithoutReview)).ShouldBe((true, false, false));
+        _harness.Ui.Post(() => _panel.Message = string.Empty);
+        end.SetResult();
+        await WithinAsync(older);
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.IsDrafting)).ShouldBe((false, false));
+        _harness.World.CommitDrafts.Asked.Count.ShouldBe(drafts);
+
+        _harness.World.Commits.ReadFailure = null;
+        await ShowAsync(State("tree-2") with { PushOn = false });
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+        _harness.World.CommitDrafts.Asked.Count.ShouldBe(drafts + 1);
     }
 
     [Theory]

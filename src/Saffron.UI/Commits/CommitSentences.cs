@@ -28,6 +28,12 @@ public static class CommitSentences
     /// <summary>Provisional (DQ-212): the draft could not be made; committing is not held up by it.</summary>
     public const string NotDrafted = "Saffron couldn't draft a message. Write one to commit.";
 
+    /// <summary>Provisional (not with the designer yet; issue #64): the push or the PR switch could not be saved, and is off until one is.</summary>
+    public const string SwitchNotSavedOff = "Saffron couldn't save that switch, so it's off for now.";
+
+    /// <summary>Provisional (not with the designer yet; issue #64): the draft or the remove switch could not be saved, and is as it was.</summary>
+    public const string SwitchNotSaved = "Saffron couldn't save that switch, so it's back as it was.";
+
     /// <summary>Provisional (DQ-212): the user's own message.</summary>
     public const string OwnMessage = "Saffron commits this message as it is.";
 

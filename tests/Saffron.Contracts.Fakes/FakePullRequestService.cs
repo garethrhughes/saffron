@@ -212,12 +212,20 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
         }
     }
 
+    /// <summary>The remove switch answers off though it is still held on, as the engine does when the store refused to turn it off.</summary>
+    public bool RemoveAnswersOffAndKeepsOn { get; set; }
+
     public async Task<bool> SetRemoveWhenMergedAsync(ThreadId thread, bool removeOn, CancellationToken cancellationToken)
     {
         await HeldSwitchAsync(cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _removeSwitches.Add(removeOn);
+        }
+
+        if (RemoveAnswersOffAndKeepsOn)
+        {
+            return false;
         }
 
         bool held = false;

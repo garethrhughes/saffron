@@ -51,25 +51,28 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     // Issues #53 and #64: what can change while the state is read, so a read that ends late does not bring back what was.
     private PullRequestView? _changedPullRequest;
-    private readonly Changes _pullRequestChanges = new();
-    private readonly Changes _pushTurns = new();
-    private readonly Changes _pullRequestTurns = new();
+    private readonly ReadGuard _pullRequestChanges = new();
+    private readonly ReadGuard _pushTurns = new();
+    private readonly ReadGuard _pullRequestTurns = new();
 
     // The saves of the push and the PR switch, one after another as they were turned, so the last one turned is the one kept; and
     // whether the last save of each failed: the store may still say on, and only the user turns it on again (issue #64, infosec L-3).
     private Task _switchSaves = Task.CompletedTask;
     private bool _pushUnsaved;
     private bool _pullRequestUnsaved;
-    private readonly Changes _draftTurns = new();
-    private readonly Changes _removeTurns = new();
-    private readonly Changes _hooksAnswers = new();
-    private readonly Changes _tokenChanges = new();
-    private readonly Changes _ruleChanges = new();
+    private readonly ReadGuard _draftTurns = new();
+    private readonly ReadGuard _removeTurns = new();
+    private readonly ReadGuard _hooksAnswers = new();
+    private readonly ReadGuard _tokenChanges = new();
+    private readonly ReadGuard _ruleChanges = new();
 
-    // Reads are numbered as they begin: the newest one shown, and the last one begun before the thread was last seen to work.
+    // Reads are numbered as they begin: the newest one shown, and the last one begun before the thread last worked or committed.
     private int _reads;
     private int _newestShown;
-    private int _withdrawnRead;
+    private int _outdatedRead;
+
+    // A commit was made and no read begun since has ended well: what the panel has is from before it, so it offers no commit and drafts nothing.
+    private bool _awaitsRead;
 
     /// <summary>What a read notes before it begins: its number, and how often each thing had changed.</summary>
     private readonly record struct ReadMark(int Read, int PullRequest, int Push, int PullRequestSwitch, int Draft, int Remove, int Hooks, int Token, int Rule);
@@ -575,10 +578,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Commit: the rule met for this very tree and a message to commit with (AC-3).</summary>
     /// <remarks>Feature 0036: and, when it opens a pull request, a title and body that can be sent (AC-5).</remarks>
-    public bool CanCommit => HasChanges && RuleMet && HasMessage && !IsBusy && CanSendPullRequest;
+    public bool CanCommit => HasChanges && !_awaitsRead && RuleMet && HasMessage && !IsBusy && CanSendPullRequest;
 
     /// <summary>"Commit without review": only while the rule is not met (AC-5).</summary>
-    public bool CanCommitWithoutReview => HasChanges && !RuleMet && HasMessage && !IsBusy;
+    public bool CanCommitWithoutReview => HasChanges && !_awaitsRead && !RuleMet && HasMessage && !IsBusy;
 
     private bool HasMessage => Message.Trim().Length > 0;
 
@@ -677,8 +680,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 _tokenSaved = token == HostTokenState.Saved;
             }
 
-            if (mark.Read > _withdrawnRead)
+            if (mark.Read > _outdatedRead)
             {
+                _awaitsRead = false;
+                NoteSwitchesSaved(state, mark);
                 Apply(WithNewer(state, mark));
             }
 
@@ -690,6 +695,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             StartDraftIfWanted();
             StartPullRequestDraftIfWanted();
         });
+    }
+
+    /// <summary>
+    /// A switch whose save failed follows the project again once the store itself says off, as the panel does (on the UI thread): from a
+    /// read of the store begun since the switch was last turned, never from what the panel put in its place.
+    /// </summary>
+    private void NoteSwitchesSaved(CommitState read, ReadMark mark)
+    {
+        if (read.Unavailable != CommitUnavailable.None)
+        {
+            return;
+        }
+
+        _pushUnsaved &= read.PushOn || _pushTurns.Since(mark.Push);
+        _pullRequestUnsaved &= read.PullRequest.On || read.PullRequest.Unavailable != PullRequestUnavailable.None || _pullRequestTurns.Since(mark.PullRequestSwitch);
     }
 
     /// <summary>
@@ -765,7 +785,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     public void Withdraw()
     {
-        _withdrawnRead = Volatile.Read(ref _reads);
+        _outdatedRead = Volatile.Read(ref _reads);
         CommittedLine = string.Empty;
         RefusalLine = string.Empty;
         RefusalDetail = string.Empty;
@@ -812,7 +832,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void StartDraftIfWanted()
     {
-        if (!_shown || _draftsHeld || _disposed || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        if (!_shown || _draftsHeld || _disposed || _awaitsRead || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
         {
             return;
         }
@@ -1014,7 +1034,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private async Task CommitCoreAsync(bool withoutReview)
     {
-        if (_commits is null || _state is not { Tree: { } tree } state || IsBusy)
+        if (_commits is null || _state is not { Tree: { } tree } state || IsBusy || _awaitsRead)
         {
             return;
         }
@@ -1050,7 +1070,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             CommitResult result = await Task.Run(() => withoutReview
                 ? _commits.CommitWithoutReviewAsync(request, token)
                 : _commits.CommitAsync(request, token)).ConfigureAwait(false);
-            _ui.Post(() => ApplyResult(result));
+
+            // Counted here and not in the post, which may run after the read that follows has begun.
+            int begun = Volatile.Read(ref _reads);
+            _ui.Post(() => ApplyResult(result, begun));
             refused = (result as Committed)?.PullRequest as PullRequestRefused;
         }
         finally
@@ -1179,17 +1202,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _pullRequestTurns.Begin();
         }
 
+        ClearSwitchProblem();
         ShowPullRequestPart();
         bool? pushKept = null;
         bool? pullRequestKept = null;
-        try
-        {
-            await (_switchSaves = SaveAfterAsync(_switchSaves, SaveAsync)).ConfigureAwait(false);
-        }
-        finally
-        {
-            _ui.Post(ShowKept);
-        }
+        Task saved = _switchSaves = SaveAfterAsync(_switchSaves, SaveAsync);
+        bool failed = !await SavedAsync(saved).ConfigureAwait(false);
+        _ui.Post(ShowKept);
 
         async Task SaveAsync()
         {
@@ -1242,6 +1261,44 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 _state = state with { PushOn = PushOn, PullRequest = state.PullRequest with { On = PullRequestOn } };
                 ShowPullRequestPart();
             }
+
+            if (failed)
+            {
+                ShowSwitchProblem(CommitSentences.SwitchNotSavedOff);
+            }
+        }
+    }
+
+    /// <summary>Whether a switch was saved: a save that fails is said in the panel, never thrown out of the switch's command.</summary>
+    private static async Task<bool> SavedAsync(Task save)
+    {
+        try
+        {
+            await save.ConfigureAwait(false);
+            return true;
+        }
+#pragma warning disable CA1031 // Whatever the store throws, the panel outlives it: the type is logged by the head, and the panel says the switch was not saved.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            Report(failure);
+            return false;
+        }
+    }
+
+    private void ShowSwitchProblem(string sentence)
+    {
+        RefusalLine = sentence;
+        RefusalDetail = string.Empty;
+        Announced?.Invoke(sentence);
+    }
+
+    /// <summary>A switch is turned again: the line of a save that failed goes; another refusal's stays.</summary>
+    private void ClearSwitchProblem()
+    {
+        if (RefusalLine is CommitSentences.SwitchNotSaved or CommitSentences.SwitchNotSavedOff)
+        {
+            RefusalLine = string.Empty;
         }
     }
 
@@ -1389,7 +1446,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyResult(CommitResult result)
+    /// <summary>What a commit came to (on the UI thread); <paramref name="begun"/>: the reads begun before it was known, which may not know of it.</summary>
+    private void ApplyResult(CommitResult result, int begun)
     {
         switch (result)
         {
@@ -1397,8 +1455,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 RefusalLine = string.Empty;
                 CommittedLine = CommitSentences.Committed(committed.Commit);
                 Announced?.Invoke(CommittedLine);
+                _outdatedRead = Math.Max(_outdatedRead, begun);
+                _awaitsRead = true;
                 _typed = false;
                 DropDraft();
+                OnPropertyChanged(nameof(CanCommit));
+                OnPropertyChanged(nameof(CanCommitWithoutReview));
                 if (committed.Push is { } push)
                 {
                     // A push refused after the commit leaves the commit made: both lines show (AC-9).
@@ -1496,6 +1558,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PushPrimaryName));
         OnPropertyChanged(nameof(CanSendPullRequest));
         OnPropertyChanged(nameof(CanCommit));
+        OnPropertyChanged(nameof(CanCommitWithoutReview));
         OnPropertyChanged(nameof(ShowsCommitButton));
         OnPropertyChanged(nameof(ShowsOpenOffer));
         OnPropertyChanged(nameof(PullRequestSwitchName));
@@ -1665,23 +1728,23 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         bool wanted = !DraftOn;
         DraftOn = wanted;
         _draftTurns.Begin();
-        bool? kept = null;
-        try
+        ClearSwitchProblem();
+        bool kept = !wanted;
+        bool saved = await SavedAsync(Task.Run(async () => kept = await pullRequests.SetDraftSwitchAsync(_thread, wanted, CancellationToken.None).ConfigureAwait(false))).ConfigureAwait(false);
+        _ui.Post(() =>
         {
-            kept = await Task.Run(() => pullRequests.SetDraftSwitchAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-        }
-        finally
-        {
-            _ui.Post(() =>
+            _draftTurns.End();
+            DraftOn = kept;
+            if (_state is { } state)
             {
-                _draftTurns.End();
-                DraftOn = kept ?? !wanted;
-                if (_state is { } state)
-                {
-                    _state = state with { PullRequest = state.PullRequest with { Draft = DraftOn } };
-                }
-            });
-        }
+                _state = state with { PullRequest = state.PullRequest with { Draft = kept } };
+            }
+
+            if (!saved)
+            {
+                ShowSwitchProblem(CommitSentences.SwitchNotSaved);
+            }
+        });
     }
 
     /// <summary>"Remove the worktree once merged" (AC-11): for this thread only. The engine says what it holds, and the panel reads it again.</summary>
@@ -1697,27 +1760,27 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         bool wanted = !RemoveOn;
         RemoveOn = wanted;
         _removeTurns.Begin();
+        ClearSwitchProblem();
         TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool? kept = null;
-        try
+        bool kept = !wanted;
+        bool saved = await SavedAsync(Task.Run(async () => kept = await pullRequests.SetRemoveWhenMergedAsync(_thread, wanted, CancellationToken.None).ConfigureAwait(false))).ConfigureAwait(false);
+        _ui.Post(() =>
         {
-            kept = await Task.Run(() => pullRequests.SetRemoveWhenMergedAsync(_thread, wanted, CancellationToken.None)).ConfigureAwait(false);
-        }
-        finally
-        {
-            _ui.Post(() =>
+            _removeTurns.End();
+            RemoveOn = kept;
+            if (_state is { } state)
             {
-                _removeTurns.End();
-                RemoveOn = kept ?? !wanted;
-                if (_state is { } state)
-                {
-                    PullRequestView? opened = state.PullRequest.Opened is { } view ? view with { RemoveWhenMerged = RemoveOn } : null;
-                    _state = state with { PullRequest = state.PullRequest with { RemoveWhenMerged = RemoveOn, Opened = opened } };
-                }
+                PullRequestView? opened = state.PullRequest.Opened is { } view ? view with { RemoveWhenMerged = kept } : null;
+                _state = state with { PullRequest = state.PullRequest with { RemoveWhenMerged = kept, Opened = opened } };
+            }
 
-                shown.SetResult();
-            });
-        }
+            if (!saved)
+            {
+                ShowSwitchProblem(CommitSentences.SwitchNotSaved);
+            }
+
+            shown.SetResult();
+        });
 
         // The engine answers off when it could not keep the switch, whatever it holds: the read begins after the answer is shown, so what
         // it says of the switch is shown over it.

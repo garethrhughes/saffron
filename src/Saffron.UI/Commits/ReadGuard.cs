@@ -5,7 +5,7 @@ namespace Saffron.UI.Commits;
 /// token, the rule (issues #53 and #64). A read notes <see cref="Count"/> before it begins and asks <see cref="Since"/> when it ends; if
 /// it changed on the way, the read may be the older of the two, and what the panel shows stays. All but <see cref="Count"/> on the UI thread.
 /// </summary>
-internal sealed class Changes
+internal sealed class ReadGuard
 {
     private int _count;
     private int _underWay;
