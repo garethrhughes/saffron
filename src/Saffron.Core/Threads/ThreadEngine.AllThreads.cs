@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
 using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
@@ -75,13 +76,30 @@ internal sealed partial class ThreadEngine
     {
         lock (entry.Gate)
         {
-            bool queued = entry.State == ThreadState.Queued;
+            WaitingFor asks = AsksOf(entry);
             FailureCard? failure = entry.State == ThreadState.Failed ? entry.Failure : null;
             return new AllThreadsRow(
-                new ThreadId(entry.Id), entry.Title, entry.ProjectId, entry.State, entry.Reason, queued ? entry.CreatedAt : entry.LatestActivity, StepOf(entry), failure?.Kind,
-                failure?.CanRetry == true, queued ? QueueBlockOf(entry) : SendBlock.None);
+                new ThreadId(entry.Id), entry.Title, entry.ProjectId, entry.State, entry.Reason, entry.State == ThreadState.Queued ? entry.CreatedAt : entry.LatestActivity,
+                asks == WaitingFor.ProjectCommands ? null : StepOf(entry), failure?.Kind, failure?.CanRetry == true, QueueBlockOf(entry), asks);
         }
     }
+
+    /// <summary>
+    /// What a thread that needs the user asks for: its oldest waiting call's effect, or Saffron's own card about its project's
+    /// commands, which comes before the step at the cursor has begun. A workflow's gate is told by its reason and step.
+    /// </summary>
+    private static WaitingFor AsksOf(ThreadEntry entry) =>
+        entry.State != ThreadState.NeedsYou ? WaitingFor.None
+        : entry.Pending.Count > 0 ? AsksOf(entry.Pending[0].Effect)
+        : entry is { Reason: ThreadStateReason.Gate, GateCard.Kind: GateCardKind.ProjectCommands } ? WaitingFor.ProjectCommands
+        : WaitingFor.None;
+
+    internal static WaitingFor AsksOf(ToolEffect effect) => effect switch
+    {
+        ToolEffect.Runs => WaitingFor.Command,
+        ToolEffect.Writes => WaitingFor.Edit,
+        _ => WaitingFor.OtherTool,
+    };
 
     /// <summary>The step at the cursor as the strip counts and names it; null past the end, and at one the strip does not count.</summary>
     private static AllThreadsStep? StepOf(ThreadEntry entry) =>
@@ -90,11 +108,16 @@ internal sealed partial class ThreadEngine
             : null;
 
     /// <summary>
-    /// What holds the queue: what the provider's card says now, or what the last pass met that the card does not say. A thread whose
+    /// For a queued thread, what holds it besides a slot; none for any other. What the provider's card says now, or what the last pass met that the card does not say. A thread whose
     /// first step Saffron runs itself does not need the provider, so only a queue held in front of it holds it.
     /// </summary>
     private SendBlock QueueBlockOf(ThreadEntry entry)
     {
+        if (entry.State != ThreadState.Queued)
+        {
+            return SendBlock.None;
+        }
+
         QueueHold? hold = _queueHold;
         if (hold is null && AtOwnStep(entry))
         {

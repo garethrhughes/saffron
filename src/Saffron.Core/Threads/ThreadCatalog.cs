@@ -46,7 +46,7 @@ internal enum StopReason { None, Pause, Delete, StorageFailed, Quit }
 /// A call that waits for the user (feature 0003, section 6.1): the request event, the call's row, what the card
 /// shows, what Always allow would store, and the answer the bridge handler waits for.
 /// </summary>
-internal sealed class PendingApproval(long requestSeq, long callSeq, string callId, ApprovalCard card, Permissions.CommandOffer offer, string? command, long askedAt, string notificationId)
+internal sealed class PendingApproval(long requestSeq, long callSeq, string callId, ApprovalCard card, Permissions.CommandOffer offer, string? command, long askedAt, string notificationId, Providers.ToolEffect effect)
 {
     public long RequestSeq { get; } = requestSeq;
 
@@ -65,6 +65,9 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     public long AskedAt { get; } = askedAt;
 
     public string NotificationId { get; } = notificationId;
+
+    /// <summary>What the call does, for All threads' sentence (feature 0037, AC-11).</summary>
+    public Providers.ToolEffect Effect { get; } = effect;
 
     public TaskCompletionSource<PermissionDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

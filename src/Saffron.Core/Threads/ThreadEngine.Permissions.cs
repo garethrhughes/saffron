@@ -452,7 +452,7 @@ internal sealed partial class ThreadEngine
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
                     CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                     evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders));
-                pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
+                pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq, request.Effect);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)
                 {
@@ -790,7 +790,12 @@ internal sealed partial class ThreadEngine
     /// <summary>The card of the oldest waiting request, or none. Called under the thread's lock.</summary>
     private static ApprovalCard? CardOf(ThreadEntry entry) => entry.Pending.Count == 0 ? null : entry.Pending[0].Card with { MoreWaiting = entry.Pending.Count - 1 };
 
-    private static void PostCard(ThreadEntry entry) => Post(entry, new ApprovalChanged(CardOf(entry)));
+    /// <summary>Shows the card, and has All threads look at what the oldest request asks for: it can change while the thread's state does not.</summary>
+    private void PostCard(ThreadEntry entry)
+    {
+        Post(entry, new ApprovalChanged(CardOf(entry)));
+        catalog.AllRowsChanged.Publish(entry);
+    }
 
     /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
     private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None, bool network = false)

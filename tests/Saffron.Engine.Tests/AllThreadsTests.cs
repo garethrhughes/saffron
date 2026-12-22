@@ -154,6 +154,85 @@ public sealed class AllThreadsTests : IAsyncDisposable
         await screen.UntilAsync(rows => rows[thread] is { State: ThreadState.Done, Step: null });
     }
 
+    [Theory]
+    [InlineData(ToolEffect.Runs, WaitingFor.Command)]
+    [InlineData(ToolEffect.Writes, WaitingFor.Edit)]
+    [InlineData(ToolEffect.Reads, WaitingFor.OtherTool)]
+    [InlineData(ToolEffect.Network, WaitingFor.OtherTool)]
+    [InlineData(ToolEffect.Other, WaitingFor.OtherTool)]
+    public void What_a_waiting_call_does_says_what_the_thread_asks_for(ToolEffect effect, WaitingFor asks) => Core.Threads.ThreadEngine.AsksOf(effect).ShouldBe(asks);
+
+    [Fact]
+    public async Task A_thread_that_waits_for_a_command_says_so_until_it_is_answered()
+    {
+        await _world.StartAsync();
+        await using Screen screen = await OpenAsync();
+        using FakeAsk ask = FakeAsk.Command("c1", "touch made.txt");
+        TurnGate gate = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Ask(ask).Wait(gate).Emit(new TurnCompleted()));
+
+        ThreadId thread = await Fixture.StartThreadAsync("The task");
+        await screen.UntilAsync(rows => rows.TryGetValue(thread, out AllThreadsRow? row) && row is { State: ThreadState.NeedsYou, Asks: WaitingFor.Command });
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, null, Token);
+
+        await screen.UntilAsync(rows => rows[thread] is { State: ThreadState.Working, Asks: WaitingFor.None });
+        gate.Release();
+        await screen.UntilAsync(rows => rows[thread].State == ThreadState.Done);
+    }
+
+    [Fact]
+    public async Task A_thread_that_asks_about_its_projects_commands_says_so_and_is_at_no_step()
+    {
+        WorkflowFiles.Agent(_world.HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(_world.HomeRoot, "workflows", "flow.yml"), """
+            name: Flow
+            steps:
+              - id: checked
+                run: project.commands.check
+              - agent: developer
+            """);
+        await _world.StartAsync();
+        (string project, string folder) = await _world.ProjectAsync();
+        WorkflowFiles.Write(Path.Combine(folder, Contracts.Hosting.AppIdentity.ProjectFolderName, "commands.yml"), "check: \"true\"\n");
+        await using Screen screen = await OpenAsync();
+
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), "The task", new Placement(WorkspaceKind.Checkout, null), "workflow:flow");
+        await screen.UntilAsync(rows => rows.TryGetValue(thread, out AllThreadsRow? row) && row.State == ThreadState.NeedsYou);
+        AllThreadsRow asking = screen.Rows[thread];
+        (asking.Reason, asking.Asks, asking.Step).ShouldBe((ThreadStateReason.Gate, WaitingFor.ProjectCommands, null));
+
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+        (await Threads.AnswerGateAsync(thread, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.NotNow), Token)).ShouldBe(SendBlock.None);
+
+        // Answered, the thread is at its first step, a command, which is asked about in its turn.
+        await screen.UntilAsync(rows => rows[thread] is { Reason: ThreadStateReason.Approval, Asks: WaitingFor.Command } row && row.Step == new AllThreadsStep(1, "checked"));
+    }
+
+    [Fact]
+    public async Task An_open_queued_thread_is_told_what_holds_it_as_its_row_is()
+    {
+        await _world.StartAsync();
+        ThreadId first = await _world.WorkingAsync("One");
+        ThreadId second = await _world.WorkingAsync("Two");
+        ThreadId older = await _world.QueuedAsync("Older");
+        await using ThreadView view = Fixture.Observe(older);
+        await view.WaitForAsync(seen => seen.Composer is { Block: SendBlock.Queued, QueueBlock: SendBlock.None });
+
+        Fixture.Secrets.Problem = Contracts.Common.SecretStoreProblem.Locked;
+        await _world.EndAsync(first);
+        await view.WaitForAsync(seen => seen.Composer is { Block: SendBlock.Queued, QueueBlock: SendBlock.SecretStoreLocked });
+        await using ThreadView other = Fixture.Observe(second);
+        await other.WaitForAsync(seen => seen.Composer is { QueueBlock: SendBlock.None });
+
+        Fixture.Secrets.Problem = Contracts.Common.SecretStoreProblem.None;
+        _world.HoldNextTurn();
+        await Fixture.Engine.Providers.RefreshAsync(Fixture.Provider.Id, mayPrompt: false, Token);
+        await view.WaitForAsync(seen => seen is { Header.State: ThreadState.Working, Composer.QueueBlock: SendBlock.None });
+    }
+
     [Fact]
     public async Task What_holds_the_queue_is_told_and_goes_with_it()
     {
@@ -188,11 +267,14 @@ public sealed class AllThreadsTests : IAsyncDisposable
         Fixture.Provider.PreflightResult = new PreflightResult(Passed: true, Code: null, WorktreeIsolationChecked: false);
         await Fixture.Engine.Providers.ResolveRuntimeAsync(Fixture.Provider.Id, Token);
         await using Screen screen = await OpenAsync();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Composer is not null);
         screen.Rows[thread].QueueBlock.ShouldBe(SendBlock.None);
 
         await _world.EndAsync(first);
 
         await screen.UntilAsync(rows => rows[thread].QueueBlock == SendBlock.IsolationNotChecked);
+        await view.WaitForAsync(seen => seen.Composer!.QueueBlock == SendBlock.IsolationNotChecked);
     }
 
     [Fact]

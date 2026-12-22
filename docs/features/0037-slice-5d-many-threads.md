@@ -90,8 +90,9 @@ finished or failed, and clicking it opens the thread.
   Deleting the open thread shows All threads. Starting a thread selects it. `workspace.selection` is deleted by the migration, and
   nothing writes it.
 - **AC-11. What All threads is told.** A new `AllThreadsRow` carries the thread's id, title, project id (null for the Scratchpad), state, reason,
-  current step number and name (null for an agent thread), failure kind, whether it can be retried, the queue's block, and its latest
-  activity. The engine gives codes and names; the UI writes the sentence. It is read only while the screen is open
+  current step number and name (null for an agent thread), failure kind, whether it can be retried, the queue's block, its latest
+  activity, and for a thread that needs the user what it asks for (`Asks`: a command, an edit, another tool, or its project's commands; from
+  the oldest waiting request). A thread asked about its project's commands is at no step yet, so its row has none. The engine gives codes and names; the UI writes the sentence. It is read only while the screen is open
   (`IWorkspaceService.ObserveAllThreadsAsync`): a reset, then changes. No message, command, path or tool input is in it.
 - **AC-12. The screen** (`WsAll`, point 12).
   - The header, the four filters, New thread, the groups in order with empty ones hidden, and the footer with the real cap.
@@ -100,7 +101,8 @@ finished or failed, and clicking it opens the thread.
   - Enter opens the focused row; every row and button has an accessible name that includes the thread's title.
   - Rows are drawn through `VirtualList`: 500 threads make no more row views than fit, by count.
   - `WsAll`'s geometry within 1 px in three themes, and a guard at 960 by 640 (`WsAllMinimum`) and for a filter with nothing in it.
-- **AC-13. A queued thread's own view** shows that it is queued, why it waits, and Start now.
+- **AC-13. A queued thread's own view** shows that it is queued, why it waits, and Start now. `ComposerState.QueueBlock` carries what its row's
+  `QueueBlock` does, and is sent to an open view when the hold begins, changes or ends.
 - **AC-14. Notifications** (points 13 and 15).
   - `IUserNotifier` takes a kind (`NeedsYou`, `Finished`, `Failed`) and the title, or null. Each is sent once, after the store holds the state,
     and not while the window has focus or the setting is off.

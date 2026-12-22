@@ -214,7 +214,9 @@ internal sealed partial class ThreadEngine
         _queueHold = hold;
         if (changed)
         {
+            // Each queued thread's row and view say what holds it (AC-11, AC-13).
             catalog.AllRowsChanged.Publish(null);
+            PostComposers(catalog.All().Where(static entry => entry.State == ThreadState.Queued));
         }
     }
 

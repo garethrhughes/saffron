@@ -478,7 +478,7 @@ internal sealed partial class ThreadEngine(
             _ when OwnStepBlock(entry) is var own && own != SendBlock.None => WorkspaceBlock(entry) is var workspace && workspace != SendBlock.None ? workspace : own,
             _ => settings.Block != SendBlock.None ? settings.Block : WorkspaceBlock(entry),
         },
-        Chips(entry.Workflow?.Definition.Name ?? AgentNameOf(entry), entry.ModelAlias, agentMenu: false))
+        Chips(entry.Workflow?.Definition.Name ?? AgentNameOf(entry), entry.ModelAlias, agentMenu: false), QueueBlockOf(entry))
     {
         // Feature 0031, AC-6: what the thread allows, in a fixed order.
         Allowances = [.. Enum.GetValues<ThreadAllowance>().Where(entry.Allowances.Contains)],
@@ -571,18 +571,22 @@ internal sealed partial class ThreadEngine(
 
     private void OnSettingsChanged()
     {
-        foreach (ThreadEntry entry in catalog.All())
+        PostComposers(catalog.All());
+        catalog.AllRowsChanged.Publish(null);
+
+        // Not a pass owed: the loop looks at whether the change could let a held queue go (feature 0037, AC-4).
+        _queueWakes.Writer.TryWrite(true);
+    }
+
+    private void PostComposers(IEnumerable<ThreadEntry> threads)
+    {
+        foreach (ThreadEntry entry in threads)
         {
             using (entry.Enter())
             {
                 Post(entry, new ComposerChanged(Composer(entry)));
             }
         }
-
-        catalog.AllRowsChanged.Publish(null);
-
-        // Not a pass owed: the loop looks at whether the change could let a held queue go (feature 0037, AC-4).
-        _queueWakes.Writer.TryWrite(true);
     }
 
     /// <summary>An event with the thread's next sequence number. Called under the thread's lock.</summary>
