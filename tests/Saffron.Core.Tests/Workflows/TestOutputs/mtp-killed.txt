@@ -1,0 +1,28 @@
+Running tests from dn/mtp/bin/Debug/net11.0/mtp.dll (net11.0|x64)
+failed T.A (12ms)
+  from dn/mtp/bin/Debug/net11.0/mtp.dll (net11.0|x64)
+  Assert.Equal() Failure: Values differ
+  Expected: 1
+  Actual:   2
+    at T.A() in dn/T.cs:4
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+failed T.C (1ms)
+  from dn/mtp/bin/Debug/net11.0/mtp.dll (net11.0|x64)
+  Assert.Equal() Failure: Strings differ
+  Expected: ""
+  Actual:   "kill"
+             ↑ (pos 0)
+    at T.C() in dn/T.cs:6
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+dn/mtp/bin/Debug/net11.0/mtp.dll (net11.0|x64) failed with 2 error(s) [+0/x2/?0] (536ms)
+Exit code: 137
+
+Test run summary: Failed!
+  total: 2
+  failed: 2
+  succeeded: 0
+  skipped: 0
+  duration: 667ms
+Test run completed with non-success exit code: 137. The exit code is not recognized. See: https://aka.ms/testingplatform/exitcodes

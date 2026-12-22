@@ -231,7 +231,8 @@ steps:
   and `new_exit_code`, which is `0` when the only failing tests are ones that already failed in the baseline, and the
   step's own `exit_code` otherwise. Saffron never guesses a pass: it is `0` only when the output names every failing
   test (the test runner's own count agrees, nothing aborted, the output was not cut) and reports as many test suites as
-  the baseline did. Only output from the runners Saffron reads is accounted for (xUnit and dotnet test, pytest, Jest,
+  the baseline did, and never when the check may have been cut short (an exit code of 124 or more: timed out, not
+  started, or ended by a signal). Only output from the runners Saffron reads is accounted for (xUnit and dotnet test, pytest, Jest,
   Vitest, Go, cargo test and `node --test`); another runner's failing summary (unittest, mocha, rspec, Maven, Gradle)
   makes the step's failures unknown. A check with a `baseline:` must run every test suite, with no fail-fast (for
   example `cargo test --no-fail-fast`, no `pytest -x`, and every test project run before the command fails): when

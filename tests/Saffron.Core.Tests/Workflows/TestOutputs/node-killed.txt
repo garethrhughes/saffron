@@ -1,0 +1,28 @@
+✖ A (0.945115ms)
+✔ D (0.476968ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 340.094305
+
+✖ failing tests:
+
+test at a.test.js:2:1
+✖ A (0.945115ms)
+  AssertionError [ERR_ASSERTION]: known
+      at TestContext.<anonymous> (node/a.test.js:2:22)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }

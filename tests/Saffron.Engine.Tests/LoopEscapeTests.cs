@@ -1,3 +1,4 @@
+using System.Globalization;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -21,7 +22,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
     private const string Blocked = """{"summary":"Stuck.","blocked":"The three failing tests are outside this task."}""";
 
     /// <summary>A check that fails the test TestA of the package demo, as Go prints it.</summary>
-    private const string FailsA = "printf -- '--- FAIL: TestA (0.00s)\\nFAIL\\tdemo\\t0.01s\\n'; exit 1";
+    private const string FailsA = "printf -- '--- FAIL: TestA (0.00s)\\nFAIL\\nFAIL\\tdemo\\t0.01s\\n'; exit 1";
 
     private readonly EngineFixture _fixture = new();
     private string _projectId = string.Empty;
@@ -155,7 +156,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
     public async Task A_new_failure_does_not_pass_and_is_named_to_the_developer()
     {
         // The marker is written by a step in the loop, so the check fails TestB too from the first round on.
-        string check = "if [ -f marker ]; then printf -- '--- FAIL: TestA (0.00s)\\n--- FAIL: TestB (0.00s)\\nFAIL\\tdemo\\t0.01s\\n'; else printf -- '--- FAIL: TestA (0.00s)\\nFAIL\\tdemo\\t0.01s\\n'; fi; exit 1";
+        string check = "if [ -f marker ]; then printf -- '--- FAIL: TestA (0.00s)\\n--- FAIL: TestB (0.00s)\\nFAIL\\nFAIL\\tdemo\\t0.01s\\n'; else printf -- '--- FAIL: TestA (0.00s)\\nFAIL\\nFAIL\\tdemo\\t0.01s\\n'; fi; exit 1";
         await StartProjectAsync(BaselineFlow(touch: true), check: check);
         EnqueueDevelopers(5);
         ThreadId thread = await StartAsync();
@@ -165,6 +166,26 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         OutputField("check", "new_exit_code").ShouldBe("1");
         OutputField("check", "new_failures").ShouldBe("""["demo TestB"]""");
         _fixture.Provider.Requests[1].UserMessage.ShouldContain("TestB");
+    }
+
+    [Theory]
+    [InlineData("signal: killed", 1)]
+    [InlineData("FAIL", 137)]
+    public async Task A_check_cut_short_after_a_known_failure_does_not_pass_the_loop(string end, int exit)
+    {
+        // Issue #60: complete in the baseline, killed once the loop's own step has run. Go exits 1 when a test kills its
+        // process; a shell says 137 when what followed the tests was killed.
+        const string Known = "printf -- '--- FAIL: TestA (0.00s)\\n";
+        string check = $"if [ -f marker ]; then {Known}{end}\\nFAIL\\tdemo\\t0.01s\\n'; exit {exit}; else {Known}FAIL\\nFAIL\\tdemo\\t0.01s\\n'; exit 1; fi";
+        await StartProjectAsync(BaselineFlow(touch: true), check: check);
+        EnqueueDevelopers(5);
+        ThreadId thread = await StartAsync();
+
+        await AnswerEveryApprovalAsync(thread, ThreadState.NeedsYou, carryOn: true);
+
+        OutputField("check", "baseline_failures").ShouldBe("""["demo TestA"]""");
+        OutputField("check", "new_exit_code").ShouldBe(exit.ToString(CultureInfo.InvariantCulture));
+        Steps().ShouldNotContain("closer");
     }
 
     // --- AC-5: an agent can say it is blocked

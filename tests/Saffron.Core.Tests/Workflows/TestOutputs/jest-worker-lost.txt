@@ -1,0 +1,12 @@
+FAIL j/a.test.js
+  ● Test suite failed to run
+
+    A jest worker process (pid=3755822) was terminated by another process: signal=SIGKILL, exitCode=null. Operating system logs may contain more information on why this occurred.
+
+      at ChildProcessWorker._onExit (../node_modules/jest-worker/build/index.js:964:23)
+
+Test Suites: 1 failed, 1 passed, 2 total
+Tests:       1 passed, 1 total
+Snapshots:   0 total
+Time:        0.556 s, estimated 1 s
+Ran all test suites.

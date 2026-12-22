@@ -371,6 +371,12 @@ returned `blocked` over two review findings it left. The loop stopped before the
   round ran and passed, but the agent says it is blocked.", wait on the designer with the other blocked sentences (DQ-236).
 
 
+## Amended by ADR 0069's amendment 3 (issue #60)
+
+A check that was cut short is never judged as 0: an exit code of 124 or more, or a runner's, make's or the shell's own sign of it.
+The table of runners is in [0069](../decisions/0069-workflow-loops-escape-when-stuck.md). Recorded output is in
+`tests/Saffron.Core.Tests/Workflows/TestOutputs`; one case goes through a loop (`LoopEscapeTests`).
+
 ## Amended by ADR 0079 (issue #58)
 
 The exit status is no longer written by the command's own shell, as rounds 5 and its follow-up describe, but by a shell of

@@ -1,0 +1,23 @@
+FAIL j/a.test.js
+  ● s › A
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      1 | const M=process.env.M;const w=()=>new Promise(r=>setTimeout(r,300));
+      2 | describe('s',()=>{
+    > 3 | test('A',()=>{expect(1).toBe(2)});
+        |                         ^
+      4 | test('B',async()=>{ await w(); if(M==='kill')process.kill(process.pid,'SIGKILL'); if(M==='exit')process.exit(1); if(M==='segv')process.kill(process.pid,'SIGSEGV'); if(M==='unh'){Promise.reject(new Error('stray'));setTimeout(()=>{throw new Error('stray2')},5);await w()} });
+      5 | test('C',()=>{ if(M) expect(1).toBe(3)});
+      6 | });
+
+      at Object.toBe (a.test.js:3:25)
+
+Test Suites: 1 failed, 1 of 2 total
+Tests:       1 failed, 2 passed, 3 total
+Snapshots:   0 total
+Time:        0.441 s, estimated 1 s
+Ran all test suites.

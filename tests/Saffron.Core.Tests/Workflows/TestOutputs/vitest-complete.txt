@@ -1,0 +1,28 @@
+
+ RUN  v4.1.12 js/v
+
+ ❯ a.test.mjs (3 tests | 1 failed) 307ms
+     × A 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  a.test.mjs > s > A
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ a.test.mjs:4:25
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 3 passed (4)
+   Start at  22:09:25
+   Duration  409ms (transform 21ms, setup 0ms, import 36ms, tests 308ms, environment 0ms)
+

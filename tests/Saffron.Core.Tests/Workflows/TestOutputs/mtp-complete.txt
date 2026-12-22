@@ -1,0 +1,19 @@
+Running tests from dn/mtp/bin/Debug/net11.0/mtp.dll (net11.0|x64)
+failed T.A (12ms)
+  from dn/mtp/bin/Debug/net11.0/mtp.dll (net11.0|x64)
+  Assert.Equal() Failure: Values differ
+  Expected: 1
+  Actual:   2
+    at T.A() in dn/T.cs:4
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+dn/mtp/bin/Debug/net11.0/mtp.dll (net11.0|x64) failed with 1 error(s) [+2/x1/?0] (595ms)
+Exit code: 2
+
+Test run summary: Failed!
+  total: 3
+  failed: 1
+  succeeded: 2
+  skipped: 0
+  duration: 732ms
+Test run completed with non-success exit code: 2. At least one test failed. See: https://aka.ms/testingplatform/exitcodes

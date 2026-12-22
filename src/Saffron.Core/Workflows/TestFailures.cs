@@ -49,21 +49,31 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     }
 
     /// <summary>
-    /// How many test assemblies, packages, binaries, files or runs the output reports results for: a run that reports fewer
-    /// than its baseline stopped early, and is not judged against it.
+    /// Whether <paramref name="own"/> reports results for less than <paramref name="baseline"/>: fewer suites, or fewer tests from
+    /// a runner that may lose some and not say so (issue #60). Node says nothing when a test file is killed after one of its
+    /// tests failed, nor does the testing platform when a test ends the app with its own code for a failed test.
     /// </summary>
-    public static int SuitesOf(string output)
+    public static bool RanLess(string own, string baseline)
     {
-        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(own);
+        ArgumentNullException.ThrowIfNull(baseline);
         try
         {
-            return Read(output).Suites;
+            Reading now = Read(own);
+            Reading before = Read(baseline);
+            return now.Suites < before.Suites || now.NodeTests < before.NodeTests || now.PlatformTests < before.PlatformTests;
         }
         catch (RegexMatchTimeoutException)
         {
-            return 0;
+            return true;
         }
     }
+
+    /// <summary>
+    /// How many test assemblies, packages, binaries, files or runs the output reports results for: a run that reports fewer
+    /// than its baseline stopped early, and is not judged against it (<see cref="RanLess"/>).
+    /// </summary>
+    internal static int SuitesOf(string output) => Read(output).Suites;
 
     /// <summary>Infosec LOW-1: a pattern that runs out of time reads as unknown, never as a crash or a guess.</summary>
     internal static TestFailures UnknownOnTimeout(Func<TestFailures> read)
@@ -152,9 +162,19 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
         private bool _cargoTargetsFailed;
         private bool _strayGoFail;
         private bool _goSeen;
+        private bool _goEnded;
+        private bool _cargoRunning;
+        private bool _xunitRunning;
+        private bool _platformSeen;
         private string? _jestFile;
 
         public int Suites { get; private set; }
+
+        /// <summary>How many tests node's own summary counts.</summary>
+        public int NodeTests { get; private set; }
+
+        /// <summary>How many tests the testing platform's own summary counts.</summary>
+        public int PlatformTests { get; private set; }
 
         public void Abort() => _aborted = true;
 
@@ -164,7 +184,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
 
             // Reviewer round 3, item 2: only output from the runners read here is accounted for; another runner's summary
             // means failures Saffron cannot name.
-            if (AbortMarker().IsMatch(line) || UnreadRunner().IsMatch(line))
+            if (AbortMarker().IsMatch(line) || UnreadRunner().IsMatch(line) || EndedBySignal().IsMatch(line))
             {
                 _aborted = true;
             }
@@ -189,6 +209,9 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             // Infosec round 3, C-1: Go fail text the line pattern did not read, in a Go run, may be a real fail line written
             // onto the end of a test's unterminated output. Outside a Go run it is another runner's text.
             _aborted |= _strayGoFail && _goSeen;
+
+            // Issue #60: a test binary or app that began and never printed its result was cut short.
+            _aborted |= _cargoRunning || _xunitRunning;
         }
 
         public TestFailures Failures()
@@ -224,7 +247,12 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             if (line.StartsWith("xUnit.net v3 In-Process Runner", StringComparison.Ordinal))
             {
                 _inXunitSummary = false;
+                _aborted |= _xunitRunning;
+                _xunitRunning = true;
             }
+
+            // Issue #60: the testing platform says how each app and the whole run ended; only "a test failed" is accounted for.
+            _aborted |= PlatformRunEnded().IsMatch(line) || (_platformSeen && PlatformAppEnded().IsMatch(line));
 
             if (Match(XunitFail(), line) is Match fail)
             {
@@ -241,6 +269,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             else if (line == XunitSummaryHeading)
             {
                 _inXunitSummary = true;
+                _xunitRunning = false;
             }
             else if (_inXunitSummary && Match(XunitSummary(), line) is Match summary)
             {
@@ -256,6 +285,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             }
             else if (line.StartsWith("Running tests from ", StringComparison.Ordinal))
             {
+                _platformSeen = true;
                 Suites++;
             }
             else if (line.StartsWith("Test run summary:", StringComparison.Ordinal))
@@ -265,6 +295,10 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             else if (_inTestPlatformSummary && Match(TestingPlatformCount(), line) is Match count)
             {
                 _dotnet.Counted(Number(count.Groups["failed"]));
+            }
+            else if (_inTestPlatformSummary && Match(TestingPlatformTotal(), line) is Match total)
+            {
+                PlatformTests += Number(total.Groups["total"]);
             }
             else if (_inTestPlatformSummary && line.Trim().Length == 0)
             {
@@ -328,6 +362,8 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             }
             else if (Match(JestSuites(), line) is Match suites)
             {
+                // Issue #60: a file in no count did not run (--bail). A skipped file is counted, though Jest says "2 of 3" for it too.
+                _aborted |= !AddsUp(suites);
                 Suites += Number(suites.Groups["total"]);
             }
             else if (VitestSuiteFailed().IsMatch(line))
@@ -340,33 +376,46 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             }
             else if (Match(VitestTests(), line) is Match vitestTests)
             {
+                _aborted |= !AddsUp(vitestTests);
                 _vitest.Counted(Number(vitestTests.Groups["failed"]));
             }
             else if (Match(VitestFiles(), line) is Match files)
             {
+                _aborted |= !AddsUp(files);
                 Suites += Number(files.Groups["total"]);
             }
         }
+
+        /// <summary>Whether a summary's counts, failed, passed, skipped and the rest, make up its total.</summary>
+        private static bool AddsUp(Match summary) =>
+            summary.Groups["count"].Captures.Sum(count => int.Parse(count.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture)) == Number(summary.Groups["total"]);
 
         private void TakeGo(int at, string line)
         {
             if (Match(GoFail(), line) is Match fail)
             {
+                _goEnded = false;
                 _goPending.Add((at, fail.Groups["name"].Value));
             }
             else if (line.Contains("--- FAIL: ", StringComparison.Ordinal))
             {
                 _strayGoFail = true;
             }
-            else if (GoPanic().IsMatch(line) || GoBuildFailed().IsMatch(line))
+            else if (GoPanic().IsMatch(line) || GoBuildFailed().IsMatch(line) || GoSignal().IsMatch(line))
             {
                 _aborted = true;
+            }
+            else if (GoBinaryFailed().IsMatch(line))
+            {
+                _goEnded = true;
             }
             else if (Match(GoPackageFailed(), line) is Match package)
             {
                 _goSeen = true;
                 // Each failed package names at least one failed test; its tests are the ones printed since the last package.
-                _goUnaccounted |= _goPending.Count == 0;
+                // Issue #60: a test binary that ran to its end prints FAIL after them; one a test killed or exited does not.
+                _goUnaccounted |= _goPending.Count == 0 || !_goEnded;
+                _goEnded = false;
                 _go.AddRange(_goPending.Select(entry => (entry.Line, Capped(package.Groups["package"].Value + " " + entry.Test))));
                 _goPending.Clear();
                 Suites++;
@@ -386,8 +435,18 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
             {
                 _cargo.Add(at, fail.Groups["name"].Value);
             }
+            else if (CargoRunning().IsMatch(line))
+            {
+                _aborted |= _cargoRunning;
+                _cargoRunning = true;
+            }
+            else if (CargoCrashed().IsMatch(line))
+            {
+                _aborted = true;
+            }
             else if (Match(CargoResult(), line) is Match result)
             {
+                _cargoRunning = false;
                 _cargo.Counted(Number(result.Groups["failed"]));
                 Suites++;
             }
@@ -403,6 +462,9 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
 
         private void TakeNode(int at, string line)
         {
+            // Issue #60: node names a test file itself when its process ended badly before a test in it failed.
+            _aborted |= NodeFileFailed().IsMatch(line);
+
             if (Match(NodeSpecFailed(), line) is Match spec)
             {
                 _nodeSpec.Add(at, spec.Groups["name"].Value);
@@ -420,6 +482,9 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
                     case "fail":
                         runner.Counted(value);
                         Suites++;
+                        break;
+                    case "tests":
+                        NodeTests += value;
                         break;
                     case "cancelled":
                         // A test cancelled (a timeout, a parent that failed first) has no result to compare.
@@ -454,8 +519,10 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     [GeneratedRegex(@"^FAILED \(|^\s*\d+ failing\s*$|^\d+ examples?, [1-9]\d* failures?|BUILD FAILURE|^BUILD FAILED|Tests run: \d+, Failures: (?:[1-9]|\d+, Errors: [1-9])|^\d+ tests completed, \d+ failed", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex UnreadRunner();
 
-    // pytest -x or --maxfail: "!!!! stopping after 1 failures !!!!".
-    [GeneratedRegex(@"stopping after \d+ failures?", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    // pytest's banner of exclamation marks, however it stopped: "!!!! stopping after 1 failures !!!!" (-x, --maxfail),
+    // "!!!! KeyboardInterrupt !!!!", "!!!! _pytest.outcomes.Exit: … !!!!"; its own crash, which faulthandler writes onto the
+    // end of the progress line; and an xdist worker that died, "F[gw0] node down: Not properly terminated".
+    [GeneratedRegex(@"stopping after \d+ failures?|^!+ .+ !+$|Fatal Python error: |^INTERNALERROR>|\[gw\d+\] node down: ", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex PytestStopped();
 
     // cargo --no-fail-fast's end: "error: 2 targets failed:".
@@ -468,6 +535,12 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
 
     [GeneratedRegex(@"Catastrophic failure|\[FATAL ERROR\]|[Tt]est host process crashed|Test Run Aborted|test run was aborted", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex AbortMarker();
+
+    // Issue #60: make, bash or sh saying that a program it ran was ended by a signal, or by a code of 124 or more, which it then
+    // turned into its own 1 or 2: "make: *** [Makefile:2: check] Killed", "make: *** [Makefile:2: check] Error 137",
+    // "check.sh: line 2: 4021 Killed   python3 lint.py", "Killed".
+    [GeneratedRegex(@"^(?:(?:g?make(?:\[\d+\])?: \*\*\* \[[^\]]*\] )|(?:\S.*: line \d+:\s+\d+ ))?(?:Killed|Terminated|Aborted|Hangup|Segmentation fault|Bus error|Illegal instruction|Floating point exception|Trace/breakpoint trap|Bad system call)(?:\s+\(core dumped\))?(?:\s{2,}.*|\s*)$|^g?make(?:\[\d+\])?: \*\*\* \[[^\]]*\] Error (?:12[4-9]|1[3-9]\d|2\d\d)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex EndedBySignal();
 
     // xUnit's own runner: "    Namespace.Class.Method [FAIL]", or under VSTest "[xUnit.net 00:00:00.41]     Namespace.Class.Method [FAIL]".
     [GeneratedRegex(@"^(?:\[xUnit\.net [^\]]*\]\s+|    )(?<name>[\w.`+<>]+(?:\(.*\))?) \[FAIL\]$", RegexOptions.CultureInvariant, PatternMilliseconds)]
@@ -492,6 +565,18 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     // Under "Test run summary:": "  failed: 3".
     [GeneratedRegex(@"^\s+failed: (?<failed>\d+)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex TestingPlatformCount();
+
+    // Under "Test run summary:": "  total: 5".
+    [GeneratedRegex(@"^\s+total: (?<total>\d+)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex TestingPlatformTotal();
+
+    // The testing platform's end of a run, unless it says a test failed (2): "Test run completed with non-success exit code: 3.".
+    [GeneratedRegex(@"^Test run completed with non-success exit code: (?!2\.)|^Test run summary: (?!Failed!|Passed!)", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex PlatformRunEnded();
+
+    // The same for one test app: "Exit code: 137".
+    [GeneratedRegex(@"^Exit code: (?!2\s*$)", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex PlatformAppEnded();
 
     // pytest's section banners: "==== short test summary info ====".
     [GeneratedRegex(@"^=+ .+ =+$", RegexOptions.CultureInvariant, PatternMilliseconds)]
@@ -530,8 +615,8 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     [GeneratedRegex(@"^Tests:\s+(?:(?<failed>\d+) failed)?.*\d+ total", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex JestTests();
 
-    // "Test Suites: 2 failed, 2 total".
-    [GeneratedRegex(@"^Test Suites:.*?(?<total>\d+) total", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    // "Test Suites: 2 failed, 2 total"; "1 failed, 1 skipped, 2 of 3 total" when not every file ran.
+    [GeneratedRegex(@"^Test Suites:\s+(?:(?<count>\d+) [a-z]+, )*(?:\d+ of )?(?<total>\d+) total", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex JestSuites();
 
     // Vitest: " FAIL  src/sum.test.ts > sum > adds".
@@ -542,12 +627,12 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     [GeneratedRegex(@"^\s*FAIL\s+\S+ \[ |Failed Suites \d+|Unhandled Errors", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex VitestSuiteFailed();
 
-    // "      Tests  1 failed | 1 passed (2)".
-    [GeneratedRegex(@"^\s*Tests\s{2,}(?:(?<failed>\d+) failed)?.*\(\d+\)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    // "      Tests  1 failed | 1 passed (2)", with "2 expected fail", "1 skipped" and "1 todo" when there are any.
+    [GeneratedRegex(@"^\s*Tests\s{2,}(?=(?:(?<failed>\d+) failed)?)(?:(?<count>\d+) [a-z ]+?(?: \| | (?=\()))*\((?<total>\d+)\)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex VitestTests();
 
     // " Test Files  1 failed (1)".
-    [GeneratedRegex(@"^\s*Test Files\s{2,}.*\((?<total>\d+)\)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    [GeneratedRegex(@"^\s*Test Files\s{2,}(?:(?<count>\d+) [a-z ]+?(?: \| | (?=\()))*\((?<total>\d+)\)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex VitestFiles();
 
     // Go: "--- FAIL: TestParse (0.00s)", and a subtest indented.
@@ -570,6 +655,22 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     [GeneratedRegex(@"^panic: ", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex GoPanic();
 
+    // The bare FAIL a failed test binary prints as it ends, before its package's line.
+    [GeneratedRegex(@"^FAIL\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex GoBinaryFailed();
+
+    // go test, of a test binary a signal ended: "signal: killed".
+    [GeneratedRegex(@"^signal: ", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex GoSignal();
+
+    // cargo test, as each test binary begins: "running 3 tests".
+    [GeneratedRegex(@"^running \d+ tests?\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex CargoRunning();
+
+    // cargo test, under "Caused by:", of a test binary that ended by a signal or with a code other than 101.
+    [GeneratedRegex(@"^\s*process didn't exit successfully: ", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex CargoCrashed();
+
     // cargo test: "test tests::refuses ... FAILED".
     [GeneratedRegex(@"^test (?<name>\S+) \.\.\. FAILED\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex CargoFailed();
@@ -577,6 +678,10 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     // "test result: FAILED. 1 passed; 1 failed; 0 ignored; …", one per test binary.
     [GeneratedRegex(@"^test result: (?:ok|FAILED)\. \d+ passed; (?<failed>\d+) failed;", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex CargoResult();
+
+    // node --test, of a file whose process ended badly: "  'test failed'" (spec), "  error: 'test failed'" (TAP).
+    [GeneratedRegex(@"^\s+(?:error: )?'test failed'\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    private static partial Regex NodeFileFailed();
 
     // node --test's spec reporter: "✖ refuses (0.58ms)", a subtest indented; "✖ failing tests:" has no time.
     [GeneratedRegex(@"^\s*✖ (?<name>.+?) \([\d.]+ms\)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
@@ -589,7 +694,7 @@ public sealed partial record TestFailures(IReadOnlyList<string> Names, bool Know
     [GeneratedRegex(@"\s#\s*(?:TODO|SKIP)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, PatternMilliseconds)]
     private static partial Regex TapDirective();
 
-    // node's summary: "ℹ fail 3" (spec) or "# fail 3" (TAP); "cancelled" likewise.
-    [GeneratedRegex(@"^(?<mark>ℹ|#) (?<what>fail|cancelled) (?<n>\d+)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
+    // node's summary: "ℹ fail 3" (spec) or "# fail 3" (TAP); "tests" and "cancelled" likewise.
+    [GeneratedRegex(@"^(?<mark>ℹ|#) (?<what>tests|fail|cancelled) (?<n>\d+)\s*$", RegexOptions.CultureInvariant, PatternMilliseconds)]
     private static partial Regex NodeCount();
 }

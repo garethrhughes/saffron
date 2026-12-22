@@ -55,4 +55,6 @@ sandbox process's own code, and a line the command's shell wrote from its EXIT t
 - So point 6 narrows a false "did not start"; it does not close it. A command that writes the sandbox's words and also kills the outer
   shell leaves no status line and still reads as refused, although it ran.
 - Not changed: Saffron started under `nohup` passes the ignored SIGHUP to commands, as any program does.
-- Not changed: a check with a real non-zero status, a signal's included, is still judged against its baseline by 0069's rules.
+- Not changed here: a check with a real non-zero status is still judged against its baseline by 0069's rules. Since
+  [0069's amendment 3](0069-workflow-loops-escape-when-stuck.md#amendment-3-accepted-on-record-2026-12-22-a-check-that-was-cut-short-is-never-judged-as-0)
+  a signal's status never judges as 0 (issue #60).

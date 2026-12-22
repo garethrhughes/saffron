@@ -40,11 +40,11 @@ public sealed class RunStepOutputTests
 
     // --- Feature 0028, AC-2 and AC-3: failures, and a check judged against a baseline
 
-    private const string TwoFail = "--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\tdemo\t0.01s\n";
+    private const string TwoFail = "--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\nFAIL\tdemo\t0.01s\n";
 
-    private const string FailB = "--- FAIL: TestB (0.00s)\nFAIL\tdemo\t0.01s\n";
+    private const string FailB = "--- FAIL: TestB (0.00s)\nFAIL\nFAIL\tdemo\t0.01s\n";
 
-    private const string FailA = "--- FAIL: TestA (0.00s)\nFAIL\tdemo\t0.01s\n";
+    private const string FailA = "--- FAIL: TestA (0.00s)\nFAIL\nFAIL\tdemo\t0.01s\n";
 
     [Fact]
     public void A_run_step_names_the_failing_tests_its_output_gives()
@@ -134,10 +134,88 @@ public sealed class RunStepOutputTests
     [Fact]
     public void A_stored_run_output_from_before_failures_reads_as_failures_unknown()
     {
-        JsonElement old = JsonElement.Parse("""{"exit_code":1,"summary":"Exited 1.","output":"--- FAIL: TestA (0.00s)\nFAIL\tdemo\t0.01s\n"}""");
+        JsonElement old = JsonElement.Parse("""{"exit_code":1,"summary":"Exited 1.","output":"--- FAIL: TestA (0.00s)\nFAIL\nFAIL\tdemo\t0.01s\n"}""");
 
         RunStepOutput.WithBaseline(RunStepOutput.Of(1, "Exited 1.", FailA), old).GetProperty("new_exit_code").GetInt32().ShouldBe(1);
     }
+
+    // --- Issue #60 (ADR 0069, amendment 3): a check that may not have run to its end is never judged as 0
+
+    [Theory]
+    [InlineData(124)]
+    [InlineData(125)]
+    [InlineData(126)]
+    [InlineData(127)]
+    [InlineData(128)]
+    [InlineData(137)]
+    [InlineData(139)]
+    [InlineData(143)]
+    [InlineData(255)]
+    public void An_exit_code_no_runner_uses_for_a_failed_test_is_never_judged_as_0(int exitCode)
+    {
+        // The issue's live cases: pytest reports its known failure and count, then the shell or a later stage is killed (137),
+        // pytest itself crashes as it exits (139), or timeout stops what followed (124).
+        JudgedAgainst(exitCode, Sample("pytest-known-failure"), Sample("pytest-known-failure")).ShouldBe(exitCode);
+    }
+
+    [Theory]
+    [InlineData("go-two-packages", 1)]
+    [InlineData("go-verbose", 1)]
+    [InlineData("cargo-no-fail-fast", 101)]
+    [InlineData("node-complete", 1)]
+    [InlineData("node-spec", 1)]
+    [InlineData("node-tap", 1)]
+    [InlineData("pytest-known-failure", 1)]
+    [InlineData("pytest-verbose", 1)]
+    [InlineData("jest-two-files", 1)]
+    [InlineData("vitest-complete", 1)]
+    [InlineData("mtp-complete", 2)]
+    [InlineData("xunit-v3-mtp", 2)]
+    [InlineData("xunit-v3-in-process", 1)]
+    [InlineData("pytest-known-failure", 123)]
+    public void A_check_that_ran_to_its_end_with_only_known_failures_is_judged_as_0(string sample, int exitCode)
+    {
+        JudgedAgainst(exitCode, Sample(sample), Sample(sample)).ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_go_package_whose_test_was_killed_is_not_judged_as_0()
+    {
+        // The issue's worse case: TestA is known, TestB kills the process, and TestC's new failure never ran. Go exits 1.
+        const string Complete = "--- FAIL: TestA (0.00s)\n    a_test.go:3: known\nFAIL\nFAIL\tdemo\t0.002s\nFAIL\n";
+
+        JudgedAgainst(1, Sample("go-killed"), Complete).ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_node_run_that_reports_fewer_tests_than_its_baseline_is_not_judged_as_0()
+    {
+        // Node says nothing when a test file is killed after one of its tests failed; only its count of tests is lower.
+        JudgedAgainst(1, Sample("node-killed"), Sample("node-complete")).ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_testing_platform_run_that_reports_fewer_tests_than_its_baseline_is_not_judged_as_0()
+    {
+        // A test that calls Environment.Exit(2) ends the app with the code that means "a test failed".
+        string complete = Sample("mtp-exited").Replace("  total: 2", "  total: 3", StringComparison.Ordinal);
+
+        JudgedAgainst(2, Sample("mtp-exited"), complete).ShouldBe(2);
+    }
+
+    [Fact]
+    public void More_tests_in_one_runner_do_not_make_up_for_fewer_in_another()
+    {
+        string own = Sample("node-killed") + Sample("mtp-complete").Replace("  total: 3", "  total: 9", StringComparison.Ordinal);
+
+        JudgedAgainst(1, own, Sample("node-complete") + Sample("mtp-complete")).ShouldBe(1);
+    }
+
+    private static string Sample(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Workflows", "TestOutputs", name + ".txt"));
+
+    /// <summary>The <c>new_exit_code</c> of a check with this output, against a baseline that exited 1 with the other.</summary>
+    private static int JudgedAgainst(int exitCode, string own, string baseline) =>
+        RunStepOutput.WithBaseline(RunStepOutput.Of(exitCode, "Exited.", own), RunStepOutput.Of(1, "Exited 1.", baseline)).GetProperty("new_exit_code").GetInt32();
 
     // --- Feature 0028, round 2: a pass is never guessed from partial output
 

@@ -235,13 +235,13 @@ public sealed class TestFailuresTests
     public void A_go_package_that_failed_with_no_failed_test_is_unknown()
     {
         // TestMain exited non-zero, or a test called os.Exit: the package failed and named no test.
-        TestFailures.Of(1, "--- FAIL: TestA (0.00s)\nFAIL\texample.com/a\t0.01s\nFAIL\texample.com/b\t0.01s\nFAIL\n").ShouldBe(Unknown, Comparer.Instance);
+        TestFailures.Of(1, "--- FAIL: TestA (0.00s)\nFAIL\nFAIL\texample.com/a\t0.01s\nFAIL\nFAIL\texample.com/b\t0.01s\nFAIL\n").ShouldBe(Unknown, Comparer.Instance);
     }
 
     [Fact]
     public void A_go_failed_test_in_a_package_that_passed_is_unknown()
     {
-        TestFailures.Of(1, "--- FAIL: TestFake (0.00s)\nok  \texample.com/b\t0.01s\n--- FAIL: TestA (0.00s)\nFAIL\texample.com/a\t0.01s\nFAIL\n").ShouldBe(Unknown, Comparer.Instance);
+        TestFailures.Of(1, "--- FAIL: TestFake (0.00s)\nok  \texample.com/b\t0.01s\n--- FAIL: TestA (0.00s)\nFAIL\nFAIL\texample.com/a\t0.01s\nFAIL\n").ShouldBe(Unknown, Comparer.Instance);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class TestFailuresTests
     public void A_go_fail_line_that_is_not_at_the_start_of_its_line_is_unknown()
     {
         // Infosec round 2, item 6: a line drawn over by a carriage return or a cursor sequence, which the cleaned output hides.
-        TestFailures.Of(1, "--- FAIL: TestA (0.00s)\nhidden\r--- FAIL: TestB (0.00s)\nFAIL\texample.com/a\t0.01s\n").ShouldBe(Unknown, Comparer.Instance);
+        TestFailures.Of(1, "--- FAIL: TestA (0.00s)\nhidden\r--- FAIL: TestB (0.00s)\nFAIL\nFAIL\texample.com/a\t0.01s\n").ShouldBe(Unknown, Comparer.Instance);
     }
 
     [Fact]
@@ -312,7 +312,7 @@ public sealed class TestFailuresTests
     public void A_go_fail_line_after_a_tests_unterminated_output_is_unknown()
     {
         // Infosec round 3, C-1: Go wrote its fail line onto the end of a test's own output, so the line patterns miss it.
-        string output = "--- FAIL: TestA (0.00s)\nprinted without a line end--- FAIL: TestB (0.00s)\nFAIL\texample.com/a\t0.01s\nFAIL\n";
+        string output = "--- FAIL: TestA (0.00s)\nprinted without a line end--- FAIL: TestB (0.00s)\nFAIL\nFAIL\texample.com/a\t0.01s\nFAIL\n";
 
         TestFailures.Of(1, output).ShouldBe(Unknown, Comparer.Instance);
     }
@@ -367,6 +367,128 @@ public sealed class TestFailuresTests
         "gradle" => "ParserTest > refuses() FAILED\n\n3 tests completed, 1 failed\n\nFAILURE: Build failed with an exception.\n\nBUILD FAILED in 2s\n",
         _ => throw new ArgumentOutOfRangeException(nameof(runner)),
     };
+
+    // --- Issue #60: a run that was cut short, as each runner says it (samples recorded from the runners)
+
+    [Theory]
+    [InlineData("go-killed")]
+    [InlineData("go-exited")]
+    [InlineData("node-file-killed-spec")]
+    [InlineData("node-file-killed-tap")]
+    [InlineData("pytest-exit-called")]
+    [InlineData("pytest-interrupted")]
+    [InlineData("pytest-worker-lost")]
+    [InlineData("jest-bailed")]
+    [InlineData("jest-worker-lost")]
+    [InlineData("vitest-bailed")]
+    [InlineData("vitest-worker-lost")]
+    [InlineData("mtp-killed")]
+    public void A_run_that_was_cut_short_is_unknown(string sample)
+    {
+        TestFailures.Of(1, Sample(sample)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("pytest-then-make-killed")]
+    [InlineData("pytest-then-bash-killed")]
+    [InlineData("pytest-then-sh-killed")]
+    public void A_program_that_make_or_a_shell_says_a_signal_ended_makes_the_run_unknown(string sample)
+    {
+        // The stage after the tests was killed, and the wrapper turned its 137 into an ordinary 1 or 2.
+        TestFailures.Of(2, Sample(sample)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("make: *** [Makefile:4: s] Segmentation fault (core dumped)", false)]
+    [InlineData("make[1]: *** [Makefile:6: e] Error 139", false)]
+    [InlineData("make: *** [Makefile:6: e] Error 127", false)]
+    [InlineData("Segmentation fault (core dumped)", false)]
+    [InlineData("check.sh: line 2: 3750889 Aborted                 (core dumped) python3 lint.py", false)]
+    [InlineData("make: *** [Makefile:8: n] Error 1", true)]
+    [InlineData("make: *** [Makefile:10: m] Error 2", true)]
+    [InlineData("make: *** [Makefile:10: test] Error 101", true)]
+    [InlineData("the worker was Killed by the test, as it should be", true)]
+    public void Only_a_wrappers_own_line_about_a_signal_counts(string line, bool known)
+    {
+        TestFailures.Of(2, Sample("pytest-known-failure") + line + "\n").Known.ShouldBe(known);
+    }
+
+    [Theory]
+    [InlineData("cargo-aborted", "")]
+    [InlineData("cargo-aborted", "running 3 tests\n")]
+    [InlineData("cargo-exited-101", "")]
+    public void A_cargo_test_binary_that_ended_before_its_result_is_unknown(string sample, string without)
+    {
+        // Beside another binary's known failure, which its own count accounts for. An exit code of 101 has no "Caused by".
+        string output = Sample(sample);
+        output = without.Length == 0 ? output : output.Replace(without, string.Empty, StringComparison.Ordinal);
+
+        TestFailures.Of(101, Cargo("test tests::refuses ... FAILED") + output).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_go_run_killed_after_another_run_ended_is_unknown()
+    {
+        // The FAIL that ends the first go test is not the second package's.
+        TestFailures.Of(1, Sample("go-two-packages") + Sample("go-exited")).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void An_xunit_test_app_that_ended_before_its_summary_is_unknown()
+    {
+        // A check that runs its test apps in turn: the last one was killed before it named a failure.
+        const string Killed = "xUnit.net v3 In-Process Runner v4.0.3+384aa7f0b4 (64-bit .NET 11.0.0)\n  Starting:    B.Tests\n";
+
+        TestFailures.Of(1, Sample("xunit-v3-in-process") + Killed).ShouldBe(Unknown, Comparer.Instance);
+        TestFailures.Of(1, Killed + Sample("xunit-v3-in-process")).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("Exit code: 2", "Exit code: 8")]
+    [InlineData("non-success exit code: 2.", "non-success exit code: 3.")]
+    [InlineData("Test run summary: Failed!", "Test run summary: Aborted!")]
+    public void A_testing_platform_app_that_did_not_end_with_failed_tests_is_unknown(string from, string to)
+    {
+        string output = Sample("mtp-complete");
+        output.ShouldContain(from);
+
+        TestFailures.Of(2, output.Replace(from, to, StringComparison.Ordinal)).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Fact]
+    public void A_last_cargo_test_binary_with_no_result_is_unknown()
+    {
+        TestFailures.Of(101, Cargo("test tests::refuses ... FAILED") + "running 3 tests\n").ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("FFatal Python error: Segmentation fault")]
+    [InlineData("INTERNALERROR> Traceback (most recent call last):")]
+    public void A_pytest_process_that_crashed_is_unknown(string line)
+    {
+        // faulthandler writes onto the end of the progress line.
+        TestFailures.Of(1, line + "\n" + Sample("pytest-known-failure")).ShouldBe(Unknown, Comparer.Instance);
+    }
+
+    [Theory]
+    [InlineData("Test Suites: 1 failed, 1 skipped, 2 total")]
+    [InlineData("Test Suites: 1 failed, 1 skipped, 1 passed, 2 of 3 total")]
+    public void A_jest_run_with_a_skipped_file_ran_to_its_end(string suites)
+    {
+        // Jest prints "2 of 3 total" for a skipped file too: only a file that is in no count did not run.
+        string output = Sample("jest-two-files").Replace("Test Suites: 2 failed, 2 total", suites, StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).Known.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_vitest_run_with_skipped_todo_and_expected_failures_ran_to_its_end()
+    {
+        string output = Sample("vitest-complete").Replace(
+            "1 failed | 3 passed (4)", "1 failed | 3 passed | 2 expected fail | 1 skipped | 1 todo (8)", StringComparison.Ordinal);
+
+        TestFailures.Of(1, output).ShouldBe(Known("a.test.mjs > s > A"), Comparer.Instance);
+    }
 
     // --- Exit codes, cleaning and limits
 
