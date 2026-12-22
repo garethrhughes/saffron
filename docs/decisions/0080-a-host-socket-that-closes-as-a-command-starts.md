@@ -51,4 +51,7 @@ The mounts, the seccomp rules, the registry list and the time limits are unchang
 - A program that opens and closes sockets without end can still refuse a command, after 10 starts, and says so.
 - Not changed: when a covered socket in the *working* folder closes in that moment, bwrap can make the place itself, and an empty file
   is left there.
+- Not changed, found while measuring: a socket bound by a relative name refuses every command while it is open (R-077). A run with the
+  network shares the host's network, so its sockets are in the host's list, and Saffron's own network self-test binds one such name
+  (`.saffron-self-test-<pid>.sock`). Another command that starts in that moment is refused with `host_socket_unsafe`.
 - Not proven: the self-test's timeout has not been seen on a real machine; it is tested with a script that never ends.
