@@ -239,6 +239,10 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't push. {ProgramWayOut}",
             Contracts.Commits.PushRefusal.ProgramLeftOut => ProgramNotFound + " Nothing was pushed.",
             Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push.",
+            Contracts.Commits.PushRefusal.LfsAddressChanged when refused.LfsHost is string host =>
+                $"This project's .lfsconfig, changed in this thread, sends large files to {Visible(host)}, so Saffron won't push. If that's right, push from a terminal; if not, undo the change to .lfsconfig.",
+            Contracts.Commits.PushRefusal.LfsAddressChanged =>
+                "This project's .lfsconfig sends large files to an address Saffron can't read or compare with this thread's start, so Saffron won't push. If that's right, push from a terminal; if not, undo any change to .lfsconfig.",
             Contracts.Commits.PushRefusal.DestinationChanged => "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.",
             _ => "Git didn't push.",
         };

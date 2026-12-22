@@ -47,6 +47,12 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
     /// </summary>
     public IReadOnlyList<ConfigEntry> FilterPrograms { get; init; } = [];
 
+    /// <summary>
+    /// The keys, <c>lfs.url</c> and <c>lfs.pushurl</c> and a remote's <c>lfsurl</c> and <c>lfspushurl</c>, that some file git reads for itself gives
+    /// a value (not Saffron's command line): git-lfs takes them before the project's own <c>.lfsconfig</c>.
+    /// </summary>
+    public IReadOnlySet<string> LfsAddressKeys { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>The repository's own scopes define one of those hooks: never so in a snapshot store, which is Saffron's (issue #48).</summary>
     public bool RepositoryHasConfigHooks { get; init; }
 }
@@ -77,6 +83,9 @@ public static class GitConfigScan
     private static readonly HashSet<string> RepositoryScopes = new(StringComparer.Ordinal) { "local", "worktree" };
     private static readonly HashSet<string> UserScopes = new(StringComparer.Ordinal) { "system", "global" };
 
+    /// <summary>How the keys end that say where git-lfs sends files; git prints section and variable in lower case.</summary>
+    private static readonly string[] LfsAddressEnds = ["lfs.url", "lfs.pushurl", ".lfsurl", ".lfspushurl"];
+
     /// <summary>The variables of a filter driver that name a program.</summary>
     internal static readonly string[] FilterVariables = ["clean", "smudge", "process"];
 
@@ -105,6 +114,14 @@ public static class GitConfigScan
         return entries;
     }
 
+    /// <summary>A listing with neither scopes nor origins (<see cref="GitCommands.ConfigFile"/>): each key, and its value when it has one.</summary>
+    public static IEnumerable<KeyValuePair<string, string?>> PlainEntries(byte[] output) =>
+        Encoding.UTF8.GetString(output).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(entry =>
+        {
+            int newline = entry.IndexOf('\n', StringComparison.Ordinal);
+            return new KeyValuePair<string, string?>(newline < 0 ? entry : entry[..newline], newline < 0 ? null : entry[(newline + 1)..]);
+        });
+
     public static ConfigFacts Parse(IReadOnlyList<ConfigEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -119,10 +136,16 @@ public static class GitConfigScan
         bool repositoryHooks = false;
         List<string> hookCommands = [];
         List<ConfigEntry> filterPrograms = [];
+        HashSet<string> lfsAddresses = new(StringComparer.Ordinal);
         foreach (ConfigEntry entry in entries)
         {
             (string scope, _, string key, string? value) = entry;
             bool repository = RepositoryScopes.Contains(scope);
+            if (scope != CommandScope && !string.IsNullOrEmpty(value) && LfsAddressEnds.Any(end => key.EndsWith(end, StringComparison.Ordinal)))
+            {
+                lfsAddresses.Add(key);
+            }
+
             if (scope != CommandScope && key.StartsWith(HookPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 configHooks = true;
@@ -187,6 +210,7 @@ public static class GitConfigScan
             HasConfigHooks = configHooks,
             HookCommands = hookCommands,
             FilterPrograms = filterPrograms,
+            LfsAddressKeys = lfsAddresses,
             RepositoryHasConfigHooks = repositoryHooks,
         };
     }

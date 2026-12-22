@@ -34,6 +34,7 @@ public sealed class RefusalCodeTests
     [InlineData(PushCodes.ConfigurationInTree, PushRefusal.ConfigurationInTree)]
     [InlineData(PushCodes.ProgramInTree, PushRefusal.ProgramInTree)]
     [InlineData(PushCodes.ProgramLeftOut, PushRefusal.ProgramLeftOut)]
+    [InlineData(PushCodes.LfsAddressChanged, PushRefusal.LfsAddressChanged)]
     [InlineData(PushCodes.HooksChanged, PushRefusal.HooksChanged)]
     public void A_push_git_was_not_run_for_keeps_its_reason(string code, PushRefusal reason)
     {

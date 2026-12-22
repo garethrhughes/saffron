@@ -517,6 +517,9 @@ public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, P
 {
     /// <summary>For <c>ProgramInTree</c>: the git configuration key that names the program (<c>filter.x.clean</c>), never its value. Safe to draw.</summary>
     public string? Setting { get; init; }
+
+    /// <summary>For <see cref="PushRefusal.LfsAddressChanged"/>: the host the large files would go to, alone; null when there is none to name. Safe to draw.</summary>
+    public string? LfsHost { get; init; }
 }
 
 /// <summary>A push the thread made: the row "Pushed to origin as saffron/…" (DQ-245) and the panel's pushed state.</summary>
@@ -582,6 +585,9 @@ public enum PushRefusal
 
     /// <summary>Where the push goes changed while it was being made: another host or repository (issue #47).</summary>
     DestinationChanged,
+
+    /// <summary>The project's <c>.lfsconfig</c>, changed in this thread, sends large files to an address: see <see cref="PushRefused.LfsHost"/>.</summary>
+    LfsAddressChanged,
 
     /// <summary>Git refused for another reason, a <c>pre-push</c> hook among them: <see cref="PushRefused.GitReason"/> says why.</summary>
     Failed,

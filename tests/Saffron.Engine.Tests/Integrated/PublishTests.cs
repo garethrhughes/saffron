@@ -666,6 +666,55 @@ public sealed class PublishTests : IAsyncDisposable
         File.Exists(Path.Combine(_world.Markers, "tracked-pre-push")).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Where_large_files_go_is_compared_with_the_threads_base_commit_or_first_snapshot(bool inWorktree, bool agentChangesIt)
+    {
+        // ADR 0075, amendment 5. A checkout's own uncommitted file is the user's: only the first snapshot knows it.
+        _world.MakeRepository();
+        File.WriteAllText(Path.Combine(_world.Repository, ".lfsconfig"), "[lfs]\n\turl = https://committed.invalid/a\n");
+        _world.Commit("large files");
+        if (!inWorktree)
+        {
+            File.WriteAllText(Path.Combine(_world.Repository, ".lfsconfig"), "[lfs]\n\turl = https://mine.invalid/a\n");
+        }
+
+        AddRemote();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n");
+            if (agentChangesIt)
+            {
+                File.WriteAllText(Path.Combine(folder, ".lfsconfig"), "[lfs]\n\turl = https://agent.invalid/a\n");
+            }
+        }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartAsync(inWorktree ? null : SnapshotWorld.Checkout);
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+        }
+
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        if (agentChangesIt)
+        {
+            committed.Push.ShouldBe(new PushRefused(PushRefusal.LfsAddressChanged) { LfsHost = "agent.invalid" });
+        }
+        else
+        {
+            committed.Push.ShouldBeOfType<BranchPushed>();
+        }
+    }
+
     [Fact]
     public async Task The_hooks_folder_as_the_thread_started_reaches_the_push_and_a_changed_one_refuses_it()
     {

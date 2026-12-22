@@ -136,6 +136,11 @@ public sealed partial class GitTool
             return (PushRefused(hooksRefused == CommitCodes.HooksChanged ? PushCodes.HooksChanged : PushCodes.RepositoryUnsupported), false);
         }
 
+        if (options.RunHooks && await LfsAddressRefusedAsync(git, place, now.Remote, config!, options.LfsBaseline, cancellationToken).ConfigureAwait(false) is { } elsewhere)
+        {
+            return (elsewhere, false);
+        }
+
         bool hooksRan = options.RunHooks && PrePushRuns(config!.HooksPath, place);
         GitRun pushed = await _runner.RunAsync(
             git, "push", GitCommands.Push(place.GitDirectory, place.WorkTree, now.Remote, now.Branch, now.DestinationBranch, options.RunHooks, now.SetsUpstream),

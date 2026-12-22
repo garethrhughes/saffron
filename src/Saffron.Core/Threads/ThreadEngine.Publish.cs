@@ -181,13 +181,14 @@ internal sealed partial class ThreadEngine
             }
 
             string remote = HiddenCharacters.Replace(destination.Remote);
-            GitPushOutcome outcome = await git.PushAsync(place, destination, new PushOptions(answer == HooksAnswer.Run, looked.History?.HooksBaseline), cancellationToken).ConfigureAwait(false);
+            PushOptions options = new(answer == HooksAnswer.Run, looked.History?.HooksBaseline) { LfsBaseline = StartOf(entry, looked) };
+            GitPushOutcome outcome = await git.PushAsync(place, destination, options, cancellationToken).ConfigureAwait(false);
             long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
             if (outcome is not GitPushed pushed)
             {
                 GitPushRefused refused = (GitPushRefused)outcome;
                 PushNotMade(logger, refused.Code, remote, answer == HooksAnswer.Run, milliseconds);
-                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting };
+                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, LfsHost = refused.LfsHost };
             }
 
             PushMade made = await RecordPushAsync(entry, pushed).ConfigureAwait(false);
@@ -208,6 +209,21 @@ internal sealed partial class ThreadEngine
         {
             PushNotMade(logger, CodeOf(reason), remote: string.Empty, hooksRan: false, (long)time.GetElapsedTime(started).TotalMilliseconds);
             return new PushRefused(reason);
+        }
+    }
+
+    /// <summary>The project as the thread found it: a worktree's base commit, or a checkout's first snapshot, the user's own uncommitted files with it. Null when not recorded.</summary>
+    private static ConfigBaseline? StartOf(ThreadEntry entry, Looked looked)
+    {
+        if (looked.Workspace is { Kind: WorkspaceKind.Worktree } worktree)
+        {
+            return worktree is { CommonDirectory: string common, BaseCommit: string from } ? new ConfigBaseline(common, from) : null;
+        }
+
+        lock (entry.Gate)
+        {
+            SnapshotRecord? first = entry.Snapshots.MinBy(row => row.N);
+            return first is { Kind: SnapshotKinds.Baseline } ? new ConfigBaseline(looked.Place!.StoreDirectory, first.CommitId) : null;
         }
     }
 
@@ -565,6 +581,7 @@ internal sealed partial class ThreadEngine
         PushCodes.ProgramInTree => PushRefusal.ProgramInTree,
         PushCodes.ProgramLeftOut => PushRefusal.ProgramLeftOut,
         PushCodes.DestinationChanged => PushRefusal.DestinationChanged,
+        PushCodes.LfsAddressChanged => PushRefusal.LfsAddressChanged,
         _ => PushRefusal.Failed,
     };
 

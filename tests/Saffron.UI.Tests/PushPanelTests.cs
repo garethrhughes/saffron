@@ -253,6 +253,12 @@ public sealed class PushPanelTests : IDisposable
     }
 
     [Theory]
+    [InlineData("lfs.example.invalid", "This project's .lfsconfig, changed in this thread, sends large files to lfs.example.invalid, so Saffron won't push. If that's right, push from a terminal; if not, undo the change to .lfsconfig.")]
+    [InlineData(null, "This project's .lfsconfig sends large files to an address Saffron can't read or compare with this thread's start, so Saffron won't push. If that's right, push from a terminal; if not, undo any change to .lfsconfig.")]
+    public void A_push_refused_for_where_large_files_go_names_the_host_and_the_way_out(string? host, string line) =>
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.LfsAddressChanged) { LfsHost = host }).ShouldBe(line);
+
+    [Theory]
     [InlineData(PushRefusal.NothingToPush, null, "There's nothing to push: the remote has this branch as it is.", "")]
     [InlineData(PushRefusal.BranchMoved, null, "The branch moved since you looked. Check it, then push again.", "")]
     [InlineData(PushRefusal.ProgramLeftOut, "cannot run ssh", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Nothing was pushed.", "cannot run ssh")]

@@ -153,7 +153,17 @@ public static class PushUnavailableCodes
 /// <see cref="HooksFacts.Fingerprint"/> as it was when the thread started, as for the commit: with <paramref name="RunHooks"/>, a hooks
 /// folder inside the work tree runs only while it is as it was then. Null when not recorded: such a folder's hooks do not run.
 /// </param>
-public sealed record PushOptions(bool RunHooks, string? HooksBaseline = null);
+public sealed record PushOptions(bool RunHooks, string? HooksBaseline = null)
+{
+    /// <summary>
+    /// The thread's base commit, or a My checkout thread's first snapshot: with <paramref name="RunHooks"/>, a <c>.lfsconfig</c> that chooses
+    /// where large files go must be as it was then. Null when not known: one that chooses refuses the push.
+    /// </summary>
+    public ConfigBaseline? LfsBaseline { get; init; }
+}
+
+/// <summary>A commit to read a file of the project from, and the git folder that holds it: the repository's or a thread's snapshot store.</summary>
+public sealed record ConfigBaseline(string GitDirectory, string Commit);
 
 /// <summary>What Saffron's push came to (feature 0035, AC-6).</summary>
 public abstract record GitPushOutcome;
@@ -188,6 +198,9 @@ public sealed record GitPushed(string Remote, string Branch, string DestinationB
 /// </param>
 public sealed record GitPushRefused(string Code, string? Reason) : GitPushOutcome
 {
+    /// <summary>For <see cref="PushCodes.LfsAddressChanged"/>: the host alone; null when it has none to name. Never logged.</summary>
+    public string? LfsHost { get; init; }
+
     /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
     public string? Setting { get; init; }
 }
@@ -221,6 +234,12 @@ public static class PushCodes
 
     /// <summary>The push would go somewhere else than the destination handed in: another host, repository or number of push URLs (issue #47).</summary>
     public const string DestinationChanged = "destination_changed";
+
+    /// <summary>
+    /// With hooks set to run, the project's <c>.lfsconfig</c> chooses where git-lfs sends large files and is not as it was at the thread's
+    /// base, or reads another file, or cannot be read: git was not run.
+    /// </summary>
+    public const string LfsAddressChanged = "lfs_address_changed";
 
     /// <summary>As <see cref="PushUnavailableCodes.ConfigurationInTree"/>.</summary>
     public const string ConfigurationInTree = "configuration_in_tree";
