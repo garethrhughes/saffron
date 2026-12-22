@@ -58,6 +58,17 @@ internal sealed partial class ThreadEngine
         }
 
         PendingApproval? pending;
+        lock (entry.Gate)
+        {
+            pending = entry.Pending.Find(waiting => waiting.RequestSeq == requestSeq);
+        }
+
+        if (pending is null || !await pending.Saved.Task.WaitAsync(cancellationToken).ConfigureAwait(false))
+        {
+            // Issue #55: a request the store refused is nobody's to answer; the user can have been quicker than the store.
+            return AnswerResult.NotPending;
+        }
+
         PermissionDecision decision;
         string? notification;
         ThreadRow? row = null;
@@ -67,13 +78,11 @@ internal sealed partial class ThreadEngine
         string scope;
         using (entry.Enter())
         {
-            pending = entry.Pending.Find(waiting => waiting.RequestSeq == requestSeq);
-            if (pending is null || entry.Deleted)
+            if (entry.Deleted || !entry.Pending.Remove(pending))
             {
                 return AnswerResult.NotPending;
             }
 
-            entry.Pending.Remove(pending);
             bool allowed = answer != ApprovalAnswer.Deny;
             string? kept = allowed || string.IsNullOrWhiteSpace(note) ? null : note;
             if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.Exact && pending.Command is string exact)
@@ -509,10 +518,11 @@ internal sealed partial class ThreadEngine
         }
         catch when (pending is not null)
         {
-            PutBackNotification(entry, owed, pending);
+            await TakeBackRequestAsync(entry, turn, pending, owed, moved: row is not null).ConfigureAwait(false);
             throw;
         }
 
+        pending?.Saved.TrySetResult(true);
         if (pending is null)
         {
             bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
@@ -523,6 +533,56 @@ internal sealed partial class ThreadEngine
         PermissionRequested(logger, loggedTool, evaluation.Rule, pending.Offer.Kind);
         await NotifyAsync(entry, owed).ConfigureAwait(false);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Issue #55: a request the store refused waits for nobody. The caller's exception ends the agent's call, so nothing runs; here
+    /// its card goes, its row reads denied, and the thread works on unless another request still waits. No decision is written for it, as
+    /// the log holds no request.
+    /// </summary>
+    /// <param name="moved">This request is what moved the thread to <c>needs_you</c>: the store refused that change with it, so nothing is written to undo it.</param>
+    private async Task TakeBackRequestAsync(ThreadEntry entry, ActiveTurn turn, PendingApproval refused, OwedNotification owed, bool moved)
+    {
+        ThreadRow? row = null;
+        ValueTask written = ValueTask.CompletedTask;
+        using (entry.Enter())
+        {
+            entry.Pending.Remove(refused);
+
+            // Once its turn is over the thread's state and rows are the end's, or the next turn's: a gate can be asking by now.
+            if (entry.Turn == turn)
+            {
+                entry.Decisions.Remove(refused.CallId);
+                entry.DeniedTails[refused.CallId] = PermissionMessages.RequestNotSaved;
+                PostWaitingRow(entry, refused.CallSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved);
+                List<WriteOp> ops = [];
+                row = BackToWorkingIfNoneWait(entry, ops);
+                PostCard(entry);
+                if (row is not null && !moved)
+                {
+                    written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+                }
+            }
+
+            owed = PutBackNotification(entry, owed);
+        }
+
+        refused.Saved.TrySetResult(false);
+        DropNotification(entry, owed);
+        if (row is not null)
+        {
+            catalog.RowChanged(entry);
+        }
+
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or System.Threading.Channels.ChannelClosedException)
+        {
+            // The caller is already told of the write before it.
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+        }
     }
 
     /// <summary>

@@ -68,6 +68,12 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     public Providers.ToolEffect Effect { get; } = effect;
 
     public TaskCompletionSource<PermissionDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Whether the store took the request, once it has said (issue #55). The card is up before that, so an answer waits for it: one to a
+    /// request that was never saved is not taken.
+    /// </summary>
+    public TaskCompletionSource<bool> Saved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>

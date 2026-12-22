@@ -96,21 +96,18 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// A command's request was never stored. While an earlier request still waits, its notification stays the thread's own;
-    /// otherwise as <see cref="DropNotification"/>.
+    /// A command's request was never stored, and is off the thread. While another request still waits, what this one replaced stays the
+    /// thread's own; what is returned is left for <see cref="DropNotification"/>. Under the thread's lock.
     /// </summary>
-    private void PutBackNotification(ThreadEntry entry, OwedNotification owed, PendingApproval refused)
+    private static OwedNotification PutBackNotification(ThreadEntry entry, OwedNotification owed)
     {
-        using (entry.Enter())
+        if (owed.Replaces is null || entry.Notification != owed.Id || entry.Pending.Count == 0)
         {
-            if (owed.Replaces is not null && entry.Notification == owed.Id && entry.Pending.Any(waiting => waiting != refused))
-            {
-                entry.Notification = owed.Replaces;
-                owed = default;
-            }
+            return owed;
         }
 
-        DropNotification(entry, owed);
+        entry.Notification = owed.Replaces;
+        return default;
     }
 
     /// <param name="title">The thread's short title; null while it has only its first line, which is task text (PIA 0006).</param>
