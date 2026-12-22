@@ -472,7 +472,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
     }
 
-    public ThreadRepositories NewRepositories() => new OwnRepositories(logger, GitLimits.MostOwnEntries);
+    public ThreadRepositories NewRepositories() => new OwnRepositories(logger, GitLimits.MostOwnEntries, TimeProvider.System);
 
     /// <summary>Every git folder, <c>.git</c> file and repository in the working folder now, one inside another too, met as before a command.</summary>
     private HashSet<string> PlacesIn(string work, IReadOnlyList<string> readOnly, IReadOnlyList<string> unseen, IReadOnlyList<string> covered)

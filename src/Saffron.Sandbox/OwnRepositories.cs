@@ -18,7 +18,8 @@ namespace Saffron.Sandbox;
 /// </para>
 /// </summary>
 /// <param name="mostEntries">The most entries looked at after a command, in all its places together.</param>
-internal sealed partial class OwnRepositories(ILogger logger, int mostEntries) : ThreadRepositories
+/// <param name="time">The clock a command's start and end are read from, to compare with the file system's own times.</param>
+internal sealed partial class OwnRepositories(ILogger logger, int mostEntries, TimeProvider time) : ThreadRepositories
 {
     private Dictionary<Identity, Remembered> _remembered = [];
 
@@ -125,7 +126,7 @@ internal sealed partial class OwnRepositories(ILogger logger, int mostEntries) :
         Kept(logger, own.Count, (Now - ended) / 1_000_000);
     }
 
-    private static long Now => (DateTime.UtcNow - DateTime.UnixEpoch).Ticks * 100;
+    private long Now => (time.GetUtcNow() - DateTimeOffset.UnixEpoch).Ticks * 100;
 
     /// <summary>
     /// One value for a place and every entry in it: path, kind and mode, device, inode, size, and the times of its content and of its last

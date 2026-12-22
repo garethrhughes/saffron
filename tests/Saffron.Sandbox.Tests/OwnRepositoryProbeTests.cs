@@ -374,7 +374,7 @@ public sealed class OwnRepositoryProbeTests : IDisposable
     {
         Directory.CreateDirectory(At("a"));
         Directory.CreateDirectory(At("b"));
-        OwnRepositories own = new(NullLogger.Instance, mostEntries: 100);
+        OwnRepositories own = new(NullLogger.Instance, mostEntries: 100, TimeProvider.System);
         own.Looking();
         own.Begin(() =>
         {
@@ -393,12 +393,61 @@ public sealed class OwnRepositoryProbeTests : IDisposable
     }
 
     [Fact]
+    public void One_there_before_the_command_is_not_the_threads_even_with_a_time_of_birth_after_its_start()
+    {
+        // The clock says the command started before either was made, and ended after: only having been met tells them apart.
+        SetTime time = new() { Now = DateTimeOffset.UnixEpoch };
+        OwnRepositories own = new(NullLogger.Instance, mostEntries: 1000, time);
+        SandboxRig.Git(_rig.Work, "init", "-q", "met");
+        own.Looking();
+        own.IsOwn(At("met/.git")).ShouldBeFalse();
+        own.Begin(() => [At("met/.git"), At("made/.git")]);
+        SandboxRig.Git(_rig.Work, "init", "-q", "made");
+        time.Now = DateTimeOffset.UtcNow.AddDays(1);
+
+        own.Ended(byItself: true);
+        own.Looking();
+
+        (own.IsOwn(At("met/.git")), own.IsOwn(At("made/.git"))).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public void One_inside_another_protected_one_is_asked_about_too()
+    {
+        // With no settings and no reflog of its own, the inner one is met only as a place.
+        foreach (string repository in (string[])["outer/.git", "outer/.git/inner"])
+        {
+            Directory.CreateDirectory(At(repository + "/objects"));
+            Directory.CreateDirectory(At(repository + "/refs"));
+            File.WriteAllText(At(repository + "/HEAD"), "ref: refs/heads/main\n");
+        }
+
+        HashSet<string> asked = [];
+        GitFolderSearch search = new(At("outer"), [], [], [], isOwn: place =>
+        {
+            asked.Add(place);
+            return false;
+        });
+        SocketWalk.Walk([At("outer")], git: search, cancellationToken: Stop);
+
+        search.Folders().ShouldBe([At("outer/.git")]);
+        asked.ShouldBe([At("outer/.git"), At("outer/.git/inner")], ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task A_thread_with_no_memory_stays_strict()
     {
         // My checkout, and a project in a subfolder of its repository.
         await MadeAsync("make new", _rig.Policy);
 
         await ShouldBeProtectedAsync(_rig.Policy);
+    }
+
+    private sealed class SetTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     /// <summary>Written until the file's own time is after now: the clock of file times moves in steps of a few milliseconds.</summary>
