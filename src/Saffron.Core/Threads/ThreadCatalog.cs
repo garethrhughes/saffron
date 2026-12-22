@@ -248,6 +248,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public ThreadAgent? Agent { get; set; }
 
     /// <summary>
+    /// The built-in assistant's own skills, from the thread's copy (feature 0038, AC-2); empty for a thread from before them, with an
+    /// agent or with a workflow.
+    /// </summary>
+    public IReadOnlyList<CarriedSkill> AssistantSkills { get; set; } = [];
+
+    /// <summary>
     /// The thread's copy of its agent when that copy can no longer be read (review 0001, 3a M-1): <see cref="Agent"/> is
     /// null, but the thread is not the assistant. Every turn fails before the provider is started, with no tools.
     /// </summary>

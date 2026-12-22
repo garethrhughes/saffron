@@ -336,13 +336,12 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// The run folder's copies of the thread agent's skills that ask before their scripts run (section 8): a command that
+    /// The run folder's copies of the thread's skills that ask before their scripts run (section 8): a command that
     /// names one asks. The copies are under the data folder, which commands do not see today, so this holds for when they do.
     /// </summary>
-    private IReadOnlyList<string>? AskFolders(ThreadEntry entry) =>
-        entry.Agent is ThreadAgent agent && agent.Skills.Any(skill => skill.AsksBeforeScripts)
-            ? [.. agent.Skills.Where(skill => skill.AsksBeforeScripts).Select(skill => Path.Combine(paths.RunDirectory(entry.Id), RunSkillsFolder, skill.Name))]
-            : null;
+    private List<string>? AskFolders(ThreadEntry entry) =>
+        CarriedBy(entry).Where(skill => skill.Skill.AsksBeforeScripts).Select(skill => Path.Combine(paths.RunDirectory(entry.Id), RunSkillsFolder, skill.Copy.Name)).ToList()
+            is { Count: > 0 } folders ? folders : null;
 
     private void LogSave(DefinitionSaveResult result)
     {

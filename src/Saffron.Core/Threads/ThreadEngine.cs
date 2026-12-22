@@ -142,6 +142,10 @@ internal sealed partial class ThreadEngine(
             {
                 ApplyCopy(entry, copy);
             }
+            else
+            {
+                entry.AssistantSkills = AssistantSkillsFrom(record.Id, await store.ReadAssistantSkillsAsync(record.Id, cancellationToken).ConfigureAwait(false));
+            }
 
             // Feature 0036: its pull request, the line its last wait ended with, and why its watch kept everything.
             if (pullRequests.TryGetValue(record.Id, out PullRequestRecord? pullRequest))
@@ -758,6 +762,11 @@ internal sealed partial class ThreadEngine(
                 loaded.Agent.Name, loaded.Hash, loaded.Agent.Tools, loaded.Agent.Instructions, copy, [.. loaded.Skills.Select(skill => skill.Skill)], loaded.Agent.Returns,
                 loaded.Agent.Model);
         }
+        else if (workflow is null && await AssistantSkillCopiesAsync(CancellationToken.None).ConfigureAwait(false) is { Count: > 0 } skills)
+        {
+            ops.Add(new InsertAssistantSkills(id, skills));
+            entry.AssistantSkills = AssistantSkillsFrom(id, skills);
+        }
 
         if (commandsFile is not null && workflowCopy?.Commands is null)
         {
@@ -1365,7 +1374,7 @@ internal sealed partial class ThreadEngine(
             }
 
             TurnFolder folder = await TurnFolderAsync(entry, turn.Token).ConfigureAwait(false);
-            (string? instructionsFile, string? skillsDirectory) = entry.Agent is ThreadAgent agent ? WriteRunFolder(entry, agent) : (null, null);
+            (string? instructionsFile, string? skillsDirectory) = WriteRunFolder(entry);
             TurnRequest request = new()
             {
                 RunId = runId,

@@ -47,13 +47,13 @@ public sealed class SaffronRootTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
 
     [Fact]
-    public void Saffrons_root_ships_the_developer_reviewer_workflow_author_its_skill_and_Build_with_review_only()
+    public void Saffrons_root_ships_the_developer_reviewer_workflow_author_the_two_skills_and_Build_with_review_only()
     {
-        // ADR 0071, points 1 and 2: Feature cycle and its four agents are no longer shipped.
+        // ADR 0071, points 1 and 2: Feature cycle and its four agents are no longer shipped. Feature 0038, AC-1: saffron-files is.
         Names("agents", "*.md").ShouldSatisfyAllConditions(
             agents => agents.ShouldBe(["developer.md", "reviewer.md", "workflow-author.md"]),
             _ => Names("workflows", "*.yml").ShouldBe(["build-with-review.yml"]),
-            _ => Directory.GetDirectories(Path.Combine(Shipped, "skills")).Select(Path.GetFileName).ShouldBe(["saffron-workflows"]));
+            _ => Directory.GetDirectories(Path.Combine(Shipped, "skills")).Select(Path.GetFileName).Order(StringComparer.Ordinal).ShouldBe(["saffron-files", "saffron-workflows"]));
 
         static List<string?> Names(string folder, string pattern) =>
             [.. Directory.GetFiles(Path.Combine(Shipped, folder), pattern).Select(Path.GetFileName).Order(StringComparer.Ordinal)];
@@ -432,7 +432,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
             ("reviewer", null),
             ("workflow-author", null),
         ]);
-        catalog.Skills.Where(row => row.Ref.Origin == AgentOrigin.Saffron).Select(row => (row.Ref.Name, row.Problem)).ShouldBe([("saffron-workflows", (string?)null)]);
+        catalog.Skills.Where(row => row.Ref.Origin == AgentOrigin.Saffron).Select(row => (row.Ref.Name, row.Problem)).ShouldBe([("saffron-files", (string?)null), ("saffron-workflows", null)]);
     }
 
     [Theory]
@@ -523,7 +523,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         WorkflowFiles.Write(Path.Combine(own, "skills", "saffron-workflows", "SKILL.md"), "---\nname: saffron-workflows\ndescription: Mine.\n---\nMine.\n");
 
         IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
-        DefinitionRow skill = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref.Origin == AgentOrigin.Saffron);
+        DefinitionRow skill = (await Threads.ListDefinitionsAsync(new ProjectSource(_projectId), Token)).Skills.Single(row => row.Ref is { Origin: AgentOrigin.Saffron, Name: "saffron-workflows" });
 
         choices.Where(choice => choice.Origin == AgentOrigin.Saffron).Select(choice => (choice.Key, choice.Unavailable)).ShouldBe(
         [
@@ -549,7 +549,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         await _fixture.StartAsync();
 
         IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
-        DefinitionRow skill = (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Skills.Single(row => row.Ref.Origin == AgentOrigin.Saffron);
+        DefinitionRow skill = (await Threads.ListDefinitionsAsync(new ScratchpadSource(), Token)).Skills.Single(row => row.Ref is { Origin: AgentOrigin.Saffron, Name: "saffron-workflows" });
 
         choices.Where(choice => choice.Origin == AgentOrigin.Saffron).Select(choice => (choice.Key, choice.Unavailable)).ShouldBe(
         [
@@ -741,12 +741,13 @@ public sealed class SaffronRootTests : IAsyncDisposable
     [Fact]
     public void The_shipped_files_name_no_vendor_and_only_workflow_author_carries_a_skill()
     {
-        // Feature 0019, AC-7: workflow-author lists saffron-workflows; no other shipped file carries a skill.
+        // Feature 0019, AC-7: workflow-author lists saffron-workflows; no other shipped agent carries a skill (saffron-files explains the key).
         string author = Path.Combine(Shipped, "agents", "workflow-author.md");
         foreach (string file in Directory.GetFiles(Shipped, "*", SearchOption.AllDirectories))
         {
             string text = File.ReadAllText(file);
-            foreach (string word in VendorWords.Concat(file == author ? [] : ["skills:"]))
+            bool mayNameSkills = file == author || file == Path.Combine(Shipped, "skills", "saffron-files", "SKILL.md");
+            foreach (string word in VendorWords.Concat(mayNameSkills ? [] : ["skills:"]))
             {
                 text.ShouldNotContain(word, Case.Insensitive, file);
             }

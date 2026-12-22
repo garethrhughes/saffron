@@ -589,6 +589,23 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
     }
 
+    /// <summary>
+    /// The skill <paramref name="name"/> from <paramref name="root"/> alone, or null when it is not there or cannot be used (feature
+    /// 0038, AC-3: the built-in assistant's skills come only from Saffron's own root).
+    /// </summary>
+    public async Task<LoadedSkill?> LoadSkillFromAsync(DefinitionRoot root, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        try
+        {
+            return await LoadSkillAsync([root], name, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private async Task<LoadedSkill?> LoadSkillAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken)
     {
         foreach (DefinitionRoot root in roots)
