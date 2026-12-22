@@ -19,12 +19,21 @@ public sealed record FolderPolicy(string WorkingDirectory, FolderKind Kind, IRea
 {
     public IReadOnlyList<string> ReadOnlyFolders => ReadOnly ?? [];
 
+    /// <summary>
+    /// Whether the CLI of the turn is known to run a Grep with the filter Saffron changed (ADR 0081); <see cref="For"/> says so by its version.
+    /// Without it, a filter that is not of file types only is refused.
+    /// </summary>
+    public bool FiltersProven { get; init; } = true;
+
     public static FolderPolicy Scratchpad(string workingDirectory) => new(workingDirectory, FolderKind.Scratchpad, []);
 
     public static FolderPolicy For(TurnRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return new FolderPolicy(request.WorkingDirectory, request.Folder, request.WriteProtectedDirectories, request.SkillsDirectory is string skills ? [skills] : []);
+        return new FolderPolicy(request.WorkingDirectory, request.Folder, request.WriteProtectedDirectories, request.SkillsDirectory is string skills ? [skills] : [])
+        {
+            FiltersProven = ClaudeCodeProvider.LeavesOutGitFolders(request.Runtime?.Version),
+        };
     }
 
     /// <summary>The write-protected folders inside the working folder that are not git folders: a tree hooks folder (section 5.4), relative, '/'-separated.</summary>

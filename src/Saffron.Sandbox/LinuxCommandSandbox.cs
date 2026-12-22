@@ -750,7 +750,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.BwrapMissing, failure);
         }
 
-        return new BwrapProcess(process, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held);
+        return new BwrapProcess(process, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held)
+        {
+            HidesReflogs = emptied.Count > 0 || resolved.Files.Any(file => file.Bytes is { IsEmpty: true }),
+        };
     }
 
     /// <summary>
@@ -1136,6 +1139,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private sealed class BwrapProcess(Process process, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int> held) : ISandboxProcess
     {
         public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered, held);
+
+        public bool HidesReflogs { get; init; }
 
         public Stream Output => process.StandardOutput.BaseStream;
 

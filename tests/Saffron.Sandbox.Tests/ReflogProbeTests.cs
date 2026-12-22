@@ -168,6 +168,78 @@ public sealed class ReflogProbeTests : IDisposable
         search.Reflogs.ShouldContain(file => file.Path == locked);
     }
 
+    [Fact]
+    public void An_address_past_what_is_looked_through_is_not_shown()
+    {
+        // Looked through 64 KiB at a time: the search ends after the first with nothing found, and does not know of the rest.
+        Pulled(_rig.Work);
+        string log = Path.Combine(_rig.Work, ".git", "logs", "HEAD");
+        File.WriteAllText(log, new string('a', 70 * 1024) + $"\tpull https://{Token}@h/r\n");
+
+        Searched(new GitFolderLimits { LargestReflog = 1024 }).Reflogs.Single(file => file.Path == log).Bytes!.Value.IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_repository_in_a_hidden_folder_has_no_reflog_laid_over_or_emptied()
+    {
+        // Laid over, its place would be made in the empty folder that hides it.
+        Pulled(Path.Combine(_rig.Work, "sub"));
+        foreach (GitFolderLimits limits in (GitFolderLimits[])[new(), new() { MostReflogs = 0 }])
+        {
+            GitFolderSearch search = new(_rig.Work, [], [Path.Combine(_rig.Work, "sub")], [], limits);
+            SocketWalk.Walk([Path.Combine(_rig.Work, "sub")], git: search, cancellationToken: TestContext.Current.CancellationToken);
+
+            search.Reflogs.ShouldBeEmpty();
+            search.EmptiedFolders.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public void Past_the_most_bytes_copied_the_whole_reflog_is_shown_empty()
+    {
+        // The address is in the first 64 KiB, so that is all that is looked through; the copy is of all of it.
+        Pulled(_rig.Work);
+        File.WriteAllText(Path.Combine(_rig.Work, ".git", "logs", "HEAD"), $"a\tpull https://{Token}@h/r\n" + new string('a', 200 * 1024));
+
+        GitFolderSearch search = Searched(new GitFolderLimits { MostReflogBytes = 100 * 1024 });
+
+        search.EmptiedFolders.ShouldBe([Path.Combine(_rig.Work, ".git", "logs")]);
+        search.Reflogs.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("git reflog", 1, true)]
+    [InlineData("git stash list", 1, true)]
+    [InlineData("git log -1 'HEAD@{1}'", 1, true)]
+    [InlineData("git status --short", 1, false)]
+    [InlineData("git stash list", 20_000, false)]
+    public async Task A_command_that_asks_for_a_history_log_shown_empty_is_told_so(string command, int most, bool told)
+    {
+        Pulled(_rig.Work);
+        CommandRunner runner = new(
+            new LinuxCommandSandbox(Microsoft.Extensions.Logging.Abstractions.NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitLimits = new GitFolderLimits { MostReflogs = most } },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        CommandResult result = await runner.RunAsync(Checkout(_rig.Work), command, _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        result.SandboxFailure.ShouldBeNull();
+        result.ForModel.Split('\n').Count(line => line == CommandRunner.HistoryHiddenNote).ShouldBe(told ? 1 : 0);
+        result.Kept.ShouldNotContain(CommandRunner.HistoryHiddenNote);
+    }
+
+    [Fact]
+    public async Task A_stash_log_too_large_to_look_through_is_told_too()
+    {
+        Pulled(_rig.Work);
+        CommandRunner runner = new(
+            new LinuxCommandSandbox(Microsoft.Extensions.Logging.Abstractions.NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System)) { GitLimits = new GitFolderLimits { LargestReflog = 10 } },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        CommandResult result = await runner.RunAsync(Checkout(_rig.Work), "git reflog; echo end", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        result.ForModel.ShouldBe(CommandRunner.HistoryHiddenNote + "\nend");
+    }
+
     [Theory]
     [InlineData("files")]
     [InlineData("bytes")]

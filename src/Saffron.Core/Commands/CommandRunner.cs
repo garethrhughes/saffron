@@ -141,6 +141,13 @@ public sealed partial class CommandRunner
     /// <summary>PLACEHOLDER wording (DQ-270, ADR 0079): what the agent and the user's row are told when a command's status was lost.</summary>
     public const string StatusUnknownNote = "Saffron couldn't read how this command ended, so it doesn't count as passed. Run it again.";
 
+    /// <summary>
+    /// ADR 0081, provisional words: what the agent is told when its command asks for a reflog or a stash and a repository's
+    /// reflogs are shown empty, being more than Saffron looks through: an empty answer is not that there is none.
+    /// </summary>
+    public const string HistoryHiddenNote =
+        "Saffron hid a repository's history log (reflog) from this command, as it couldn't check all of it for passwords. git reflog and git stash list may print nothing, but a stash may still exist.";
+
     /// <summary>The run error's code for a workflow's command whose status was lost (ADR 0079).</summary>
     public const string StatusUnknownCode = "exit_status_unknown";
 
@@ -572,6 +579,11 @@ public sealed partial class CommandRunner
             model.Append(StatusUnknownNote).Append('\n');
         }
 
+        if (control.HidesReflogs && AsksForReflog(command))
+        {
+            model.Append(HistoryHiddenNote).Append('\n');
+        }
+
         model.Append(output.ForModel());
         if (timedOut)
         {
@@ -593,6 +605,10 @@ public sealed partial class CommandRunner
 
         return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters, Registry = registry };
     }
+
+    /// <summary>Whether a command, as written, asks git for a reflog or a stash.</summary>
+    private static bool AsksForReflog(string command) =>
+        command.Contains("reflog", StringComparison.Ordinal) || command.Contains("stash", StringComparison.Ordinal) || command.Contains("@{", StringComparison.Ordinal);
 
     /// <summary>The run's proxy closed, with every tunnel, and its socket removed; nothing without one.</summary>
     private static ValueTask Closed(RegistryProxy? proxy) => proxy?.DisposeAsync() ?? ValueTask.CompletedTask;
@@ -719,7 +735,7 @@ public sealed partial class CommandRunner
                 said = true;
                 (live ?? (text => collected.Append(text)))(chunk);
             });
-            ControlText controlText = new();
+            ControlText controlText = new() { HidesReflogs = process.HidesReflogs };
             Task control = ReadTextAsync(process.Control, controlText.Append);
             int? exit;
             try

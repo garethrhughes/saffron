@@ -107,6 +107,12 @@ public static class FolderToolPolicy
             return ToolVerdict.Repository;
         }
 
+        // ADR 0081: a CLI not seen to take the changed filter may search git folders with the one it was called with.
+        if (name == "Grep" && !folder.FiltersProven && Text(root, "glob") is string glob && !string.IsNullOrWhiteSpace(glob) && !NamesFileTypes(glob))
+        {
+            return ToolVerdict.Repository;
+        }
+
         if (name is not ("Edit" or "Write") || Text(root, "file_path") is not string written)
         {
             return ToolVerdict.Allowed;
@@ -145,14 +151,44 @@ public static class FolderToolPolicy
             return true;
         }
 
-        string? pattern = name switch
+        return name switch
         {
-            "Glob" => Text(root, "pattern"),
-            "Grep" => Text(root, "glob"),
-            _ => null,
+            "Glob" => Text(root, "pattern") is string pattern && PatternNamesGitFolder(pattern),
+            "Grep" => Text(root, "glob") is string filter && SearchedBy(filter).Any(glob => PatternNamesGitFolder(Balanced(glob) ? glob : filter)),
+            _ => false,
         };
-        return pattern is not null && PatternNamesGitFolder(pattern);
     }
+
+    /// <summary>
+    /// The globs of a Grep's filter that say what to search: one that starts with <c>!</c> says what to leave out, git folders among
+    /// them. The CLI takes white space as between two globs, and a comma too in one without braces. A comma that is not in
+    /// braces is one here always, so that nothing after it passes for left out.
+    /// </summary>
+    private static IEnumerable<string> SearchedBy(string filter)
+    {
+        List<string> globs = [];
+        int from = 0;
+        int depth = 0;
+        for (int at = 0; at <= filter.Length; at++)
+        {
+            char character = at == filter.Length ? ' ' : filter[at];
+            depth = character == '{' ? depth + 1 : character == '}' ? Math.Max(0, depth - 1) : depth;
+            if (IsSpace(character) || (character == ',' && depth == 0))
+            {
+                globs.Add(filter[from..at]);
+                from = at + 1;
+                depth = 0;
+            }
+        }
+
+        return globs.Where(glob => glob.Length > 0 && !glob.StartsWith('!'));
+    }
+
+    /// <summary>Not so for <c>*.{ts, tsx}</c>, taken apart at its space: it is read whole.</summary>
+    private static bool Balanced(string glob) => glob.Count(static character => character == '{') == glob.Count(static character => character == '}');
+
+    /// <summary>White space as the CLI's <c>\s</c> takes it, which counts the byte order mark.</summary>
+    private static bool IsSpace(char character) => char.IsWhiteSpace(character) || character == '\uFEFF';
 
     /// <summary>
     /// The path, resolved, has a <c>.git</c> part under the working folder, or is inside a write-protected git folder
@@ -289,11 +325,17 @@ public static class FolderToolPolicy
     /// <summary>
     /// Whether matching lines (a Grep's <c>path:line:text</c>, or <c>path-line-text</c> around one) are of a file in a git folder: a
     /// CLI that did not take <see cref="Narrowed"/>'s input. Only a path of a file that is there counts, as a line's text may name one.
+    /// A search of one file prints no name at all, so its lines say nothing: never a breach where that file may be read, its links followed.
     /// </summary>
-    public static bool PrintsGitFile(string text, FolderPolicy folder)
+    public static bool PrintsGitFile(string text, string inputJson, FolderPolicy folder)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(folder);
+        if (SearchesOneFile(inputJson, folder) && Verdict("Grep", inputJson, folder, ["Grep"]) == ToolVerdict.Allowed)
+        {
+            return false;
+        }
+
         foreach (string line in text.Split('\n'))
         {
             int from = line.IndexOf(GitFolder, StringComparison.OrdinalIgnoreCase);
@@ -308,6 +350,19 @@ public static class FolderToolPolicy
         }
 
         return false;
+    }
+
+    private static bool SearchesOneFile(string inputJson, FolderPolicy folder)
+    {
+        try
+        {
+            using JsonDocument input = Parse(inputJson);
+            return Text(input.RootElement, "path") is string path && File.Exists(Unresolved(path, folder.WorkingDirectory));
+        }
+        catch (Exception failure) when (failure is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -647,8 +702,13 @@ public static class FolderToolPolicy
         }
         else if (Text(root, "pattern") is string pattern)
         {
-            // A Grep's filter too: it says what was searched (ADR 0081).
-            target = Text(root, "glob") is string filter && !string.IsNullOrWhiteSpace(filter) ? $"{pattern} in {filter}" : pattern;
+            // A Grep's filter too: it says what was searched (ADR 0081). A long pattern is what is cut, not the filter.
+            // After file types only, what Saffron added changes nothing, and is left out.
+            string filter = Text(root, "glob") is string glob && !string.IsNullOrWhiteSpace(glob)
+                ? " in " + (glob.EndsWith(LeaveOutGitFolders, StringComparison.Ordinal) && NamesFileTypes(glob) ? glob[..^LeaveOutGitFolders.Length] : glob)
+                : string.Empty;
+            int room = TargetLength - filter.Length;
+            target = (filter.Length > 0 && pattern.Length > room ? pattern[..Math.Max(0, room - 1)] + "…" : pattern) + filter;
         }
         else if (Text(root, "path") is string folder)
         {

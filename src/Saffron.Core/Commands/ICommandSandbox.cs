@@ -171,6 +171,9 @@ public interface ISandboxProcess : IAsyncDisposable
     /// </summary>
     string? StoppedAtCover(string controlText) => null;
 
+    /// <summary>ADR 0081: a repository's reflogs, or one of them, are shown to the program empty, though they are not.</summary>
+    bool HidesReflogs => false;
+
     /// <summary>Ends the sandbox and everything in it at once. Harmless once it has ended.</summary>
     void Kill();
 }

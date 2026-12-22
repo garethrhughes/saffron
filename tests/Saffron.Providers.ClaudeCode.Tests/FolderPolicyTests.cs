@@ -277,7 +277,42 @@ public sealed class FolderPolicyTests
 
         System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(narrowed), System.Text.Json.Nodes.JsonNode.Parse($$"""{"pattern":"x","glob":"{{glob}} !.git","-n":true}""")).ShouldBeTrue();
         Verdict(InCheckout, "Grep", input).ShouldBe(ToolVerdict.Allowed);
-        FolderToolPolicy.Target(narrowed, Checkout).ShouldBe($"x in {glob} !.git");
+    }
+
+    [Fact]
+    public void A_long_pattern_is_cut_in_the_row_and_the_filter_is_shown_whole()
+    {
+        string pattern = new('p', 300);
+
+        string shown = FolderToolPolicy.Target($$"""{"pattern":"{{pattern}}","glob":"src/** !.git"}""", Checkout);
+
+        (shown.Length, shown.EndsWith("p… in src/** !.git", StringComparison.Ordinal)).ShouldBe((200, true));
+        FolderToolPolicy.Target($$"""{"pattern":"x","glob":"{{pattern}}"}""", Checkout).Length.ShouldBe(200);
+    }
+
+    /// <summary>ADR 0081: seen to run a Grep with the input Saffron answers with; on any other only file types are searched.</summary>
+    [Theory]
+    [InlineData("2.1.332", "*", ToolVerdict.Allowed)]
+    [InlineData("2.1.334", "*", ToolVerdict.Allowed)]
+    [InlineData("2.1.335", "*", ToolVerdict.Allowed)]
+    [InlineData("2.1.347", "*", ToolVerdict.Allowed)]
+    [InlineData("2.1.353", "*", ToolVerdict.Allowed)]
+    [InlineData("2.1.354", "*", ToolVerdict.Allowed)]
+    [InlineData("2.1.355", "src/**", ToolVerdict.Allowed)]
+    [InlineData("2.1.356", "*", ToolVerdict.Repository)]
+    [InlineData("2.1.356", "src/**", ToolVerdict.Repository)]
+    [InlineData("2.1.356", "!*.md", ToolVerdict.Repository)]
+    [InlineData("2.1.356", "**/*.cs", ToolVerdict.Allowed)]
+    [InlineData("2.1.356", "*.{ts,tsx}", ToolVerdict.Allowed)]
+    [InlineData("2.1.356", null, ToolVerdict.Allowed)]
+    [InlineData("2.1.333", "*", ToolVerdict.Repository)]
+    public void A_grep_filter_other_than_file_types_needs_a_version_seen_to_leave_git_folders_out(string version, string? glob, ToolVerdict expected)
+    {
+        FolderPolicy folder = InCheckout with { FiltersProven = ClaudeCodeProvider.LeavesOutGitFolders(version) };
+        string input = glob is null ? """{"pattern":"x"}""" : $$"""{"pattern":"x","glob":"{{glob}}"}""";
+
+        Verdict(folder, "Grep", input).ShouldBe(expected);
+        Verdict(folder, "Grep", FolderToolPolicy.Narrowed("Grep", input)).ShouldBe(expected);
     }
 
     [Theory]
@@ -287,6 +322,59 @@ public sealed class FolderPolicyTests
     [InlineData("Grep", "not JSON")]
     [InlineData("Glob", """{"pattern":"x","glob":"*"}""")]
     public void Any_other_input_stays_as_it_is(string tool, string input) => FolderToolPolicy.Narrowed(tool, input).ShouldBe(input);
+
+    [Theory]
+    [InlineData("!**/.git/**", false)]
+    [InlineData("**/*.cs !**/.git/**", false)]
+    [InlineData("**/*.cs, !.git", false)]
+    [InlineData("!**/{.git,obj}/**", false)]
+    [InlineData("**/*.cs\u00a0!.git", false)]
+    [InlineData("*.{ts, tsx}", false)]
+    [InlineData(".git/**", true)]
+    [InlineData("!*.md .git/**", true)]
+    [InlineData("!*.md,.git/config", true)]
+    [InlineData("!{a,b},.git/config", true)]
+    [InlineData("{!.git,.git/config}", true)]
+    [InlineData("!*.md {.git,x}/config", true)]
+    public void A_grep_filter_may_say_to_leave_git_folders_out_and_not_to_search_one(string glob, bool refused) =>
+        Verdict(InCheckout, "Grep", $$"""{"pattern":"x","glob":"{{glob}}"}""").ShouldBe(refused ? ToolVerdict.Repository : ToolVerdict.Allowed);
+
+    [Fact]
+    public void A_glob_pattern_is_read_whole_as_it_knows_no_leaving_out() =>
+        Verdict(InCheckout, "Glob", """{"pattern":"!**/.git/**"}""").ShouldBe(ToolVerdict.Repository);
+
+    [Theory]
+    [InlineData("a.md", false)]
+    [InlineData("way.md", false)]
+    [InlineData(".git/config", true)]
+    [InlineData("to-config", true)]
+    [InlineData("../beside.md", true)]
+    [InlineData("in", true)]
+    [InlineData(null, true)]
+    public void Lines_of_one_file_that_may_be_read_name_no_file(string? path, bool from)
+    {
+        // Ripgrep prints no file name for one: the text of a line may look like a path.
+        using TempRoot root = new();
+        string work = Path.Combine(root.Path, "work");
+        GitFolder(work, ".git", "HEAD", "config");
+        Directory.CreateDirectory(Path.Combine(work, "in"));
+        File.WriteAllText(Path.Combine(work, "a.md"), ".git/config: the settings");
+        File.WriteAllText(Path.Combine(root.Path, "beside.md"), "x");
+        File.CreateSymbolicLink(Path.Combine(work, "way.md"), Path.Combine(work, "a.md"));
+        File.CreateSymbolicLink(Path.Combine(work, "to-config"), Path.Combine(work, ".git", "config"));
+        string input = path is null ? """{"pattern":"x","glob":"*"}""" : $$"""{"pattern":"x","glob":"*","path":"{{path}}"}""";
+
+        FolderToolPolicy.PrintsGitFile(".git/config: the settings", input, FolderPolicy.Scratchpad(work)).ShouldBe(from);
+    }
+
+    [Theory]
+    [InlineData("**/*.cs !.git", "x in **/*.cs")]
+    [InlineData("*.{ts,tsx} !.git", "x in *.{ts,tsx}")]
+    [InlineData("* !.git", "x in * !.git")]
+    [InlineData("**/*.cs config !.git", "x in **/*.cs config !.git")]
+    [InlineData("!*.md !.git", "x in !*.md !.git")]
+    public void The_row_leaves_out_what_was_added_only_after_file_types(string glob, string shown) =>
+        FolderToolPolicy.Target($$"""{"pattern":"x","glob":"{{glob}}"}""", Checkout).ShouldBe(shown);
 
     [Theory]
     [InlineData(".git/config:7:\turl = x", true)]
@@ -302,7 +390,7 @@ public sealed class FolderPolicyTests
         GitFolder(root.Path, ".git", "HEAD", "config");
         GitFolder(root.Path, "sub/.git", "HEAD", "config");
 
-        FolderToolPolicy.PrintsGitFile(text, FolderPolicy.Scratchpad(root.Path)).ShouldBe(from);
+        FolderToolPolicy.PrintsGitFile(text, """{"pattern":"x","glob":"*"}""", FolderPolicy.Scratchpad(root.Path)).ShouldBe(from);
     }
 
     [Theory]
@@ -355,6 +443,49 @@ public sealed class FolderPolicyTests
         File.WriteAllText(Path.Combine(root.Path, "sub/.git/config"), "url = https://u:p@h/r.git");
 
         Asked(FolderPolicy.Scratchpad(root.Path), "Grep", """{"pattern":"x"}""").ShouldBe(ToolVerdict.Allowed);
+    }
+
+    [Fact]
+    public void Past_the_most_entries_there_may_be_a_secret()
+    {
+        using TempRoot root = new();
+        Directory.CreateDirectory(Path.Combine(root.Path, "a/b"));
+        File.WriteAllText(Path.Combine(root.Path, "a/c"), "x");
+
+        UnnamedGitFolders.HoldSecret(root.Path, mostEntries: 3).ShouldBeFalse();
+        UnnamedGitFolders.HoldSecret(root.Path, mostEntries: 2).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("config", 16 * 1024 * 1024, ToolVerdict.Allowed)]
+    [InlineData("config", (16 * 1024 * 1024) + 1, ToolVerdict.Repository)]
+    [InlineData("logs/HEAD", (16 * 1024 * 1024) + 1, ToolVerdict.Repository)]
+    public void A_file_larger_than_is_looked_through_may_hold_a_secret(string file, int length, ToolVerdict expected)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, "bare.git", "HEAD", "objects/", "refs/", "logs/");
+        using (FileStream stream = File.Create(Path.Combine(root.Path, "bare.git", file)))
+        {
+            stream.SetLength(length);
+        }
+
+        Asked(FolderPolicy.Scratchpad(root.Path), "Grep", """{"pattern":"x"}""").ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("in/way", "")]
+    [InlineData("in/bare.git/logs/way", "logs")]
+    [InlineData("in/bare.git/logs/HEAD", "logs/HEAD")]
+    public void No_link_is_followed_to_a_repository_with_a_token(string link, string to)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, "outside", "HEAD", "objects/", "refs/", "logs/");
+        GitFolder(root.Path, "in/bare.git", "HEAD", "objects/", "refs/", "logs/");
+        File.WriteAllText(Path.Combine(root.Path, "outside/config"), "url = https://u:p@h/r.git");
+        File.WriteAllText(Path.Combine(root.Path, "outside/logs/HEAD"), "a\tpull https://u:p@h/r.git");
+        File.CreateSymbolicLink(Path.Combine(root.Path, link), Path.Combine(root.Path, "outside", to));
+
+        Asked(FolderPolicy.Scratchpad(Path.Combine(root.Path, "in")), "Grep", """{"pattern":"x"}""").ShouldBe(ToolVerdict.Allowed);
     }
 
     private static ToolVerdict Asked(FolderPolicy folder, string tool, string inputJson) =>

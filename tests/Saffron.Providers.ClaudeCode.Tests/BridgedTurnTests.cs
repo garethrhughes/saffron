@@ -83,6 +83,18 @@ public sealed class BridgedTurnTests : IDisposable
         _fixture.Log.Lines.ShouldContain(line => line.Contains("Tool policy breach: Grep succeeded with verdict Repository", StringComparison.Ordinal));
     }
 
+    /// <summary>ADR 0081: a version Saffron has not seen take the changed filter is asked for file types instead.</summary>
+    [Fact]
+    public async Task A_grep_with_a_wide_filter_is_refused_on_a_version_not_seen_to_take_the_change()
+    {
+        _fixture.EnqueueBridged(WithFilter(Recorded.Lines("tools")).Select(line => line.Replace("2.1.332", "2.1.999", StringComparison.Ordinal)));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest() with { Runtime = _fixture.Pin("2.1.999"), RuntimeUntestedAllowed = true });
+
+        _fixture.Host.Requests.Single(request => request.Tool == "Grep").Verdict.ShouldBe(ToolVerdict.Repository);
+        events.OfType<ToolCallStarted>().Single(call => call.Name == "Grep").Verdict.ShouldBe(ToolVerdict.Repository);
+    }
+
     private static IEnumerable<string> WithFilter(IEnumerable<string> lines) =>
         lines.Select(line => line.Replace("\"output_mode\":\"content\"", "\"output_mode\":\"content\",\"glob\":\"*\"", StringComparison.Ordinal));
 

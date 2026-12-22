@@ -9,7 +9,7 @@ namespace Saffron.Providers.ClaudeCode.Tools;
 /// looked at for a user name, a password or a header in their settings or reflogs. No link is followed. A <c>.git</c> folder is
 /// not entered: the search passes it over.
 /// </summary>
-internal static class UnnamedGitFolders
+public static class UnnamedGitFolders
 {
     /// <summary>As many entries as a command's folder may have; past it the answer is that there may be one.</summary>
     private const int MostEntries = 1_000_000;
@@ -22,7 +22,9 @@ internal static class UnnamedGitFolders
     private static readonly EnumerationOptions OneFolder = new() { IgnoreInaccessible = true, AttributesToSkip = 0 };
 
     /// <summary>Whether one does. Ends at the first; the folders of one depth are listed side by side, as a large checkout has very many.</summary>
-    public static bool HoldSecret(string folder)
+    /// <param name="folder">The folder searched.</param>
+    /// <param name="mostEntries">Past so many entries the answer is yes.</param>
+    public static bool HoldSecret(string folder, int mostEntries = MostEntries)
     {
         int seen = 0;
         bool found = false;
@@ -32,7 +34,7 @@ internal static class UnnamedGitFolders
             ConcurrentBag<string> next = [];
             Parallel.ForEach(level, (each, state) =>
             {
-                if (Interlocked.Add(ref seen, Listed(each, next, out bool mayBeRepository)) > MostEntries
+                if (Interlocked.Add(ref seen, Listed(each, next, out bool mayBeRepository)) > mostEntries
                     || (mayBeRepository && FolderToolPolicy.IsRepository(each) && (SettingsHoldSecret(Path.Combine(each, "config")) || AnyReflogHoldsSecret(each))))
                 {
                     Volatile.Write(ref found, true);

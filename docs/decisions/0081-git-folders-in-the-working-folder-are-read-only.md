@@ -68,18 +68,25 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
 8. **A reflog is shown without the user name and password of any address in it.** `git pull <address>` writes the address whole to
    `logs/HEAD` and `logs/refs/heads/<branch>`. Each reflog of every repository in point 5, linked worktrees' included, is looked through
    before each command, 64 KiB at a time. One with such an address, whatever its scheme, is laid over read-only with a copy that lacks only
-   what stands before the `@`, in the message part of its lines; ids, names, times and the number of lines are the same, so `git reflog`,
+   what stands before the last `@` ahead of the first `/`, `?`, `#` or white space, in the message part of its lines (a quote in a password
+   ends nothing: git sends it as it stands, checked with git 2.53.0); ids, names, times and the number of lines are the same, so `git reflog`,
    `HEAD@{1}` and `git stash list` work. No other reflog is laid over. One that cannot be read, or is larger than 16 MiB, is shown empty.
    Past 20,000 reflogs, 256 MiB of them, or 200 laid over, and where a reflog's name is not plain text, the repository's whole `logs` folder
-   is shown empty. The command is not refused for any of this.
+   is shown empty. The command is not refused for any of this. One that names `reflog`, `stash` or `@{` while a repository's reflogs are
+   shown empty is told so in its result, as `git stash list` would print nothing (provisional): "Saffron hid a repository's history log
+   (reflog) from this command, as it couldn't check all of it for passwords. git reflog and git stash list may print nothing, but a stash may
+   still exist." A script that runs them is not told.
 9. **A Grep does not search git folders.** The CLI's search passes `.git` folders over, but hands the call's `glob` to ripgrep after its own
    rule, and the last match decides: `*`, `**/*` and `src/**` brought them back. Saffron's answer to the permission request may carry a changed
    input, so every Grep with a `glob` is allowed with ` !.git` after it: the search runs, in a clean project too, without git folders.
-   Proven with CLI 2.1.347, 2.1.353 and 2.1.355, its own ripgrep and a stand-in for the model on the machine; the versions Saffron
-   lists as tested are not on this machine and were not tried. Core decides that input, and the call's row shows it: "alpha in * !.git"
-   (provisional). The CLI checks a changed input against the tool's schema and refuses one it can't read. **If a CLI ignored the change**,
+   Proven with CLI 2.1.332, 2.1.334, 2.1.335 (the three Saffron lists as tested), 2.1.347, 2.1.353, 2.1.354 and 2.1.355, each with its own
+   ripgrep and a stand-in for the model on the machine. **On any other version** a Grep with a `glob` that is not of file types only is refused,
+   in the words below, until that version is tried and joins the list (`ClaudeCodeProvider.LeavesOutGitFolders`). Core decides that input, and
+   the call's row shows it: "alpha in * !.git" (provisional); after file types only, where it changes nothing, the row leaves ` !.git` out; of a
+   long one the pattern is cut, not the filter. A glob that starts with `!` says what to leave out, and is not refused for naming `.git`. The CLI checks a changed input against the tool's schema and refuses one it can't read. **If a CLI ignored the change**,
    a result that names a file in a git folder is a breach: the turn is killed, the result not shown and the session dropped, as for any call that
-   ran outside the policy. That stops the turn after the search; it can't take back what the CLI has already sent to the model.
+   ran outside the policy; not so of a search of one file that may be read, whose lines come without a name. That stops the turn after the
+   search; it can't take back what the CLI has already sent to the model.
    A Grep of a folder that holds a bare repository, whose files are searched as any others, is refused when that repository's `config` or
    reflogs hold a user name, a password or an `extraHeader`; one without is a project's own to search. A `glob` of file types (`**/*.cs`)
    reaches neither file and is not looked at. The agent is told (provisional): "This search would reach a git folder, which is out of an
@@ -126,8 +133,11 @@ with a `glob` of file types.
 - **What is left, to write** (R-034): a repository planted in a folder that had none; a hooks folder in the tree that a nested repository's
   settings name, or that its `.git/hooks` is a link to.
 - **What is left, to read** (R-054):
-  - **A copy lasts until the user's own git replaces the file it covers.** Git writes a new `config` beside the old and renames it (`git
-    config`, `git remote add`, a branch that tracks, `push -u`), and a reflog so when it expires or drops entries. The kernel then takes the cover
+  - **A copy lasts until the user's git, or Saffron's own push or branch removal, replaces the file it covers.** Git writes a new `config`
+    beside the old and renames it (`git config`, `git remote add`, a branch that tracks, `push -u`), and a reflog so when it expires or drops
+    entries. Saffron's own git does so in the shared `config` twice: a branch's first push sets its upstream, and removing a thread's branch
+    (`branch -D`) writes the file anew even when it has no section for that branch (both checked with git 2.53.0). Neither waits for a command
+    that another thread of the same repository is running. The kernel then takes the cover
     away, and a command that is running sees the new file whole until it ends (checked with bwrap 0.11.1 and git 2.53.0). This has held of
     a worktree's `config` since 2026-12-03. A pull only adds to a reflog: the copy stays, and is old for that command at most. But a reflog
     that had no such address when the command started is not covered, and one added to it meanwhile can be read.

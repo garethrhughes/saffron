@@ -5,12 +5,12 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// ADR 0081: the user name and password an address can hold (<c>scheme://user:password@host</c>), which git keeps in a
 /// repository's settings and, for a pull from an address, in its reflog. Known as git and curl read an address: what stands
-/// before the last <c>@</c> of the part between <c>://</c> and the first <c>/</c>, <c>?</c>, <c>#</c>, white space or quote. In bytes:
-/// a reflog's names need not be UTF-8.
+/// before the last <c>@</c> of the part between <c>://</c> and the first <c>/</c>, <c>?</c>, <c>#</c> or white space. A quote ends
+/// nothing: git sends a password that holds one as it stands (seen with git 2.53.0). In bytes: a reflog's names need not be UTF-8.
 /// </summary>
 public static class AddressSecrets
 {
-    private static readonly SearchValues<byte> HostEnds = SearchValues.Create("/?# \t\r\n\f\v\"'<>"u8);
+    private static readonly SearchValues<byte> HostEnds = SearchValues.Create("/?# \t\r\n\f\v"u8);
 
     /// <summary>What every address with a scheme has: a text without it holds none.</summary>
     public static ReadOnlySpan<byte> SchemeEnd => "://"u8;
