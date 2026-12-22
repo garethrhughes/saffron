@@ -169,16 +169,6 @@ internal static partial class WorkTreeReach
         """, RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Sed();
 
-    /// <summary>A path a configuration value names, <c>~/</c> taken from the user's home and a relative one from <paramref name="from"/>.</summary>
-    public static string FullPath(string written, string from)
-    {
-        ArgumentNullException.ThrowIfNull(written);
-        string expanded = written == "~" || written.StartsWith("~/", StringComparison.Ordinal)
-            ? Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), written[1..].TrimStart('/'))
-            : written;
-        return Path.GetFullPath(expanded, from);
-    }
-
     /// <summary>The word, or one part of a list of paths in it, names a path in a tree.</summary>
     private static bool WordReaches(string word, string top, AgentTrees trees) =>
         PathReaches(word, top, trees) || (word.IndexOfAny(ListBreaks) >= 0 && word.Split(ListBreaks).Any(part => PathReaches(part, top, trees)));
@@ -191,9 +181,14 @@ internal static partial class WorkTreeReach
             return false;
         }
 
+        if (GitPath.IsReadOtherwise(word))
+        {
+            return true;
+        }
+
         if (word.Contains('/', StringComparison.Ordinal) || word == "~")
         {
-            return trees.Contains(FullPath(word, top));
+            return trees.Contains(GitPath.Full(word, top));
         }
 
         // A bare word is looked for at the top only as a file: a program a shell finds by PATH, never there.

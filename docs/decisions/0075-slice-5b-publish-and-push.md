@@ -270,7 +270,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 
 ## Amendment 7 (accepted on record, 2026-12-23): what git 2.54 to 2.56 changed, tried with git 2.56.1
 
-Points 1 to 3 and 6 to 10 are places that did not hold what this record promises (6 to 10 from the reviews). Each is fixed with a test that failed first.
+Points 1 to 3 and 6 to 11 are places that did not hold what this record promises (6 to 11 from the reviews). Each is fixed with a test that failed first.
 
 1. **A worktree's making reads the configuration where git reads it.** Git makes it from the project's own checkout, but Saffron looked at the
    repository's common git folder alone. A hook of the user's in a conditional include that matches only the checkout (`includeIf "worktree:"`,
@@ -316,3 +316,9 @@ Points 1 to 3 and 6 to 10 are places that did not hold what this record promises
     (`elsewhere://host/...`, and `HTTPS://`, which git compares as written): only those four, `ssh`, `git`, `git+ssh` and `ssh+git` name a host. The rest of what git reads of a remote (`remote.c`, 2.56.1) was
     gone through: `pushurl`, `insteadOf` and `pushInsteadOf` are in the address shown, `receivepack` is checked, `mirror` with a branch
     named is refused by git, and a proxy changes the way, not the place.
+11. **A path git finds in a way of its own counts as one an agent can write.** Saffron read `~name/x` (below that user's home), `%(prefix)/x` (below git's own
+    folder) and `:(optional)x` as relative paths, and took `link/../x` apart as text, while git leaves it to the kernel. All four were followed for
+    `core.hooksPath` by git 2.53 and 2.56.1; an include takes all but `:(optional)`. A hooks folder so named was taken to be missing, or outside the
+    project, before and after an agent wrote a hook there, and the hook ran (seen on a commit of Saffron's with all but `%(prefix)`). Now such a hooks path refuses the commit and the push (`repository_unsupported`; `link/../x` only where the two readings differ), and
+    such an include or program (`core.askPass`, `core.sshCommand`, `gpg.program`, a credential helper, a filter) is refused as one in the project,
+    wherever it leads. `link/../x` is followed as the kernel does. `core.excludesFile` is handed to git as written.

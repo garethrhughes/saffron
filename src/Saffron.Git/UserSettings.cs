@@ -10,7 +10,7 @@ internal static class UserSettings
     private const string NoFile = "/dev/null";
 
     /// <summary>One of them is there, empty or not, and in <paramref name="trees"/>.</summary>
-    public static bool AnyIn(IReadOnlyDictionary<string, string> environment, AgentTrees trees) => Places(environment).Any(place => File.Exists(place) && IsIn(place, trees));
+    public static bool AnyIn(IReadOnlyDictionary<string, string> environment, AgentTrees trees) => Places(environment).Any(place => File.Exists(Saffron.Core.Diagnostics.FolderPaths.Resolved(place) ?? place) && IsIn(place, trees));
 
     /// <summary>
     /// For <c>GIT_CONFIG_GLOBAL</c>, on a call that may run a program of the user's: the one place that is not in <paramref name="trees"/>, or no file at

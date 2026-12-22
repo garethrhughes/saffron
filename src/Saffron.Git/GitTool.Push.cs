@@ -368,7 +368,7 @@ public sealed partial class GitTool
         foreach (string url in urls)
         {
             bool reaches = PushUrls.LocalPath(url) is string local
-                ? trees.Contains(WorkTreeReach.FullPath(local, trees.RunsIn))
+                ? trees.Contains(GitPath.Full(local, trees.RunsIn))
                 : PushUrls.ExtCommand(url) is string command && WorkTreeReach.CommandReaches(command, trees);
             if (reaches)
             {
@@ -433,7 +433,8 @@ public sealed partial class GitTool
 
         string? file = FileOf(entry.Origin);
         return InTree(file, trees)
-            || (!string.IsNullOrEmpty(entry.Value) && IsIncludePath(entry.Key) && trees.Contains(WorkTreeReach.FullPath(entry.Value, file is null ? trees.RunsIn : Path.GetDirectoryName(file)!)));
+            || (!string.IsNullOrEmpty(entry.Value) && IsIncludePath(entry.Key)
+                && (GitPath.IsReadOtherwise(entry.Value) || trees.Contains(GitPath.Full(entry.Value, file is null ? trees.RunsIn : Path.GetDirectoryName(file)!))));
     }
 
     /// <summary><see cref="FindReach"/>'s reach alone.</summary>

@@ -247,7 +247,7 @@ public static class GitConfigScan
     /// </summary>
     public static string? HooksInsideTree(string? hooksPath, string topLevel)
     {
-        if (EffectiveHooksFolder(hooksPath, topLevel) is not string full)
+        if (HooksFolderUnknown(hooksPath, topLevel) || EffectiveHooksFolder(hooksPath, topLevel) is not string full)
         {
             return null;
         }
@@ -269,11 +269,12 @@ public static class GitConfigScan
             return null;
         }
 
-        string expanded = hooksPath == "~" || hooksPath.StartsWith("~/", StringComparison.Ordinal)
-            ? Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), hooksPath[1..].TrimStart('/'))
-            : hooksPath;
-        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(expanded, topLevel));
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(GitPath.Full(hooksPath, topLevel)));
     }
+
+    /// <summary>Git finds the hooks folder in a way <see cref="EffectiveHooksFolder"/> does not follow, so what is in it cannot be told.</summary>
+    public static bool HooksFolderUnknown(string? hooksPath, string topLevel) =>
+        !string.IsNullOrEmpty(hooksPath) && (GitPath.IsReadOtherwise(hooksPath) || !GitPath.IsPlain(GitPath.Full(hooksPath, topLevel)));
 
     private static string? RelativeInside(string full, string top)
     {

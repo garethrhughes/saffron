@@ -102,6 +102,20 @@ public sealed class SettingsInProjectTests : IDisposable
                 File.CreateSymbolicLink(inProject, _sandbox.Combine("real.gitconfig"));
                 File.CreateSymbolicLink(Settings, inProject);
                 break;
+            case "included by a user's name" or "included by a user's name, empty" or "included by a user's name, not there yet":
+                WriteFor(how, inProject);
+                Include(GitSandbox.ByUserName(inProject));
+                break;
+            case "included back through a link" or "included back through a link, empty" or "included back through a link, not there yet":
+                // As text the path is ~/gitconfig; git leaves the link to the kernel, which goes to the project's own folder.
+                string beside = Path.Combine(project, "gitconfig");
+                WriteFor(how, beside);
+                File.CreateSymbolicLink(Path.Combine(_sandbox.Home, "link"), Path.GetDirectoryName(inProject)!);
+                Include("link/../gitconfig");
+                break;
+            case "included below git's own folder":
+                Include("%(prefix)/../../../../../../../.." + inProject);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(how), how, "No such place.");
         }
@@ -111,7 +125,17 @@ public sealed class SettingsInProjectTests : IDisposable
     [
         "included", "included, empty", "included, not there yet", "included for another folder", "included by the system's", "included from another worktree",
         "a link into it", "a link into it, empty", "a link through it",
+        "included by a user's name", "included by a user's name, empty", "included by a user's name, not there yet",
+        "included back through a link", "included back through a link, empty", "included back through a link, not there yet", "included below git's own folder",
     ];
+
+    private static void WriteFor(string how, string file)
+    {
+        if (!how.EndsWith("not there yet", StringComparison.Ordinal))
+        {
+            File.WriteAllText(file, how.EndsWith("empty", StringComparison.Ordinal) ? string.Empty : "[user]\n\tname = Ada Example\n");
+        }
+    }
 
     [Theory]
     [MemberData(nameof(Places))]

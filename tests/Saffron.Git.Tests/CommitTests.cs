@@ -365,6 +365,41 @@ public sealed class CommitTests : IDisposable
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.RepositoryUnsupported);
     }
 
+    /// <summary>
+    /// Git finds the folder where Saffron, reading the path as text, does not: its fingerprint would be the same "missing" before and after an agent
+    /// wrote a hook there.
+    /// </summary>
+    [Theory]
+    [InlineData("user")]
+    [InlineData("optional")]
+    [InlineData("prefix")]
+    [InlineData("link")]
+    public async Task A_hooks_path_git_reads_in_a_way_of_its_own_is_refused_and_a_hook_planted_there_does_not_run(string how)
+    {
+        UserConfig();
+        string repository = Repository();
+        string hooks = Path.Combine(repository, ".githooks");
+        Directory.CreateDirectory(Path.Combine(repository, "deep", "down"));
+        File.CreateSymbolicLink(_sandbox.Combine("link"), Path.Combine(repository, "deep"));
+        _sandbox.Git(repository, "config", "core.hooksPath", how switch
+        {
+            "user" => GitSandbox.ByUserName(hooks),
+            "optional" => ":(optional)" + hooks,
+            "prefix" => "%(prefix)/../../../../../../../.." + hooks,
+            _ => _sandbox.Combine("link") + "/../.githooks",
+        });
+        GitTool tool = await _sandbox.ToolAsync();
+        HooksFacts started = await tool.ReadHooksAsync(Checkout(repository), Token);
+        _sandbox.MarkerScript("planted-hook", Path.Combine(hooks, "pre-commit"));
+        Change(repository);
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, new CommitOptions(RunHooks: true, started.Fingerprint), Token);
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.RepositoryUnsupported);
+        (started.WillRun, started.Fingerprint).ShouldBe((true, null));
+    }
+
     [Fact]
     public async Task A_hooks_path_through_a_link_into_the_work_tree_is_inside_it()
     {

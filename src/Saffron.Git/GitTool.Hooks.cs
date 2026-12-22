@@ -65,6 +65,11 @@ public sealed partial class GitTool
     /// </summary>
     internal static HooksFacts HooksOf(string? hooksPath, CommitPlace place, bool configHooks = false)
     {
+        if (GitConfigScan.HooksFolderUnknown(hooksPath, place.WorkTree))
+        {
+            return HooksFacts.Unknown;
+        }
+
         string folder = HooksFolder(hooksPath, place);
         bool prePush = configHooks || IsExecutableFile(Path.Combine(folder, PrePushHookName));
         bool willRun = prePush || CommitHookNames.Any(name => IsExecutableFile(Path.Combine(folder, name)));
@@ -86,11 +91,16 @@ public sealed partial class GitTool
     /// <summary>
     /// Whether the user's hooks may run at <paramref name="place"/>, as the commit and the push both ask: null, or
     /// <see cref="CommitCodes.RepositoryUnsupported"/> for a hooks folder that is a whole tree (every file of it is then a hook, an agent's
-    /// included: refused even with hooks skipped), or <see cref="CommitCodes.HooksChanged"/> when hooks are to run and an agent can write
+    /// included) or that git finds in a way of its own (<see cref="GitConfigScan.HooksFolderUnknown"/>), both refused even with hooks skipped, or <see cref="CommitCodes.HooksChanged"/> when hooks are to run and an agent can write
     /// them, unless they are as they were when the thread started.
     /// </summary>
     private static string? HooksRefused(string? hooksPath, CommitPlace place, AgentTrees trees, bool runHooks, string? baseline)
     {
+        if (GitConfigScan.HooksFolderUnknown(hooksPath, place.WorkTree))
+        {
+            return CommitCodes.RepositoryUnsupported;
+        }
+
         string folder = HooksFolder(hooksPath, place);
         HooksReachable reachable = ReachableHooks(folder, trees);
         if (reachable == HooksReachable.WholeTree)
