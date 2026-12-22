@@ -112,7 +112,7 @@ public sealed class SelfTestMaskProbeTests : IDisposable
 
         public bool NetworkRunsScopeAbstractSockets => inner.NetworkRunsScopeAbstractSockets;
 
-        public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments) => inner.Start(policy, program, arguments);
+        public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default) => inner.Start(policy, program, arguments, cancellationToken);
 
         public string? ReasonFor(string controlText) => inner.ReasonFor(controlText);
 

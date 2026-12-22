@@ -119,6 +119,51 @@ public sealed class SandboxStartsTests : IDisposable
         (result.SandboxFailure, _sandbox.Started.Count).ShouldBe((SandboxReasons.HostSocketsClosing, CommandRunner.MostStarts));
     }
 
+    [Fact]
+    public async Task A_stop_between_two_starts_makes_no_other()
+    {
+        using CancellationTokenSource stop = new();
+        StopsAt("/a.sock", "/b.sock");
+        Func<string, string?> reads = _sandbox.StoppedAtCover!;
+        _sandbox.StoppedAtCover = text =>
+        {
+            stop.Cancel();
+            return reads(text);
+        };
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Runner().RunAsync(Policy(), "true", Work, TimeSpan.FromSeconds(30), live: null, stop.Token));
+
+        _sandbox.Started.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_command_out_of_time_between_two_starts_is_not_started_again()
+    {
+        ManualTimeProvider time = new();
+        StopsAt("/a.sock", "/b.sock");
+        Func<string, string?> reads = _sandbox.StoppedAtCover!;
+        _sandbox.StoppedAtCover = text =>
+        {
+            time.Advance(TimeSpan.FromMinutes(1));
+            return reads(text);
+        };
+
+        CommandResult result = await new CommandRunner(_sandbox, NullLogger.Instance) { Time = time }.RunAsync(Policy(), "true", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        (result.TimedOut, _sandbox.Started.Count).ShouldBe((true, 1));
+    }
+
+    [Fact]
+    public async Task The_time_the_first_start_takes_to_look_at_the_host_is_not_the_commands()
+    {
+        ManualTimeProvider time = new();
+        _sandbox.OnStart = _ => time.Advance(TimeSpan.FromMinutes(1));
+
+        CommandResult result = await new CommandRunner(_sandbox, NullLogger.Instance) { Time = time }.RunAsync(Policy(), "echo ran", Work, TimeSpan.FromSeconds(30), live: null, Token);
+
+        (result.TimedOut, result.Kept).ShouldBe((false, "ran\n"));
+    }
+
     // --- the self-test's answer
 
     [Fact]
@@ -133,7 +178,37 @@ public sealed class SandboxStartsTests : IDisposable
         string? second = await runner.CheckAsync(Policy(), []);
 
         (first, _sandbox.SelfTests).ShouldBe((SandboxReasons.SelfTestTimedOut, 2));
-        second.ShouldBe(SandboxReasons.SelfTestTimedOut, "the limit is still nothing, but it was run again");
+        second.ShouldBe(SandboxReasons.SelfTestNeverEnds, "the limit is still nothing, but it was run again");
+    }
+
+    [Theory]
+    [InlineData(false, false, 2)]
+    [InlineData(true, false, 2)]
+    [InlineData(false, true, 4)]
+    public async Task A_self_test_that_never_ends_is_waited_out_twice_a_session_and_then_not_to_be_tried_again(bool network, bool registries, int selfTests)
+    {
+        // Code review, Major: each command would wait 20 seconds and be told to try again, all session. With registry access its own two, then the ordinary one's.
+        _sandbox.SelfTestOutput = "saffron-sandbox-ok; exec sleep infinity";
+        CommandRunner runner = Runner(selfTestLimit: TimeSpan.Zero);
+        List<string?> reasons = [];
+        for (int run = 0; run < 5; run++)
+        {
+            reasons.Add((await runner.CheckedAsync(() => (Policy("pypi.org"), []), network, registries)).Reason);
+        }
+
+        _sandbox.SelfTests.ShouldBe(selfTests);
+        reasons.ShouldBe([SandboxReasons.SelfTestTimedOut, .. Enumerable.Repeat(SandboxReasons.SelfTestNeverEnds, 4)]);
+    }
+
+    [Fact]
+    public async Task One_kind_of_self_test_out_of_time_does_not_count_for_another()
+    {
+        _sandbox.SelfTestOutput = "saffron-sandbox-ok; exec sleep infinity";
+        CommandRunner runner = Runner(selfTestLimit: TimeSpan.Zero);
+
+        await runner.CheckAsync(Policy(), []);
+
+        (await runner.CheckedAsync(() => (Policy(), []), network: true)).Reason.ShouldBe(SandboxReasons.SelfTestTimedOut);
     }
 
     [Theory]

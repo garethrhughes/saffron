@@ -46,6 +46,16 @@ public sealed class SandboxMessagesTests
     }
 
     [Fact]
+    public void A_self_test_that_never_ends_does_not_say_to_try_again()
+    {
+        string message = SandboxMessages.For(SandboxReasons.SelfTestNeverEnds);
+
+        message.ShouldNotContain("ry it again");
+        message.ShouldContain("Restart Saffron");
+        SandboxMessages.Cause(SandboxReasons.SelfTestNeverEnds).ShouldBe(message);
+    }
+
+    [Fact]
     public void A_refusal_with_no_program_known_reads_as_before()
     {
         SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: null).ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));

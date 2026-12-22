@@ -466,7 +466,7 @@ public sealed class SandboxProbeTests : IDisposable
             (exec -a {{tag}} bash -c 'echo up; read -r _ < /tmp/hold') &
             (setsid bash -c "exec -a {{tag}} bash -c 'echo up; read -r _ < /tmp/hold'") &
             wait
-            """]);
+            """], TestContext.Current.CancellationToken);
         using StreamReader output = new(process.Output);
         for (int up = 0; up < 2; up++)
         {
@@ -685,21 +685,21 @@ public sealed class SandboxProbeTests : IDisposable
 
     /// <summary>
     /// What the sandbox and the wrapper write on the control stream. Started again, as <see cref="CommandRunner"/> does, when a
-    /// host socket of another process closed as it started (issue #63): this asks the sandbox itself, with no runner to do so.
+    /// host socket of another process closed as it started (issue #63), and never once Saffron's outer shell had started: this asks the sandbox itself, with no runner to do so.
     /// </summary>
     private async Task<string> ControlOfAsync(string command)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         for (int start = 1; ; start++)
         {
-            await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Work, _rig.Work, command));
+            await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, CommandRunner.Arguments(_rig.Work, _rig.Work, command), token);
             using StreamReader output = new(process.Output);
             using StreamReader control = new(process.Control);
             Task<string> written = output.ReadToEndAsync(token);
             string lines = await control.ReadToEndAsync(token);
             await written;
             await process.WaitForExitAsync(token);
-            if (process.StoppedAtCover(lines) is null || start == CommandRunner.MostStarts)
+            if (lines.Contains(CommandRunner.StartMarker, StringComparison.Ordinal) || process.StoppedAtCover(lines) is null || start == CommandRunner.MostStarts)
             {
                 return lines;
             }

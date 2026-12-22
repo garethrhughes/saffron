@@ -591,7 +591,7 @@ public sealed class HostSocketTests : IDisposable
         File.WriteAllText(Path.Combine(work, "a"), "x");
         File.WriteAllText(Path.Combine(work, "sub", "b"), "x");
 
-        SocketWalk.Walk([work]).Entries.ShouldBe(3);
+        SocketWalk.Walk([work], cancellationToken: TestContext.Current.CancellationToken).Entries.ShouldBe(3);
     }
 
     [Fact]
@@ -835,6 +835,35 @@ public sealed class HostSocketTests : IDisposable
         FakeFiles files = new FakeFiles().Denied(Service);
 
         CoversFrom(Dumps([Of(9002), Of(9001)], [Of(9002), Of(9001)], [Of(9001)], [Of(9001)]), files, processes).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_listener_held_here_is_asked_about_after_its_connection_held_only_elsewhere_was_passed_over()
+    {
+        // The other way round: that the connection is passed over is not kept for the listener either.
+        FakeProcesses processes = new FakeProcesses().Holds(9002, inOurs: false, "worker").Holds(9001, inOurs: true, "python3");
+        SocketDumps dumps = Dumps([Of(9002), Of(9001)], [Of(9002), Of(9001)], [Of(9001)], [Of(9001)]);
+
+        Should.Throw<SandboxStartException>(() => CoversFrom(dumps, new FakeFiles().Denied(Service), processes)).HeldBy.ShouldBe("python3");
+    }
+
+    [Fact]
+    public void Sockets_that_close_one_after_another_are_looked_for_a_bounded_number_of_times_and_then_refuse()
+    {
+        // Each is gone only once it is asked about, so each asks for two dumps more (infosec L-1).
+        int made = 0;
+        byte[][] all = [.. Enumerable.Range(1, 50).Select(number => PathSocket(Encoding.UTF8.GetBytes($"/var/lib/thing/{number}.sock"), (uint)number, Root, (uint)(100 + number)))];
+        SocketDumps dumps = new(
+            request =>
+            {
+                int closed = ++made <= 2 ? 0 : (made - 1) / 2;
+                return [Dump(RequestSequence(request), all[closed..])];
+            },
+            () => (uint)made + 1);
+
+        RefusedFrom(dumps, new FakeFiles().Folder("/var/lib/thing"));
+
+        made.ShouldBe(2 + (2 * SocketDumps.MostFurther));
     }
 
     [Fact]

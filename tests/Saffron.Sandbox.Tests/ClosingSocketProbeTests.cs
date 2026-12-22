@@ -228,6 +228,85 @@ public sealed class ClosingSocketProbeTests : IDisposable
         (result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty), result.ForModel);
     }
 
+    // --- a program that ends: its socket's name removed, then the socket closed
+
+    private static CommandRunner Ending(string path, Socket socket, int closesAtDump, Func<int> dumped, out Func<int> looks)
+    {
+        int looked = 0;
+        looks = () => looked;
+        HostSocketSources host = TestRunner.Sources(HostSocketSources.System with { SharedFolderCandidates = [] });
+        HostSocketSources sources = host with
+        {
+            Dump = request =>
+            {
+                if (dumped() == closesAtDump)
+                {
+                    socket.SafeHandle.Dispose();
+                }
+
+                return host.Dump(request);
+            },
+            Files = table => new LookedAtFiles(host.Files(table), at => looked += at == path ? 1 : 0),
+        };
+        return new CommandRunner(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, sources), NullLogger.Instance);
+    }
+
+    /// <summary>A listening socket whose name is gone already. Its handle alone is closed: the name is not removed twice.</summary>
+    private Socket Nameless(out string path)
+    {
+        path = Path.Combine(_shown, "ending.sock");
+        Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(path));
+        socket.Listen();
+        File.Delete(path);
+        return socket;
+    }
+
+    [Fact]
+    public async Task A_command_runs_when_a_program_that_ends_has_removed_its_sockets_name_and_not_yet_closed_it()
+    {
+        using Socket socket = Nameless(out string path);
+        int made = 0;
+
+        // Listed by the first two dumps and still open in the two that ask again; closed before the next listing.
+        CommandResult result = await RunAsync(Ending(path, socket, closesAtDump: 5, () => ++made, out Func<int> looks), "echo ran");
+
+        (result.SandboxFailure, result.Kept, looks()).ShouldBe((null, "ran\n", 1), result.ForModel);
+    }
+
+    [Fact]
+    public async Task A_socket_whose_name_is_gone_and_that_stays_open_refuses_after_a_bounded_number_of_listings()
+    {
+        using Socket socket = Nameless(out string path);
+        int made = 0;
+
+        CommandResult result = await RunAsync(Ending(path, socket, closesAtDump: -1, () => ++made, out Func<int> looks), "echo ran");
+
+        (result.SandboxFailure, result.Kept, looks()).ShouldBe((SandboxReasons.HostSocketUnsafe, string.Empty, LinuxCommandSandbox.MostListings), result.ForModel);
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_hosts_sockets_are_listed_starts_nothing()
+    {
+        using CancellationTokenSource stop = new();
+        HostSocketSources host = TestRunner.Sources(HostSocketSources.System);
+        int made = 0;
+        HostSocketSources sources = host with
+        {
+            Dump = request =>
+            {
+                made++;
+                stop.Cancel();
+                return host.Dump(request);
+            },
+        };
+        CommandRunner runner = new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, sources), NullLogger.Instance);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(_rig.Policy, "touch ran", _rig.Work, TimeSpan.FromSeconds(60), live: null, stop.Token));
+
+        (made, File.Exists(Path.Combine(_rig.Work, "ran"))).ShouldBe((1, false));
+    }
+
     // --- two runs with registry access at once
 
     /// <summary>A run with registry access that says it has started, waits on <paramref name="pipe"/>, then uses its proxy.</summary>
@@ -306,6 +385,8 @@ public sealed class ClosingSocketProbeTests : IDisposable
             info.ArgumentList.Add(argument);
         }
 
+        // Beside this one, which holds the lock.
+        info.Environment[OneRunAtATime.Shared] = "1";
         using Process other = Process.Start(info)!;
         string said = await other.StandardOutput.ReadToEndAsync(Token);
         await other.WaitForExitAsync(Token);

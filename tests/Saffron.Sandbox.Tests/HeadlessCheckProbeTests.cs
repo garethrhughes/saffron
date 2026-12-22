@@ -54,6 +54,6 @@ public sealed class HeadlessCheckProbeTests : IDisposable
 
         // The frame was drawn and compared, not passed over: its geometry and colour lines are there.
         (result.ExitCode, result.Kept.Contains("Main dark geometry: ", StringComparison.Ordinal), result.Kept.Contains("Main dark colours: ", StringComparison.Ordinal))
-            .ShouldBe((0, true, true), result.Kept);
+            .ShouldBe((0, true, true), result.ForModel);
     }
 }

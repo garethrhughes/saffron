@@ -61,6 +61,21 @@ public sealed class SandboxReasonTests
     }
 
     [Fact]
+    public void A_folder_pinned_above_a_covered_socket_may_go_with_it_and_one_above_only_a_mask_may_not()
+    {
+        ToolchainMounts mounts = new([], [], [new MaskedFile("/work/keys/token", 9)], null)
+        {
+            CoveredSockets = [new MaskedFile("/work/run/a/s.sock", 10), new MaskedFile("/shown/b.sock", 11)],
+            Pinned = ["/work/keys", "/work/run", "/work/run/a"],
+        };
+
+        IReadOnlyList<string> places = LinuxCommandSandbox.PlacesThatMayGo(mounts);
+
+        places.ShouldBe(["/work/run/a/s.sock", "/shown/b.sock", "/work/run", "/work/run/a"]);
+        LinuxCommandSandbox.CoverIn("bwrap: Can't find source path /work/run/a: No such file or directory\n", places).ShouldBe("/work/run/a");
+    }
+
+    [Fact]
     public void A_control_stream_without_a_message_of_bwrap_names_no_reason()
     {
         _sandbox.ReasonFor("saffron-dir /work\n").ShouldBeNull();

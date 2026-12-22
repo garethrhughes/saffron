@@ -25,8 +25,10 @@ Two self-tests at once share a folder and could. A self-test that met the first 
 ## Decision
 
 1. **The sandbox is started again, from a new listing**, when bwrap's own first line says it stopped at a covered socket (or a folder
-   pinned above one). Every socket the new listing finds is covered or refuses the command, as at a first start: starting again loosens nothing. At most 10 starts. A
-   socket named at two starts together is there and cannot be covered: `sandbox_start_failed`, as before.
+   pinned above one). Every socket the new listing finds is covered or refuses the command, as at a first start: starting again loosens nothing. At most 10 starts, and
+   none after a stop or the timeout. A socket named at two starts together is there and cannot be covered: `sandbox_start_failed`, as
+   before. The timeout runs from the end of the first start, so the first look at the host (its listings, and a walk limited in entries
+   and depth, not in time, as before) is not the command's time; a stop ends that look between dumps and folders. Later looks count.
 2. **Never when the command may have run.** The outer shell's first act is a line on the control stream (`SAFFRON-START`), before
    anything of the command's, which cannot take it back. With it, or any output, nothing is started again, so a command that writes
    bwrap's words runs once on one approval. Such a command no longer reads as refused either (0079's consequence).
@@ -34,11 +36,17 @@ Two self-tests at once share a folder and could. A self-test that met the first 
    only if two made after it was looked for list it. A listener and every connection it accepted have one name and one file between them
    (seen on kernel 7.0), so each is listed and asked about by itself, for its holder too: a closed connection says nothing of its
    listener. A socket the first two dumps did not list, with the same name and file as one asked about, counts as that one still open.
-   Where a name and file is found is looked for once, however many connections share it.
+   Where a name and file is found in a shown folder is looked for once, however many connections share it; a name in a hidden folder is
+   looked at for each, and its holders asked. The two further dumps are made at most 10 times for one listing; a socket still in the
+   last of them then counts as open (infosec L-1).
+   A program that ends removes its socket's name and then closes it. When a socket cannot be placed, the host is listed again from
+   nothing, at most 3 times in all, before the command is refused. That loosens nothing: every socket in the new listing is covered or
+   refuses, and one missing from it is missing from two dumps, the same proof that it closed.
 4. **What may pass is not kept, and not called "can't run on this machine".** Two reasons: `host_sockets_closing` (10 starts each met a
    closing socket) and `self_test_timed_out` (the self-test ran out of its 20 s with no probe failed). Both ask to try again, and the
-   next command runs the self-test again. With registry access a timeout takes the registries from that run, not the command; after
-   two, for the session, so a forwarder that hangs does not hold up every command.
+   next command runs the self-test again. With registry access a timeout takes the registries from that run, not the command.
+   Each of the three self-tests (ordinary, network, registries) is waited out twice a session: the second time it is
+   `self_test_never_ends`, kept, which says to restart Saffron and not to try again. So a self-test that hangs does not hold up every command.
 
 The mounts, the seccomp rules, the registry list and the time limits are unchanged, and there is still no host port.
 
@@ -51,7 +59,7 @@ The mounts, the seccomp rules, the registry list and the time limits are unchang
 ## Consequences
 
 - A new socket that got a closed one's file number under another name no longer refuses a command by that accident. One made after the
-  first two dumps is R-076 (a); one in either of them is placed, or refuses, by itself. One that both missed is not known of; before,
+  first two dumps is R-076 (a); one in either of them is placed, or refuses, by itself. One that both missed is not known of (R-076 (e)); before,
   such a socket refused a command only when it happened to have a closed one's file number.
 - A busy service at its own name, or renamed within its folder, is covered however its connections come and go, and nothing more is asked.
   One moved out of its folder refuses every command while its listener or a connection is open (R-077), as before. Once the listener
@@ -63,5 +71,7 @@ The mounts, the seccomp rules, the registry list and the time limits are unchang
   is left there.
 - Not changed, found while measuring: a socket bound by a relative name refuses every command while it is open (R-077). A run with the
   network shares the host's network, so its sockets are in the host's list, and Saffron's own network self-test binds one such name
-  (`.saffron-self-test-<pid>.sock`). Another command that starts in that moment is refused with `host_socket_unsafe`.
+  (`.saffron-self-test-<pid>.sock`). Another command that starts in that moment is refused with `host_socket_unsafe` (issue #66).
+- Runs of `Saffron.Sandbox.Tests` on one computer wait for each other on a file lock, as some of its tests leave a socket that refuses
+  every command while it is open. Two runs at once are still proven by its two-process test, and by load runs with the lock off.
 - Not proven: the self-test's timeout has not been seen on a real machine; it is tested with a script that never ends.

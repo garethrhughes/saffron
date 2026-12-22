@@ -189,12 +189,16 @@ public sealed partial class CommandRunner
     internal TimeSpan SelfTestLimit { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// How often a session waits out <see cref="SelfTestLimit"/> for registry access: a forwarder that never answers takes it away
-    /// from then on, as one that fails does, and does not hold up every command.
+    /// How often a session waits out <see cref="SelfTestLimit"/> for each of the self-tests: one that never ends is then
+    /// <see cref="SandboxReasons.SelfTestNeverEnds"/>, kept, and does not hold up every command (issue #63, code review).
     /// </summary>
-    private const int MostRegistryTimeouts = 2;
+    public const int MostSelfTestTimeouts = 2;
 
-    private int _registryTimeouts;
+    /// <summary>The clock a command's timeout and the self-test's limit run on; a test turns its own.</summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>How often each self-test has run out of its time this session, by its key.</summary>
+    private readonly int[] _timeouts = new int[3];
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
@@ -256,7 +260,8 @@ public sealed partial class CommandRunner
     /// The self-test, once per app session (the first caller runs it; every later one gets its answer): null when commands
     /// may run, else one of <see cref="SandboxReasons"/>. A refusal for a host socket (<see cref="SandboxReasons.HostSocketUnsafe"/>)
     /// is not kept: the socket may be gone, so the next caller runs the self-test again. Nor is one that says nothing of this machine
-    /// (issue #63: <see cref="SandboxReasons.HostSocketsClosing"/>, <see cref="SandboxReasons.SelfTestTimedOut"/>). <paramref name="probe"/> is a policy whose working folder exists
+    /// (issue #63: <see cref="SandboxReasons.HostSocketsClosing"/>, and <see cref="SandboxReasons.SelfTestTimedOut"/> until it is
+    /// <see cref="SandboxReasons.SelfTestNeverEnds"/>). <paramref name="probe"/> is a policy whose working folder exists
     /// and may be written; <paramref name="hiddenPaths"/> paths that exist and that it must not be able to see.
     /// </summary>
     public Task<string?> CheckAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
@@ -303,12 +308,11 @@ public sealed partial class CommandRunner
     /// forwarder's refusal). Any other reason (a host socket, the platform) is the sandbox's own, and refuses commands as ever.
     /// </summary>
     private static bool IsForwarderFailure(string? reason) =>
-        reason is SandboxReasons.SelfTestFailed or SandboxReasons.SelfTestTimedOut or SandboxReasons.StartFailed or RegistryRefusals.ProxyFailed;
+        reason is SandboxReasons.SelfTestFailed or SandboxReasons.SelfTestTimedOut or SandboxReasons.SelfTestNeverEnds or SandboxReasons.StartFailed or RegistryRefusals.ProxyFailed;
 
     /// <summary>A self-test's reason that may be gone by the next command, which then runs the self-test again.</summary>
-    private bool MayPass(int key, string? reason) =>
-        reason is SandboxReasons.HostSocketUnsafe or SandboxReasons.HostSocketsClosing
-        || (reason is SandboxReasons.SelfTestTimedOut && (key != RegistriesCheck || ++_registryTimeouts < MostRegistryTimeouts));
+    private static bool MayPass(string? reason) =>
+        reason is SandboxReasons.HostSocketUnsafe or SandboxReasons.HostSocketsClosing or SandboxReasons.SelfTestTimedOut;
 
     /// <summary>The log code for a registries self-test that failed with <paramref name="reason"/>: the proxy's, or the forwarder's.</summary>
     private static string RegistriesFailure(string? reason) => reason == RegistryRefusals.ProxyFailed ? RegistryRefusals.ProxyFailed : RegistryRefusals.ForwarderFailed;
@@ -317,7 +321,6 @@ public sealed partial class CommandRunner
     private const int NetworkCheck = 1;
     private const int RegistriesCheck = 2;
 
-    /// <summary>Whether the self-test with registry access ran and failed: its forwarder cannot serve, so no run is given one.</summary>
     /// <summary>
     /// Why a run may not be given a proxy, from the self-test with registry access (review round 2, item 3): null once it has
     /// passed; the forwarder's or the proxy's code when it failed; <see cref="RegistryRefusals.Unchecked"/> while it has not run or
@@ -339,7 +342,7 @@ public sealed partial class CommandRunner
         bool registries = key == RegistriesCheck;
         lock (_gate)
         {
-            if (_checks[key] is { IsCompletedSuccessfully: true } done && MayPass(key, done.Result.Reason))
+            if (_checks[key] is { IsCompletedSuccessfully: true } done && MayPass(done.Result.Reason))
             {
                 _checks[key] = null;
             }
@@ -347,12 +350,12 @@ public sealed partial class CommandRunner
             return _checks[key] ??= Task.Run(() =>
             {
                 (SandboxPolicy policy, IReadOnlyList<string> hidden) = probe();
-                return SelfTestAsync(policy with { Network = network, Registries = registries ? policy.Registries : [] }, hidden);
+                return SelfTestAsync(key, policy with { Network = network, Registries = registries ? policy.Registries : [] }, hidden);
             });
         }
     }
 
-    private async Task<SandboxCheck> SelfTestAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenFile)
+    private async Task<SandboxCheck> SelfTestAsync(int key, SandboxPolicy probe, IReadOnlyList<string> hiddenFile)
     {
         long started = Stopwatch.GetTimestamp();
         string? reason = _sandbox is null ? SandboxReasons.UnsupportedPlatform : _sandbox.Unavailable();
@@ -360,6 +363,12 @@ public sealed partial class CommandRunner
         if (reason is null)
         {
             (reason, heldBy) = await ProbeAsync(_sandbox!, probe, hiddenFile).ConfigureAwait(false);
+        }
+
+        // One self-test of a key runs at a time, so its count needs no lock.
+        if (reason == SandboxReasons.SelfTestTimedOut && ++_timeouts[key] >= MostSelfTestTimeouts)
+        {
+            reason = SandboxReasons.SelfTestNeverEnds;
         }
 
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -638,17 +647,19 @@ public sealed partial class CommandRunner
     /// Saffron looked (issue #63). Each start looks at the host's sockets anew and covers every one of them, so none has a looser
     /// sandbox than the first would have. Never when the program may have run: its first line, or any output, says it did. A
     /// socket named at two starts together is there and cannot be covered: that is the sandbox's own failure, as any other.
+    /// <paramref name="timeout"/> runs from the first start's end: the time Saffron takes to look at the host for it is not the
+    /// command's. That of any start after it is, so starting again is bounded by it, and a stop or its end makes no other start.
     /// </summary>
     private async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy)> StartAndReadAsync(
         ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
     {
-        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(timeout);
+        using CancellationTokenSource clock = new(Timeout.InfiniteTimeSpan, Time);
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, clock.Token);
         string? before = null;
         for (int start = 1; ; start++)
         {
             (string output, ControlText control, int? exit, string? failure, string? heldBy, string? stoppedAt) =
-                await StartedOnceAsync(sandbox, policy, arguments, live, limit, cancellationToken).ConfigureAwait(false);
+                await StartedOnceAsync(sandbox, policy, arguments, live, limit, start == 1 ? () => clock.CancelAfter(timeout) : null, cancellationToken).ConfigureAwait(false);
             if (stoppedAt is null || string.Equals(stoppedAt, before, StringComparison.Ordinal))
             {
                 return (output, control, exit, failure, heldBy);
@@ -667,18 +678,26 @@ public sealed partial class CommandRunner
     /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
     /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, the program holding a host socket it refused for, and the closed host socket it stopped at before the program ran.</returns>
     private static async Task<(string Output, ControlText Control, int? Exit, string? Failure, string? HeldBy, string? StoppedAt)> StartedOnceAsync(
-        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, Action<string>? live, CancellationTokenSource limit, CancellationToken cancellationToken)
+        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, Action<string>? live, CancellationTokenSource limit, Action? started, CancellationToken cancellationToken)
     {
         ISandboxProcess process;
         try
         {
-            process = sandbox.Start(policy, Shell, arguments);
+            limit.Token.ThrowIfCancellationRequested();
+            process = sandbox.Start(policy, Shell, arguments, limit.Token);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            // Stopped, or out of time, before anything of this start ran.
+            cancellationToken.ThrowIfCancellationRequested();
+            return (string.Empty, new ControlText(), null, null, null, null);
         }
         catch (SandboxStartException problem)
         {
             return (string.Empty, new ControlText(), null, problem.Reason, problem.HeldBy, null);
         }
 
+        started?.Invoke();
         await using (process.ConfigureAwait(false))
         {
             StringBuilder collected = new();

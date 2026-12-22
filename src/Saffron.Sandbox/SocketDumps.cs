@@ -10,10 +10,14 @@ namespace Saffron.Sandbox;
 /// leave it out, and still to be open only by two made after it was looked for. A dump that cannot be made or read refuses the
 /// command; a further one that cannot leaves the socket listed.
 /// </summary>
-internal sealed class SocketDumps(Func<byte[], IReadOnlyList<byte[]>> dump, Func<uint> nextSequence)
+internal sealed class SocketDumps(Func<byte[], IReadOnlyList<byte[]>> dump, Func<uint> nextSequence, CancellationToken cancellationToken = default)
 {
+    /// <summary>How many times one listing's sockets are looked for again, two dumps each: a service whose connections close one after another could ask for one each.</summary>
+    public const int MostFurther = 10;
+
     private readonly HashSet<string> _listed = new(StringComparer.Ordinal);
     private Further? _again;
+    private int _further;
 
     /// <summary>
     /// Every socket either of two dumps lists, once each. A listener and each connection it accepted have one name and one file
@@ -26,7 +30,8 @@ internal sealed class SocketDumps(Func<byte[], IReadOnlyList<byte[]>> dump, Func
     /// alone (issue #63): a file system gives a removed file's number to the next one made, so another program's new socket was
     /// taken for one that had closed. A socket <see cref="Listed"/> did not list, with this one's name and file, counts as this
     /// one: no one else asks about it, and it may be the listener of this closed connection, missed by both dumps. A further dump
-    /// made for an earlier socket proves only that one is gone: what it still lists may have closed since, so it is looked for again.
+    /// made for an earlier socket proves only that one is gone: what it still lists may have closed since, so it is looked for again, at most <see cref="MostFurther"/> times for one listing;
+    /// after that a socket the last of them lists counts as open, and refuses the command (infosec L-1).
     /// </summary>
     public bool StillListed(DiagSocket socket)
     {
@@ -34,6 +39,11 @@ internal sealed class SocketDumps(Func<byte[], IReadOnlyList<byte[]>> dump, Func
         if (_again is not null && !_again.Has(socket))
         {
             return false;
+        }
+
+        if (++_further > MostFurther)
+        {
+            return true;
         }
 
         try
@@ -57,6 +67,7 @@ internal sealed class SocketDumps(Func<byte[], IReadOnlyList<byte[]>> dump, Func
 
     private IReadOnlyList<DiagSocket> Once()
     {
+        cancellationToken.ThrowIfCancellationRequested();
         uint sequence = nextSequence();
         try
         {

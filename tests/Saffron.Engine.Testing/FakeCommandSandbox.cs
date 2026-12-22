@@ -90,7 +90,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     public string? Unavailable() => Missing;
 
-    public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments)
+    public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(policy);
         bool selfTest = arguments.Count > 2 && arguments[2] == "saffron-check";

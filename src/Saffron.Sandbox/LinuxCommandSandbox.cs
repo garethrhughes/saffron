@@ -284,6 +284,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
     }
 
+    /// <summary>
+    /// How many times the host's sockets are listed for one start when one cannot be placed: a program that ends removes its
+    /// socket's name and then closes it, so one seen between the two is gone from the next listing (issue #63, code review).
+    /// </summary>
+    internal const int MostListings = 3;
+
     public string? Unavailable()
     {
         if (RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
@@ -323,7 +329,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return null;
     }
 
-    public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments)
+    public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(program);
@@ -345,7 +351,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         policy = ResolvConf.WithResolver(policy);
         (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, int outsideHidden) = Planned(policy);
         IReadOnlyList<string> shared = SharedFolders(_sources);
-        List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared);
+        List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, cancellationToken);
         if (sockets.Count > 0)
         {
             SocketsCovered(logger, sockets.Count);
@@ -446,7 +452,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             (SandboxPolicy resolved, ToolchainPlan toolchains, List<string> folders, List<string> files, _) = Planned(policy);
 
             // ADR 0067, point 2: each host socket the probe could see is laid over too, and must not be a socket inside.
-            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources));
+            IReadOnlyList<string> sockets = SocketsSeen(resolved, toolchains, folders, files, SharedFolders(_sources), CancellationToken.None);
             return [.. folders.Where(HoldsEntries).Concat(files.Where(HoldsContent)).Concat(sockets)];
         }
         catch (SandboxStartException)
@@ -502,32 +508,55 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// tree (<see cref="SocketWalk"/>, <see cref="WalkRoots"/>). Throws <see cref="SandboxStartException"/>
     /// when any of it cannot be read or placed: the command is refused, never run with a host socket in reach.
     /// </summary>
-    private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared)
+    private List<string> SocketsSeen(SandboxPolicy resolved, ToolchainPlan toolchains, List<string> maskedFolders, List<string> maskedFiles, IReadOnlyList<string> shared, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> mounts = BwrapArguments.For(
             resolved, 0, [.. resolved.Files.Select(_ => 0)], Mounts(resolved, toolchains, maskedFolders, maskedFiles, [], shared), "/bin/true", []);
-        SocketDumps dumps = new(_sources.Dump, () => (uint)Interlocked.Increment(ref _dumps));
-        IReadOnlyList<DiagSocket> sockets = dumps.Listed();
-        MountTable table;
-        try
-        {
-            table = MountTable.Parse(_sources.MountInfo(), _sources.MountInfo);
-        }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-        {
-            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
-        }
-
-        IHostFiles files = _sources.Files(table);
-        IReadOnlySet<HostDevice> devices = HostSockets.VisibleDevices(mounts, table, files);
-        IReadOnlyList<string> named = HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, _sources.Processes());
+        (IReadOnlyList<string> named, MountTable table) = Named(mounts, cancellationToken);
         long started = Stopwatch.GetTimestamp();
-        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, resolved.ReadOnlyAround), mounts: table);
+        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, resolved.ReadOnlyAround), mounts: table, cancellationToken: cancellationToken);
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         SharedFoldersWalked(logger, entries, milliseconds);
         IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, inShared);
         List<string> covers = [.. named.Concat(walked).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         return covers.Count > HostSockets.MostCovers ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) : covers;
+    }
+
+    /// <summary>
+    /// The places of the sockets the host lists. When one cannot be placed, the host is listed again from nothing, at most
+    /// <see cref="MostListings"/> times: a program that ends removes its socket's name before it closes it. A new listing loosens
+    /// nothing: it covers or refuses for every socket in it, and a socket missing from it is missing from two dumps, as one taken
+    /// to have closed is (<see cref="SocketDumps"/>).
+    /// </summary>
+    private (IReadOnlyList<string> Named, MountTable Table) Named(IReadOnlyList<string> mounts, CancellationToken cancellationToken)
+    {
+        for (int listing = 1; ; listing++)
+        {
+            SocketDumps dumps = new(_sources.Dump, () => (uint)Interlocked.Increment(ref _dumps), cancellationToken);
+            IReadOnlyList<DiagSocket> sockets = dumps.Listed();
+
+            // The mounts are read after the sockets, each time: a file system mounted since holds none of those listed unseen.
+            MountTable table;
+            try
+            {
+                table = MountTable.Parse(_sources.MountInfo(), _sources.MountInfo);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+            }
+
+            IHostFiles files = _sources.Files(table);
+            IReadOnlySet<HostDevice> devices = HostSockets.VisibleDevices(mounts, table, files);
+            try
+            {
+                return (HostSockets.Covers(mounts, sockets, devices, files, dumps.StillListed, _sources.Processes()), table);
+            }
+            catch (SandboxStartException) when (listing < MostListings)
+            {
+                // Listed again.
+            }
+        }
     }
 
     /// <summary>
@@ -643,9 +672,17 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             throw new SandboxStartException(SandboxReasons.BwrapMissing, failure);
         }
 
-        // A folder pinned above a covered socket may go with it.
-        List<string> sockets = [.. toolchains.CoveredSockets.Select(cover => cover.Path)];
-        return new BwrapProcess(process, [.. sockets, .. toolchains.Pinned.Where(folder => sockets.Any(socket => BwrapArguments.IsInside(socket, folder)))]);
+        return new BwrapProcess(process, PlacesThatMayGo(toolchains));
+    }
+
+    /// <summary>
+    /// Where bwrap may stop because a host socket closed (issue #63): each covered socket, and each folder pinned above one, which
+    /// may go with it. A folder pinned above only a mask is not here: it cannot go with a socket.
+    /// </summary>
+    internal static IReadOnlyList<string> PlacesThatMayGo(ToolchainMounts mounts)
+    {
+        List<string> sockets = [.. mounts.CoveredSockets.Select(cover => cover.Path)];
+        return [.. sockets, .. mounts.Pinned.Where(folder => sockets.Any(socket => BwrapArguments.IsInside(socket, folder)))];
     }
 
     /// <summary>How every line <see cref="ScopedExec"/> writes begins.</summary>
