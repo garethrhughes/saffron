@@ -237,6 +237,9 @@ public enum MergeWatchStatus
     /// <summary>Merged, and git could not remove the worktree: everything left as git left it.</summary>
     KeptRemovalFailed,
 
+    /// <summary>Merged, and a hook of the user's git configuration reaches into the project's folder or the worktree: everything kept (issue #48).</summary>
+    KeptHooksReachTree,
+
     /// <summary>"Saffron couldn't check the pull request": <see cref="MergeWatchLine.Problem"/> says why. It tries again next time.</summary>
     CouldNotCheck,
 }

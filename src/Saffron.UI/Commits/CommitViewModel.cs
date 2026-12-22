@@ -1560,7 +1560,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
 
         bool ended = opened?.Watch.Status is MergeWatchStatus.Removed or MergeWatchStatus.KeptBranchMoved or MergeWatchStatus.KeptWorkTreeChanged
-            or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed;
+            or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed
+            or MergeWatchStatus.KeptHooksReachTree;
         ShowsRemoveRow = reachable && (ShowsPullRequestRow || CanOfferOpen || opened is not null) && !ended;
         ShowsRemoveToggle = ShowsRemoveRow && facts.RemoveWhenMergedOffered && (available || opened is not null);
         ShowsRemoveOffToggle = ShowsRemoveRow && !ShowsRemoveToggle;

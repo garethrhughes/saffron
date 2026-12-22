@@ -856,6 +856,7 @@ public sealed class PullRequestPanelTests : IDisposable
     [InlineData(MergeWatchStatus.KeptClosedUnmerged, "Closed without merging: the worktree is kept")]
     [InlineData(MergeWatchStatus.KeptWatchExpired, "No merge in 14 days: Saffron stopped watching and kept the worktree")]
     [InlineData(MergeWatchStatus.KeptRemovalFailed, "Merged, but git couldn't remove the worktree: it is kept")]
+    [InlineData(MergeWatchStatus.KeptHooksReachTree, "Merged, but a hook in your git configuration (hook.<name>.command) runs something in the project's folder: the worktree is kept")]
     [InlineData(MergeWatchStatus.CouldNotCheck, "Saffron couldn't check the pull request")]
     public async Task The_merge_watch_line_says_where_the_watch_stands(MergeWatchStatus status, string text)
     {

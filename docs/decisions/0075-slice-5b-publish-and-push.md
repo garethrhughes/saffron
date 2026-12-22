@@ -177,3 +177,20 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    is what a project that is the home folder meets, which could commit until now and no longer can, and a user's include of a project file.
 4. **The address is compared again before git pushes:** another host, repository or number of push URLs than the destination just read
    refuses with `destination_changed`. A folder on this computer is compared as "a folder" only: its path is not kept.
+
+## Amendment 3 (accepted on record, 2026-12-23): hooks in the configuration, at a worktree's making and removal (issue #48)
+
+1. **Making a worktree, its checkout, its removal and its branch's deletion are refused when a hook of the user's configuration
+   (`hook.<name>.command`) reaches into the project's checkout or the worktree,** with `hooks_reach_tree`. Any event counts: which events
+   git fires where differs by version, so the reading fails closed. A hook outside both runs as the user set it. This holds on every git
+   version, also one without such hooks.
+2. **Nothing is half done.** The check comes before the first change. If only the new worktree's configuration shows the hook (an
+   `includeIf`), the worktree and branch just made are removed. A refused removal touches nothing, and a removal already asked for stays
+   pending and is tried again at the next start.
+3. **The user is told what to change:** under the new thread's chips, in the delete question (which then offers only to keep the
+   worktree), and on a merged thread's line. The words are provisional.
+4. **`update-ref` runs only in Saffron's snapshot store,** which reads neither the user's configuration nor the system's, so their hooks
+   cannot fire there. A `hook.*` key in the store's own configuration refuses it as `store_changed`.
+5. **The preflight canary is exempt:** its repository holds only what Saffron planted.
+6. **Not proven against real git:** git 2.53, on the machine this was built on, has no hooks in configuration. The tests prove Saffron's
+   reading and refusal only. A repository whose git folder is not named `.git` in its checkout has only its worktree looked at on removal.

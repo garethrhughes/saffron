@@ -875,6 +875,22 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_hook_of_the_users_that_reaches_the_worktree_keeps_it_after_the_merge_and_in_the_delete_question()
+    {
+        // Issue #48: the merge's removal and the question before deleting both say so; nothing is removed.
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        _world.PlainGit(_world.Repository, "config", "--global", "hook.tx.command", Path.Combine(folder, "hook.sh"));
+
+        await KeptAsync(thread, MergeWatchStatus.KeptHooksReachTree);
+        DeletionPrompt prompt = await Fixture.Engine.Threads.DescribeDeletionAsync(thread, Token);
+
+        (prompt.HasWorktree, prompt.RemovalRefused).ShouldBe((true, true));
+        (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+    }
+
+    [Fact]
     public async Task A_configuration_refused_after_the_checks_deletes_nothing()
     {
         Host.DefaultState = PullRequestState.Merged;

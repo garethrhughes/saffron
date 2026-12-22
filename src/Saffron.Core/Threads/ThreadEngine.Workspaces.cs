@@ -223,7 +223,12 @@ internal sealed partial class ThreadEngine
         {
             await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
             WorkspaceNotMade(logger, failure.Code);
-            return new ThreadRefused(failure.Code == "base_gone" ? SendBlock.BaseBranchGone : SendBlock.WorktreeFailed);
+            return new ThreadRefused(failure.Code switch
+            {
+                "base_gone" => SendBlock.BaseBranchGone,
+                WorktreeCodes.HooksReachTree => SendBlock.WorktreeHooks,
+                _ => SendBlock.WorktreeFailed,
+            });
         }
 
         if (cancellationToken.IsCancellationRequested)

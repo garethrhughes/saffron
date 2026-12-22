@@ -322,6 +322,7 @@ public sealed class PlacementChipTests : IDisposable
 
     [Theory]
     [InlineData(SendBlock.WorktreeFailed, "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.")]
+    [InlineData(SendBlock.WorktreeHooks, "A hook in your git configuration (hook.<name>.command) runs something in this project's folder, where an agent could change it, so Saffron made no worktree. Move what it runs out of the project, or choose My checkout. Your text is kept.")]
     [InlineData(SendBlock.BaseBranchGone, "That base branch no longer exists. Choose another one.")]
     public async Task A_worktree_that_could_not_be_made_gives_the_text_back_with_the_reason_in_danger_under_the_chips(SendBlock reason, string sentence)
     {
@@ -504,6 +505,7 @@ public sealed class PlacementChipTests : IDisposable
     public static TheoryData<SendBlock, string, bool> Blocks => new()
     {
         { SendBlock.WorktreeFailed, "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.", false },
+        { SendBlock.WorktreeHooks, "A hook in your git configuration (hook.<name>.command) runs something in this project's folder, where an agent could change it, so Saffron made no worktree. Move what it runs out of the project, or choose My checkout. Your text is kept.", false },
         { SendBlock.BaseBranchGone, "That base branch no longer exists. Choose another one.", false },
         { SendBlock.IsolationNotChecked, "Saffron hasn't yet checked that Claude Code ignores a project's own settings. See Providers in Settings.", true },
     };
@@ -687,6 +689,19 @@ public sealed class ThreadPlaceTests
         DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, "main", ChangesUnknown: true);
 
         PlaceSentences.DeleteWarnings(prompt).Select(Words).ShouldBe(["Saffron couldn't check this worktree for changes; removing it may lose some."]);
+    }
+
+    [Fact]
+    public void A_worktree_a_hook_keeps_from_being_removed_says_what_to_change_and_offers_only_to_keep_it()
+    {
+        // Issue #48: whatever else there is to warn of, the worktree stays.
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 2, CommitsAhead: 1, RepositoryReachable: true, "main", RemovalRefused: true);
+
+        DialogRequest dialog = PlaceSentences.DeleteDialog("Notes", prompt);
+
+        dialog.Buttons.Select(button => button.Text).ShouldBe(["Cancel", "Delete thread, keep worktree"]);
+        dialog.Warnings.Select(Words).ShouldBe(["Saffron can't remove this worktree: a hook in your git configuration (hook.<name>.command) runs something in the project's folder or the worktree, where an agent could change it. To remove the worktree too, cancel and change that hook first."]);
+        (ThreadDeletion.RemovalFor(prompt, 0), ThreadDeletion.RemovalFor(prompt, 1), ThreadDeletion.RemovalFor(prompt, 2)).ShouldBe((null, WorkspaceRemoval.Keep, null));
     }
 
     /// <summary>A warning's text, a literal in brackets.</summary>

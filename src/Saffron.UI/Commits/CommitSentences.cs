@@ -414,6 +414,7 @@ public static class CommitSentences
         MergeWatchStatus.KeptClosedUnmerged => "Closed without merging: the worktree is kept",
         MergeWatchStatus.KeptWatchExpired => "No merge in 14 days: Saffron stopped watching and kept the worktree",
         MergeWatchStatus.KeptRemovalFailed => "Merged, but git couldn't remove the worktree: it is kept",
+        MergeWatchStatus.KeptHooksReachTree => "Merged, but a hook in your git configuration (hook.<name>.command) runs something in the project's folder: the worktree is kept",
         MergeWatchStatus.CouldNotCheck => "Saffron couldn't check the pull request",
         MergeWatchStatus.Watching => "Watching for the merge",
         _ => string.Empty,

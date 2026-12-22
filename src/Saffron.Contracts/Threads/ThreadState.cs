@@ -102,4 +102,10 @@ public enum SendBlock
     /// user's Resume, or its own Start now, whatever slots are free.
     /// </summary>
     PausedSinceReopened,
+
+    /// <summary>
+    /// Issue #48: no worktree was made, as a hook of the user's git configuration reaches into the project's folder, where an agent could
+    /// change what it runs. Nothing is left behind and the draft is kept.
+    /// </summary>
+    WorktreeHooks,
 }

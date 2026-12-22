@@ -223,6 +223,22 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_worktree_refused_for_the_users_hooks_says_so_keeps_the_draft_and_leaves_nothing_pending()
+    {
+        // Issue #48.
+        await StartWithRepositoryAsync();
+        await _fixture.Engine.Workspace.SaveDraftAsync(new ProjectSource(_projectId), "Hello", Token);
+        _fixture.Git.AddFailure = WorktreeCodes.HooksReachTree;
+
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(SendBlock.WorktreeHooks));
+
+        await _fixture.Store.FlushAsync(Token);
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
+        _fixture.Column("SELECT text FROM draft WHERE scope = 'project:" + _projectId + "'").ShouldBe(["Hello"]);
+    }
+
+    [Fact]
     public async Task A_start_cancelled_while_its_worktree_is_made_removes_the_worktree_and_makes_no_thread()
     {
         // DQ-54: Cancel while "Making a worktree…". git is not stopped half way; what it made goes again.

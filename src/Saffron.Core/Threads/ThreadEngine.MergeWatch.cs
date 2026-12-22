@@ -299,7 +299,8 @@ internal sealed partial class ThreadEngine
             if (!removed.WorktreeRemoved)
             {
                 MergeChecked(logger, record.Number, removed.Code ?? WorktreeKeptReasons.RemovalFailed);
-                await KeepAsync(entry, WorktreeKeptReasons.RemovalFailed, PullRequestStates.Kept).ConfigureAwait(false);
+                string reason = removed.Code == WorktreeCodes.HooksReachTree ? WorktreeKeptReasons.HooksReachTree : WorktreeKeptReasons.RemovalFailed;
+                await KeepAsync(entry, reason, PullRequestStates.Kept).ConfigureAwait(false);
                 return;
             }
 

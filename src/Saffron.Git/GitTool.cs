@@ -181,7 +181,10 @@ public sealed partial class GitTool : IGitTool
         }
 
         string git = Git();
-        IReadOnlyList<string> drivers = await ScanAsync(git, GitCommands.ConfigScanAt(repository.CommonDirectory), cancellationToken).ConfigureAwait(false);
+
+        // Issue #48: before anything is made. The preflight canary's repository holds only what Saffron planted: no agent has written there.
+        IReadOnlyList<CommitPlace> trees = threadId == CanaryRepository.WorktreeOwner ? [] : TreesOf(repository.CommonDirectory, path, repository.TopLevel);
+        IReadOnlyList<string> drivers = await ScanAsync(git, GitCommands.ConfigScanAt(repository.CommonDirectory), cancellationToken, trees).ConfigureAwait(false);
         GitRun resolved = await _runner.RunAsync(git, "base_commit", GitCommands.BaseCommit(repository.CommonDirectory, baseRef), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string sha = resolved.Text.Trim();
         if (!resolved.Succeeded || !IsObjectId(sha))
@@ -206,7 +209,7 @@ public sealed partial class GitTool : IGitTool
         }
 
         WorktreeRecord record = new(threadId, repository.CommonDirectory, path, branch, sha);
-        await CheckOutAsync(git, record, drivers, cancellationToken).ConfigureAwait(false);
+        await CheckOutAsync(git, record, drivers, trees, cancellationToken).ConfigureAwait(false);
         return record;
     }
 
@@ -215,13 +218,13 @@ public sealed partial class GitTool : IGitTool
     /// include would show), every filter driver found is neutralised with the top level's, and only then are the files
     /// checked out. Anything refused or failed removes the worktree and its branch, both Saffron's.
     /// </summary>
-    private async Task CheckOutAsync(string git, WorktreeRecord record, IReadOnlyList<string> drivers, CancellationToken cancellationToken)
+    private async Task CheckOutAsync(string git, WorktreeRecord record, IReadOnlyList<string> drivers, IReadOnlyList<CommitPlace> trees, CancellationToken cancellationToken)
     {
         string admin = AdministrativeFolder(record);
         string code;
         try
         {
-            IReadOnlyList<string> inside = await ScanAsync(git, GitCommands.ConfigScanAt(admin, record.Path), cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<string> inside = await ScanAsync(git, GitCommands.ConfigScanAt(admin, record.Path), cancellationToken, trees).ConfigureAwait(false);
             GitRun checkedOut = await _runner.RunAsync(git, "checkout", GitCommands.CheckOut(admin, record.Path), readOnly: false, [.. drivers.Union(inside, StringComparer.Ordinal)], _options.WorktreeTimeout, cancellationToken).ConfigureAwait(false);
             if (checkedOut.Succeeded)
             {
@@ -276,9 +279,12 @@ public sealed partial class GitTool : IGitTool
         }
 
         IReadOnlyList<string>? drivers;
+        bool removalRefused = false;
         try
         {
-            drivers = await ScanAsync(git!, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken).ConfigureAwait(false);
+            ConfigFacts config = await ScanConfigAsync(git!, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken).ConfigureAwait(false);
+            drivers = config.LocalFilterDrivers;
+            removalRefused = HooksReach(config, TreesOf(worktree));
         }
         catch (GitOperationException)
         {
@@ -327,7 +333,7 @@ public sealed partial class GitTool : IGitTool
             commits = ahead.Succeeded && int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int counted) ? counted : 0;
         }
 
-        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked);
+        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked, removalRefused);
     }
 
     public async Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
@@ -395,7 +401,12 @@ public sealed partial class GitTool : IGitTool
         IReadOnlyList<string>? drivers;
         try
         {
-            drivers = await ScanAsync(git, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken).ConfigureAwait(false);
+            drivers = await ScanAsync(git, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken, TreesOf(worktree)).ConfigureAwait(false);
+        }
+        catch (GitOperationException failure) when (failure.Code == WorktreeCodes.HooksReachTree)
+        {
+            // Issue #48: nothing touched, the folder neither: without its branch it would be half a removal.
+            return new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, failure.Code);
         }
         catch (GitOperationException)
         {
@@ -466,13 +477,14 @@ public sealed partial class GitTool : IGitTool
         IReadOnlyList<string> drivers;
         try
         {
-            drivers = await ScanAsync(git, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<CommitPlace> trees = TreesOf(worktree);
+            drivers = await ScanAsync(git, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken, trees).ConfigureAwait(false);
             if (!LinkIntact(worktree))
             {
                 return Refused(LinkChangedCode);
             }
 
-            IReadOnlyList<string> inside = await ScanAsync(git, GitCommands.ConfigScanAt(admin, worktree.Path), cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<string> inside = await ScanAsync(git, GitCommands.ConfigScanAt(admin, worktree.Path), cancellationToken, trees).ConfigureAwait(false);
             drivers = [.. drivers.Union(inside, StringComparer.Ordinal)];
         }
         catch (GitOperationException failure)
@@ -557,9 +569,33 @@ public sealed partial class GitTool : IGitTool
 
     /// <summary>
     /// The filter drivers the configuration read by <paramref name="scan"/> defines itself. A scan that fails, an include of
-    /// any kind (review A1) or too many drivers refuses the command (<see cref="GitOperationException"/>).
+    /// any kind (review A1) or too many drivers refuses the command (<see cref="GitOperationException"/>). With <paramref name="trees"/>,
+    /// for a command that makes or removes a worktree or its branch, so does a configuration hook that reaches into one of them (issue #48).
     /// </summary>
-    private async Task<IReadOnlyList<string>> ScanAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> ScanAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken, IReadOnlyList<CommitPlace>? trees = null)
+    {
+        ConfigFacts config = await ScanConfigAsync(git, scan, cancellationToken).ConfigureAwait(false);
+        return trees is not null && HooksReach(config, trees) ? throw Fail("config_scan", WorktreeCodes.HooksReachTree) : config.LocalFilterDrivers;
+    }
+
+    /// <summary>Whether a hook of the configuration, whatever its event, names something in one of <paramref name="trees"/>: the commit's and the push's own look.</summary>
+    private static bool HooksReach(ConfigFacts config, IReadOnlyList<CommitPlace> trees) => trees.Any(tree => ConfigHooksRefused(config, runHooks: true, tree));
+
+    private static IReadOnlyList<CommitPlace> TreesOf(WorktreeRecord worktree) => TreesOf(worktree.CommonDirectory, worktree.Path, checkout: null);
+
+    /// <summary>
+    /// The folders an agent can write that a hook of the repository could reach: the worktree and the main checkout, which a record does not
+    /// name: it is the folder that holds <c>.git</c>. A repository whose git folder is kept elsewhere has only its worktree looked at then.
+    /// </summary>
+    private static IReadOnlyList<CommitPlace> TreesOf(string commonDirectory, string path, string? checkout)
+    {
+        string common = Path.TrimEndingDirectorySeparator(commonDirectory);
+        CommitPlace worktree = new(path, AdministrativeFolder(new WorktreeRecord(string.Empty, common, path, string.Empty, string.Empty)), common, Branch: null);
+        string? main = checkout ?? (Path.GetFileName(common) == ".git" ? Path.GetDirectoryName(common) : null);
+        return main is null ? [worktree] : [new CommitPlace(main, common, common, Branch: null), worktree];
+    }
+
+    private async Task<ConfigFacts> ScanConfigAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken)
     {
         GitRun scanned = await _runner.RunAsync(git, "config_scan", scan, readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!scanned.Succeeded)
@@ -573,7 +609,7 @@ public sealed partial class GitTool : IGitTool
             throw Fail("config_scan", UnsupportedCode);
         }
 
-        return config.LocalFilterDrivers;
+        return config;
     }
 
     /// <summary>Git names a worktree's administrative folder after the worktree's folder.</summary>

@@ -40,6 +40,9 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
 
     /// <summary>The <c>hook.&lt;name&gt;.command</c> values of <see cref="HasConfigHooks"/>, as written. Never logged.</summary>
     public IReadOnlyList<string> HookCommands { get; init; } = [];
+
+    /// <summary>The repository's own scopes define one of those hooks: never so in a snapshot store, which is Saffron's (issue #48).</summary>
+    public bool RepositoryHasConfigHooks { get; init; }
 }
 
 /// <summary>One entry of a configuration scan: its scope, the file (or <c>command line:</c>) it came from when asked for, its key and value.</summary>
@@ -104,6 +107,7 @@ public static class GitConfigScan
         string? hooksPath = null;
         string? excludesFile = null;
         bool configHooks = false;
+        bool repositoryHooks = false;
         List<string> hookCommands = [];
         foreach ((string scope, _, string key, string? value) in entries)
         {
@@ -111,6 +115,7 @@ public static class GitConfigScan
             if (scope != CommandScope && key.StartsWith(HookPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 configHooks = true;
+                repositoryHooks |= repository;
                 if (key[(key.LastIndexOf('.') + 1)..].Equals(HookCommandVariable, StringComparison.OrdinalIgnoreCase) && value is not null)
                 {
                     hookCommands.Add(value);
@@ -165,6 +170,7 @@ public static class GitConfigScan
             UserExcludesFile = excludesFile,
             HasConfigHooks = configHooks,
             HookCommands = hookCommands,
+            RepositoryHasConfigHooks = repositoryHooks,
         };
     }
 

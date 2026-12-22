@@ -32,7 +32,7 @@ public static class ThreadDeletion
         {
             (false, 1) => WorkspaceRemoval.Keep,
             (true, 1) => WorkspaceRemoval.Keep,
-            (true, 2) => WorkspaceRemoval.Remove,
+            (true, 2) when !prompt.RemovalRefused => WorkspaceRemoval.Remove,
             _ => null,
         };
     }
