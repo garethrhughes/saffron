@@ -295,6 +295,27 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public SemaphoreSlim PushGate { get; } = new(1, 1);
 
+    /// <summary>The thread's pull request (feature 0036, AC-13), as its row holds it; null before it has one. Under <see cref="Gate"/>.</summary>
+    public Storage.PullRequestRecord? PullRequest { get; set; }
+
+    /// <summary>The checks line (feature 0036, AC-10), in memory only: a restart shows it waiting until the next read.</summary>
+    public Contracts.Commits.ChecksLine Checks { get; set; } = Contracts.Commits.ChecksLine.Waiting;
+
+    /// <summary>The merge watch's last problem (feature 0036, AC-11), in memory only; null when its last check succeeded.</summary>
+    public string? WatchProblem { get; set; }
+
+    /// <summary>Why the merge watch kept everything (feature 0036, AC-12), one of <see cref="WorktreeKeptReasons"/>; read again from the newest <c>worktree_kept</c> at load.</summary>
+    public string? KeptReason { get; set; }
+
+    /// <summary>
+    /// "Remove the worktree once merged" turned on before the pull request is opened (feature 0036, AC-11): held in memory until the
+    /// opening writes it to the row. Never remembered for another thread.
+    /// </summary>
+    public bool RemoveWhenMerged { get; set; }
+
+    /// <summary>The checks wait running for the thread (feature 0036, AC-10); cancelled by "Wait again", a deletion or the engine's stop.</summary>
+    public CancellationTokenSource? ChecksWait { get; set; }
+
     /// <summary>
     /// The seq of the <c>request { kind: rounds_exhausted }</c> while a loop whose rounds ran out asks the user (feature 0016,
     /// section 4; infosec L-1 of streams A and B): only an answer that names it is taken. Null otherwise.

@@ -58,6 +58,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
         Looked looked = await LookAsync(entry, cancellationToken).ConfigureAwait(false);
         CommitState state;
+        bool touchesActions = false;
         if (looked.Unavailable != CommitUnavailable.None)
         {
             state = CommitState.Without(thread, looked.Unavailable, looked.History?.LastCommit);
@@ -67,13 +68,18 @@ internal sealed partial class ThreadEngine : ICommitService
             await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                state = (await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false)).State;
+                Prepared prepared = await PrepareAsync(entry, looked, cancellationToken).ConfigureAwait(false);
+                state = prepared.State;
+                touchesActions = TouchesActions(prepared.Paths);
             }
             finally
             {
                 entry.SnapshotGate.Release();
             }
         }
+
+        // Feature 0036: the pull request part, whatever the commit's state; a thread with a pull request shows it.
+        state = state with { PullRequest = await PullRequestFactsAsync(entry, looked, touchesActions, cancellationToken).ConfigureAwait(false) };
 
         // Feature 0035, AC-1: the publish stop's answers are offered whatever the commit's state.
         string? publishStep;
@@ -103,12 +109,17 @@ internal sealed partial class ThreadEngine : ICommitService
 
         // Infosec over feature 0035, L-3: Commit without review never pushes, whatever the request says.
         PushResult? push = request.Push && !waived ? await PushCoreAsync(entry, committed.Commit.Commit, cancellationToken).ConfigureAwait(false) : null;
+
+        // Feature 0036, AC-7: "Commit, push and open PR" opens it once the push is made; each part stands.
+        PullRequestResult? opened = push is BranchPushed && request.PullRequest is PullRequestEdit edit
+            ? await OpenAfterPushAsync(entry, edit, cancellationToken).ConfigureAwait(false)
+            : null;
         if (push is null or BranchPushed)
         {
             await CompleteHeldPublishAsync(entry, (push as BranchPushed)?.Push).ConfigureAwait(false);
         }
 
-        return push is null ? committed : committed with { Push = push };
+        return push is null ? committed : committed with { Push = push, PullRequest = opened };
     }
 
     public async Task<HooksAnswer> SetHooksAnswerAsync(ThreadId thread, bool runHooks, CancellationToken cancellationToken)

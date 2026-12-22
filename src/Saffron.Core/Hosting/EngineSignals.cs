@@ -69,4 +69,16 @@ public sealed class EngineSignals
     /// failed and stored nothing. Called once per added project, last. The engine does not wait here: adding never waits on it.
     /// </summary>
     public Action? CommandsDetected { get; set; }
+
+    /// <summary>
+    /// One read of a pull request's checks (feature 0036, AC-10) is over and its line is shown, however it ended. Called once per read,
+    /// last. The engine does not wait here.
+    /// </summary>
+    public Action? ChecksRead { get; set; }
+
+    /// <summary>
+    /// One round of the merge watch (feature 0036, AC-11) is over, every thread it checked recorded, however each ended. Called once per
+    /// round, last, also for a round that found nothing to check. The engine does not wait here.
+    /// </summary>
+    public Action? MergeRoundEnded { get; set; }
 }

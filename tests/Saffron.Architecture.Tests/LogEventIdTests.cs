@@ -66,6 +66,9 @@ public sealed class LogEventIdTests
         core.ShouldContain(1000);
         core.Length.ShouldBeGreaterThan(20);
 
+        // Feature 0036 (AC-15): the pull request's own events, 1271 to 1289, each used once.
+        core.Where(id => id is >= 1271 and <= 1289).Order().ShouldBe(Enumerable.Range(1271, 19));
+
         // Feature 0035: Saffron's git and sandbox are checked too, the push's own events among them.
         int[] git = [.. EventIds("Saffron.Git", "Saffron.Git", required: true).Select(entry => entry.Id)];
         int[] sandbox = [.. EventIds("Saffron.Sandbox", "Saffron.Sandbox", required: true).Select(entry => entry.Id)];

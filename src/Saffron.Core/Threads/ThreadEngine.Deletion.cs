@@ -221,6 +221,9 @@ internal sealed partial class ThreadEngine
             }
 
             entry.Deleted = true;
+
+            // Feature 0036, AC-11: deleting the thread stops its checks wait; its row goes with the thread's (ON DELETE CASCADE).
+            entry.ChecksWait?.Cancel();
             turn = entry.Turn;
             question = entry.QuestionNotification;
             entry.QuestionNotification = null;
@@ -284,7 +287,7 @@ internal sealed partial class ThreadEngine
         List<WriteOp> ops = await KillThreadTreesAsync(entry.Id).ConfigureAwait(false);
 
         // Review E: Remove deletes the branch only at the tip it has now, when the user chose; recorded for a removal cut short.
-        string? tip = removal == WorkspaceRemoval.Remove && entry.Workspace is { Kind: WorkspaceKind.Worktree } chosen
+        string? tip = removal == WorkspaceRemoval.Remove && entry.Workspace is { Kind: WorkspaceKind.Worktree } chosen && entry.PullRequest is not { State: PullRequestStates.Removed }
             ? await BranchTipQuietlyAsync(WorktreeOf(chosen)).ConfigureAwait(false)
             : null;
         PendingDeletion pending = Pending(entry, removal, now, tip);
@@ -350,7 +353,7 @@ internal sealed partial class ThreadEngine
     /// <summary>What a deletion must still do, recorded with the row delete (feature 0004, section 4.5, step 1).</summary>
     private static PendingDeletion Pending(ThreadEntry entry, WorkspaceRemoval removal, DateTimeOffset at, string? branchTip) => new(
         entry.ProviderId, entry.Session, at.ToUnixTimeMilliseconds(),
-        entry.Workspace is { Kind: WorkspaceKind.Worktree } worktree ? WorktreeOf(worktree) with { BranchTip = branchTip } : null,
+        entry.Workspace is { Kind: WorkspaceKind.Worktree } worktree && entry.PullRequest is not { State: PullRequestStates.Removed } ? WorktreeOf(worktree) with { BranchTip = branchTip } : null,
         RemoveWorktree: removal == WorkspaceRemoval.Remove,
         entry.Workspace?.WorkingDirectory,
         WorkingDirectoryShared: entry.Workspace is { Kind: WorkspaceKind.Checkout });

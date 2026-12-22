@@ -61,6 +61,12 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public FakeFileIdentityReader Files { get; } = new();
 
+    /// <summary>GitHub.com in memory (feature 0036); kept across restarts, as the host's pull requests are.</summary>
+    public FakePullRequestHost PullRequestHost { get; } = new();
+
+    /// <summary>The platform's link launcher in memory (feature 0036, AC-14).</summary>
+    public FakeLinkOpener LinkOpener { get; } = new();
+
     /// <summary>What finds a project's commands (feature 0034); kept across restarts, as the project's files are.</summary>
     public FakeProjectCommandDetector CommandDetector { get; } = new();
 
@@ -175,6 +181,8 @@ public sealed class EngineFixture : IAsyncDisposable
             RegistrySocketFolder = RegistrySocketFolder,
             Programs = Programs,
             CommandDetector = RealCommandDetector ? null : CommandDetector,
+            PullRequestHosts = [PullRequestHost],
+            LinkOpener = LinkOpener,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));
