@@ -8,9 +8,9 @@ using Xunit;
 namespace Saffron.Core.Tests.Workflows;
 
 /// <summary>
-/// Feature 0019, AC-1 and AC-6 (ADR 0062, points 3 and 4): the shipped <c>saffron-workflows</c> skill loads, every YAML
-/// example in it parses, and <c>format.md</c> names every block kind, condition form and returned type the parser knows,
-/// and none it does not. These fail when the format moves on and the skill does not.
+/// Feature 0019, AC-1 and AC-6 (ADR 0062, points 3 and 4): the shipped <c>saffron-workflows</c> skill loads and
+/// <c>format.md</c> names every block kind, condition form and returned type the parser knows, and none it does not. These
+/// fail when the format moves on and the skill does not. Its YAML snippets: <c>SkillSnippetTests</c> (Saffron.Engine.Tests).
 /// </summary>
 public sealed partial class SaffronSkillTests
 {
@@ -85,90 +85,6 @@ public sealed partial class SaffronSkillTests
     }
 
     [Fact]
-    public void Every_example_file_parses_as_a_workflow_or_as_commands_yml()
-    {
-        foreach (string file in Examples())
-        {
-            string text = File.ReadAllText(file);
-            Should.NotThrow(() => Parse(Path.GetFileName(file), text), file);
-        }
-    }
-
-    [Fact]
-    public void Every_yaml_block_in_the_skills_Markdown_parses()
-    {
-        Directory.GetFiles(Folder, "*.md", SearchOption.AllDirectories)
-            .SelectMany(file => FenceProblems(Path.GetFileName(file), File.ReadAllText(file)))
-            .ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void The_check_reports_an_unlabelled_fence_and_a_yml_fence()
-    {
-        // Re-review of b14804e: a fence the check cannot read is a problem, not passed over.
-        string text = "```\nname: A\n```\n\n```yml\nname: B\n```\n\n```yaml\nname: C\nsteps:\n  - agent: helper\n```\n";
-
-        FenceProblems("example.md", text).ShouldBe(
-        [
-            "example.md, line 2: a fence labelled \"\"; label each yaml or markdown, so the check reads it.",
-            "example.md, line 6: a fence labelled \"yml\"; label each yaml or markdown, so the check reads it.",
-        ]);
-    }
-
-    /// <summary>Each fence of one Markdown file that is not labelled yaml or markdown, or does not parse as its label says.</summary>
-    private static List<string> FenceProblems(string fileName, string text)
-    {
-        List<string> problems = [];
-        foreach ((string language, string block, int line) in Fences(text))
-        {
-            string where = $"{fileName}, line {line}";
-            try
-            {
-                switch (language)
-                {
-                    case "yaml":
-                        Parse(block.StartsWith("# .saffron/commands.yml", StringComparison.Ordinal) ? CommandsFile.FileName : "example.yml", block);
-                        break;
-                    case "markdown" when block.StartsWith("---\n", StringComparison.Ordinal):
-                        string name = AgentName().Match(block).Groups[1].Value;
-                        AgentParser.Parse(Yaml, name + ".md", block);
-                        break;
-                    case "markdown":
-                        break;
-                    default:
-                        problems.Add($"{where}: a fence labelled \"{language}\"; label each yaml or markdown, so the check reads it.");
-                        break;
-                }
-            }
-            catch (DefinitionFormatException problem)
-            {
-                problems.Add($"{where}: {problem.Line}: {problem.Message}");
-            }
-        }
-
-        return problems;
-    }
-
-    [Fact]
-    public void The_check_finds_a_yaml_block_that_does_not_parse()
-    {
-        string text = "Some words.\n\n```yaml\nname: Broken\nsteps:\n  - nothing: here\n```\n";
-
-        (string language, string block, int line) = Fences(text).ShouldHaveSingleItem();
-
-        (language, line).ShouldBe(("yaml", 4));
-        Should.Throw<DefinitionFormatException>(() => Parse("example.yml", block));
-    }
-
-    [Fact]
-    public void The_check_refuses_a_fence_that_is_neither_yaml_nor_markdown()
-    {
-        // Review of d7f9495, Minor 2: an unlabelled or yml fence would otherwise go unchecked.
-        Fences("```\nname: A\n```\n\n```yml\nname: B\n```\n").Select(fence => fence.Language).ShouldBe(["", "yml"]);
-        Fences(File.ReadAllText(Path.Combine(Folder, "format.md"))).Select(fence => fence.Language).Distinct().ShouldBe(["yaml", "markdown"], ignoreOrder: true);
-    }
-
-    [Fact]
     public void Every_condition_kind_the_parser_builds_is_a_form_format_md_names()
     {
         // Review of d7f9495, Minor 1: a new Condition record with no form or join fails here, whatever Forms says.
@@ -229,6 +145,16 @@ public sealed partial class SaffronSkillTests
 
         numbers.ShouldBe(Enumerable.Range(1, numbers.Count));
         numbers.Count.ShouldBeGreaterThanOrEqualTo(10);
+    }
+
+    [Fact]
+    public void Review_md_names_every_field_a_run_and_a_publish_step_return()
+    {
+        // Issue #41: it named three of a run step's fields, so an author following it would call the others a fault.
+        string returned = Section(File.ReadAllText(Path.Combine(Folder, "review.md")), "## 2. Every field read is returned");
+
+        RunStepOutput.BaselineTypes.Keys.Concat(PublishOutput.Types.Keys.Where(name => !name.Contains('.', StringComparison.Ordinal)))
+            .Append(BlockedField.Name).Where(name => !returned.Contains("`" + name + "`", StringComparison.Ordinal)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -305,18 +231,6 @@ public sealed partial class SaffronSkillTests
     /// <summary>The parser's condition forms: each one-line form, then the joins as a list key (<c>all:</c>, <c>any:</c>).</summary>
     private static List<string> ConditionForms() => [.. ConditionParser.Forms, .. WorkflowParser.ConditionJoins.Select(join => join + ":")];
 
-    private static void Parse(string fileName, string text)
-    {
-        if (fileName == CommandsFile.FileName)
-        {
-            CommandsFile.Parse(Yaml, text);
-        }
-        else
-        {
-            WorkflowParser.Parse(Yaml, fileName, text);
-        }
-    }
-
     private static string[] Examples() => Directory.GetFiles(Path.Combine(Folder, "examples"), "*.yml");
 
     /// <summary>Each name a section's table lists in its first column, in backticks, in order.</summary>
@@ -350,28 +264,6 @@ public sealed partial class SaffronSkillTests
         return string.Join('\n', lines[start..end]);
     }
 
-    /// <summary>Each fenced block: its language, its text, and the line its text starts on (1-based).</summary>
-    private static List<(string Language, string Block, int Line)> Fences(string text)
-    {
-        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        List<(string, string, int)> fences = [];
-        for (int index = 0; index < lines.Length; index++)
-        {
-            if (!lines[index].StartsWith("```", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            string language = lines[index][3..].Trim();
-            int close = Array.FindIndex(lines, index + 1, line => line.StartsWith("```", StringComparison.Ordinal));
-            close.ShouldBeGreaterThan(index, "A fence is not closed.");
-            fences.Add((language, string.Join('\n', lines[(index + 1)..close]) + "\n", index + 2));
-            index = close;
-        }
-
-        return fences;
-    }
-
     /// <summary>The keys a section lists, each a bullet that starts with it in backticks and a colon.</summary>
     private static List<string> ListedKeys(string section) => [.. ListedKey().Matches(section).Select(match => match.Groups[1].Value)];
 
@@ -383,7 +275,4 @@ public sealed partial class SaffronSkillTests
 
     [GeneratedRegex(@"^\| `([^`]+)` \|", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex TableRow();
-
-    [GeneratedRegex(@"^name: (\S+)$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
-    private static partial Regex AgentName();
 }

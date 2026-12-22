@@ -5,7 +5,8 @@ Go through these in order. For each, check the file; do not assume. `format.md` 
 ## 1. It loads
 
 - Every key, block and value is one `format.md` names. Each step has exactly one block key.
-- `gate` and `run` steps have an `id`. Every id is used once, and none is `inputs`, `thread` or `project`.
+- `gate` and `run` steps have an `id`. Every id is used once, and none is `inputs`, `thread`, `project`,
+  `baseline` or `baseline-gate`.
 - Every `<id>` a reference or `is skipped` names is a step in the file; every `inputs.<name>` is declared.
 - Strings in conditions are in double quotes: `reviewer.verdict == "pass"`, never `== pass`.
 - A `with:` value that is meant as text but has a dot after a word (`v1.2`, `notes.md`) is quoted twice: `'"v1.2"'`.
@@ -15,8 +16,11 @@ Go through these in order. For each, check the file; do not assume. `format.md` 
 ## 2. Every field read is returned
 
 For every `<id>.<field>` in `with:`, `show:`, `if:` and `until:`, open the step's agent file and find the field under
-its `returns:`. A gate returns only `decision` and `feedback`; a `run` step only `exit_code`, `summary` and `output`; a
-`report` only `path`. Saffron does not check this: a field no step returns reads as none, and a condition on it never
+its `returns:`; any agent may also return `blocked`. A gate returns only `decision` and `feedback`; a `report` only
+`path`; a `run` step only `exit_code`, `summary`, `output`, `failures` and `failures_known`, and with a `baseline:` also
+`baseline_failures`, `new_failures` and `new_exit_code`; a `publish` step only `committed`, `commit`, `pushed`, `remote`,
+`branch`, `opened` and `pull_request` (its `number` and `url`). Saffron checks this only for a `publish` step's
+`body_from` and a report's `headline`: anywhere else a field no step returns reads as none, and a condition on it never
 holds, so a loop on it never ends and an `if` on it never runs. The one exception is `== null`, which does hold for a
 field that is none: a condition written that way passes, whatever the agent returns.
 

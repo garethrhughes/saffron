@@ -335,6 +335,7 @@ before a `report` so the report says what was published, or test `pr.opened == t
 ### `call`
 
 ```yaml
+# Refused: Uses a call block, which this version of Saffron can't run yet.
 name: Call another
 steps:
   - agent: developer

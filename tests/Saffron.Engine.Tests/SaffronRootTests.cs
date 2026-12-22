@@ -563,10 +563,8 @@ public sealed class SaffronRootTests : IAsyncDisposable
     public void Every_step_field_a_shipped_workflow_reads_is_one_that_step_returns()
     {
         // Review of stream B, Minor 3: with:, show: and conditions, against each agent's returns:, a gate's and a run's fields.
-        // Feature 0019: the skill's examples too, which use the shipped agents.
-        string examples = Path.Combine(Shipped, "skills", "saffron-workflows", "examples");
-        foreach (string file in Directory.GetFiles(Path.Combine(Shipped, "workflows"), "*.yml")
-            .Concat(Directory.GetFiles(examples, "*.yml").Where(file => Path.GetFileName(file) != CommandsFile.FileName)))
+        // The skill's examples and snippets: SkillSnippetTests.
+        foreach (string file in Directory.GetFiles(Path.Combine(Shipped, "workflows"), "*.yml"))
         {
             Unreturned(Path.GetFileName(file), File.ReadAllText(file)).ShouldBeEmpty(file);
         }
@@ -601,6 +599,9 @@ public sealed class SaffronRootTests : IAsyncDisposable
                 case ReportBlock report:
                     returned[report.Id!] = ["path"];
                     break;
+                case PublishBlock publish:
+                    returned[publish.StepId] = [.. PublishOutput.Types.Keys];
+                    break;
             }
         }
 
@@ -622,6 +623,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
     {
         AgentBlock agent => agent.With.SelectMany(entry => ReferencesOf(entry.Value)),
         RunBlock run => run.With.SelectMany(entry => ReferencesOf(entry.Value)),
+        CallBlock call => call.With.SelectMany(entry => ReferencesOf(entry.Value)),
         GateBlock gate => gate.Show,
         ReportBlock { Headline: { } headline } => [headline.Field],
         LoopBlock loop => ReferencesOf(loop.Until),
