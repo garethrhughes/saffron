@@ -384,6 +384,19 @@ public sealed class HubTests : IAsyncLifetime
         (await _log.WaitForAsync(1053)).ShouldContain("Calls=0");
     }
 
+    /// <summary>Issue #59: an answer too large to send is answered as an error; the runtime would otherwise wait for one that never comes.</summary>
+    [Fact]
+    public async Task An_answer_too_large_to_send_is_answered_as_an_error()
+    {
+        _handler.Reply = new string('x', FrameCodec.MaxFrameBytes);
+        using BridgeRun run = OpenRun();
+        await using TestBridgeConnection bridge = await ClaimAsync(run);
+
+        await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse(Arguments), "approve"));
+
+        (await bridge.ReadAsync()).ShouldBe(new AnswerFrame(1, null, BridgeHub.HandlerFailedCode));
+    }
+
     [Fact]
     public async Task An_oversized_frame_after_the_claim_closes_the_connection_and_raises_lost()
     {

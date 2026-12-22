@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Bridge.Protocol;
 using Saffron.Core.Bridge;
 using Saffron.Core.Providers;
 using Saffron.Providers.ClaudeCode.Tools;
@@ -119,13 +120,15 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     private async ValueTask<BridgeReply> RunAsync(BridgeCall forwarded, CancellationToken cancellationToken)
     {
-        if (HasRepeatedKey(forwarded.Arguments))
+        // An input whose text cannot be read (issue #59) has keys that cannot even be compared: ParseCommand refuses it, below.
+        bool readable = JsonText.IsReadable(forwarded.Arguments);
+        if (readable && HasRepeatedKey(forwarded.Arguments))
         {
             PermissionToolCall(logger, "unreadable", ToolEffect.Runs, ToolVerdict.NotGranted, PermissionFlags.None);
             return BridgeReply.Failure(RepeatedKeyMessage);
         }
 
-        if (HasNonBooleanNetwork(forwarded.Arguments))
+        if (readable && HasNonBooleanNetwork(forwarded.Arguments))
         {
             PermissionToolCall(logger, "unreadable", ToolEffect.Runs, ToolVerdict.NotGranted, PermissionFlags.None);
             return BridgeReply.Failure(NetworkNotBooleanMessage);
@@ -168,7 +171,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
     /// <summary>
     /// A <c>run</c> call as a permission request for Core's command tool, with the agent's timeout; null when its arguments
     /// are not an object with a non-empty string <c>command</c>, or its <c>_meta</c> has no tool-use id to tie it to the
-    /// call the tripwire sees. The verdict is the folder policy's for a command; the flags are set as for Bash, should the
+    /// call the tripwire sees, or either holds half a surrogate pair anywhere (issue #59). The verdict is the folder policy's for a command; the flags are set as for Bash, should the
     /// model send Bash's fields, so the fixed rules refuse them.
     /// </summary>
     public static (PermissionRequest Request, double? Timeout)? ParseCommand(BridgeCall forwarded, FolderPolicy folder, IReadOnlyCollection<string> granted)
@@ -176,7 +179,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         ArgumentNullException.ThrowIfNull(forwarded);
         ArgumentNullException.ThrowIfNull(folder);
         JsonElement input = forwarded.Arguments;
-        if (forwarded.Meta is not JsonElement meta || meta.ValueKind != JsonValueKind.Object
+        if (!JsonText.IsReadable(input) || forwarded.Meta is not JsonElement meta || meta.ValueKind != JsonValueKind.Object || !JsonText.IsReadable(meta)
             || !meta.TryGetProperty(ToolUseIdKey, out JsonElement id) || id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 } callId
             || input.ValueKind != JsonValueKind.Object || StringField(input, "command") is not { Length: > 0 } command)
         {
@@ -258,14 +261,15 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     /// <summary>
     /// The request in the arguments, or null when they are not an object with a string <c>tool_name</c>, an object
-    /// <c>input</c> and a string <c>tool_use_id</c>. The verdict is the folder policy's (section 4.1); for a command, the
+    /// <c>input</c> and a string <c>tool_use_id</c>, or hold half a surrogate pair anywhere, a Write's content included
+    /// (issue #59). The verdict is the folder policy's (section 4.1); for a command, the
     /// command text exactly as given and the agent's description; the flags from <c>dangerouslyDisableSandbox</c> and
     /// <c>run_in_background</c>, each set when the field is there and is anything but <c>false</c>.
     /// </summary>
     public static PermissionRequest? Parse(JsonElement arguments, FolderPolicy folder, IReadOnlyCollection<string> granted)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        if (arguments.ValueKind != JsonValueKind.Object
+        if (arguments.ValueKind != JsonValueKind.Object || !JsonText.IsReadable(arguments)
             || !arguments.TryGetProperty("tool_name", out JsonElement name) || name.ValueKind != JsonValueKind.String || name.GetString() is not { Length: > 0 } tool
             || !arguments.TryGetProperty("input", out JsonElement input) || input.ValueKind != JsonValueKind.Object
             || !arguments.TryGetProperty("tool_use_id", out JsonElement id) || id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 } callId)

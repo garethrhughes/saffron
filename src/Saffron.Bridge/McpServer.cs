@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Saffron.Bridge.Protocol;
 using Saffron.Bridge.Protocol.Mcp;
 
 namespace Saffron.Bridge;
@@ -16,7 +17,9 @@ public sealed record McpServerOptions(TimeSpan ProgressInterval);
 /// standard input and output. It knows MCP, not the runtime: a <c>tools/call</c> of one of its tools (<c>approve</c>, and
 /// from slice 2e <c>run</c>) is forwarded to the hub with its name, its arguments exactly as sent and its <c>_meta</c>, and
 /// the hub's text is returned as the tool's result. Every waiting call gets a progress notification each interval, so a
-/// command that runs long, or waits long for the user, is not given up on (S3 finding b; feature 0006, C-5).
+/// command that runs long, or waits long for the user, is not given up on (S3 finding b; feature 0006, C-5). A request is
+/// always answered unless it was cancelled: one holding text that cannot be sent on is refused (issue #59), or the
+/// runtime would wait out its limit for a tool call.
 /// </summary>
 public sealed class McpServer : IDisposable
 {
@@ -29,6 +32,8 @@ public sealed class McpServer : IDisposable
     public const int HubError = -32000;
 
     public const string ServerName = "saffron-bridge";
+
+    private const string InvalidArguments = "invalid_arguments";
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -102,21 +107,46 @@ public sealed class McpServer : IDisposable
 
         using (document)
         {
-            JsonElement message = document.RootElement;
-            if (message.ValueKind != JsonValueKind.Object
-                || !message.TryGetProperty("method", out JsonElement methodElement)
-                || methodElement.ValueKind != JsonValueKind.String)
+            try
             {
-                JsonElement? badId = message.ValueKind == JsonValueKind.Object && message.TryGetProperty("id", out JsonElement found) ? found.Clone() : null;
-                await WriteErrorAsync(badId, InvalidRequest, "invalid_request").ConfigureAwait(false);
-                return;
+                await DispatchAsync(document.RootElement).ConfigureAwait(false);
             }
-
-            string method = methodElement.GetString()!;
-            JsonElement? id = message.TryGetProperty("id", out JsonElement idElement) ? idElement.Clone() : null;
-            JsonElement parameters = message.TryGetProperty("params", out JsonElement paramsElement) ? paramsElement.Clone() : default;
-            await DispatchAsync(method, id, parameters).ConfigureAwait(false);
+            catch (InvalidOperationException)
+            {
+                // The method, the id or a parameter it needed is not readable text (JsonText).
+                await WriteErrorAsync(ReadableId(document.RootElement), InvalidRequest, "invalid_request").ConfigureAwait(false);
+            }
         }
+    }
+
+    /// <summary>The message's id, or null when it has none that can be written back.</summary>
+    private static JsonElement? ReadableId(JsonElement message)
+    {
+        try
+        {
+            return message.ValueKind == JsonValueKind.Object && message.TryGetProperty("id", out JsonElement id) && JsonText.IsReadable(id) ? id.Clone() : null;
+        }
+        catch (InvalidOperationException)
+        {
+            // Another key of the message is not readable text.
+            return null;
+        }
+    }
+
+    private async Task DispatchAsync(JsonElement message)
+    {
+        if (message.ValueKind != JsonValueKind.Object
+            || !message.TryGetProperty("method", out JsonElement methodElement)
+            || methodElement.ValueKind != JsonValueKind.String)
+        {
+            await WriteErrorAsync(ReadableId(message), InvalidRequest, "invalid_request").ConfigureAwait(false);
+            return;
+        }
+
+        string method = methodElement.GetString()!;
+        JsonElement? id = message.TryGetProperty("id", out JsonElement idElement) ? idElement.Clone() : null;
+        JsonElement parameters = message.TryGetProperty("params", out JsonElement paramsElement) ? paramsElement.Clone() : default;
+        await DispatchAsync(method, id, parameters).ConfigureAwait(false);
     }
 
     private async Task DispatchAsync(string method, JsonElement? id, JsonElement parameters)
@@ -170,6 +200,19 @@ public sealed class McpServer : IDisposable
 
     private async Task CallAsync(JsonElement id, JsonElement parameters)
     {
+        if (!JsonText.IsReadable(id))
+        {
+            await WriteErrorAsync(null, InvalidRequest, "invalid_request").ConfigureAwait(false);
+            return;
+        }
+
+        if (parameters.ValueKind != JsonValueKind.Undefined && !JsonText.IsReadable(parameters))
+        {
+            // It could not be written into a frame, so the hub is not asked (issue #59).
+            await WriteErrorAsync(id, InvalidParams, InvalidArguments).ConfigureAwait(false);
+            return;
+        }
+
         if (parameters.ValueKind != JsonValueKind.Object
             || !parameters.TryGetProperty("name", out JsonElement name)
             || name.ValueKind != JsonValueKind.String
@@ -182,7 +225,7 @@ public sealed class McpServer : IDisposable
 
         if (!parameters.TryGetProperty("arguments", out JsonElement arguments) || arguments.ValueKind != JsonValueKind.Object)
         {
-            await WriteErrorAsync(id, InvalidParams, "invalid_arguments").ConfigureAwait(false);
+            await WriteErrorAsync(id, InvalidParams, InvalidArguments).ConfigureAwait(false);
             return;
         }
 
@@ -216,6 +259,11 @@ public sealed class McpServer : IDisposable
         catch (HubUnavailableException problem)
         {
             await WriteErrorAsync(id, HubError, problem.Code).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            // The frame could not be written, though the check above passed it: still answered, and nothing ran.
+            await WriteErrorAsync(id, InvalidParams, InvalidArguments).ConfigureAwait(false);
         }
         finally
         {

@@ -125,6 +125,50 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
         (answer["behavior"]!.GetValue<string>(), answer["message"]!.GetValue<string>()).ShouldBe(("deny", "The user denied this. Their note: not now"));
     }
 
+    /// <summary>
+    /// Issue #59: JSON can hold half a surrogate pair (an emoji cut in two), which cannot be sent on to the app. The CLI is told its
+    /// arguments are invalid, where it waited without an answer; Core is never asked and nothing runs.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"name":"approve","arguments":{"tool_name":"Read","input":{"file_path":"HALF"},"tool_use_id":"t1"}}""")]
+    [InlineData("""{"name":"approve","arguments":{"tool_name":"Grep","input":{"pattern":"HALF"},"tool_use_id":"t1"}}""")]
+    [InlineData("""{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"echo HALF"},"tool_use_id":"t1"}}""")]
+    [InlineData("""{"name":"approve","arguments":{"tool_name":"Write","input":{"file_path":"notes.txt","content":"one HALF two"},"tool_use_id":"t1"}}""")]
+    [InlineData("""{"name":"approve","arguments":{"tool_name":"Read","input":{"HALF":"x"},"tool_use_id":"t1"}}""")]
+    [InlineData("""{"name":"run","arguments":{"command":"echo HALF"},"_meta":{"claudecode/toolUseId":"t1","progressToken":7}}""")]
+    [InlineData("""{"name":"run","arguments":{"command":"ls","description":"HALF"},"_meta":{"claudecode/toolUseId":"t1"}}""")]
+    [InlineData("""{"name":"run","arguments":{"command":"ls"},"_meta":{"claudecode/toolUseId":"HALF"}}""")]
+    public async Task A_call_holding_half_a_surrogate_pair_is_answered_and_nothing_runs(string parameters)
+    {
+        _host.Decision = new PermissionAllowed();
+        _host.Reply = new CommandReply("ran", IsError: false, Allowed: true);
+
+        JsonObject reply = await ReplayAsync(call =>
+        {
+            call["params"] = JsonNode.Parse(parameters);
+            return call;
+        });
+
+        (reply["error"]!["code"]!.GetValue<int>(), reply["error"]!["message"]!.GetValue<string>()).ShouldBe((McpServer.InvalidParams, "invalid_arguments"));
+        _host.Requests.ShouldBeEmpty();
+        _host.Commands.ShouldBeEmpty();
+    }
+
+    /// <summary>Issue #59, the other way: a command's output or a note cut inside an emoji still reaches the CLI, with the half drawn as U+FFFD.</summary>
+    [Fact]
+    public async Task An_answer_holding_half_a_surrogate_pair_still_reaches_the_runtime()
+    {
+        _host.Reply = new CommandReply("cut \ud83d here", IsError: false, Allowed: true);
+
+        JsonObject reply = await ReplayAsync(call =>
+        {
+            call["params"] = JsonNode.Parse("""{"name":"run","arguments":{"command":"echo created"},"_meta":{"claudecode/toolUseId":"toolu_run"}}""");
+            return call;
+        });
+
+        reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("cut \uFFFD here");
+    }
+
     /// <summary>Sends the CLI's three recorded messages to a real bridge on a run the permission tool handles; returns the call's answer.</summary>
     private async Task<JsonObject> ReplayAsync(Func<JsonObject, JsonObject>? rewriteCall = null)
     {
@@ -160,7 +204,7 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
                 message = rewriteCall(message);
             }
 
-            await bridge.StandardInput.WriteLineAsync(message.ToJsonString());
+            await bridge.StandardInput.WriteLineAsync(message.ToJsonString().Replace("HALF", "\\ud83d", StringComparison.Ordinal));
             await bridge.StandardInput.FlushAsync();
             last = await ReceiveAsync(bridge);
             last["id"]!.ToJsonString().ShouldBe(recorded["message"]!["id"]!.ToJsonString());

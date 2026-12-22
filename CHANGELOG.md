@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A tool call with half an emoji no longer hangs.** When an agent's tool call held an emoji cut in two, Claude Code got no answer and the turn hung. Now the agent is told the call can't be read, nothing runs, and the turn goes on.
 - **Claude Code can't bring other plugins into a run.** Saffron starts it apart from your own setup, and now stops if it reports any plugin that isn't built in. Its check of each Claude Code version also tests that a project's plugins don't load; that check runs once more after this update.
 - **Pushes say where they go and run nothing an agent wrote.** The push caption names the host git really pushes to. A push or commit is refused if your git config runs a program, reads a file or pushes to a folder inside the thread's folder, or has config hooks while hooks are skipped.
 - **An agent that can write must read.** An agent file listing Write or Edit without Read no longer loads: it says to add Read to tools, and is not offered in the chip, Add or a workflow. Import shows it in the preview and never adds Read.

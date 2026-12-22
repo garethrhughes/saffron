@@ -283,9 +283,9 @@ public static class FolderToolPolicy
             using JsonDocument input = Parse(inputJson);
             return Text(input.RootElement, "output_mode") is null or "files_with_matches" or "count";
         }
-        catch (Exception failure) when (failure is JsonException or ArgumentException)
+        catch (Exception failure) when (failure is JsonException or ArgumentException or InvalidOperationException)
         {
-            // An input that cannot be read was outside (Verdict): its listing is checked, whatever it holds.
+            // An input that cannot be read (or whose mode holds half a surrogate pair, issue #59): its listing is checked, whatever it holds.
             return true;
         }
     }
@@ -463,7 +463,7 @@ public static class FolderToolPolicy
         {
             return Shortened(TargetOf(inputJson, workingDirectory));
         }
-        catch (Exception failure) when (failure is JsonException or ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception failure) when (failure is JsonException or ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return Shortened(FirstLine(inputJson));
         }

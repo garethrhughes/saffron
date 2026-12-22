@@ -297,6 +297,48 @@ public sealed class BridgedTurnTests : IDisposable
         (reply.Text, reply.IsError, _fixture.Host.Commands.Count).ShouldBe((PermissionTool.RepeatedKeyMessage, true, 0));
     }
 
+    /// <summary>Issue #59: a call holding half a surrogate pair is refused as arguments that cannot be read, by an answer and not an exception.</summary>
+    [Theory]
+    [InlineData("approve", """{"tool_name":"Read","input":{"file_path":"\ud83d"},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"Glob","input":{"pattern":"\ud83d"},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"Write","input":{"file_path":"notes.txt","content":"\ud83d"},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"\ud83d","input":{},"tool_use_id":"t1"}""")]
+    [InlineData("approve", """{"tool_name":"Read","input":{},"tool_use_id":"\ud83d"}""")]
+    [InlineData("run", """{"command":"echo \ud83d"}""")]
+    [InlineData("run", """{"command":"ls","\ud83d":1}""")]
+    [InlineData("run", """{"command":"ls","\ud83d is a longer key than any looked for":1}""")]
+    [InlineData("run", """{"command":"ls"}""", """{"claudecode/toolUseId":"\ud83d"}""")]
+    public async Task A_call_holding_half_a_surrogate_pair_is_refused_as_unreadable(string called, string arguments, string meta = """{"claudecode/toolUseId":"t1"}""")
+    {
+        PermissionTool tool = new(_fixture.Host, _fixture.ToolRequest(), new TurnClock(_fixture.Time), _fixture.Log, Token);
+
+        BridgeReply reply = await tool.HandleAsync(new BridgeCall(called, JsonElement.Parse(arguments), JsonElement.Parse(meta)), Token);
+
+        reply.ShouldBe(called == "run" ? BridgeReply.Failure(PermissionTool.UnreadableCommandMessage) : BridgeReply.Answer(PermissionTool.DenyText(PermissionTool.UnreadableMessage)));
+        (_fixture.Host.Requests.Count, _fixture.Host.Commands.Count).ShouldBe((0, 0));
+    }
+
+    /// <summary>Issue #59: the same call read from the CLI's own output is shown and refused, and the turn goes on; it ended in an exception.</summary>
+    [Theory]
+    [InlineData("Read", """{"file_path":"\ud83d"}""", ToolVerdict.OutsideFolder)]
+    [InlineData("Grep", """{"pattern":"\ud83d","output_mode":"\ud83d"}""", ToolVerdict.Allowed)]
+    [InlineData("Glob", """{"pattern":"\ud83d"}""", ToolVerdict.OutsideFolder)]
+    [InlineData("Write", """{"file_path":"notes.txt","content":"\ud83d"}""", ToolVerdict.Allowed)]
+    [InlineData("mcp__saffron-bridge__run", """{"command":"\ud83d"}""", ToolVerdict.Allowed)]
+    public async Task A_turn_whose_call_holds_half_a_surrogate_pair_goes_on(string name, string input, ToolVerdict verdict)
+    {
+        string call = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"t1","name":"NAME","input":INPUT}]}}"""
+            .Replace("NAME", name, StringComparison.Ordinal).Replace("INPUT", input, StringComparison.Ordinal);
+        const string Refused = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"MCP error -32602: invalid_arguments"}]}}""";
+        string[] recorded = Recorded.Lines("tools");
+        _fixture.EnqueueBridged([recorded[0], call, Refused, recorded[^1]]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.OfType<ToolCallStarted>().ShouldHaveSingleItem().Verdict.ShouldBe(verdict);
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
     /// <summary>Y-4: the claimed bridge's connection ended; the turn fails at once.</summary>
     [Fact]
     public async Task A_lost_bridge_fails_the_turn_as_bridge_lost()
