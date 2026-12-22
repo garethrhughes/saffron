@@ -50,6 +50,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private bool _tokenSaved;
     private int _pullRequestDraftRound;
     private bool _pullRequestDraftAsked;
+    private string? _pullRequestDraftMessage;
     private bool _settingPullRequestText;
     private bool _pullRequestTyped;
 
@@ -74,9 +75,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>The thread's pull request (feature 0036); null: the PR switch is drawn off.</summary>
     public IPullRequestService? PullRequests { get; init; }
 
-    /// <summary>The title and body are being drafted (DQ-250).</summary>
+    /// <summary>The title and body are being drafted (DQ-250): nothing can be sent until the draft is in.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSendPullRequest), nameof(CanCommit))]
     public partial bool IsDraftingPullRequest { get; private set; }
+
+    // Review of stream C, minor: the editor's problem is said once the draft is in, and never while it is coming.
+    partial void OnIsDraftingPullRequestChanged(bool value) => PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
 
     /// <summary>The PR switch's row is drawn: with something to commit or to push, and no pull request yet (AC-7).</summary>
     [ObservableProperty]
@@ -127,7 +132,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public string PushPrimaryName => WantsPullRequest && CanOfferPush ? $"{CommitSentences.PushAndOpen}. {PushOfferName}" : PushOfferName;
 
     /// <summary>Push and Open take a press: no pull request text to send, or text that can be sent.</summary>
-    public bool CanSendPullRequest => !WantsPullRequest || PullRequestProblem.Length == 0;
+    public bool CanSendPullRequest => !WantsPullRequest || (PullRequestProblem.Length == 0 && !IsDraftingPullRequest);
 
     /// <summary>The editor's title: drafted, then the user's. Sent exactly as it is (AC-5).</summary>
     [ObservableProperty]
@@ -362,6 +367,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 DraftLine = CommitSentences.OwnMessage;
             }
         }
+
+        // Review of stream C, Major 2 (AC-5): the pull request's draft follows the message in the box, drafted or typed, until the
+        // user edits the title or the body.
+        StartPullRequestDraftIfWanted();
     }
 
     [ObservableProperty]
@@ -813,7 +822,6 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         // Feature 0036, AC-5: the pull request's title and body follow the drafted message, until the user edits them.
-        _pullRequestDraftAsked = false;
         StartPullRequestDraftIfWanted();
     }
 
@@ -1251,16 +1259,29 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     private void StartPullRequestDraftIfWanted()
     {
-        if (!_shown || _disposed || !WantsPullRequest || _pullRequestTyped || _pullRequestDraftAsked || PullRequests is not { } pullRequests
-            || (HasChanges && IsDrafting))
+        if (!_shown || _disposed || !WantsPullRequest || _pullRequestTyped || PullRequests is not { } pullRequests)
+        {
+            return;
+        }
+
+        // With something to commit the draft comes only from the message in the box (AC-5; review of stream C, Major 2): none is
+        // asked for while the box is empty or its own draft is coming. With nothing to commit, the engine drafts from the branch.
+        string? message = HasChanges ? Message : null;
+        if (HasChanges && (IsDrafting || Message.Trim().Length == 0))
+        {
+            PullRequestHint = IsDrafting ? CommitSentences.DraftingPullRequest : CommitSentences.PullRequestWaitsForMessage;
+            return;
+        }
+
+        if (_pullRequestDraftAsked && string.Equals(message, _pullRequestDraftMessage, StringComparison.Ordinal))
         {
             return;
         }
 
         _pullRequestDraftAsked = true;
+        _pullRequestDraftMessage = message;
         IsDraftingPullRequest = true;
         PullRequestHint = CommitSentences.DraftingPullRequest;
-        string? message = HasChanges && Message.Trim().Length > 0 ? Message : null;
         _ = DraftPullRequestAsync(pullRequests, message, ++_pullRequestDraftRound);
     }
 

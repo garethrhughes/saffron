@@ -312,6 +312,20 @@ pull request the push switch is on too, unsaved, and a step whose PR switch the 
 "Finish without publishing"; a quiet checks wait with no token tries again each interval; AC-17 also reads the commits waiting to
 be pushed; several push URLs on one host give `several_push_urls`.
 
+*As built (stream C, after its review; accepted on record):*
+- `src/Saffron.App` (Windows and macOS) is not wired: its lockfiles restore only on Windows and macOS, so its head has no pull
+  request service and draws the PR switch off with "comes in a later update" (issue #50). The Linux head composes the GitHub host
+  and `Gtk4LinkOpener`, which opens only `https://github.com/<owner>/<repo>/pull/<n>` with no query or fragment.
+- The WsDone fixture carries pull request facts (GitHub, the PR switch off, removal offered), so WsDone's second and third switches
+  are working switches; its footer still reads "Commit and push". `WsDonePullRequest` turns the PR switch on.
+- The title and body editor (the owner's "Shown, editable") is not in WsDone's frame. It sits between "Open a pull request" and
+  "Remove the worktree once merged". Its draft comes from the message in the commit box, follows it as it changes, and stops once
+  the user edits the title or body. With the box empty, no draft is asked for, and the hint says it waits for a message.
+- "Open as a draft" sits under the editor, not beside the PR switch (DQ-251 asks where the designer wants it).
+- For the owner: at the minimum window, 960 by 640, the fullest panel (`WsDonePullRequestFullMinimum`: nine files, five warnings,
+  the link, five failed checks and an ended merge watch) leaves the scrolling body 49 px high. Every warning and line stays
+  wholly in view, as decision (b) keeps them.
+
 ## Designer questions
 
 These go in the designer's note as DQ-249 to DQ-259 (2026-12-22). Until they are answered, every sentence is provisional.
@@ -319,7 +333,8 @@ These go in the designer's note as DQ-249 to DQ-259 (2026-12-22). Until they are
   unavailable reasons, among them the other-host sentence, "Pull requests for this host come in a later update".
 - DQ-250: the title and body editor: labels, the hint ("Drafted from the commit message", "and from developer.pr_draft"), the
   limits, and the hidden-character refusal.
-- DQ-251: the "Open as a draft" switch and its caption.
+- DQ-251: the "Open as a draft" switch and its caption, and where it sits: as built it is under the title and body editor, not beside
+  the PR switch. Should it sit with the other switches instead?
 - DQ-252: the buttons ("Commit, push and open PR", "Push and open PR", "Open a pull request"), "Opening the pull request…",
   Cancel, and one refusal sentence per code in AC-8.
 - DQ-253: the token dialog: its title, the body naming the four permissions and suggesting an expiry, the field, Save, Cancel and

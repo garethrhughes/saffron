@@ -387,8 +387,8 @@ public sealed class DialogHost : ContentView
     /// <summary>The design id of a dialog's field.</summary>
     public const string FieldId = "input:dialog field";
 
-    /// <summary>The dialog's field while one shows; for a test and the fidelity hooks.</summary>
-    public Entry? Field => _field;
+    /// <summary>The dialog's field while one shows, for the UI's tests only: nothing else may read what is typed in it.</summary>
+    internal Entry? Field => _field;
 
     /// <summary>
     /// A dialog's field (feature 0036, the token dialog; DQ-253): its label in caption medium over the Providers page's field, a

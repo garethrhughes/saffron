@@ -76,11 +76,21 @@ public sealed class PullRequestPanelTests : IDisposable
     // A tuple compares a list it holds by reference, so a recorded list is compared as its joined values.
     private static string Listed<T>(IEnumerable<T> values) => string.Join(",", values);
 
+    // As ShowAsync, while the pull request's draft is held: once the commit message is in and the draft has started.
+    private async Task ShowHeldAsync(CommitState state)
+    {
+        _harness.World.Commits.Set(state);
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await _harness.Ui.RunAsync(_panel.RefreshAsync).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await _harness.World.PullRequests.DraftStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting && _panel.IsDraftingPullRequest);
+    }
+
     private async Task ShowAsync(CommitState state)
     {
         _harness.World.Commits.Set(state);
         _harness.Ui.Post(() => _panel.SetShown(true));
-        await _harness.Ui.RunAsync(_panel.RefreshAsync);
+        await _harness.Ui.RunAsync(_panel.RefreshAsync).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting && !_panel.IsDraftingPullRequest);
     }
 
@@ -137,7 +147,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub, pushOn: false));
 
-        await _harness.Ui.RunAsync(() => _panel.TogglePullRequestCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.TogglePullRequestCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (_harness.Ui.Run(() => (_panel.PullRequestOn, _panel.PushOn)), Listed(_harness.World.PullRequests.PullRequestSwitches), Listed(_harness.World.Commits.PushSwitches))
             .ShouldBe(((true, true), "True", "True"));
@@ -148,7 +158,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
 
-        await _harness.Ui.RunAsync(() => _panel.TogglePushCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.TogglePushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (_harness.Ui.Run(() => (_panel.PullRequestOn, _panel.PushOn)), Listed(_harness.World.PullRequests.PullRequestSwitches)).ShouldBe(((false, false), "False"));
     }
@@ -239,6 +249,82 @@ public sealed class PullRequestPanelTests : IDisposable
         (_harness.Ui.Run(() => _panel.ShowsPullRequestEditor), _harness.World.PullRequests.Drafts.Count).ShouldBe((false, 0));
     }
 
+    // Review of stream C, Major 2 (AC-5): with something to commit, the draft comes from the message in the box, and follows it.
+
+    [Fact]
+    public async Task Every_draft_is_asked_for_with_the_message_in_the_box()
+    {
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+
+        Listed(_harness.World.PullRequests.Drafts.Select(draft => draft.Message ?? "(none)")).ShouldBe(Message);
+    }
+
+    [Fact]
+    public async Task Typing_a_commit_message_drafts_the_title_and_body_again_from_it()
+    {
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+
+        _harness.Ui.Post(() => _panel.Message = "Own subject\n\nOwn body.");
+        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest);
+
+        _harness.Ui.Run(() => (_panel.PullRequestTitle, _panel.PullRequestBody)).ShouldBe(("Own subject", "Own body."));
+    }
+
+    [Fact]
+    public async Task With_no_commit_message_no_draft_is_asked_for_until_one_is_written()
+    {
+        _harness.World.CommitDrafts.Draft = null;
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+        int before = _harness.World.PullRequests.Drafts.Count;
+
+        _harness.Ui.Post(() => _panel.Message = "Own subject\n\nOwn body.");
+        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest);
+
+        (before, Listed(_harness.World.PullRequests.Drafts.Select(draft => draft.Message ?? "(none)"))).ShouldBe((0, "Own subject\n\nOwn body."));
+    }
+
+    // Review of stream C, Major 3: a draft that arrives after the user typed never replaces what they typed.
+
+    [Fact]
+    public async Task A_title_and_body_typed_while_the_draft_is_coming_are_kept()
+    {
+        _harness.World.PullRequests.DraftHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await ShowHeldAsync(WithChanges(OnGitHub with { On = true }));
+        _harness.Ui.Post(() =>
+        {
+            _panel.PullRequestTitle = "Typed title";
+            _panel.PullRequestBody = "Typed body";
+        });
+
+        _harness.World.PullRequests.DraftHold.SetResult();
+        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest);
+
+        _harness.Ui.Run(() => (_panel.PullRequestTitle, _panel.PullRequestBody)).ShouldBe(("Typed title", "Typed body"));
+    }
+
+    // Review of stream C, minor: while the draft is coming nothing can be sent, and no problem is said; once it is in, its problem is.
+
+    [Fact]
+    public async Task While_the_draft_is_coming_the_button_waits_and_says_no_problem()
+    {
+        _harness.World.PullRequests.DraftHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await ShowHeldAsync(WithChanges(OnGitHub with { On = true }));
+
+        (bool, bool, string) shown = _harness.Ui.Run(() => (_panel.IsDraftingPullRequest, _panel.CanCommit, _panel.PullRequestProblem));
+        _harness.World.PullRequests.DraftHold.SetResult();
+
+        shown.ShouldBe((true, false, string.Empty));
+    }
+
+    [Fact]
+    public async Task A_draft_with_no_title_says_why_once_it_arrives()
+    {
+        _harness.World.PullRequests.Draft = new PullRequestText(string.Empty, "Body");
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.PullRequestProblem)).ShouldBe((false, "Write a title to open the pull request."));
+    }
+
     [Fact]
     public async Task The_hint_names_the_step_output_the_body_takes()
     {
@@ -260,7 +346,7 @@ public sealed class PullRequestPanelTests : IDisposable
             _panel.PullRequestBody = "Line one\n\tLine two";
         });
 
-        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
         _harness.World.Commits.Requests.Single().Request.PullRequest.ShouldBe(new PullRequestEdit("My own title", "Line one\n\tLine two", Draft: true));
@@ -272,7 +358,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0 && _panel.HasPullRequest);
 
         _harness.Ui.Run(() => (_panel.OpenedLine, _panel.PullRequestLinkText, _panel.PullRequestLinkName))
@@ -285,7 +371,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
         _harness.World.Commits.Pushes.Single().PullRequest.ShouldBe(new PullRequestEdit("Put model calls behind a Provider", "Core asks the provider for its models.", Draft: false));
@@ -307,7 +393,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(NothingToCommit(OnGitHub, somethingToPush: false));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        await _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.OpenedLine.Length > 0);
 
         _harness.World.PullRequests.Opens.Single().ShouldBe(new OpenPullRequestRequest(Thread, new PullRequestEdit("Drafted title", "Drafted body", Draft: false)));
@@ -323,6 +409,30 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.Ui.Post(() => _panel.PullRequestTitle = "  ");
 
         _harness.Ui.Run(() => (_panel.CanCommit, _panel.PullRequestProblem)).ShouldBe((false, "Write a title to open the pull request."));
+    }
+
+    // Review of stream C, minor: Push and Open a pull request send nothing while the title cannot be sent, whatever presses them.
+
+    [Fact]
+    public async Task Push_with_an_empty_title_sends_nothing()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+        _harness.Ui.Post(() => _panel.PullRequestTitle = string.Empty);
+
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        (_harness.World.Commits.Pushes.Count, _harness.World.PullRequests.Opens.Count).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public async Task Open_a_pull_request_with_an_empty_title_sends_nothing()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub, somethingToPush: false));
+        _harness.Ui.Post(() => _panel.PullRequestTitle = string.Empty);
+
+        await _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _harness.World.PullRequests.Opens.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -344,7 +454,7 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.World.PullRequests.NextOpen = new PullRequestRefused(PullRequestRefusal.HiddenCharacters);
         _harness.Ui.Post(() => _panel.PullRequestTitle = "Fix \u202Eevil");
 
-        await _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0);
 
         _harness.Ui.Run(() => _panel.RefusalLine)
@@ -363,7 +473,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
         _harness.World.PullRequests.NextOpen = new PullRequestRefused(PullRequestRefusal.Unreachable);
 
-        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0 && _panel.ShowsOpenOffer);
 
         _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.PushedLine.Length > 0, _panel.RefusalLine))
@@ -415,7 +525,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
 
         bool shown = _harness.Ui.Run(() => _panel.ShowsDraftRow);
-        await _harness.Ui.RunAsync(() => _panel.ToggleDraftCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.ToggleDraftCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (shown, _harness.Ui.Run(() => (_panel.DraftOn, _panel.DraftSwitchName)), Listed(_harness.World.PullRequests.DraftSwitches))
             .ShouldBe((true, (true, "Open as a draft, on. Reviewers aren't asked until you mark it ready on GitHub"), "True"));
@@ -486,7 +596,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
 
         bool shown = _harness.Ui.Run(() => _panel.ShowsTokenLine);
-        await _harness.Ui.RunAsync(() => _panel.RemoveTokenCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.RemoveTokenCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (shown, _harness.World.PullRequests.TokenRemovals, _harness.Ui.Run(() => _panel.ShowsTokenLine)).ShouldBe((true, 1, false));
     }
@@ -521,7 +631,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 }, somethingToPush: false));
 
-        await _harness.Ui.RunAsync(() => _panel.OpenLinkCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.OpenLinkCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         _harness.World.PullRequests.LinksOpened.ShouldBe(1);
     }
@@ -532,7 +642,7 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.World.PullRequests.Link = LinkOpening.Failed;
         await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 }, somethingToPush: false));
 
-        await _harness.Ui.RunAsync(() => _panel.OpenLinkCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.OpenLinkCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0);
 
         _harness.Ui.Run(() => _panel.RefusalLine).ShouldBe("Saffron couldn't open the link in your browser.");
@@ -577,7 +687,7 @@ public sealed class PullRequestPanelTests : IDisposable
         _harness.Ui.Post(() => _panel.ShowPullRequest(Open12 with { Checks = new ChecksLine(ChecksStatus.StoppedWaiting, 1, 0, 0, 1, []) }));
 
         bool stopped = _harness.Ui.Run(() => _panel.CanWaitAgain);
-        await _harness.Ui.RunAsync(() => _panel.WaitAgainCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.WaitAgainCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (whileWaiting, stopped, _harness.World.PullRequests.Waits).ShouldBe((false, true, 1));
     }
@@ -607,7 +717,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 }, somethingToPush: false));
 
-        await _harness.Ui.RunAsync(() => _panel.ToggleRemoveWhenMergedCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.ToggleRemoveWhenMergedCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.MergeWatchText.Length > 0);
 
         (Listed(_harness.World.PullRequests.RemoveSwitches), _harness.Ui.Run(() => (_panel.RemoveOn, _panel.MergeWatchText))).ShouldBe(("True", (true, "Watching for the merge")));

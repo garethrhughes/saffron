@@ -25,6 +25,23 @@ public sealed class Gtk4LinkOpenerTests
     [InlineData("file:///etc/passwd")]
     [InlineData("javascript:alert(1)")]
     [InlineData("https://github.com")]
+    // Review of stream C, suggestion: only a pull request's own page, /owner/repo/pull/N, with no query or fragment.
+    [InlineData("https://github.com/")]
+    [InlineData("https://github.com/octo")]
+    [InlineData("https://github.com/octo/orchard")]
+    [InlineData("https://github.com/octo/orchard/pull")]
+    [InlineData("https://github.com/octo/orchard/pull/")]
+    [InlineData("https://github.com/octo/orchard/pull/12/files")]
+    [InlineData("https://github.com/octo/orchard/pull/abc")]
+    [InlineData("https://github.com/octo/orchard/pull/-1")]
+    [InlineData("https://github.com/octo/orchard/issues/12")]
+    [InlineData("https://github.com/octo/orchard/pull/12?tab=files")]
+    [InlineData("https://github.com/octo/orchard/pull/12#discussion")]
+    [InlineData("https://github.com/octo/orchard/pull/12?")]
+    [InlineData("https://github.com/login/oauth/authorize")]
+    [InlineData("https://github.com/octo/orchard/pull/12/../../../settings")]
+    [InlineData("https://github.com//orchard/pull/12")]
+    [InlineData("https://github.com/octo/orchard/blob/main/pull/12")]
     public void Any_other_address_is_refused(string link) => Gtk4LinkOpener.Accepts(new Uri(link)).ShouldBeFalse();
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Dispatching;
 using Saffron.Core.PullRequests;
@@ -48,14 +49,21 @@ public sealed partial class Gtk4LinkOpener(ILogger<Gtk4LinkOpener> logger) : ILi
         return opened;
     }
 
-    /// <summary>The address may be handed on: absolute https on github.com itself, no user information or port, and a path.</summary>
+    /// <summary>
+    /// The address may be handed on: absolute https on github.com itself, no user information or port, and a pull request's own page,
+    /// <c>/owner/repo/pull/N</c>, with no query or fragment (review of stream C).
+    /// </summary>
     public static bool Accepts(Uri link) =>
         link is { IsAbsoluteUri: true }
         && link.Scheme == Uri.UriSchemeHttps
         && string.Equals(link.Host, GitHubHost, StringComparison.OrdinalIgnoreCase)
         && link.IsDefaultPort
         && link.UserInfo.Length == 0
-        && link.AbsolutePath.Length > 1;
+        && link.OriginalString.IndexOfAny(['?', '#']) < 0
+        && PullRequestPage().IsMatch(link.AbsolutePath);
+
+    [GeneratedRegex("^/[^/]+/[^/]+/pull/[0-9]+$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PullRequestPage();
 
     private async Task<bool> LaunchAsync(string address)
     {

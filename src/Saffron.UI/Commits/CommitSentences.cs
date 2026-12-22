@@ -268,6 +268,9 @@ public static class CommitSentences
 
     public const string PullRequestBodyLabel = "Pull request body";
 
+    /// <summary>Provisional (DQ-250; review of stream C, Major 2): the editor's hint while the commit message box is empty.</summary>
+    public const string PullRequestWaitsForMessage = "The title and body are drafted from the commit message once there is one.";
+
     /// <summary>Provisional (DQ-250): while the title and body are drafted.</summary>
     public const string DraftingPullRequest = "Drafting the title and body…";
 

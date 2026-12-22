@@ -32,6 +32,12 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
     /// <summary>What <see cref="DraftAsync"/> gives; null: drafted from the message as the engine drafts it.</summary>
     public PullRequestText? Draft { get; set; }
 
+    /// <summary>Holds every draft until it is completed (review of stream C, Major 3).</summary>
+    public TaskCompletionSource? DraftHold { get; set; }
+
+    /// <summary>Completed when a held draft has started.</summary>
+    public TaskCompletionSource DraftStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>The next opening, alone or after a push, is answered with this, once.</summary>
     public PullRequestResult? NextOpen { get; set; }
 
@@ -81,21 +87,29 @@ public sealed class FakePullRequestService(FakeCommitService commits) : IPullReq
         }
     }
 
-    public Task<PullRequestText> DraftAsync(ThreadId thread, string? commitMessage, CancellationToken cancellationToken)
+    public async Task<PullRequestText> DraftAsync(ThreadId thread, string? commitMessage, CancellationToken cancellationToken)
     {
+        TaskCompletionSource? hold;
         lock (_gate)
         {
             _drafts.Add((thread, commitMessage));
+            hold = DraftHold;
+        }
+
+        if (hold is not null)
+        {
+            DraftStarted.TrySetResult();
+            await hold.Task.WaitAsync(HoldPatience, cancellationToken).ConfigureAwait(false);
         }
 
         if (Draft is { } draft)
         {
-            return Task.FromResult(draft);
+            return draft;
         }
 
         // With no message in the box, the engine drafts from the branch's own commits: here, their message.
         string[] parts = (commitMessage ?? BranchMessage).Split('\n', 2);
-        return Task.FromResult(new PullRequestText(parts[0].Trim(), parts.Length > 1 ? parts[1].Trim() : string.Empty));
+        return new PullRequestText(parts[0].Trim(), parts.Length > 1 ? parts[1].Trim() : string.Empty);
     }
 
     public async Task<PullRequestResult> OpenAsync(OpenPullRequestRequest request, CancellationToken cancellationToken)

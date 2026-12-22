@@ -86,7 +86,7 @@ public sealed class PushPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(ToOrigin));
 
-        await _harness.Ui.RunAsync(() => _panel.TogglePushCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.TogglePushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (_harness.Ui.Run(() => _panel.PushOn), string.Join(",", _harness.World.Commits.PushSwitches)).ShouldBe((true, "True"));
     }
@@ -166,7 +166,7 @@ public sealed class PushPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(ToOrigin, pushOn: true));
 
-        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
         _harness.World.Commits.Requests.Single().Request.Push.ShouldBeTrue();
@@ -179,7 +179,7 @@ public sealed class PushPanelTests : IDisposable
         await ShowAsync(WithChanges(ToOrigin, pushOn: true));
         _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.RejectedRemote, "pre-receive hook declined");
 
-        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0);
 
         _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.RefusalLine, _panel.RefusalDetail))
@@ -209,7 +209,7 @@ public sealed class PushPanelTests : IDisposable
     {
         await ShowAsync(NothingToCommit(ToOrigin));
 
-        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
 
         _harness.World.Commits.Pushes.Single().ShouldBe(new PushRequest(Thread, Head));
@@ -263,7 +263,7 @@ public sealed class PushPanelTests : IDisposable
         await ShowAsync(NothingToCommit(ToOrigin));
         _harness.World.Commits.NextPushRefusal = new PushRefused(reason, gitReason);
 
-        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0);
 
         _harness.Ui.Run(() => (_panel.RefusalLine, _panel.RefusalDetail, _panel.ShowsRefusalDetail)).ShouldBe((line, detail, detail.Length > 0));
@@ -337,7 +337,7 @@ public sealed class PushPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(ToOrigin) with { PublishStep = "publish" });
 
-        await _harness.Ui.RunAsync(() => _panel.FinishWithoutPublishingCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.FinishWithoutPublishingCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         _harness.World.Commits.PublishAnswers.ShouldBe([(Thread, "finish")]);
     }
@@ -347,7 +347,7 @@ public sealed class PushPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(ToOrigin) with { PublishStep = "publish" });
 
-        await _harness.Ui.RunAsync(() => _panel.StopAtPublishCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.StopAtPublishCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         _harness.World.Commits.PublishAnswers.ShouldBe([(Thread, "stop")]);
     }
@@ -358,7 +358,7 @@ public sealed class PushPanelTests : IDisposable
         await ShowAsync(WithChanges(ToOrigin) with { PublishStep = "publish" });
         _harness.World.Commits.Set(WithChanges(ToOrigin));
 
-        await _harness.Ui.RunAsync(() => _panel.FinishWithoutPublishingCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.FinishWithoutPublishingCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0);
 
         _harness.Ui.Run(() => _panel.RefusalLine).ShouldBe("The thread isn't waiting to publish any more.");
@@ -370,7 +370,7 @@ public sealed class PushPanelTests : IDisposable
         await ShowAsync(WithChanges(ToOrigin) with { PublishStep = "publish" });
         _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.NoIdentity);
 
-        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.RefusalLine.Length > 0);
 
         _harness.Ui.Run(() => (_panel.IsPublishStop, _panel.RefusalLine))
