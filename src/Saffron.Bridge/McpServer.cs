@@ -111,11 +111,28 @@ public sealed class McpServer : IDisposable
             {
                 await DispatchAsync(document.RootElement).ConfigureAwait(false);
             }
+            catch (InvalidOperationException) when (HasNoId(document.RootElement))
+            {
+                // A notification, whatever it says: never answered.
+            }
             catch (InvalidOperationException)
             {
                 // The method, the id or a parameter it needed is not readable text (JsonText).
                 await WriteErrorAsync(ReadableId(document.RootElement), InvalidRequest, "invalid_request").ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>The message can be read well enough to show that it has no id. False when another key hides whether it has.</summary>
+    private static bool HasNoId(JsonElement message)
+    {
+        try
+        {
+            return !message.TryGetProperty("id", out _);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 
@@ -240,7 +257,18 @@ public sealed class McpServer : IDisposable
         Task progress = progressToken is JsonElement tokenValue ? SendProgressAsync(tokenValue, answered.Token) : Task.CompletedTask;
         try
         {
-            HubAnswer answer = await _hub.CallAsync(tool, arguments, forwarded, cancelled.Token).ConfigureAwait(false);
+            HubAnswer answer;
+            try
+            {
+                answer = await _hub.CallAsync(tool, arguments, forwarded, cancelled.Token).ConfigureAwait(false);
+            }
+            catch (Exception problem) when (problem is JsonException or InvalidOperationException)
+            {
+                // The frame could not be written, though the check above passed it. It never reached the hub, so nothing ran.
+                await WriteErrorAsync(id, InvalidParams, InvalidArguments).ConfigureAwait(false);
+                return;
+            }
+
             await answered.CancelAsync().ConfigureAwait(false);
             await progress.ConfigureAwait(false);
             if (answer.Text is string text)
@@ -259,11 +287,6 @@ public sealed class McpServer : IDisposable
         catch (HubUnavailableException problem)
         {
             await WriteErrorAsync(id, HubError, problem.Code).ConfigureAwait(false);
-        }
-        catch (InvalidOperationException)
-        {
-            // The frame could not be written, though the check above passed it: still answered, and nothing ran.
-            await WriteErrorAsync(id, InvalidParams, InvalidArguments).ConfigureAwait(false);
         }
         finally
         {

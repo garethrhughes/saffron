@@ -238,9 +238,18 @@ public sealed class ToolPolicyTests
     [InlineData("Grep", """{"pattern":"x","output_mode":"files_with_matches"}""", true)]
     [InlineData("Grep", """{"pattern":"x","output_mode":"count"}""", true)]
     [InlineData("Grep", """{"pattern":"x","output_mode":"content"}""", false)]
+    [InlineData("Grep", """{"pattern":"x","output_mode":"\ud83d"}""", true)]
     [InlineData("Read", """{"file_path":"a.txt"}""", false)]
     public void Only_a_result_that_is_a_list_of_paths_is_checked_as_one(string tool, string inputJson, bool checkedAsPaths) =>
         FolderToolPolicy.ListsPaths(tool, inputJson).ShouldBe(checkedAsPaths);
+
+    /// <summary>Issue #59: an input holding half a surrogate pair, which cannot be read, is shown as it came and never throws.</summary>
+    [Theory]
+    [InlineData("""{"file_path":"\ud83d"}""")]
+    [InlineData("""{"pattern":"\ud83d"}""")]
+    [InlineData("""{"command":"\ud83d"}""")]
+    public void A_target_that_cannot_be_read_is_the_input_itself(string inputJson) =>
+        FolderToolPolicy.Target(inputJson, Folder).ShouldBe(inputJson);
 
     [Fact]
     public void A_protected_write_that_succeeded_is_a_breach_and_one_that_was_refused_is_denied()

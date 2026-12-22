@@ -269,9 +269,11 @@ public sealed class AdapterFixture : IDisposable
 
         foreach (ToolUseBlock use in assistant.ToolUses)
         {
+            // Half a surrogate pair stays in the CLI's own output, but the bridge is sent U+FFFD (issue #59; seen on 2.1.355).
+            string input = use.InputJson.Replace("\\ud83d", "\\uFFFD", StringComparison.Ordinal);
             yield return use.Name == SpawnContract.RunTool
-                ? ("run", use.InputJson, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
-                : ("approve", $$"""{"tool_name":{{JsonSerializer.Serialize(use.Name)}},"input":{{use.InputJson}},"tool_use_id":{{JsonSerializer.Serialize(use.Id)}}}""", null);
+                ? ("run", input, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
+                : ("approve", $$"""{"tool_name":{{JsonSerializer.Serialize(use.Name)}},"input":{{input}},"tool_use_id":{{JsonSerializer.Serialize(use.Id)}}}""", null);
         }
     }
 

@@ -193,6 +193,7 @@ public sealed class PartsTests : IDisposable
     [Theory]
     [InlineData(""" "cut \ud83d here\n/etc/passwd" """, "cut \uFFFD here\n/etc/passwd")]
     [InlineData(""" "\ude00\ud83d" """, "\uFFFD\uFFFD")]
+    [InlineData(""" "\ude00\ude00" """, "\uFFFD\uFFFD")]
     [InlineData(""" "\ud83d\ud83d\ude00" """, "\uFFFD\U0001F600")]
     [InlineData(""" "\\ud83d \ud83d\\ude00 \u0041" """, "\\ud83d \uFFFD\\ude00 A")]
     [InlineData(""" [{"type":"text","text":"one"},{"type":"text","text":"two \uD83D"}] """, "one\ntwo \uFFFD")]
@@ -203,6 +204,17 @@ public sealed class PartsTests : IDisposable
         ToolResultBlock block = StreamLineParser.Parse(line).ShouldBeOfType<ToolResultLine>().Results.ShouldHaveSingleItem();
 
         (block.ToolUseId, block.IsError, block.Text, block.OmittedBlocks).ShouldBe(("t1", true, text, 0));
+    }
+
+    /// <summary>A block of a kind that cannot be read is one that is not text: counted, and the result is still read.</summary>
+    [Fact]
+    public void A_result_block_whose_type_holds_half_a_surrogate_pair_is_counted_and_not_kept()
+    {
+        const string Line = """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"\ud83d","text":"x"},{"type":"text","text":"y"}]}]}}""";
+
+        ToolResultBlock block = StreamLineParser.Parse(Line).ShouldBeOfType<ToolResultLine>().Results.ShouldHaveSingleItem();
+
+        (block.Text, block.OmittedBlocks).ShouldBe(("y", 1));
     }
 
     [Theory]

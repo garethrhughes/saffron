@@ -126,8 +126,8 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Issue #59: JSON can hold half a surrogate pair (an emoji cut in two), which cannot be sent on to the app. The CLI is told its
-    /// arguments are invalid, where it waited without an answer; Core is never asked and nothing runs.
+    /// Issue #59: JSON can hold half a surrogate pair (an emoji cut in two), which cannot be sent on to the app. A runtime that sends one
+    /// (CLI 2.1.355 sends U+FFFD in its place) is told its arguments are invalid; Core is never asked and nothing runs.
     /// </summary>
     [Theory]
     [InlineData("""{"name":"approve","arguments":{"tool_name":"Read","input":{"file_path":"HALF"},"tool_use_id":"t1"}}""")]

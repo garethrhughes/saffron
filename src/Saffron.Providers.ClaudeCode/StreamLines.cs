@@ -256,7 +256,9 @@ public static class StreamLineParser
                             return new UnparseableLine();
                         }
 
-                        toolUses.Add(new ToolUseBlock(id, name, input.GetRawText()));
+                        // Where the model wrote half a surrogate pair the CLI acts on U+FFFD but writes the half itself here (seen
+                        // on every tested version and 2.1.355, issue #59). The call is judged by the text the CLI acts on.
+                        toolUses.Add(new ToolUseBlock(id, name, WithoutHalfPairs(input.GetRawText())));
                         break;
                     default:
                         break;
@@ -365,10 +367,15 @@ public static class StreamLineParser
         }
     }
 
-    /// <summary>The raw JSON string with every unpaired surrogate escape made <c>\uFFFD</c>. An escaped backslash before a <c>u</c> is not one.</summary>
+    /// <summary>The raw JSON with every unpaired surrogate escape made <c>\uFFFD</c>. An escaped backslash before a <c>u</c> is not one.</summary>
     private static string WithoutHalfPairs(string raw)
     {
         const int EscapeLength = 6;
+        if (!raw.Contains("\\u", StringComparison.Ordinal))
+        {
+            return raw;
+        }
+
         System.Text.StringBuilder readable = new(raw.Length);
         int at = 0;
         while (at < raw.Length)

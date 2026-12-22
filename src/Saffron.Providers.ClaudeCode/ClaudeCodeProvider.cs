@@ -1123,6 +1123,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 case ToolResultLine results when calls is not null && BreachIn(results, calls):
                     return (false, true);
                 default:
+                    // An unreadable line is passed over too. The turn is already ending, and a line may be cut short by the stop
+                    // itself, so counting each as a breach would delete the session of an ordinary stop. What that misses is a
+                    // result in a line of a shape no tested CLI writes (a key given twice, an id that is not text); one whose text
+                    // alone holds half a surrogate pair is read, and checked above. In a running turn such a line ends the turn.
                     break;
             }
 

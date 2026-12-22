@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Saffron.Bridge.Protocol.Mcp;
 using Saffron.Bridge.Tests.Support;
@@ -260,14 +261,44 @@ public sealed class McpServerTests
         next["id"]!.GetValue<int>().ShouldBe(2);
     }
 
-    /// <summary>The check in front is not the only guard: a frame that cannot be written for any such reason is answered all the same.</summary>
+    /// <summary>A message that shows it has no id is a notification: it gets no answer, readable or not.</summary>
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","method":"\ud83d"}""")]
+    [InlineData("""{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"\ud83d"}}""")]
+    public async Task A_notification_holding_half_a_surrogate_pair_gets_no_answer(string line)
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(line);
+        await session.SendAsync(McpSession.Request("2", "ping"));
+
+        (await session.ReceiveAsync())["id"]!.GetValue<int>().ShouldBe(2);
+    }
+
     [Fact]
-    public async Task A_call_whose_frame_cannot_be_written_is_answered_invalid_arguments()
+    public async Task A_call_without_params_is_refused_as_an_unknown_tool()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call"}""");
+        JsonObject reply = await session.ReceiveAsync();
+
+        (reply["error"]!["code"]!.GetValue<int>(), reply["error"]!["message"]!.GetValue<string>()).ShouldBe((McpServer.InvalidParams, "unknown_tool"));
+    }
+
+    /// <summary>
+    /// The check in front is not the only guard: a frame that cannot be written is answered all the same. The frame writer throws
+    /// <see cref="JsonException"/> (<see cref="FrameCodecTests"/> holds it), the JSON writer <see cref="InvalidOperationException"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(JsonException))]
+    [InlineData(typeof(InvalidOperationException))]
+    public async Task A_call_whose_frame_cannot_be_written_is_answered_invalid_arguments(Type thrown)
     {
         await using McpSession session = new(_hub);
 
         await session.SendAsync(McpSession.ApproveCall("1", BashArguments, progressToken: 9));
-        (await _hub.NextCallAsync()).Answer.SetException(new InvalidOperationException("Cannot read incomplete UTF-16 JSON text."));
+        (await _hub.NextCallAsync()).Answer.SetException((Exception)Activator.CreateInstance(thrown)!);
         JsonObject reply = await session.ReceiveAsync();
 
         (reply["error"]!["code"]!.GetValue<int>(), reply["error"]!["message"]!.GetValue<string>()).ShouldBe((McpServer.InvalidParams, "invalid_arguments"));
