@@ -54,6 +54,60 @@ public sealed class AnswerThrewTests : IAsyncDisposable
         await _world.StateAsync(thread, ThreadState.Done);
         _world.StepsStarted(thread).ShouldBe(3);
         Decisions(thread).ShouldBe(["1"]);
+        await LoggedAsync();
+    }
+
+    [Theory]
+    [InlineData(HandedOver)]
+    [InlineData(OnItsWay)]
+    public async Task A_steps_handoff_to_the_next_fails_the_thread_with_retry(string when)
+    {
+        Flow("steps:\n  - agent: developer\n  - id: again\n    agent: developer\n");
+        await StartAsync();
+        ThrowNext(when, command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff));
+        ThreadId thread = await StartFlowAsync(FakeTurn.Returning(Built), started: true);
+
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.StorageFailed, true));
+        await _world.StateAsync(thread, ThreadState.Failed);
+        _world.StepsStarted(thread).ShouldBe(1);
+        await SlotIsFreeAsync();
+
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await _world.StateAsync(thread, ThreadState.Done);
+        _world.StepsStarted(thread).ShouldBe(3);
+        await LoggedAsync();
+    }
+
+    [Theory]
+    [InlineData(HandedOver)]
+    [InlineData(OnItsWay)]
+    public async Task A_turns_end_that_is_not_written_is_shown_and_the_thread_goes_on(string when)
+    {
+        // As when the store itself refuses it: the thread shows as it ended, and a restart would find it working and offer Retry.
+        await StartAsync();
+        TurnGate gate = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnCompleted()));
+        ThreadId thread = await Fixture.StartThreadAsync("One");
+        await gate.Reached.WaitAsync(Patience.Limit, Token);
+        await using IAsyncEnumerator<AllThreadsDeltaBatch> rows = Fixture.Engine.Workspace.ObserveAllThreadsAsync(Token).GetAsyncEnumerator(Token);
+        (await rows.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        ThrowNext(when, command => command.Ops.OfType<UpdateThreadState>().Any(op => op.State == ThreadState.Done));
+
+        gate.Release();
+
+        do
+        {
+            (await rows.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        }
+        while (!rows.Current.Deltas.OfType<AllThreadsRowChanged>().Any(change => change.Row.Id == thread && change.Row.State == ThreadState.Done));
+        Fixture.Provider.Enqueue(FakeTurn.Reply("Hello again"));
+        (await Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.None);
+        await _world.StateAsync(thread, ThreadState.Done);
+        await LoggedAsync();
     }
 
     [Theory]
@@ -61,19 +115,34 @@ public sealed class AnswerThrewTests : IAsyncDisposable
     [InlineData(OnItsWay)]
     public async Task A_rounds_answer(string when)
     {
-        Flow("steps:\n  - loop:\n      until: developer.summary == \"done\"\n      max_rounds: 1\n      on_exhausted: ask\n      steps:\n        - agent: developer\n");
-        ThreadId thread = await StartFlowAsync(FakeTurn.Returning(Built));
+        // The developer changes a file and says it is blocked, so its round is still reviewed, and the card says so (ADR 0069, amendment 2).
+        WorkflowFiles.Agent(_world.HomeRoot, "reviewer", "  verdict: { type: text }\n");
+        Flow("steps:\n  - loop:\n      until: reviewer.verdict == \"pass\"\n      max_rounds: 3\n      steps:\n        - agent: developer\n        - agent: reviewer\n");
+        await StartAsync();
+        (string project, string folder) = await _world.ProjectAsync();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, token) => File.WriteAllTextAsync(Path.Combine(folder, "a.txt"), "changed", token))
+            .Emit(new OutputReturned("""{"summary":"Stuck.","blocked":"Not mine to decide."}""")).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass"}"""));
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), "Do it", new Placement(WorkspaceKind.Checkout, null), "workflow:flow");
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
-        long asked = view.Rounds!.RequestSeq;
+        RoundsCard card = view.Rounds!;
+        (card.Reason, card.RoundRan, card.Met).ShouldBe((LoopEndReason.Blocked, true, true));
+        long asked = card.RequestSeq;
         Task<SendBlock> AnswerAsync() => Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.OneMoreRound, Token);
 
         await NotSavedAsync(thread, when, AnswerAsync, ThreadStateReason.RoundsExhausted);
+        await using (ThreadView reopened = Fixture.Observe(thread))
+        {
+            await reopened.WaitForAsync(seen => seen.Rounds is not null);
+            reopened.Rounds.ShouldBe(card);
+        }
 
-        Fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"done"}"""));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass"}"""));
         (await AnswerAsync()).ShouldBe(SendBlock.None);
         await _world.StateAsync(thread, ThreadState.Done);
-        _world.StepsStarted(thread).ShouldBe(2);
+        _world.StepsStarted(thread).ShouldBe(4);
         Decisions(thread).ShouldBe(["1"]);
     }
 
@@ -147,6 +216,14 @@ public sealed class AnswerThrewTests : IAsyncDisposable
         Fixture.Provider.Enqueue(FakeTurn.Reply("Hello again"));
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
         await _world.StateAsync(thread, ThreadState.Done);
+        await LoggedAsync();
+    }
+
+    /// <summary>Ends the engine, and the log names the type of what was thrown, which nothing else says.</summary>
+    private async Task LoggedAsync()
+    {
+        await Fixture.CloseAsync();
+        string.Concat(Directory.GetFiles(Fixture.LogDirectory).Select(File.ReadAllText)).ShouldContain("\"ExceptionType\":\"TimeoutException\"");
     }
 
     /// <summary>The answer is not taken: the thread asks as it did, and its slot is free for another.</summary>
@@ -177,9 +254,11 @@ public sealed class AnswerThrewTests : IAsyncDisposable
     private List<string> Decisions(ThreadId thread) => Fixture.Column($"SELECT count(*) FROM event WHERE thread_id = '{thread.Value}' AND kind = 'decision'");
 
     /// <summary>The next write that moves a thread to working throws what no catch names.</summary>
-    private void ThrowNext(string when) => _world.Store.HoldWrite = command =>
+    private void ThrowNext(string when) => ThrowNext(when, command => command.Ops.OfType<UpdateThreadState>().Any(op => op.State == ThreadState.Working));
+
+    private void ThrowNext(string when, Func<WriteCommand, bool> at) => _world.Store.HoldWrite = command =>
     {
-        if (!command.Ops.OfType<UpdateThreadState>().Any(op => op.State == ThreadState.Working))
+        if (!at(command))
         {
             return null;
         }
@@ -200,9 +279,13 @@ public sealed class AnswerThrewTests : IAsyncDisposable
         WorkflowFiles.Write(Path.Combine(_world.HomeRoot, "workflows", "flow.yml"), "name: Flow\n" + steps);
     }
 
-    private async Task<ThreadId> StartFlowAsync(FakeTurn first)
+    private async Task<ThreadId> StartFlowAsync(FakeTurn first, bool started = false)
     {
-        await StartAsync();
+        if (!started)
+        {
+            await StartAsync();
+        }
+
         Fixture.Provider.Enqueue(first);
         return await _world.StartAsync(new ScratchpadSource(), "Do it", new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow");
     }

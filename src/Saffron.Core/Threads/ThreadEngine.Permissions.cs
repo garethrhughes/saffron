@@ -211,7 +211,8 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// Feature 0031, round 2 (reviewer R6): once an allowance is given, the thread's other waiting commands it now covers are
     /// decided by it, as they would have been had they come after it: each was offered an allowance, so every rule before
-    /// the allowances had already let it through. Nothing is given to an agent before its decision is written.
+    /// the allowances had already let it through. Nothing is given to an agent before its decision is written. A request whose own
+    /// write is still on its way is left: it settles itself here once it is saved, and is never decided if the store refuses it (issue #55).
     /// </summary>
     private async Task SettleCoveredAsync(ThreadEntry entry)
     {
@@ -221,7 +222,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         using (entry.Enter())
         {
-            settled = entry.Deleted ? [] : [.. entry.Pending.Where(waiting => waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed))];
+            settled = entry.Deleted ? [] : [.. entry.Pending.Where(waiting => waiting.IsSaved && waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed))];
             if (settled.Count == 0)
             {
                 return;
@@ -419,110 +420,117 @@ internal sealed partial class ThreadEngine
         PermissionEvaluation evaluation;
         OwedNotification owed = default;
         ThreadRow? row = null;
-        ValueTask written;
-        using (entry.Enter())
-        {
-            if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted)
-            {
-                // The turn is over or ending: nothing is decided for it, and nothing runs.
-                return new PermissionDenied(PermissionMessages.Stopped);
-            }
-
-            List<WriteOp> ops = [];
-            // Feature 0034, AC-9: a run step's row says where its project command came from; review round 2, suggestion 8: so does
-            // an agent's call of a listed line that is the project's command, as its card does.
-            ProjectCommandOrigin? origin = runStep is not null
-                ? runStep.Source is { ProjectCommand: not null } from ? from.Origin : null
-                : committed ? Projects.ProjectCommandSets.OriginOf(named!.Source) : null;
-            OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin);
-            if (origin is not null && call.Origin is null)
-            {
-                // An agent's call was opened as the provider reported it, before Saffron knew whose line it runs; its result keeps it.
-                call = call with { Origin = origin };
-                entry.OpenCalls[request.CallId] = call;
-            }
-
-            // Feature 0026, AC-4 (round 2): an agent's call of a listed line is the project's command, as a run step's is; round 3:
-            // only while the last commit lists it, or it is asked as an ordinary command (a run step's, every time).
-            RunCommandSource? source = runStep?.Source
-                ?? (committed ? new RunCommandSource(Text.HiddenCharacters.Replace(named!.Name), AgentOrigin.Project) { Origin = Projects.ProjectCommandSets.OriginOf(named.Source) } : null);
-            evaluation = PermissionEngine.Evaluate(
-                request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
-                allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves);
-            if (evaluation.Outcome == PermissionOutcome.Ask)
-            {
-                StoredEvent asked = NewEvent(
-                    entry, EventKinds.Request,
-                    JsonSerializer.Serialize(
-                        new RequestPayload(request.CallId, request.Tool, ApprovalReason, evaluation.Rule, Snake(evaluation.Offer!.Kind.ToString()), evaluation.Offer.Words)
-                        {
-                            Allowance = evaluation.Offer.Allowance is ThreadAllowance offered ? PermissionRules.AllowanceName(offered) : null,
-                        },
-                        EventJson.Default.RequestPayload),
-                    stepExecutionId, refSeq: call.Seq);
-                ops.Add(new AppendEvent(asked));
-                ApprovalCard card = new(
-                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
-                    CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
-                    evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders));
-                pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);
-                entry.Pending.Add(pending);
-                if (entry.State != ThreadState.NeedsYou)
-                {
-                    ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(entry.State, ThreadState.NeedsYou, ThreadStateReason.Approval), stepExecutionId: null)));
-                    ops.Add(new UpdateThreadState(entry.Id, ThreadState.NeedsYou, ThreadStateReason.Approval, time.GetUtcNow()));
-                    entry.State = ThreadState.NeedsYou;
-                    entry.Reason = ThreadStateReason.Approval;
-                    Post(entry, new HeaderChanged(Header(entry)));
-                    Post(entry, new ComposerChanged(Composer(entry)));
-                    row = entry.Row;
-                }
-
-                owed = OweNotification(entry);
-                PostWaitingRow(entry, call.Seq, ToolCallStatus.WaitingForYou, tail: null);
-                PostCard(entry);
-            }
-            else
-            {
-                bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
-                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(request.CallId, null, allowed ? Allow : Deny, evaluation.By!, evaluation.Rule, null, null), stepExecutionId, refSeq: call.Seq)));
-                if (!allowed)
-                {
-                    // DQ-58: every no that is not the user's is a fixed rule's, and its row says refused.
-                    entry.DeniedTails[request.CallId] = PermissionRules.RowTailFor(evaluation);
-                    entry.Refused.Add(request.CallId);
-                }
-                else if (evaluation.By == PermissionBy.ThreadAllowance)
-                {
-                    // Feature 0031, AC-4: its row reads "allowed for this thread".
-                    entry.Decisions[request.CallId] = ToolCallDecision.AllowedByThreadAllowance;
-                }
-                else if (evaluation.By == PermissionBy.ThreadRule)
-                {
-                    // DQ-41: a rule the user made with Always allow; feature 0023, AC-11: or with Allow for this thread.
-                    entry.Decisions[request.CallId] = source?.ProjectCommand is not null ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed;
-                }
-            }
-
-            written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
-        }
-
-        if (row is not null)
-        {
-            catalog.RowChanged(entry);
-        }
-
+        bool moved = false;
         try
         {
+            ValueTask written;
+            using (entry.Enter())
+            {
+                if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted)
+                {
+                    // The turn is over or ending: nothing is decided for it, and nothing runs.
+                    return new PermissionDenied(PermissionMessages.Stopped);
+                }
+
+                List<WriteOp> ops = [];
+                // Feature 0034, AC-9: a run step's row says where its project command came from; review round 2, suggestion 8: so does
+                // an agent's call of a listed line that is the project's command, as its card does.
+                ProjectCommandOrigin? origin = runStep is not null
+                    ? runStep.Source is { ProjectCommand: not null } from ? from.Origin : null
+                    : committed ? Projects.ProjectCommandSets.OriginOf(named!.Source) : null;
+                OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, origin);
+                if (origin is not null && call.Origin is null)
+                {
+                    // An agent's call was opened as the provider reported it, before Saffron knew whose line it runs; its result keeps it.
+                    call = call with { Origin = origin };
+                    entry.OpenCalls[request.CallId] = call;
+                }
+
+                // Feature 0026, AC-4 (round 2): an agent's call of a listed line is the project's command, as a run step's is; round 3:
+                // only while the last commit lists it, or it is asked as an ordinary command (a run step's, every time).
+                RunCommandSource? source = runStep?.Source
+                    ?? (committed ? new RunCommandSource(Text.HiddenCharacters.Replace(named!.Name), AgentOrigin.Project) { Origin = Projects.ProjectCommandSets.OriginOf(named.Source) } : null);
+                evaluation = PermissionEngine.Evaluate(
+                    request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry), workflowRun: runStep is not null, folders, committed ? named!.Name : null,
+                    allowances: [.. entry.Allowances], systemProgram: ProgramLookup.Resolves);
+                if (evaluation.Outcome == PermissionOutcome.Ask)
+                {
+                    StoredEvent asked = NewEvent(
+                        entry, EventKinds.Request,
+                        JsonSerializer.Serialize(
+                            new RequestPayload(request.CallId, request.Tool, ApprovalReason, evaluation.Rule, Snake(evaluation.Offer!.Kind.ToString()), evaluation.Offer.Words)
+                            {
+                                Allowance = evaluation.Offer.Allowance is ThreadAllowance offered ? PermissionRules.AllowanceName(offered) : null,
+                            },
+                            EventJson.Default.RequestPayload),
+                        stepExecutionId, refSeq: call.Seq);
+                    ops.Add(new AppendEvent(asked));
+                    ApprovalCard card = new(
+                        asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
+                        CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
+                        evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders));
+                    pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);
+                    entry.Pending.Add(pending);
+                    if (entry.State != ThreadState.NeedsYou)
+                    {
+                        moved = true;
+                        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(entry.State, ThreadState.NeedsYou, ThreadStateReason.Approval), stepExecutionId: null)));
+                        ops.Add(new UpdateThreadState(entry.Id, ThreadState.NeedsYou, ThreadStateReason.Approval, time.GetUtcNow()));
+                        entry.State = ThreadState.NeedsYou;
+                        entry.Reason = ThreadStateReason.Approval;
+                        Post(entry, new HeaderChanged(Header(entry)));
+                        Post(entry, new ComposerChanged(Composer(entry)));
+                        row = entry.Row;
+                    }
+
+                    owed = OweNotification(entry);
+                    PostWaitingRow(entry, call.Seq, ToolCallStatus.WaitingForYou, tail: null);
+                    PostCard(entry);
+                }
+                else
+                {
+                    bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
+                    ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(request.CallId, null, allowed ? Allow : Deny, evaluation.By!, evaluation.Rule, null, null), stepExecutionId, refSeq: call.Seq)));
+                    if (!allowed)
+                    {
+                        // DQ-58: every no that is not the user's is a fixed rule's, and its row says refused.
+                        entry.DeniedTails[request.CallId] = PermissionRules.RowTailFor(evaluation);
+                        entry.Refused.Add(request.CallId);
+                    }
+                    else if (evaluation.By == PermissionBy.ThreadAllowance)
+                    {
+                        // Feature 0031, AC-4: its row reads "allowed for this thread".
+                        entry.Decisions[request.CallId] = ToolCallDecision.AllowedByThreadAllowance;
+                    }
+                    else if (evaluation.By == PermissionBy.ThreadRule)
+                    {
+                        // DQ-41: a rule the user made with Always allow; feature 0023, AC-11: or with Allow for this thread.
+                        entry.Decisions[request.CallId] = source?.ProjectCommand is not null ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed;
+                    }
+                }
+
+                written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+            }
+
+            if (row is not null)
+            {
+                catalog.RowChanged(entry);
+            }
+
             await written.ConfigureAwait(false);
         }
         catch when (pending is not null)
         {
-            await TakeBackRequestAsync(entry, turn, pending, owed, moved: row is not null).ConfigureAwait(false);
+            // From the moment the request waits: whatever stops its write, handed over or on its way, nobody is left waiting for it.
+            await TakeBackRequestAsync(entry, turn, pending, owed, moved).ConfigureAwait(false);
             throw;
         }
 
-        pending?.Saved.TrySetResult(true);
+        if (pending is not null && !pending.Saved.TrySetResult(true))
+        {
+            await WriteClosedAsync(entry, pending, stepExecutionId).ConfigureAwait(false);
+        }
+
         if (pending is null)
         {
             bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
@@ -531,6 +539,12 @@ internal sealed partial class ThreadEngine
         }
 
         PermissionRequested(logger, loggedTool, evaluation.Rule, pending.Offer.Kind);
+        if (pending.Offer.Allowance is not null)
+        {
+            // An allowance given while this request was being saved passed it over.
+            await SettleCoveredAsync(entry).ConfigureAwait(false);
+        }
+
         await NotifyAsync(entry, owed).ConfigureAwait(false);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
     }
@@ -552,7 +566,6 @@ internal sealed partial class ThreadEngine
             // Once its turn is over the thread's state and rows are the end's, or the next turn's: a gate can be asking by now.
             if (entry.Turn == turn)
             {
-                entry.Decisions.Remove(refused.CallId);
                 entry.DeniedTails[refused.CallId] = PermissionMessages.RequestNotSaved;
                 PostWaitingRow(entry, refused.CallSeq, ToolCallStatus.Denied, PermissionMessages.RequestNotSaved);
                 List<WriteOp> ops = [];
@@ -583,6 +596,33 @@ internal sealed partial class ThreadEngine
             // The caller is already told of the write before it.
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
         }
+    }
+
+    /// <summary>
+    /// The turn ended while the request was being saved, so its end wrote no decision for it (<see cref="CloseWaitingRequests"/>): the store
+    /// has the request now, and is given the decision after it. The agent's answer was given at the end.
+    /// </summary>
+    private async Task WriteClosedAsync(ThreadEntry entry, PendingApproval closed, string stepExecutionId)
+    {
+#pragma warning disable CA1031 // The turn is over and its call answered: a decision that cannot be written is logged, and nothing waits on it.
+        try
+        {
+            ValueTask written;
+            using (entry.Enter())
+            {
+                written = entry.Deleted || closed.ClosedBy is not string by
+                    ? ValueTask.CompletedTask
+                    : Queue(new WriteCommand(
+                        [new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(closed.CallId, closed.RequestSeq, Deny, by, null, null, null), stepExecutionId, refSeq: closed.CallSeq))], Flush: true, entry.Id));
+            }
+
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure)
+        {
+            LogNotWritten(failure);
+        }
+#pragma warning restore CA1031
     }
 
     /// <summary>
@@ -806,7 +846,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The turn's end (section 9): every request that was waiting when it stopped, or still waits, is decided
-    /// <c>stopped</c> (or <c>app_closed</c> when the app is quitting), in the end's own transaction. Called under the thread's lock.
+    /// <c>stopped</c> (or <c>app_closed</c> when the app is quitting), in the end's own transaction. One whose own write is
+    /// still on its way is closed to answers here, and decided only once the store has it (<see cref="WriteClosedAsync"/>; issue #55).
+    /// Called under the thread's lock.
     /// </summary>
     /// <returns>Whether any request was waiting when the app quit: the thread then ends Failed with Retry.</returns>
     private bool CloseWaitingRequests(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, List<WriteOp> ops)
@@ -822,7 +864,12 @@ internal sealed partial class ThreadEngine
         string by = turn.Reason == StopReason.Quit ? PermissionBy.AppClosed : PermissionBy.Stopped;
         foreach (PendingApproval pending in closing.OrderBy(waiting => waiting.RequestSeq))
         {
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(pending.CallId, pending.RequestSeq, Deny, by, null, null, null), stepExecutionId, refSeq: pending.CallSeq)));
+            pending.ClosedBy = by;
+            if (!pending.Saved.TrySetResult(false))
+            {
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(pending.CallId, pending.RequestSeq, Deny, by, null, null, null), stepExecutionId, refSeq: pending.CallSeq)));
+            }
+
             pending.Answer.TrySetResult(new PermissionDenied(PermissionMessages.Stopped));
         }
 

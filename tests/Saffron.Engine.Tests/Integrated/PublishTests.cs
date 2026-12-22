@@ -467,6 +467,10 @@ public sealed class PublishTests : IAsyncDisposable
         await WaitForStateAsync(thread, ThreadState.Done);
         PublishOutputOf().ShouldBe(Nothing);
         Fixture.Column($"SELECT count(*) FROM event WHERE thread_id = '{thread.Value}' AND kind = 'step_started'").ShouldBe(["4"]);
+
+        // The stop's end is written under the execution that began it, which the answer put back.
+        string Execution(string kind) => Fixture.Column($"SELECT step_execution_id FROM event WHERE thread_id = '{thread.Value}' AND kind = '{kind}' AND json_extract(payload_json, '$.step') = 'publish'").ShouldHaveSingleItem();
+        Execution("step_finished").ShouldBe(Execution("step_started"));
     }
 
     [Fact]

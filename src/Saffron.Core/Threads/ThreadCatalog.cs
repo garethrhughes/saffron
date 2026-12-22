@@ -74,6 +74,12 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     /// request that was never saved is not taken.
     /// </summary>
     public TaskCompletionSource<bool> Saved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The store has the request.</summary>
+    public bool IsSaved => Saved.Task is { IsCompletedSuccessfully: true, Result: true };
+
+    /// <summary>Who decided it when its turn ended before the store had said, for the decision written once it is saved; null otherwise. Set under the thread's lock.</summary>
+    public string? ClosedBy { get; set; }
 }
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>

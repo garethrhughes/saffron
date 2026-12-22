@@ -161,15 +161,7 @@ internal sealed partial class ThreadEngine
     /// <summary>A held thread's change, or an answer, that was not written: memory as it was, and the turn, if one was made, over.</summary>
     private void PutBackHeldStep(ThreadEntry entry, Action undo, ActiveTurn? turn, Exception failure)
     {
-        if (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
-        {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-        }
-        else
-        {
-            HeldStepThrew(logger, failure.GetType().Name);
-        }
-
+        LogNotWritten(failure);
         using (entry.Enter())
         {
             undo();
@@ -178,6 +170,19 @@ internal sealed partial class ThreadEngine
 
         turn?.MarkDone();
         turn?.Dispose();
+    }
+
+    /// <summary>Why a thread's change was not written: the store's code, or the type alone of an exception nobody expected.</summary>
+    private void LogNotWritten(Exception failure)
+    {
+        if (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+        }
+        else
+        {
+            HeldStepThrew(logger, failure.GetType().Name);
+        }
     }
 
     /// <summary>Shows a held thread's change, once the store holds it; a turn that began as the app closed is paused like any other.</summary>
@@ -363,7 +368,7 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    [LoggerMessage(EventId = 1299, Level = LogLevel.Error, Message = "A held thread's change was put back: {ExceptionType}")]
+    [LoggerMessage(EventId = 1299, Level = LogLevel.Error, Message = "A thread's change was not written: {ExceptionType}")]
     private static partial void HeldStepThrew(ILogger logger, string exceptionType);
 
     // Feature 0034, AC-12: counts only; never a name, a line or a hash.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -40,18 +41,23 @@ public sealed class RefusedRequestTests : IAsyncDisposable
         FakeAsk ask = FakeAsk.Command("c1", Npm);
         TurnGate gate = new();
         TurnGate asked = new();
-        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(Started(ask)).Wait(asked).Host((host, token) => RefusedAsync(host, ask, token)).Wait(gate));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(Started(ask)).Wait(asked).Host((host, token) => RefusedAsync(host, ask, token)).Wait(gate)
+            .Emit(new ToolResult("c1", ToolOutcome.Denied, "The runtime's own words", OmittedBlocks: 0)).Emit(new TurnCompleted()));
         ThreadId thread = await _fixture.StartThreadAsync();
         await using ThreadView view = _fixture.Observe(thread);
         (Task<long> writing, TaskCompletionSource release) = HoldRequest();
+        await using IAsyncEnumerator<WorkspaceDeltaBatch> rows = _fixture.Engine.Workspace.ObserveAsync(Token).GetAsyncEnumerator(Token);
+        (await rows.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
         asked.Release();
         await view.WaitForAsync(seen => seen.Approval is not null);
+        await RowAsync(rows, ThreadState.NeedsYou);
         long requestSeq = await writing.WaitAsync(Patience.Limit, Token);
 
         Refuse(release);
         await _refused.Task.WaitAsync(Patience.Limit, Token);
 
         await view.WaitForAsync(seen => seen.Approval is null && seen.Header?.State == ThreadState.Working);
+        await RowAsync(rows, ThreadState.Working);
         view.Composer!.Block.ShouldBe(SendBlock.ThreadBusy);
         ToolCallItem row = view.ToolCalls.ShouldHaveSingleItem();
         (row.Status, row.Tail).ShouldBe((ToolCallStatus.Denied, Tail));
@@ -60,6 +66,135 @@ public sealed class RefusedRequestTests : IAsyncDisposable
         _fixture.Notifier.Showing.ShouldBeEmpty();
         _fixture.Column("SELECT state FROM thread").ShouldBe(["working"]);
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'state_changed'").ShouldBe(["1"]);
+
+        // The runtime says the call was denied: the row and the log keep why.
+        gate.Release();
+        await view.WaitForStateAsync(ThreadState.Done);
+        view.ToolCalls.ShouldHaveSingleItem().Tail.ShouldBe(Tail);
+        _fixture.Column("SELECT json_extract(payload_json, '$.tail') FROM event WHERE kind = 'tool_result'").ShouldBe([Tail]);
+    }
+
+    [Fact]
+    public async Task An_answer_to_a_request_the_store_throws_at_as_it_is_given_it_is_not_taken_and_the_thread_works_on()
+    {
+        await _fixture.StartAsync();
+        FakeAsk ask = FakeAsk.Command("c1", Npm);
+        TurnGate asked = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(Started(ask)).Wait(asked).Host((host, token) => RefusedAsync(host, ask, token)).Wait(new TurnGate()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        Task<AnswerResult>? answered = null;
+        _store!.HoldWrite = command =>
+        {
+            if (command.Ops.OfType<AppendEvent>().FirstOrDefault(op => op.Event.Kind == EventKinds.Request) is not AppendEvent request)
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            answered = Threads.AnswerAsync(thread, request.Event.Seq, ApprovalAnswer.AlwaysAllow, note: null, Token);
+            throw new TimeoutException();
+        };
+
+        asked.Release();
+        await _refused.Task.WaitAsync(Patience.Limit, Token);
+
+        (await answered.ShouldNotBeNull().WaitAsync(Patience.Limit, Token)).ShouldBe(AnswerResult.NotPending);
+        await view.WaitForAsync(seen => seen.Approval is null && seen.Header?.State == ThreadState.Working && seen.ToolCalls.Any(call => call.Status == ToolCallStatus.Denied));
+        NothingStoredFor(thread);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_allowance_given_while_a_request_it_covers_is_being_saved_decides_it_only_once_it_is_saved(bool saved)
+    {
+        await _fixture.StartAsync();
+        FakeAsk first = FakeAsk.Command("c1", "cat notes.txt | head");
+        FakeAsk second = FakeAsk.Command("c2", "cat other.txt | head");
+        TaskCompletionSource<CommandReply> replied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Through Saffron's run tool: the only calls an allowance is offered for.
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(Started(first)).Emit(Started(second)).Host(async (host, cancellationToken) =>
+        {
+            Task waiting = host.RunCommandAsync(first.Request, timeout: null, cancellationToken).AsTask();
+            await _askSecond.Task.WaitAsync(cancellationToken);
+            try
+            {
+                replied.SetResult(await host.RunCommandAsync(second.Request, timeout: null, cancellationToken));
+            }
+            catch (StoreWriteException)
+            {
+                _refused.SetResult();
+            }
+
+            await waiting;
+        }).Wait(new TurnGate()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        long firstSeq = view.Approval!.RequestSeq;
+        (Task<long> writing, TaskCompletionSource release) = HoldRequest();
+        _askSecond.SetResult();
+        long secondSeq = await writing.WaitAsync(Patience.Limit, Token);
+
+        (await Threads.AnswerAsync(thread, firstSeq, ApprovalAnswer.AllowForThread, note: null, Token).WaitAsync(Patience.Limit, Token)).ShouldBe(AnswerResult.Accepted);
+        DecidedRequests().ShouldBe([firstSeq.ToString(CultureInfo.InvariantCulture)]);
+
+        if (saved)
+        {
+            release.SetResult();
+            (await replied.Task.WaitAsync(Patience.Limit, Token)).Allowed.ShouldBeTrue();
+        }
+        else
+        {
+            Refuse(release);
+            await _refused.Task.WaitAsync(Patience.Limit, Token);
+        }
+
+        await view.WaitForAsync(seen => seen.Approval is null && seen.Header?.State == ThreadState.Working);
+        long[] expected = saved ? [firstSeq, secondSeq] : [firstSeq];
+        DecidedRequests().ShouldBe(expected.Select(seq => seq.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_request_still_being_saved_as_its_turn_ends_is_decided_stopped_only_once_it_is_saved(bool saved)
+    {
+        await _fixture.StartAsync();
+        FakeAsk ask = FakeAsk.Command("c1", Npm);
+        TaskCompletionSource<PermissionDecision> decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TurnGate end = new();
+        (Task<long> writing, TaskCompletionSource release) = HoldRequest();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(Started(ask)).Host(async (host, turn) =>
+        {
+            _ = saved ? DecidedAsync(host, ask, decided, CancellationToken.None) : RefusedAsync(host, ask, CancellationToken.None);
+            await writing.WaitAsync(turn);
+        }).Wait(end).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        Task<AnswerResult> answered = Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token);
+        end.Release();
+
+        // Its answer is refused at the end, not when the store has said.
+        (await answered.WaitAsync(Patience.Limit, Token)).ShouldBe(AnswerResult.NotPending);
+        await view.WaitForStateAsync(ThreadState.Done);
+        if (saved)
+        {
+            release.SetResult();
+            (await decided.Task.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<PermissionDenied>();
+        }
+        else
+        {
+            Refuse(release);
+            await _refused.Task.WaitAsync(Patience.Limit, Token);
+        }
+
+        string[] by = saved ? ["stopped"] : [];
+        _fixture.Column("SELECT json_extract(payload_json, '$.by') FROM event WHERE kind = 'decision'").ShouldBe(by);
+        _fixture.Column("SELECT count(*) FROM permission_rule").ShouldBe(["0"]);
     }
 
     [Fact]
@@ -199,11 +334,27 @@ public sealed class RefusedRequestTests : IAsyncDisposable
             await host.RequestPermissionAsync(ask.Request, cancellationToken);
             _refused.TrySetException(new InvalidOperationException("The request was decided."));
         }
-        catch (StoreWriteException)
+        catch (Exception refused) when (refused is StoreWriteException or TimeoutException)
         {
             _refused.TrySetResult();
         }
     }
+
+    private static async Task DecidedAsync(ITurnHost host, FakeAsk ask, TaskCompletionSource<PermissionDecision> decided, CancellationToken cancellationToken) =>
+        decided.SetResult(await host.RequestPermissionAsync(ask.Request, cancellationToken));
+
+    /// <summary>The next change that says the thread is at <paramref name="state"/> in the side panel.</summary>
+    private static async Task RowAsync(IAsyncEnumerator<WorkspaceDeltaBatch> rows, ThreadState state)
+    {
+        do
+        {
+            (await rows.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        }
+        while (!rows.Current.Deltas.OfType<ThreadRowChanged>().Any(change => change.Row.State == state));
+    }
+
+    /// <summary>The requests the log holds a decision for, in order.</summary>
+    private List<string> DecidedRequests() => _fixture.Column("SELECT json_extract(payload_json, '$.request_seq') FROM event WHERE kind = 'decision' ORDER BY seq");
 
     /// <summary>A turn that asks for the first, then, once <see cref="_askSecond"/> is set, for the second, whose write the test refuses.</summary>
     private async Task<ThreadId> StartTwoAsync(FakeAsk first, FakeAsk second)

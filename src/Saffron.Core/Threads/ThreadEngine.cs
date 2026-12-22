@@ -2131,7 +2131,16 @@ internal sealed partial class ThreadEngine(
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             TurnEnded(logger, outcome, characters);
-            written = Queue(new WriteCommand(ops, Flush: true));
+#pragma warning disable CA1031 // The end is whole in memory by now: whatever the store throws as it is given it is one that was not written, below (issue #56).
+            try
+            {
+                written = Queue(new WriteCommand(ops, Flush: true));
+            }
+            catch (Exception failure)
+            {
+                written = ValueTask.FromException(failure);
+            }
+#pragma warning restore CA1031
         }
 
         catalog.RowChanged(entry);
@@ -2161,11 +2170,11 @@ internal sealed partial class ThreadEngine(
                     break;
             }
         }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        catch (Exception failure) when (!turn.EndCommitted || failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
         {
             // The end of the turn could not be written. The thread shows as it is in memory; at the next start
             // the store still says working, and recovery ends it as failed and retryable.
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            LogNotWritten(failure);
             if (asks)
             {
                 // The request was never stored: its card is not shown, and no answer can be given to it.

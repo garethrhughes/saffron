@@ -673,23 +673,22 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     public async Task A_quit_after_a_turn_threw_past_its_end_stops_and_the_next_launch_recovers_the_thread_as_failed()
     {
         // Re-review of 4a's second round, item 2: a turn whose task throws something no catch foresaw never takes itself off
-        // the thread. The quit must not wait on it for ever; the next launch recovers the thread as one left working.
+        // the thread. The quit must not wait on it for ever; the next launch recovers the thread as one left working. A store that
+        // throws is caught (issue #56), so it is the check before the next step that does.
         await _fixture.StartAsync();
-        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _store!.HoldWrite = command =>
+        TaskCompletionSource checking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
         {
-            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff))
+            _fixture.Secrets.HoldExists = () =>
             {
-                return null;
-            }
-
-            _store.HoldWrite = null;
-            writing.SetResult();
-            return System.Threading.Tasks.Task.FromException(new NotSupportedException("A failure no catch foresaw."));
-        };
-        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+                _fixture.Secrets.HoldExists = null;
+                checking.SetResult();
+                return System.Threading.Tasks.Task.FromException(new NotSupportedException("A failure no catch foresaw."));
+            };
+            return System.Threading.Tasks.Task.CompletedTask;
+        }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
         ThreadId thread = await StartAsync();
-        await writing.Task;
+        await checking.Task.WaitAsync(Patience.Limit, Token);
 
         await _fixture.RestartAsync();
 
@@ -697,6 +696,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Failed);
         view.Failure.ShouldNotBeNull().CanRetry.ShouldBeTrue();
         _fixture.Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["interrupted"]);
     }
 
     [Fact]
