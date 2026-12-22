@@ -24,6 +24,7 @@ internal static partial class PushUrls
     private const string FileScheme = "file";
     private const string ExtTransport = "ext";
     private const string SshScheme = "ssh";
+    private static readonly string[] GitsOwnHelpers = ["http", "https", "ftp", "ftps"];
     private const int MostHostCharacters = 253;
     private const int MostPort = 65535;
 
@@ -37,7 +38,8 @@ internal static partial class PushUrls
 
         if (Helper(url) is (string transport, string address))
         {
-            return transport.Equals(ExtTransport, StringComparison.OrdinalIgnoreCase) ? new PushWhere(null, false) : Where(address);
+            // Only git's own helpers are known to go to the address: any other is a program of that name.
+            return GitsOwnHelpers.Contains(transport) ? Where(address) : new PushWhere(null, false);
         }
 
         if (LocalPath(url) is not null)

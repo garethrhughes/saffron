@@ -243,9 +243,10 @@ public sealed partial class GitTool
             return (Unavailable(PushUnavailableCodes.InvalidName), null, null);
         }
 
-        if (entries.Any(entry => entry.Key == RemoteGroupSection + remote))
+        if (entries.Any(entry => entry.Key == RemoteGroupSection + remote || entry.Key == $"remote.{remote}.vcs"))
         {
-            // ADR 0075, amendment 7: git 2.55 and later pushes to the group of that name, not to the remote whose address is shown.
+            // ADR 0075, amendment 7: the push would go elsewhere than the address shown. Git 2.55 and later pushes to the group of that name, not
+            // to the remote; and any git hands a remote with a vcs to the program git-remote-<vcs>, whatever its address.
             return (Unavailable(PushUnavailableCodes.RepositoryUnsupported), null, null);
         }
 

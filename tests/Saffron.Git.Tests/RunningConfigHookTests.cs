@@ -139,15 +139,17 @@ public sealed class RunningConfigHookTests : IDisposable
             _sandbox.NeedsGit(2, 56, "includeIf \"worktree:\"");
         }
 
-        string project = _sandbox.Repository();
+        string project = _sandbox.Combine("repo");
         string gitFolder = Path.Combine(project, ".git");
-        if (linked)
+        if (!linked)
         {
-            // The project is a linked worktree the user made: git's folder for it is not the common one.
-            string own = _sandbox.Combine("own");
-            _sandbox.Git(project, "worktree", "add", "-q", "-b", "own", own);
+            _sandbox.Repository();
+        }
+        else
+        {
+            // Git's folder for it is not the common one.
+            (project, _) = LinkedProject();
             gitFolder = Path.Combine(gitFolder, "worktrees", "own");
-            project = own;
         }
 
         _sandbox.MarkerScript("hook", Path.Combine(project, "scripts", "hook.sh"));
@@ -161,27 +163,87 @@ public sealed class RunningConfigHookTests : IDisposable
     }
 
     /// <summary>
-    /// The project's <c>.git</c> is a link: git matches a <c>gitdir:</c> condition against the path it found the folder by as well as the
-    /// real one, and only a look that finds it as the call does sees both.
+    /// The project's <c>.git</c> is a link: left to find the folder, git matches a <c>gitdir:</c> condition against the link's path as well as the
+    /// real one. Saffron names the real one, to its look and to the call: a hook shown there refuses, one shown only by the link's path is not git's to run.
     /// </summary>
-    [Fact]
-    public async Task A_hook_shown_only_by_the_path_of_a_linked_git_folder_refuses_the_worktree_and_does_not_run()
+    [Theory]
+    [InlineData("gitdir:LINK", false)]
+    [InlineData("gitdir/i:LINK", false)]
+    [InlineData("gitdir:PROJECT/", false)]
+    [InlineData("gitdir:REAL", true)]
+    [InlineData("gitdir/i:REAL", true)]
+    public async Task With_a_linked_git_folder_the_look_and_the_call_read_the_same_and_no_hook_of_the_projects_runs(string condition, bool isRefused)
     {
         string project = _sandbox.Repository();
+        string link = Path.Combine(project, ".git");
         string real = _sandbox.Combine("kept", "repo.git");
         Directory.CreateDirectory(Path.GetDirectoryName(real)!);
-        Directory.Move(Path.Combine(project, ".git"), real);
-        File.CreateSymbolicLink(Path.Combine(project, ".git"), real);
+        Directory.Move(link, real);
+        File.CreateSymbolicLink(link, real);
         _sandbox.MarkerScript("hook", Path.Combine(project, "scripts", "hook.sh"));
-        ConfigureWhen("gitdir:" + Path.Combine(project, ".git"), Hook("tx", "./scripts/hook.sh", "reference-transaction"));
+        string written = condition.Replace("LINK", link, StringComparison.Ordinal).Replace("PROJECT", project, StringComparison.Ordinal).Replace("REAL", real, StringComparison.Ordinal);
+        ConfigureWhen(written, Hook("tx", "./scripts/hook.sh", "reference-transaction"));
         GitTool tool = await _sandbox.ToolAsync();
         RepositoryFacts facts = await FactsAsync(tool, project);
 
         GitOperationException? refused = await Record.ExceptionAsync(() => AddAsync(tool, facts)) as GitOperationException;
 
         _sandbox.MarkersLeft().ShouldBeEmpty();
-        refused.ShouldNotBeNull().Code.ShouldBe(WorktreeCodes.HooksReachTree);
-        Directory.Exists(_sandbox.Combine(WorktreeName)).ShouldBeFalse();
+        refused?.Code.ShouldBe(WorktreeCodes.HooksReachTree);
+        (refused is not null, Directory.Exists(_sandbox.Combine(WorktreeName))).ShouldBe((isRefused, !isRefused));
+    }
+
+    /// <summary>
+    /// The other way round: the project is a linked worktree on a branch of its own, and only the common folder, on <c>main</c>, matches the
+    /// condition. The removal reads the configuration there, so a worktree made could not be removed again.
+    /// </summary>
+    [Theory]
+    [InlineData("[hook \"tx\"]\n\tcommand = PLANTED\n\tevent = reference-transaction\n", WorktreeCodes.HooksReachTree)]
+    [InlineData("[filter \"mine\"]\n\tsmudge = PLANTED\n", WorktreeCodes.FiltersReachTree)]
+    public async Task What_only_the_common_folder_shows_refuses_the_worktree_too(string included, string code)
+    {
+        (string project, _) = LinkedProject();
+        ConfigureWhen("onbranch:main", included.Replace("PLANTED", _sandbox.MarkerScript("filter-tree", Path.Combine(project, "scripts", "planted.sh")), StringComparison.Ordinal));
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = await FactsAsync(tool, project);
+
+        (await Should.ThrowAsync<GitOperationException>(() => AddAsync(tool, facts))).Code.ShouldBe(code);
+
+        (Directory.Exists(_sandbox.Combine(WorktreeName)), _sandbox.MarkersLeft().Count).ShouldBe((false, 0));
+    }
+
+    /// <summary>Filters the repository defines are emptied on every call, those of the common folder's own <c>config.worktree</c> and of the project's alike.</summary>
+    [Fact]
+    public async Task A_filter_either_look_finds_in_the_repository_is_emptied_when_the_worktree_is_made()
+    {
+        (string project, string main) = LinkedProject();
+        _sandbox.Git(main, "config", "extensions.worktreeConfig", "true");
+        _sandbox.Git(main, "config", "--worktree", "filter.common.smudge", _sandbox.MarkerScript("filter-common"));
+        _sandbox.Git(project, "config", "--worktree", "filter.own.smudge", _sandbox.MarkerScript("filter-own"));
+        List<(string? Subcommand, IReadOnlyDictionary<string, string> Environment)> started = [];
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { Starting = (arguments, environment) => started.Add((GitCommands.Subcommand(arguments), environment)) });
+
+        await AddAsync(tool, await FactsAsync(tool, project));
+
+        foreach (string subcommand in (string[])["worktree", "reset"])
+        {
+            IReadOnlyDictionary<string, string> environment = started.Single(call => call.Subcommand == subcommand).Environment;
+            string[] emptied = [.. environment.Where(pair => pair.Key.StartsWith("GIT_CONFIG_KEY_", StringComparison.Ordinal)
+                && environment[pair.Key.Replace("_KEY_", "_VALUE_", StringComparison.Ordinal)].Length == 0).Select(pair => pair.Value)];
+            emptied.ShouldContain("filter.common.smudge", subcommand);
+            emptied.ShouldContain("filter.own.smudge", subcommand);
+        }
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    /// <summary>A project that is a linked worktree of the user's, on the branch <c>own</c>, and its main checkout, on <c>main</c>.</summary>
+    private (string Project, string Main) LinkedProject()
+    {
+        string main = _sandbox.Repository();
+        string own = _sandbox.Combine("own");
+        _sandbox.Git(main, "worktree", "add", "-q", "-b", "own", own);
+        return (own, main);
     }
 
     /// <summary>
@@ -310,6 +372,32 @@ public sealed class RunningConfigHookTests : IDisposable
 
         _sandbox.Git(_sandbox.Combine("other.git"), "for-each-ref").ShouldBeEmpty();
         _sandbox.Git(_sandbox.Combine("origin.git"), "for-each-ref").ShouldBeEmpty();
+    }
+
+    /// <summary>Git hands such a push to the program <c>git-remote-&lt;vcs&gt;</c>, which sends it where it likes, not to the address the panel would show.</summary>
+    [Theory]
+    [InlineData("remote.origin.vcs", "elsewhere")]
+    [InlineData("remote.origin.VCS", "")]
+    public async Task A_remote_with_a_helper_of_its_own_is_no_destination_and_nothing_is_run(string key, string value)
+    {
+        string repository = _sandbox.Repository();
+        _sandbox.Git(_sandbox.Root, "init", "-q", "--bare", "-b", "main", _sandbox.Combine("origin.git"));
+        _sandbox.Git(repository, "remote", "add", "origin", _sandbox.Combine("origin.git"));
+        string helpers = _sandbox.Combine("helpers");
+        _sandbox.MarkerScript("helper", Path.Combine(helpers, "git-remote-elsewhere"));
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = helpers + ":" + _sandbox.PathValue, ["HOME"] = _sandbox.Home },
+        });
+        PushDestination shown = (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBeOfType<PushDestinationFound>().Destination;
+        _sandbox.Git(repository, "config", key, value);
+
+        PushDestinationRead read = await tool.ReadPushDestinationAsync(Checkout(repository), Token);
+        GitPushOutcome pushed = await tool.PushAsync(Checkout(repository), shown, new PushOptions(RunHooks: false), Token);
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+        read.ShouldBeOfType<PushDestinationUnavailable>().Code.ShouldBe(PushUnavailableCodes.RepositoryUnsupported);
+        pushed.ShouldBeOfType<GitPushRefused>().Code.ShouldBe(PushCodes.RepositoryUnsupported);
     }
 
     [Fact]

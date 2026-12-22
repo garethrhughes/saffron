@@ -270,7 +270,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 
 ## Amendment 7 (accepted on record, 2026-12-23): what git 2.54 to 2.56 changed, tried with git 2.56.1
 
-Six places did not hold what this record promises (points 6 to 8 from the security review). Each is fixed with a test that failed first.
+Points 1 to 3 and 6 to 10 are places that did not hold what this record promises (6 to 10 from the reviews). Each is fixed with a test that failed first.
 
 1. **A worktree's making reads the configuration where git reads it.** Git makes it from the project's own checkout, but Saffron looked at the
    repository's common git folder alone. A hook of the user's in a conditional include that matches only the checkout (`includeIf "worktree:"`,
@@ -279,14 +279,16 @@ Six places did not hold what this record promises (points 6 to 8 from the securi
 2. **A group of remotes with the remote's name refuses the push** (`repository_unsupported`). Git 2.55 and later takes `git push <name>` for the group
    `remotes.<name>` before the remote, so it would send elsewhere than the panel showed (amendment 4, point 8). Refused on every git version.
 3. **The preflight canary's git reads neither the user's configuration nor the system's,** as the snapshot store's does not. From git 2.54 a hook of the
-   user's ran in the canary's repository, and one that failed there would have blocked the CLI.
+   user's ran in the canary's repository, and one that failed there would have blocked the CLI. It no longer reads the user's `safe.directory`
+   either: with the data folder on a mount that reports another owner, git refuses the canary's repository and the preflight fails.
 4. **What holds, seen on 2.56.1 with a hook for each event that leaves a mark:** no look of Saffron's (probe, bases, status, tip, names, destination),
    snapshot, prune or skill clone runs one; a commit or push with hooks skipped is refused with none run; several hooks for one event are each looked at.
    A hook switched off (`enabled = false`, for itself or its event) still refuses: a later file could switch it on. One outside the folders runs as the user set it.
 5. **A git-lfs installed for the whole system** counts as a filter that is set (amendment 6, point 1), so `core.sshCommand` in the project refuses a new
    worktree there even when the project has no git-lfs file. Unchanged: which files a checkout filters is not worked out first.
-6. **The look before a worktree is made finds the repository as the call does,** from the project's folder, not by the git folder's real path. Where
-   the project's `.git` is a link, git matches a `gitdir:` condition against the path it found as well, and a hook shown only by that ran unseen.
+6. **The call that makes a worktree is given the git folder Saffron looked at** (`--git-dir`, `--work-tree`), and no longer finds it. Where the project's
+   `.git` is a link, git matches a `gitdir:` condition against the path it found as well as the real one, and a hook shown only by that ran unseen.
+   Such a condition written with the link's path now has no effect on making a worktree, as it had none on removing one.
 7. **A hook set by a file in one of the repository's folders refuses making and removing a worktree** (`hooks_reach_tree`), whatever it runs: the
    user's configuration can include a file that an agent can write. An event or a switch set there counts as the hook does. Commits and pushes
    already refuse any such file. **Left (R-086, not yet with the owner):** a file in the project that names no hook when Saffron looks and
@@ -297,3 +299,8 @@ Six places did not hold what this record promises (points 6 to 8 from the securi
    sentences (new thread, delete, merged) now name where a hook is set as well as what it runs (provisional).
 9. **The log names a credential helper's setting as `credential.*.helper`:** its key can hold the address of a server the user signs in to. The panel
    shows it whole.
+10. **A remote with `remote.<name>.vcs` refuses the push** (`repository_unsupported`): git, on every version, hands it to the program
+    `git-remote-<vcs>`, whatever address the panel shows. An address written `<helper>::https://host/...` names that host only for git's own
+    helpers (`http`, `https`, `ftp`, `ftps`); for another the panel names none, as for `ext::`. The rest of what git reads of a remote (`remote.c`, 2.56.1) was
+    gone through: `pushurl`, `insteadOf` and `pushInsteadOf` are in the address shown, `receivepack` is checked, `mirror` with a branch
+    named is refused by git, and a proxy changes the way, not the place.
