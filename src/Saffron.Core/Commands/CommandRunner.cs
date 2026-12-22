@@ -257,6 +257,9 @@ public sealed partial class CommandRunner
     /// </summary>
     public Task<IDisposable> HoldFolderAsync(string folder, CancellationToken cancellationToken) => _folders.EnterAsync(folder, cancellationToken);
 
+    /// <summary>A new thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null without a sandbox that keeps one.</summary>
+    public ThreadRepositories? NewRepositories() => _sandbox?.NewRepositories();
+
     /// <summary>The timeout a call asked for, in milliseconds: the default when absent or not positive, at most <see cref="LongestTimeout"/>.</summary>
     public static TimeSpan TimeoutFrom(double? milliseconds) =>
         milliseconds is double asked && asked >= 1 && !double.IsNaN(asked)
@@ -523,6 +526,7 @@ public sealed partial class CommandRunner
         int? exit;
         string? failure;
         string? heldBy;
+        bool byItself = false;
         try
         {
             (_, control, exit, failure, heldBy) = await StartAndReadAsync(
@@ -533,10 +537,14 @@ public sealed partial class CommandRunner
                     live?.Invoke(chunk);
                 },
                 cancellationToken).ConfigureAwait(false);
+            byItself = failure is null && exit is not null && control.Status is not null;
         }
         finally
         {
             await Closed(proxy).ConfigureAwait(false);
+
+            // ADR 0081: while the folder is held, so nothing of another command is taken for this one's.
+            policy.Repositories?.Ended(byItself);
         }
 
         RegistryTally? registry = proxy?.Tally();

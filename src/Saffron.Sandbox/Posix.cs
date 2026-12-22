@@ -31,6 +31,12 @@ internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ul
     public HostDevice Device => new(DeviceMajor, DeviceMinor);
 }
 
+/// <summary>
+/// An entry with its size and times, in nanoseconds since 1970 (ADR 0081): of its content's last change, of any last change, and of
+/// its birth, null where the file system keeps none.
+/// </summary>
+internal readonly record struct EntryState(EntryStat Stat, ulong Size, long Modified, long Changed, long? Born);
+
 /// <summary>A file system's device by its major and minor numbers, as <c>mountinfo</c> and <c>statx</c> give them.</summary>
 internal readonly record struct HostDevice(uint Major, uint Minor)
 {
@@ -53,6 +59,8 @@ internal static unsafe partial class Posix
     private const uint StatxNeeded = 0x1 | 0x2 | 0x4 | 0x8 | 0x100; // type, mode, nlink, uid, ino
     private const uint StatxMountId = 0x1000;
     private const uint StatxAsked = StatxBasicStats | StatxMountId;
+    private const uint StatxBirth = 0x800;
+    private const uint StatxTimes = 0x40 | 0x80 | 0x200; // mtime, ctime, size
 
     private const int NoSuchEntry = 2;
     private const int NotAFolder = 20;
@@ -135,6 +143,31 @@ internal static unsafe partial class Posix
         }
 
         return Of(buffer);
+    }
+
+    /// <summary>As <see cref="Lstat(string)"/>, with the entry's size and times.</summary>
+    public static EntryState? StateAt(string path) => StateAt(AtCurrentDirectory, System.Text.Encoding.UTF8.GetBytes(path));
+
+    /// <summary>As <see cref="LstatAt"/>, with the entry's size and times.</summary>
+    public static EntryState? StateAt(int folder, byte[] name)
+    {
+        Statx buffer;
+        fixed (byte* bytes = Terminated(name))
+        {
+            if (statx_bytes(folder, bytes, AtSymlinkNoFollow, StatxAsked | StatxBirth, &buffer) != 0)
+            {
+                Failed(Marshal.GetLastPInvokeError());
+                return null;
+            }
+        }
+
+        if ((buffer.Mask & StatxTimes) != StatxTimes)
+        {
+            throw new IOException("statx gave too little.");
+        }
+
+        long born = buffer.Born.Nanoseconds;
+        return new EntryState(Of(buffer), buffer.Size, buffer.Modified.Nanoseconds, buffer.Changed.Nanoseconds, (buffer.Mask & StatxBirth) != 0 && born > 0 ? born : null);
     }
 
     /// <summary>The folder open at <paramref name="descriptor"/>.</summary>
@@ -517,9 +550,22 @@ internal static unsafe partial class Posix
         [FieldOffset(28)] public ushort ModeAndType;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;
+        [FieldOffset(80)] public StatxTime Born;
+        [FieldOffset(96)] public StatxTime Changed;
+        [FieldOffset(112)] public StatxTime Modified;
         [FieldOffset(136)] public uint DeviceMajor;
         [FieldOffset(140)] public uint DeviceMinor;
         [FieldOffset(144)] public ulong MountId;
+    }
+
+    /// <summary><c>struct statx_timestamp</c>: 16 bytes.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    private struct StatxTime
+    {
+        [FieldOffset(0)] public long Seconds;
+        [FieldOffset(8)] public uint Fraction;
+
+        public readonly long Nanoseconds => (Seconds * 1_000_000_000) + Fraction;
     }
 
     /// <summary><c>struct dirent</c> as glibc returns it on 64-bit Linux (<c>dirent64</c>): the name starts at byte 19.</summary>

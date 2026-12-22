@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A thread can clean up the repositories it makes.** In a worktree or the Scratchpad, a later command can change, move or remove a git repository an earlier command of that thread made, unless something else has changed it since. In My checkout it stays protected: the agent asks you to.
 - **Other repositories in a project are protected too.** A command can no longer change the git folder of a repository inside the project folder, or read the passwords git keeps with addresses; one it makes itself still works. A folder where a `.git` is a link runs no commands; the row says where.
 - **Stop pressed right after Allow no longer freezes a thread.** If Saffron was still saving your answer, the thread, and then closing Saffron, could hang for good. The same goes for an answer that failed to save in an unexpected way: the command is now refused, and you can go on.
 - **New worktrees work when git is set to write relative links.** With `worktree.useRelativePaths` on, a thread in a new worktree failed on its first turn. For a worktree made before this, run `git -c worktree.useRelativePaths=false worktree repair <its folder>` in the project.

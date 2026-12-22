@@ -31,6 +31,9 @@ internal sealed record GitFolderLimits
 
     /// <summary>The most reflogs laid over one by one: each is a mount.</summary>
     public int MostReflogCovers { get; init; } = 200;
+
+    /// <summary>The most entries of a thread's own repositories looked at after each of its commands; those past it are protected.</summary>
+    public int MostOwnEntries { get; init; } = 5000;
 }
 
 /// <summary>
@@ -47,7 +50,12 @@ internal sealed record GitFolderLimits
 /// <param name="passedOver">Folders whose git needs nothing here: read-only already, or hidden from the command.</param>
 /// <param name="covered">Settings files already laid over.</param>
 /// <param name="limits">How much of it there may be; null for <see cref="GitFolderLimits"/>' own.</param>
-internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedOver, IReadOnlyList<string> hidden, IReadOnlyList<string> covered, GitFolderLimits? limits = null)
+/// <param name="isOwn">
+/// Told each git folder, <c>.git</c> file and repository met in the working folder, one inside another too: whether it is the thread's own
+/// (<see cref="OwnRepositories"/>), and gets nothing here. Null: none is.
+/// </param>
+internal sealed class GitFolderSearch(
+    string work, IReadOnlyList<string> passedOver, IReadOnlyList<string> hidden, IReadOnlyList<string> covered, GitFolderLimits? limits = null, Func<string, bool>? isOwn = null)
 {
     /// <summary>More than any real <c>.git</c> file or settings file holds.</summary>
     private const int LargestFile = 1024 * 1024;
@@ -138,13 +146,13 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
         }
 
         bool repository = head && objects && refs;
-        if (logs && head && (repository || common || IsGit(LastStep(path))))
+        if (logs && head && (repository || common || IsGit(LastStep(path))) && !IsOwn(path))
         {
             // Walked after this folder, as all below it is.
             _logs.Add(Encoding.Latin1.GetString(path) + "/logs");
         }
 
-        if (config && (repository || IsGit(LastStep(path))))
+        if (config && (repository || IsGit(LastStep(path))) && !IsOwn(path))
         {
             Setting(folder, Named(path) + "/config");
         }
@@ -246,7 +254,8 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
 
     private void Add(string place)
     {
-        if (IsPassedOver(place) || _folders.Any(found => BwrapArguments.IsInside(place, found)))
+        // Each is judged before one inside another is dropped: the thread's own around it hides none.
+        if (IsPassedOver(place) || isOwn?.Invoke(place) == true || _folders.Any(found => BwrapArguments.IsInside(place, found)))
         {
             return;
         }
@@ -346,6 +355,10 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
 
     private bool IsHidden(string place) =>
         hidden.Any(each => BwrapArguments.IsInside(place, each) && !Shown.Any(shown => BwrapArguments.IsInside(place, shown) && BwrapArguments.IsInside(shown, each)));
+
+    /// <summary>The folder at <paramref name="path"/>, a repository or its git folder, is the thread's own: what its commands left there is theirs to see.</summary>
+    private bool IsOwn(byte[] path) =>
+        isOwn is not null && IsInWork(path) && Decoded(path) is string place && !IsPassedOver(place) && isOwn(place);
 
     private bool IsPassedOver(string place) =>
         passedOver.Any(each => BwrapArguments.IsInside(place, each)) || hidden.Any(each => BwrapArguments.IsInside(place, each));

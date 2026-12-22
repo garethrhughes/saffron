@@ -59,6 +59,26 @@ public sealed record SandboxPolicy(
     /// command runner, with the proxy variables (<see cref="Registry.RegistrySandbox.WithProxy"/>); null for none.
     /// </summary>
     public string? RegistrySocket { get; init; }
+
+    /// <summary>
+    /// ADR 0081, the proposed rule: which repositories the thread's own commands made, for a thread in the Scratchpad or in its whole
+    /// worktree; null for any other, whose every repository there when a command starts is read-only.
+    /// </summary>
+    public ThreadRepositories? Repositories { get; init; }
+}
+
+/// <summary>
+/// ADR 0081, the proposed rule: what one thread's sandbox remembers of the repositories its commands made, so that a later command
+/// may change, move and remove them. Kept in memory with the thread: another thread, or the app started again, knows none.
+/// Used only while the thread's folder is held.
+/// </summary>
+public abstract class ThreadRepositories
+{
+    /// <summary>
+    /// A command given this ended, everything of it included, and its folder is still held. <paramref name="byItself"/>: it ran to its
+    /// own end and its status is known; otherwise nothing is remembered any more.
+    /// </summary>
+    public abstract void Ended(bool byItself);
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
@@ -101,6 +121,9 @@ public interface ICommandSandbox
     /// it never runs unscoped. False only where the kernel cannot scope them: the run goes on, and the card says they are reachable.
     /// </summary>
     bool NetworkRunsScopeAbstractSockets { get; }
+
+    /// <summary>A thread's memory of the repositories its commands make (<see cref="SandboxPolicy.Repositories"/>); null from a sandbox that keeps none.</summary>
+    ThreadRepositories? NewRepositories() => null;
 
     /// <summary>
     /// The reason in <see cref="SandboxReasons"/> that a sandbox which failed before its program ran reported on its

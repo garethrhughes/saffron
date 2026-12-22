@@ -13,7 +13,11 @@ public sealed record PreambleStep(int Number, int Count, bool ShownAtGate);
 /// What a turn's preamble is told beyond its place (feature 0023, AC-6 and AC-9): the project's named commands, in file order,
 /// and the last lines of the check that failed before the change, when the user carried on past it.
 /// </summary>
-public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>> ProjectCommands, string? CheckFailedBefore);
+public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>> ProjectCommands, string? CheckFailedBefore)
+{
+    /// <summary>ADR 0081, the proposed rule: a repository one of the thread's commands makes stays the thread's to change; not so in My checkout or a subfolder.</summary>
+    public bool KeepsRepositories { get; init; }
+}
 
 /// <summary>
 /// Saffron's fixed preamble on every agent turn (ADR 0058, point 11; feature 0016, AC-14): written here, never in an agent
@@ -56,15 +60,33 @@ public static class SaffronPreamble
     /// command asks for the network, and to use it once; and (feature 0025, AC-13) that the user's package registries are usually
     /// reachable through the proxy the environment already sets (never a promise, infosec I-2).
     /// </summary>
-    public const string Sandbox =
+    public const string Sandbox = SandboxLead + "and no git folder already in it" + SandboxTail;
+
+    /// <summary>
+    /// <see cref="Sandbox"/> for a thread that keeps the repositories its commands make (ADR 0081, the proposed rule; provisional words).
+    /// </summary>
+    public const string SandboxOwnRepositories =
+        SandboxLead + "and no git folder in it but one that this thread's own commands made and nothing else has changed since" + SandboxTail;
+
+    /// <summary>
+    /// For every other thread (ADR 0081; provisional words): My checkout and a project in a subfolder of its repository, where what a
+    /// command leaves is the user's.
+    /// </summary>
+    public const string LeftRepository =
+        "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in "
+        + "the same command, or put it in /tmp for that command. Otherwise, ask the user to remove it.";
+
+    private const string SandboxLead =
         "Commands run in Saffron's sandbox. Package registries on the user's list (npm, NuGet, PyPI and Rust's crates unless they changed "
         + "it) are usually reachable over HTTPS through a proxy the environment already sets, so a restore or install from them needs "
         + "nothing more. The user can turn this off, and a run can go without it: if one cannot reach a registry, say so rather than "
         + "retrying. Commands have no other network. When one needs it (installing from anywhere else, for example), pass "
         + "network: true to run, with your reason in description; the user approves each time. Prefer one restore with the network, "
-        + "then build and test without it. Only the working folder can be written, and no git folder already in it; the rest of the machine "
-        + "is read-only, and the home folder and the machine's services are hidden. Command output is already cut to fit, so do not "
-        + "pipe it through tail or head.";
+        + "then build and test without it. Only the working folder can be written, ";
+
+    private const string SandboxTail =
+        "; the rest of the machine is read-only, and the home folder and the machine's services are hidden. Command output is already cut "
+        + "to fit, so do not pipe it through tail or head.";
 
     /// <summary>Before the project's named commands (AC-6).</summary>
     public const string ProjectCommandsLead = "This project names its commands; prefer them to build and test:";
@@ -135,7 +157,12 @@ public static class SaffronPreamble
             text.Append(' ').Append(Blocked);
         }
 
-        text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(Sandbox);
+        text.Append(PartBreak).Append(Commands).Append(PartBreak).Append(context?.KeepsRepositories == true ? SandboxOwnRepositories : Sandbox);
+        if (context?.KeepsRepositories == false)
+        {
+            text.Append(PartBreak).Append(LeftRepository);
+        }
+
         if (context?.ProjectCommands is { Count: > 0 } commands)
         {
             (string list, bool anyWhole) = CommandList(commands);

@@ -90,10 +90,44 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     public string? Unavailable() => Missing;
 
+    public ThreadRepositories NewRepositories() => new FakeRepositories(this);
+
+    /// <summary>Each command's start and how it ended, in order, for the threads given a memory of their repositories (ADR 0081).</summary>
+    public IReadOnlyList<string> RepositoryEvents
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _repositoryEvents];
+            }
+        }
+    }
+
+    private readonly List<string> _repositoryEvents = [];
+
+    private void Note(string happened)
+    {
+        lock (_gate)
+        {
+            _repositoryEvents.Add(happened);
+        }
+    }
+
+    private sealed class FakeRepositories(FakeCommandSandbox sandbox) : ThreadRepositories
+    {
+        public override void Ended(bool byItself) => sandbox.Note(byItself ? "ended by itself" : "ended otherwise");
+    }
+
     public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(policy);
         bool selfTest = arguments.Count > 2 && arguments[2] == "saffron-check";
+        if (policy.Repositories is not null)
+        {
+            Note(selfTest ? "self-test" : "started");
+        }
+
         if (!selfTest && FailNextStart is string reason)
         {
             FailNextStart = null;

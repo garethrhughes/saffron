@@ -23,6 +23,9 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     private const string OldGitParagraph = "> **Inside Saffron.** You run as one step of a Saffron workflow. Saffron owns git: never create a branch, commit,\n"
         + "> push or open a pull request, and ignore any line below that says to.\n\n";
 
+    /// <summary>What a Scratchpad thread's turn is told with: it keeps the repositories its commands make (ADR 0081, the proposed rule).</summary>
+    private static readonly PreambleContext Scratchpad = new([], null) { KeepsRepositories = true };
+
     private readonly EngineFixture _fixture = new();
 
     public SaffronPreambleTests()
@@ -48,7 +51,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         await _fixture.RunThreadAsync(Task);
 
         string sent = _fixture.Provider.Requests.Single().UserMessage;
-        sent.ShouldBe(SaffronPreamble.For(step: null) + SaffronPreamble.Separator + Task);
+        sent.ShouldBe(SaffronPreamble.For(step: null, Scratchpad) + SaffronPreamble.Separator + Task);
         Occurrences(sent, SaffronPreamble.Heading).ShouldBe(1);
     }
 
@@ -88,7 +91,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(shown => shown.Items.OfType<UserMessageItem>().Count() == 2 && shown.Header?.State == ThreadState.Done);
 
-        _fixture.Provider.Requests[1].UserMessage.ShouldBe(SaffronPreamble.For(step: null) + SaffronPreamble.Separator + "And the icons");
+        _fixture.Provider.Requests[1].UserMessage.ShouldBe(SaffronPreamble.For(step: null, Scratchpad) + SaffronPreamble.Separator + "And the icons");
     }
 
     [Fact]
@@ -102,8 +105,8 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
 
         string developer = _fixture.Provider.Requests[0].UserMessage;
         string reviewer = _fixture.Provider.Requests[1].UserMessage;
-        developer.ShouldBe(SaffronPreamble.For(new PreambleStep(1, 3, ShownAtGate: true)) + SaffronPreamble.Separator + Task);
-        reviewer.ShouldStartWith(SaffronPreamble.For(new PreambleStep(3, 3, ShownAtGate: false)) + SaffronPreamble.Separator + "## What you are given");
+        developer.ShouldBe(SaffronPreamble.For(new PreambleStep(1, 3, ShownAtGate: true), Scratchpad) + SaffronPreamble.Separator + Task);
+        reviewer.ShouldStartWith(SaffronPreamble.For(new PreambleStep(3, 3, ShownAtGate: false), Scratchpad) + SaffronPreamble.Separator + "## What you are given");
         reviewer.ShouldEndWith("## Your task\n\n" + Task);
         Occurrences(reviewer, SaffronPreamble.Heading).ShouldBe(1);
     }
@@ -123,7 +126,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(shown => shown.Items.OfType<UserMessageItem>().Count() == 2 && shown.Header?.State == ThreadState.Done);
 
-        _fixture.Provider.Requests[2].UserMessage.ShouldStartWith(SaffronPreamble.For(step: null) + SaffronPreamble.Separator);
+        _fixture.Provider.Requests[2].UserMessage.ShouldStartWith(SaffronPreamble.For(step: null, Scratchpad) + SaffronPreamble.Separator);
     }
 
     [Fact]
@@ -194,6 +197,23 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Only_a_thread_that_keeps_no_repository_is_told_that_one_left_cannot_be_changed()
+    {
+        // ADR 0081, the proposed rule: each line only where it is true.
+        string keeps = SaffronPreamble.For(null, new PreambleContext([], null) { KeepsRepositories = true });
+        string strict = SaffronPreamble.For(null, new PreambleContext([], null));
+
+        keeps.ShouldContain("and no git folder in it but one that this thread's own commands made and nothing else has changed since; the rest of the machine");
+        keeps.ShouldNotContain("already in it");
+        keeps.ShouldNotContain(SaffronPreamble.LeftRepository);
+        strict.ShouldContain("and no git folder already in it; the rest of the machine");
+        strict.ShouldContain(SaffronPreamble.LeftRepository);
+        SaffronPreamble.LeftRepository.ShouldBe(
+            "A git repository left in this folder by an earlier command can't be changed, moved or removed by a later one. Make and remove it in the same "
+            + "command, or put it in /tmp for that command. Otherwise, ask the user to remove it.");
+    }
+
+    [Fact]
     public void The_sandbox_paragraph_says_how_to_ask_for_the_network_and_to_use_it_once()
     {
         // Feature 0024, AC-8, as feature 0025 leaves it: the rest of the network is still asked for, once.
@@ -221,7 +241,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
         await RunProjectThreadAsync();
 
         string preamble = Preamble(_fixture.Provider.Requests.Single().UserMessage);
-        preamble.ShouldContain(SaffronPreamble.Sandbox);
+        preamble.ShouldContain(SaffronPreamble.Sandbox + "\n\n" + SaffronPreamble.LeftRepository);
         preamble.ShouldNotContain(SaffronPreamble.ProjectCommandsLead);
     }
 

@@ -211,6 +211,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The project the thread belongs to; null for a Scratchpad thread (feature 0004, section 2.1).</summary>
     public string? ProjectId { get; init; }
 
+    /// <summary>
+    /// ADR 0081, the proposed rule: the repositories this thread's commands made, for a thread that keeps them
+    /// (<see cref="ThreadEngine.KeepsRepositories"/>), made on first use. In memory only: a thread opened again knows none.
+    /// </summary>
+    public Commands.ThreadRepositories? Repositories { get; set; }
+
     /// <summary>Where a project thread runs; null for a Scratchpad thread. Read once at load, written once at creation.</summary>
     public WorkspaceRecord? Workspace { get; init; }
 

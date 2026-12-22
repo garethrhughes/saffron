@@ -383,9 +383,13 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         IReadOnlyList<string> shared = SharedFolders(_sources);
         string work = resolved.WorkingDirectory;
 
-        // ADR 0081: the walk for sockets also finds every git folder and every repository's settings.
-        GitFolderSearch git = new(
-            work, resolved.ReadOnlyInside, [.. resolved.Hidden.Where(folder => !BwrapArguments.IsInside(work, folder)), .. maskedFolders], [.. resolved.Files.Select(file => file.Path)], GitLimits);
+        // ADR 0081: the walk for sockets also finds every git folder and every repository's settings; the thread's own need neither.
+        IReadOnlyList<string> readOnly = resolved.ReadOnlyInside;
+        IReadOnlyList<string> covered = [.. resolved.Files.Select(file => file.Path)];
+        IReadOnlyList<string> unseen = [.. resolved.Hidden.Where(folder => !BwrapArguments.IsInside(work, folder)), .. maskedFolders];
+        OwnRepositories? own = policy.Repositories as OwnRepositories;
+        own?.Looking();
+        GitFolderSearch git = new(work, readOnly, unseen, covered, GitLimits, own is null ? null : own.IsOwn);
         List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, cancellationToken);
         using HeldGitFolders held = HeldGitFolders.Open(work, git.Folders());
         IReadOnlyList<SandboxFile> reflogs = git.Reflogs;
@@ -456,6 +460,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             // ADR 0068, point 10: a network run's bwrap is started through the app's scoped mode where the kernel can scope
             // abstract sockets; elsewhere as any run, and the card has said they are reachable.
             ScopeWrapper? scoped = resolved.Network && NetworkRunsScopeAbstractSockets ? _wrapper : null;
+            own?.Begin(() => PlacesIn(work, readOnly, unseen, covered));
             return Started(resolved, mounts, filter, nothing, files, [.. masks, .. BindsDescriptors ? held.Handles : []], program, arguments, scoped, emptied);
         }
         finally
@@ -465,6 +470,22 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 file.Dispose();
             }
         }
+    }
+
+    public ThreadRepositories NewRepositories() => new OwnRepositories(logger, GitLimits.MostOwnEntries);
+
+    /// <summary>Every git folder, <c>.git</c> file and repository in the working folder now, one inside another too, met as before a command.</summary>
+    private HashSet<string> PlacesIn(string work, IReadOnlyList<string> readOnly, IReadOnlyList<string> unseen, IReadOnlyList<string> covered)
+    {
+        HashSet<string> met = new(StringComparer.Ordinal);
+        GitFolderSearch search = new(work, readOnly, unseen, covered, GitLimits, place =>
+        {
+            met.Add(place);
+            return true;
+        });
+        SocketWalk.Walk([work], git: search);
+        search.Folders();
+        return met;
     }
 
     /// <summary>
