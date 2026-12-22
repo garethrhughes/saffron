@@ -22,6 +22,12 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>When set, the self-test prints this in place of passing.</summary>
     public string? SelfTestOutput { get; set; }
 
+    /// <summary>
+    /// When set, the self-test's script dies after its first line and its process is reported to have exited 0 (issue #58): as .NET
+    /// once did for a shell that failed.
+    /// </summary>
+    public bool SelfTestDiesReportedAsZero { get; set; }
+
     public int SelfTests { get; private set; }
 
     /// <summary>
@@ -74,7 +80,10 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>With <see cref="FailNextSelfTest"/>: the program the refusal says holds the host socket.</summary>
     public string? FailNextSelfTestHeldBy { get; set; }
 
-    public string SelfTestScript => "echo " + (SelfTestOutput ?? "saffron-sandbox-ok");
+    public string SelfTestScript =>
+        SelfTestDiesReportedAsZero ? "echo saffron-sandbox-ok; kill -KILL $$; echo saffron-sandbox-checked"
+        : SelfTestOutput is string output ? "echo " + output
+        : "echo saffron-sandbox-ok; echo saffron-sandbox-checked";
 
     /// <summary>When set, a self-test with registry access (its first argument <c>--registry</c>) prints this in place of passing (feature 0025).</summary>
     public string? SelfTestOutputWithRegistry { get; set; }
@@ -149,7 +158,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
         OnStart?.Invoke(policy);
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
-        Running running = new(process, !selfTest && ReportsExitZero, selfTest ? null : Control);
+        Running running = new(process, selfTest ? SelfTestDiesReportedAsZero : ReportsExitZero, selfTest ? null : Control);
         if (!selfTest && NextProgram is { } next)
         {
             NextProgram = null;

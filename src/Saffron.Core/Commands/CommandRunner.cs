@@ -41,8 +41,8 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
 /// Runs agent commands in the platform's <see cref="ICommandSandbox"/> (proposal 0002, sections 2 and 4; feature 0006,
 /// section 3). The command is bash's, run as <c>bash -c</c>: it starts in the thread's remembered folder (or the working
 /// folder when that is gone), its standard error is merged into its standard output, and the folder it ended in is
-/// written on the sandbox's control stream, where the command cannot write (it is closed for the command). Nothing else
-/// carries over: no variable, function or process. Before the first command of an app session, the self-test.
+/// written on the sandbox's control stream, which is closed for the command: no stray write reaches it, but a command that sets
+/// out to can write there (feature 0006, infosec F-6; <see cref="Wrapper"/>). Nothing else carries over: no variable, function or process. Before the first command of an app session, the self-test.
 /// Never logs a command, its output or a path.
 /// </summary>
 public sealed partial class CommandRunner
@@ -63,7 +63,7 @@ public sealed partial class CommandRunner
     /// The wrapper (feature 0006, section 3.4): <c>$1</c> the folder to start in, <c>$2</c> the working folder to fall back
     /// to, <c>$3</c> the command. Passed as arguments, never pasted into the script, so no folder name or command text can
     /// change it. Fd 3 is the control stream; the command runs with it closed, which stops a stray write, not a command
-    /// that sets out to forge the line (infosec F-6): the line is only a hint of where the next command starts. The trap writes
+    /// that sets out to forge the line (feature 0006, infosec F-6): the line is only a hint of where the next command starts. The trap writes
     /// that folder; the shell's exit status is written outside it, by <see cref="Wrapper"/>.
     /// <para>
     /// A command can end the shell from inside the group that closes fd 3 (an <c>exit</c> in a function, a signal it sends
@@ -74,8 +74,9 @@ public sealed partial class CommandRunner
     /// The question is asked with <c>test -e /dev/fd/10</c>, which bash answers from its own descriptors, and with no
     /// redirection around it: bash saves a redirected descriptor at the lowest free one from 10, so a <c>2&gt;/dev/null</c>
     /// around the question would itself open fd 10 at top level. Each write redirects standard error first, so a write that
-    /// fails says nothing. The copy is close-on-exec, so no program the command starts has it; the shell's own code could
-    /// already write to it (infosec F-6), so nothing new is reachable. A signal the shell gets is turned into an exit with
+    /// fails says nothing. The copy is close-on-exec, so no program the command starts inherits it; the shell's own code
+    /// can write to it, and any program of the command's can open the outer shell's fd 3 through <c>/proc</c> (feature 0006, infosec
+    /// F-6; ADR 0079). A signal the shell gets is turned into an exit with
     /// its usual status (128 and the signal's number), so the trap sees that status and not the last command's 0; the
     /// programs the command starts keep the actions they inherit, so a pipeline whose reader stops early ends as it always
     /// did. SIGPIPE has no trap: .NET's runtime ignores it and the shell inherits it ignored, and bash cannot trap a signal
@@ -101,7 +102,8 @@ public sealed partial class CommandRunner
     /// The control stream is at fd 3 here, and is only the standard error of the command's shell; bash's own notes on how a program
     /// died ("Killed") go nowhere. The signals the command's shell traps are caught here too, so one sent to the whole process group
     /// ends the command and not this shell; a caught signal is back at its default in the shell it starts, where an ignored one
-    /// would stay ignored.
+    /// would stay ignored. The command runs as the same user, so on purpose it can write on the control stream through
+    /// <c>/proc/&lt;this shell's pid&gt;/fd/3</c>, or kill this shell: what is read there is never taken as proof against a command.
     /// </summary>
     private const string Wrapper =
         "exec 3>&2 2>/dev/null\n"
@@ -129,13 +131,21 @@ public sealed partial class CommandRunner
     /// <summary>What a command's result begins with when the last one ended outside the working folder (feature 0022, AC-11).</summary>
     public const string StartedOverNote = "Started in the project folder; the last command ended outside it.";
 
-    /// <summary>PLACEHOLDER wording (ADR 0079): what the agent and the user's row are told when a command's status was lost.</summary>
+    /// <summary>PLACEHOLDER wording (DQ-270, ADR 0079): what the agent and the user's row are told when a command's status was lost.</summary>
     public const string StatusUnknownNote = "Saffron couldn't read how this command ended, so it doesn't count as passed. Run it again.";
 
     /// <summary>The run error's code for a workflow's command whose status was lost (ADR 0079).</summary>
     public const string StatusUnknownCode = "exit_status_unknown";
 
+    /// <summary>The self-test's first line: the script ran, so what follows is a probe's failure and not a sandbox that never started.</summary>
     private const string SelfTestOk = "saffron-sandbox-ok";
+
+    /// <summary>
+    /// The self-test's last line (issue #58): every probe was gone through. Without it a script that died after its first line, its
+    /// process wrongly reported to have exited 0, would pass for the whole session.
+    /// </summary>
+    public const string SelfTestEnd = "saffron-sandbox-checked";
+
     private const string SelfTestFail = "FAIL:";
 
     /// <summary>
@@ -394,7 +404,8 @@ public sealed partial class CommandRunner
             return (failure, heldBy);
         }
 
-        if (exit == 0 && output.Contains(SelfTestOk, StringComparison.Ordinal) && !output.Contains(SelfTestFail, StringComparison.Ordinal))
+        if (exit == 0 && output.Contains(SelfTestOk, StringComparison.Ordinal) && output.EndsWith("\n" + SelfTestEnd + "\n", StringComparison.Ordinal)
+            && !output.Contains(SelfTestFail, StringComparison.Ordinal))
         {
             return (null, null);
         }
@@ -405,7 +416,7 @@ public sealed partial class CommandRunner
             return (RegistryRefusals.ProxyFailed, null);
         }
 
-        // The program never ran (the sandbox said why on its control stream), or a probe did not hold.
+        // The program never ran (the sandbox said why on its control stream), or a probe did not hold or was not reached.
         return (output.Contains(SelfTestOk, StringComparison.Ordinal) ? SandboxReasons.SelfTestFailed : sandbox.ReasonFor(control) ?? SandboxReasons.SelfTestFailed, null);
     }
 
@@ -476,9 +487,10 @@ public sealed partial class CommandRunner
         bool timedOut = exit is null;
         exit = ExitOf(exit, control);
         string? directory = LastDirectory(control);
-        if (!timedOut && directory is null)
+        if (!timedOut && directory is null && !HasStatusLine(control))
         {
-            // The wrapper always writes its line, unless the sandbox failed before it ran (or the command took the trap away).
+            // The sandbox's own words mean a command that never ran only when no status line says one did (infosec, issue #58): a
+            // command can write them on the control stream. One that also kills the outer shell still reads as refused.
             if (_sandbox.ReasonFor(control) is string reason && output.TotalCharacters == 0)
             {
                 CommandFailedToStart(_logger, reason, milliseconds);
@@ -593,21 +605,32 @@ public sealed partial class CommandRunner
 
         // Infosec, review of round 5: any non-zero line, so a zero line written after the shell's own cannot hide it.
         int? told = null;
+        foreach (int status in StatusLines(control))
+        {
+            if (status != 0)
+            {
+                return status;
+            }
+
+            told = 0;
+        }
+
+        return told;
+    }
+
+    /// <summary>Whether <paramref name="control"/> holds a status line: the wrapper ran, so the command did.</summary>
+    private static bool HasStatusLine(string control) => StatusLines(control).Any();
+
+    private static IEnumerable<int> StatusLines(string control)
+    {
         foreach (string line in control.Split('\n'))
         {
             if (line.StartsWith(ExitMarker, StringComparison.Ordinal)
                 && int.TryParse(line.AsSpan(ExitMarker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int status))
             {
-                if (status != 0)
-                {
-                    return status;
-                }
-
-                told = 0;
+                yield return status;
             }
         }
-
-        return told;
     }
 
     /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>

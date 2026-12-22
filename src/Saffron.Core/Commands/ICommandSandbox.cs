@@ -79,8 +79,8 @@ public interface ICommandSandbox
 
     /// <summary>
     /// The self-test's probes (proposal 0002, section 4), a bash script run in this sandbox before the first command of
-    /// an app session: it prints <c>saffron-sandbox-ok</c> first and a line starting <c>FAIL:</c> for each probe that did
-    /// not hold. Its arguments are paths the command must not be able to see (Saffron's database, an entry of the home folder). Written here, beside the sandbox it probes.
+    /// an app session: it prints <c>saffron-sandbox-ok</c> first, a line starting <c>FAIL:</c> for each probe that did
+    /// not hold, and <see cref="CommandRunner.SelfTestEnd"/> last, once every probe was gone through. Its arguments are paths the command must not be able to see (Saffron's database, an entry of the home folder). Written here, beside the sandbox it probes.
     /// </summary>
     string SelfTestScript { get; }
 

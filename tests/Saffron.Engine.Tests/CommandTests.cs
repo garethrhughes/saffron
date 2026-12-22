@@ -185,6 +185,22 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_self_test_that_dies_after_its_first_line_never_passes_though_it_is_reported_to_have_exited_0()
+    {
+        // Issue #58, infosec F-A: the pass is kept for the session, so a wrong 0 here would let every command run unproven.
+        _fixture.CommandSandbox.SelfTestDiesReportedAsZero = true;
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "ls"), first));
+        (_, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
+        await using (view)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null || seen.Header?.State == ThreadState.Done);
+            view.Approval.ShouldBeNull();
+            (await first.Task.WaitAsync(Token)).ShouldBe(new CommandReply(SandboxMessages.For(SandboxReasons.SelfTestFailed), IsError: true, Allowed: false));
+        }
+    }
+
+    [Fact]
     public async Task A_failed_self_test_refuses_every_command_of_the_session()
     {
         _fixture.CommandSandbox.SelfTestOutput = "FAIL:network";

@@ -376,3 +376,9 @@ returned `blocked` over two review findings it left. The loop stopped before the
 The exit status is no longer written by the command's own shell, as rounds 5 and its follow-up describe, but by a shell of
 Saffron's own outside it; the command's shell writes only its folder line. A 0 that no status line confirms is unknown, never a
 pass ([0079](../decisions/0079-a-command-whose-exit-status-is-lost-never-passes.md)).
+
+For the designer's note, each a placeholder until answered:
+
+- DQ-270: the sentences for a command whose status was lost. The row and the agent: "Saffron couldn't read how this command ended, so
+  it doesn't count as passed. Run it again." The workflow's error card: "Saffron couldn't read how the workflow's command ended, so it
+  doesn't count as passed. Retry runs it again." All threads: "stopped, how its command ended couldn't be read".

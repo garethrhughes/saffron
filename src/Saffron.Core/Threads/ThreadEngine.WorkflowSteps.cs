@@ -182,7 +182,7 @@ internal sealed partial class ThreadEngine
         {
             // ADR 0079: the step returns nothing, so no condition, baseline or label can read how it ended as anything.
             RunStepEnded(logger, "status_unknown", exitCode: -1, output.Length);
-            return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, CommandRunner.StatusUnknownCode);
+            return new Failed(RunErrorKind.RunStatusUnknown, Retryable: true, RetryAfter: null, CommandRunner.StatusUnknownCode);
         }
 
         RunStepEnded(logger, result.TimedOut ? "timed_out" : "exited", result.ExitCode ?? -1, output.Length);

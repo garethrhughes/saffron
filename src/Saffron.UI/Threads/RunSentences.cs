@@ -288,6 +288,9 @@ public static class RunSentences
         RunErrorKind.RunDenied => "The workflow's command wasn't allowed, so the step stopped. Retry asks again.",
         RunErrorKind.RunFailed => "The workflow's command couldn't run. Its row says why. Retry runs it again.",
 
+        // PLACEHOLDER, DQ-270 (ADR 0079): no frame draws a command whose status was lost. It ran; its row says the same.
+        RunErrorKind.RunStatusUnknown => "Saffron couldn't read how the workflow's command ended, so it doesn't count as passed. Retry runs it again.",
+
         // PLACEHOLDER, DQ-180 (feature 0016, section 8): no frame draws a report that could not be written.
         RunErrorKind.ReportRefused => "Saffron couldn't write the workflow's report in this thread's folder. Retry writes it again.",
         _ => "The run stopped.",

@@ -123,7 +123,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         + "done\n"
         + "if command -v python3 >/dev/null; then python3 -c " + PythonSocketProbe + " \"${targets[@]}\" || echo FAIL:own-socket\n"
         + "elif command -v perl >/dev/null; then perl -e " + PerlSocketProbe + " -- \"${targets[@]}\" || echo FAIL:own-socket\n"
-        + "else echo FAIL:socket-probe-not-run; fi\n";
+        + "else echo FAIL:socket-probe-not-run; fi\n"
+        + "echo " + CommandRunner.SelfTestEnd + "\n";
 
     /// <summary>
     /// Feature 0025, AC-12, for the self-test of a run with registry access: through the forwarder, a host not on the list and a

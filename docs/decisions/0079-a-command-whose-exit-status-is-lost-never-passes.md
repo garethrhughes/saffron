@@ -1,6 +1,6 @@
 # 0079. A command whose exit status is lost never passes
 
-**Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)), 2026-12-22. The wording in point 3 is a placeholder.
+**Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)), 2026-12-22. The wording in points 3 and 4 is a placeholder (DQ-270).
 **Amends:** [0069](0069-workflow-loops-escape-when-stuck.md)'s exit status (feature 0028, round 5, as built).
 **Issue:** #58.
 
@@ -27,8 +27,13 @@ sandbox process's own code, and a line the command's shell wrote from its EXIT t
    *unknown*: no exit code, not a timeout, and an error.
 3. **Unknown is said.** The agent's result is an error that begins "Saffron couldn't read how this command ended, so it doesn't count as
    passed. Run it again." The command's row is failed and says the same. The stored `tool_result` has no `exit_code`.
-4. **A workflow's `run` step fails, and offers Retry** (`run_failed`, code `exit_status_unknown`). It returns nothing, so no condition,
+4. **A workflow's `run` step fails, and offers Retry** (`run_status_unknown`, code `exit_status_unknown`). Its card says "Saffron couldn't read how the workflow's command
+   ended, so it doesn't count as passed. Retry runs it again.", never that the command couldn't run. It returns nothing, so no condition,
    `finish`, baseline or label can read an answer into it. The same holds for an optional check and the check before the first step.
+5. **The sandbox's self-test ends with a mark of its own.** Its first line says only that the script ran. It passes when its last line,
+   printed after every probe, is there too, so a script that died early with a wrong 0 is not kept as a pass for the session.
+6. **A status line proves the command ran.** The sandbox's own words on the control stream ("bwrap: ...") are read as "never started"
+   only when no status line is there.
 
 ## Alternatives
 
@@ -42,6 +47,10 @@ sandbox process's own code, and a line the command's shell wrote from its EXIT t
 - Each command starts one more bash. A command's `$PPID` is that shell, and `SHLVL` is one higher.
 - Every command that ends normally keeps its status, whatever it does to its own shell, traps or descriptors.
 - A command killed by the kernel's OOM killer reads 137, whether its shell or a program it started was killed.
-- A command that sets out to forge the line still can (infosec F-6, unchanged); a non-zero from the process still wins.
+- A command that sets out to write on the control stream still can (feature 0006, infosec F-6). Its shell's own code can write on
+  bash's saved copy, fd 10, as before; any program it starts can now also open the outer shell's, `/proc/<outer pid>/fd/3`, which it
+  can find as its shell's parent. A non-zero from the process still wins over a forged 0.
+- So point 6 narrows a false "did not start"; it does not close it. A command that writes the sandbox's words and also kills the outer
+  shell leaves no status line and still reads as refused, although it ran.
 - Not changed: Saffron started under `nohup` passes the ignored SIGHUP to commands, as any program does.
 - Not changed: a check with a real non-zero status, a signal's included, is still judged against its baseline by 0069's rules.

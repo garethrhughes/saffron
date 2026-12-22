@@ -70,6 +70,17 @@ public sealed class RegistryProbeTests : IDisposable
         (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 7, "out\n"), result.ForModel);
     }
 
+    [Theory]
+    [InlineData("kill -KILL $PPID", 137)]
+    [InlineData("exec false", 1)]
+    public async Task A_command_that_leaves_its_shell_no_last_word_still_fails_through_the_forwarder(string command, int status)
+    {
+        // Issue #58: the outer shell killed, and the command's shell replaced, with Saffron's forwarder between them and bwrap.
+        CommandResult result = await RunAsync(WithRegistries(), command);
+
+        (result.SandboxFailure, result.ExitCode, result.IsError).ShouldBe((null, status, true), result.ForModel);
+    }
+
     [Fact]
     public async Task The_command_has_the_proxy_variables_and_its_own_and_the_forwarder_none_of_its_own()
     {

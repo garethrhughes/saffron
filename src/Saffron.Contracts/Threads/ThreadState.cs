@@ -71,6 +71,9 @@ public enum RunErrorKind
 
     /// <summary>A workflow's <c>report</c> step could not write its file in the working folder (feature 0016, section 8). Retryable.</summary>
     ReportRefused,
+
+    /// <summary>A workflow's <c>run</c> step ran its command, and how it ended was lost (ADR 0079): never a pass. Retry runs it again.</summary>
+    RunStatusUnknown,
 }
 
 /// <summary>

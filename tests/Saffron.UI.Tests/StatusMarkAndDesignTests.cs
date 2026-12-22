@@ -84,6 +84,14 @@ public sealed class RunSentencesTests
     }
 
     [Fact]
+    public void A_command_whose_status_was_lost_is_never_said_not_to_have_run()
+    {
+        // Issue #58, infosec F-D: the command ran; its row says the same.
+        RunSentences.ForError(RunErrorKind.RunStatusUnknown, null, Words, TimeZoneInfo.Utc)
+            .ShouldBe("Saffron couldn't read how the workflow's command ended, so it doesn't count as passed. Retry runs it again.");
+    }
+
+    [Fact]
     public void Every_kind_has_a_sentence_of_its_own()
     {
         string[] sentences = [.. Enum.GetValues<RunErrorKind>().Select(kind => RunSentences.ForError(kind, null, Words, TimeZoneInfo.Utc))];

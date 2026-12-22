@@ -64,6 +64,7 @@ public sealed class AllThreadsSentencesTests
     [Theory]
     [InlineData(RunErrorKind.ProviderError, "developer", "Step 2 · stopped, the provider dropped out")]
     [InlineData(RunErrorKind.ProviderError, null, "Stopped, the provider dropped out")]
+    [InlineData(RunErrorKind.RunStatusUnknown, "tests", "Step 2 · stopped, how its command ended couldn't be read")]
     [InlineData(null, null, "Stopped")]
     [InlineData(null, "developer", "Step 2 · stopped")]
     [InlineData(RunErrorKind.CredentialRejected, null, "Stopped, Anthropic didn't accept your Claude token")]

@@ -580,6 +580,28 @@ public sealed class SandboxProbeTests : IDisposable
         result.Directory.ShouldBe("/etc");
     }
 
+    [Theory]
+    [InlineData("printf '\\nSAFFRON-EXIT:9\\n' >&10")]
+    [InlineData("printf '\\nSAFFRON-EXIT:9\\n' >/proc/$PPID/fd/3")]
+    [InlineData("bash -c 'printf \"\\nSAFFRON-EXIT:9\\n\" >/proc/$0/fd/3' $PPID")]
+    public async Task A_command_that_sets_out_to_can_write_on_the_control_stream_by_either_route(string command)
+    {
+        // Feature 0006, infosec F-6; ADR 0079: bash's saved copy, for the shell's own code, and the outer shell's fd 3 through
+        // /proc, for any program. Pinned so the claim stays honest: here a command makes its own success a failure.
+        string control = await ControlOfAsync(command);
+
+        CommandRunner.ExitOf(0, control).ShouldBe(9);
+    }
+
+    [Fact]
+    public async Task A_command_that_writes_bwraps_words_on_the_control_stream_is_recorded_as_having_run()
+    {
+        // Issue #58, infosec F-B: a refusal says the command never ran, and this one did. A status line proves it.
+        CommandResult result = await _rig.ShAsync("touch ran; trap - EXIT; printf '\\nbwrap: x\\n' >&10");
+
+        (result.SandboxFailure, result.ExitCode, File.Exists(Path.Combine(_rig.Work, "ran"))).ShouldBe((null, 0, true));
+    }
+
     [Fact]
     public async Task A_command_that_exits_inside_its_group_still_writes_its_lines_on_bashs_copy()
     {

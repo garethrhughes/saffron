@@ -234,7 +234,7 @@ public sealed class RunStepTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Header?.State is ThreadState.Failed or ThreadState.Done);
 
         view.Header!.State.ShouldBe(ThreadState.Failed);
-        (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.RunFailed, true));
+        (view.Failure!.Kind, view.Failure.CanRetry).ShouldBe((RunErrorKind.RunStatusUnknown, true));
         _fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe([CommandRunner.StatusUnknownCode]);
         view.Items.OfType<ToolCallItem>().Single().ShouldSatisfyAllConditions(
             row => row.Status.ShouldBe(ToolCallStatus.Failed),

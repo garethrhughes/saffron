@@ -142,6 +142,9 @@ public static class AllThreadsSentences
         RunErrorKind.RoundsExhausted => "the loop used all its rounds",
         RunErrorKind.RunDenied => "its command wasn't allowed",
         RunErrorKind.RunFailed => "its command couldn't run",
+
+        // PLACEHOLDER, DQ-270 (ADR 0079).
+        RunErrorKind.RunStatusUnknown => "how its command ended couldn't be read",
         RunErrorKind.ReportRefused => "its report couldn't be written",
         _ => "the run broke",
     };
