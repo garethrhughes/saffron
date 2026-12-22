@@ -1,0 +1,307 @@
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0037, AC-1 and AC-4 to AC-7: the queue's races, each held open at the moment it turns on until the test lets it go. The loop
+/// is held at its look at the keychain (after it has chosen a thread, before it takes the thread's lock) or at the write of the begin.
+/// </summary>
+public sealed class QueueRaceTests : IAsyncDisposable
+{
+    private readonly QueueWorld _world = new();
+
+    private static CancellationToken Token => QueueWorld.Token;
+
+    private EngineFixture Fixture => _world.Fixture;
+
+    private IThreadService Threads => _world.Threads;
+
+    public ValueTask DisposeAsync() => _world.DisposeAsync();
+
+    [Fact]
+    public async Task Two_starts_at_once_with_one_slot_free_give_one_working_and_one_queued()
+    {
+        await _world.StartAsync();
+        await _world.WorkingAsync("One");
+        int here = 0;
+        TaskCompletionSource both = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.BeforeSlotClaim = () =>
+        {
+            if (Interlocked.Increment(ref here) == 2)
+            {
+                both.SetResult();
+            }
+
+            return go.Task;
+        };
+        TurnGate begun = _world.HoldNextTurn();
+
+        Task<ThreadId> first = Fixture.StartThreadAsync("Two");
+        Task<ThreadId> second = Fixture.StartThreadAsync("Three");
+        await QueueWorld.WithinAsync(both.Task, "both starts at their claim");
+        go.SetResult();
+        ThreadId[] made = await Task.WhenAll(first, second);
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+
+        made.Select(_world.Stored).Order(StringComparer.Ordinal).ShouldBe(["queued", "working"]);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_slot_freed_before_a_queued_thread_is_written_begins_it_once_it_is()
+    {
+        await _world.StartAsync();
+        ThreadId first = await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        (Task reached, TaskCompletionSource release) = HoldInsert();
+        Task<ThreadId> start = Fixture.StartThreadAsync("Three");
+        await reached;
+        int passes = _world.Passes;
+        TurnGate begun = _world.HoldNextTurn();
+
+        await _world.EndAsync(first);
+        await _world.PassAsync(passes + 1);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+
+        release.SetResult();
+        ThreadId thread = await start;
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        _world.StepsStarted(thread).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Start_now_while_the_loop_is_beginning_the_same_thread_begins_it_once()
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        (Task looking, TaskCompletionSource answer) = HoldTheLook();
+        await _world.EndAsync(first);
+        await looking;
+        int passes = _world.Passes;
+        TurnGate begun = _world.HoldNextTurn();
+
+        // The loop has chosen it and waits for the keychain; Start now overtakes it, and its turn is even over by then.
+        (await Threads.StartNowAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        begun.Release();
+        await _world.StateAsync(thread, ThreadState.Done);
+        answer.SetResult();
+        await _world.PassAsync(passes + 1);
+
+        _world.StepsStarted(thread).ShouldBe(1);
+        Fixture.Provider.Requests.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Start_now_while_the_loops_begin_is_being_written_is_refused()
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        (Task reached, TaskCompletionSource release) = _world.HoldWriteTo(ThreadState.Working);
+        TurnGate begun = _world.HoldNextTurn();
+        await _world.EndAsync(first);
+        await reached;
+
+        (await Threads.StartNowAsync(thread, Token)).ShouldBe(SendBlock.ThreadBusy);
+
+        release.SetResult();
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        _world.StepsStarted(thread).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Deleting_a_thread_the_loop_has_chosen_leaves_no_turn_and_the_next_begins()
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        ThreadId next = await _world.QueuedAsync("Next");
+        (Task looking, TaskCompletionSource answer) = HoldTheLook();
+        await _world.EndAsync(first);
+        await looking;
+        TurnGate begun = _world.HoldNextTurn();
+        int begins = 0;
+        _world.Store.BeforeWrite = command => begins += command.Ops.OfType<UpdateThreadState>().Count(op => op.ThreadId == thread.Value);
+
+        await Threads.DeleteAsync(thread, Token);
+        answer.SetResult();
+
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        _world.Stored(next).ShouldBe("working");
+        begins.ShouldBe(0);
+        Fixture.Provider.Requests.Count.ShouldBe(3);
+        Fixture.Column($"SELECT count(*) FROM event WHERE thread_id = '{thread.Value}'").ShouldBe(["0"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_a_thread_while_its_begin_is_being_written_leaves_nothing_running(bool saved)
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        (Task reached, TaskCompletionSource release) = _world.HoldWriteTo(ThreadState.Working);
+        await _world.EndAsync(first);
+        await reached;
+        TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.TurnEndAwaited = () => waits.TrySetResult();
+
+        Task delete = Threads.DeleteAsync(thread, Token);
+        await QueueWorld.WithinAsync(waits.Task, "the deletion to wait for the turn");
+        if (saved)
+        {
+            release.SetResult();
+        }
+        else
+        {
+            release.SetException(new StoreWriteException("The test refused this write."));
+        }
+
+        await QueueWorld.WithinAsync(delete, "the deletion");
+        Fixture.Column($"SELECT count(*) FROM thread WHERE id = '{thread.Value}'").ShouldBe(["0"]);
+        Fixture.Provider.RunningTurns.ShouldBe(1);
+
+        // Its slot is free again: a new thread takes it.
+        _world.Stored(await _world.WorkingAsync("After")).ShouldBe("working");
+    }
+
+    [Fact]
+    public async Task Quitting_while_the_loop_looks_at_the_keychain_leaves_the_thread_queued()
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        (Task looking, _) = HoldTheLook();
+        await _world.EndAsync(first);
+        await looking;
+
+        // The look is never answered: the quit must not wait for it.
+        await Fixture.CloseAsync();
+
+        _world.Stored(thread).ShouldBe("queued");
+        _world.StepsStarted(thread).ShouldBe(0);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Quitting_while_a_begin_is_being_written_waits_for_it_and_pauses_its_turn()
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        (Task reached, TaskCompletionSource release) = _world.HoldWriteTo(ThreadState.Working);
+        await _world.EndAsync(first);
+        await reached;
+
+        Task close = Fixture.CloseAsync();
+        close.IsCompleted.ShouldBeFalse();
+        release.SetResult();
+        await QueueWorld.WithinAsync(close, "the quit");
+
+        _world.Events(thread).ShouldContain("state_changed queued>working");
+        _world.Stored(thread).ShouldBe("stopped");
+        Fixture.Provider.RunningTurns.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_deletion_the_store_refuses_puts_a_queued_thread_back_in_its_place()
+    {
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        ThreadId behind = await _world.QueuedAsync("Behind");
+        _world.Store.FailWrite = command => command.Ops.Any(op => op is DeleteThread);
+        await Should.ThrowAsync<StoreWriteException>(() => Threads.DeleteAsync(thread, Token));
+        TurnGate begun = _world.HoldNextTurn();
+
+        await _world.EndAsync(first);
+
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        (_world.Stored(thread), _world.Stored(behind)).ShouldBe(("working", "queued"));
+    }
+
+    [Fact]
+    public async Task A_wake_that_comes_during_a_pass_is_not_lost()
+    {
+        // The pass is held at the keychain, which was locked as it looked; it is unlocked, and says so, before the pass has held.
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        Fixture.Secrets.Problem = SecretStoreProblem.Locked;
+        (Task looking, TaskCompletionSource answer) = HoldTheLook();
+        await _world.EndAsync(first);
+        await looking;
+        Fixture.Secrets.Problem = SecretStoreProblem.None;
+        TurnGate begun = _world.HoldNextTurn();
+        await Fixture.Engine.Providers.RefreshAsync(Fixture.Provider.Id, mayPrompt: false, Token);
+
+        answer.SetResult();
+
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        _world.Stored(thread).ShouldBe("working");
+    }
+
+    [Fact]
+    public async Task A_block_that_came_and_went_before_the_loop_looks_again_lets_the_queue_go()
+    {
+        // The settings say what they said before the pass; only the pass itself saw the locked keychain.
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim goOn = new();
+        Action passEnded = Fixture.Signals.QueuePassEnded!;
+        Fixture.Signals.QueuePassEnded = () =>
+        {
+            passEnded();
+            if (held.TrySetResult())
+            {
+                goOn.Wait(Patience.Limit);
+            }
+        };
+        Fixture.Secrets.Problem = SecretStoreProblem.Locked;
+        await _world.EndAsync(first);
+        await QueueWorld.WithinAsync(held.Task, "the pass that holds");
+        Fixture.Secrets.Problem = SecretStoreProblem.None;
+        await Fixture.Engine.Providers.RefreshAsync(Fixture.Provider.Id, mayPrompt: false, Token);
+        TurnGate begun = _world.HoldNextTurn();
+
+        goOn.Set();
+
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        _world.Stored(thread).ShouldBe("working");
+    }
+
+    /// <summary>Two threads working, the cap, and one queued behind them.</summary>
+    private async Task<(ThreadId First, ThreadId Queued)> OneQueuedAsync()
+    {
+        await _world.StartAsync();
+        ThreadId first = await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        return (first, await _world.QueuedAsync("Three"));
+    }
+
+    /// <summary>Holds the next look at the keychain, and only that one, at the answer it had when it was asked.</summary>
+    private (Task Looking, TaskCompletionSource Answer) HoldTheLook()
+    {
+        TaskCompletionSource looking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Secrets.HoldExists = () =>
+        {
+            Fixture.Secrets.HoldExists = null;
+            looking.SetResult();
+            return answer.Task;
+        };
+        return (QueueWorld.WithinAsync(looking.Task, "the loop to look at the keychain"), answer);
+    }
+
+    private (Task Reached, TaskCompletionSource Release) HoldInsert()
+    {
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Store.HoldWrite = command =>
+        {
+            if (!command.Ops.Any(op => op is InsertThread))
+            {
+                return null;
+            }
+
+            _world.Store.HoldWrite = null;
+            reached.SetResult();
+            return release.Task;
+        };
+        return (QueueWorld.WithinAsync(reached.Task, "the thread's write"), release);
+    }
+}

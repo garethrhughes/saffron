@@ -92,15 +92,98 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private void HoldForCommands(ThreadEntry entry, string text, ThreadWorkflow? workflow, List<WriteOp> ops)
     {
+        HoldAtStart(entry, text, workflow, ops);
+        AskToAcceptCommands(entry, stepExecutionId: null, ops);
+    }
+
+    /// <summary>
+    /// What the store is given for a new thread that begins no step yet, for this card or for a slot (feature 0037): the user's
+    /// message, the change from draft to the state the entry has, and the walk to the first step.
+    /// </summary>
+    private void HoldAtStart(ThreadEntry entry, string text, ThreadWorkflow? workflow, List<WriteOp> ops)
+    {
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text), EventJson.Default.MessagePayload), stepExecutionId: null)));
-        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(ThreadState.Draft, ThreadState.NeedsYou, ThreadStateReason.Gate), stepExecutionId: null)));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(ThreadState.Draft, entry.State, entry.Reason), stepExecutionId: null)));
         if (workflow?.Start is Workflows.Walk walk)
         {
             AppendWalk(entry, walk, stepExecutionId: null, ops);
         }
-
-        AskToAcceptCommands(entry, stepExecutionId: null, ops);
     }
+
+    /// <summary>Whether the step at the cursor is one Saffron runs itself, for a thread whose step has not begun.</summary>
+    private static bool AtOwnStep(ThreadEntry entry) => entry.Workflow is { Current: Workflows.RunBlock or Workflows.ReportBlock };
+
+    /// <param name="Sent">What the step is sent: an agent thread's own message, a workflow step's composed one, nothing for a step Saffron runs.</param>
+    /// <param name="Header">The step's row, for a workflow's agent step.</param>
+    private sealed record HeldStep(ActiveTurn Turn, string Sent, string StepExecutionId, RunId RunId, StepHeaderItem? Header);
+
+    /// <summary>
+    /// Begins the step at the cursor of a thread held before its first step, or an agent thread's first turn, in the caller's command:
+    /// the change to working and <c>step_started</c>. Under the thread's lock; <see cref="CommandsUndo"/> puts memory back.
+    /// </summary>
+    /// <param name="typed">For an agent thread, the message it was started with, which the start stored.</param>
+    private HeldStep BeginHeldStep(ThreadEntry entry, RuntimeApproval? approval, string? typed, List<WriteOp> ops)
+    {
+        ActiveTurn turn = new(new CancellationTokenSource()) { Approval = approval };
+        entry.Turn = turn;
+        ThreadState from = entry.State;
+        entry.State = ThreadState.Working;
+        entry.Reason = ThreadStateReason.None;
+        PrepareStep(entry, begins: true, ops);
+        ThreadWorkflow? workflow = entry.Workflow;
+        string sent = workflow is null ? typed! : workflow.Running is null ? string.Empty : workflow.Compose();
+        int? given = workflow?.Running is null ? null : sent.Length;
+        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text: null, from, ops, given: given);
+        ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+        return new HeldStep(turn, sent, stepExecutionId, runId, given is null ? null : workflow!.Header);
+    }
+
+    /// <summary>Waits for the command of a held thread's change. False when the store refused it: memory is put back, and the turn, if one was made, is over.</summary>
+    private async Task<bool> HeldStepWrittenAsync(ThreadEntry entry, ValueTask written, CommandsUndo undo, ActiveTurn? turn)
+    {
+        try
+        {
+            await written.ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            using (entry.Enter())
+            {
+                undo.Apply();
+                PrepareStep(entry, begins: false, ops: null);
+            }
+
+            turn?.MarkDone();
+            turn?.Dispose();
+            return false;
+        }
+    }
+
+    /// <summary>Shows a held thread's change, once the store holds it; a turn that began as the app closed is paused like any other.</summary>
+    /// <param name="shown">The rows the change added.</param>
+    /// <param name="turn">The turn it began; null when the thread failed instead.</param>
+    private void ShowHeldStep(ThreadEntry entry, List<ThreadItem> shown, long firstSeq, ActiveTurn? turn)
+    {
+        using (entry.Enter())
+        {
+            List<ThreadDelta> changes = [turn is null ? new FailureChanged(entry.Failure) : new GateCardChanged(null), new HeaderChanged(Header(entry)), new ComposerChanged(Composer(entry))];
+            foreach (ThreadSubscription subscriber in entry.Subscribers)
+            {
+                // An observer that subscribed after the seqs were given out read the rows from the store.
+                subscriber.Post(shown.Count > 0 && subscriber.Watermark < firstSeq ? [new ItemsAppended(shown), .. changes] : changes);
+            }
+
+            if (!lifecycle.IsReady)
+            {
+                turn?.Stop(StopReason.Pause);
+            }
+        }
+    }
+
+    private void RunHeldStep(ThreadEntry entry, HeldStep begun) =>
+        _ = Task.Run(() => RunTurnAsync(entry, begun.Turn, begun.Sent, begun.StepExecutionId, begun.RunId), CancellationToken.None);
 
     /// <summary>
     /// A thread that waited on the card when the app stopped: the same card again, from its last <c>request</c>, which holds
@@ -137,7 +220,7 @@ internal sealed partial class ThreadEngine
         lock (entry.Gate)
         {
             agentThread = entry.Workflow is null;
-            ownStep = entry.Workflow is { Current: Workflows.RunBlock or Workflows.ReportBlock };
+            ownStep = AtOwnStep(entry);
         }
 
         // Review round 2, Minor 6: as ContinueAsync does, a run or report step at the cursor never uses the provider, so only
@@ -146,14 +229,10 @@ internal sealed partial class ThreadEngine
 
         // An agent thread's first turn is sent the message it was started with, which the start stored.
         string? typed = agentThread ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
-        ActiveTurn turn;
-        string sent;
-        string stepExecutionId;
-        RunId runId;
+        HeldStep begun;
         ValueTask written;
         long firstSeq;
         string? withdrawn;
-        StepHeaderItem? header = null;
         CommandsUndo undo;
         int count;
         bool refused;
@@ -208,58 +287,16 @@ internal sealed partial class ThreadEngine
             entry.GateCard = null;
             entry.CommandsAsked = null;
             entry.QuestionNotification = null;
-            turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
-            entry.Turn = turn;
-            ThreadState from = entry.State;
-            entry.State = ThreadState.Working;
-            entry.Reason = ThreadStateReason.None;
-            PrepareStep(entry, begins: true, ops);
-            ThreadWorkflow? workflow = entry.Workflow;
-            sent = workflow is null ? typed! : workflow.Running is null ? string.Empty : workflow.Compose();
-            int? given = workflow?.Running is null ? null : sent.Length;
-            (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: given);
-            ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-            if (given is not null)
-            {
-                header = workflow!.Header;
-            }
-
+            begun = BeginHeldStep(entry, approval, typed, ops);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
-        try
+        if (!await HeldStepWrittenAsync(entry, written, undo, begun.Turn).ConfigureAwait(false))
         {
-            await written.ConfigureAwait(false);
-        }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
-        {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-            using (entry.Enter())
-            {
-                undo.Apply();
-                PrepareStep(entry, begins: false, ops: null);
-            }
-
-            turn.MarkDone();
-            turn.Dispose();
             return SendBlock.NotSaved;
         }
 
-        using (entry.Enter())
-        {
-            List<ThreadDelta> changes = [new GateCardChanged(null), new HeaderChanged(Header(entry)), new ComposerChanged(Composer(entry))];
-            foreach (ThreadSubscription subscriber in entry.Subscribers)
-            {
-                // An observer that subscribed after the seqs were given out read the header from the store.
-                subscriber.Post(header is not null && subscriber.Watermark < firstSeq ? [new ItemsAppended([header]), .. changes] : changes);
-            }
-
-            if (!lifecycle.IsReady)
-            {
-                turn.Stop(StopReason.Pause);
-            }
-        }
-
+        ShowHeldStep(entry, begun.Header is StepHeaderItem header ? [header] : [], firstSeq, begun.Turn);
         Withdraw(withdrawn);
         if (refused)
         {
@@ -268,11 +305,11 @@ internal sealed partial class ThreadEngine
 
         CommandsAnswered(logger, accepts ? GateAnswers.Accept : GateAnswers.NotNow, count);
         catalog.RowChanged(entry);
-        _ = Task.Run(() => RunTurnAsync(entry, turn, sent, stepExecutionId, runId), CancellationToken.None);
+        RunHeldStep(entry, begun);
         return SendBlock.None;
     }
 
-    /// <summary>What an answer to the card changes, as it was before, to put back when the store refuses it.</summary>
+    /// <summary>What an answer to the card, or a queued thread's begin, changes, as it was before, to put back when the store refuses it.</summary>
     private sealed class CommandsUndo(ThreadEntry entry)
     {
         private readonly WorkflowMemory? _memory = entry.Workflow is ThreadWorkflow workflow ? new WorkflowMemory(workflow) : null;

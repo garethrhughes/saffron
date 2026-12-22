@@ -221,6 +221,11 @@ internal sealed partial class ThreadEngine
             }
 
             entry.Deleted = true;
+            if (entry.State == ThreadState.Queued)
+            {
+                // Feature 0037, AC-7: it holds no place while its folders are being removed; those behind it need not wait for that.
+                Slots.Remove(entry);
+            }
 
             // Feature 0036, AC-11: deleting the thread stops its checks wait; its row goes with the thread's (ON DELETE CASCADE).
             entry.ChecksWait?.Cancel();
@@ -311,6 +316,7 @@ internal sealed partial class ThreadEngine
             using (entry.Enter())
             {
                 entry.Deleted = false;
+                entry.TakePlaceAgain();
 
                 // Its snapshots and diffs can run again. The cancelled source is left to the collector: a reader may still hold its token.
                 entry.SnapshotStop = new CancellationTokenSource();
@@ -322,6 +328,7 @@ internal sealed partial class ThreadEngine
         // The rows are gone, so the thread is: the list and every observer are told now, whatever becomes of
         // the folders.
         catalog.Remove(entry);
+        Slots.Remove(entry);
         projects.Publish(entry.ProjectId);
         using (entry.Enter())
         {

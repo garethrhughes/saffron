@@ -100,4 +100,22 @@ public sealed class EngineSignals
     /// the engine waits for the task first. Only a test sets it, to save a token in that window (re-review of stream B).
     /// </summary>
     public Func<Task>? ChecksAskedForToken { get; set; }
+
+    /// <summary>
+    /// One pass of the queue's loop (feature 0037, AC-4) is over, whatever it did: it began threads, held, or found nothing to do.
+    /// Called once per pass, last. The engine does not wait here.
+    /// </summary>
+    public Action? QueuePassEnded { get; set; }
+
+    /// <summary>
+    /// The queue's loop was woken by a change to the provider's settings that could not let a thread go, and makes no pass for it
+    /// (feature 0037, AC-4): a pass whose own look changed them wakes the loop once and no more. Called after it is decided.
+    /// </summary>
+    public Action? QueueWakePassedOver { get; set; }
+
+    /// <summary>
+    /// A new thread is made ready and is about to claim a slot or a place in the queue (feature 0037, AC-1): the engine waits for the
+    /// task first. Only a test sets it, to bring two starts to their claim together.
+    /// </summary>
+    public Func<Task>? BeforeSlotClaim { get; set; }
 }

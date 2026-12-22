@@ -17,7 +17,7 @@ public sealed class ThreadCatalogRowTests
     private const string Named = "Fix the login redirect";
 
     private readonly ThreadCatalog _catalog = new();
-    private readonly ThreadEntry _entry = new("t1", FirstLine, DateTimeOffset.UnixEpoch) { State = ThreadState.Working };
+    private readonly ThreadEntry _entry = new("t1", FirstLine, DateTimeOffset.UnixEpoch, new RunSlots(static () => 1)) { State = ThreadState.Working };
 
     public ThreadCatalogRowTests() => _catalog.AddAndSelect(_entry);
 

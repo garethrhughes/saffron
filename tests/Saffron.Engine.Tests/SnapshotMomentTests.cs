@@ -260,6 +260,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         // Review R8: an exception that is not a cancellation left the loop, and the threads after it kept a tail nobody
         // would ever complete: their next turn waited for ever. Three threads, the middle one's catch-up throws.
         await _world.StartAsync();
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(3, Token);
         List<ThreadId> threads = [];
         for (int index = 0; index < 3; index++)
         {

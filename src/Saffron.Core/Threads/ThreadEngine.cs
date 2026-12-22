@@ -35,6 +35,12 @@ internal sealed partial class ThreadEngine(
     /// <summary>Where a turn says it has begun to wait, for tests (feature 0014).</summary>
     public Hosting.EngineSignals Signals { get; init; } = new();
 
+    /// <summary>Which threads work and which wait (feature 0037): every thread's state keeps it.</summary>
+    public required RunSlots Slots { get; init; }
+
+    /// <summary>The running cap, whose change may start queued threads (feature 0037, AC-8).</summary>
+    public required RunSettingsService CapSettings { get; init; }
+
     /// <summary>How long a workflow's run step may run (feature 0016, section 6): <see cref="Hosting.EngineOptions.RunStepTimeout"/>.</summary>
     public TimeSpan RunStepTimeout { get; init; } = Commands.CommandRunner.LongestTimeout;
 
@@ -105,7 +111,7 @@ internal sealed partial class ThreadEngine(
         foreach (ThreadRecord record in records)
         {
             long last = highest.GetValueOrDefault(record.Id);
-            ThreadEntry entry = new(record.Id, record.Title, record.CreatedAt)
+            ThreadEntry entry = new(record.Id, record.Title, record.CreatedAt, Slots)
             {
                 ProjectId = record.ProjectId,
                 Workspace = record.ProjectId is null ? null : await store.ReadWorkspaceAsync(record.Id, cancellationToken).ConfigureAwait(false),
@@ -172,7 +178,8 @@ internal sealed partial class ThreadEngine(
             await LoadSnapshotsAsync(entry, cancellationToken).ConfigureAwait(false);
 
             // Feature 0034, AC-7: a thread held by the card at its start has not run: its first turn's snapshot is still the baseline.
-            entry.AwaitsBaseline = awaitsCommands && entry.Snapshots.Count == 0;
+            // Feature 0037, AC-2: nor has one that is queued.
+            entry.AwaitsBaseline = (awaitsCommands || record.State == ThreadState.Queued) && entry.Snapshots.Count == 0;
             entries.Add((entry, record.UpdatedAt));
         }
 
@@ -180,6 +187,9 @@ internal sealed partial class ThreadEngine(
         entries.Reverse();
         catalog.Load(entries.OrderByDescending(loaded => loaded.Entry.ProjectId is null ? loaded.UpdatedAt : loaded.Entry.CreatedAt).Select(loaded => loaded.Entry), selection);
         settings.Changed += OnSettingsChanged;
+        Slots.Changed += OnSlotsChanged;
+        Slots.Freed += WakeQueue;
+        CapSettings.CapChanged += OnCapChanged;
         if (recovered > 0)
         {
             Recovered(logger, recovered);
@@ -250,10 +260,6 @@ internal sealed partial class ThreadEngine(
         ThreadEntry? entry = catalog.Find(thread);
         return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => RetryCoreAsync(entry, note, cancellationToken), cancellationToken);
     }
-
-    /// <summary>Feature 0037, AC-5: not built yet, so nothing may call it.</summary>
-    public Task<SendBlock> StartNowAsync(ThreadId thread, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("Feature 0037, AC-5: Start now is not built yet.");
 
     public Task StopAsync(ThreadId thread, CancellationToken cancellationToken)
     {
@@ -465,6 +471,7 @@ internal sealed partial class ThreadEngine(
         entry.State switch
         {
             ThreadState.NeedsYou => SendBlock.AwaitingApproval,
+            ThreadState.Queued => SendBlock.Queued,
             ThreadState.Working => SendBlock.ThreadBusy,
             // Review of 2720aa5, Major: a run or report step does not need the provider, but it does need its folder.
             _ when OwnStepBlock(entry) is var own && own != SendBlock.None => WorkspaceBlock(entry) is var workspace && workspace != SendBlock.None ? workspace : own,
@@ -570,6 +577,9 @@ internal sealed partial class ThreadEngine(
                 Post(entry, new ComposerChanged(Composer(entry)));
             }
         }
+
+        // Not a pass owed: the loop looks at whether the change could let a held queue go (feature 0037, AC-4).
+        _queueWakes.Writer.TryWrite(true);
     }
 
     /// <summary>An event with the thread's next sequence number. Called under the thread's lock.</summary>
@@ -685,26 +695,20 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0034, AC-7: commands not yet accepted are asked about first; nothing is sent and no step begins until answered.
         bool asks = projectId is not null && AsksToAccept(commandSet, made.Workflow);
-        ThreadEntry entry = new(id, TitleOf(text), now)
+        ThreadEntry entry = new(id, TitleOf(text), now, Slots)
         {
             Workflow = workflow,
             CommandSet = commandSet,
-            State = asks ? ThreadState.NeedsYou : ThreadState.Working,
-            Reason = asks ? ThreadStateReason.Gate : ThreadStateReason.None,
             ModelAlias = made.Agent?.Agent.Model ?? settings.DefaultModelAlias,
             ProviderId = provider.Id.Value,
             ProjectId = projectId,
             Workspace = workspace,
             AwaitsBaseline = true,
         };
-        ActiveTurn? turn = asks ? null : new(new CancellationTokenSource()) { Approval = approval };
-        entry.Turn = turn;
+        ActiveTurn? turn = null;
         List<WriteOp> stepOps = [];
         PrepareStep(entry, begins: true, stepOps);
-        List<WriteOp> ops =
-        [
-            new InsertThread(new ThreadRecord(id, projectId, entry.Title, entry.State, entry.Reason, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
-        ];
+        List<WriteOp> ops = [];
         if (made.Agent is Definitions.LoadedAgent loaded)
         {
             // Feature 0007, section 3: the copy goes in the thread's own transaction, and the thread runs from it.
@@ -748,26 +752,47 @@ internal sealed partial class ThreadEngine(
         string sent = workflow is null ? text : workflow.Running is null ? string.Empty : workflow.Compose();
         string stepExecutionId = string.Empty;
         RunId runId = default;
-        if (asks)
+        if (!asks && Signals.BeforeSlotClaim is Func<Task> hold)
         {
-            HoldForCommands(entry, text, workflow, ops);
-        }
-        else
-        {
-            (stepExecutionId, runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow?.Running is null ? null : sent.Length, walked: workflow?.Start);
+            await hold().ConfigureAwait(false);
         }
 
-        ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
-        ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
-
+        bool queued;
         try
         {
+            // Feature 0037, AC-1: a thread that asks first takes no slot. Any other takes one, or its place in the queue, now, before
+            // the store is asked for anything, so a start beside it cannot take the same one.
+            entry.State = asks ? ThreadState.NeedsYou : Slots.Claim(entry) ? ThreadState.Working : ThreadState.Queued;
+            entry.Reason = asks ? ThreadStateReason.Gate : ThreadStateReason.None;
+            queued = entry.State == ThreadState.Queued;
+            if (asks)
+            {
+                HoldForCommands(entry, text, workflow, ops);
+            }
+            else if (queued)
+            {
+                HoldForASlot(entry, text, workflow, ops);
+            }
+            else
+            {
+                turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                entry.Turn = turn;
+                (stepExecutionId, runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops, given: workflow?.Running is null ? null : sent.Length, walked: workflow?.Start);
+            }
+
+            // First of all: every other row names it.
+            ops.Insert(0, new InsertThread(new ThreadRecord(id, projectId, entry.Title, entry.State, entry.Reason, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)));
+            ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
+            ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
+
             // Not cancellable: once the write is handed over it may commit, and a caller that gave up at that
             // moment would otherwise be told nothing was made while a row for it exists.
             await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {
+            // The slot or the place it took is another thread's now.
+            Slots.Remove(entry);
             await undo().ConfigureAwait(false);
             turn?.Dispose();
             throw;
@@ -785,6 +810,14 @@ internal sealed partial class ThreadEngine(
             // Feature 0029: its title is asked for now, in the background; the turn never waits on it. Before the turn is queued
             // below: deletion and quit wait for the call through the thread, so it is recorded before either can reach the turn.
             StartNaming(entry, text, approval);
+        }
+
+        if (queued)
+        {
+            // A pass that came by before the thread was written stopped at it; one that comes by now may have begun it already.
+            ThreadQueued(logger, id);
+            WakeQueue();
+            return new ThreadStarted(new ThreadId(id));
         }
 
         if (turn is null)
@@ -979,6 +1012,12 @@ internal sealed partial class ThreadEngine(
                 if (entry.State == ThreadState.NeedsYou)
                 {
                     return SendBlock.AwaitingApproval;
+                }
+
+                // Feature 0037, AC-7: it has not begun; its own message is what it will be sent.
+                if (entry.State == ThreadState.Queued)
+                {
+                    return SendBlock.Queued;
                 }
 
                 // Infosec over feature 0035, L-1: no turn while the thread's push runs; a turn could rewrite what the push runs.

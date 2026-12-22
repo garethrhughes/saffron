@@ -265,6 +265,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             PullRequestHosts = options.PullRequestHosts,
             LinkOpener = options.LinkOpener,
             Signals = options.Signals,
+            Slots = new RunSlots(() => _runSettings.RunningCap),
+            CapSettings = _runSettings,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
             Registries = _registries,
@@ -340,6 +342,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         {
             // Stopped first, so no call starts a turn after the running ones have been paused.
             _lifecycle.MarkStopped();
+
+            // Feature 0037, AC-6: no queued thread begins from here on, and a turn the queue has just begun is there to be paused.
+            await _threads.EndQueueAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
             // Feature 0036: the checks waits and the merge watch end before the store closes; a wait with time left resumes next start.
@@ -422,6 +427,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _threads.LoadAsync(selection, cancellationToken).ConfigureAwait(false);
         await _threads.SweepAsync(cancellationToken).ConfigureAwait(false);
         _lifecycle.MarkReady();
+
+        // Feature 0037, AC-6: threads still queued when the app was last closed start by themselves, the oldest first, as slots allow.
+        _threads.StartQueue();
 
         // Feature 0005, section 6.1: the snapshots the last run left untaken, one thread at a time, waited for by nobody
         // but those threads' next turns.

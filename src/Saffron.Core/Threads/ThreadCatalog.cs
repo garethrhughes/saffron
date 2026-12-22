@@ -170,8 +170,10 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
 internal sealed record TitleCall(CancellationTokenSource Stop, Task Done, bool Ended = false);
 
 /// <summary>One thread while the app runs. Its fields change only under <see cref="Gate"/>.</summary>
-internal sealed class ThreadEntry(string id, string title, DateTimeOffset createdAt)
+internal sealed class ThreadEntry(string id, string title, DateTimeOffset createdAt, RunSlots slots)
 {
+    private ThreadState _state;
+
     public Lock Gate { get; } = new();
 
     public string Id { get; } = id;
@@ -193,7 +195,25 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>Where a project thread runs; null for a Scratchpad thread. Read once at load, written once at creation.</summary>
     public WorkspaceRecord? Workspace { get; init; }
 
-    public ThreadState State { get; set; }
+    /// <summary>
+    /// The thread's state. Setting it takes or gives back its slot, or its place in the queue (feature 0037, ADR 0077 point 5), so no
+    /// writer of the state, an undo after a refused write included, has a call of its own to forget. This is the only setter.
+    /// </summary>
+    public ThreadState State
+    {
+        get => _state;
+        set
+        {
+            _state = value;
+            slots.Follow(this, value);
+        }
+    }
+
+    /// <summary>
+    /// A deletion the store refused left the thread as it was (feature 0037, AC-7): the place in the queue it gave up as the deletion
+    /// began is taken again. Under <see cref="Gate"/>, once <see cref="Deleted"/> is false.
+    /// </summary>
+    public void TakePlaceAgain() => slots.Follow(this, _state);
 
     public ThreadStateReason Reason { get; set; }
 

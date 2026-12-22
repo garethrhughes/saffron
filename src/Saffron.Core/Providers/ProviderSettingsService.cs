@@ -144,6 +144,23 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
+    /// <summary>
+    /// Everything a queue held by the provider may be waiting on (feature 0037, AC-4), read together, so the queue's loop can tell a
+    /// change that may let it go from one that cannot, a look of its own among them.
+    /// </summary>
+    public QueueGate QueueGate
+    {
+        get
+        {
+            GitAvailability found = git.Availability;
+            lock (_gate)
+            {
+                RuntimeView runtime = Evaluate();
+                return new QueueGate(BlockNow(), _runtime?.Pin, runtime.Trust, runtime.Code, runtime.PreflightDue, _runtime?.WorktreeIsolationChecked == true, found);
+            }
+        }
+    }
+
     public ProviderFooter Footer
     {
         get

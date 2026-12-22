@@ -228,8 +228,8 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     }
 
     /// <summary>
-    /// The saved draft with the first state only. Later states come when the composer's block or the number of
-    /// working threads changes, and carry the draft as it was last saved: the form keeps what is being typed.
+    /// The saved draft with the first state only. Later states come when the composer's block, the number of
+    /// working threads or whether a start would queue (feature 0037, AC-9) changes, and carry the draft as it was last saved: the form keeps what is being typed.
     /// </summary>
     private async IAsyncEnumerable<NewThreadState> ObserveNewThreadCoreAsync(ThreadSource source, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -239,7 +239,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
             (ThreadLocation location, WorkspaceOptions? options) = await PlacementAsync(source, cancellationToken).ConfigureAwait(false);
             await _store.FlushAsync(cancellationToken).ConfigureAwait(false);
             string draft = await _store.ReadDraftAsync(DraftScopes.Of(source), cancellationToken).ConfigureAwait(false) ?? string.Empty;
-            NewThreadState last = new(source, location, draft, Composer(options), _catalog.WorkingCount(), options);
+            NewThreadState last = new(source, location, draft, Composer(options), _catalog.WorkingCount(), options) { WouldQueue = _threads.Slots.WouldQueue };
             yield return last;
 
             while (await ticks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
@@ -250,8 +250,8 @@ internal sealed partial class WorkspaceService : IWorkspaceService
 
                 await _store.FlushAsync(cancellationToken).ConfigureAwait(false);
                 draft = await _store.ReadDraftAsync(DraftScopes.Of(source), cancellationToken).ConfigureAwait(false) ?? string.Empty;
-                NewThreadState next = new(source, location, draft, Composer(options), _catalog.WorkingCount(), options);
-                if (next.Composer.Block != last.Composer.Block || next.OtherWorkingThreads != last.OtherWorkingThreads)
+                NewThreadState next = new(source, location, draft, Composer(options), _catalog.WorkingCount(), options) { WouldQueue = _threads.Slots.WouldQueue };
+                if (next.Composer.Block != last.Composer.Block || next.OtherWorkingThreads != last.OtherWorkingThreads || next.WouldQueue != last.WouldQueue)
                 {
                     last = next;
                     yield return next;
