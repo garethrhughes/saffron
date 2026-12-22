@@ -256,6 +256,7 @@ public sealed partial class GitTool
                 Host = pushTo.Host,
                 LocalFolder = pushTo.LocalFolder,
                 Address = pushTo.Address,
+                SeveralPushUrls = pushTo.Several,
             }), config);
         }
 
@@ -272,6 +273,7 @@ public sealed partial class GitTool
             Host = pushTo.Host,
             LocalFolder = pushTo.LocalFolder,
             Address = pushTo.Address,
+            SeveralPushUrls = pushTo.Several,
         }), config);
     }
 
@@ -337,7 +339,7 @@ public sealed partial class GitTool
         string[] hosts = [.. places.Select(each => each.Host).OfType<string>().Distinct(StringComparer.Ordinal)];
         // Feature 0036, AC-1: the one push URL's parts, for a host adapter; none when the push goes to several places.
         PushAddress? address = urls.Length == 1 ? PushUrls.Address(urls[0]) : null;
-        return (null, new PushWhere(hosts.Length == 0 ? null : string.Join(", ", hosts), places.Any(each => each.LocalFolder), address));
+        return (null, new PushWhere(hosts.Length == 0 ? null : string.Join(", ", hosts), places.Any(each => each.LocalFolder), address, Several: urls.Length > 1));
     }
 
     /// <summary>

@@ -265,7 +265,7 @@ internal sealed partial class ThreadEngine : IPullRequestService
             return (PullRequestUnavailable.NoPushDestination, null, null);
         }
 
-        if (destination.Host?.Contains(", ", StringComparison.Ordinal) == true)
+        if (destination.SeveralPushUrls || destination.Host?.Contains(", ", StringComparison.Ordinal) == true)
         {
             return (PullRequestUnavailable.SeveralPushUrls, null, null);
         }

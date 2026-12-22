@@ -108,6 +108,56 @@ public sealed class PullRequestTests : IAsyncDisposable
         (await Commits.ReadStateAsync(thread, Token)).PullRequest.Unavailable.ShouldBe(PullRequestUnavailable.LocalFolder);
     }
 
+    [Fact]
+    public async Task Several_push_urls_offer_no_switch()
+    {
+        (ThreadId thread, _) = await PushedAsync();
+        _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", $"https://github.com/{Owner}/{Name}.git");
+        _world.PlainGit(_world.Repository, "remote", "set-url", "--add", "--push", "origin", $"https://github.com/{Owner}/other.git");
+
+        PullRequestFacts facts = (await Commits.ReadStateAsync(thread, Token)).PullRequest;
+
+        (facts.Unavailable, facts.On, facts.Host).ShouldBe((PullRequestUnavailable.SeveralPushUrls, false, (string?)null));
+    }
+
+    [Fact]
+    public async Task Commit_push_and_open_opens_after_the_push_and_says_how_the_opening_went()
+    {
+        (ThreadId thread, _) = await DoneThenGithubFetchAsync(reviewed: true);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, PullRequest = Edit() }, Token)).ShouldBeOfType<Committed>();
+
+        // The push went to the bare remote, a folder: the opening after it is attempted and refused for that, and the commit and push stand.
+        (committed.Push.ShouldBeOfType<BranchPushed>().PullRequest, committed.PullRequest.ShouldBeOfType<PullRequestRefused>().Unavailable)
+            .ShouldBe(((PullRequestResult?)null, PullRequestUnavailable.LocalFolder));
+        RemoteTip(committed.Commit.Branch).ShouldBe(committed.Commit.Commit);
+    }
+
+    [Fact]
+    public async Task Commit_without_review_with_a_pull_request_asked_for_pushes_and_opens_nothing()
+    {
+        (ThreadId thread, _) = await DoneThenGithubFetchAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, PullRequest = Edit() }, Token))
+            .ShouldBeOfType<Committed>();
+
+        (committed.Push, committed.PullRequest, Host.Calls.Count, RemoteTip(committed.Commit.Branch)).ShouldBe(((PushResult?)null, (PullRequestResult?)null, 0, (string?)null));
+    }
+
+    [Fact]
+    public async Task With_nothing_to_commit_and_no_commit_of_the_threads_the_draft_comes_from_the_tips_message()
+    {
+        ThreadId thread = await DoneAsync(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"));
+        _world.PlainGit(_world.WorkingDirectory(thread), "add", "-A");
+        _world.PlainGit(_world.WorkingDirectory(thread), "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "-m", "Tip title\n\nTip body.");
+
+        PullRequestText draft = await PullRequests.DraftAsync(thread, commitMessage: null, Token);
+
+        (draft.Title, draft.Body).ShouldBe(("Tip title", "Tip body."));
+    }
+
     // AC-5, AC-8: the opening.
 
     [Fact]
@@ -221,6 +271,22 @@ public sealed class PullRequestTests : IAsyncDisposable
         RemoteTip(branch).ShouldBe(commit);
     }
 
+    [Fact]
+    public async Task A_host_call_that_does_not_answer_in_sixty_seconds_is_refused_as_timed_out()
+    {
+        (ThreadId thread, _) = await PushedAsync();
+        Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+        TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Host.Hold = never.Task;
+
+        Task<PullRequestResult> opening = PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token);
+        await _time.ArmedAsync(wait => wait == ThreadEngine.HostCallLimit, Token).WaitAsync(Patience.Limit, Token);
+        _time.Advance(ThreadEngine.HostCallLimit);
+
+        (await opening.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<PullRequestRefused>().Reason.ShouldBe(PullRequestRefusal.TimedOut);
+        Fixture.Column("SELECT count(*) FROM thread_pull_request").ShouldBe(["0"]);
+    }
+
     // AC-9: the publish step.
 
     [Fact]
@@ -255,6 +321,23 @@ public sealed class PullRequestTests : IAsyncDisposable
 
         (state.PushOn, state.PullRequest.On, state.PullRequest.StepAsks).ShouldBe((true, true, true));
         Fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'commit.%'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_failed_opening_at_a_stop_leaves_the_stop_in_place()
+    {
+        ThreadId thread = await HeldAsync();
+        CommitState tree = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, tree.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
+        SetFetchAddress($"https://github.com/{Owner}/{Name}.git");
+        Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+        Host.QueueOpen(new HostFailed<OpenedPullRequest>(PullRequestCodes.Unreachable));
+
+        PullRequestResult result = await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token);
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        (result.ShouldBeOfType<PullRequestRefused>().Reason, after.PublishStep, PublishFinishedCount()).ShouldBe((PullRequestRefusal.Unreachable, "publish", 0));
     }
 
     // AC-10: the checks wait.
@@ -515,6 +598,86 @@ public sealed class PullRequestTests : IAsyncDisposable
         await Fixture.Engine.StopAsync(Token);
 
         (kept, keptAfter).ShouldBe((1, 0));
+    }
+
+    [Fact]
+    public async Task After_a_restart_the_watch_checks_at_once()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        Host.DefaultState = PullRequestState.Merged;
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+
+        await Fixture.RestartAsync();
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+
+        (Directory.Exists(_world.WorkingDirectory(thread)), Fixture.Column("SELECT state FROM thread_pull_request").Single()).ShouldBe((false, PullRequestStates.Removed));
+    }
+
+    [Fact]
+    public async Task One_round_reads_one_token_for_a_repository_however_many_threads_it_checks()
+    {
+        await OpenedAsync(removeWhenMerged: true);
+        await AnotherOpenedAsync(number: 13);
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        int reads = Fixture.Secrets.Reads;
+        int calls = Host.Calls.Count(call => call.Method == "pull_request");
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+
+        (Host.Calls.Count(call => call.Method == "pull_request") - calls, Fixture.Secrets.Reads - reads).ShouldBe((2, 1));
+    }
+
+    [Fact]
+    public async Task Switching_remove_once_merged_off_stops_the_watch_for_the_thread()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        (await PullRequests.SetRemoveWhenMergedAsync(thread, removeOn: false, Token)).ShouldBeFalse();
+        Host.DefaultState = PullRequestState.Merged;
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        int calls = Host.Calls.Count(call => call.Method == "pull_request");
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+
+        (Host.Calls.Count(call => call.Method == "pull_request") - calls, Directory.Exists(_world.WorkingDirectory(thread))).ShouldBe((0, true));
+    }
+
+    [Fact]
+    public async Task Deleting_the_thread_stops_its_checks_wait()
+    {
+        Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
+        (ThreadId thread, _) = await OpenedAsync();
+        static bool NextRead(TimeSpan wait) => wait <= ThreadEngine.ChecksInterval && wait > ThreadEngine.ChecksInterval - TimeSpan.FromSeconds(5);
+        await _time.ArmedAsync(NextRead, Token).WaitAsync(Patience.Limit, Token);
+
+        await Fixture.Engine.Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token);
+
+        _time.ArmedCount(NextRead).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_removal_git_cannot_make_keeps_everything_and_says_so()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        string parent = Path.GetDirectoryName(folder)!;
+        UnixFileMode was = File.GetUnixFileMode(parent);
+        File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            await KeptAsync(thread, MergeWatchStatus.KeptRemovalFailed);
+        }
+        finally
+        {
+            File.SetUnixFileMode(parent, was);
+        }
+
+        (Directory.Exists(folder), Fixture.Column("SELECT payload_json FROM event WHERE kind = 'worktree_kept'").Single()).ShouldBe((true, """{"reason":"removal_failed"}"""));
     }
 
     // Review of stream B, M1: the race guards, each shown red by removing it.
@@ -882,14 +1045,19 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     /// <summary>A one-agent New worktree thread that made its change with <paramref name="act"/>; the repository has its bare remote.</summary>
-    private async Task<ThreadId> DoneAsync(Action<string> act)
+    private async Task<ThreadId> DoneAsync(Action<string> act, string? workflow = null)
     {
         _world.MakeRepository();
         _world.PlainGit(_world.Root, "init", "-q", "--bare", "-b", "main", Remote);
         _world.PlainGit(_world.Repository, "remote", "add", "origin", Remote);
         await _world.StartAsync();
         Fixture.Provider.Enqueue(_world.Acting(act).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
-        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "developer", AgentOrigin.EveryProject, Token))
+        if (workflow is not null)
+        {
+            Fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"pass","summary":"Fine."}"""));
+        }
+
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, workflow ?? "developer", AgentOrigin.EveryProject, Token))
             .ShouldBeOfType<ThreadStarted>().Id;
         await WaitForStateAsync(thread, ThreadState.Done);
         return thread;
@@ -919,6 +1087,25 @@ public sealed class PullRequestTests : IAsyncDisposable
         (await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token)).ShouldBeOfType<PullRequestOpened>().PullRequest.Number.ShouldBe(number);
         await Host.CalledAsync(calls + 2).WaitAsync(Patience.Limit, Token);
         return thread;
+    }
+
+    /// <summary>A thread's change made, the repository's <c>origin</c> fetching from github.com and pushing to the bare remote, with a saved token.</summary>
+    /// <param name="reviewed">A developer then a reviewer that passes, so the change can be committed with review.</param>
+    private async Task<(ThreadId Thread, string Branch)> DoneThenGithubFetchAsync(bool reviewed = false)
+    {
+        string? workflow = null;
+        if (reviewed)
+        {
+            WorkflowFiles.Agent(HomeRoot, "reviewer", "  verdict: { type: one_of, values: [pass, pass_with_comments, block] }\n  summary: { type: text }\n");
+            WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "reviewed.yml"), "name: Reviewed\nsteps:\n  - agent: developer\n  - agent: reviewer\n");
+            workflow = "workflow:reviewed";
+        }
+
+        ThreadId thread = await DoneAsync(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"), workflow);
+        _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", Remote);
+        SetFetchAddress($"https://github.com/{Owner}/{Name}.git");
+        Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+        return (thread, string.Empty);
     }
 
     /// <summary>A follow-up turn of the thread, running and held until the test releases it; it then returns the developer's output.</summary>
