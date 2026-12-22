@@ -171,10 +171,11 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    configuration reads a file inside the work tree or names a program there (point 8 above).
 2. **More keys are programs,** for both: `filter.<name>.clean`, `smudge` and `process`, and `gpg.ssh.defaultKeyCommand`, which git runs
    for an SSH signature with no `user.signingKey`. The plain arguments of git-lfs and git-crypt (`clean`, `smudge`, `filter-process`) are
-   not taken for files, so a project with a file named `clean` still commits. Any other filter is read as every command is: one whose
-   script holds a slash (`sed s/a/b/`) reads as a path in the tree and is refused.
+   not taken for files, so a project with a file named `clean` still commits. Any other filter is read as every command is; `sed`
+   with one substitution is known since amendment 4.
 3. **A configuration file inside the tree has its own code,** `configuration_in_tree`, and its own sentence, for the commit and the push. It
-   is what a project that is the home folder meets, which could commit until now and no longer can, and a user's include of a project file.
+   is what a user's include of a project file meets, and a project that is the home folder: that one could commit until now and no longer
+   can, from My checkout nor, since amendment 4, from a worktree. **For the owner.**
 4. **The address is compared again before git pushes:** another host, repository or number of push URLs than the destination just read
    refuses with `destination_changed`. A folder on this computer is compared as "a folder" only: its path is not kept.
 
@@ -194,3 +195,29 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 5. **The preflight canary is exempt:** its repository holds only what Saffron planted.
 6. **Not proven against real git:** git 2.53, on the machine this was built on, has no hooks in configuration. The tests prove Saffron's
    reading and refusal only. A repository whose git folder is not named `.git` in its checkout has only its worktree looked at on removal.
+
+## Amendment 4 (accepted on record, 2026-12-23; point 9 for the owner): what a git call runs is looked for wherever an agent can write
+
+1. **Every folder of the repository counts,** not the thread's own alone: the project's checkout and each worktree git lists, since another
+   thread may write there. This holds for the commit, the push, the credential fill, and making, checking and removing a worktree. A hooks
+   folder in any of them, or a hook linked into one, is held to the fingerprint taken at the thread's start.
+2. **A program that takes its code from the folder it runs in is refused** as one in the tree is: Python with `-m`, `-c` or a script on
+   standard input and neither `-I` nor `-P`; `node`, `perl` and `ruby` told to load from a relative path; and runners that read a project file (`npx`,
+   `npm`, `make`, `uv`, `cargo`, `dotnet` and the like). Git's children also get `PYTHONSAFEPATH=1`, but not the user's own hooks.
+3. **How a command is read:** `sed` with `-E`, `-r`, `-u` or `-e` and one `s` script (flags `g`, `I` and digits) names no file. In
+   `--option=/path`, and in `NAME=/path` before the command, the value alone is the path; a variable that changes what is loaded (`PATH`,
+   `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `BASH_ENV` and the like) is refused when its value is relative or in a tree.
+4. **The refusal names the setting** (`filter.x.clean`), never its value, on the panel and in the log: `program_in_tree`.
+5. **Git's children get a `PATH` without its relative and empty entries and without folders an agent can write.** When git then does not
+   find a program, the refusal says that folders were left out: `program_left_out`.
+6. **Filters are checked where they run without a press.** A checkout runs `smudge` and `process`; `status`, and a removal that is not forced,
+   run `clean` and `process`. One an agent could change refuses the new worktree; a look for changes says they were not checked; a merged
+   thread's worktree is kept (`filters_reach_tree`). A forced removal, the user's own delete, runs no filter and still works. Snapshots
+   and diffs run in Saffron's store and run none.
+7. **A worktree that could be neither finished nor removed** keeps its pending record, so a later start removes it.
+8. **What the panel showed is what is done:** the remote, branches, host and "a folder", and the pull request's host and repository, come
+   back with the press. A difference refuses with `destination_changed` before anything is sent.
+9. **For the owner: a project that is the home folder** cannot commit or push from a worktree either, as `~/.gitconfig` is then a file of
+   the checkout, which a My checkout thread can write. Nor does it get a worktree while that file names a filter. To let a worktree
+   commit there, point 1 would have to be loosened for that one file.
+10. **Not covered** is listed in R-086.

@@ -65,6 +65,29 @@ public sealed class OtherTreesTests : IDisposable
         await RefusedEverywhereAsync(set, "program_in_tree", key);
     }
 
+    /// <summary>ADR 0075, amendment 4: the user's git configuration is then a file of the checkout, which a thread of another placement can write.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_project_that_is_the_home_folder_can_commit_from_neither_the_checkout_nor_a_worktree(bool inWorktree)
+    {
+        string home = _sandbox.Home;
+        _sandbox.Git(home, "config", "--global", "user.name", "Ada Example");
+        _sandbox.Git(home, "config", "--global", "user.email", "ada@example.invalid");
+        _sandbox.Git(home, "init", "-q", "-b", "main");
+        _sandbox.Git(home, "commit", "-q", "--allow-empty", "-m", "first");
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = (await tool.ProbeAsync(home, Token)).ShouldBeOfType<Repository>().Facts;
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("t1"), "saffron/a-000001", "refs/heads/main", Token);
+        string common = Path.Combine(home, ".git");
+        CommitPlace place = inWorktree ? new(made.Path, Path.Combine(common, "worktrees", "t1"), common, made.Branch) { Checkout = home } : new(home, common, common, "main");
+        File.WriteAllText(Path.Combine(place.WorkTree, "a.txt"), "one\n");
+
+        GitCommitOutcome outcome = await tool.CommitAsync(place, [Encoding.UTF8.GetBytes("a.txt")], "Change", new CommitOptions(RunHooks: false), Token);
+
+        outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.ConfigurationInTree);
+    }
+
     [Fact]
     public async Task A_program_in_the_checkout_of_a_repository_whose_git_folder_is_elsewhere_refuses_them_too()
     {
