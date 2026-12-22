@@ -1020,21 +1020,24 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>How many of <c>init</c>'s plugins are named in the log; the total is always logged.</summary>
     private const int MostLoggedPlugins = 20;
 
-    /// <summary>The longest plugin name logged, in UTF-16 units.</summary>
-    private const int MostPluginNameCharacters = 60;
+    /// <summary>The longest text of the CLI's own that the init line logs (a plugin's name, the version, the permission mode), in UTF-16 units.</summary>
+    private const int MostLoggedCharacters = 60;
 
     /// <summary>
     /// The names only, never a path or a source. A plugin's author chose its name (infosec L-1 of issue #38), so it is made safe and
     /// cut as a path is, and a comma in it is drawn as a hidden character is, so that one name never reads as two.
+    /// The version and the permission mode are the CLI's own text too, and are made safe the same way.
     /// </summary>
     private void LogInit(InitLine init, string? mismatch)
     {
         string plugins = init.Plugins is null
             ? "unreadable"
-            : string.Join(',', init.Plugins.Take(MostLoggedPlugins).Select(plugin => ShownPaths.Of(plugin.Name, MostPluginNameCharacters).Replace(',', '\uFFFD')));
+            : string.Join(',', init.Plugins.Take(MostLoggedPlugins).Select(plugin => ShownPaths.Of(plugin.Name, MostLoggedCharacters).Replace(',', '\uFFFD')));
+        string version = ShownPaths.Of(init.Version ?? string.Empty, MostLoggedCharacters);
+        string permissionMode = ShownPaths.Of(init.PermissionMode ?? "missing", MostLoggedCharacters);
         InitChecked(
-            _logger, mismatch ?? "ok", init.Version ?? string.Empty, init.McpServers?.Count ?? -1, init.Tools?.Count ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
-            init.Plugins?.Count ?? -1, plugins, init.SandboxEnabled ?? false, init.PermissionMode ?? "missing");
+            _logger, mismatch ?? "ok", version, init.McpServers?.Count ?? -1, init.Tools?.Count ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
+            init.Plugins?.Count ?? -1, plugins, init.SandboxEnabled ?? false, permissionMode);
     }
 
     /// <summary>

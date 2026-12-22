@@ -738,6 +738,35 @@ public sealed class PreflightCanaryTests : IDisposable
         trusted.ShouldAllBe(folders => folders.SequenceEqual(new[] { Repository, WorktreeFolder }));
     }
 
+    /// <summary>The CLI names a folder by where it really is, so one reached through a link is trusted under both its names; the file is the owner's alone.</summary>
+    [Fact]
+    public void A_canary_reached_through_a_link_is_trusted_under_both_its_names()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Links and file modes are checked on Unix only.");
+
+        string real = Path.Combine(_fixture.Root, "real");
+        string link = Path.Combine(_fixture.Root, "link");
+        string config = Path.Combine(_fixture.Root, "canary-config");
+        Directory.CreateDirectory(real);
+        Directory.CreateDirectory(config);
+        Directory.CreateSymbolicLink(link, real);
+        CanaryProject canary = CanaryProject.Plant(link);
+        Directory.CreateDirectory(canary.Worktree);
+
+        canary.TrustIn(config);
+
+        string file = Path.Combine(config, ".claude.json");
+        string resolvedRoot = FolderPaths.Resolved(real)!;
+        JsonNode.Parse(File.ReadAllText(file))!["projects"]!.AsObject().Select(project => project.Key).ShouldBe(
+            [canary.Repository, Under(canary.Repository), canary.Worktree, Under(canary.Worktree)]);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(file).ShouldBe(PrivateFiles.FileMode);
+        }
+
+        string Under(string folder) => Path.Combine(resolvedRoot, Path.GetRelativePath(link, folder));
+    }
+
     /// <summary>
     /// Issue #38: a marketplace in the project that lists a plugin, the settings that name and enable it by its absolute path, and a
     /// plugin under <c>.claude/skills</c>, which needs no settings. Each has a hook that leaves a mark of its own.

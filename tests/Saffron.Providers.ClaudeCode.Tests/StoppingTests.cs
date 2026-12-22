@@ -65,12 +65,15 @@ public sealed class StoppingTests : IDisposable
     /// (infosec F2), so the next turn cannot resume that transcript. The second review (and infosec N3): the stream
     /// then ends with <see cref="TurnBreachedException"/>, not a plain cancellation, so Core records the failure.
     /// </summary>
-    [Fact(Timeout = 30_000)]
-    public async Task A_breach_seen_while_the_cli_answers_the_interrupt_is_reported_and_its_session_folders_deleted()
+    /// <param name="output">The result's text as JSON; the second holds half a surrogate pair, which must not hide the result.</param>
+    [Theory(Timeout = 30_000)]
+    [InlineData("somehost")]
+    [InlineData("\\ud83d")]
+    public async Task A_breach_seen_while_the_cli_answers_the_interrupt_is_reported_and_its_session_folders_deleted(string output)
     {
         string[] tools = Recorded.Lines("tools");
         string bash = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_bash","name":"WebFetch","input":{"url":"https://example.com"}}]}}""";
-        string ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","content":"somehost"}]}}""";
+        string ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","content":"OUTPUT"}]}}""".Replace("OUTPUT", output, StringComparison.Ordinal);
         FakeChildProcess process = _fixture.EnqueueBridged([tools[0], bash]);
         process.AnswerToInterrupt = [ran, .. Recorded.Lines("interrupted")];
         Task<List<ProviderEvent>> turn = await StreamUntilAsync(typeof(ToolCallStarted), _fixture.ToolRequest());

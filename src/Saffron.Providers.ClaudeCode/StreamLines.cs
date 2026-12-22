@@ -89,12 +89,18 @@ public static class StreamLineParser
 {
     private const string NotLoggedIn = "Not logged in";
 
+    /// <summary>
+    /// A key given twice makes the line unreadable: which of the two counts is a reader's choice, so neither is trusted (issue #38,
+    /// where the last of two plugin paths would have been believed). No recorded line of any tested CLI holds one.
+    /// </summary>
+    private static readonly JsonDocumentOptions LineOptions = new() { AllowDuplicateProperties = false };
+
     public static StreamLine Parse(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
         try
         {
-            using JsonDocument document = JsonDocument.Parse(line);
+            using JsonDocument document = JsonDocument.Parse(line, LineOptions);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
@@ -120,7 +126,7 @@ public static class StreamLineParser
     }
 
     /// <summary>
-    /// Not JSON, or JSON holding half a surrogate pair, which the reader accepts and then throws
+    /// Not JSON, JSON with a key given twice, or JSON holding half a surrogate pair, which the reader accepts and then throws
     /// <see cref="InvalidOperationException"/> for when its text is asked for (issue #38).
     /// </summary>
     private static bool IsUnreadable(Exception failure) => failure is JsonException or InvalidOperationException;
@@ -131,7 +137,7 @@ public static class StreamLineParser
         ArgumentNullException.ThrowIfNull(line);
         try
         {
-            using JsonDocument document = JsonDocument.Parse(line);
+            using JsonDocument document = JsonDocument.Parse(line, LineOptions);
             return document.RootElement.ValueKind == JsonValueKind.Object ? Text(document.RootElement, "type") : null;
         }
         catch (Exception failure) when (IsUnreadable(failure))
@@ -303,7 +309,10 @@ public static class StreamLineParser
         return results.Count == 0 ? new OtherLine() : new ToolResultLine(results);
     }
 
-    /// <summary><c>content</c> as a string, or as a list whose text blocks are joined and whose other blocks are counted.</summary>
+    /// <summary>
+    /// <c>content</c> as a string, or as a list whose text blocks are joined and whose other blocks are counted. Text that holds
+    /// half a surrogate pair is still read (<see cref="ResultText"/>), so the tripwire sees the result it came in.
+    /// </summary>
     private static (string Text, int Omitted) ResultContent(JsonElement block)
     {
         if (!block.TryGetProperty("content", out JsonElement content))
@@ -313,7 +322,7 @@ public static class StreamLineParser
 
         if (content.ValueKind == JsonValueKind.String)
         {
-            return (content.GetString()!, 0);
+            return (ResultText(content), 0);
         }
 
         if (content.ValueKind != JsonValueKind.Array)
@@ -325,9 +334,10 @@ public static class StreamLineParser
         int omitted = 0;
         foreach (JsonElement part in content.EnumerateArray())
         {
-            if (part.ValueKind == JsonValueKind.Object && Text(part, "type") == "text" && Text(part, "text") is string text)
+            if (part.ValueKind == JsonValueKind.Object && part.TryGetProperty("type", out JsonElement type) && type.ValueKind == JsonValueKind.String && ResultText(type) == "text"
+                && part.TryGetProperty("text", out JsonElement text) && text.ValueKind == JsonValueKind.String)
             {
-                parts.Add(text);
+                parts.Add(ResultText(text));
             }
             else
             {
@@ -336,6 +346,54 @@ public static class StreamLineParser
         }
 
         return (string.Join('\n', parts), omitted);
+    }
+
+    /// <summary>
+    /// A JSON string's text, with each half of a surrogate pair that has lost its other half drawn as U+FFFD. The rest is kept as it
+    /// is: a listing is checked for paths outside the folder, so none of it may be dropped.
+    /// </summary>
+    private static string ResultText(JsonElement value)
+    {
+        try
+        {
+            return value.GetString()!;
+        }
+        catch (InvalidOperationException)
+        {
+            using JsonDocument whole = JsonDocument.Parse(WithoutHalfPairs(value.GetRawText()));
+            return whole.RootElement.GetString()!;
+        }
+    }
+
+    /// <summary>The raw JSON string with every unpaired surrogate escape made <c>\uFFFD</c>. An escaped backslash before a <c>u</c> is not one.</summary>
+    private static string WithoutHalfPairs(string raw)
+    {
+        const int EscapeLength = 6;
+        System.Text.StringBuilder readable = new(raw.Length);
+        int at = 0;
+        while (at < raw.Length)
+        {
+            int length = raw[at] != '\\' ? 1 : raw[at + 1] == 'u' ? EscapeLength : 2;
+            if (length == EscapeLength && char.IsSurrogate(Unit(at)))
+            {
+                bool paired = char.IsHighSurrogate(Unit(at)) && raw.AsSpan(at + EscapeLength).StartsWith("\\u", StringComparison.Ordinal) && char.IsLowSurrogate(Unit(at + EscapeLength));
+                if (!paired)
+                {
+                    readable.Append("\\uFFFD");
+                    at += EscapeLength;
+                    continue;
+                }
+
+                length = 2 * EscapeLength;
+            }
+
+            readable.Append(raw, at, length);
+            at += length;
+        }
+
+        return readable.ToString();
+
+        char Unit(int escape) => (char)ushort.Parse(raw.AsSpan(escape + 2, 4), System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>The <c>permission_decision.decision</c> of the line's <c>tool_result_meta</c> entry for the call, if there is one.</summary>

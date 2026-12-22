@@ -186,6 +186,34 @@ public sealed class PartsTests : IDisposable
         StreamLineParser.Parse(line).ShouldBeOfType<UnparseableLine>();
     }
 
+    /// <summary>
+    /// JSON can hold half a surrogate pair, which is no character. In a result's text it is drawn as U+FFFD and the rest is kept, so
+    /// the call's id, its error flag and a listing's paths are still read and checked.
+    /// </summary>
+    [Theory]
+    [InlineData(""" "cut \ud83d here\n/etc/passwd" """, "cut \uFFFD here\n/etc/passwd")]
+    [InlineData(""" "\ude00\ud83d" """, "\uFFFD\uFFFD")]
+    [InlineData(""" "\ud83d\ud83d\ude00" """, "\uFFFD\U0001F600")]
+    [InlineData(""" "\\ud83d \ud83d\\ude00 \u0041" """, "\\ud83d \uFFFD\\ude00 A")]
+    [InlineData(""" [{"type":"text","text":"one"},{"type":"text","text":"two \uD83D"}] """, "one\ntwo \uFFFD")]
+    public void Half_a_surrogate_pair_in_a_results_text_is_drawn_and_the_result_is_still_read(string content, string text)
+    {
+        string line = """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":""" + content + "}]}}";
+
+        ToolResultBlock block = StreamLineParser.Parse(line).ShouldBeOfType<ToolResultLine>().Results.ShouldHaveSingleItem();
+
+        (block.ToolUseId, block.IsError, block.Text, block.OmittedBlocks).ShouldBe(("t1", true, text, 0));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"user","type":"system","message":{"role":"user","content":[]}}""")]
+    [InlineData("""{"type":"system","subtype":"init","plugins":[{"name":"a","name":"b"}]}""")]
+    public void A_line_that_gives_a_key_twice_is_unparseable(string line)
+    {
+        StreamLineParser.Parse(line).ShouldBeOfType<UnparseableLine>();
+        StreamLineParser.TypeOf(line).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("""{"type":"system","subtype":"status","status":"requesting"}""")]
     [InlineData("""{"type":"control_response","response":{"subtype":"success"}}""")]
