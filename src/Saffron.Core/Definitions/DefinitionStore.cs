@@ -10,22 +10,40 @@ namespace Saffron.Core.Definitions;
 /// Reads agents and skills from a list of roots, project first (feature 0007, section 2). Files are read when needed;
 /// nothing is watched (D-7). A symlink is never followed (section 1.4). Never logs a file's content.
 /// </summary>
-/// <param name="isRegularFile">Whether a path is a regular file; a pipe or device in a definitions folder is then a problem, never opened (infosec 3d, L-3).</param>
+/// <param name="openRegular">
+/// Opens a file below a real folder when it is a regular file, following no link out of the folder and never waiting (<see cref="IFileIdentityReader.OpenRegularFile"/>);
+/// a pipe or a device in a definitions folder is then a problem, never waited on (infosec 3d, L-3). Null where there is no such opener.
+/// </param>
 /// <param name="models">
 /// The model aliases the thread's provider lists; an agent's <c>model:</c> that is not one is a problem (feature 0007,
 /// section 1.2; infosec review of 3a, L-1). Null checks nothing.
 /// </param>
-public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegularFile = null, Func<CancellationToken, Task<IReadOnlyCollection<string>>>? models = null) : IDefinitionStore
+public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileOpening>? openRegular = null, Func<CancellationToken, Task<IReadOnlyCollection<string>>>? models = null) : IDefinitionStore
 {
     public const string AgentsFolder = "agents";
     public const string SkillsFolder = "skills";
     public const string WorkflowsFolder = "workflows";
     public const int MaxAgentBytes = 256 * 1024;
     public const int MaxSkillFiles = 200;
+
+    /// <summary>The most folders in a skill: as many as its files, so a folder of folders is not walked for ever.</summary>
+    public const int MaxSkillFolders = 200;
     public const int MaxSkillBytes = 4 * 1024 * 1024;
 
     /// <summary>Why a file whose name is not a definition's name is listed and can't be chosen (infosec L-1, feature 0015).</summary>
     public const string NotANameReason = "The file name isn't lower-case letters, digits and hyphens.";
+
+    /// <summary>
+    /// What an agent is told of a file in the project that is a link, is no regular file, is not in its folder as opened, or cannot be
+    /// read (feature 0038, AC-8): one sentence, as which of them it is may say something of what is elsewhere.
+    /// </summary>
+    internal const string NotSimplyRead = "It, or a file or folder it needs, can't be read or isn't a plain file in its folder.";
+
+    /// <summary>Why a pipe, a device or a folder in a file's place is refused.</summary>
+    internal const string NotRegular = "The file is not a regular file.";
+
+    private const string NotInside = "The file is not inside its folder.";
+    private const string CouldNotBeRead = "The file could not be read.";
 
     /// <summary>The most characters of such a file's name shown: a name's own limit.</summary>
     public const int ShownNameLength = 64;
@@ -88,7 +106,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         if (!FrontMatter.NamePattern().IsMatch(name))
         {
             // Infosec review of 3a, L-2: the name becomes part of a path.
-            return new AgentLoad(null, null, new DefinitionProblem(name, null, "No agent of this name."));
+            return AgentLoad.NotFound(name);
         }
 
         foreach (DefinitionRoot root in roots.Where(root => from is null || root.Kind == from))
@@ -107,7 +125,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             }
         }
 
-        return new AgentLoad(null, null, new DefinitionProblem(name, null, "No agent of this name."));
+        return AgentLoad.NotFound(name);
     }
 
     /// <inheritdoc/>
@@ -260,11 +278,14 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
             }
 
-            byte[] bytes = await ReadFileAsync(file, WorkflowParser.MaxBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
-            workflow = WorkflowParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
+            byte[] bytes = await ReadFileAsync(file, WorkflowParser.MaxBytes, cancellationToken, openRegular, inside: real).ConfigureAwait(false);
+            workflow = OfItsText(() => WorkflowParser.Parse(yaml, Path.GetFileName(file), Decode(bytes)));
             if (WorkflowSupport.FirstNotRun(workflow) is { } notRun)
             {
-                return new WorkflowLoad(null, workflow.Name, workflow.Description, new DefinitionProblem(shown, notRun.Line, WorkflowSupport.Reason(notRun)), NotYet: true);
+                return new WorkflowLoad(null, workflow.Name, workflow.Description, new DefinitionProblem(shown, notRun.Line, WorkflowSupport.Reason(notRun)), NotYet: true)
+                {
+                    Told = ToldOf(root, shown, OfTheFile(notRun.Line, WorkflowSupport.Reason(notRun))),
+                };
             }
 
             IReadOnlyList<DefinitionRoot> agentRoots = AgentRootsFor(root, roots);
@@ -275,7 +296,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 if (agent.Agent is null)
                 {
                     int line = workflow.AllBlocks().OfType<AgentBlock>().First(step => step.Agent == name).Line;
-                    throw new DefinitionFormatException(line, $"The agent {name} cannot be used: {agent.Problem}");
+                    throw new DefinitionFormatException(line, $"The agent {name} cannot be used: {agent.Problem}")
+                    {
+                        Told = agent.Told is string told ? $"The agent {name} cannot be used: {told}" : OutsideTold("agent", name),
+                    };
                 }
 
                 agents.Add(agent.Agent);
@@ -283,13 +307,13 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
             if (WorkflowSupport.HeadlineProblem(workflow, name => agents.FirstOrDefault(agent => agent.Agent.Name == name)?.Agent.Returns) is { } headline)
             {
-                throw new DefinitionFormatException(headline.Line, headline.Message);
+                throw OfTheFile(headline.Line, headline.Message);
             }
 
             // Feature 0035, AC-4: a pull request's body is one field an earlier step returns, or the workflow does not load.
             if (WorkflowSupport.BodyFromProblem(workflow, name => agents.FirstOrDefault(agent => agent.Agent.Name == name)?.Agent.Returns) is { } bodyFrom)
             {
-                throw new DefinitionFormatException(bodyFrom.Line, bodyFrom.Message);
+                throw OfTheFile(bodyFrom.Line, bodyFrom.Message);
             }
 
             (LoadedCommands? commands, Projects.ProjectCommandSet? effective, bool findsCommands) = await CommandsForAsync(roots, workflow, cancellationToken).ConfigureAwait(false);
@@ -299,17 +323,44 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
         catch (DefinitionFormatException exception)
         {
-            return new WorkflowLoad(null, workflow?.Name, workflow?.Description, new DefinitionProblem(shown, exception.Line, exception.Message));
+            return new WorkflowLoad(null, workflow?.Name, workflow?.Description, new DefinitionProblem(shown, exception.Line, exception.Message)) { Told = ToldOf(root, shown, exception) };
         }
-        catch (IOException)
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return WorkflowLoad.Refused(new DefinitionProblem(shown, null, "The file could not be read."));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return WorkflowLoad.Refused(new DefinitionProblem(shown, null, "The file could not be read."));
+            DefinitionFormatException unread = new(null, CouldNotBeRead);
+            return new WorkflowLoad(null, null, null, new DefinitionProblem(shown, null, unread.Message)) { Told = ToldOf(root, shown, unread) };
         }
     }
+
+    /// <summary>
+    /// The problem of a definition in <paramref name="root"/> as an agent may be told it (feature 0038, AC-8): nothing for one outside the
+    /// project; for one in it, the exception's own words for an agent, or when it has none, one sentence that says nothing of why.
+    /// </summary>
+    private static string? ToldOf(DefinitionRoot root, string shown, DefinitionFormatException exception) =>
+        root.Kind != DefinitionRootKind.Project ? null
+            : exception.Told is string told ? new DefinitionProblem(shown, exception.Line, told).ToString()
+            : new DefinitionProblem(shown, null, NotSimplyRead).ToString();
+
+    /// <summary>A problem worded from the file's own text, or from the name and limits alone: an agent may be told it as it is.</summary>
+    private static DefinitionFormatException OfTheFile(int? line, string message) => new(line, message) { Told = message };
+
+    /// <summary>What <paramref name="read"/> makes of one file's text, whose problems quote that text alone, so that an agent may be told them.</summary>
+    private static T OfItsText<T>(Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (DefinitionFormatException exception)
+        {
+            exception.Told ??= exception.Message;
+            throw;
+        }
+    }
+
+    /// <summary>What an agent is told of a definition outside the project that does not load (ADR 0082, point 7): its name, which the project's own file gives.</summary>
+    private static string OutsideTold(string kind, string name) =>
+        $"The {kind} {name}, outside this project, does not load; the user can see why on the Agents and skills screen.";
 
     /// <summary>
     /// The project's commands file when <paramref name="workflow"/> names a project command (feature 0016, section 6; AC-7), from
@@ -340,7 +391,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         // ADR 0064, point 4 (ADR 0058, point 6): with no project, optional or not, a project command is a problem.
         if (roots.FirstOrDefault(root => root.Kind == DefinitionRootKind.Project) is not DefinitionRoot project)
         {
-            throw new DefinitionFormatException(LineOf(named[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{named[0]}, and a thread with no project has no project commands.");
+            throw OfTheFile(LineOf(named[0]), $"Runs {RunBlock.ProjectCommandsPrefix}{named[0]}, and a thread with no project has no project commands.");
         }
 
         string first = named[0];
@@ -352,7 +403,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         catch (DefinitionFormatException exception)
         {
             string where = exception.Line is int line ? string.Create(CultureInfo.InvariantCulture, $"line {line}: ") : string.Empty;
-            throw new DefinitionFormatException(LineOf(first), $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project's .saffron/{CommandsFile.FileName} can't be used: {where}{exception.Message}");
+            string lead = $"Runs {RunBlock.ProjectCommandsPrefix}{first}, and this project's .saffron/{CommandsFile.FileName} can't be used: ";
+            throw new DefinitionFormatException(LineOf(first), $"{lead}{where}{exception.Message}") { Told = exception.Told is string told ? lead + where + told : lead + NotSimplyRead };
         }
 
         Projects.StoredProjectCommands stored = project.StoredCommands ?? Projects.StoredProjectCommands.None;
@@ -363,8 +415,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         if (required.FirstOrDefault(name => !effective.Lines.ContainsKey(name) && !(finds && name == StartingCheck.Command)) is string missing)
         {
             throw commands is null
-                ? new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and this project has no .saffron/{CommandsFile.FileName}.")
-                : new DefinitionFormatException(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
+                ? OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, and this project has no .saffron/{CommandsFile.FileName}.")
+                : OfTheFile(LineOf(missing), $"Runs {RunBlock.ProjectCommandsPrefix}{missing}, which this project's .saffron/{CommandsFile.FileName} doesn't have.");
         }
 
         return (commands, effective, finds);
@@ -385,6 +437,21 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         catch (DefinitionFormatException)
         {
             return null;
+        }
+    }
+
+    /// <summary>Why the commands file in <paramref name="project"/> cannot be used, as an agent may be told it, or null when it can (feature 0038, AC-5 and AC-8).</summary>
+    internal async Task<string?> CommandsProblemAsync(DefinitionRoot project, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        string shown = Shown(project, Path.Combine(project.Path, CommandsFile.FileName));
+        try
+        {
+            return await ReadCommandsAsync(project, cancellationToken).ConfigureAwait(false) is null ? ToldOf(project, shown, new DefinitionFormatException(CouldNotBeRead)) : null;
+        }
+        catch (DefinitionFormatException exception)
+        {
+            return ToldOf(project, shown, exception);
         }
     }
 
@@ -427,21 +494,21 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
             }
 
-            byte[] bytes = await ReadFileAsync(path, CommandsFile.MaxBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
-            return new LoadedCommands(bytes, Hash(bytes), CommandsFile.Parse(yaml, Decode(bytes)));
+            byte[] bytes = await ReadFileAsync(path, CommandsFile.MaxBytes, cancellationToken, openRegular, inside: real).ConfigureAwait(false);
+            return new LoadedCommands(bytes, Hash(bytes), OfItsText(() => CommandsFile.Parse(yaml, Decode(bytes))));
         }
         catch (IOException)
         {
-            throw new DefinitionFormatException(null, "The file could not be read.");
+            throw new DefinitionFormatException(null, CouldNotBeRead);
         }
         catch (UnauthorizedAccessException)
         {
-            throw new DefinitionFormatException(null, "The file could not be read.");
+            throw new DefinitionFormatException(null, CouldNotBeRead);
         }
     }
 
     /// <summary>Whether <paramref name="folder"/> has an entry named <paramref name="name"/>, of any kind; a folder that cannot be read is a problem.</summary>
-    private static bool HasEntry(string folder, string name)
+    internal static bool HasEntry(string folder, string name)
     {
         try
         {
@@ -489,17 +556,21 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
             }
 
-            byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, isRegularFile, inside: agents).ConfigureAwait(false);
-            AgentDefinition agent = AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
+            byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, openRegular, inside: agents).ConfigureAwait(false);
+            AgentDefinition agent = OfItsText(() => AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes)));
             description = agent.Description;
             if (agent.Model is string model && await modelList.ProblemWithAsync(model, cancellationToken).ConfigureAwait(false) is string modelProblem)
             {
                 // Feature 0007, section 1.2 (infosec review of 3a, L-1).
-                throw new DefinitionFormatException(agent.ModelLine, modelProblem);
+                throw OfTheFile(agent.ModelLine, modelProblem);
             }
 
-            AgentParser.CheckWritesReadable(agent);
-            AgentParser.CheckSkillsReadable(agent);
+            OfItsText(() =>
+            {
+                AgentParser.CheckWritesReadable(agent);
+                AgentParser.CheckSkillsReadable(agent);
+                return agent;
+            });
 
             // Infosec review of 3a, M-2: an agent from every project's folder carries only every project's skills, so a
             // repository cannot change what the user's own agent reads. A project's agent finds the project's first.
@@ -508,24 +579,36 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             for (int index = 0; index < agent.Skills.Count; index++)
             {
                 string skill = agent.Skills[index];
-                LoadedSkill? loaded = await LoadSkillAsync(skillRoots, skill, cancellationToken).ConfigureAwait(false);
                 int? line = index < agent.SkillLines.Count ? agent.SkillLines[index] : agent.SkillsLine;
-                skills.Add(loaded ?? throw new DefinitionFormatException(line, $"The skill {skill} is not in this project's or every project's skills."));
+                LoadedSkill? loaded;
+                try
+                {
+                    loaded = await LoadSkillAsync(skillRoots, skill, cancellationToken).ConfigureAwait(false);
+                }
+                catch (DefinitionFormatException exception) when (exception.Data["root"] is not DefinitionRootKind.Project)
+                {
+                    // Feature 0038, AC-8: the skill's own file and line are the app's to show; an agent is told the line that lists it.
+                    exception.Data["told"] = new DefinitionProblem(shown, line, OutsideTold("skill", skill)).ToString();
+                    throw;
+                }
+
+                skills.Add(loaded ?? throw OfTheFile(line, $"The skill {skill} is not in this project's or every project's skills."));
             }
 
             return new AgentLoad(new LoadedAgent(agent, root.Kind, bytes, Hash(bytes), skills), description, null);
         }
         catch (DefinitionFormatException exception)
         {
-            return new AgentLoad(null, description, new DefinitionProblem(exception.Data["file"] as string ?? shown, exception.Line, exception.Message));
+            string named = exception.Data["file"] as string ?? shown;
+            return new AgentLoad(null, description, new DefinitionProblem(named, exception.Line, exception.Message))
+            {
+                Told = root.Kind != DefinitionRootKind.Project ? null : exception.Data["told"] as string ?? ToldOf(root, named, exception),
+            };
         }
-        catch (IOException)
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return new AgentLoad(null, description, new DefinitionProblem(shown, null, "The file could not be read."));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return new AgentLoad(null, description, new DefinitionProblem(shown, null, "The file could not be read."));
+            DefinitionFormatException unread = new(null, CouldNotBeRead);
+            return new AgentLoad(null, description, new DefinitionProblem(shown, null, unread.Message)) { Told = ToldOf(root, shown, unread) };
         }
     }
 
@@ -589,6 +672,45 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
     }
 
+    /// <summary>
+    /// The skill <paramref name="name"/> from <paramref name="root"/> alone, or null when it is not there or cannot be used (feature
+    /// 0038, AC-3: the built-in assistant's skills come only from Saffron's own root).
+    /// </summary>
+    public async Task<LoadedSkill?> LoadSkillFromAsync(DefinitionRoot root, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        try
+        {
+            return await LoadSkillAsync([root], name, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Why the skill <paramref name="name"/> in the project's <paramref name="root"/> cannot be used, as an agent may be told it, or null
+    /// when it can (feature 0038, AC-5 and AC-8): as a thread that lists it would load it, its whole folder.
+    /// </summary>
+    internal async Task<string?> SkillProblemAsync(DefinitionRoot root, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        string shown = Shown(root, Path.Combine(root.Path, SkillsFolder, name, SkillParser.FileName));
+        try
+        {
+            return await LoadSkillAsync([root], name, cancellationToken).ConfigureAwait(false) is null ? ToldOf(root, shown, OfTheFile(null, "No skill of this name.")) : null;
+        }
+        catch (DefinitionFormatException exception)
+        {
+            return ToldOf(root, shown, exception);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return ToldOf(root, shown, new DefinitionFormatException(CouldNotBeRead));
+        }
+    }
+
     private async Task<LoadedSkill?> LoadSkillAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken)
     {
         foreach (DefinitionRoot root in roots)
@@ -608,15 +730,16 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                     throw new DefinitionFormatException(null, "The skill's folder, or a folder on its way, is a symlink.");
                 }
 
-                List<SkillFile> files = await ReadSkillFilesAsync(folder, cancellationToken, isRegularFile, root: root.Path).ConfigureAwait(false);
+                List<SkillFile> files = await ReadSkillFilesAsync(folder, cancellationToken, openRegular, root: root.Path).ConfigureAwait(false);
                 SkillFile skillFile = files.Find(file => file.Path == SkillParser.FileName)
-                    ?? throw new DefinitionFormatException(null, "The skill's folder has no SKILL.md.");
-                SkillDefinition skill = SkillParser.Parse(yaml, name, Decode(skillFile.Bytes));
+                    ?? throw OfTheFile(null, "The skill's folder has no SKILL.md.");
+                SkillDefinition skill = OfItsText(() => SkillParser.Parse(yaml, name, Decode(skillFile.Bytes)));
                 return new LoadedSkill(skill, root.Kind, files, ManifestHash(files));
             }
             catch (DefinitionFormatException exception)
             {
                 exception.Data["file"] = shown;
+                exception.Data["root"] = root.Kind;
                 throw;
             }
         }
@@ -639,7 +762,17 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         FolderPaths.Resolved(root) is string realRoot
         && string.Equals(Path.GetRelativePath(realRoot, real), Path.GetRelativePath(root, folder), StringComparison.Ordinal);
 
-    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null, List<string>? leftOut = null, string? root = null)
+    /// <summary>The folders on the way to a skill's file, <c>a</c> and <c>a/b</c> for <c>a/b/c.md</c>: what it adds to those the skill may have.</summary>
+    internal static IEnumerable<string> FoldersOf(string relative)
+    {
+        for (int slash = relative.IndexOf('/', StringComparison.Ordinal); slash >= 0; slash = relative.IndexOf('/', slash + 1))
+        {
+            yield return relative[..slash];
+        }
+    }
+
+    /// <param name="folders">Given each folder in the skill, an empty one too: those <see cref="MaxSkillFolders"/> counts.</param>
+    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, string, FileOpening>? openRegular = null, List<string>? leftOut = null, string? root = null, List<string>? folders = null)
     {
         // The folder itself is never a link, and its real place is fixed before the walk, so every file is opened inside the
         // folder whose entries were checked (infosec re-check of 3e step 2, M-1 and L-1).
@@ -658,10 +791,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         long total = 0;
         Stack<(string Folder, int Depth)> pending = new([(real, 0)]);
         List<string> found = [];
+        int walked = 0;
         while (pending.TryPop(out (string Folder, int Depth) next))
         {
             foreach (string entry in Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string relative = Path.GetRelativePath(real, entry).Replace(Path.DirectorySeparatorChar, '/');
                 if (SkillFolderFiles.IsLeftOut(Path.GetFileName(entry)))
                 {
@@ -678,9 +813,15 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 {
                     if (next.Depth + 1 > MaxSkillDepth)
                     {
-                        throw new DefinitionFormatException(null, $"The skill has folders more than {MaxSkillDepth} deep.");
+                        throw OfTheFile(null, $"The skill has folders more than {MaxSkillDepth} deep.");
                     }
 
+                    if (++walked > MaxSkillFolders)
+                    {
+                        throw OfTheFile(null, $"The skill has more than {MaxSkillFolders} folders.");
+                    }
+
+                    folders?.Add(relative);
                     pending.Push((entry, next.Depth + 1));
                     continue;
                 }
@@ -688,7 +829,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 found.Add(entry);
                 if (found.Count > MaxSkillFiles)
                 {
-                    throw new DefinitionFormatException(null, $"The skill has more than {MaxSkillFiles} files.");
+                    throw OfTheFile(null, $"The skill has more than {MaxSkillFiles} files.");
                 }
             }
         }
@@ -699,11 +840,11 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         {
             string relative = Path.GetRelativePath(real, entry).Replace(Path.DirectorySeparatorChar, '/');
 
-            byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
+            byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken, openRegular, inside: real).ConfigureAwait(false);
             total += bytes.Length;
             if (total > MaxSkillBytes)
             {
-                throw new DefinitionFormatException(null, $"The skill is larger than {MaxSkillBytes / (1024 * 1024)} MiB.");
+                throw OfTheFile(null, $"The skill is larger than {MaxSkillBytes / (1024 * 1024)} MiB.");
             }
 
             files.Add(new SkillFile(relative, bytes, Hash(bytes)));
@@ -714,36 +855,33 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
     /// <summary>
     /// The file's bytes, at most <paramref name="maxBytes"/>: a link is refused, and so is anything
-    /// <paramref name="isRegularFile"/> says is not a regular file (a pipe would block the read for good; infosec 3c, L-2).
+    /// <paramref name="openRegular"/> does not open as a regular file (a pipe would block the read for good; infosec 3c, L-2):
+    /// it looks at the file it has opened, following no link out of the folder and never waiting, so nothing put in the
+    /// file's place after a look is waited on or read.
     /// The read stops one byte past the limit, so a file that grows after its size was looked at is still refused. With
     /// <paramref name="inside"/>, the file as opened must be inside that folder, both really (infosec 3e, M-1).
     /// </summary>
-    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null, string? inside = null)
+    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken, Func<string, string, FileOpening>? openRegular = null, string? inside = null)
     {
         if (IsLink(file))
         {
             throw new DefinitionFormatException(null, "The file is a symlink.");
         }
 
-        if (isRegularFile is not null && !isRegularFile(file))
-        {
-            throw new DefinitionFormatException(null, "The file is not a regular file.");
-        }
-
-        FileInfo info = new(file);
-        if (info.Length > maxBytes)
-        {
-            throw new DefinitionFormatException(null, $"The file is larger than {maxBytes / 1024} KiB.");
-        }
-
-        await using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous);
+        await using FileStream stream = Opened(file, openRegular, inside);
         if (inside is not null && !SkillFileWriter.OpenedInside(stream.SafeFileHandle, file, inside))
         {
             // A folder on the way was swapped for a link after it was checked (infosec 3e, M-1): the file opened is elsewhere.
-            throw new DefinitionFormatException(null, "The file is not inside its folder.");
+            throw new DefinitionFormatException(null, NotInside);
         }
 
-        byte[] buffer = new byte[Math.Min(maxBytes, (int)Math.Max(info.Length, 0)) + 1];
+        long length = stream.Length;
+        if (length > maxBytes)
+        {
+            throw OfTheFile(null, $"The file is larger than {maxBytes / 1024} KiB.");
+        }
+
+        byte[] buffer = new byte[Math.Min(maxBytes, (int)length) + 1];
         int read = 0;
         while (true)
         {
@@ -751,7 +889,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             {
                 if (buffer.Length > maxBytes)
                 {
-                    throw new DefinitionFormatException(null, $"The file is larger than {maxBytes / 1024} KiB.");
+                    throw OfTheFile(null, $"The file is larger than {maxBytes / 1024} KiB.");
                 }
 
                 Array.Resize(ref buffer, Math.Min(maxBytes + 1, buffer.Length * 2));
@@ -767,6 +905,33 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
 
         return read == buffer.Length ? buffer : buffer[..read];
+    }
+
+    /// <summary>The file open for reading: through <paramref name="openRegular"/> from its real folder, or as any file where there is none.</summary>
+    private static FileStream Opened(string file, Func<string, string, FileOpening>? openRegular, string? inside)
+    {
+        if (openRegular is null)
+        {
+            return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous);
+        }
+
+        string parent = FolderPaths.Resolved(Path.GetDirectoryName(file)!) ?? throw new DirectoryNotFoundException();
+        string from = inside ?? parent;
+        string relative = Path.GetRelativePath(from, Path.Combine(parent, Path.GetFileName(file)));
+        if (Path.IsPathRooted(relative) || relative.Split(Path.DirectorySeparatorChar)[0] == "..")
+        {
+            throw new DefinitionFormatException(null, NotInside);
+        }
+
+        FileOpening opening = openRegular(from, relative);
+        return opening switch
+        {
+            { Handle: { } handle } => new FileStream(handle, FileAccess.Read, bufferSize: 1),
+            { Refusal: FileOpenRefusal.Missing } => throw new FileNotFoundException(),
+            { Refusal: FileOpenRefusal.NotAllowed } => throw new UnauthorizedAccessException(),
+            { Refusal: FileOpenRefusal.Outside } => throw new DefinitionFormatException(null, NotInside),
+            _ => throw new DefinitionFormatException(null, NotRegular),
+        };
     }
 
     internal static string Decode(byte[] bytes)
@@ -857,11 +1022,28 @@ public interface IDefinitionStore
 }
 
 /// <summary>An agent loaded, or why it could not be. <see cref="Description"/> is set when the file was read that far.</summary>
-public sealed record AgentLoad(LoadedAgent? Agent, string? Description, DefinitionProblem? Problem);
+public sealed record AgentLoad(LoadedAgent? Agent, string? Description, DefinitionProblem? Problem)
+{
+    /// <summary>
+    /// The problem as an agent may be told it (feature 0038, AC-8): with nothing from a file outside the project, for an agent of the
+    /// user's own or Saffron's own root that is nothing at all. Null unless the loader says otherwise.
+    /// </summary>
+    public string? Told { get; init; }
+
+    /// <summary>No such agent: the problem quotes only the name it was asked for.</summary>
+    internal static AgentLoad NotFound(string name)
+    {
+        DefinitionProblem problem = new(name, null, "No agent of this name.");
+        return new AgentLoad(null, null, problem) { Told = problem.ToString() };
+    }
+}
 
 /// <summary>A workflow loaded, or why it could not be. <see cref="Title"/> and <see cref="Description"/> are set when the file parsed.</summary>
 /// <param name="NotYet">The file is valid and uses a block this build does not run yet (feature 0013, AC-3).</param>
 public sealed record WorkflowLoad(LoadedWorkflow? Workflow, string? Title, string? Description, DefinitionProblem? Problem, bool NotYet = false)
 {
+    /// <summary>The problem as an agent may be told it (feature 0038, AC-8), as <see cref="AgentLoad.Told"/>. Null unless the loader says otherwise.</summary>
+    public string? Told { get; init; }
+
     public static WorkflowLoad Refused(DefinitionProblem problem) => new(null, null, null, problem);
 }

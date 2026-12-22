@@ -14,6 +14,9 @@ namespace Saffron.Engine.Tests;
 /// </summary>
 public sealed class CommandTests : IAsyncDisposable
 {
+    /// <summary>Issue #31: the host socket a refusal is for, which only the user's row names.</summary>
+    private static readonly HostSocketAtFault HeldSocket = new("/opt/thing/s.sock") { Holder = new SocketHolder("python3", 4242, SocketHolderKind.Program) };
+
     private readonly EngineFixture _fixture = new();
 
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
@@ -225,6 +228,7 @@ public sealed class CommandTests : IAsyncDisposable
         // Infosec N-1 and the round-5 decision on record: the program's name is shown to the user, never sent to the provider.
         _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
         _fixture.CommandSandbox.FailNextSelfTestHeldBy = "python3";
+        _fixture.CommandSandbox.FailNextSelfTestSocket = HeldSocket;
         TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeTurn turn = Running((Command("c1", "echo one"), first));
         (_, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
@@ -235,7 +239,9 @@ public sealed class CommandTests : IAsyncDisposable
 
             reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
             reply.Text.ShouldNotContain("python3");
-            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+            reply.Text.ShouldNotContain(HeldSocket.Name);
+            view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
         }
     }
 
@@ -263,6 +269,7 @@ public sealed class CommandTests : IAsyncDisposable
     {
         _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
         _fixture.CommandSandbox.FailNextStartHeldBy = "python3";
+        _fixture.CommandSandbox.FailNextStartSocket = HeldSocket;
         TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeTurn turn = Running((Command("c1", "echo one"), first));
         (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task)));
@@ -274,7 +281,9 @@ public sealed class CommandTests : IAsyncDisposable
 
             reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
             reply.Text.ShouldNotContain("python3");
-            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+            reply.Text.ShouldNotContain(HeldSocket.Name);
+            view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
+            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
         }
     }
 
@@ -295,7 +304,7 @@ public sealed class CommandTests : IAsyncDisposable
             reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe));
             reply.Text.ShouldNotContain("deep/sub/.git");
             view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git"));
-            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldEndWith("deep/sub/.git");
+            view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldEndWith("'deep/sub/.git'");
         }
     }
 

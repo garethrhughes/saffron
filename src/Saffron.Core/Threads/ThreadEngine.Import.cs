@@ -169,7 +169,7 @@ internal sealed partial class ThreadEngine
         ImportPlan plan;
         try
         {
-            plan = await ClaudeImportPlanner.PlanAsync(yaml, folder, models, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            plan = await ClaudeImportPlanner.PlanAsync(yaml, folder, models, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
@@ -190,13 +190,13 @@ internal sealed partial class ThreadEngine
         List<ImportNotice> notices = [.. plan.Notices];
         foreach (PlannedSkill skill in plan.Skills)
         {
-            ImportAction action = await ImportWriter.DecideAsync(ImportWriter.SkillTarget(root, skill.Name), skill: true, written, cancellationToken).ConfigureAwait(false);
+            ImportAction action = await ImportWriter.DecideAsync(ImportWriter.SkillTarget(root, skill.Name), skill: true, written, projects.RegularFileOpener, cancellationToken).ConfigureAwait(false);
             actions.Add((skill.Name, true, action));
         }
 
         foreach (PlannedAgent agent in plan.Agents)
         {
-            ImportAction action = await ImportWriter.DecideAsync(ImportWriter.AgentTarget(root, agent.Name), skill: false, written, cancellationToken).ConfigureAwait(false);
+            ImportAction action = await ImportWriter.DecideAsync(ImportWriter.AgentTarget(root, agent.Name), skill: false, written, projects.RegularFileOpener, cancellationToken).ConfigureAwait(false);
             actions.Add((agent.Name, false, action));
         }
 
@@ -241,7 +241,7 @@ internal sealed partial class ThreadEngine
 
                 string? replacing = planned.IsUpdate(skill.Name, skill: true) ? writtenHashes.GetValueOrDefault(ImportWriter.SkillTarget(root, skill.Name)) : null;
                 string hash = await ImportWriter.WriteSkillAsync(
-                    root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing, cancellationToken, logger).ConfigureAwait(false);
+                    root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing, projects.RegularFileOpener, cancellationToken, logger).ConfigureAwait(false);
                 ops.Add(new SetImportOrigin(source is null
                     ? new ImportOriginRecord(ImportWriter.SkillTarget(root, skill.Name), OriginSkill, skill.Source, skill.SourceHash, hash, rewrite, now)
                     : new ImportOriginRecord(

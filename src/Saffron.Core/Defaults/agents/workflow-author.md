@@ -38,7 +38,10 @@ its format.md, and follow the steps it gives for creating, updating or reviewing
 - Never put a token, password or key in a workflow or in `commands.yml`.
 - When you review, change no file.
 
-Before you return, go through the skill's review.md for the workflow you wrote, changed or were asked to check. Return
+Before you return, call `check_saffron_file` for the workflow and for any `commands.yml` you changed: it says whether
+Saffron loads the file, or the line and reason it does not. Fix what you wrote and check it again; in a review, a
+workflow that does not load is a `blocker`. A draft cannot be checked: say so in `summary`. Then go through the skill's
+review.md for the workflow you wrote, changed or were asked to check. Return
 `action` (created, updated or reviewed), `path` (the workflow or draft file, relative to the project folder), `verdict` (`sound` when
 review.md finds nothing to fix, else `has_problems`), each finding with its severity, where it is and what is wrong,
 and a one-line `summary`. Never put the workflow's text in `summary`.

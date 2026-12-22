@@ -184,9 +184,18 @@ internal static class SocketWalk
         }
         catch (DecoderFallbackException failure)
         {
-            throw new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure);
+            throw Unusable(path, failure);
         }
 
-        return text.Any(char.IsControl) ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) : text;
+        return text.Any(char.IsControl) ? throw Unusable(path, null) : text;
+    }
+
+    /// <summary>The socket file is named on the user's row (issue #31), as near as its bytes can be drawn.</summary>
+    private static SandboxStartException Unusable(byte[] path, Exception? failure)
+    {
+        HostSocketAtFault fault = new(Encoding.UTF8.GetString(path)) { NameUnusable = true };
+        return failure is null
+            ? new SandboxStartException(SandboxReasons.HostSocketUnsafe) { Socket = fault }
+            : new SandboxStartException(SandboxReasons.HostSocketUnsafe, failure) { Socket = fault };
     }
 }

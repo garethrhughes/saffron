@@ -286,6 +286,15 @@ public interface ITurnHost
         ValueTask.FromResult(new CommandReply(Commands.SandboxMessages.For(Commands.SandboxReasons.UnsupportedPlatform), IsError: true, Allowed: false));
 
     /// <summary>
+    /// Decides a check of one of Saffron's own files (feature 0038, ADR 0082) as <see cref="RequestPermissionAsync"/> decides a read, and,
+    /// when it is allowed, answers whether Saffron would load the file at <paramref name="path"/>, in the words for the agent.
+    /// Cancelled when the runtime stops waiting or the turn stops. A host with no check refuses it.
+    /// </summary>
+    /// <param name="path">As the agent gave it; which paths are taken is Core's to say.</param>
+    ValueTask<CommandReply> CheckFileAsync(PermissionRequest request, string path, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new CommandReply(Permissions.PermissionMessages.NotGranted, IsError: true, Allowed: false));
+
+    /// <summary>
     /// Issue #2: the absolute paths of the empty stubs the runtime makes in the working folder as it starts, each absent
     /// before this turn. While one is still an empty regular file, the turn's commands' git does not list it. Called once,
     /// before the runtime starts; a later call replaces the list. A host with no command runner ignores it.
@@ -296,7 +305,7 @@ public interface ITurnHost
 }
 
 /// <summary>
-/// What a command call answers the agent (feature 0006, section 3.3). <paramref name="IsError"/>: the call failed (refused,
+/// What a command call, or a file check (feature 0038), answers the agent (feature 0006, section 3.3). <paramref name="IsError"/>: the call failed (refused,
 /// non-zero exit, timed out, the sandbox could not start). <paramref name="Allowed"/>: Saffron decided to run it, which the
 /// adapter's tripwire holds a successful result against.
 /// </summary>

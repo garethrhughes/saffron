@@ -225,7 +225,7 @@ public sealed class AdapterFixture : IDisposable
 
     /// <summary>
     /// A recorded 2b line made into what the CLI writes under contract 9 (feature 0006, section 3.6; C-3 recorded the shape
-    /// with CLI 2.1.334): the bridge's <c>run</c> where the CLI's own Bash was, in the init's list and in each tool use.
+    /// with CLI 2.1.334): the bridge's <c>run</c> where the CLI's own Bash was, in the init's list and in each tool use; and, from contract 13, its file check.
     /// </summary>
     public static string AsContract9(string line)
     {
@@ -236,7 +236,7 @@ public sealed class AdapterFixture : IDisposable
         }
 
         JsonObject init = JsonNode.Parse(line)!.AsObject();
-        init["tools"] = new JsonArray([.. init["tools"]!.AsArray().Select(tool => (JsonNode)JsonValue.Create(tool!.GetValue<string>() == "Bash" ? SpawnContract.RunTool : tool.GetValue<string>())!)]);
+        init["tools"] = new JsonArray([.. init["tools"]!.AsArray().Select(tool => (JsonNode)JsonValue.Create(tool!.GetValue<string>() == "Bash" ? SpawnContract.RunTool : tool.GetValue<string>())!), JsonValue.Create(SpawnContract.CheckTool)!]);
         return init.ToJsonString();
     }
 
@@ -273,6 +273,7 @@ public sealed class AdapterFixture : IDisposable
             string input = use.InputJson.Replace("\\ud83d", "\\uFFFD", StringComparison.Ordinal);
             yield return use.Name == SpawnContract.RunTool
                 ? ("run", input, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
+                : use.Name == SpawnContract.CheckTool ? ("check_saffron_file", input, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
                 : ("approve", $$"""{"tool_name":{{JsonSerializer.Serialize(use.Name)}},"input":{{input}},"tool_use_id":{{JsonSerializer.Serialize(use.Id)}}}""", null);
         }
     }

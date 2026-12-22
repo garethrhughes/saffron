@@ -107,9 +107,9 @@ public sealed class ScriptedProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        if (request.GrantedTools.Count > 0 && !request.GrantedTools.ToHashSet(StringComparer.Ordinal).SetEquals(ScratchpadPolicy.Tools))
+        if (request.GrantedTools.Count > 0 && !request.GrantedTools.Where(tool => tool != ScratchpadPolicy.CheckTool).ToHashSet(StringComparer.Ordinal).SetEquals(ScratchpadPolicy.Tools))
         {
-            throw new NotSupportedException("The scripted provider accepts no tools or exactly the Scratchpad's.");
+            throw new NotSupportedException("The scripted provider accepts no tools or exactly the Scratchpad's, with or without the file check.");
         }
 
         return PlayAsync(request, host, cancellationToken);

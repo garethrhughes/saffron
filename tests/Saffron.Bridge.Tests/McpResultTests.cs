@@ -54,6 +54,20 @@ public sealed class McpResultTests
         tool["description"]!.GetValue<string>().ShouldContain("There is no network");
     }
 
+    /// <summary>Feature 0038, AC-5: one path in, and what the answer is worth said in the description.</summary>
+    [Fact]
+    public void The_third_tool_is_check_saffron_file_with_one_required_path()
+    {
+        string json = JsonSerializer.Serialize(McpResults.ToolsList(Server), McpJsonContext.Default.ToolsListResult);
+        JsonObject tool = JsonNode.Parse(json)!["tools"]!.AsArray()[2]!.AsObject();
+
+        tool["name"]!.GetValue<string>().ShouldBe(McpResults.CheckTool);
+        tool["inputSchema"]!["properties"]!.AsObject().Select(pair => pair.Key + ":" + pair.Value!["type"]).ShouldBe(["path:string"]);
+        tool["inputSchema"]!["required"]!.ToJsonString().ShouldBe("""["path"]""");
+        tool["description"]!.GetValue<string>().ShouldContain("Changes nothing");
+        McpResults.IsTool("check_saffron_file").ShouldBeTrue();
+    }
+
     [Fact]
     public void The_run_tool_says_a_command_may_ask_for_the_network_with_a_reason_the_user_approves_each_time()
     {

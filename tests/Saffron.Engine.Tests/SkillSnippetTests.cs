@@ -8,11 +8,12 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// Issue #41 (feature 0019, AC-6): every YAML snippet in the shipped skill and in the shipped agents' text is found here, not
+/// Issue #41 (feature 0019, AC-6; feature 0038, AC-1): every YAML snippet in the shipped skills and in the shipped agents' text is found here, not
 /// listed, and loaded by Saffron's own <see cref="DefinitionStore"/> from a project's folder, with Saffron's shipped agents.
 /// <list type="bullet">
 /// <item>A fence, and a file in <c>examples/</c>, is a whole file: a workflow, a <c>commands.yml</c> when its first line
-/// starts <c># .saffron/commands.yml</c>, or, labelled <c>markdown</c>, an agent.</item>
+/// starts <c># .saffron/commands.yml</c>, or, labelled <c>markdown</c>, an agent, or a skill when its second line is
+/// <c># .saffron/skills/&lt;name&gt;/SKILL.md</c>.</item>
 /// <item>One Saffron refuses says so in its first line, <c># Refused: </c> and the reason Saffron gives.</item>
 /// <item>A fragment is in the text, in backticks: a <c>key: value</c>, a condition or a quoted value. It is put into the
 /// smallest file for its key. One that comes straight after "not" or "never" is a mistake (<see cref="Mistakes"/>).</item>
@@ -98,6 +99,8 @@ public sealed partial class SkillSnippetTests : IDisposable
     [InlineData("", "name: A\n", "labelled \"\"")]
     [InlineData("markdown", "---\nname: a\ndescription: A.\ntools: [Write]\n---\n\nWrite.\n", "add Read to tools")]
     [InlineData("markdown", "Some words.\n", "front matter")]
+    [InlineData("markdown", "---\n# .saffron/skills/notes/SKILL.md\nname: note\ndescription: A.\n---\n", "is not the folder's name, notes")]
+    [InlineData("markdown", "---\n# .saffron/skills/notes/SKILL.md\nname: notes\ndescription: A.\ntools: [Read]\n---\n", "Unknown key tools")]
     [InlineData(Fragment, "optional: maybe", "optional")]
     [InlineData(Fragment, "on_exhausted: stop", "on_exhausted is ask, fail or continue.")]
     [InlineData(Fragment, "{ from: tasks }", "from is task.")]
@@ -134,10 +137,10 @@ public sealed partial class SkillSnippetTests : IDisposable
     {
         // A fragment whose shape is broken ("a.b = 0", "a is skiped", "Optional: true") is no longer seen as one, so only the count tells.
         Dictionary<string, int> counts = Directory.GetFiles(Shipped, "*.md", SearchOption.AllDirectories)
-            .Select(file => (File: Path.GetFileName(file), Count: Find(Path.GetFileName(file), File.ReadAllText(file)).Count(snippet => snippet.Language == Fragment)))
+            .Select(file => (File: Named(file), Count: Find(Named(file), File.ReadAllText(file)).Count(snippet => snippet.Language == Fragment)))
             .Where(file => file.Count > 0).ToDictionary(file => file.File, file => file.Count);
 
-        counts.ShouldBe(new Dictionary<string, int> { ["SKILL.md"] = 2, ["format.md"] = 17, ["review.md"] = 11 }, ignoreOrder: true,
+        counts.ShouldBe(new Dictionary<string, int> { ["skills/saffron-workflows/SKILL.md"] = 2, ["skills/saffron-workflows/format.md"] = 17, ["skills/saffron-workflows/review.md"] = 11 }, ignoreOrder: true,
             "Fewer: a fragment may be misspelt and no longer checked. If you added or removed one on purpose, update its file's number here.");
     }
 
@@ -156,7 +159,10 @@ public sealed partial class SkillSnippetTests : IDisposable
 
     private static IEnumerable<Snippet> AllSnippets() =>
         Directory.GetFiles(Path.Combine(Skill, "examples")).Select(file => new Snippet("examples/" + Path.GetFileName(file), Example, File.ReadAllText(file)))
-            .Concat(Directory.GetFiles(Shipped, "*.md", SearchOption.AllDirectories).SelectMany(file => Find(Path.GetFileName(file), File.ReadAllText(file))));
+            .Concat(Directory.GetFiles(Shipped, "*.md", SearchOption.AllDirectories).SelectMany(file => Find(Named(file), File.ReadAllText(file))));
+
+    /// <summary>A shipped file by its path in Saffron's root: both skills have a SKILL.md.</summary>
+    private static string Named(string file) => Path.GetRelativePath(Shipped, file).Replace(Path.DirectorySeparatorChar, '/');
 
     /// <summary>Every fence of <paramref name="text"/>, then every fragment outside them.</summary>
     private static List<Snippet> Find(string file, string text)
@@ -204,6 +210,8 @@ public sealed partial class SkillSnippetTests : IDisposable
                 return await FragmentProblemAsync(text, commands);
             case Unfenced:
                 return "A workflow's YAML with no fence; put it in one labelled yaml.";
+            case "markdown" when SkillMark().Match(text) is { Success: true } skill:
+                return await SkillProblemAsync(skill.Groups[1].Value, text);
             case "markdown":
                 return await AgentProblemAsync(text);
             case "yaml" or Example when text.StartsWith(CommandsMark, StringComparison.Ordinal):
@@ -237,6 +245,13 @@ public sealed partial class SkillSnippetTests : IDisposable
         string name = AgentName().Match(text) is { Success: true } match ? match.Groups[1].Value : "agent";
         Write(DefinitionStore.AgentsFolder, name + ".md", text);
         return (await new DefinitionStore(Yaml).LoadAgentAsync(Roots, name, TestContext.Current.CancellationToken)).Problem?.Reason;
+    }
+
+    /// <summary>Loads a skill as an agent that carries it does.</summary>
+    private async Task<string?> SkillProblemAsync(string name, string text)
+    {
+        Write(Path.Combine(DefinitionStore.SkillsFolder, name), SkillParser.FileName, text);
+        return await AgentProblemAsync($"---\nname: agent\ndescription: A.\ntools: [Read]\nskills: [{name}]\n---\n\nRead.\n");
     }
 
     private async Task<string?> WorkflowProblemAsync(string text, string commands)
@@ -337,6 +352,9 @@ public sealed partial class SkillSnippetTests : IDisposable
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Space();
+
+    [GeneratedRegex(@"^---\n# \.saffron/skills/([a-z0-9-]+)/SKILL\.md\n", RegexOptions.CultureInvariant)]
+    private static partial Regex SkillMark();
 
     [GeneratedRegex(@"^name: (\S+)$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex AgentName();

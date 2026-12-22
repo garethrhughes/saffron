@@ -419,10 +419,41 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 return null;
             }
 
-            (Dictionary<string, List<DefinitionFileCopy>> bySkill, bool skillFileMissing) = ReadSkillFiles(connection, threadId);
+            (Dictionary<string, List<DefinitionFileCopy>> bySkill, bool skillFileMissing, _) = ReadSkillFiles(connection, threadId);
             return (ThreadCopyRecord?)new ThreadCopyRecord(
                 threadId, found.Name, found.Root, found.File,
                 [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], found.Missing, skillFileMissing);
+        },
+        cancellationToken);
+
+    public Task<IReadOnlyList<SkillCopyRecord>> ReadAssistantSkillsAsync(string threadId, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand definitions = connection.CreateCommand();
+            definitions.CommandText = "SELECT kind, name, root, hash FROM thread_definition WHERE thread_id = $thread AND kind IN ('agent', 'skill') ORDER BY position";
+            definitions.Parameters.AddWithValue("$thread", threadId);
+            List<(string Name, string Root, string Hash)> skills = [];
+            using (SqliteDataReader reader = definitions.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    if (reader.GetString(0) == "agent")
+                    {
+                        return (IReadOnlyList<SkillCopyRecord>)[];
+                    }
+
+                    skills.Add((reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+                }
+            }
+
+            if (skills.Count == 0 || IsWorkflowThread(connection, threadId))
+            {
+                return [];
+            }
+
+            (Dictionary<string, List<DefinitionFileCopy>> bySkill, _, HashSet<string> lost) = ReadSkillFiles(connection, threadId);
+            return [.. skills.Where(skill => !lost.Contains(skill.Name) && bySkill.ContainsKey(skill.Name))
+                .Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill[skill.Name]))];
         },
         cancellationToken);
 
@@ -585,7 +616,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 }
             }
 
-            (Dictionary<string, List<DefinitionFileCopy>> bySkill, bool skillFileMissing) = ReadSkillFiles(connection, threadId);
+            (Dictionary<string, List<DefinitionFileCopy>> bySkill, bool skillFileMissing, _) = ReadSkillFiles(connection, threadId);
             missing |= skillFileMissing;
             using SqliteCommand sessions = connection.CreateCommand();
             sessions.CommandText = "SELECT step_id, handle FROM thread_step_session WHERE thread_id = $thread";
@@ -618,16 +649,16 @@ public sealed partial class SqliteThreadStore : IThreadStore
     }
 
     /// <summary>
-    /// Each copied skill's files, and whether any file's content row is gone. Such a file is kept with empty bytes, never
-    /// dropped (infosec, review 0001 fixes, L-2), so the copy reads as one that cannot be read.
+    /// Each copied skill's files, whether any file's content row is gone, and the skills it is gone from. Such a file is kept
+    /// with empty bytes, never dropped (infosec, review 0001 fixes, L-2), so the copy reads as one that cannot be read.
     /// </summary>
-    private static (Dictionary<string, List<DefinitionFileCopy>> BySkill, bool Missing) ReadSkillFiles(SqliteConnection connection, string threadId)
+    private static (Dictionary<string, List<DefinitionFileCopy>> BySkill, bool Missing, HashSet<string> Lost) ReadSkillFiles(SqliteConnection connection, string threadId)
     {
         using SqliteCommand files = connection.CreateCommand();
         files.CommandText = "SELECT f.skill, f.path, f.hash, c.bytes FROM thread_definition_file f LEFT JOIN definition_content c ON c.hash = f.hash WHERE f.thread_id = $thread ORDER BY f.skill, f.path";
         files.Parameters.AddWithValue("$thread", threadId);
         Dictionary<string, List<DefinitionFileCopy>> bySkill = new(StringComparer.Ordinal);
-        bool missing = false;
+        HashSet<string> lost = new(StringComparer.Ordinal);
         using SqliteDataReader reader = files.ExecuteReader();
         while (reader.Read())
         {
@@ -638,11 +669,15 @@ public sealed partial class SqliteThreadStore : IThreadStore
             }
 
             bool fileMissing = reader.IsDBNull(3);
-            missing |= fileMissing;
+            if (fileMissing)
+            {
+                lost.Add(skill);
+            }
+
             list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), fileMissing ? Array.Empty<byte>() : (byte[])reader.GetValue(3)));
         }
 
-        return (bySkill, missing);
+        return (bySkill, lost.Count > 0, lost);
     }
 
     public async ValueTask DisposeAsync()
@@ -1091,6 +1126,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'agent', $b, $c, $d, 0)",
                     copy.ThreadId, copy.AgentName, copy.AgentRoot, copy.AgentFile.Hash);
                 InsertSkills(transaction, copy.ThreadId, copy.Skills);
+                break;
+            case InsertAssistantSkills { ThreadId: var assistantThread, Skills: var assistantSkills }:
+                InsertSkills(transaction, assistantThread, assistantSkills);
                 break;
             case InsertThreadCommands { ThreadId: var commandsThread, File: var commandsFile }:
                 InsertContent(transaction, commandsFile);

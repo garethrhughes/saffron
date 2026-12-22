@@ -27,25 +27,38 @@ public sealed class SpawnContractTests : IDisposable
 
     /// <summary>The policy (feature 0003, section 3.3, as slice 2e changes it: feature 0006, section 3.6) for the fixture's paths, byte for byte: no sandbox keys, no Bash, the bridge's run allowed.</summary>
     public const string Policy2b =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run","mcp__saffron-bridge__check_saffron_file"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     /// <summary>Feature 0004, section 5.5: a worktree's policy, byte for byte: the project rules. From slice 2e its git folders are read-only in Saffron's sandbox, not in the CLI's.</summary>
     public const string PolicyWorktree =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run","mcp__saffron-bridge__check_saffron_file"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     /// <summary>Feature 0004, section 5.5: a checkout's policy with a tree hooks folder (section 5.4), byte for byte.</summary>
     public const string PolicyCheckout =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.husky/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run","mcp__saffron-bridge__check_saffron_file"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.husky/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     /// <summary>Feature 0004, section 5.5: a checkout of a folder that is not a repository.</summary>
     public const string PolicyNotRepository =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run","mcp__saffron-bridge__check_saffron_file"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     /// <summary>The inline <c>--mcp-config</c> (section 3.2), byte for byte.</summary>
     public const string McpConfig =
         """{"mcpServers":{"saffron-bridge":{"type":"stdio","command":"/opt/saffron-fixture/app/saffron-bridge","args":["serve","--progress-seconds","60"],"timeout":2147483647}}}""";
 
     /// <summary>Feature 0003, section 3.2: the bridge, the prompt tool, the six tools and the 2b policy; no --permission-prompts.</summary>
+    /// <summary>A tool of the CLI's own with the name Core gives one of Saffron's is not it: its name on Core's side is one no turn is granted.</summary>
+    [Theory]
+    [InlineData("Bash")]
+    [InlineData("Check")]
+    public void A_tool_of_the_clis_own_never_passes_as_saffrons(string cliName)
+    {
+        SpawnContract.GrantedTools.ShouldContain(cliName);
+
+        SpawnContract.CoreName(cliName).ShouldBe(cliName + " (CLI)");
+        SpawnContract.GrantedTools.ShouldNotContain(SpawnContract.CoreName(cliName));
+        SpawnContract.KnownTools.ShouldContain(SpawnContract.CoreName(cliName));
+    }
+
     [Fact]
     public async Task Arguments_are_exactly_the_2b_contract()
     {
@@ -76,8 +89,8 @@ public sealed class SpawnContractTests : IDisposable
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
         start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(12);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(12);
+        SpawnContract.Version.ShouldBe(13);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(13);
     }
 
     [Fact]
@@ -171,7 +184,7 @@ public sealed class SpawnContractTests : IDisposable
         {
             System.Text.Json.Nodes.JsonNode policy = System.Text.Json.Nodes.JsonNode.Parse(SpawnContract.Policy(new PolicyPaths("/d", "/h/.claude", "/w", kind, [])))!;
             policy["permissions"]!["deny"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldContain("Bash", customMessage: kind.ToString());
-            policy["permissions"]!["allow"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldBe(["mcp__saffron-bridge__run"], customMessage: kind.ToString());
+            policy["permissions"]!["allow"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldBe(["mcp__saffron-bridge__run", "mcp__saffron-bridge__check_saffron_file"], customMessage: kind.ToString());
             policy["permissions"]!["ask"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldNotContain("Bash", customMessage: kind.ToString());
             policy.AsObject().ContainsKey("sandbox").ShouldBeFalse(kind.ToString());
         }
@@ -198,7 +211,7 @@ public sealed class SpawnContractTests : IDisposable
     {
         _fixture.EnqueueBridged(Recorded.Lines("tools"));
 
-        await _fixture.RunAsync(_fixture.Request(tools: ["Bash", "Write", "Edit", "Glob", "Grep", "Read"]));
+        await _fixture.RunAsync(_fixture.Request(tools: ["Check", "Bash", "Write", "Edit", "Glob", "Grep", "Read"]));
 
         List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
         arguments[arguments.IndexOf("--tools") + 1].ShouldBe("Read,Grep,Glob,Edit,Write");
@@ -555,7 +568,9 @@ public sealed class SpawnContractTests : IDisposable
     [InlineData("read,grep,glob,edit,write")]
     [InlineData("Read,Grep,Glob,Edit,NotebookEdit")]
     [InlineData("mcp__saffron-bridge__run")]
-    public void A_turn_that_grants_anything_but_a_subset_of_the_six_is_refused_before_anything_is_started(string tools)
+    [InlineData("mcp__saffron-bridge__check_saffron_file")]
+    [InlineData("Read,Check,Check")]
+    public void A_turn_that_grants_anything_but_a_subset_of_the_known_tools_is_refused_before_anything_is_started(string tools)
     {
         Should.Throw<NotSupportedException>(() => _fixture.Provider.StreamAsync(_fixture.Request(tools: tools.Split(',')), _fixture.Host, TestContext.Current.CancellationToken));
 
@@ -588,6 +603,21 @@ public sealed class SpawnContractTests : IDisposable
         SpawnContract.CliToolsFor(["Bash"]).ShouldBe([SpawnContract.RunTool]);
     }
 
+    /// <summary>Contract 13 (feature 0038, AC-6 and AC-14): the check tool is allowed by name for a turn granted it, and denied by name for any other.</summary>
+    [Theory]
+    [InlineData(new[] { "Read", "Check" }, new[] { "mcp__saffron-bridge__check_saffron_file" }, new[] { "Read", "mcp__saffron-bridge__check_saffron_file" })]
+    [InlineData(new[] { "Read", "Bash", "Check" }, new[] { "mcp__saffron-bridge__run", "mcp__saffron-bridge__check_saffron_file" }, new[] { "Read", "mcp__saffron-bridge__run", "mcp__saffron-bridge__check_saffron_file" })]
+    [InlineData(new[] { "Read", "Bash" }, new[] { "mcp__saffron-bridge__run" }, new[] { "Read", "mcp__saffron-bridge__run" })]
+    [InlineData(new[] { "Read" }, new string[0], new[] { "Read" })]
+    public void The_check_tool_is_listed_and_allowed_only_for_a_turn_granted_it(string[] granted, string[] allowed, string[] listed)
+    {
+        System.Text.Json.Nodes.JsonNode policy = System.Text.Json.Nodes.JsonNode.Parse(SpawnContract.Policy(new PolicyPaths("/d", "/h/.claude", "/w"), granted))!["permissions"]!;
+
+        policy["allow"]!.AsArray().Select(node => (string)node!).ShouldBe(allowed);
+        policy["deny"]!.AsArray().Select(node => (string)node!).Contains(SpawnContract.CheckTool).ShouldBe(!granted.Contains("Check"));
+        SpawnContract.CliToolsFor(granted).ShouldBe(listed);
+    }
+
     [Fact]
     public void A_text_only_agent_gets_its_instructions_and_no_skills_folder()
     {
@@ -603,7 +633,7 @@ public sealed class SpawnContractTests : IDisposable
     {
         PolicyPaths paths = new("/d", "/h/.claude", "/w");
 
-        SpawnContract.Policy(paths, ["Bash", "Write", "Edit", "Glob", "Grep", "Read"]).ShouldBe(SpawnContract.Policy(paths));
+        SpawnContract.Policy(paths, ["Check", "Bash", "Write", "Edit", "Glob", "Grep", "Read"]).ShouldBe(SpawnContract.Policy(paths));
     }
 
     [Fact]

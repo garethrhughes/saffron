@@ -8,6 +8,7 @@ rule "UI code never touches the filesystem, git, child processes or the network"
 **Amended by:** [0024](0024-bridge-and-hub-protocol.md) (refines the bridge and hub: AOT bridge,
 per-user socket per data folder, peer checks, a capability spent at claim, failing closed; pending
 review)
+**Amended by:** [0082](0082-the-assistant-knows-saffrons-own-files.md) (a third bridge tool, `check_saffron_file`)
 **Noted:** [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md), point 5, as built in
 [feature 0025](../features/0025-registries-through-saffrons-proxy.md): a command's registry proxy is a Unix socket Saffron
 makes for each run (mode 0600, in the hub's own folder, removed when the run ends), bound into that run's sandbox. Still

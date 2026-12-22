@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Definitions.Import;
+using Saffron.Engine.Testing;
 using Saffron.Yaml;
 using Shouldly;
 using Xunit;
@@ -168,7 +169,10 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         Write("agents/developer.md", Agent("developer"));
         string pipe = Write("agents/reviewer.md", Agent("reviewer"));
 
-        ImportPlan plan = await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet"], Token, path => path != pipe);
+        FakeFileIdentityReader files = new();
+        files.NotRegular(pipe);
+
+        ImportPlan plan = await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet"], Token, files.OpenRegularFile);
 
         plan.Agents.Select(agent => agent.Name).ShouldBe(["developer"]);
         plan.Notices.ShouldContain(notice => notice.Kind == ImportNoticeKind.Problem && notice.Name == "reviewer" && notice.Detail!.Contains("not a regular file"));
@@ -193,8 +197,8 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         Directory.GetFiles(Path.Combine(target, "agents")).Length.ShouldBe(1);
 
         Write("target/skills/ci-local/SKILL.md", "mine");
-        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: null, Token));
-        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", Token));
+        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: null, openRegular: null, Token));
+        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", openRegular: null, Token));
         File.ReadAllText(Path.Combine(target, "skills", "ci-local", "SKILL.md")).ShouldBe("mine");
         Directory.GetFileSystemEntries(Path.Combine(target, "skills")).Length.ShouldBe(1);
     }
@@ -223,6 +227,25 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         (await PlanAsync()).Skills.ShouldHaveSingleItem().Files.Select(file => file.Path).ShouldContain("rules/1/2/3/4/5/6/7/deep.md");
     }
 
+    /// <summary>The two folders become one skill, whose folders are counted together: 49 pairs in each are 198, 50 are 202.</summary>
+    [Theory]
+    [InlineData(49, true)]
+    [InlineData(50, false)]
+    public async Task Shared_folders_are_counted_for_the_skill_made_of_both(int pairs, bool planned)
+    {
+        Write("agents/developer.md", Agent("developer"));
+        for (int index = 0; index < pairs; index++)
+        {
+            Write($"rules/a{index}/b/f.md", "x");
+            Write($"templates/a{index}/b/f.md", "x");
+        }
+
+        ImportPlan plan = await PlanAsync();
+
+        (plan.Skills.Count > 0).ShouldBe(planned);
+        plan.Notices.Contains(new ImportNotice(ImportNoticeKind.Problem, ClaudeFormat.SharedSkill, "RULES.md, rules/, templates/: The skill has more than 200 folders.")).ShouldBe(!planned);
+    }
+
     [Fact]
     public async Task The_fingerprint_changes_when_the_providers_models_do()
     {
@@ -249,7 +272,7 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         try
         {
             await Should.ThrowAsync<UnauthorizedAccessException>(
-                () => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "its-hash", Token));
+                () => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "its-hash", openRegular: null, Token));
 
             File.ReadAllText(Path.Combine(skill, "SKILL.md")).ShouldBe("mine");
             Directory.GetFileSystemEntries(Path.Combine(target, "skills")).Select(Path.GetFileName).ShouldBe(["ci-local"]);
@@ -273,7 +296,7 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         EventLogger logger = new();
 
         IOException thrown = await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(
-            target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", Token, logger,
+            target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", openRegular: null, Token, logger,
             putBack: (_, _) => throw new IOException("The put-back failed.")));
         ImportWriter.SweepLeftovers(target);
 

@@ -17,6 +17,9 @@ namespace Saffron.Engine.Tests;
 /// </summary>
 public sealed class RunStepTests : IAsyncDisposable
 {
+    /// <summary>Issue #31: the host socket a refusal is for, which only the user's row names.</summary>
+    private static readonly HostSocketAtFault HeldSocket = new("/opt/thing/s.sock") { Holder = new SocketHolder("python3", 4242, SocketHolderKind.Program) };
+
     private const string Task = "Make the tests pass";
     private const string Built = """{"summary":"Made it."}""";
     private const string Command = "printf 'runcanary-out\\n'; exit 3";
@@ -256,10 +259,12 @@ public sealed class RunStepTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Approval is not null);
         _fixture.CommandSandbox.FailNextStart = SandboxReasons.HostSocketUnsafe;
         _fixture.CommandSandbox.FailNextStartHeldBy = "python3";
+        _fixture.CommandSandbox.FailNextStartSocket = HeldSocket;
         (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Failed);
 
-        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
+        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
     }
 
@@ -271,6 +276,7 @@ public sealed class RunStepTests : IAsyncDisposable
         WriteFlow("printf 'never\\n'");
         _fixture.CommandSandbox.FailNextSelfTest = SandboxReasons.HostSocketUnsafe;
         _fixture.CommandSandbox.FailNextSelfTestHeldBy = "python3";
+        _fixture.CommandSandbox.FailNextSelfTestSocket = HeldSocket;
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId thread = await StartAsync();
@@ -278,7 +284,8 @@ public sealed class RunStepTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Failed);
 
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
-        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3"));
+        view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
+        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
     }
 
     [Fact]

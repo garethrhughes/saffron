@@ -53,7 +53,7 @@ public static class RunSentences
         // Issue #48. Provisional: no frame draws it.
         SendBlock.WorktreeHooks => "A git hook (hook.<name>.command) is set in this project's folder or its repository's own settings, or runs something in that folder, so Saffron made no worktree. Set it in a git settings file of yours outside the project, and keep what it runs outside too, or choose My checkout. Your text is kept.",
         SendBlock.WorktreeFilters => "A filter in your git configuration (filter.<name>.smudge), or the core.sshCommand or core.askPass it may use, is somewhere an agent could change it, or takes its code from there, so Saffron made no worktree. Use a script outside the project instead (for python -m, add -P or -I), or choose My checkout. Your text is kept.",
-        SendBlock.WorktreeSettings => "Your git settings file, or a file it includes, is in this project, where an agent could change it, so Saffron made no worktree. Choose My checkout for this thread. Your text is kept.",
+        SendBlock.WorktreeSettings => "Your git settings file, or a file it includes, is in this project, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/). So Saffron made no worktree. Choose My checkout for this thread, or, if the file is outside the project, write its path in full. Your text is kept.",
         SendBlock.WorktreeProgramLeftOut => "Git couldn't find a program a filter runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. No worktree was made. Install it outside the project, or give the full path of one that is. Your text is kept.",
         SendBlock.BaseBranchGone => "That base branch no longer exists. Choose another one.",
         SendBlock.IsolationNotChecked => $"Saffron hasn't yet checked that {words.Runtime} ignores a project's own settings. See Providers in Settings.",
@@ -418,6 +418,16 @@ public static class RunSentences
         _ => ToolStatus(status),
     };
 
+    /// <summary>
+    /// Feature 0038, AC-10 (PLACEHOLDER words): a finished check of one of Saffron's own files says what it found in place of "done".
+    /// </summary>
+    public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision, FileCheckResult check) => (status, check) switch
+    {
+        (ToolCallStatus.Succeeded, FileCheckResult.Loads) => "loads",
+        (ToolCallStatus.Succeeded, FileCheckResult.DoesNotLoad) => "doesn't load",
+        _ => ToolStatus(status, decision),
+    };
+
     /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
     public const string ApprovalTitle = "The agent wants to run a command";
 
@@ -584,11 +594,18 @@ public static class RunSentences
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
 
     /// <summary>A tool row's accessible name, "{tool} {target}, {status}", with the status word as drawn.</summary>
-    public static string ToolRowName(string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None) =>
-        $"{tool} {target}, {ToolStatus(status, decision)}";
+    public static string ToolRowName(
+        string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None, FileCheckResult check = FileCheckResult.None) =>
+        $"{tool} {target}, {ToolStatus(status, decision, check)}";
 
     /// <summary>Feature 0022, AC-4: what an open command row's name ends with.</summary>
     public const string OutputShown = "output shown";
+
+    /// <summary>PLACEHOLDER wording (issue #31): as <see cref="OutputShown"/>, for a command that was not run, whose open row says why.</summary>
+    public const string ReasonShown = "reason shown";
+
+    /// <summary>PLACEHOLDER wording (issue #31): as <see cref="OutputOf"/>, for a command that was not run.</summary>
+    public static string WhyNotRun(string target) => $"Why {target} was not run";
 
     /// <summary>The opened output's name, one text region in the accessible tree (feature 0022, AC-4).</summary>
     public static string OutputOf(string target) => $"Output of {target}";

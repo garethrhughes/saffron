@@ -94,7 +94,7 @@ internal static class SkillFolderFiles
     /// is entered, and each file is read inside that real folder, so a folder swapped for a link while the skill is listed
     /// shows nothing of where it leads (infosec 0015, L-1). Throws only when the skill's own folder cannot be read.
     /// </summary>
-    public static async Task<List<SkillFileRow>> ListAsync(string folder, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+    public static async Task<List<SkillFileRow>> ListAsync(string folder, Func<string, string, FileOpening>? openRegular, CancellationToken cancellationToken)
     {
         string real = FolderPaths.Resolved(folder) ?? throw new IOException("The skill's folder cannot be resolved.");
         string inside = Path.TrimEndingDirectorySeparator(real) + Path.DirectorySeparatorChar;
@@ -152,7 +152,7 @@ internal static class SkillFolderFiles
                 SkillFileUnreadableReason? unreadable = link ? SkillFileUnreadableReason.Link : Resolve(folder, relative) is null ? SkillFileUnreadableReason.Name : null;
                 rows.Add(unreadable is { } reason
                     ? new SkillFileRow(shown, SkillFileKind.Unreadable, reason)
-                    : await RowAsync(shown, entry, isRegularFile, real, cancellationToken).ConfigureAwait(false));
+                    : await RowAsync(shown, entry, openRegular, real, cancellationToken).ConfigureAwait(false));
             }
         }
 
@@ -198,13 +198,8 @@ internal static class SkillFolderFiles
     /// A file that is not a link and has a name Saffron opens: text, binary, too large, or the one reason it never opens.
     /// It is read inside <paramref name="real"/>, the skill's resolved folder (infosec 0015, L-1).
     /// </summary>
-    private static async Task<SkillFileRow> RowAsync(string shown, string file, Func<string, bool>? isRegularFile, string real, CancellationToken cancellationToken)
+    private static async Task<SkillFileRow> RowAsync(string shown, string file, Func<string, string, FileOpening>? openRegular, string real, CancellationToken cancellationToken)
     {
-        if (isRegularFile is not null && !isRegularFile(file))
-        {
-            return new SkillFileRow(shown, SkillFileKind.Unreadable, SkillFileUnreadableReason.NotRegularFile);
-        }
-
         try
         {
             if (new FileInfo(file).Length > DefinitionStore.MaxAgentBytes)
@@ -212,12 +207,16 @@ internal static class SkillFolderFiles
                 return new SkillFileRow(shown, SkillFileKind.TooLarge);
             }
 
-            byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
+            byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, openRegular, inside: real).ConfigureAwait(false);
             return new SkillFileRow(shown, Text(bytes) is null ? SkillFileKind.Binary : SkillFileKind.Text);
+        }
+        catch (DefinitionFormatException refused) when (refused.Message == DefinitionStore.NotRegular)
+        {
+            return new SkillFileRow(shown, SkillFileKind.Unreadable, SkillFileUnreadableReason.NotRegularFile);
         }
         catch (DefinitionFormatException)
         {
-            // Swapped for a link or a pipe since it was checked, or grown past the limit while it was read: it never opens.
+            // Swapped for a link since it was checked, or grown past the limit while it was read: it never opens.
             return new SkillFileRow(shown, SkillFileKind.Unreadable, SkillFileUnreadableReason.CannotRead);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)

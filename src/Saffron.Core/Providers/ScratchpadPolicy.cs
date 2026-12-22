@@ -8,4 +8,10 @@ namespace Saffron.Core.Providers;
 public static class ScratchpadPolicy
 {
     public static IReadOnlyList<string> Tools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"];
+
+    /// <summary>
+    /// Core's name for the check of one of Saffron's own files (feature 0038, ADR 0082 point 5), as its row shows it. Not one of
+    /// <see cref="Tools"/>: an agent's <c>tools:</c> cannot list it. A thread gets it with one of the two shipped skills' names.
+    /// </summary>
+    public const string CheckTool = "Check";
 }

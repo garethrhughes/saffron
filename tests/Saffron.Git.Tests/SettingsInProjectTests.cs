@@ -187,6 +187,38 @@ public sealed class SettingsInProjectTests : IDisposable
         Directory.Exists(Worktree).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task The_systems_own_settings_file_in_the_project_refuses_the_worktree()
+    {
+        string project = Filtered();
+        string settings = Path.Combine(project, "etc", "gitconfig");
+        Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+        File.WriteAllText(settings, "[user]\n\tname = Ada Example\n");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { TestVariables = new Dictionary<string, string> { ["GIT_CONFIG_SYSTEM"] = settings } });
+        RepositoryFacts facts = await FactsAsync(tool, project);
+
+        (await Should.ThrowAsync<GitOperationException>(() => AddAsync(tool, facts))).Code.ShouldBe(WorktreeCodes.SettingsInProject);
+    }
+
+    [Fact]
+    public async Task An_empty_settings_file_in_a_configuration_home_reached_back_through_a_link_refuses_the_worktree()
+    {
+        // As text the place is home/own/git/config, which is not there; git's file is the project's.
+        string project = Filtered();
+        string link = Path.Combine(_sandbox.Home, "link");
+        Directory.CreateDirectory(Path.Combine(project, "tools"));
+        Directory.CreateDirectory(Path.Combine(project, "own", "git"));
+        File.WriteAllText(Path.Combine(project, "own", "git", "config"), string.Empty);
+        File.CreateSymbolicLink(link, Path.Combine(project, "tools"));
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            PassThroughEnvironment = new Dictionary<string, string>(options.PassThroughEnvironment) { ["XDG_CONFIG_HOME"] = link + "/../own" },
+        });
+        RepositoryFacts facts = await FactsAsync(tool, project);
+
+        (await Should.ThrowAsync<GitOperationException>(() => AddAsync(tool, facts))).Code.ShouldBe(WorktreeCodes.SettingsInProject);
+    }
+
     // A project that holds the place of a settings file the user does not have is like any other, and one put there as git starts is not read.
 
     [Theory]
@@ -292,6 +324,13 @@ public sealed class SettingsInProjectTests : IDisposable
         }
     }
 
+    private async Task NotLookedAtAsync(GitTool tool, WorktreeRecord made)
+    {
+        WorktreeFacts facts = await tool.InspectAsync(made, Token);
+
+        (facts.SettingsInProject, facts.ChangesChecked, _started.Contains("status")).ShouldBe((true, false, false));
+    }
+
     [Fact]
     public async Task A_worktree_already_there_is_not_looked_at_and_its_changes_are_not_known()
     {
@@ -311,7 +350,7 @@ public sealed class SettingsInProjectTests : IDisposable
     {
         (GitTool tool, WorktreeRecord made, string project) = await MadeThenIncludedAsync();
         ShowOnlyFor(shownOnlyFor, project);
-        (await tool.InspectAsync(made, Token)).SettingsInProject.ShouldBeTrue();
+        await NotLookedAtAsync(tool, made);
 
         (await tool.RemoveAsync(made, deleteBranch: true, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: false, WorktreeCodes.SettingsInProject));
 
@@ -334,7 +373,7 @@ public sealed class SettingsInProjectTests : IDisposable
 
         _started.ShouldNotContain(subcommand => Changing.Contains(subcommand));
         (File.ReadAllText(Path.Combine(made.Path, "a.dat")), _sandbox.MarkersLeft().Count).ShouldBe(("changed\n", 0));
-        (await tool.InspectAsync(made, Token)).SettingsInProject.ShouldBeTrue();
+        await NotLookedAtAsync(tool, made);
     }
 
     [Fact]

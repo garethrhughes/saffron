@@ -203,6 +203,18 @@ public sealed class ToolRowViewTests
     }
 
     [Fact]
+    public void An_opened_refusal_is_a_region_named_as_the_reason_and_not_as_output()
+    {
+        // Issue #31: the command never ran.
+        ToolCallRow row = new(new ToolCallItem(1, "run", ToolKind.Command, "dotnet test", ToolCallStatus.Refused, "why\nwho\nwhat to do"), GroupPosition.Only);
+        View view = Bound(row);
+
+        row.ToggleCommand.Execute(null);
+
+        SemanticProperties.GetDescription(Tree(view).OfType<VirtualList>().Single()).ShouldBe("Why dotnet test was not run");
+    }
+
+    [Fact]
     public void An_opened_row_stays_open_when_its_view_is_given_another_row_and_given_it_back()
     {
         ToolCallRow open = CommandRow(1, ToolCallStatus.Running);

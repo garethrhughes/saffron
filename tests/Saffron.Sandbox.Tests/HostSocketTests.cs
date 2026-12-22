@@ -710,6 +710,125 @@ public sealed class HostSocketTests : IDisposable
             .Reason.ShouldBe(SandboxReasons.HostSocketUnsafe);
     }
 
+    // --- what the refusal says of the socket, for the user's row only (issue #31)
+
+    /// <summary>The refusal as the last listing's is told.</summary>
+    private static SandboxStartException RefusalOf(FakeFiles files, FakeProcesses processes, params DiagSocket[] sockets)
+    {
+        SocketCounts look = new();
+        SandboxStartException refused = Should.Throw<SandboxStartException>(
+            () => HostSockets.Covers(Mounts, sockets, new HashSet<HostDevice> { Root }, files, processes: processes, counts: look));
+        return HostSockets.Naming(refused, look.Refused, processes);
+    }
+
+    [Fact]
+    public void A_refusal_that_is_the_hosts_fault_names_no_socket()
+    {
+        // The row then says what the agent is told: closing the program would not help.
+        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: true, "python3");
+        DiagSocket socket = Socket("/opt/thing/s.sock", 11, Root);
+        FakeFiles ownLocked = new FakeFiles().Resolves("/opt/thing", null).Denied("/opt/thing/s.sock", owner: FakeFiles.ThisUser);
+
+        RefusalOf(ownLocked, processes, socket).Socket.ShouldBeNull("a folder of the user's own that cannot be searched");
+        RefusalOf(new FakeFiles(), processes, socket).Socket.ShouldBeNull("a folder that cannot be listed");
+        RefusalOf(new FakeFiles { Unsaid = true }, processes, socket).Socket.ShouldBeNull("a kernel that does not say which mount a file is on");
+        RefusalOf(new FakeFiles(), new FakeProcesses { Unreadable = true }, Socket(Chromium, 11, Root)).Socket.ShouldBeNull("processes that cannot be read, which decide here");
+
+    }
+
+    [Fact]
+    public void A_second_socket_with_a_file_already_looked_for_is_no_more_to_blame_than_the_first()
+    {
+        // The first has closed since, so it is the second that refuses, from what the look for the first found.
+        FakeFiles ownLocked = new FakeFiles().Resolves("/opt/thing", null).Denied("/opt/thing/s.sock", owner: FakeFiles.ThisUser);
+        DiagSocket socket = Socket("/opt/thing/s.sock", 11, Root);
+        SocketCounts look = new();
+        int asked = 0;
+
+        Should.Throw<SandboxStartException>(() => HostSockets.Covers(
+            Mounts, [socket, socket], new HashSet<HostDevice> { Root }, ownLocked, stillListed: _ => ++asked == 2, processes: new FakeProcesses(), counts: look));
+
+        (asked, look.Refused, ownLocked.Looked.Count(path => path == "/opt/thing")).ShouldBe((2, null, 1));
+    }
+
+    [Theory]
+    [InlineData("s.sock")]
+    [InlineData("/proc/self/fd/7/s.sock")]
+    [InlineData("/app/s.sock")]
+    public void A_refusal_for_what_the_socket_is_called_names_it(string name)
+    {
+        // The last: a container's own path, which is no folder here (R-077).
+        RefusalOf(new FakeFiles().Resolves("/app", null), new FakeProcesses(), Socket(name, 11, Root)).Socket.ShouldBe(new HostSocketAtFault(name));
+    }
+
+    [Fact]
+    public void The_holder_that_must_not_be_closed_is_the_one_named()
+    {
+        FakeProcesses session = new FakeProcesses { Session = 102 }.Holds(SocketInodeOf, inOurs: false, "x").Holds(SocketInodeOf, inOurs: true, "app").Holds(SocketInodeOf, inOurs: true, "systemd");
+        FakeProcesses own = new FakeProcesses { Saffrons = 101 }.Holds(SocketInodeOf, inOurs: false, "x").Holds(SocketInodeOf, inOurs: false, "node");
+        DiagSocket relative = Socket("s.sock", 11, Root);
+
+        RefusalOf(new FakeFiles(), session, relative).Socket!.Holder.ShouldBe(new SocketHolder("systemd", 102, SocketHolderKind.UserSession));
+        RefusalOf(new FakeFiles(), own, relative).Socket!.Holder.ShouldBe(new SocketHolder("node", 101, SocketHolderKind.SaffronCommand, Elsewhere: true));
+    }
+
+    [Fact]
+    public void A_refusal_says_which_socket_it_was_and_who_holds_it()
+    {
+        // The second of two, so it is the one at fault and not the first looked at.
+        FakeFiles files = new FakeFiles().Socket("/opt/fine.sock", 5, Root).Folder("/opt/thing");
+        FakeProcesses processes = new FakeProcesses { BuildServer = 101 }.Holds(SocketInodeOf, inOurs: false, "chromium").Holds(SocketInodeOf, inOurs: true, "MSBuild").Holds(7, inOurs: true, "other");
+
+        SandboxStartException refused = RefusalOf(files, processes, Socket("/opt/fine.sock", 5, Root), Socket("/opt/thing/s.sock", 11, Root));
+
+        refused.Socket.ShouldBe(new HostSocketAtFault("/opt/thing/s.sock") { Holder = new SocketHolder("MSBuild", 101, SocketHolderKind.DotnetBuildServer), OtherHolders = 1 });
+        refused.HeldBy.ShouldBe("MSBuild");
+    }
+
+    [Theory]
+    [InlineData("/w/tree/a/s.sock", "a/s.sock")]
+    [InlineData("/w/tree/s.sock", "s.sock")]
+    [InlineData("/w/main/.git/modules/m/s.sock", "/w/main/.git/modules/m/s.sock")]
+    [InlineData("/w/tree2/s.sock", "/w/tree2/s.sock")]
+    public void A_walked_files_path_is_the_projects_own_and_whole_outside_it(string path, string shown) =>
+        LinuxCommandSandbox.InProject(path, ["/w/main/.git/modules", "/w/tree"], "/w/tree/sub").ShouldBe(shown);
+
+    [Fact]
+    public void A_refusal_whose_sockets_holder_is_only_in_another_mount_namespace_names_it_too()
+    {
+        // A command run with the network that binds a relative name (R-077): what to wait for, or stop.
+        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: false, "node");
+
+        RefusalOf(new FakeFiles(), processes, Socket("s.sock", 11, Root)).Socket
+            .ShouldBe(new HostSocketAtFault("s.sock") { Holder = new SocketHolder("node", 100, SocketHolderKind.Program, Elsewhere: true) });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_refusal_whose_sockets_holder_is_not_known_still_says_which_socket(bool unreadable)
+    {
+        RefusalOf(new FakeFiles().Folder("/opt/thing"), new FakeProcesses { Unreadable = unreadable }, Socket("/opt/thing/s.sock", 11, Root)).Socket
+            .ShouldBe(new HostSocketAtFault("/opt/thing/s.sock"));
+    }
+
+    [Fact]
+    public void A_name_that_is_not_utf8_is_given_as_near_as_it_can_be_drawn()
+    {
+        byte[] latin = [.. "/opt/caf"u8, 0xE9, .. ".sock"u8];
+
+        RefusalOf(new FakeFiles(), new FakeProcesses(), Socket(latin, 11, Root)).Socket!.Name.ShouldBe("/opt/caf\uFFFD.sock");
+    }
+
+    [Fact]
+    public void The_dump_says_which_sockets_listen()
+    {
+        byte[] listening = PathSocket("/srv/a.sock"u8.ToArray(), 1, Root);
+        listening[2] = 10;
+
+        UnixDiag.Parse([Dump(listening, PathSocket("/srv/b.sock"u8.ToArray(), 2, Root))], Sequence).Select(socket => socket.Listening).ShouldBe([true, false]);
+    }
+
     // --- the dumps (infosec F-4: one dump is not atomic across its datagrams)
 
     [Fact]
@@ -908,11 +1027,15 @@ public sealed class HostSocketTests : IDisposable
         string home = Directory.CreateDirectory(Path.Combine(_root, "home")).FullName;
         string data = Directory.CreateDirectory(Path.Combine(_root, "data")).FullName;
         HostSocketSources sources = HostSocketSources.System with { Dump = _ => throw new IOException("no netlink") };
-        CommandRunner runner = new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, sources), NullLogger.Instance);
+        CapturingLogger<LinuxCommandSandbox> log = new();
+        CommandRunner runner = new(new LinuxCommandSandbox(log, sources), NullLogger.Instance);
 
         CommandResult result = await runner.RunAsync(CommandPolicy.For(work, [], home, data, null, null), "touch ran", work, TimeSpan.FromSeconds(10), null, TestContext.Current.CancellationToken);
 
         result.SandboxFailure.ShouldBe(SandboxReasons.HostSocketUnsafe);
+        result.ForUserOnly.ShouldBeNull("no socket is at fault, so the row says what the agent is told");
+        log.Entries.Where(entry => entry.Id.Id == 7007).Select(entry => entry.Message)
+            .ShouldBe(["Command refused over the host's sockets: host_socket_unsafe; 0 listed, 0 listening, 0 placed to cover"]);
         File.Exists(Path.Combine(work, "ran")).ShouldBeFalse();
     }
 
@@ -1022,13 +1145,29 @@ public sealed class HostSocketTests : IDisposable
     {
         private readonly List<(uint Socket, SocketOwner Owner)> _held = [];
 
+        /// <summary>A build server by its command line; every other holder is only a program.</summary>
+        public uint? BuildServer { get; init; }
+
+        /// <summary>The processes cannot be read.</summary>
+        public bool Unreadable { get; init; }
+
         public FakeProcesses Holds(uint socket, bool inOurs, string command)
         {
-            _held.Add((socket, new SocketOwner(inOurs, command)));
+            _held.Add((socket, new SocketOwner(inOurs, command, (uint)(100 + _held.Count))));
             return this;
         }
 
-        public IReadOnlyList<SocketOwner> OwnersOf(uint socketInode) => [.. _held.Where(each => each.Socket == socketInode).Select(each => each.Owner)];
+        public uint? Session { get; init; }
+
+        public uint? Saffrons { get; init; }
+
+        public SocketHolderKind KindOf(SocketOwner owner) =>
+            owner.Process == BuildServer ? SocketHolderKind.DotnetBuildServer
+            : owner.Process == Session ? SocketHolderKind.UserSession
+            : owner.Process == Saffrons ? SocketHolderKind.SaffronCommand
+            : SocketHolderKind.Program;
+
+        public IReadOnlyList<SocketOwner> OwnersOf(uint socketInode) => Unreadable ? throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) : [.. _held.Where(each => each.Socket == socketInode).Select(each => each.Owner)];
     }
 
     /// <summary>The host's files as a test lays them out; every path it is asked about is noted.</summary>
@@ -1048,6 +1187,9 @@ public sealed class HostSocketTests : IDisposable
         private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
 
         public List<string> Looked { get; } = [];
+
+        /// <summary>No file's mount is said.</summary>
+        public bool Unsaid { get; init; }
 
         public FakeFiles Socket(string path, ulong inode, HostDevice device, uint links = 1) => Entry(path, inode, device, socket: true, links: links);
 
@@ -1080,6 +1222,12 @@ public sealed class HostSocketTests : IDisposable
         public EntryStat? Lstat(string path)
         {
             Looked.Add(path);
+            if (Unsaid)
+            {
+                // As the mount table does for a file whose mount id it was not given.
+                throw new SandboxStartException(SandboxReasons.HostSocketUnsafe);
+            }
+
             return _denied.ContainsKey(path) ? throw new UnauthorizedAccessException() : _entries.TryGetValue(path, out EntryStat entry) ? entry : null;
         }
 

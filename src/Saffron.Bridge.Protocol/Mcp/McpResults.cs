@@ -95,6 +95,17 @@ public static class McpResults
         + "Quote paths that contain spaces. Chain dependent commands with `&&`. Output over 30000 characters is cut in the middle. "
         + "The default timeout is 120000 ms (2 minutes); the most is 600000 ms (10 minutes).";
 
+    /// <summary>
+    /// Whether Saffron would load one of its own files (feature 0038, ADR 0082 point 4): read-only. Which paths it takes is Core's
+    /// to say, and its one refusal names them.
+    /// </summary>
+    public const string CheckTool = "check_saffron_file";
+
+    /// <summary>What the model is told about <see cref="CheckTool"/>: short, since it is sent with every turn of a thread that has the tool.</summary>
+    public const string CheckDescription =
+        "Says whether Saffron would load one of its own files in the working folder, or the problem: the line and the reason. "
+        + "Changes nothing, runs nothing and accepts nothing. Use it after writing or changing such a file.";
+
     private const string Complete = "complete";
     private const string TextType = "text";
     private const string ObjectType = "object";
@@ -125,6 +136,16 @@ public static class McpResults
         },
         ["command"]);
 
+    /// <summary>What <see cref="CheckTool"/> takes (feature 0038, AC-7).</summary>
+    private static readonly InputSchema CheckInput = new(
+        ObjectType,
+        new Dictionary<string, SchemaProperty>(StringComparer.Ordinal)
+        {
+            ["path"] = new(
+                StringType, "Relative to the working folder: .saffron/agents/<name>.md, .saffron/workflows/<name>.yml, .saffron/skills/<name>/SKILL.md or .saffron/commands.yml"),
+        },
+        ["path"]);
+
     private static readonly ServerCapabilities Tools = new(new ToolsCapability());
 
     public static DiscoverResult Discover(ServerInfo server) => new([ProtocolVersion], Tools, Complete, new ResultMeta(server));
@@ -135,14 +156,14 @@ public static class McpResults
     public static InitializeResult Initialize(ServerInfo server, string? requested) =>
         new(requested is not null && SupportedVersions.Contains(requested, StringComparer.Ordinal) ? requested : ProtocolVersion, Tools, server);
 
-    /// <summary>The bridge's two tools (slice 2e): the permission tool, and the command tool. The runtime's policy decides which the model sees.</summary>
+    /// <summary>The bridge's three tools: the permission tool, the command tool (slice 2e) and the file check (feature 0038). The runtime's policy decides which the model sees.</summary>
     public static ToolsListResult ToolsList(ServerInfo server) =>
         new(
-            [new ToolDefinition(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput), new ToolDefinition(RunTool, RunDescription, RunInput)],
+            [new ToolDefinition(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput), new ToolDefinition(RunTool, RunDescription, RunInput), new ToolDefinition(CheckTool, CheckDescription, CheckInput)],
             Complete, new ResultMeta(server));
 
     /// <summary>The bridge's tool names.</summary>
-    public static bool IsTool(string name) => name is ApproveTool or RunTool;
+    public static bool IsTool(string name) => name is ApproveTool or RunTool or CheckTool;
 
     /// <summary>A tool result whose one text block is <paramref name="text"/>, the hub's answer as given; <paramref name="isError"/> marks a failed call.</summary>
     public static CallToolResult CallText(ServerInfo server, string text, bool isError = false) => new([new TextContent(TextType, text)], Complete, new ResultMeta(server), isError);

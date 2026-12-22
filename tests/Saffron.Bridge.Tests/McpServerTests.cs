@@ -52,14 +52,14 @@ public sealed class McpServerTests
     }
 
     [Fact]
-    public async Task Tools_list_offers_approve_and_run()
+    public async Task Tools_list_offers_approve_run_and_check_saffron_file()
     {
         await using McpSession session = new(_hub);
 
         await session.SendAsync(McpSession.Request("0", "tools/list"));
         JsonObject reply = await session.ReceiveAsync();
 
-        reply["result"]!["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ShouldBe(["approve", "run"]);
+        reply["result"]!["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ShouldBe(["approve", "run", "check_saffron_file"]);
     }
 
     [Fact]
@@ -126,6 +126,20 @@ public sealed class McpServerTests
         call.MetaJson.ShouldBe("""{"claudecode/toolUseId":"toolu_42"}""");
         reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("Exit code 1");
         reply["result"]!["isError"]!.GetValue<bool>().ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_check_call_is_forwarded_with_its_name_path_and_tool_use_id()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.RunCall("4", """{"path":".saffron/commands.yml"}""", "toolu_42", progressToken: 3).Replace("\"run\"", "\"check_saffron_file\"", StringComparison.Ordinal));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+        call.Answer.SetResult(new HubAnswer("It loads.", null));
+        JsonObject reply = await session.ReceiveAsync();
+
+        (call.Tool, call.ArgumentsJson, call.MetaJson).ShouldBe(("check_saffron_file", """{"path":".saffron/commands.yml"}""", """{"claudecode/toolUseId":"toolu_42"}"""));
+        reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("It loads.");
     }
 
     [Fact]

@@ -188,7 +188,13 @@ public sealed record ToolCallItem(
 {
     /// <summary>Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null for any other call.</summary>
     public ProjectCommandOrigin? CommandOrigin { get; init; }
+
+    /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files that ended with an answer, which; else none.</summary>
+    public FileCheckResult FileCheck { get; init; }
 }
+
+/// <summary>What Saffron answered about one of its own files (feature 0038, AC-10): the row says it in place of "done".</summary>
+public enum FileCheckResult { None, Loads, DoesNotLoad }
 
 /// <summary>
 /// Feature 0025, AC-10: the hosts a command's registry proxy reached and refused, for its row: each distinct, cleaned of hidden

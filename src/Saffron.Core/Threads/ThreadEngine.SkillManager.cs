@@ -31,7 +31,7 @@ internal sealed partial class ThreadEngine
         List<SkillFile>? files = null;
         try
         {
-            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
             scripts = [.. files.Where(file => SkillScripts.IsCode(file.Path, file.Bytes)).Select(file => Shown(file.Path))];
             if (files.Find(file => file.Path == SkillParser.FileName) is SkillFile main)
             {
@@ -155,7 +155,7 @@ internal sealed partial class ThreadEngine
                 return new SkillExportResult(false, null, "The skill is no longer there.");
             }
 
-            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
         }
         catch (DefinitionFormatException problem)
         {
@@ -254,7 +254,7 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
             SkillFile main = files.Find(file => file.Path == SkillParser.FileName) ?? throw new DefinitionFormatException("The skill's SKILL.md cannot be read.");
             if (FrontMatterLines.Set(DefinitionStore.Decode(main.Bytes), NameKey, name) is not string renamed)
             {
@@ -264,7 +264,7 @@ internal sealed partial class ThreadEngine
             SkillParser.Parse(yaml, name, renamed);
             byte[] bytes = Encoding.UTF8.GetBytes(renamed);
             await ImportWriter.WriteSkillAsync(
-                root, name, [.. files.Select(file => (file.Path, file.Path == SkillParser.FileName ? bytes : file.Bytes))], replacing: null, cancellationToken).ConfigureAwait(false);
+                root, name, [.. files.Select(file => (file.Path, file.Path == SkillParser.FileName ? bytes : file.Bytes))], replacing: null, projects.RegularFileOpener, cancellationToken).ConfigureAwait(false);
             return new DefinitionSaved(new DefinitionRef(DefinitionKind.Skill, name, skill.Origin), DefinitionStore.Hash(bytes));
         }
         catch (DefinitionFormatException problem)
@@ -336,13 +336,12 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// The run folder's copies of the thread agent's skills that ask before their scripts run (section 8): a command that
+    /// The run folder's copies of the thread's skills that ask before their scripts run (section 8): a command that
     /// names one asks. The copies are under the data folder, which commands do not see today, so this holds for when they do.
     /// </summary>
-    private IReadOnlyList<string>? AskFolders(ThreadEntry entry) =>
-        entry.Agent is ThreadAgent agent && agent.Skills.Any(skill => skill.AsksBeforeScripts)
-            ? [.. agent.Skills.Where(skill => skill.AsksBeforeScripts).Select(skill => Path.Combine(paths.RunDirectory(entry.Id), RunSkillsFolder, skill.Name))]
-            : null;
+    private List<string>? AskFolders(ThreadEntry entry) =>
+        CarriedBy(entry).Where(skill => skill.Skill.AsksBeforeScripts).Select(skill => Path.Combine(paths.RunDirectory(entry.Id), RunSkillsFolder, skill.Copy.Name)).ToList()
+            is { Count: > 0 } folders ? folders : null;
 
     private void LogSave(DefinitionSaveResult result)
     {

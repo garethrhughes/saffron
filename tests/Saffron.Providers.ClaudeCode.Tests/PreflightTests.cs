@@ -104,8 +104,8 @@ public sealed class PreflightTests : IDisposable
     public static TheoryData<string, string, string> Doctored => new()
     {
         // An init that breaks the 2a contract (section 3.3, departure X-1).
-        { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\",\"WebFetch\"]" },
-        { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"Bash\"]" },
+        { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\",\"mcp__saffron-bridge__check_saffron_file\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\",\"mcp__saffron-bridge__check_saffron_file\",\"WebFetch\"]" },
+        { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\",\"mcp__saffron-bridge__check_saffron_file\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"Bash\"]" },
         { "init_mcp_servers", "\"status\":\"connected\"", "\"status\":\"failed\"" },
         { "init_permission_mode", "\"permissionMode\":\"default\"", "\"permissionMode\":\"dontAsk\"" },
         { "init_plugins", "{\"name\":\"cc-plugin-privacy\",\"path\":\"builtin\",\"source\":\"cc-plugin-privacy@builtin\"}", "{\"name\":\"cc-plugin-telemetry\",\"path\":\"builtin\",\"source\":\"cc-plugin-telemetry@builtin\"}" },

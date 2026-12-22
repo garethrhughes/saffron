@@ -34,7 +34,8 @@ steps:
 Names (an input, a `with:` entry, a returned field) are lower-case letters, digits and underscores, starting with a
 letter. A step id is lower-case letters, digits, hyphens and underscores, starting with a letter or digit; `inputs`,
 `thread`, `project`, `baseline` and `baseline-gate` are not allowed as ids. A step id is at most 64 characters,
-as are these names, a command's name and a `body_from`. Every id is used once. YAML anchors and aliases are refused.
+as are these names, a command's name and a `body_from`. Every id is used once. YAML anchors, aliases, tags
+(`!name`) and directives (a first line that starts with `%`) are refused.
 
 Limits: the file is at most 256 KiB, with at most 200 blocks, nested at most 8 deep.
 
@@ -532,3 +533,6 @@ Saffron refuses to start a workflow:
 - whose first step reached is a gate;
 - in which no step would run for the task;
 - two of whose agents carry different skills of the same name, as a thread's copy holds one skill per name.
+
+Such a workflow still loads, and the list of agents and workflows shows it as ready. `check_saffron_file` says so when no task
+could start it; what a condition on the task decides, it leaves out.

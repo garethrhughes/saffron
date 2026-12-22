@@ -4,6 +4,11 @@ Go through these in order. For each, check the file; do not assume. `format.md` 
 
 ## 1. It loads
 
+`check_saffron_file`, when you have it, answers this part for a file in the project's `.saffron/workflows/`: its line and reason
+are the finding. It gives one problem at a time. When it says that the workflow loads but Saffron would not start it, that
+is a finding too, as serious as one that does not load. It never promises a start: whether one is refused can depend on the
+task. For a draft, or without the tool, check each of these by hand.
+
 - Every key, block and value is one `format.md` names. Each step has exactly one block key.
 - `gate`, `run` and `publish` steps have an `id`. Every id is used once, and none is `inputs`, `thread`, `project`,
   `baseline` or `baseline-gate`.

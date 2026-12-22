@@ -55,7 +55,7 @@ internal sealed partial class ThreadEngine
                 try
                 {
                     Directory.CreateDirectory(root);
-                    await ImportWriter.WriteSkillAsync(root, name, [(SkillParser.FileName, bytes)], replacing: null, cancellationToken).ConfigureAwait(false);
+                    await ImportWriter.WriteSkillAsync(root, name, [(SkillParser.FileName, bytes)], replacing: null, projects.RegularFileOpener, cancellationToken).ConfigureAwait(false);
                     DefinitionSavedLog(logger, DefinitionKind.Skill);
                     return new DefinitionSaved(new DefinitionRef(DefinitionKind.Skill, name, target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject), DefinitionStore.Hash(bytes));
                 }
@@ -82,7 +82,7 @@ internal sealed partial class ThreadEngine
 
                 try
                 {
-                    List<SkillFileRow> files = await SkillFolderFiles.ListAsync(folder, projects.RegularFileCheck, cancellationToken).ConfigureAwait(false);
+                    List<SkillFileRow> files = await SkillFolderFiles.ListAsync(folder, projects.RegularFileOpener, cancellationToken).ConfigureAwait(false);
                     DefinitionRootKind root = KindOf(skill.Origin);
                     IReadOnlyList<AgentListing> agents = await Definitions.ListAgentsAsync(Roots(place), cancellationToken).ConfigureAwait(false);
                     List<string> carriedBy = [.. agents
@@ -116,7 +116,7 @@ internal sealed partial class ThreadEngine
                 try
                 {
                     // Read where the skill's folder was when it was checked: a folder swapped for a link since shows nothing (infosec 3e, M-1).
-                    byte[] bytes = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: real).ConfigureAwait(false);
+                    byte[] bytes = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileOpener, inside: real).ConfigureAwait(false);
                     if (SkillFolderFiles.Text(bytes) is not string text)
                     {
                         return null;
@@ -231,14 +231,14 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            byte[] current = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: real).ConfigureAwait(false);
+            byte[] current = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileOpener, inside: real).ConfigureAwait(false);
             if (DefinitionStore.Hash(current) != version)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
             }
 
             // The skill's whole budget, so a save never leaves a skill an agent cannot be given (infosec 3d, L-5).
-            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
             long total = files.Sum(entry => (long)entry.Bytes.Length) - current.Length + bytes.Length;
             if (total > DefinitionStore.MaxSkillBytes)
             {
@@ -280,7 +280,8 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            List<string> folders = [];
+            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileOpener, folders: folders).ConfigureAwait(false);
             if (files.Count + 1 > DefinitionStore.MaxSkillFiles)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"A skill has at most {DefinitionStore.MaxSkillFiles} files.");
@@ -295,6 +296,11 @@ internal sealed partial class ThreadEngine
             {
                 // DQ-140, as the designer answered it (review 0001, 3e n7).
                 return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"{onTheWay} is a file, not a folder.");
+            }
+
+            if (folders.Union(DefinitionStore.FoldersOf(file), StringComparer.Ordinal).Count() > DefinitionStore.MaxSkillFolders)
+            {
+                return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"A skill has at most {DefinitionStore.MaxSkillFolders} folders.");
             }
 
             // Each folder on the way is made one at a time, none a link, and taken away again if the add is refused; the file

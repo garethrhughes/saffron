@@ -1038,6 +1038,9 @@ internal sealed partial class ThreadEngine
         public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken) =>
             engine.RunCommandAsync(entry, turn, granted, stepExecutionId, request, timeout, cancellationToken);
 
+        public ValueTask<CommandReply> CheckFileAsync(PermissionRequest request, string path, CancellationToken cancellationToken) =>
+            engine.CheckFileAsync(entry, turn, granted, stepExecutionId, request, path, cancellationToken);
+
         public void NoteRuntimeStubs(IReadOnlyList<string> paths)
         {
             ArgumentNullException.ThrowIfNull(paths);

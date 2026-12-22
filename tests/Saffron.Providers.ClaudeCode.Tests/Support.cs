@@ -280,6 +280,15 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
     /// <summary>What every command is answered with; null answers from <see cref="Decision"/>: allowed runs and prints <c>ok</c>, denied is refused.</summary>
     public CommandReply? CommandAnswer { get; set; }
 
+    /// <summary>The files Core was asked to check (feature 0038), with the path each named.</summary>
+    public List<(PermissionRequest Request, string Path)> Checks { get; } = [];
+
+    public ValueTask<CommandReply> CheckFileAsync(PermissionRequest request, string path, CancellationToken cancellationToken)
+    {
+        Checks.Add((request, path));
+        return ValueTask.FromResult(CommandAnswer ?? new CommandReply("It loads.", IsError: false, Allowed: request.Verdict == ToolVerdict.Allowed));
+    }
+
     public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
     {
         lock (Commands)

@@ -89,7 +89,7 @@ internal sealed partial class ThreadEngine
                 try
                 {
                     // Opened only inside its real folder, as an agent is loaded for a thread (infosec re-check of 3e step 2, L-2).
-                    byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: inside).ConfigureAwait(false);
+                    byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileOpener, inside: inside).ConfigureAwait(false);
                     string text = DefinitionStore.Decode(bytes);
                     DefinitionFormatException? refused = RefusalOf(definition, text);
                     return new DefinitionDocument(
@@ -228,7 +228,7 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            byte[] current = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: agents).ConfigureAwait(false);
+            byte[] current = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileOpener, inside: agents).ConfigureAwait(false);
             if (DefinitionStore.Hash(current) != version)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
@@ -247,7 +247,7 @@ internal sealed partial class ThreadEngine
                 // The old file goes only if it is still what was opened; a failure to remove it does not undo the save (infosec 3d, L-4).
                 try
                 {
-                    byte[] old = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+                    byte[] old = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileOpener).ConfigureAwait(false);
                     if (DefinitionStore.Hash(old) == version && !DefinitionStore.HasLinkFrom(root, file))
                     {
                         File.Delete(file);

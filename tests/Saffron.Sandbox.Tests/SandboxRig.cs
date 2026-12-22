@@ -153,9 +153,11 @@ internal sealed class SandboxRig : IDisposable
         {
             Directory.Delete(Root, recursive: true);
         }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            // A temp folder left behind.
+            // .NET cannot name an entry that is not UTF-8, which some tests have a command make; rm can.
+            using Process remove = Process.Start("rm", ["-rf", "--", Root]);
+            remove.WaitForExit();
         }
     }
 

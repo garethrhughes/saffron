@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Definitions.Import;
 
@@ -44,7 +45,9 @@ internal static partial class ImportWriter
     public static string SkillTarget(string root, string name) => Path.Combine(root, DefinitionStore.SkillsFolder, name);
 
     /// <summary>What to do with the agent file or skill folder at <paramref name="target"/>, given the import origins kept.</summary>
-    public static async Task<ImportAction> DecideAsync(string target, bool skill, IReadOnlyDictionary<string, string> writtenHashes, CancellationToken cancellationToken)
+    /// <param name="openRegular">Opens what is there, as <see cref="DefinitionStore"/>'s: a pipe in its place is never waited on. Always given where there is one.</param>
+    public static async Task<ImportAction> DecideAsync(
+        string target, bool skill, IReadOnlyDictionary<string, string> writtenHashes, Func<string, string, FileOpening>? openRegular, CancellationToken cancellationToken)
     {
         bool exists = skill ? Directory.Exists(target) : File.Exists(target);
         if (!exists && !DefinitionStore.IsLink(target))
@@ -60,8 +63,8 @@ internal static partial class ImportWriter
         try
         {
             string current = skill
-                ? DefinitionStore.ManifestHash(await DefinitionStore.ReadSkillFilesAsync(target, cancellationToken).ConfigureAwait(false))
-                : DefinitionStore.Hash(await DefinitionStore.ReadFileAsync(target, DefinitionStore.MaxAgentBytes, cancellationToken).ConfigureAwait(false));
+                ? DefinitionStore.ManifestHash(await DefinitionStore.ReadSkillFilesAsync(target, cancellationToken, openRegular).ConfigureAwait(false))
+                : DefinitionStore.Hash(await DefinitionStore.ReadFileAsync(target, DefinitionStore.MaxAgentBytes, cancellationToken, openRegular).ConfigureAwait(false));
             return current == written ? ImportAction.Update : ImportAction.KeepChanged;
         }
         catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
@@ -116,10 +119,12 @@ internal static partial class ImportWriter
     /// <paramref name="replacing"/> is its manifest hash, checked again after it is moved aside: otherwise it is put back
     /// and the write fails (infosec 3c, L-3).
     /// </summary>
+    /// <param name="openRegular">As <see cref="DecideAsync"/>'s, for the folder being replaced.</param>
     /// <param name="logger">Told, by code only, when an old copy could not be put back.</param>
     /// <param name="putBack">How the old copy is moved back; null is <see cref="Directory.Move"/> (a test's failure).</param>
     public static async Task<string> WriteSkillAsync(
-        string root, string name, IReadOnlyList<(string Path, byte[] Bytes)> files, string? replacing, CancellationToken cancellationToken,
+        string root, string name, IReadOnlyList<(string Path, byte[] Bytes)> files, string? replacing,
+        Func<string, string, FileOpening>? openRegular, CancellationToken cancellationToken,
         ILogger? logger = null, Action<string, string>? putBack = null)
     {
         string folder = Path.Combine(root, DefinitionStore.SkillsFolder);
@@ -155,7 +160,7 @@ internal static partial class ImportWriter
             string? found;
             try
             {
-                found = DefinitionStore.ManifestHash(await DefinitionStore.ReadSkillFilesAsync(old, cancellationToken).ConfigureAwait(false));
+                found = DefinitionStore.ManifestHash(await DefinitionStore.ReadSkillFilesAsync(old, cancellationToken, openRegular).ConfigureAwait(false));
             }
             catch (DefinitionFormatException)
             {

@@ -246,6 +246,13 @@ public sealed record SkillCopyRecord(string Name, string Root, string ManifestHa
 public sealed record InsertThreadCopy(ThreadCopyRecord Copy) : WriteOp;
 
 /// <summary>
+/// Feature 0038, AC-2 (ADR 0082, point 2): the skills the built-in assistant's thread takes at its start, as
+/// <c>thread_definition</c> rows of kind <c>skill</c> with no agent row. Written in the same command as the thread's
+/// <see cref="InsertThread"/>, for a thread with no agent and no workflow.
+/// </summary>
+public sealed record InsertAssistantSkills(string ThreadId, IReadOnlyList<SkillCopyRecord> Skills) : WriteOp;
+
+/// <summary>
 /// Feature 0023 (infosec L-3): the project's <c>.saffron/commands.yml</c> as the thread found it when it started, for Saffron's
 /// preamble, a <c>thread_definition</c> row of kind <c>commands</c>. Written in the same command as the thread's
 /// <see cref="InsertThread"/>, for a thread whose workflow copy holds none.
@@ -425,6 +432,12 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>The thread's copy of its agent and skills, or null for a thread with no agent or with a workflow (feature 0007, section 3).</summary>
     Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The skills a built-in assistant's thread took at its start (<see cref="InsertAssistantSkills"/>), but for one with a file whose
+    /// content is gone. Empty for a thread from before them, with an agent or with a workflow (feature 0038, AC-2).
+    /// </summary>
+    Task<IReadOnlyList<SkillCopyRecord>> ReadAssistantSkillsAsync(string threadId, CancellationToken cancellationToken);
 
     /// <summary>
     /// The project's commands file as the thread took it when it started (<see cref="InsertThreadCommands"/>, or a workflow

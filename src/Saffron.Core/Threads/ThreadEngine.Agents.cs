@@ -21,6 +21,9 @@ internal sealed record ThreadAgent(
     string Name, string Hash, IReadOnlyList<string> Tools, string Instructions, ThreadCopyRecord Copy, IReadOnlyList<SkillDefinition> Skills, ReturnsDeclaration Returns,
     string? Model = null);
 
+/// <summary>A skill a thread carries: its copy, and its <c>SKILL.md</c> as parsed from that copy.</summary>
+internal sealed record CarriedSkill(SkillCopyRecord Copy, SkillDefinition Skill);
+
 /// <summary>A YAML reader for an engine given none: every agent file is a problem, and the built-in assistant still runs.</summary>
 internal sealed class NoYamlReader : IYamlReader
 {
@@ -104,7 +107,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The store, which checks an agent's model against the provider's list (feature 0007, section 1.2; infosec review of 3a, L-1).</summary>
     private DefinitionStore Definitions => _definitions ??= new DefinitionStore(
-        yaml, projects.RegularFileCheck, async cancellationToken => [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)]);
+        yaml, projects.RegularFileOpener, async cancellationToken => [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)]);
 
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken) =>
         StartWithAgentAsync(source, text, placement, agent, from: null, cancellationToken);
@@ -236,18 +239,107 @@ internal sealed partial class ThreadEngine
             roots.Add(new DefinitionRoot(DefinitionRootKind.Project, Path.Combine(record.Path, AppIdentity.ProjectFolderName)) { StoredCommands = projects.StoredCommands(record.Id) });
         }
 
-        if (homeDirectory is not null)
-        {
-            roots.Add(new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(homeDirectory, AppIdentity.GlobalFolderName)));
-        }
-
-        if (SaffronRoot is not null && IsTrustedShippedRoot(SaffronRoot))
-        {
-            roots.Add(new DefinitionRoot(DefinitionRootKind.Saffron, SaffronRoot));
-        }
-
+        roots.AddRange(OutsideRoots());
         return roots;
     }
+
+    /// <summary>The roots outside every project: the home one, then Saffron's own.</summary>
+    private IEnumerable<DefinitionRoot> OutsideRoots()
+    {
+        if (homeDirectory is not null)
+        {
+            yield return new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(homeDirectory, AppIdentity.GlobalFolderName));
+        }
+
+        if (ShippedRoot() is DefinitionRoot shipped)
+        {
+            yield return shipped;
+        }
+    }
+
+    /// <summary>Saffron's own root, when there is one and it can be trusted.</summary>
+    private DefinitionRoot? ShippedRoot() =>
+        SaffronRoot is not null && IsTrustedShippedRoot(SaffronRoot) ? new DefinitionRoot(DefinitionRootKind.Saffron, SaffronRoot) : null;
+
+    /// <summary>The built-in assistant's skills (ADR 0082, point 2), in the order it is told of them.</summary>
+    internal static IReadOnlyList<string> AssistantSkillNames { get; } = ["saffron-files", "saffron-workflows"];
+
+    /// <summary>
+    /// The copies a new thread with no agent takes (feature 0038, AC-2 and AC-3): from Saffron's own root and no other, so no
+    /// repository or home folder puts instructions into the assistant by choosing a name. One that is missing or broken is left
+    /// out, and the assistant runs without it.
+    /// </summary>
+    private async Task<List<SkillCopyRecord>> AssistantSkillCopiesAsync(CancellationToken cancellationToken)
+    {
+        if (ShippedRoot() is not DefinitionRoot shipped)
+        {
+            return [];
+        }
+
+        List<SkillCopyRecord> copies = [];
+        foreach (string name in AssistantSkillNames)
+        {
+            if (await Definitions.LoadSkillFromAsync(shipped, name, cancellationToken).ConfigureAwait(false) is LoadedSkill skill)
+            {
+                copies.Add(CopyOf(skill));
+            }
+        }
+
+        if (copies.Count < AssistantSkillNames.Count)
+        {
+            AssistantSkillsMissing(logger, AssistantSkillNames.Count - copies.Count);
+        }
+
+        return copies;
+    }
+
+    /// <summary>
+    /// The assistant's skills from the thread's copy. One the store no longer has whole, or that is not one of Saffron's own two, is
+    /// left out: they are help, not the thread's instructions, so the thread still runs.
+    /// </summary>
+    private List<CarriedSkill> AssistantSkillsFrom(string threadId, IReadOnlyList<SkillCopyRecord> copies)
+    {
+        List<CarriedSkill> carried = [];
+        foreach (SkillCopyRecord copy in copies)
+        {
+            if (copy.Root != RootSaffron || !AssistantSkillNames.Contains(copy.Name, StringComparer.Ordinal) || !copy.Files.All(file => StaysInside(file.Path)))
+            {
+                continue;
+            }
+
+            try
+            {
+                carried.Add(new CarriedSkill(copy, ParseSkill(copy)));
+            }
+            catch (Exception failure) when (failure is DefinitionFormatException or InvalidOperationException)
+            {
+                // Counted below.
+            }
+        }
+
+        if (carried.Count < copies.Count)
+        {
+            AssistantSkillsUnreadable(logger, threadId, copies.Count - carried.Count);
+        }
+
+        return carried;
+    }
+
+    /// <summary>The skills a turn of <paramref name="entry"/> is given: its agent's, or the built-in assistant's.</summary>
+    private static IReadOnlyList<CarriedSkill> CarriedBy(ThreadEntry entry) => entry switch
+    {
+        { Agent: ThreadAgent agent } => [.. agent.Copy.Skills.Zip(agent.Skills, (copy, skill) => new CarriedSkill(copy, skill))],
+        { UnreadableCopy: null, UnreadableWorkflow: null, Workflow: null } => entry.AssistantSkills,
+        _ => [],
+    };
+
+    private SkillDefinition ParseSkill(SkillCopyRecord skill) =>
+        SkillParser.Parse(yaml, skill.Name, Encoding.UTF8.GetString(skill.Files.First(file => file.Path == SkillParser.FileName).Bytes));
+
+    /// <summary>Whether a copied skill file's path is one under the skill's folder: no root, no backslash and no <c>..</c> step.</summary>
+    private static bool StaysInside(string path) =>
+        path.Length > 0 && !Path.IsPathRooted(path) && !path.Contains('\\', StringComparison.Ordinal)
+        && path.Split('/').All(part => part is not ("" or "." or ".."));
 
     private int _shippedRootRefusedLogged;
 
@@ -298,8 +390,10 @@ internal sealed partial class ThreadEngine
     /// <summary>The copy written with the thread (section 3): the agent file and each skill's files, by hash.</summary>
     private static ThreadCopyRecord CopyOf(string threadId, LoadedAgent agent) => new(
         threadId, agent.Agent.Name, RootName(agent.Root), new DefinitionFileCopy(agent.Agent.Name + ".md", agent.Hash, agent.Bytes),
-        [.. agent.Skills.Select(skill => new SkillCopyRecord(
-            skill.Skill.Name, RootName(skill.Root), skill.ManifestHash, [.. skill.Files.Select(file => new DefinitionFileCopy(file.Path, file.Hash, file.Bytes))]))]);
+        [.. agent.Skills.Select(CopyOf)]);
+
+    private static SkillCopyRecord CopyOf(LoadedSkill skill) => new(
+        skill.Skill.Name, RootName(skill.Root), skill.ManifestHash, [.. skill.Files.Select(file => new DefinitionFileCopy(file.Path, file.Hash, file.Bytes))]);
 
     private static string RootName(DefinitionRootKind root) => root switch
     {
@@ -341,12 +435,7 @@ internal sealed partial class ThreadEngine
         try
         {
             AgentDefinition agent = AgentParser.Parse(yaml, copy.AgentFile.Path, Encoding.UTF8.GetString(copy.AgentFile.Bytes));
-            List<SkillDefinition> skills = [];
-            foreach (SkillCopyRecord skill in copy.Skills)
-            {
-                DefinitionFileCopy file = skill.Files.First(candidate => candidate.Path == SkillParser.FileName);
-                skills.Add(SkillParser.Parse(yaml, skill.Name, Encoding.UTF8.GetString(file.Bytes)));
-            }
+            List<SkillDefinition> skills = [.. copy.Skills.Select(ParseSkill)];
 
             return new ThreadAgent(agent.Name, copy.AgentFile.Hash, agent.Tools, agent.Instructions, copy, skills, agent.Returns, agent.Model);
         }
@@ -360,14 +449,21 @@ internal sealed partial class ThreadEngine
     /// The tools a turn is given: the agent's, in Core's order, or every tool for the built-in assistant (AC-4, AC-10).
     /// A thread whose copy cannot be read is not the assistant: none (review 0001, 3a M-1).
     /// </summary>
+    /// <remarks>
+    /// Feature 0038, AC-6: with one of the two shipped skills' names among the skills it carries, the check of Saffron's own files
+    /// too. The assistant of a thread from before them carries none, and stays as it was (AC-2).
+    /// </remarks>
     /// <remarks>A workflow thread is never the assistant (feature 0013, section 3): with its copy unreadable, or no step's agent, it gets none.</remarks>
     internal static IReadOnlyList<string> GrantedFor(ThreadEntry entry) => entry switch
     {
         { UnreadableWorkflow: not null } => [],
-        { Agent: ThreadAgent agent } => [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))],
+        { Agent: ThreadAgent agent } => WithCheck(entry, [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))]),
         { UnreadableCopy: not null } or { Workflow: not null } => [],
-        _ => ScratchpadPolicy.Tools,
+        _ => WithCheck(entry, ScratchpadPolicy.Tools),
     };
+
+    private static IReadOnlyList<string> WithCheck(ThreadEntry entry, IReadOnlyList<string> tools) =>
+        CarriedBy(entry).Any(carried => AssistantSkillNames.Contains(carried.Skill.Name, StringComparer.Ordinal)) ? [.. tools, ScratchpadPolicy.CheckTool] : tools;
 
     /// <summary>The name the thread's header and step events show: its agent's, even when its copy cannot be read; a workflow's when its copy cannot be.</summary>
     private static string AgentNameOf(ThreadEntry entry) => entry.Agent?.Name ?? entry.UnreadableCopy?.AgentName ?? entry.UnreadableWorkflow?.Name ?? AgentName;
@@ -376,27 +472,32 @@ internal sealed partial class ThreadEngine
     /// Writes the thread's run folder from its copy (section 3): the instructions file, with a Skills section naming each
     /// skill's <c>SKILL.md</c>, and the skill files. Rewritten before every turn; the database is the record.
     /// </summary>
-    /// <returns>The instructions file, and the skills folder when there is a skill.</returns>
-    private (string InstructionsFile, string? SkillsDirectory) WriteRunFolder(ThreadEntry entry, ThreadAgent agent)
+    /// <returns>The instructions file, and the skills folder when there is a skill; neither for a built-in assistant with no skill.</returns>
+    private (string? InstructionsFile, string? SkillsDirectory) WriteRunFolder(ThreadEntry entry)
     {
+        IReadOnlyList<CarriedSkill> carried = CarriedBy(entry);
+        if (entry.Agent is null && carried.Count == 0)
+        {
+            return (null, null);
+        }
+
         string run = paths.RunDirectory(entry.Id);
         PrivateFiles.DeleteDirectory(run);
         PrivateFiles.CreateDirectory(run);
         string skills = Path.Combine(run, RunSkillsFolder);
-        StringBuilder instructions = new(agent.Instructions);
-        if (agent.Copy.Skills.Count > 0)
+        StringBuilder instructions = new(entry.Agent?.Instructions);
+        if (carried.Count > 0)
         {
-            instructions.Append("\n\n## Skills\n\nYou carry these skills. Read a skill's SKILL.md when its description fits the task; its other files are beside it.\n\n");
-            for (int index = 0; index < agent.Copy.Skills.Count; index++)
+            instructions.Append(instructions.Length == 0 ? string.Empty : "\n\n").Append("## Skills\n\nYou carry these skills. Read a skill's SKILL.md when its description fits the task; its other files are beside it.\n\n");
+            foreach ((SkillCopyRecord skill, SkillDefinition definition) in carried)
             {
-                SkillCopyRecord skill = agent.Copy.Skills[index];
                 string folder = Path.Combine(skills, skill.Name);
                 foreach (DefinitionFileCopy file in skill.Files)
                 {
                     // Infosec review of 3a, L-2: the copy's paths were made by enumeration under the skill's folder; checked
                     // again here, so a changed database cannot write outside the run folder.
                     string target = Path.GetFullPath(Path.Combine(folder, file.Path.Replace('/', Path.DirectorySeparatorChar)));
-                    if (Path.IsPathRooted(file.Path) || file.Path.Contains('\\', StringComparison.Ordinal)
+                    if (!StaysInside(file.Path)
                         || !target.StartsWith(Path.GetFullPath(folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     {
                         throw new InvalidOperationException("A skill file's path in the thread's copy leaves its folder.");
@@ -406,15 +507,21 @@ internal sealed partial class ThreadEngine
                     PrivateFiles.WriteAllBytes(target, file.Bytes);
                 }
 
-                instructions.Append("- ").Append(skill.Name).Append(": ").Append(agent.Skills[index].Description)
+                instructions.Append("- ").Append(skill.Name).Append(": ").Append(definition.Description)
                     .Append(" (").Append(Path.Combine(folder, SkillParser.FileName)).Append(")\n");
             }
         }
 
         string instructionsFile = Path.Combine(run, InstructionsFileName);
         PrivateFiles.WriteAllBytes(instructionsFile, Encoding.UTF8.GetBytes(instructions.ToString()));
-        return (instructionsFile, agent.Copy.Skills.Count > 0 ? skills : null);
+        return (instructionsFile, carried.Count > 0 ? skills : null);
     }
+
+    [LoggerMessage(EventId = 1303, Level = LogLevel.Warning, Message = "{Count} of the built-in assistant's own skills could not be loaded from Saffron's folder; it runs without them")]
+    private static partial void AssistantSkillsMissing(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 1304, Level = LogLevel.Warning, Message = "Thread {ThreadId}: {Count} of the assistant's skills can no longer be read from its copy; it runs without them")]
+    private static partial void AssistantSkillsUnreadable(ILogger logger, string threadId, int count);
 
     [LoggerMessage(EventId = 1094, Level = LogLevel.Information, Message = "A thread was not started: its agent could not be loaded")]
     private static partial void AgentRefusedLog(ILogger logger);

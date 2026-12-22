@@ -142,6 +142,10 @@ internal sealed partial class ThreadEngine(
             {
                 ApplyCopy(entry, copy);
             }
+            else
+            {
+                entry.AssistantSkills = AssistantSkillsFrom(record.Id, await store.ReadAssistantSkillsAsync(record.Id, cancellationToken).ConfigureAwait(false));
+            }
 
             // Feature 0036: its pull request, the line its last wait ended with, and why its watch kept everything.
             if (pullRequests.TryGetValue(record.Id, out PullRequestRecord? pullRequest))
@@ -757,6 +761,11 @@ internal sealed partial class ThreadEngine(
             entry.Agent = new ThreadAgent(
                 loaded.Agent.Name, loaded.Hash, loaded.Agent.Tools, loaded.Agent.Instructions, copy, [.. loaded.Skills.Select(skill => skill.Skill)], loaded.Agent.Returns,
                 loaded.Agent.Model);
+        }
+        else if (workflow is null && await AssistantSkillCopiesAsync(CancellationToken.None).ConfigureAwait(false) is { Count: > 0 } skills)
+        {
+            ops.Add(new InsertAssistantSkills(id, skills));
+            entry.AssistantSkills = AssistantSkillsFrom(id, skills);
         }
 
         if (commandsFile is not null && workflowCopy?.Commands is null)
@@ -1374,7 +1383,7 @@ internal sealed partial class ThreadEngine(
             }
 
             TurnFolder folder = await TurnFolderAsync(entry, turn.Token).ConfigureAwait(false);
-            (string? instructionsFile, string? skillsDirectory) = entry.Agent is ThreadAgent agent ? WriteRunFolder(entry, agent) : (null, null);
+            (string? instructionsFile, string? skillsDirectory) = WriteRunFolder(entry);
             TurnRequest request = new()
             {
                 RunId = runId,
@@ -1446,6 +1455,7 @@ internal sealed partial class ThreadEngine(
                     request = request with { UserMessage = SaffronPreamble.Before(place, request.UserMessage, context) };
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                     turn.CommandPolicy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);
+                    turn.WorkingFolder = (folder.WorkingDirectory, folder.Kind);
                     TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
                     (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
                     for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)
@@ -1875,8 +1885,10 @@ internal sealed partial class ThreadEngine(
         string? sandboxTail;
         ToolCallDecision decision;
         bool network;
+        FileCheckResult check;
         lock (entry.Gate)
         {
+            entry.FileChecks.Remove(result.CallId, out check);
             entry.DeniedTails.Remove(result.CallId, out denied);
             entry.SandboxTails.Remove(result.CallId, out sandboxTail);
             entry.Decisions.Remove(result.CallId, out decision);
@@ -1902,14 +1914,17 @@ internal sealed partial class ThreadEngine(
             result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision), network ? true : null,
             registries is null ? null : [.. registries.Reached], registries?.ReachedMore is > 0 ? registries.ReachedMore : null,
             registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null,
-            open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
+            open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
+        {
+            Check = EventProjection.CheckName(check),
+        };
         ValueTask written;
         using (entry.Enter())
         {
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin }));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin, FileCheck = check }));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 
@@ -1940,6 +1955,7 @@ internal sealed partial class ThreadEngine(
         entry.Decisions.Clear();
         entry.Networked.Clear();
         entry.Refused.Clear();
+        entry.FileChecks.Clear();
     }
 
     private static string InterruptedResult(StoredEvent call)

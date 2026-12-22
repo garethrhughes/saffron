@@ -543,6 +543,7 @@ public static class EventProjection
                 // Feature 0034, AC-9 (review round 2, suggestion 8): an agent's call of a listed line learns its source only when
                 // Saffron decides it, so its result says it.
                 CommandOrigin = call.CommandOrigin ?? Projects.ProjectCommandSets.OriginNamed(payload.Source),
+                FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },
             };
         }
         catch (JsonException)
@@ -550,6 +551,17 @@ public static class EventProjection
             return call;
         }
     }
+
+    private const string LoadsName = "loads";
+    private const string DoesNotLoadName = "does_not_load";
+
+    /// <summary>A check's result as its <c>tool_result</c> names it (feature 0038, AC-10); null when there was none.</summary>
+    public static string? CheckName(FileCheckResult check) => check switch
+    {
+        FileCheckResult.Loads => LoadsName,
+        FileCheckResult.DoesNotLoad => DoesNotLoadName,
+        _ => null,
+    };
 
     /// <summary>D-15: the row's colour comes from what the tool does, never from its name.</summary>
     public static ToolKind KindOf(string effect) => effect switch

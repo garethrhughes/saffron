@@ -31,11 +31,14 @@ public sealed class RegistryProbeTests : IDisposable
 
     // Issue #63: the rig as every command is, with /var/tmp hidden. The app's proxy sockets lie in a folder no command is shown; with
     // /var/tmp shown, each of these runs would see the proxies of every other test process, and start again as each one closed.
-    private readonly SandboxRig _rig = new();
+    private readonly SandboxRig _rig;
 
     public RegistryProbeTests()
     {
         Assert.SkipWhen(SandboxRig.BuiltAppForwarder.Value is null, "The app head is not built, so there is no forwarder: build Saffron.slnx first.");
+
+        // After the skip: a test class whose constructor skips is never disposed, and its rig would be left in /var/tmp.
+        _rig = new SandboxRig();
     }
 
     public void Dispose() => _rig.Dispose();
@@ -47,7 +50,8 @@ public sealed class RegistryProbeTests : IDisposable
     /// <summary>The self-test with registry access first, as the engine runs it before every command (a proxy is given only after it passes), then the command.</summary>
     private async Task<CommandResult> RunAsync(SandboxPolicy policy, string command, int seconds = 60)
     {
-        (await _rig.Runner.CheckedAsync(() => (policy, [_rig.Database]), registries: policy.Registries.Count > 0)).Reason.ShouldBeNull();
+        SandboxCheck check = await _rig.Runner.CheckedAsync(() => (policy, [_rig.Database]), registries: policy.Registries.Count > 0);
+        check.Reason.ShouldBeNull(check.ForUserOnly);
         return await _rig.Runner.RunAsync(policy, command, _rig.Work, TimeSpan.FromSeconds(seconds), live: null, Token);
     }
 
@@ -62,7 +66,7 @@ public sealed class RegistryProbeTests : IDisposable
     {
         CommandResult result = await RunAsync(WithRegistries(), $"bash -c 'exec 3<>/dev/tcp/127.0.0.1/{RegistrySandbox.Port}' && echo LISTENING");
 
-        (result.SandboxFailure, result.Kept).ShouldBe((null, "LISTENING\n"), result.ForModel);
+        (result.SandboxFailure, result.Kept).ShouldBe((null, "LISTENING\n"), result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -70,7 +74,7 @@ public sealed class RegistryProbeTests : IDisposable
     {
         CommandResult result = await RunAsync(WithRegistries(), "echo out; exit 7");
 
-        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 7, "out\n"), result.ForModel);
+        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 7, "out\n"), result.ForUserOnly ?? result.ForModel);
     }
 
     [Theory]
@@ -81,7 +85,7 @@ public sealed class RegistryProbeTests : IDisposable
         // Issue #58: the outer shell killed, and the command's shell replaced, with Saffron's forwarder between them and bwrap.
         CommandResult result = await RunAsync(WithRegistries(), command);
 
-        (result.SandboxFailure, result.ExitCode, result.IsError).ShouldBe((null, status, true), result.ForModel);
+        (result.SandboxFailure, result.ExitCode, result.IsError).ShouldBe((null, status, true), result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -90,7 +94,7 @@ public sealed class RegistryProbeTests : IDisposable
         // Issue #34: the forwarder is .NET as well.
         CommandResult result = await RunAsync(WithRegistries(), SandboxProbeTests.TerminalSignals);
 
-        result.Kept.ShouldBe(SandboxProbeTests.SignalsOfATerminal, result.ForModel);
+        result.Kept.ShouldBe(SandboxProbeTests.SignalsOfATerminal, result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -98,7 +102,7 @@ public sealed class RegistryProbeTests : IDisposable
     {
         CommandResult result = await RunAsync(WithRegistries(), "echo \"$HTTPS_PROXY|$no_proxy|$npm_config_https_proxy|$HOME|${DOTNET_EnableDiagnostics-unset}\"");
 
-        result.Kept.ShouldBe($"{RegistrySandbox.ProxyAddress}|{RegistrySandbox.NoProxy}|{RegistrySandbox.ProxyAddress}|{_rig.Policy.Environment["HOME"]}|unset\n", result.ForModel);
+        result.Kept.ShouldBe($"{RegistrySandbox.ProxyAddress}|{RegistrySandbox.NoProxy}|{RegistrySandbox.ProxyAddress}|{_rig.Policy.Environment["HOME"]}|unset\n", result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -109,7 +113,7 @@ public sealed class RegistryProbeTests : IDisposable
 
         CommandResult result = await RunAsync(WithRegistries(), $"({ask("saffron-self-test.invalid")}); ({ask("10.0.0.1")})");
 
-        result.Kept.ShouldBe("HTTP/1.1 403 Forbidden\nHTTP/1.1 403 Forbidden\n", result.ForModel);
+        result.Kept.ShouldBe("HTTP/1.1 403 Forbidden\nHTTP/1.1 403 Forbidden\n", result.ForUserOnly ?? result.ForModel);
         (string.Join(",", result.Registry!.Refused), result.Registry.Opened).ShouldBe(("saffron-self-test.invalid,10.0.0.1", 0));
     }
 
@@ -118,7 +122,7 @@ public sealed class RegistryProbeTests : IDisposable
     {
         SandboxCheck check = await _rig.Runner.CheckedAsync(() => (WithRegistries(), [_rig.Database]), registries: true);
 
-        (check.Reason, check.Message).ShouldBe((null, null));
+        (check.Reason, check.Message).ShouldBe((null, null), check.ForUserOnly);
     }
 
     [Fact]
@@ -126,7 +130,7 @@ public sealed class RegistryProbeTests : IDisposable
     {
         CommandResult result = await RunAsync(_rig.Policy, $"echo \"${{HTTPS_PROXY-none}}\"; bash -c 'exec 3<>/dev/tcp/127.0.0.1/{RegistrySandbox.Port}' 2>/dev/null || echo CLOSED; test -e {RegistrySandbox.SocketInSandbox} || echo NO-SOCKET");
 
-        (result.Kept, result.Registry).ShouldBe(("none\nCLOSED\nNO-SOCKET\n", null), result.ForModel);
+        (result.Kept, result.Registry).ShouldBe(("none\nCLOSED\nNO-SOCKET\n", null), result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -140,7 +144,7 @@ public sealed class RegistryProbeTests : IDisposable
 
         CommandResult result = await RunAsync(policy, $"ls {socketFolder} | grep -c '\\.sock$'; for s in {socketFolder}/*.sock; do test -S \"$s\" && echo SOCKET-SEEN; done; test -S {RegistrySandbox.SocketInSandbox} && echo PROXY");
 
-        result.Kept.ShouldBe("1\nPROXY\n", result.ForModel);
+        result.Kept.ShouldBe("1\nPROXY\n", result.ForUserOnly ?? result.ForModel);
     }
 
     [Fact]
@@ -200,7 +204,7 @@ public sealed class RegistryProbeTests : IDisposable
             WithRegistries(),
             $"curl -sS -o /dev/null -w '%{{http_code}}\\n' --max-time 30 https://{Npm}/ ; curl -sS -o /dev/null --max-time 30 https://example.com/ 2>/dev/null || echo REFUSED");
 
-        result.Kept.ShouldBe("200\nREFUSED\n", result.ForModel);
+        result.Kept.ShouldBe("200\nREFUSED\n", result.ForUserOnly ?? result.ForModel);
         (string.Join(",", result.Registry!.Reached), string.Join(",", result.Registry.Refused)).ShouldBe((Npm, "example.com"));
     }
 
@@ -232,7 +236,7 @@ public sealed class RegistryProbeTests : IDisposable
         CommandResult result = await RunAsync(
             policy, $"NUGET_PACKAGES=/tmp/packages DOTNET_CLI_HOME=/tmp/cli {dotnet} restore tiny.csproj -v q >/dev/null && ls /tmp/packages | grep -x newtonsoft.json", seconds: 300);
 
-        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 0, "newtonsoft.json\n"), result.ForModel);
+        (result.SandboxFailure, result.ExitCode, result.Kept).ShouldBe((null, 0, "newtonsoft.json\n"), result.ForUserOnly ?? result.ForModel);
         result.Registry!.Reached.ShouldContain("api.nuget.org");
     }
 
@@ -266,7 +270,7 @@ public sealed class RegistryProbeTests : IDisposable
         CommandResult result = await RunAsync(
             policy, $"PATH={Path.GetDirectoryName(cargo)}:$PATH CARGO_HOME=/tmp/cargo {cargo} fetch -q >/dev/null 2>&1 && ls /tmp/cargo/registry/cache/*/ | grep -x itoa-1.0.11.crate", seconds: 300);
 
-        (result.ExitCode, result.Kept, result.Registry!.Reached.Contains("crates.io")).ShouldBe((0, "itoa-1.0.11.crate\n", false), result.ForModel);
+        (result.ExitCode, result.Kept, result.Registry!.Reached.Contains("crates.io")).ShouldBe((0, "itoa-1.0.11.crate\n", false), result.ForUserOnly ?? result.ForModel);
     }
 
     /// <summary>The stable toolchain's own cargo (not rustup's proxy, which writes to its home); null for none.</summary>
@@ -301,6 +305,6 @@ public sealed class RegistryProbeTests : IDisposable
         CommandResult result = await RunAsync(
             policy, $"PATH={bin}:$PATH HOME=/tmp npm_config_cache=/tmp/npm npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier >/dev/null 2>&1 && ls node_modules | grep -x is-number", seconds: 300);
 
-        (result.ExitCode, result.Kept).ShouldBe((0, "is-number\n"), result.ForModel);
+        (result.ExitCode, result.Kept).ShouldBe((0, "is-number\n"), result.ForUserOnly ?? result.ForModel);
     }
 }

@@ -225,6 +225,10 @@ public sealed class GitEnvironmentAndScanTests
     [InlineData("/top", ".")]
     [InlineData("/top/", ".")]
     [InlineData("x/..", ".")]
+    // Git finds these elsewhere than below the top, so no folder there is said to be the hooks'.
+    [InlineData("~ada/hooks", null)]
+    [InlineData("%(prefix)/hooks", null)]
+    [InlineData(":(optional).husky", null)]
     public void A_hooks_path_is_inside_the_tree_only_when_it_names_a_folder_under_the_top_level_and_the_root_is_the_whole_tree(string hooksPath, string? expected)
     {
         GitConfigScan.HooksInsideTree(hooksPath, "/top").ShouldBe(expected);

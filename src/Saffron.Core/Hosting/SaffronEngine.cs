@@ -250,7 +250,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _registries = new Commands.Registry.RegistrySettingsService(store, time);
         _runSettings = new RunSettingsService(store, time);
         Definitions.IYamlReader yaml = options.Yaml ?? new NoYamlReader();
-        _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileCheck, time);
+        _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileOpener, time);
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,

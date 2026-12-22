@@ -111,7 +111,7 @@ internal sealed partial class ThreadEngine
         SandboxPolicy? policy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);
         turn.CommandPolicy = policy;
         SandboxCheck check = policy is null
-            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed, HeldBy: null)
+            ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
             : await SelfTestFor(policy).WaitAsync(turn.Token).ConfigureAwait(false);
         string? unavailable = check.Reason;
         if (unavailable is not null)
@@ -124,7 +124,7 @@ internal sealed partial class ThreadEngine
         string callId = "run-" + Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         if (unavailable is not null)
         {
-            KeepSandboxTail(entry, callId, check.HeldBy is null ? null : check.ForUser);
+            KeepSandboxTail(entry, callId, check.ForUserOnly);
         }
 
         PermissionRequest request = new(
@@ -161,7 +161,7 @@ internal sealed partial class ThreadEngine
         if (result.SandboxFailure is string reason)
         {
             notices.SandboxRefused(reason);
-            KeepSandboxTail(entry, callId, result.HeldBy is null ? null : SandboxMessages.For(reason, result.HeldBy));
+            KeepSandboxTail(entry, callId, result.ForUserOnly);
             await CloseToolCallAsync(entry, stepExecutionId, new ToolResult(callId, ToolOutcome.Failed, SandboxMessages.For(reason), OmittedBlocks: 0)).ConfigureAwait(false);
             RunStepEnded(logger, "not_started", exitCode: -1, outputChars: 0);
             return new Failed(RunErrorKind.RunFailed, Retryable: true, RetryAfter: null, reason);

@@ -243,7 +243,7 @@ public static class SaffronPreamble
     private static string Cut(string line, int most) => line.Length <= most ? line : line[..most] + CutMark;
 
     /// <summary><paramref name="body"/> in a fence longer than any run of backticks in it, so nothing in it can end the block.</summary>
-    private static string Fenced(string body)
+    internal static string Fenced(string body)
     {
         int longest = 0;
         int run = 0;

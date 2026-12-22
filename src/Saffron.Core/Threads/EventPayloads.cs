@@ -199,7 +199,11 @@ public sealed record AskedCommandPayload(string Name, string Line, string Source
 /// <param name="RefusedMore">How many more it refused; left out when none.</param>
 public sealed record ToolResultPayload(
     string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null, string? Decision = null,
-    bool? Network = null, string[]? Reached = null, int? ReachedMore = null, string[]? Refused = null, int? RefusedMore = null, string? Source = null);
+    bool? Network = null, string[]? Reached = null, int? ReachedMore = null, string[]? Refused = null, int? RefusedMore = null, string? Source = null)
+{
+    /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files, <c>loads</c> or <c>does_not_load</c>; left out for any other call, and when it gave no answer.</summary>
+    public string? Check { get; init; }
+}
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>

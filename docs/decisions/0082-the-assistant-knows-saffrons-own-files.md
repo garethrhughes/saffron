@@ -5,6 +5,7 @@
 check that writes nothing. The points below settle what the scope left to the brief; accepted on record (ADR 0042).
 **Amends:** [0071](0071-saffron-ships-only-developer-reviewer-and-workflow-author.md) point 1 (Saffron ships a second skill);
 [0008](0008-process-boundaries.md) and [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) in that `saffron-bridge` gets a third tool.
+**Built:** 2026-12-23. Reviewed 2026-12-23: reviewer PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, fixed. What was settled while building is in the feature's "As built".
 **Feature:** [0038](../features/0038-the-assistant-and-saffrons-own-files.md)
 
 ## Context
@@ -49,7 +50,11 @@ does write a Saffron file cannot tell whether Saffron will load it: the user fin
 ## Consequences
 
 - The spawn contract changes (13): one more allowed tool for the threads of point 5. Each tested CLI version is checked again.
-- Assistant turns grow by two skill descriptions and one tool description. The feature measures how much.
+- Assistant turns grow by two skill descriptions and one tool description. Measured: 1,612 characters
+  on a first message of 19,694.
 - An agent can learn whether an agent of a given name exists in `~/.saffron`, by naming it in a workflow and checking it. Names only, and
   the workflow would tell the same when it is started. Recorded for infosec.
+- An agent can also learn whether such an agent returns a field of a name it guesses, by a `headline` or `body_from` that names it
+  ([R-091](../risk-register.md)).
+- For a workflow that loads and no task could start, the check says so too, with the start's own reason. It never promises a start.
 - The two shipped skills must agree: the test of issue #41 covers the new one as well.

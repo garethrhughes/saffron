@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **The assistant knows Saffron's own files.** With no agent chosen it can explain, write and fix agents, skills, workflows and `commands.yml`, and check that Saffron would load them, with the line and reason if not. The check changes nothing. New threads only; the workflow author has it too.
 - **A note with One more round.** When a workflow loop stops and asks, type in the message box and press One more round or Send: the next round's first agent gets your words after its task. Accept as it is and Stop leave them in the box. A loop that begins with a command can now go another round.
 - **Two threads at a time.** A new thread past the limit waits in Queued and starts by itself, oldest first, when one finishes, stops or needs you. Start now begins it at once. Threads queued when you close Saffron stay paused until you press Resume. A message, Retry or answer never waits.
 - **All threads, on one screen.** Press Workspace in the rail while there to see every thread by what it needs: Needs you, Working, Queued, Done, with filters and Review, Retry, Open or Start now. A queued thread says why it waits. Settings, General sets how many run at once and notifications.
@@ -82,6 +83,9 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Fixed
 
 - **A workflow that asks early survives a restart.** A workflow that waited for you, or ended, before any of its agents had run showed Failed when Saffron was opened again, and its card was gone. The card is there again, and its answers work.
+- **Tags and directives in definition files.** An agent, skill, workflow or `commands.yml` that uses a YAML tag (`!name`) or starts with a `%` directive no longer loads, and says why with its line. Saffron never used either: remove it, or put quotes around the value.
+- **One bad file no longer empties a list.** An agent, skill or workflow file nested too deep is shown as a problem on its own row, with its line; the other agents and workflows are still listed, and threads start.
+- **A command refused for a socket says which one.** Its row says which process is in the way and what to do; opened, it names the socket. Names are quoted as the program's own words. The agent isn't told the name or program. The log counts refusals.
 - **Fewer ordinary git settings are refused.** ssh options such as `-o IdentityFile=~/.ssh/work`, `pass show` helpers and paths with an escaped space are allowed, and a commit no longer checks what only a push runs. A refusal says what works instead: for Python, a missing program or changed hooks.
 - **Large files go where you expect.** With your git hooks on, Saffron won't push when the thread changed where the project's .lfsconfig sends git-lfs files; it names the host. If your home folder is the project, the refusal to commit or push now says what to do instead.
 - **Git's checks reach every folder of a project.** Filters, signing programs and helpers are checked across a project's checkout and worktrees; a refusal names the setting. `sed` filters work again. A push or pull request goes only where the panel said. A merged worktree it can't check is kept.

@@ -79,6 +79,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Tool = item.Tool;
         Kind = item.Kind;
         Target = item.Target;
+        FileCheck = item.FileCheck;
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
@@ -145,13 +146,18 @@ public sealed partial class ToolCallRow : TranscriptRow
     public partial ToolCallStatus Status { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height))]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName))]
     public partial string? Tail { get; private set; }
 
     /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(AccessibleName))]
     public partial ToolCallDecision Decision { get; private set; }
+
+    /// <summary>Feature 0038, AC-10: what a finished check of one of Saffron's own files found; none for any other call.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(AccessibleName))]
+    public partial FileCheckResult FileCheck { get; private set; }
 
     /// <summary>Whether the command's output is shown under the row (feature 0022, AC-3). Per row, not stored.</summary>
     [ObservableProperty]
@@ -160,9 +166,22 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>
     /// A command row opens to show its output; a file call's does not (AC-6), nor a command that never ran, refused or denied
-    /// (review of c90393f): its tail already says why.
+    /// (review of c90393f): its tail already says why, unless it says more than the row draws (issue #31).
     /// </summary>
-    public bool CanOpen => Kind == ToolKind.Command && Status is not (ToolCallStatus.Refused or ToolCallStatus.Denied);
+    public bool CanOpen => Kind == ToolKind.Command && (Status is not (ToolCallStatus.Refused or ToolCallStatus.Denied) || Reason is not null);
+
+    /// <summary>
+    /// Issue #31: a refusal's lines when it has more than the row draws, null otherwise. The opened row shows these: its kept
+    /// output is only what the agent was told. A command that ran has at most two lines of tail.
+    /// </summary>
+    private OutputLine[]? Reason =>
+        Kind == ToolKind.Command && Status is ToolCallStatus.Failed or ToolCallStatus.Refused or ToolCallStatus.Denied
+        && Tail?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > MaxCommandTailLines } lines
+            ? [.. lines.Select(line => new OutputLine(line))]
+            : null;
+
+    /// <summary>The opened box's name in the accessible tree: the command's output, or why it was not run.</summary>
+    public string OutputDescription => Reason is null ? RunSentences.OutputOf(Target) : RunSentences.WhyNotRun(Target);
 
     /// <summary>Opens or closes the output: a press, or Enter or Space on the focused row (AC-3).</summary>
     public IRelayCommand ToggleCommand { get; }
@@ -199,11 +218,12 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// The word at the right (DQ-34), led by who decided (DQ-41): "done", "allowed once · done", "denied by you",
     /// "refused", "waiting for you".
     /// </summary>
-    public string StatusText => RunSentences.ToolStatus(Status, Decision);
+    public string StatusText => RunSentences.ToolStatus(Status, Decision, FileCheck);
 
-    /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn.</summary>
+    /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn, a checked file that doesn't load too (feature 0038, PLACEHOLDER).</summary>
     public string StatusColourRole => Status switch
     {
+        ToolCallStatus.Succeeded when FileCheck == FileCheckResult.DoesNotLoad => "Color.Warn",
         ToolCallStatus.Succeeded => "Color.Ok",
         ToolCallStatus.Failed => "Color.Danger",
         ToolCallStatus.Interrupted => "Color.TextSecondary",
@@ -273,12 +293,12 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
     public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
 
-    /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4).</summary>
-    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision)
+    /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4), or ", reason shown" (issue #31).</summary>
+    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision, FileCheck)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
-        + (IsOpen ? ", " + RunSentences.OutputShown : string.Empty);
+        + (!IsOpen ? string.Empty : ", " + (Reason is null ? RunSentences.OutputShown : RunSentences.ReasonShown));
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
     public bool Update(ToolCallItem item)
@@ -286,6 +306,9 @@ public sealed partial class ToolCallRow : TranscriptRow
         ArgumentNullException.ThrowIfNull(item);
         double before = Height;
         bool wasRunning = FollowsOutputEnd;
+
+        // Before the status, whose change is what redraws the row.
+        FileCheck = item.FileCheck;
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
@@ -365,6 +388,12 @@ public sealed partial class ToolCallRow : TranscriptRow
         if (FollowsOutputEnd)
         {
             ShowLiveLines();
+            return;
+        }
+
+        if (Reason is OutputLine[] reason)
+        {
+            ShowWhole(reason);
             return;
         }
 
