@@ -52,6 +52,9 @@ public sealed class FakeThreadStages : IThreadStages
     /// <summary>Completes when exactly <paramref name="count"/> readers follow the thread's view; fails after ten seconds.</summary>
     public Task StagesReadersBecome(ThreadId thread, int count) => ReadersBecome(thread, null, count);
 
+    /// <summary>When set, each reader waits for it before its first view, so a test says when that view arrives.</summary>
+    public TaskCompletionSource? HoldFirstView { get; set; }
+
     public async IAsyncEnumerable<StagesView> ObserveStagesAsync(
         ThreadId thread, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -64,6 +67,11 @@ public sealed class FakeThreadStages : IThreadStages
 
         try
         {
+            if (HoldFirstView is { } hold)
+            {
+                await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             await foreach (StagesView view in feed.ReadAsync(
                 () => _views.TryGetValue(thread, out StagesView? current) ? current : StagesView.None, cancellationToken).ConfigureAwait(false))
             {
