@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Threads;
@@ -523,8 +524,10 @@ public sealed class CommitPanelLateReadTests : IDisposable
     [Fact]
     public async Task A_read_that_crossed_a_failed_save_does_not_stand_for_the_store_saying_off()
     {
-        await ShowAsync(State());
+        // The store said off when the read looked, then on was saved and the off after it was not: the store says on.
+        await ShowAsync(With(State(), "push", on: false));
         (Task read, TaskCompletionSource end) = await BeginReadAsync();
+        await WithinAsync(TurnAsync("push"));
         FailTheNextSave("push");
         await WithinAsync(TurnAsync("push"));
 
@@ -647,5 +650,121 @@ public sealed class CommitPanelLateReadTests : IDisposable
         seen.ShouldAllBe(shown => !shown.Push && !shown.PullRequest);
         _harness.World.Commits.PushSwitches.ShouldBe([true, false]);
         _harness.World.PullRequests.PullRequestSwitches.ShouldBe([true, false]);
+    }
+
+    [Fact]
+    public async Task What_a_switchs_save_came_to_is_posted_before_the_next_save_can_begin()
+    {
+        await ShowAsync(State() with { PushOn = false, PullRequest = State().PullRequest with { On = false } });
+        (Task turning, TaskCompletionSource keep) = await BeginTurnAsync("pull request");
+        Task save = _panel.SwitchSaves;
+        List<bool> endedWhenPosted = [];
+        _harness.Ui.Posting = () => endedWhenPosted.Add(save.IsCompleted);
+
+        keep.SetResult();
+        await WithinAsync(turning);
+        _harness.Ui.Posting = null;
+
+        // The next save waits for this one to end, so no result of a later turn can be posted ahead of it.
+        endedWhenPosted.ShouldBe([false]);
+    }
+
+    [Fact]
+    public async Task An_answer_that_comes_out_of_order_does_not_turn_on_what_the_user_turned_off_last()
+    {
+        await ShowAsync(State() with { PushOn = false, PullRequest = State().PullRequest with { On = false } });
+
+        using (_harness.Ui.Hold())
+        {
+            // Nothing else runs while the dispatcher is held, so the commands are pressed from here.
+            Task on = _panel.TogglePullRequestCommand.ExecuteAsync(null);
+            Task off = _panel.TogglePushCommand.ExecuteAsync(null);
+            await WithinAsync(Task.WhenAll(on, off));
+            _harness.Ui.ReverseHeld().ShouldBe(2);
+        }
+
+        (Shown("push"), Shown("pull request")).ShouldBe((false, false));
+        _harness.Ui.Run(() => _panel.CommitButtonText).ShouldBe(CommitSentences.Commit);
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("remove")]
+    public async Task The_answer_to_a_switchs_first_turn_does_not_undo_the_turn_after_it(string which)
+    {
+        _harness.World.PullRequests.TokenState = HostTokenState.None;
+        await ShowAsync(State());
+        IAsyncRelayCommand command = which == "draft" ? _panel.ToggleDraftCommand : _panel.ToggleRemoveWhenMergedCommand;
+        TaskCompletionSource keep = Hold();
+        Task first;
+        Task second;
+        using (_harness.Ui.Hold())
+        {
+            // Its save has ended and its answer waits for the UI thread when the switch is pressed again.
+            Task answered = _harness.Ui.QueuedAsync();
+            first = command.ExecuteAsync(null);
+            await answered;
+            if (which == "draft")
+            {
+                await WithinAsync(first);
+            }
+
+            _harness.World.PullRequests.SwitchHold = keep;
+            second = command.CanExecute(null) ? command.ExecuteAsync(null) : Task.CompletedTask;
+        }
+
+        // The draft switch takes the second press and keeps it; the remove switch takes none until its answer is shown.
+        Shown(which).ShouldBe(which == "remove");
+        keep.SetResult();
+        await WithinAsync(Task.WhenAll(first, second));
+        Shown(which).ShouldBe(which == "remove");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_drafting_line_goes_when_the_user_typed_and_the_draft_is_dropped(bool threadWorks)
+    {
+        _harness.World.CommitDrafts.Hold = Hold();
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await ShowAsync(State());
+        await WithinAsync(_harness.World.CommitDrafts.FirstAsked.Task);
+        _harness.Ui.Post(() => _panel.Message = "Mine");
+        _harness.Ui.Run(() => _panel.DraftLine).ShouldBe(CommitSentences.Drafting);
+
+        if (threadWorks)
+        {
+            _harness.Ui.Post(_panel.Withdraw);
+        }
+        else
+        {
+            await ShowAsync(State("tree-2"));
+        }
+
+        _harness.Ui.Run(() => (_panel.DraftLine, _panel.Message)).ShouldBe((CommitSentences.OwnMessage, "Mine"));
+    }
+
+    [Fact]
+    public async Task A_panel_whose_last_read_failed_reads_again_when_it_is_next_shown()
+    {
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await ShowAsync(State() with { PushOn = false });
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
+        _harness.World.Commits.ReadFailure = null;
+        _harness.World.Commits.Set(State("tree-2") with { PushOn = false });
+        int reads = _harness.World.Commits.Reads;
+
+        // Shown all along: nothing is read. Closed and opened: read once.
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.World.Commits.Reads.ShouldBe(reads);
+        _harness.Ui.Post(() => _panel.SetShown(false));
+        _harness.Ui.Post(() => _panel.SetShown(true));
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+        _harness.Ui.Post(() => _panel.SetShown(false));
+        _harness.Ui.Post(() => _panel.SetShown(true));
+
+        _harness.World.Commits.Reads.ShouldBe(reads + 1);
     }
 }

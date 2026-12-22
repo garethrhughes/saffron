@@ -58,6 +58,10 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     // The saves of the push and the PR switch, one after another as they were turned, so the last one turned is the one kept; and
     // whether the last save of each failed: the store may still say on, and only the user turns it on again (issue #64, infosec L-3).
     private Task _switchSaves = Task.CompletedTask;
+
+    /// <summary>The last save of the push or the PR switch begun, its result posted when it has ended. For tests.</summary>
+    internal Task SwitchSaves => _switchSaves;
+
     private bool _pushUnsaved;
     private bool _pullRequestUnsaved;
     private readonly ReadGuard _draftTurns = new();
@@ -73,6 +77,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     // A commit was made and no read begun since has ended well: what the panel has is from before it, so it offers no commit and drafts nothing.
     private bool _awaitsRead;
+
+    // The last read to end failed, so what the panel has may be old: it reads again when it is next shown.
+    private bool _readFailed;
 
     /// <summary>What a read notes before it begins: its number, and how often each thing had changed.</summary>
     private readonly record struct ReadMark(int Read, int PullRequest, int Push, int PullRequestSwitch, int Draft, int Remove, int Hooks, int Token, int Rule);
@@ -668,9 +675,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             }
 
             HasArrived = true;
-            if (state is null || mark.Read < _newestShown)
+            if (mark.Read < _newestShown)
             {
-                // It failed, or a read that began after it is shown already.
+                // A read that began after it is shown already.
+                return;
+            }
+
+            _readFailed = state is null;
+            if (state is null)
+            {
                 return;
             }
 
@@ -748,6 +761,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// </summary>
     public void SetShown(bool shown)
     {
+        if (shown && !_shown && _readFailed)
+        {
+            _readFailed = false;
+            _ = RefreshAsync();
+        }
+
         _shown = shown;
         StartDraftIfWanted();
         StartPullRequestDraftIfWanted();
@@ -814,6 +833,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         IsDrafting = false;
         if (_typed)
         {
+            // Its draft will not come to say so.
+            DraftLine = DraftLine == CommitSentences.Drafting ? CommitSentences.OwnMessage : DraftLine;
             return;
         }
 
@@ -1206,9 +1227,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         ShowPullRequestPart();
         bool? pushKept = null;
         bool? pullRequestKept = null;
-        Task saved = _switchSaves = SaveAfterAsync(_switchSaves, SaveAsync);
-        bool failed = !await SavedAsync(saved).ConfigureAwait(false);
-        _ui.Post(ShowKept);
+        bool failed = false;
+
+        // Posted within the save, so before the next one can begin: what each save came to is shown in the order they were turned.
+        Task saved = _switchSaves = SaveAfterAsync(_switchSaves, async () =>
+        {
+            failed = !await SavedAsync(SaveAsync()).ConfigureAwait(false);
+            _ui.Post(ShowKept);
+        });
+        await saved.ConfigureAwait(false);
 
         async Task SaveAsync()
         {
@@ -1234,6 +1261,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             }
         }
 
+        // An answer can turn a switch off, never on: the user turned it on or off last, and the panel has shown that since.
         void ShowKept()
         {
             if (push is not null)
@@ -1242,7 +1270,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 if (!_pushTurns.IsUnderWay)
                 {
                     _pushUnsaved = pushKept is null;
-                    PushOn = pushKept ?? false;
+                    PushOn &= pushKept ?? false;
                 }
             }
 
@@ -1252,7 +1280,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 if (!_pullRequestTurns.IsUnderWay)
                 {
                     _pullRequestUnsaved = pullRequestKept is null;
-                    PullRequestOn = pullRequestKept ?? false;
+                    PullRequestOn &= pullRequestKept ?? false;
                 }
             }
 
@@ -1734,10 +1762,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         _ui.Post(() =>
         {
             _draftTurns.End();
-            DraftOn = kept;
+            if (!_draftTurns.IsUnderWay)
+            {
+                // Not over a turn the user made since, before this answer was shown.
+                DraftOn = kept;
+            }
+
             if (_state is { } state)
             {
-                _state = state with { PullRequest = state.PullRequest with { Draft = kept } };
+                _state = state with { PullRequest = state.PullRequest with { Draft = DraftOn } };
             }
 
             if (!saved)

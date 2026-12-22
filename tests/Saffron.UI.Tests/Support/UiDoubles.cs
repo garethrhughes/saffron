@@ -38,6 +38,23 @@ public sealed class TestDispatcher : IUiDispatcher
         return new Release(this);
     }
 
+    /// <summary>
+    /// While held (see <see cref="Hold"/>), the posts that wait are to run last first: what the panel would see were its results posted
+    /// out of the order they came to be (issue #64). Gives back how many wait.
+    /// </summary>
+    public int ReverseHeld()
+    {
+        lock (_gate)
+        {
+            List<Action> held = _held ?? throw new InvalidOperationException("The dispatcher is not held.");
+            held.Reverse();
+            return held.Count;
+        }
+    }
+
+    /// <summary>Called by each post on the thread that makes it, before it runs or waits.</summary>
+    public Action? Posting { get; set; }
+
     private sealed class Release(TestDispatcher dispatcher) : IDisposable
     {
         public void Dispose()
@@ -73,6 +90,7 @@ public sealed class TestDispatcher : IUiDispatcher
 
     public void Post(Action action)
     {
+        Posting?.Invoke();
         lock (_gate)
         {
             if (_held is not null)
