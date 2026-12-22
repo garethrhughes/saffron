@@ -87,6 +87,10 @@ public static class GitEnvironment
         new(CloneProtocolKey, "never"),
         new("protocol.ext.allow", "never"),
         new(CredentialHelperKey, string.Empty),
+
+        // Issue #57: with the user's key on, git 2.48 and later writes a worktree's link relative, and Saffron runs nothing behind a
+        // link that is not the absolute one it checks for (ADR 0028, point 6). An older git does not know the key and ignores it.
+        new("worktree.useRelativePaths", "false"),
     ];
 
     /// <summary>

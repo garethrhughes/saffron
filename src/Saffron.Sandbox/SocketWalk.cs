@@ -12,7 +12,7 @@ namespace Saffron.Sandbox;
 /// writable mount inside (<see cref="Enters"/>); a read-only one is not. More than <see cref="MostEntries"/> entries or
 /// <see cref="Deepest"/> levels refuses the command (<see cref="SandboxReasons.FolderTooLarge"/>); so does a socket whose
 /// path is not UTF-8 text, or a folder it cannot open that this user may search or owns (<see cref="PassesOver"/>;
-/// <see cref="SandboxReasons.HostSocketUnsafe"/>).
+/// <see cref="SandboxReasons.HostSocketUnsafe"/>). The same walk finds the git folders there (<see cref="GitFolderSearch"/>).
 /// </summary>
 internal static class SocketWalk
 {
@@ -52,8 +52,8 @@ internal static class SocketWalk
     public static bool Enters(ulong from, ulong to, MountTable? mounts) =>
         from == 0 || to == 0 || from == to || (mounts?.Writable(to) ?? true);
 
-    /// <summary>As <see cref="Find"/>, with how many entries the walk read.</summary>
-    public static (IReadOnlyList<string> Sockets, int Entries) Walk(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest, MountTable? mounts = null, CancellationToken cancellationToken = default)
+    /// <summary>As <see cref="Find"/>, with how many entries the walk read; <paramref name="git"/> is shown each folder as it is listed.</summary>
+    public static (IReadOnlyList<string> Sockets, int Entries) Walk(IReadOnlyList<string> roots, int mostEntries = MostEntries, int deepest = Deepest, MountTable? mounts = null, GitFolderSearch? git = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(roots);
         List<string> found = [];
@@ -77,7 +77,7 @@ internal static class SocketWalk
 
             try
             {
-                Limits limits = new(mostEntries, deepest, mounts, cancellationToken);
+                Limits limits = new(mostEntries, deepest, mounts, git, cancellationToken);
                 Walk(descriptor, Encoding.UTF8.GetBytes(root.TrimEnd('/')), Posix.Fstat(descriptor).MountId, 0, ref seen, limits, found);
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
@@ -94,12 +94,14 @@ internal static class SocketWalk
         return (found, seen);
     }
 
-    private sealed record Limits(int MostEntries, int Deepest, MountTable? Mounts, CancellationToken Stop);
+    private sealed record Limits(int MostEntries, int Deepest, MountTable? Mounts, GitFolderSearch? Git, CancellationToken Stop);
 
     private static void Walk(int folder, byte[] path, ulong mount, int depth, ref int seen, Limits limits, List<string> found)
     {
         limits.Stop.ThrowIfCancellationRequested();
-        foreach ((byte[] name, byte listed) in Posix.Entries(folder))
+        List<(byte[] Name, byte Type)> entries = Posix.Entries(folder);
+        limits.Git?.Look(folder, path, entries);
+        foreach ((byte[] name, byte listed) in entries)
         {
             if (++seen > limits.MostEntries)
             {

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Saffron.Core.Commands;
 
 namespace Saffron.Sandbox;
@@ -30,6 +31,12 @@ internal readonly record struct EntryStat(uint DeviceMajor, uint DeviceMinor, ul
     public HostDevice Device => new(DeviceMajor, DeviceMinor);
 }
 
+/// <summary>
+/// An entry with its size and times, in nanoseconds since 1970 (ADR 0081): of its content's last change, of any last change, and of
+/// its birth, null where the file system keeps none.
+/// </summary>
+internal readonly record struct EntryState(EntryStat Stat, ulong Size, long Modified, long Changed, long? Born);
+
 /// <summary>A file system's device by its major and minor numbers, as <c>mountinfo</c> and <c>statx</c> give them.</summary>
 internal readonly record struct HostDevice(uint Major, uint Minor)
 {
@@ -52,11 +59,16 @@ internal static unsafe partial class Posix
     private const uint StatxNeeded = 0x1 | 0x2 | 0x4 | 0x8 | 0x100; // type, mode, nlink, uid, ino
     private const uint StatxMountId = 0x1000;
     private const uint StatxAsked = StatxBasicStats | StatxMountId;
+    private const uint StatxBirth = 0x800;
+    private const uint StatxTimes = 0x40 | 0x80 | 0x200; // mtime, ctime, size
 
     private const int NoSuchEntry = 2;
     private const int NotAFolder = 20;
     private const int AccessDenied = 13;
     private const int Interrupted = 4;
+
+    /// <summary>How much a file may grow between its size being asked and its being read.</summary>
+    private const int GrownBy = 64 * 1024;
 
     private const int NetlinkFamily = 16;
     private const int RawSocket = 3;
@@ -68,6 +80,7 @@ internal static unsafe partial class Posix
     private const int CloseOnExec = 0x80000;
     private const int ReadOnly = 0;
     private const int NonBlocking = 0x800;
+    private const int PathOnly = 0x200000;
     private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x8000 : 0x20000;
     private static readonly int DirectoryOnly = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 ? 0x4000 : 0x10000;
 
@@ -130,6 +143,31 @@ internal static unsafe partial class Posix
         }
 
         return Of(buffer);
+    }
+
+    /// <summary>As <see cref="Lstat(string)"/>, with the entry's size and times.</summary>
+    public static EntryState? StateAt(string path) => StateAt(AtCurrentDirectory, System.Text.Encoding.UTF8.GetBytes(path));
+
+    /// <summary>As <see cref="LstatAt"/>, with the entry's size and times.</summary>
+    public static EntryState? StateAt(int folder, byte[] name)
+    {
+        Statx buffer;
+        fixed (byte* bytes = Terminated(name))
+        {
+            if (statx_bytes(folder, bytes, AtSymlinkNoFollow, StatxAsked | StatxBirth, &buffer) != 0)
+            {
+                Failed(Marshal.GetLastPInvokeError());
+                return null;
+            }
+        }
+
+        if ((buffer.Mask & StatxTimes) != StatxTimes)
+        {
+            throw new IOException("statx gave too little.");
+        }
+
+        long born = buffer.Born.Nanoseconds;
+        return new EntryState(Of(buffer), buffer.Size, buffer.Modified.Nanoseconds, buffer.Changed.Nanoseconds, (buffer.Mask & StatxBirth) != 0 && born > 0 ? born : null);
     }
 
     /// <summary>The folder open at <paramref name="descriptor"/>.</summary>
@@ -249,10 +287,16 @@ internal static unsafe partial class Posix
     public static byte[]? ReadRegularFile(string path, int largest)
     {
         ArgumentNullException.ThrowIfNull(path);
+        return ReadRegularFileAt(AtCurrentDirectory, System.Text.Encoding.UTF8.GetBytes(path), largest);
+    }
+
+    /// <summary>As <see cref="ReadRegularFile"/>, for the entry <paramref name="name"/> in the folder open at <paramref name="folder"/>.</summary>
+    public static byte[]? ReadRegularFileAt(int folder, byte[] name, int largest)
+    {
         int descriptor;
-        fixed (byte* bytes = Terminated(System.Text.Encoding.UTF8.GetBytes(path)))
+        fixed (byte* bytes = Terminated(name))
         {
-            descriptor = openat(AtCurrentDirectory, bytes, ReadOnly | NoFollow | CloseOnExec | NonBlocking, 0);
+            descriptor = openat(folder, bytes, ReadOnly | NoFollow | CloseOnExec | NonBlocking, 0);
         }
 
         if (descriptor < 0)
@@ -270,8 +314,9 @@ internal static unsafe partial class Posix
                 return null;
             }
 
-            // Read to the end, never past one byte over the limit: a file that grew since is refused as too large.
-            byte[] content = new byte[largest + 1];
+            // Read to the end, never past one byte over the limit or far past the size it had: a file that grew since by more
+            // is refused as too large.
+            byte[] content = new byte[Math.Min((long)largest, (long)buffer.Size + GrownBy) + 1];
             int total = 0;
             fixed (byte* start = content)
             {
@@ -292,11 +337,94 @@ internal static unsafe partial class Posix
                 }
             }
 
-            return total > largest ? null : content[..total];
+            return total == content.Length ? null : content[..total];
         }
         finally
         {
             _ = close(descriptor);
+        }
+    }
+
+    /// <summary>
+    /// Whether the regular file <paramref name="name"/> in the folder open at <paramref name="folder"/> holds <paramref name="sought"/>,
+    /// read piece by piece through <paramref name="buffer"/> to its end or past <paramref name="most"/> bytes, with how many were
+    /// read; null when it cannot be read. Opened as <see cref="ReadRegularFileAt"/> opens one.
+    /// </summary>
+    public static bool? Holds(int folder, byte[] name, ReadOnlySpan<byte> sought, byte[] buffer, long most, out long total)
+    {
+        total = 0;
+        int descriptor;
+        fixed (byte* bytes = Terminated(name))
+        {
+            descriptor = openat(folder, bytes, ReadOnly | NoFollow | CloseOnExec | NonBlocking, 0);
+        }
+
+        if (descriptor < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            // The end of each piece goes before the next: what is sought may lie across them.
+            int kept = 0;
+            fixed (byte* start = buffer)
+            {
+                while (total <= most)
+                {
+                    nint got = read(descriptor, start + kept, (nuint)(buffer.Length - kept));
+                    if (got < 0)
+                    {
+                        if (Marshal.GetLastPInvokeError() == Interrupted)
+                        {
+                            continue;
+                        }
+
+                        return null;
+                    }
+
+                    if (got == 0)
+                    {
+                        return false;
+                    }
+
+                    total += got;
+                    Span<byte> piece = buffer.AsSpan(0, kept + (int)got);
+                    if (piece.IndexOf(sought) >= 0)
+                    {
+                        return true;
+                    }
+
+                    kept = Math.Min(sought.Length - 1, piece.Length);
+                    piece[^kept..].CopyTo(buffer);
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            _ = close(descriptor);
+        }
+    }
+
+    /// <summary>
+    /// A handle on the entry <paramref name="name"/> itself (<c>O_PATH</c>: a link is not followed, nothing of it is read), in the
+    /// folder <paramref name="parent"/> holds, or an absolute path when that is null; null when there is none.
+    /// </summary>
+    public static SafeFileHandle? OpenPath(SafeFileHandle? parent, string name)
+    {
+        fixed (byte* bytes = Terminated(System.Text.Encoding.UTF8.GetBytes(name)))
+        {
+            int descriptor = openat(parent is null ? AtCurrentDirectory : (int)parent.DangerousGetHandle(), bytes, PathOnly | NoFollow | CloseOnExec, 0);
+            GC.KeepAlive(parent);
+            if (descriptor >= 0)
+            {
+                return new SafeFileHandle(descriptor, ownsHandle: true);
+            }
+
+            int error = Marshal.GetLastPInvokeError();
+            return error is NoSuchEntry or NotAFolder ? null : throw new IOException("openat failed.", error);
         }
     }
 
@@ -422,9 +550,22 @@ internal static unsafe partial class Posix
         [FieldOffset(28)] public ushort ModeAndType;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;
+        [FieldOffset(80)] public StatxTime Born;
+        [FieldOffset(96)] public StatxTime Changed;
+        [FieldOffset(112)] public StatxTime Modified;
         [FieldOffset(136)] public uint DeviceMajor;
         [FieldOffset(140)] public uint DeviceMinor;
         [FieldOffset(144)] public ulong MountId;
+    }
+
+    /// <summary><c>struct statx_timestamp</c>: 16 bytes.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    private struct StatxTime
+    {
+        [FieldOffset(0)] public long Seconds;
+        [FieldOffset(8)] public uint Fraction;
+
+        public readonly long Nanoseconds => (Seconds * 1_000_000_000) + Fraction;
     }
 
     /// <summary><c>struct dirent</c> as glibc returns it on 64-bit Linux (<c>dirent64</c>): the name starts at byte 19.</summary>

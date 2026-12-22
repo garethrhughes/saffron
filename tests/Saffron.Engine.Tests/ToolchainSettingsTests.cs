@@ -213,6 +213,28 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
         RunPolicy().RuntimeFolders.ShouldBe([_fixture.RuntimeFolder]);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("app")]
+    public async Task A_my_checkout_command_is_shown_its_repositorys_settings_only_as_git_needs_them(string subfolder)
+    {
+        // ADR 0081: as a worktree's (R-054 b), in the checkout itself and in a project in a subfolder of it.
+        await _fixture.StartAsync();
+        string repository = Path.Combine(_fixture.Root, "projects", "own");
+        string project = Path.Combine(repository, subfolder);
+        string common = Path.Combine(repository, ".git");
+        Directory.CreateDirectory(project);
+        Directory.CreateDirectory(common);
+        await File.WriteAllTextAsync(Path.Combine(common, "config"), "[core]\n\tfilemode = true\n[remote \"o\"]\n\turl = https://t:SECRET@example.invalid/r\n", Token);
+        _fixture.Git.AddRepository(project, new Core.Git.RepositoryFacts(repository, common, common, subfolder, "main", null), [new BaseBranch("main", false)]);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        WriteFlow("exit 0");
+
+        await RunFlowAsync(new ProjectSource(projectId), new Placement(WorkspaceKind.Checkout, null));
+
+        RunPolicy().Files.ShouldBe([new SandboxFile(Path.Combine(common, "config"), "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n")]);
+    }
+
     [Fact]
     public async Task A_project_in_a_repository_whose_root_the_sandbox_never_shows_is_given_no_repository_and_no_rest_of_the_tree() =>
         await RunInARepositoryTheSandboxRefusesAsync(sandbox => sandbox.NeverShown = [Path.Combine(_fixture.Root, "projects", "dotfiles")]);

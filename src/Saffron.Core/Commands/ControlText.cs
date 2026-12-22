@@ -21,6 +21,9 @@ internal sealed class ControlText
     private readonly StringBuilder _start = new();
     private readonly StringBuilder _line = new();
 
+    /// <summary>The sandbox showed the command a repository's reflogs empty (<see cref="ISandboxProcess.HidesReflogs"/>).</summary>
+    public bool HidesReflogs { get; init; }
+
     /// <summary>The stream's first characters, for <see cref="ICommandSandbox.ReasonFor"/>.</summary>
     public string Start => _start.ToString();
 

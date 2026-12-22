@@ -46,6 +46,25 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
+    public void Git_folders_are_bound_from_their_descriptors_after_the_folders_above_them()
+    {
+        // ADR 0081: each folder above first, writable; then the read-only folders, the policy's own by path.
+        SandboxPolicy policy = new("/w", ["/w/.git"], [], new Dictionary<string, string>());
+        ToolchainMounts mounts = new([], [], [], null)
+        {
+            Pinned = ["/w/a"],
+            GitFolders = ["/w/a/.git", "/w/b.git"],
+            Held = new Dictionary<string, int> { ["/w/a"] = 7, ["/w/a/.git"] = 8, ["/w/b.git"] = 9 },
+        };
+
+        string Binds(ToolchainMounts laid) => string.Join(' ', BwrapArguments.For(policy, 42, [], laid, "/bin/true", []).SkipWhile(each => each != "--bind").TakeWhile(each => each != "--chdir"));
+
+        Binds(mounts).ShouldBe("--bind /w /w --bind-fd 7 /w/a --ro-bind /w/.git /w/.git --ro-bind-fd 9 /w/b.git --ro-bind-fd 8 /w/a/.git");
+        Binds(mounts with { Held = new Dictionary<string, int>() }).ShouldBe(
+            "--bind /w /w --bind /w/a /w/a --ro-bind /w/.git /w/.git --ro-bind /w/b.git /w/b.git --ro-bind /w/a/.git /w/a/.git");
+    }
+
+    [Fact]
     public void A_network_runs_arguments_are_the_ordinary_ones_with_the_network_namespace_shared()
     {
         // Feature 0024, AC-4: --share-net after --unshare-all, and nothing else changes: every bind, mask and the filter.

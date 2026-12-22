@@ -325,7 +325,6 @@ internal sealed partial class ThreadEngine
         RoundsUndo undo;
         long firstSeq;
         OwedNotification owed;
-        string? execution;
         List<ThreadItem> shown = [];
         StepHeaderItem? handedOff = null;
         using (entry.Enter())
@@ -338,77 +337,69 @@ internal sealed partial class ThreadEngine
             Walk walk = workflow.AfterStep(output);
             ThreadState from = entry.State;
             undo = new RoundsUndo(entry, workflow);
-            firstSeq = entry.NextSeq;
-            execution = entry.PublishExecution;
-            List<WriteOp> ops = [];
-            StepFinishedPayload finished = new(StepOutcomes.Completed, output, new Dictionary<string, string>(PublishOutput.Types, StringComparer.Ordinal), Step: step.StepId);
-            StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution);
-            ops.Add(new AppendEvent(stepEnd));
-            if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem returned)
+            try
             {
-                shown.Add(returned);
-            }
-
-            entry.PublishExecution = null;
-            if (walk.Stop == WalkStop.Step)
-            {
-                WriteHandOff(entry, workflow, walk, output, execution ?? string.Empty, ops, out handedOff);
-                if (block != SendBlock.None)
+                firstSeq = entry.NextSeq;
+                string? execution = entry.PublishExecution;
+                List<WriteOp> ops = [];
+                StepFinishedPayload finished = new(StepOutcomes.Completed, output, new Dictionary<string, string>(PublishOutput.Types, StringComparer.Ordinal), Step: step.StepId);
+                StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution);
+                ops.Add(new AppendEvent(stepEnd));
+                if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem returned)
                 {
-                    // As a handoff whose next step is blocked (infosec I-3): the thread stops before it, and a message or Run
-                    // it again begins it.
-                    SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
+                    shown.Add(returned);
+                }
+
+                entry.PublishExecution = null;
+                if (walk.Stop == WalkStop.Step)
+                {
+                    WriteHandOff(entry, workflow, walk, output, execution ?? string.Empty, ops, out handedOff);
+                    if (block != SendBlock.None)
+                    {
+                        // As a handoff whose next step is blocked (infosec I-3): the thread stops before it, and a message or Run
+                        // it again begins it.
+                        SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
+                    }
+                    else
+                    {
+                        turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                        entry.Turn = turn;
+                        entry.State = ThreadState.Working;
+                        entry.Reason = ThreadStateReason.None;
+
+                        // A run or report step is sent nothing; Saffron runs it as the turn goes on.
+                        sent = workflow.Running is null ? string.Empty : workflow.Compose();
+                        (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length);
+                        ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+                        if (workflow.Running is not null)
+                        {
+                            shown.Add(workflow.Header!);
+                        }
+                    }
                 }
                 else
                 {
-                    turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
-                    entry.Turn = turn;
-                    entry.State = ThreadState.Working;
-                    entry.Reason = ThreadStateReason.None;
-
-                    // A run or report step is sent nothing; Saffron runs it as the turn goes on.
-                    sent = workflow.Running is null ? string.Empty : workflow.Compose();
-                    (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length);
-                    ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-                    if (workflow.Running is not null)
-                    {
-                        shown.Add(workflow.Header!);
-                    }
+                    workflow.Apply(walk, output);
+                    AppendWalk(entry, walk, execution, ops);
+                    ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                    (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, execution, ops, shown);
+                    SetRestingState(entry, from, to, reason, ops);
                 }
-            }
-            else
-            {
-                workflow.Apply(walk, output);
-                AppendWalk(entry, walk, execution, ops);
-                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, execution, ops, shown);
-                SetRestingState(entry, from, to, reason, ops);
-            }
 
-            owed = OweNotification(entry);
-            written = Queue(new WriteCommand(ops, Flush: true));
+                owed = OweNotification(entry);
+                written = Queue(new WriteCommand(ops, Flush: true));
+            }
+#pragma warning disable CA1031 // As in HeldStepWrittenAsync: whatever was thrown, the thread waits as it did (issue #56). Under the lock, so no other answer comes between.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                PutBackHeldStep(entry, undo.Apply, turn, failure);
+                return SendBlock.NotSaved;
+            }
         }
 
-        try
+        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn).ConfigureAwait(false))
         {
-            await written.ConfigureAwait(false);
-        }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
-        {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-            using (entry.Enter())
-            {
-                undo.Apply();
-                entry.PublishExecution = execution;
-                PrepareStep(entry, begins: false, ops: null);
-            }
-
-            if (turn is not null)
-            {
-                turn.MarkDone();
-                turn.Dispose();
-            }
-
             return SendBlock.NotSaved;
         }
 
@@ -442,7 +433,6 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         RoundsUndo undo;
         OwedNotification owed;
-        string? execution;
         using (entry.Enter())
         {
             if (entry.Deleted || entry.Turn is not null || PushRunning(entry) || HeldPublishStep(entry) is not PublishBlock step || entry.Workflow is not ThreadWorkflow workflow)
@@ -451,7 +441,7 @@ internal sealed partial class ThreadEngine
             }
 
             undo = new RoundsUndo(entry, workflow);
-            execution = entry.PublishExecution;
+            string? execution = entry.PublishExecution;
             List<WriteOp> ops = [];
             StepFinishedPayload finished = new(StepOutcomes.Interrupted, Step: step.StepId);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution)));
@@ -461,19 +451,8 @@ internal sealed partial class ThreadEngine
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
-        try
+        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, null).ConfigureAwait(false))
         {
-            await written.ConfigureAwait(false);
-        }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
-        {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-            using (entry.Enter())
-            {
-                undo.Apply();
-                entry.PublishExecution = execution;
-            }
-
             return SendBlock.NotSaved;
         }
 

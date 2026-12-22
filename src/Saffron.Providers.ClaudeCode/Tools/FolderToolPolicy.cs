@@ -44,6 +44,12 @@ public static class FolderToolPolicy
     /// <summary>An extended-glob alternative that starts at the root or the home folder.</summary>
     private static readonly string[] GroupStarts = ["(/", "|/", "(~", "|~"];
 
+    /// <summary>What <see cref="Narrowed"/> puts after a Grep's filter: the CLI takes white space as between two globs.</summary>
+    private const string LeaveOutGitFolders = " !.git";
+
+    /// <summary>What a file type is written with; a wildcard is none.</summary>
+    private static readonly System.Buffers.SearchValues<char> TypeCharacters = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+
     /// <summary>
     /// The verdict at <c>tool_use</c>: not granted, a path outside the working directory, protected, or allowed.
     /// Infosec N6 of the second round: an input that cannot be read, or a check that throws, is outside; the
@@ -101,6 +107,12 @@ public static class FolderToolPolicy
             return ToolVerdict.Repository;
         }
 
+        // ADR 0081: a CLI not seen to take the changed filter may search git folders with the one it was called with.
+        if (name == "Grep" && !folder.FiltersProven && Text(root, "glob") is string glob && !string.IsNullOrWhiteSpace(glob) && !NamesFileTypes(glob))
+        {
+            return ToolVerdict.SearchUnproven;
+        }
+
         if (name is not ("Edit" or "Write") || Text(root, "file_path") is not string written)
         {
             return ToolVerdict.Allowed;
@@ -134,19 +146,49 @@ public static class FolderToolPolicy
     private static bool NamesGitFolder(string name, JsonElement root, FolderPolicy folder)
     {
         string? path = name is "Read" or "Edit" or "Write" ? Text(root, "file_path") : name is "Grep" or "Glob" ? Text(root, "path") : null;
-        if (path is not null && InGitFolder(path, folder))
+        if (path is not null && (InGitFolder(path, folder) || InUnnamedGitFolder(path, folder)))
         {
             return true;
         }
 
-        string? pattern = name switch
+        return name switch
         {
-            "Glob" => Text(root, "pattern"),
-            "Grep" => Text(root, "glob"),
-            _ => null,
+            "Glob" => Text(root, "pattern") is string pattern && PatternNamesGitFolder(pattern),
+            "Grep" => Text(root, "glob") is string filter && SearchedBy(filter).Any(glob => PatternNamesGitFolder(Balanced(glob) ? glob : filter)),
+            _ => false,
         };
-        return pattern is not null && PatternNamesGitFolder(pattern);
     }
+
+    /// <summary>
+    /// The globs of a Grep's filter that say what to search: one that starts with <c>!</c> says what to leave out, git folders among
+    /// them. The CLI takes white space as between two globs, and a comma too in one without braces. A comma that is not in
+    /// braces is one here always, so that nothing after it passes for left out.
+    /// </summary>
+    private static IEnumerable<string> SearchedBy(string filter)
+    {
+        List<string> globs = [];
+        int from = 0;
+        int depth = 0;
+        for (int at = 0; at <= filter.Length; at++)
+        {
+            char character = at == filter.Length ? ' ' : filter[at];
+            depth = character == '{' ? depth + 1 : character == '}' ? Math.Max(0, depth - 1) : depth;
+            if (IsSpace(character) || (character == ',' && depth == 0))
+            {
+                globs.Add(filter[from..at]);
+                from = at + 1;
+                depth = 0;
+            }
+        }
+
+        return globs.Where(glob => glob.Length > 0 && !glob.StartsWith('!'));
+    }
+
+    /// <summary>Not so for <c>*.{ts, tsx}</c>, taken apart at its space: it is read whole.</summary>
+    private static bool Balanced(string glob) => glob.Count(static character => character == '{') == glob.Count(static character => character == '}');
+
+    /// <summary>White space as the CLI's <c>\s</c> takes it, which counts the byte order mark.</summary>
+    private static bool IsSpace(char character) => char.IsWhiteSpace(character) || character == '\uFEFF';
 
     /// <summary>
     /// The path, resolved, has a <c>.git</c> part under the working folder, or is inside a write-protected git folder
@@ -167,6 +209,41 @@ public static class FolderToolPolicy
         // Every write-protected folder, a tree hooks folder included (section 5.1): a git folder kept somewhere else, or
         // inside the tree under another name, cannot be told from a hooks folder by its name.
         return folder.WriteProtected.Any(protectedFolder => FolderPaths.IsInside(full, protectedFolder));
+    }
+
+    /// <summary>
+    /// ADR 0081: the path, resolved, is or is in a folder of the working folder that git can use as a repository though nothing
+    /// in its name says so: a bare one, or one a <c>.git</c> file names. Known as git knows one, by <c>HEAD</c> with
+    /// <c>objects</c> and <c>refs</c> or with the <c>commondir</c> that says where they are. The working folder itself is one
+    /// only with no <c>.git</c> in it, which git reads first. Asked of a path a call names, not of a listing: a search of a
+    /// project that holds such a folder is no breach.
+    /// </summary>
+    private static bool InUnnamedGitFolder(string path, FolderPolicy folder)
+    {
+        if (FolderPaths.Resolved(folder.WorkingDirectory) is not string root || FolderPaths.Resolved(Unresolved(path, folder.WorkingDirectory)) is not string full)
+        {
+            return true;
+        }
+
+        for (string? each = Path.TrimEndingDirectorySeparator(full); each is not null && FolderPolicy.RelativeInside(each, root) is not null; each = Path.GetDirectoryName(each))
+        {
+            if (IsRepository(each))
+            {
+                return true;
+            }
+        }
+
+        return !Holds(root, GitFolder) && IsRepository(root);
+    }
+
+    internal static bool IsRepository(string folder) =>
+        Holds(folder, "HEAD") && ((Holds(folder, "objects") && Holds(folder, "refs")) || Holds(folder, "commondir"));
+
+    /// <summary>An entry of that name, a link that leads nowhere among them (an empty repository's <c>HEAD</c> may be one).</summary>
+    private static bool Holds(string folder, string name)
+    {
+        string path = Path.Combine(folder, name);
+        return Path.Exists(path) || new FileInfo(path).LinkTarget is not null;
     }
 
     /// <summary>A '/'-separated relative path with a part that is <c>.git</c>, in any case.</summary>
@@ -195,11 +272,154 @@ public static class FolderToolPolicy
             || ((part.Contains("git", StringComparison.OrdinalIgnoreCase) || part.StartsWith(".g", StringComparison.OrdinalIgnoreCase)) && GlobMatches(part, GitFolder)));
     }
 
+    /// <summary>
+    /// The input a call runs with (ADR 0081): a Grep's with git folders left out of its <c>glob</c>, any other as it is. The CLI's
+    /// search passes <c>.git</c> over, but hands the filter to ripgrep after its own <c>!.git</c>, and the last glob that matches decides:
+    /// <c>*</c>, <c>**/*</c> and <c>src/**</c> searched them (CLI 2.1.355). So <c>!.git</c> goes last again, after every filter: which ones
+    /// match is not Saffron's to work out, with the CLI's own reading of white space and commas between. The answer to the
+    /// permission request carries it, and the row shows it.
+    /// </summary>
+    public static string Narrowed(string name, string inputJson)
+    {
+        if (name != "Grep")
+        {
+            return inputJson;
+        }
+
+        try
+        {
+            using JsonDocument input = Parse(inputJson);
+            if (string.IsNullOrWhiteSpace(Text(input.RootElement, "glob")))
+            {
+                return inputJson;
+            }
+
+            using MemoryStream buffer = new();
+            using (Utf8JsonWriter writer = new(buffer))
+            {
+                writer.WriteStartObject();
+                foreach (JsonProperty property in input.RootElement.EnumerateObject())
+                {
+                    if (property.Name == "glob" && property.Value.ValueKind == JsonValueKind.String)
+                    {
+                        writer.WriteString(property.Name, property.Value.GetString() + LeaveOutGitFolders);
+                    }
+                    else
+                    {
+                        property.WriteTo(writer);
+                    }
+                }
+
+                writer.WriteEndObject();
+            }
+
+            return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        }
+        catch (Exception failure) when (failure is JsonException or ArgumentException or InvalidOperationException)
+        {
+            // An input that cannot be read is refused, and never runs.
+            return inputJson;
+        }
+    }
+
+    /// <summary>
+    /// Whether matching lines (a Grep's <c>path:line:text</c>, or <c>path-line-text</c> around one) are of a file in a git folder: a
+    /// CLI that did not take <see cref="Narrowed"/>'s input. Only a path of a file that is there counts, as a line's text may name one.
+    /// A search of one file prints no name at all, so its lines say nothing: never a breach where that file may be read, its links followed.
+    /// </summary>
+    public static bool PrintsGitFile(string text, string inputJson, FolderPolicy folder)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(folder);
+        if (SearchesOneFile(inputJson, folder) && Verdict("Grep", inputJson, folder, ["Grep"]) == ToolVerdict.Allowed)
+        {
+            return false;
+        }
+
+        foreach (string line in text.Split('\n'))
+        {
+            int from = line.IndexOf(GitFolder, StringComparison.OrdinalIgnoreCase);
+            for (int end = from < 0 ? -1 : line.IndexOfAny([':', '-'], from); end > 0; end = line.IndexOfAny([':', '-'], end + 1))
+            {
+                string path = line[..end];
+                if (HasGitPart(path) && File.Exists(Unresolved(path, folder.WorkingDirectory)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool SearchesOneFile(string inputJson, FolderPolicy folder)
+    {
+        try
+        {
+            using JsonDocument input = Parse(inputJson);
+            return Text(input.RootElement, "path") is string path && File.Exists(Unresolved(path, folder.WorkingDirectory));
+        }
+        catch (Exception failure) when (failure is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether a Grep's <c>glob</c> names file types only (<c>**/*.cs</c>, <c>*.{ts,tsx}</c>), so that it matches neither a repository's
+    /// <c>config</c> nor its <c>HEAD</c>.
+    /// </summary>
+    private static bool NamesFileTypes(string filter)
+    {
+        List<string> expansions = [];
+        if (!BraceExpansion.TryExpand(filter, MostExpansions, expansions))
+        {
+            return false;
+        }
+
+        List<string> globs = [.. expansions.SelectMany(expansion => expansion.Split(',')).SelectMany(part => part.Replace('\uFEFF', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Where(glob => !glob.StartsWith('!'))];
+        return globs.Count > 0 && globs.All(glob => glob.LastIndexOf('.') is int dot and >= 0 && dot < glob.Length - 1 && glob.AsSpan(dot + 1).IndexOfAnyExcept(TypeCharacters) < 0);
+    }
+
+    /// <summary>
+    /// <see cref="Verdict"/> for a call that asks before it runs, with what only then is looked for (ADR 0081): a Grep of a
+    /// folder that holds a repository with no <c>.git</c> in its path, a bare one, prints its files as any other, so it is refused
+    /// when that repository's settings or reflogs hold a user name, a password or a header. One without is a project's own. A
+    /// search of file types reaches neither, and is not looked at.
+    /// </summary>
+    public static ToolVerdict VerdictWhenAsked(string name, string inputJson, FolderPolicy folder, IReadOnlyCollection<string> granted)
+    {
+        ToolVerdict verdict = Verdict(name, inputJson, folder, granted);
+        if (verdict != ToolVerdict.Allowed || name != "Grep")
+        {
+            return verdict;
+        }
+
+        try
+        {
+            using JsonDocument input = Parse(inputJson);
+            if (Text(input.RootElement, "glob") is string glob && NamesFileTypes(glob))
+            {
+                return ToolVerdict.Allowed;
+            }
+
+            string path = Text(input.RootElement, "path") ?? folder.WorkingDirectory;
+            return !InReadOnlyFolder(path, folder) && FolderPaths.Resolved(Unresolved(path, folder.WorkingDirectory)) is string searched && UnnamedGitFolders.HoldSecret(searched)
+                ? ToolVerdict.Repository
+                : ToolVerdict.Allowed;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or AggregateException)
+        {
+            return ToolVerdict.OutsideFolder;
+        }
+    }
+
     /// <summary>Whether a glob part (<c>*</c>, <c>?</c>, <c>[…]</c>) matches <paramref name="name"/>, ignoring case.</summary>
     private static bool GlobMatches(string glob, string name)
     {
-        string expression = "^" + string.Concat(glob.Select(c => c switch
+        string expression = "^" + string.Concat(glob.Select((c, index) => c switch
         {
+            '!' when index > 0 && glob[index - 1] == '[' => "^",
             '*' => ".*",
             '?' => ".",
             '[' => "[",
@@ -454,7 +674,7 @@ public static class FolderToolPolicy
 
     /// <summary>
     /// What the row shows: the path the call names, relative to the working directory when it is inside it;
-    /// else the pattern; else the first line of the input's first string; at most <see cref="TargetLength"/> characters.
+    /// else the pattern, with a Grep's filter; else the first line of the input's first string; at most <see cref="TargetLength"/> characters.
     /// </summary>
     public static string Target(string inputJson, string workingDirectory)
     {
@@ -482,7 +702,13 @@ public static class FolderToolPolicy
         }
         else if (Text(root, "pattern") is string pattern)
         {
-            target = pattern;
+            // A Grep's filter too: it says what was searched (ADR 0081). A long pattern is what is cut, not the filter.
+            // After file types only, what Saffron added changes nothing, and is left out.
+            string filter = Text(root, "glob") is string glob && !string.IsNullOrWhiteSpace(glob)
+                ? " in " + (glob.EndsWith(LeaveOutGitFolders, StringComparison.Ordinal) && NamesFileTypes(glob) ? glob[..^LeaveOutGitFolders.Length] : glob)
+                : string.Empty;
+            int room = TargetLength - filter.Length;
+            target = (filter.Length > 0 && pattern.Length > room ? pattern[..Math.Max(0, room - 1)] + "…" : pattern) + filter;
         }
         else if (Text(root, "path") is string folder)
         {

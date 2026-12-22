@@ -343,8 +343,9 @@ public enum ToolEffect { Reads, Writes, Runs, Network, Other }
 /// <see cref="Protected"/>: a write to a file or folder the runtime itself keeps in the working folder and may read
 /// on start (infosec F1); refused by the policy, so a success is a breach.
 /// <see cref="Repository"/>: a path or pattern in a git folder, reads included (feature 0004, section 5.1, Z-4).
+/// <see cref="SearchUnproven"/>: a search that names no git folder, on a version of the runtime not seen to leave them out of it (ADR 0081).
 /// </summary>
-public enum ToolVerdict { Allowed, NotGranted, OutsideFolder, Protected, Repository }
+public enum ToolVerdict { Allowed, NotGranted, OutsideFolder, Protected, Repository, SearchUnproven }
 
 public enum ToolOutcome { Succeeded, Failed, Denied }
 

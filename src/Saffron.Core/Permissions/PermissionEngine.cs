@@ -189,11 +189,20 @@ public static class PermissionMessages
     public const string GitUnsure = "Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.";
     public const string GitDir = "The repository's git folder is out of an agent's reach in Saffron.";
 
+    /// <summary>A search that would reach one (ADR 0081): what to do instead, and never which file or why. Provisional words.</summary>
+    public const string GitDirSearch = "This search would reach a git folder, which is out of an agent's reach in Saffron. Name file types in it, as in **/*.cs, or search a folder that holds no git folder.";
+
+    /// <summary>A search refused only because this version of the runtime has not been seen to leave git folders out of it (ADR 0081). Provisional words.</summary>
+    public const string SearchUnproven = "Saffron hasn't checked this version of Claude Code for this kind of search, so it was refused. Name file types in it, as in **/*.cs.";
+
     /// <summary>A command that leaves the working folder (feature 0022, AC-10).</summary>
     public const string LeavesWorkingFolder = "Saffron refused this command: it leaves the project folder. Commands run inside the project folder; use paths inside it.";
 
     /// <summary>The user answered but the decision could not be written (review fixes B): nothing runs on an unrecorded answer.</summary>
     public const string NotRecorded = "Saffron could not record your answer, so nothing ran.";
+
+    /// <summary>The row of a call whose request the store refused, so no answer to it could be taken (issue #55; provisional words).</summary>
+    public const string RequestNotSaved = "Saffron couldn't save this request, so it didn't run.";
 
     /// <summary>The user's deny, with their note when one was typed.</summary>
     public static string UserDenied(string? note) => string.IsNullOrWhiteSpace(note) ? Denied : Denied + " Their note: " + note;
@@ -257,7 +266,9 @@ public static class PermissionEngine
             case ToolVerdict.Protected:
                 return PermissionEvaluation.Deny(PermissionRules.Protected, PermissionMessages.Protected);
             case ToolVerdict.Repository:
-                return PermissionEvaluation.Deny(PermissionRules.GitDir, PermissionMessages.GitDir);
+                return PermissionEvaluation.Deny(PermissionRules.GitDir, request.Tool is "Grep" or "Glob" ? PermissionMessages.GitDirSearch : PermissionMessages.GitDir);
+            case ToolVerdict.SearchUnproven:
+                return PermissionEvaluation.Deny(PermissionRules.GitDir, PermissionMessages.SearchUnproven);
             default:
                 return PermissionEvaluation.Deny(PermissionRules.NotGranted, PermissionMessages.NotGranted);
         }

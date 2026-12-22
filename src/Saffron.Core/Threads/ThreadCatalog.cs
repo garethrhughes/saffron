@@ -68,6 +68,18 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     public Providers.ToolEffect Effect { get; } = effect;
 
     public TaskCompletionSource<PermissionDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Whether the store took the request, once it has said (issue #55). The card is up before that, so an answer waits for it: one to a
+    /// request that was never saved is not taken.
+    /// </summary>
+    public TaskCompletionSource<bool> Saved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The store has the request.</summary>
+    public bool IsSaved => Saved.Task is { IsCompletedSuccessfully: true, Result: true };
+
+    /// <summary>Who decided it when its turn ended before the store had said, for the decision written once it is saved; null otherwise. Set under the thread's lock.</summary>
+    public string? ClosedBy { get; set; }
 }
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
@@ -198,6 +210,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>The project the thread belongs to; null for a Scratchpad thread (feature 0004, section 2.1).</summary>
     public string? ProjectId { get; init; }
+
+    /// <summary>
+    /// ADR 0081, the proposed rule: the repositories this thread's commands made, for a thread that keeps them
+    /// (<see cref="ThreadEngine.KeepsRepositories"/>), made on first use. In memory only: a thread opened again knows none.
+    /// </summary>
+    public Commands.ThreadRepositories? Repositories { get; set; }
 
     /// <summary>Where a project thread runs; null for a Scratchpad thread. Read once at load, written once at creation.</summary>
     public WorkspaceRecord? Workspace { get; init; }
@@ -456,7 +474,11 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
         return new Transaction(this);
     }
 
-    internal readonly struct Transaction(ThreadEntry entry) : IDisposable
+    /// <summary>
+    /// A <c>ref struct</c> on purpose: the lock belongs to a thread, so an <c>await</c> while it is held must not compile (infosec over
+    /// the fix of issue #55, M-1). One did, and kept the thread's lock for ever.
+    /// </summary>
+    internal readonly ref struct Transaction(ThreadEntry entry) : IDisposable
     {
         public void Dispose()
         {

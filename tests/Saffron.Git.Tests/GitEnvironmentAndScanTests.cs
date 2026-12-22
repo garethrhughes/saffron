@@ -51,6 +51,7 @@ public sealed class GitEnvironmentAndScanTests
         [
             ("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("submodule.recurse", "false"), ("diff.ignoreSubmodules", "all"), ("gc.auto", "0"),
             ("maintenance.auto", "false"), ("protocol.allow", "never"), .. ProtocolPairs, ("credential.helper", string.Empty),
+            ("worktree.useRelativePaths", "false"),
         ]);
     }
 
@@ -99,6 +100,7 @@ public sealed class GitEnvironmentAndScanTests
         [
             ("core.fsmonitor", "false"), ("submodule.recurse", "false"), ("diff.ignoreSubmodules", "all"), ("gc.auto", "0"),
             ("maintenance.auto", "false"), ("protocol.allow", "never"), .. ProtocolPairs, ("credential.helper", string.Empty),
+            ("worktree.useRelativePaths", "false"),
         ]);
         environment.Keys.ShouldNotContain("GIT_CONFIG_GLOBAL");
         environment.Keys.ShouldNotContain("GIT_CONFIG_NOSYSTEM");

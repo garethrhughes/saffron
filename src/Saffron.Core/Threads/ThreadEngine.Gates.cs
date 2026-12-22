@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -99,84 +98,77 @@ internal sealed partial class ThreadEngine
 
             ThreadState from = entry.State;
             undo = new RoundsUndo(entry, workflow);
-            firstSeq = entry.NextSeq;
-            string? gateExecution = entry.GateExecution;
-            List<WriteOp> ops = [];
-            DecisionPayload decision = new(
-                CallId: null, requestSeq, answer.Decision, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: feedback?.Length ?? 0, Note: null, WorkflowDecisions.Gate);
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), gateExecution)));
-            StepFinishedPayload finished = new(StepOutcomes.Completed, output, GateOutputTypes, Step: gate.StepId);
-            StoredEvent gateEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), gateExecution);
-            ops.Add(new AppendEvent(gateEnd));
-            if (EventProjection.ReturnedOf(gateEnd.Seq, finished) is ReturnedItem returned)
+            try
             {
-                shown.Add(returned);
+                firstSeq = entry.NextSeq;
+                string? gateExecution = entry.GateExecution;
+                List<WriteOp> ops = [];
+                DecisionPayload decision = new(
+                    CallId: null, requestSeq, answer.Decision, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: feedback?.Length ?? 0, Note: null, WorkflowDecisions.Gate);
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), gateExecution)));
+                StepFinishedPayload finished = new(StepOutcomes.Completed, output, GateOutputTypes, Step: gate.StepId);
+                StoredEvent gateEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), gateExecution);
+                ops.Add(new AppendEvent(gateEnd));
+                if (EventProjection.ReturnedOf(gateEnd.Seq, finished) is ReturnedItem returned)
+                {
+                    shown.Add(returned);
+                }
+
+                // The card goes only once the store holds the answer (below).
+                entry.GateCard = null;
+                entry.GateExecution = null;
+                workflow.ApplyGate(walk, output);
+
+                // Feature 0028, review round 2: a loop that ended after the gate says why on the last step's header, shown once
+                // the store holds the answer (below), as the end of a step marks it.
+                if (walk?.Ended is LoopEndReason ended && workflow.Header is StepHeaderItem last && last.LoopEnd != ended)
+                {
+                    loopStopped = workflow.Header = last with { LoopEnd = ended };
+                }
+
+                if (walk is null)
+                {
+                    // Stop: the gate's output is written and the thread stops at the gate; a later message goes to the step
+                    // that ran last, and the gate asks again when its turn ends (as built).
+                    SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
+                }
+                else if (walk.Stop == WalkStop.Step)
+                {
+                    turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                    entry.Turn = turn;
+                    entry.State = ThreadState.Working;
+                    entry.Reason = ThreadStateReason.None;
+                    PrepareStep(entry, begins: true, ops);
+                    ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+
+                    // Feature 0023, AC-9: after Carry on the next step may be a run or report step, which is sent nothing.
+                    sent = workflow.Running is null ? string.Empty : workflow.Compose();
+                    (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length, walked: walk);
+                    ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+                    shown.Add(workflow.Header!);
+                }
+                else
+                {
+                    AppendWalk(entry, walk, gateExecution, ops);
+                    ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                    (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, gateExecution, ops, shown);
+                    SetRestingState(entry, from, to, reason, ops);
+                }
+
+                owed = OweNotification(entry);
+                written = Queue(new WriteCommand(ops, Flush: true));
             }
-
-            // The card goes only once the store holds the answer (below).
-            entry.GateCard = null;
-            entry.GateExecution = null;
-            workflow.ApplyGate(walk, output);
-
-            // Feature 0028, review round 2: a loop that ended after the gate says why on the last step's header, shown once
-            // the store holds the answer (below), as the end of a step marks it.
-            if (walk?.Ended is LoopEndReason ended && workflow.Header is StepHeaderItem last && last.LoopEnd != ended)
+#pragma warning disable CA1031 // As in HeldStepWrittenAsync: whatever was thrown, the thread waits as it did (issue #56). Under the lock, so no other answer comes between.
+            catch (Exception failure)
+#pragma warning restore CA1031
             {
-                loopStopped = workflow.Header = last with { LoopEnd = ended };
+                PutBackHeldStep(entry, undo.Apply, turn, failure);
+                return SendBlock.NotSaved;
             }
-
-            if (walk is null)
-            {
-                // Stop: the gate's output is written and the thread stops at the gate; a later message goes to the step
-                // that ran last, and the gate asks again when its turn ends (as built).
-                SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
-            }
-            else if (walk.Stop == WalkStop.Step)
-            {
-                turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
-                entry.Turn = turn;
-                entry.State = ThreadState.Working;
-                entry.Reason = ThreadStateReason.None;
-                PrepareStep(entry, begins: true, ops);
-                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-
-                // Feature 0023, AC-9: after Carry on the next step may be a run or report step, which is sent nothing.
-                sent = workflow.Running is null ? string.Empty : workflow.Compose();
-                (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length, walked: walk);
-                ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-                shown.Add(workflow.Header!);
-            }
-            else
-            {
-                AppendWalk(entry, walk, gateExecution, ops);
-                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, gateExecution, ops, shown);
-                SetRestingState(entry, from, to, reason, ops);
-            }
-
-            owed = OweNotification(entry);
-            written = Queue(new WriteCommand(ops, Flush: true));
         }
 
-        try
+        if (!await HeldStepWrittenAsync(entry, written, undo.Apply, turn).ConfigureAwait(false))
         {
-            await written.ConfigureAwait(false);
-        }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
-        {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-            using (entry.Enter())
-            {
-                undo.Apply();
-                PrepareStep(entry, begins: false, ops: null);
-            }
-
-            if (turn is not null)
-            {
-                turn.MarkDone();
-                turn.Dispose();
-            }
-
             return SendBlock.NotSaved;
         }
 

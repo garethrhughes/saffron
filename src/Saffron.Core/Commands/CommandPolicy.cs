@@ -168,7 +168,7 @@ public static class CommandPolicy
     ];
 
     /// <summary>
-    /// R-054 option (b): in a worktree thread, the main repository's config (in <paramref name="commonDirectory"/>) is shown
+    /// R-054 option (b), ADR 0081: the config of a thread's repository (in <paramref name="commonDirectory"/>) is shown
     /// to commands as only what <see cref="RepositoryConfigKept"/> keeps, so a token in a remote URL, a header or a helper
     /// cannot be read; git status, log and diff still work. A config that cannot be read is covered all the same.
     /// </summary>
@@ -192,9 +192,10 @@ public static class CommandPolicy
 
     /// <summary>
     /// The settings of a git config <paramref name="text"/> that are kept for a command (R-054 option (b)): the repository's
-    /// format version (0 when absent), the <see cref="KeptCoreKeys"/> and every <c>extensions</c> key, each only when its
+    /// format version (0 when absent), the <see cref="KeptCoreKeys"/>, every <c>extensions</c> key, and which submodules are
+    /// active (<c>submodule.active</c>, <c>submodule.&lt;name&gt;.active</c>: git tells an initialised one by it), each only when its
     /// line is plain (a bare key or <c>key = value</c> of letters, digits and <c>.-_+</c>, a comment after it allowed).
-    /// Anything else, a subsection, a quoted or continued value, an include, is dropped. Keys come out in lower case.
+    /// Anything else, another subsection, a quoted or continued value, an include, is dropped. Keys come out in lower case.
     /// </summary>
     public static string RepositoryConfigKept(string text)
     {
@@ -202,6 +203,7 @@ public static class CommandPolicy
         string version = "0";
         List<(string Key, string Value)> core = [];
         List<(string Key, string Value)> extensions = [];
+        List<(string Header, string Value)> active = [];
         string? section = null;
         foreach (string raw in text.Split('\n'))
         {
@@ -213,12 +215,28 @@ public static class CommandPolicy
 
             if (line[0] == '[')
             {
-                // Only a plain [core] or [extensions] header on a line of its own; anything else ends what is kept.
-                section = line[^1] == ']' && line.IndexOfAny([' ', '\t', '"', '.']) < 0 ? line[1..^1].ToLowerInvariant() : null;
+                // Only a plain [core], [extensions] or [submodule] header, or a plainly named submodule's, on a line of its own;
+                // anything else ends what is kept.
+                section = PlainSubmodule(line) ?? (line[^1] == ']' && line.IndexOfAny([' ', '\t', '"', '.']) < 0 ? line[1..^1].ToLowerInvariant() : null);
                 continue;
             }
 
-            if (section is not ("core" or "extensions") || PlainSetting(line) is not (string key, string value))
+            if (section is null || PlainSetting(line) is not (string key, string value))
+            {
+                continue;
+            }
+
+            if (section.StartsWith(SubmoduleSection, StringComparison.Ordinal))
+            {
+                if (key == "active")
+                {
+                    active.Add((section, value));
+                }
+
+                continue;
+            }
+
+            if (section is not ("core" or "extensions"))
             {
                 continue;
             }
@@ -252,7 +270,27 @@ public static class CommandPolicy
             }
         }
 
+        foreach ((string header, string value) in active)
+        {
+            kept.Append('[').Append(header).Append("]\n\tactive = ").Append(value).Append('\n');
+        }
+
         return kept.ToString();
+    }
+
+    private const string SubmoduleSection = "submodule";
+
+    /// <summary>The section of a <c>[submodule "name"]</c> line whose name is plain, as a path is; null for any other line.</summary>
+    private static string? PlainSubmodule(string line)
+    {
+        const string start = "[" + SubmoduleSection + " \"";
+        if (!line.StartsWith(start, StringComparison.OrdinalIgnoreCase) || !line.EndsWith("\"]", StringComparison.Ordinal) || line.Length < start.Length + 3)
+        {
+            return null;
+        }
+
+        string name = line[start.Length..^2];
+        return name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '+' or '/' or ' ') ? $"{SubmoduleSection} \"{name}\"" : null;
     }
 
     /// <summary>A plain <c>key = value</c> or bare <c>key</c> line, its key lower-cased; null for anything else.</summary>

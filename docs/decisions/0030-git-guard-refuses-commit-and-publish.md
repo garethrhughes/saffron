@@ -12,6 +12,9 @@ rule (`fixed:git_publish`, `fixed:git_unsure`) runs after the unsandboxed and ba
 before the thread's rules, in every thread, so an exact Always-allow rule cannot let a commit
 through. Refines [0012](0012-git-snapshots-and-publish.md)'s "agents are denied `git commit`, `git
 push` and `gh pr` by rule" and records R-003's treatment.
+**Corrected:** 2026-12-23, by [0081](0081-git-folders-in-the-working-folder-are-read-only.md): the lines on network and on git folders are
+true of the sandbox as it now is. Commands had no network when this was written; since
+[0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) a run the user approves may have it.
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (no new data; a refused command is
 recorded as 2b's denials are) · **Risks:** R-003 changed; R-034 touched; all pending the owner
 **Proposal:** none; feature [0004](../features/0004-slice-2c-projects.md) section 6, check V2c-10,
@@ -51,15 +54,21 @@ agent-made `.git` where there is no repository (30).
 > `gh`, `hub` or `glab`, each mention must be a plain built-in git command with known-safe options;
 > a publishing or commit-making one is refused `fixed:git_publish`, anything else it cannot prove
 > plain is refused `fixed:git_unsure`. Neither offers Allow or raises a card. The sandbox's read-only
-> git folders, no network and the git pin are the lock; the guard tells the agent plainly and records
-> the attempt.
+> git folders, the git pin and, for a run without the network, having none are the lock; the guard tells
+> the agent plainly and records the attempt.
 
 1. **Four layers.** (1) The guard, in the hub, every thread, before thread rules. (2) The CLI's deny
    rules `Bash(git commit:*)`, `Bash(git push:*)`, `Bash(gh pr:*)` (V2c-10: they catch plain and
    compound forms before the hub; `git -C . push` reaches the hub, where the guard refuses it). (3)
    No writes to any git folder from a command, in any spelling
-   ([0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) point 3). (4) No network for
-   commands (O-11): no push or pull request by any route.
+   ([0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) point 3): the thread's own repository's, and since
+   [0081](0081-git-folders-in-the-working-folder-are-read-only.md) every one that is below the working folder when the command starts,
+   except one an earlier command of the same thread made, in a worktree or the Scratchpad (0081 point 10, proposed); not one
+   the command makes itself. (4) No network for commands (O-11), but for two ways out the owner accepted in
+   [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md): the package registries on the user's list, and a
+   run the user approves with the network. Such a run can reach a forge, and Saffron does not limit the hosts it reaches: what stops a
+   push there is only that the sandbox hides the home folder's credentials and a repository's remotes; one it finds elsewhere it can
+   use (R-003). Layers 1 to 3 hold for it as for any other.
 2. **Mentions (step 1, X2c-B1).** With every `'`, `"` and `\` removed, a run of word characters
    mentions git when its last `/`-part is `git`, starts `git-`, or is `gh`, `hub` or `glab`. No
    mention: the guard says nothing and 2b's path continues.
@@ -102,8 +111,9 @@ agent-made `.git` where there is no repository (30).
    itself does not change. It does not see a command that reaches git without naming it (a script,
    `make publish`, `npm run release`, a variable set in an earlier call), the CLI's starting
    environment, or earlier commands in the session (V2c-19). Those are held by layers 3 and 4 and the
-   git pin, while the sandbox holds and commands have no network; a slice that gives commands network
-   must exclude the forge and revisit R-003.
+   git pin, while the sandbox holds and the command has no network. This record said that a slice that
+   gives commands network must exclude the forge and revisit R-003. 0068 did not exclude it, and R-003 was
+   rewritten on 2026-12-23: approving a run with the network is approving that it may reach a forge.
 
 ## Rationale
 
@@ -111,7 +121,8 @@ Every list of dangerous forms in 2b and 2c leaked under review, each time by a s
 which program runs, what it reads, or which repository it reads. A positive list inverts the burden:
 the guard needs to know only the forms it lets through, and a form nobody thought of is refused. The
 cost is false refusals, which tell the agent what to do instead, against a guarantee that holds
-without the guard: the sandbox makes the repository read-only and gives commands no network.
+without the guard: the sandbox makes the repository read-only and gives commands no network, unless
+the user approves a run with it.
 
 ## Consequences
 
@@ -121,7 +132,7 @@ without the guard: the sandbox makes the repository read-only and gives commands
 - **Negative / trade-offs:** `git -C sub log`, `cd sub && git status`, `grep -rn "git push"` and
   `GIT_PAGER=cat git log` are refused; agents must run git plainly from the working folder.
 - **Risks:** R-003 (treated as above; residual: a route that does not name git, held by the sandbox
-  while it holds; M-C3 and the sandbox layers owed after Y-1). R-034's V2c-19.
+  while it holds, and in a run approved with the network only by the credentials it cannot find; M-C3 and the sandbox layers owed after Y-1). R-034's V2c-19.
 
 ## Related Decisions
 
@@ -170,8 +181,9 @@ owner's own check among them. Now:
    interpreter and runs its input (`dotnet` with `fsi.dll`, `node` with `npx-cli.js`); or git, when a listed
    program runs it itself (`npm install` of a git address, `go build`). A command with neither a test nor a group is
    read exactly as before, so `env $G push` alone still says nothing.
-5. **The guard is not the lock.** It says what a command is about; the sandbox is the lock: the thread's own git folders are
-   read-only to a command and, the package registries aside, it has no network unless the user approves it for that run (R-003).
+5. **The guard is not the lock.** It says what a command is about; the sandbox is the lock: git folders are read-only to a
+   command as point 1(3) of the decision says ([0081](0081-git-folders-in-the-working-folder-are-read-only.md)), and, the package
+   registries aside, it has no network unless the user approves it for that run, which may then reach a forge (point 1(4), R-003).
 
 The allowance for reading and builds (0072) has a reader of its own, which refuses both forms; it is unchanged, so such a command is
 still asked about each time.
