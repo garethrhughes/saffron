@@ -114,4 +114,10 @@ public enum SendBlock
 
     /// <summary>No worktree was made: a filter's program was not found, and Saffron had left folders of the PATH out where an agent could put one.</summary>
     WorktreeProgramLeftOut,
+
+    /// <summary>
+    /// No worktree was made: the user's git settings file, or a file it includes, is in the project, where an agent could change it as git runs
+    /// (owner, 2026-12-23). My checkout works there.
+    /// </summary>
+    WorktreeSettings,
 }

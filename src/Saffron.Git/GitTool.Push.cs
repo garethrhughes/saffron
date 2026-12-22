@@ -296,7 +296,7 @@ public sealed partial class GitTool
     /// <summary>
     /// The scan before a call that runs the user's own programs (the commit, the push, the credential fill): the worktree's link is git's, and the
     /// configuration, read with each entry's origin, has no include in the repository's own scopes, no <c>core.worktree</c>, no references elsewhere, not too many
-    /// filter drivers, and nothing that reaches where an agent can write (<see cref="FindReach"/>, <see cref="AgentTrees"/>). A refusal is one of
+    /// filter drivers, and nothing that reaches where an agent can write (<see cref="SettingsInTree"/>, <see cref="FindReach"/>, <see cref="AgentTrees"/>). A refusal is one of
     /// <see cref="PushUnavailableCodes"/>, with no entries.
     /// </summary>
     /// <param name="commit">Set for a commit: unless a hook of the user's runs in it, which could call a server, <see cref="IsServerProgramKey"/>'s are passed over.</param>
@@ -326,6 +326,11 @@ public sealed partial class GitTool
             () =>
             {
                 AgentTrees found = AgentTrees.Of(place);
+                if (SettingsInTree(entries, found))
+                {
+                    return ((TreeReach.Configuration, null), found);
+                }
+
                 bool runsHook = commit is { RunHooks: true } && HooksOf(config.HooksPath, place, config.HasConfigHooks).WillRun;
                 return (FindReach(entries, found, serverPrograms: commit is null || runsHook), found);
             },
@@ -379,38 +384,20 @@ public sealed partial class GitTool
     }
 
     /// <summary>
-    /// The configuration reaches into a folder an agent can write, the thread's own or not (infosec over feature 0035, M-2): a file git read it from is
-    /// there; an include (the user's or the system's) names a file there, read now or not; or a program the commit or the push may run is there: a
-    /// credential helper, <c>core.sshCommand</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, a remote's <c>receivepack</c> or
+    /// A program the commit or the push may run is in a folder an agent can write, the thread's own or not (infosec over feature 0035, M-2; the files
+    /// that name it are <see cref="SettingsInTree"/>'s to look at): a credential helper, <c>core.sshCommand</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, a remote's <c>receivepack</c> or
     /// <c>uploadpack</c>, a signing program, or a filter's <c>clean</c>, <c>smudge</c> or <c>process</c> (issue #47); or such a program takes its code from the
-    /// folder it runs in (<see cref="FolderSearch"/>). Saffron's own command-line pairs are not looked at. An origin that is not a full path
-    /// is taken to be inside.
+    /// folder it runs in (<see cref="FolderSearch"/>). Saffron's own command-line pairs are not looked at.
     /// </summary>
     /// <param name="serverPrograms">False for a commit that runs no hook: <see cref="IsServerProgramKey"/>'s are not looked at.</param>
     /// <returns>The reach, and for a program the key that names it, not yet fit to show.</returns>
     internal static (TreeReach Reach, ProgramSetting? Program) FindReach(IReadOnlyList<ConfigEntry> entries, AgentTrees trees, bool serverPrograms = true)
     {
-        foreach ((string scope, string? origin, string key, string? value) in entries)
+        foreach ((string scope, _, string key, string? value) in entries)
         {
-            if (scope == "command")
+            if (scope == "command" || string.IsNullOrEmpty(value))
             {
                 continue;
-            }
-
-            string? file = FileOf(origin);
-            if (InTree(file, trees))
-            {
-                return (TreeReach.Configuration, null);
-            }
-
-            if (string.IsNullOrEmpty(value))
-            {
-                continue;
-            }
-
-            if (IsIncludePath(key) && trees.Contains(WorkTreeReach.FullPath(value, file is null ? trees.RunsIn : Path.GetDirectoryName(file)!)))
-            {
-                return (TreeReach.Configuration, null);
             }
 
             bool isFilter = IsFilterProgramKey(key);
@@ -427,6 +414,26 @@ public sealed partial class GitTool
         }
 
         return (TreeReach.None, null);
+    }
+
+    /// <summary>
+    /// A file git reads the user's or the system's settings from, or one they include, now or not, there yet or not, is where an agent can write
+    /// (owner, 2026-12-23): it could be changed between this look and git's run. The one rule for a commit, a push, a credential fill and a worktree.
+    /// </summary>
+    private bool SettingsInTree(IReadOnlyList<ConfigEntry> entries, AgentTrees trees) =>
+        entries.Any(entry => IsSetInTree(entry, trees)) || UserSettings.AnyIn(_options.PassThroughEnvironment, trees);
+
+    /// <summary>The file an entry came from is in <paramref name="trees"/>, or the entry includes one there. An origin that is not a full path is taken to be there. Saffron's own command-line pairs are neither.</summary>
+    private static bool IsSetInTree(ConfigEntry entry, AgentTrees trees)
+    {
+        if (entry.Scope == "command")
+        {
+            return false;
+        }
+
+        string? file = FileOf(entry.Origin);
+        return InTree(file, trees)
+            || (!string.IsNullOrEmpty(entry.Value) && IsIncludePath(entry.Key) && trees.Contains(WorkTreeReach.FullPath(entry.Value, file is null ? trees.RunsIn : Path.GetDirectoryName(file)!)));
     }
 
     /// <summary><see cref="FindReach"/>'s reach alone.</summary>

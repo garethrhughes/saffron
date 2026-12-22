@@ -483,6 +483,9 @@ public static class WorktreeKeptReasons
 
     /// <summary>The worktree was not checked for changes, as a filter of the user's configuration is where an agent can change it.</summary>
     public const string FiltersReachTree = Git.WorktreeCodes.FiltersReachTree;
+
+    /// <summary>The worktree was not checked for changes, as the user's git settings file is in the project.</summary>
+    public const string SettingsInProject = Git.WorktreeCodes.SettingsInProject;
 }
 
 /// <summary>A review that covered a commit: the agent and its execution.</summary>

@@ -293,6 +293,12 @@ public static class PlaceSentences
             rows.Add([new DialogRun("The branch stays in the repository, which Saffron cannot reach.")]);
         }
 
+        if (prompt.SettingsInProject)
+        {
+            // Owner, 2026-12-23. Provisional: no frame draws it. The branch stays, so its commits are not lost and need no row.
+            rows.Add([new DialogRun("Your git settings file, or a file it includes, is in this project, where an agent could change it. So Saffron deletes the worktree's folder without git, and its branch stays.")]);
+        }
+
         if (prompt.ChangesUnknown)
         {
             // Review F3 (X2c-I10): git was not run in the worktree. PLACEHOLDER wording (DQ-50).
@@ -305,7 +311,7 @@ public static class PlaceSentences
                 : string.Create(CultureInfo.InvariantCulture, $"The worktree has {prompt.UncommittedChanges} changes that aren't committed."))]);
         }
 
-        if (prompt.CommitsAhead > 0 && prompt.Branch is { } branch)
+        if (!prompt.SettingsInProject && prompt.CommitsAhead > 0 && prompt.Branch is { } branch)
         {
             string commits = prompt.CommitsAhead == 1
                 ? " has 1 commit that isn't on any other branch."

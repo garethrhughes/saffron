@@ -239,6 +239,7 @@ internal sealed partial class ThreadEngine
                 "base_gone" => SendBlock.BaseBranchGone,
                 WorktreeCodes.HooksReachTree => SendBlock.WorktreeHooks,
                 WorktreeCodes.FiltersReachTree => SendBlock.WorktreeFilters,
+                WorktreeCodes.SettingsInProject => SendBlock.WorktreeSettings,
                 WorktreeCodes.ProgramLeftOut => SendBlock.WorktreeProgramLeftOut,
                 _ => SendBlock.WorktreeFailed,
             });

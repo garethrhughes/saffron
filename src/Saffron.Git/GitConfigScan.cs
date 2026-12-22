@@ -43,12 +43,6 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
     public IReadOnlyList<string> HookCommands { get; init; } = [];
 
     /// <summary>
-    /// The files, as git prints an origin, that set anything of <see cref="HasConfigHooks"/>' hooks, the event or a switch included; empty
-    /// when the scan did not ask for origins. Never logged.
-    /// </summary>
-    public IReadOnlyList<string> HookOrigins { get; init; } = [];
-
-    /// <summary>
     /// Every filter's <c>clean</c>, <c>smudge</c> and <c>process</c> that names a program, in any scope but Saffron's own command line, with
     /// the file it came from when the scan asked for origins. Never logged.
     /// </summary>
@@ -153,13 +147,12 @@ public static class GitConfigScan
         bool configHooks = false;
         bool repositoryHooks = false;
         List<string> hookCommands = [];
-        List<string> hookOrigins = [];
         List<ConfigEntry> filterPrograms = [];
         List<ConfigEntry> serverPrograms = [];
         HashSet<string> lfsAddresses = new(StringComparer.Ordinal);
         foreach (ConfigEntry entry in entries)
         {
-            (string scope, string? origin, string key, string? value) = entry;
+            (string scope, _, string key, string? value) = entry;
             bool repository = RepositoryScopes.Contains(scope);
             if (scope != CommandScope && !string.IsNullOrEmpty(value) && LfsAddressEnds.Any(end => key.EndsWith(end, StringComparison.Ordinal)))
             {
@@ -175,11 +168,6 @@ public static class GitConfigScan
             {
                 configHooks = true;
                 repositoryHooks |= repository;
-                if (origin is not null && !hookOrigins.Contains(origin, StringComparer.Ordinal))
-                {
-                    hookOrigins.Add(origin);
-                }
-
                 if (key[(key.LastIndexOf('.') + 1)..].Equals(HookCommandVariable, StringComparison.OrdinalIgnoreCase) && value is not null)
                 {
                     hookCommands.Add(value);
@@ -243,7 +231,6 @@ public static class GitConfigScan
             UserExcludesFile = excludesFile,
             HasConfigHooks = configHooks,
             HookCommands = hookCommands,
-            HookOrigins = hookOrigins,
             FilterPrograms = filterPrograms,
             ServerPrograms = serverPrograms,
             LfsAddressKeys = lfsAddresses,

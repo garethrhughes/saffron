@@ -273,7 +273,7 @@ public sealed partial class GitTool : IGitTool
             code = failure.Code;
         }
 
-        await RemoveAsync(record, deleteBranch: true, CancellationToken.None).ConfigureAwait(false);
+        await RemoveAsync(record, deleteBranch: true, looksInside: false, CancellationToken.None).ConfigureAwait(false);
         throw Fail("checkout", code);
     }
 
@@ -321,13 +321,16 @@ public sealed partial class GitTool : IGitTool
         IReadOnlyList<string>? drivers;
         bool removalRefused = false;
         bool filtersReach = false;
+        bool settingsInProject = false;
         AgentTrees trees = TreesOf(worktree);
         try
         {
-            ConfigFacts config = await ScanConfigAsync(git!, GitCommands.ConfigScanWithOriginsAt(worktree.CommonDirectory), cancellationToken).ConfigureAwait(false);
+            (ConfigFacts config, settingsInProject) = await ScanConfigAsync(git!, GitCommands.ConfigScanWithOriginsAt(worktree.CommonDirectory), trees, cancellationToken).ConfigureAwait(false);
             drivers = config.LocalFilterDrivers;
-            removalRefused = HooksReach(config, trees);
-            filtersReach = FiltersReach(config, trees, ChangeFilters);
+
+            // With the settings in the project a removal is done without git, so no hook is in its way.
+            removalRefused = !settingsInProject && HooksReach(config, trees);
+            filtersReach = !settingsInProject && FiltersReach(config, trees, ChangeFilters);
         }
         catch (GitOperationException)
         {
@@ -335,17 +338,17 @@ public sealed partial class GitTool : IGitTool
         }
 
         // Review F3: git runs in the worktree only while its link is the one git made, never through one an agent rewrote.
-        // Nor when a filter it would run is where an agent can change it: a look at the thread's worktree is no press of the user's.
-        bool changesChecked = !present || (drivers is not null && !filtersReach && LinkIntact(worktree));
+        // Nor when a filter it would run, or the user's settings, is where an agent can change it: a look at the thread's worktree is no press of the user's.
+        bool changesChecked = !present || (drivers is not null && !settingsInProject && !filtersReach && LinkIntact(worktree));
         int count = 0;
         IReadOnlyList<string>? inside = null;
         if (present && changesChecked)
         {
             try
             {
-                ConfigFacts config = await ScanConfigAsync(git!, GitCommands.ConfigScanWithOriginsAt(AdministrativeFolder(worktree), worktree.Path), cancellationToken).ConfigureAwait(false);
-                filtersReach = FiltersReach(config, trees, ChangeFilters);
-                changesChecked = !filtersReach;
+                (ConfigFacts config, settingsInProject) = await ScanConfigAsync(git!, GitCommands.ConfigScanWithOriginsAt(AdministrativeFolder(worktree), worktree.Path), trees, cancellationToken).ConfigureAwait(false);
+                filtersReach = !settingsInProject && FiltersReach(config, trees, ChangeFilters);
+                changesChecked = !settingsInProject && !filtersReach;
                 inside = config.LocalFilterDrivers;
             }
             catch (GitOperationException)
@@ -380,7 +383,7 @@ public sealed partial class GitTool : IGitTool
             commits = ahead.Succeeded && int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int counted) ? counted : 0;
         }
 
-        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked, removalRefused) { FiltersReachTree = present && filtersReach };
+        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked, removalRefused) { FiltersReachTree = present && filtersReach, SettingsInProject = settingsInProject };
     }
 
     public async Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
@@ -433,7 +436,10 @@ public sealed partial class GitTool : IGitTool
         return tip.Succeeded && IsObjectId(sha) ? sha : null;
     }
 
-    public async Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken)
+    public Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken) => RemoveAsync(worktree, deleteBranch, looksInside: true, cancellationToken);
+
+    /// <param name="looksInside">False for one Saffron is still making, whose branch goes with it: these calls read the common folder's configuration alone.</param>
+    private async Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, bool looksInside, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(worktree);
         (string? git, _) = _runtime.Current();
@@ -446,18 +452,24 @@ public sealed partial class GitTool : IGitTool
         }
 
         IReadOnlyList<string>? drivers;
+        string? refused = null;
         try
         {
             drivers = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(worktree.CommonDirectory), cancellationToken, TreesOf(worktree)).ConfigureAwait(false);
+            if (looksInside && await SettingsShownInsideAsync(git, worktree, cancellationToken).ConfigureAwait(false))
+            {
+                throw Fail("config_scan", WorktreeCodes.SettingsInProject);
+            }
         }
         catch (GitOperationException failure) when (failure.Code == WorktreeCodes.HooksReachTree)
         {
             // Issue #48: nothing touched, the folder neither: without its branch it would be half a removal.
             return new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, failure.Code);
         }
-        catch (GitOperationException)
+        catch (GitOperationException failure)
         {
             drivers = null;
+            refused = failure.Code == WorktreeCodes.SettingsInProject ? failure.Code : UnsupportedCode;
         }
 
         bool present = Directory.Exists(worktree.Path) || new FileInfo(worktree.Path).LinkTarget is not null;
@@ -470,8 +482,8 @@ public sealed partial class GitTool : IGitTool
             // names this worktree.
             RemoveDirectly(worktree);
             worktreeGone = true;
-            code = drivers is null ? UnsupportedCode : null;
-            WorktreeRemovedDirectly(_logger, drivers is null ? UnsupportedCode : "link_changed");
+            code = refused;
+            WorktreeRemovedDirectly(_logger, refused ?? "link_changed");
             if (drivers is null)
             {
                 return new GitOutcome(worktreeGone, BranchDeleted: false, code);
@@ -508,6 +520,28 @@ public sealed partial class GitTool : IGitTool
 
         (bool branchDeleted, string? branchCode) = await DeleteBranchAtTipAsync(git, worktree, drivers, cancellationToken).ConfigureAwait(false);
         return new GitOutcome(worktreeGone, branchDeleted, code ?? branchCode);
+    }
+
+    /// <summary>
+    /// Whether the worktree's own configuration alone, which a conditional include may match and the common folder's not, shows the user's settings in the
+    /// project: the removal then does what <see cref="InspectAsync"/>'s answer told the user it would.
+    /// </summary>
+    private async Task<bool> SettingsShownInsideAsync(string git, WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        if (!LinkIntact(worktree))
+        {
+            return false;
+        }
+
+        try
+        {
+            return (await ScanConfigAsync(git, GitCommands.ConfigScanWithOriginsAt(AdministrativeFolder(worktree), worktree.Path), TreesOf(worktree), cancellationToken).ConfigureAwait(false)).SettingsInTree;
+        }
+        catch (GitOperationException)
+        {
+            // Refused for another reason: the removal does not run git in the worktree's own folder.
+            return false;
+        }
     }
 
     public async Task<GitOutcome> RemoveCleanAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
@@ -621,26 +655,26 @@ public sealed partial class GitTool : IGitTool
     /// <summary>
     /// The filter drivers the configuration read by <paramref name="scan"/> defines itself. A scan that fails, an include of
     /// any kind (review A1) or too many drivers refuses the command (<see cref="GitOperationException"/>). With <paramref name="trees"/>,
-    /// for a command that makes or removes a worktree or its branch, so does a configuration hook that reaches into one of them (issue #48);
-    /// and with <paramref name="filters"/>, the variables of the filters that command runs, so does such a filter.
+    /// for a command that makes or removes a worktree or its branch, so do the user's settings in one of them (<see cref="SettingsInTree"/>), and a
+    /// configuration hook that reaches into one (issue #48); and with <paramref name="filters"/>, the variables of the filters that command runs, so does such a filter.
     /// </summary>
     private async Task<IReadOnlyList<string>> ScanAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken, AgentTrees? trees = null, string[]? filters = null)
     {
-        ConfigFacts config = await ScanConfigAsync(git, scan, cancellationToken).ConfigureAwait(false);
-        return trees is not null && HooksReach(config, trees) ? throw Fail("config_scan", WorktreeCodes.HooksReachTree)
+        (ConfigFacts config, bool settingsInTree) = await ScanConfigAsync(git, scan, trees, cancellationToken).ConfigureAwait(false);
+        return settingsInTree ? throw Fail("config_scan", WorktreeCodes.SettingsInProject)
+            : trees is not null && HooksReach(config, trees) ? throw Fail("config_scan", WorktreeCodes.HooksReachTree)
             : trees is not null && filters is not null && FiltersReach(config, trees, filters) ? throw Fail("config_scan", WorktreeCodes.FiltersReachTree)
             : config.LocalFilterDrivers;
     }
 
     /// <summary>
     /// Whether a hook of the configuration, whatever its event, refuses making or removing a worktree: one the repository's own configuration
-    /// sets, as its hooks and filters are switched off there and git has no such switch for this one; one set by a file in one of
-    /// <paramref name="trees"/>; or one that names something there, the commit's and the push's own look. Those calls run hooks from the
+    /// sets, as its hooks and filters are switched off there and git has no such switch for this one; or one that names something in
+    /// <paramref name="trees"/>, the commit's and the push's own look. Those calls run hooks from the
     /// worktree or the checkout, so a relative path is taken from both.
     /// </summary>
     private static bool HooksReach(ConfigFacts config, AgentTrees trees) =>
         config.RepositoryHasConfigHooks
-        || config.HookOrigins.Any(origin => InTree(FileOf(origin), trees))
         || trees.Checkouts.Prepend(trees.RunsIn).Any(folder => ConfigHooksRefused(config, runHooks: true, trees.At(folder)));
 
     /// <summary>What a checkout runs over the files it writes.</summary>
@@ -650,8 +684,8 @@ public sealed partial class GitTool : IGitTool
     private static readonly string[] ChangeFilters = ["clean", "process"];
 
     /// <summary>
-    /// Whether a filter with one of <paramref name="variables"/> is where an agent can write, takes its code from there or is named by a file
-    /// there (the commit's own look). A driver the repository defines itself is emptied on every such call, so it is passed over.
+    /// Whether a filter with one of <paramref name="variables"/> is where an agent can write, or takes its code from there (the commit's own look). A
+    /// driver the repository defines itself is emptied on every such call, so it is passed over.
     /// When a checkout runs one, <c>core.sshCommand</c> and <c>core.askPass</c> are looked at too: git-lfs runs them to fetch a file it does not have.
     /// </summary>
     private static bool FiltersReach(ConfigFacts config, AgentTrees trees, string[] variables)
@@ -663,7 +697,7 @@ public sealed partial class GitTool : IGitTool
     }
 
     private static bool Reaches(ConfigEntry entry, AgentTrees trees, Func<string, AgentTrees, bool> valueReaches) =>
-        InTree(FileOf(entry.Origin), trees) || trees.Checkouts.Prepend(trees.RunsIn).Any(folder => valueReaches(entry.Value!, trees.At(folder)));
+        trees.Checkouts.Prepend(trees.RunsIn).Any(folder => valueReaches(entry.Value!, trees.At(folder)));
 
     private static bool Runs(ConfigEntry entry, ConfigFacts config, string[] variables)
     {
@@ -674,7 +708,8 @@ public sealed partial class GitTool : IGitTool
 
     private static AgentTrees TreesOf(WorktreeRecord worktree) => AgentTrees.Of(worktree.Path, AdministrativeFolder(worktree), worktree.CommonDirectory, worktree.Checkout);
 
-    private async Task<ConfigFacts> ScanConfigAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken)
+    /// <summary>The configuration <paramref name="scan"/> reads, and with <paramref name="trees"/> whether the user's settings are in one of them (<see cref="SettingsInTree"/>).</summary>
+    private async Task<(ConfigFacts Config, bool SettingsInTree)> ScanConfigAsync(string git, IReadOnlyList<string> scan, AgentTrees? trees, CancellationToken cancellationToken)
     {
         GitRun scanned = await _runner.RunAsync(git, "config_scan", scan, readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!scanned.Succeeded)
@@ -682,13 +717,14 @@ public sealed partial class GitTool : IGitTool
             throw Fail("config_scan", scanned.TimedOut ? TimedOutCode : StopsAtReferences(scanned) ? UnsupportedCode : FailedCode);
         }
 
-        ConfigFacts config = GitConfigScan.Parse(GitConfigScan.Entries(scanned.Output, withOrigins: true));
+        IReadOnlyList<ConfigEntry> entries = GitConfigScan.Entries(scanned.Output, withOrigins: true);
+        ConfigFacts config = GitConfigScan.Parse(entries);
         if (config.HasIncludes || config.CoreWorktreeSet || config.ReferencesElsewhere || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
         {
             throw Fail("config_scan", UnsupportedCode);
         }
 
-        return config;
+        return (config, trees is not null && SettingsInTree(entries, trees));
     }
 
     /// <summary>Git names a worktree's administrative folder after the worktree's folder.</summary>

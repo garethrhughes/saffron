@@ -274,7 +274,8 @@ internal sealed partial class ThreadEngine
             WorktreeFacts facts = await git.InspectAsync(worktree, stop).ConfigureAwait(false);
             if (!facts.ChangesChecked || facts.UncommittedChanges > 0)
             {
-                await KeepAsync(entry, facts.FiltersReachTree ? WorktreeKeptReasons.FiltersReachTree : WorktreeKeptReasons.WorkTreeChanged, PullRequestStates.Kept).ConfigureAwait(false);
+                string why = facts.SettingsInProject ? WorktreeKeptReasons.SettingsInProject : facts.FiltersReachTree ? WorktreeKeptReasons.FiltersReachTree : WorktreeKeptReasons.WorkTreeChanged;
+                await KeepAsync(entry, why, PullRequestStates.Kept).ConfigureAwait(false);
                 return;
             }
 
@@ -303,6 +304,7 @@ internal sealed partial class ThreadEngine
                 {
                     WorktreeCodes.HooksReachTree => WorktreeKeptReasons.HooksReachTree,
                     WorktreeCodes.FiltersReachTree => WorktreeKeptReasons.FiltersReachTree,
+                    WorktreeCodes.SettingsInProject => WorktreeKeptReasons.SettingsInProject,
                     _ => WorktreeKeptReasons.RemovalFailed,
                 };
                 await KeepAsync(entry, reason, PullRequestStates.Kept).ConfigureAwait(false);

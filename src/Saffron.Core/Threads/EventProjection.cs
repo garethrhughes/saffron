@@ -179,6 +179,7 @@ public static class EventProjection
         WorktreeKeptReasons.WatchExpired => Contracts.Commits.MergeWatchStatus.KeptWatchExpired,
         WorktreeKeptReasons.HooksReachTree => Contracts.Commits.MergeWatchStatus.KeptHooksReachTree,
         WorktreeKeptReasons.FiltersReachTree => Contracts.Commits.MergeWatchStatus.KeptFiltersReachTree,
+        WorktreeKeptReasons.SettingsInProject => Contracts.Commits.MergeWatchStatus.KeptSettingsInProject,
         _ => Contracts.Commits.MergeWatchStatus.KeptRemovalFailed,
     };
 

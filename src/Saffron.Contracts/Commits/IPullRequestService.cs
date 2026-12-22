@@ -257,6 +257,9 @@ public enum MergeWatchStatus
 
     /// <summary>Merged, and a filter of the user's git configuration is where an agent can change it, so the worktree was not checked for changes: everything kept.</summary>
     KeptFiltersReachTree,
+
+    /// <summary>Merged, and the user's git settings file is in the project, so the worktree was not checked for changes: everything kept.</summary>
+    KeptSettingsInProject,
 }
 
 /// <param name="Problem">For <see cref="MergeWatchStatus.CouldNotCheck"/>: the code; else null.</param>

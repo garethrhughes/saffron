@@ -797,7 +797,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
                 _applyingDraft = false;
             });
         }
-        else if (result is ThreadRefused { Reason: SendBlock.WorktreeFailed or SendBlock.WorktreeHooks or SendBlock.WorktreeFilters or SendBlock.WorktreeProgramLeftOut or SendBlock.BaseBranchGone } placeRefused && placement?.Kind == WorkspaceKind.Worktree)
+        else if (result is ThreadRefused { Reason: SendBlock.WorktreeFailed or SendBlock.WorktreeHooks or SendBlock.WorktreeFilters or SendBlock.WorktreeSettings or SendBlock.WorktreeProgramLeftOut or SendBlock.BaseBranchGone } placeRefused && placement?.Kind == WorkspaceKind.Worktree)
         {
             // DQ-54: the text comes back editable, with the reason in danger under the chips; it can be sent again.
             _services.Ui.Post(() => Failure = placeRefused.Reason);

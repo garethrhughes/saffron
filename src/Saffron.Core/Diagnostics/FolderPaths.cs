@@ -16,8 +16,12 @@ public static class FolderPaths
     /// working directory; callers pass full paths. Null when the path cannot be resolved (infosec N4 of the second
     /// round): a part that may be a link could not be read, or there are more links than the kernel follows.
     /// </summary>
-    public static string? Resolved(string path)
+    public static string? Resolved(string path) => Resolved(path, linkMet: null);
+
+    /// <summary>As <see cref="Resolved(string)"/>, and tells <paramref name="linkMet"/> where each link followed on the way is, its own folder resolved.</summary>
+    public static string? Resolved(string path, Action<string>? linkMet)
     {
+        ArgumentNullException.ThrowIfNull(path);
         string start = Path.IsPathRooted(path) ? path : Path.Combine(Directory.GetCurrentDirectory(), path);
         string root = Path.GetPathRoot(start) ?? string.Empty;
         Stack<string> pending = new(Parts(start[root.Length..]).Reverse());
@@ -49,6 +53,7 @@ public static class FolderPaths
                 continue;
             }
 
+            linkMet?.Invoke(next);
             if (++links > MostLinks)
             {
                 return null;

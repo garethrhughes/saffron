@@ -68,13 +68,14 @@ internal sealed class AgentTrees
 
     /// <summary>
     /// <paramref name="fullPath"/> is one of the folders or inside it, and not in a git folder there: as written, or once every link on the
-    /// way is followed. A path that cannot be resolved counts as inside.
+    /// way is followed, or one of those links is there, which an agent could point elsewhere. A path that cannot be resolved counts as inside.
     /// </summary>
     public bool Contains(string fullPath)
     {
         ArgumentNullException.ThrowIfNull(fullPath);
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
-        return Holds(full, folder => folder.Written) || FolderPaths.Resolved(full) is not string real || Holds(real, folder => folder.Real);
+        List<string> links = [];
+        return Holds(full, folder => folder.Written) || FolderPaths.Resolved(full, links.Add) is not string real || links.Append(real).Any(place => Holds(place, folder => folder.Real));
     }
 
     /// <summary><paramref name="fullPath"/> is the top of one of the folders, as written or resolved.</summary>
