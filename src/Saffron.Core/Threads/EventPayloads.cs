@@ -500,7 +500,8 @@ public sealed record HandoffPayload(string From, string To);
 /// <summary>
 /// A workflow thread's cursor (feature 0016, section 2; ADR 0058, point 1): <see cref="Frames"/> where the workflow is, a
 /// frame per nested block; <see cref="LastRan"/> the step that ran last, written while no step is at the cursor (after the
-/// end, and at a loop whose rounds ran out), for a message then. 4a wrote <see cref="Path"/> (one index) and
+/// end, at a gate, and at a loop whose rounds ran out), for a message then; absent there while no agent step has run (issue
+/// #76). 4a wrote <see cref="Path"/> (one index) and
 /// <see cref="Last"/>: such a cursor is read as one frame, and is never written again. <see cref="Baseline"/> is true when
 /// the frames count Saffron's check before the change and its question before the workflow's blocks (feature 0023, AC-8); a
 /// cursor written before it is read without them, as it was written.

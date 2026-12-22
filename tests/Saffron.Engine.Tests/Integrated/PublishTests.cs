@@ -738,6 +738,45 @@ public sealed class PublishTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Held_at_publish_before_any_agent_ran_a_restart_holds_it_again_and_after_Stop_it_is_run_again()
+    {
+        // Issue #76. The user's own change is what there is to commit.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Published
+            steps:
+              - id: check
+                run: "true"
+              - id: publish
+                publish: {}
+              - agent: reviewer
+            """);
+        _world.MakeRepository();
+        AddRemote();
+        await _world.StartAsync();
+        ThreadId thread = await StartAsync(SnapshotWorld.Checkout);
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            await File.WriteAllTextAsync(Path.Combine(_world.Repository, "src", "a.txt"), "one\nTWO\n", Token);
+            (await _world.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+        }
+
+        await Fixture.RestartAsync();
+        (await Commits.StopAtPublishAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Stopped);
+        await Fixture.RestartAsync();
+        (await _world.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await using ThreadView again = Fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        (await Commits.FinishWithoutPublishingAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await again.WaitForStateAsync(ThreadState.Done);
+
+        Fixture.Provider.Requests.ShouldHaveSingleItem().AfterPreamble().ShouldEndWith("Change it");
+    }
+
+    [Fact]
     public async Task A_rounds_note_waits_across_the_stop_for_the_agent_after_it()
     {
         // Issue #36: the loop runs a command alone, so the note is for the first agent after the publish step.

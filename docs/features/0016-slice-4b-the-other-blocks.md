@@ -120,7 +120,8 @@ that moved it. A cursor that does not resolve against the copy fails the thread 
 `branch` sits on the frame of the loop or if the cursor is inside; the next frame indexes that block's list. Stored:
 `{"frames":[{"i":0,"round":2},{"i":1}],"last_ran":[...]}`. The step that ran last is `last_ran`, not `last`, because 4a's
 `last` is a list of numbers: 4a's `{"path":[i],"last":[j]}` is read as one frame each and never written again. `last_ran`
-is written while no step is at the cursor (after the end, and at a loop whose rounds ran out) and is required then. A cursor
+is written while no step is at the cursor (after the end, and at a loop whose rounds ran out) and is required then once an
+agent step has begun (issue #76: absent while none has; one that is named must be an agent step). A cursor
 resolves when every frame but the last is at a loop (round 1 or more) or an if (with its branch), and the last is at an agent
 step, past the top list's end, or at a loop list's end. A start whose walk reaches no step (every step passed over) is
 refused: "Nothing in this workflow runs for this task." The start's conditions and skips are written in the thread's own

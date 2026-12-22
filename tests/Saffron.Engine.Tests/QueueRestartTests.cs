@@ -60,6 +60,27 @@ public sealed class QueueRestartTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_queued_workflow_whose_first_step_is_a_command_is_read_after_a_restart_and_begins_once_resumed()
+    {
+        // Issue #76: no agent step has run in it.
+        WorkflowFiles.Agent(_world.HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(_world.HomeRoot, "workflows", "flow.yml"), "name: Flow\nsteps:\n  - id: check\n    run: \"true\"\n  - agent: developer\n");
+        await _world.StartAsync();
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(1, Token);
+        await _world.WorkingAsync("Working");
+        ThreadId queued = await _world.StartAsync(new ScratchpadSource(), "Later", new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow");
+        _world.Stored(queued).ShouldBe("queued");
+        await Fixture.CloseAsync();
+
+        await _world.StartAsync();
+        _world.Stored(queued).ShouldBe("queued");
+        await Threads.ResumeQueueAsync(Token);
+
+        await using ThreadView view = Fixture.Observe(queued);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+    }
+
+    [Fact]
     public async Task Three_queued_and_a_cap_of_two_start_two_once_resumed()
     {
         await _world.StartAsync();

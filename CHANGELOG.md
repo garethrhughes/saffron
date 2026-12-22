@@ -81,6 +81,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A workflow that asks early survives a restart.** A workflow that waited for you, or ended, before any of its agents had run showed Failed when Saffron was opened again, and its card was gone. The card is there again, and its answers work.
 - **Fewer ordinary git settings are refused.** ssh options such as `-o IdentityFile=~/.ssh/work`, `pass show` helpers and paths with an escaped space are allowed, and a commit no longer checks what only a push runs. A refusal says what works instead: for Python, a missing program or changed hooks.
 - **Large files go where you expect.** With your git hooks on, Saffron won't push when the thread changed where the project's .lfsconfig sends git-lfs files; it names the host. If your home folder is the project, the refusal to commit or push now says what to do instead.
 - **Git's checks reach every folder of a project.** Filters, signing programs and helpers are checked across a project's checkout and worktrees; a refusal names the setting. `sed` filters work again. A push or pull request goes only where the panel said. A merged worktree it can't check is kept.

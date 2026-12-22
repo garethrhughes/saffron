@@ -766,9 +766,13 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Puts the stored cursor in <paramref name="workflow"/> (feature 0016, section 2): 4b's frames, or 4a's one index read as
-    /// one frame. False when it does not resolve: a step at the cursor that is not an agent step, or no step at it and no
-    /// agent step that ran last.
+    /// one frame. False when it does not resolve: a step at the cursor that a turn does not run, or no step at it and a step
+    /// named as the one that ran last that is no agent step of the workflow.
     /// </summary>
+    /// <remarks>
+    /// Issue #76: a cursor that names none is one of a workflow no agent step of which has begun yet; <see cref="ApplyWorkflowAsync"/>
+    /// holds that against the thread's events.
+    /// </remarks>
     private static bool PlaceCursor(ThreadWorkflow workflow, WorkflowCursor? stored)
     {
         (IReadOnlyList<Frame>? frames, IReadOnlyList<Frame>? last) = stored switch
@@ -790,8 +794,8 @@ internal sealed partial class ThreadEngine
         return place.Kind == PlaceKind.Step
             ? workflow.Held ? workflow.Walker.StepAt(frames) is AgentBlock && last is not null : workflow.Current is not null
 
-            // Feature 0023, AC-10: at the check's own question no agent step has run yet.
-            : (last is not null && workflow.Walker.StepAt(last) is AgentBlock) || workflow.Gate is { Own: true };
+            // A step that is named must be read, and be an agent step: only a cursor that names none has none.
+            : last is null ? stored is { LastRan: null, Last: null } : workflow.Walker.StepAt(last) is AgentBlock;
     }
 
     /// <summary>
@@ -805,9 +809,7 @@ internal sealed partial class ThreadEngine
         string task = first.Count == 1 ? ReadPayload(first[0].PayloadJson, EventJson.Default.MessagePayload)?.Text ?? string.Empty : string.Empty;
         if (WorkflowFrom(stored.Copy, task, entry.CommandSet.Lines, stored.Sessions) is not ThreadWorkflow workflow)
         {
-            entry.Agent = null;
-            entry.UnreadableWorkflow = stored.Copy;
-            WorkflowCopyUnreadable(logger, entry.Id);
+            CannotRead();
             return;
         }
 
@@ -870,6 +872,14 @@ internal sealed partial class ThreadEngine
             after = page[^1].Seq;
         }
 
+        if (workflow is { Current: null, LastRan: null } && begun is not null)
+        {
+            // Issue #76: the walk leaves an agent step only once it completed, and the cursor then names it. An agent step has begun
+            // and none is named, so the cursor is damaged.
+            CannotRead();
+            return;
+        }
+
         entry.Workflow = workflow;
         WorkflowCursor? cursor = ReadPayload(stored.Copy.CursorJson, EventJson.Default.WorkflowCursor);
         workflow.Notes = await NotesFromStoreAsync(entry.Id, cursor?.Notes ?? [], cancellationToken).ConfigureAwait(false);
@@ -882,6 +892,13 @@ internal sealed partial class ThreadEngine
             _ => null,
         };
         PrepareStep(entry, begins: false, ops: null);
+
+        void CannotRead()
+        {
+            entry.Agent = null;
+            entry.UnreadableWorkflow = stored.Copy;
+            WorkflowCopyUnreadable(logger, entry.Id);
+        }
     }
 
     /// <summary>The messages the stored cursor names as its notes (issue #36), in its order; a seq that is no message of the user's is passed over.</summary>
