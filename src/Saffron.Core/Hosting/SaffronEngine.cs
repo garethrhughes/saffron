@@ -267,6 +267,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Signals = options.Signals,
             Slots = new RunSlots(() => _runSettings.RunningCap),
             CapSettings = _runSettings,
+            Files = files,
             RunStepTimeout = options.RunStepTimeout,
             Toolchains = _toolchains,
             Registries = _registries,
@@ -278,6 +279,14 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     }
 
     public IThreadService Threads => _threads;
+
+    /// <summary>
+    /// Feature 0037, AC-4: for the head to call each time the window gains focus. While the queue is held by the provider (a locked
+    /// keychain, no token), looks once more, without a prompt, for what the user may have put right outside Saffron; the queue goes on by
+    /// itself if it finds it. Returns at once, doing nothing, when nothing is held, when a look is already on its way, and before the
+    /// engine is ready or after it has stopped. Never throws, so it need not be awaited.
+    /// </summary>
+    public Task LookAgainForQueueAsync() => _threads.LookAgainForQueueAsync();
 
     /// <summary>A thread's copy of its project's commands (feature 0034, AC-4), or null for a thread not in the catalog.</summary>
     internal Projects.ProjectCommandSet? ThreadProjectCommands(Contracts.Threads.ThreadId thread) => _threads.ProjectCommandsOf(thread);

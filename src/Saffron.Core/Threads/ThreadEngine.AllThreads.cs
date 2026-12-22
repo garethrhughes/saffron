@@ -108,8 +108,9 @@ internal sealed partial class ThreadEngine
             : null;
 
     /// <summary>
-    /// For a queued thread, what holds it besides a slot; none for any other. What the provider's card says now, or what the last pass met that the card does not say. A thread whose
-    /// first step Saffron runs itself does not need the provider, so only a queue held in front of it holds it.
+    /// For a queued thread, what holds it besides a slot; none for any other. What the provider's card says now, or what the last pass
+    /// met that the card does not say, such as the check in a worktree this thread was passed over for. A thread whose first step
+    /// Saffron runs itself does not need the provider, so only a queue held in front of it holds it.
     /// </summary>
     private SendBlock QueueBlockOf(ThreadEntry entry)
     {
@@ -126,7 +127,8 @@ internal sealed partial class ThreadEngine
 
         SendBlock card = settings.Block;
         return card != SendBlock.None ? card
-            : hold is { Block: SendBlock.IsolationNotChecked or SendBlock.RuntimeNotTrusted } ? hold.Block
+            : Slots.IsPassedOver(entry) ? SendBlock.IsolationNotChecked
+            : hold is { Block: SendBlock.RuntimeNotTrusted } ? hold.Block
             : SendBlock.None;
     }
 }

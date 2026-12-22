@@ -38,6 +38,9 @@ internal sealed partial class ThreadEngine(
     /// <summary>Which threads work and which wait (feature 0037): every thread's state keeps it.</summary>
     public required RunSlots Slots { get; init; }
 
+    /// <summary>Looks at a worktree's folder without following a link, before a step in it (feature 0037, infosec L-1).</summary>
+    public required IFileIdentityReader Files { get; init; }
+
     /// <summary>The running cap, whose change may start queued threads (feature 0037, AC-8).</summary>
     public required RunSettingsService CapSettings { get; init; }
 

@@ -54,28 +54,28 @@ internal sealed class RunSettingsService(IThreadStore store, TimeProvider time) 
     public Task<RunSettings> SetRunningCapAsync(int cap, CancellationToken cancellationToken) =>
         !InRange(cap)
             ? Task.FromResult(Current)
-            : ChangeAsync(async token =>
+            : ChangeAsync(async () =>
             {
                 if (cap == _cap)
                 {
                     return;
                 }
 
-                await WriteAsync(CapKey, cap.ToString(CultureInfo.InvariantCulture), token).ConfigureAwait(false);
+                await WriteAsync(CapKey, cap.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
                 _cap = cap;
                 CapChanged?.Invoke(cap);
             }, cancellationToken);
 
     public Task<RunSettings> SetNotificationsAsync(bool enabled, CancellationToken cancellationToken) =>
-        ChangeAsync(async token =>
+        ChangeAsync(async () =>
         {
-            await WriteAsync(NotificationsKey, enabled ? "true" : "false", token).ConfigureAwait(false);
+            await WriteAsync(NotificationsKey, enabled ? "true" : "false").ConfigureAwait(false);
             _notifications = enabled;
         }, cancellationToken);
 
     private static bool InRange(int cap) => cap is >= RunSettings.LeastCap and <= RunSettings.MostCap;
 
-    private Task<RunSettings> ChangeAsync(Func<CancellationToken, Task> change, CancellationToken cancellationToken)
+    private Task<RunSettings> ChangeAsync(Func<Task> change, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -85,13 +85,17 @@ internal sealed class RunSettingsService(IThreadStore store, TimeProvider time) 
         }
     }
 
-    private async Task<RunSettings> ChangeAfterAsync(Task previous, Func<CancellationToken, Task> change, CancellationToken cancellationToken)
+    private async Task<RunSettings> ChangeAfterAsync(Task previous, Func<Task> change, CancellationToken cancellationToken)
     {
         await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await change(cancellationToken).ConfigureAwait(false);
+
+        // Given up in time, nothing is changed. From here on the write may commit, so a caller that gives up must not leave the value in
+        // the store and not in memory (infosec over feature 0037, L-4).
+        cancellationToken.ThrowIfCancellationRequested();
+        await change().ConfigureAwait(false);
         return Current;
     }
 
-    private async Task WriteAsync(string key, string json, CancellationToken cancellationToken) =>
-        await store.WriteAsync(new WriteCommand([new SetSetting(key, json, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+    private async Task WriteAsync(string key, string json) =>
+        await store.WriteAsync(new WriteCommand([new SetSetting(key, json, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
 }

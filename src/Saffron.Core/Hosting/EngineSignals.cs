@@ -101,6 +101,9 @@ public sealed class EngineSignals
     /// </summary>
     public Func<Task>? ChecksAskedForToken { get; set; }
 
+    /// <summary>The app is closing and waits for the queue's loop to end, a write of its on its way among it (feature 0037, AC-6).</summary>
+    public Action? QueueEndAwaited { get; set; }
+
     /// <summary>
     /// One pass of the queue's loop (feature 0037, AC-4) is over, whatever it did: it began threads, held, or found nothing to do.
     /// Called once per pass, last. The engine does not wait here.

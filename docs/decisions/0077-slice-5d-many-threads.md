@@ -31,7 +31,8 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
 1. **The cap counts threads whose state is `working`.** `needs_you` holds no slot (0011), nor does any thread at rest. A title call
    and a commit-message draft are not threads and are not counted. The default is 2.
 2. **A new thread takes a slot or waits in `queued`.** It takes one only when a slot is free and nothing is already queued, so a new
-   thread never passes an older one. The order is the thread's `created_at`, then its id.
+   thread never passes an older one. The order is the thread's `created_at`, then its id. *Amended 2026-12-22 (the review of stream A):*
+   a thread passed over (point 7) is not waited for. A new thread takes a free slot past it, and it keeps its place.
 3. **Everything else runs at once, even over the cap** (owner, "Run at once"): a message, Retry, Run it again, and any answer (an
    approval, a gate, rounds, a publish step). While the count is at or over the cap, nothing leaves the queue.
 4. **The project-commands card comes before the queue** (0074 point 7). A thread that asks starts in `needs_you` and takes no slot. Its
@@ -51,13 +52,23 @@ needs the user, and clicking it does nothing: `app.open-thread` was never regist
    begins the step at the cursor with `queued` to `working` and `step_started` in one write.
    - **The provider is blocked** (signed out, a locked keyring, an untrusted CLI): every queued thread would meet the same block, so the
      queue holds. The threads stay `queued`, and the row says what it waits for. Nothing fails.
-   - **The thread's own folder is blocked** (the project moved, the worktree is gone): that thread becomes `failed` with
+     *Added 2026-12-22 (the review of stream A):* a keyring unlocked outside Saffron tells Saffron nothing, so while the provider holds
+     the queue the head has the engine look again, once and without a prompt, each time the window gains focus.
+   - **The check in a worktree cannot be made** (`IsolationNotChecked`: git is gone). *Added 2026-12-22 (the review of stream A):* only a
+     thread whose next step is an agent's in a worktree needs that check, so it does not hold the queue. Each such thread is passed over
+     and those behind it begin. It stays `queued` in its place, its row says why, and it is tried again when git or the provider's
+     settings change, and once more after any pass a freed slot, a new thread or a raised cap asks for. One check answers for them all.
+   - **The thread's own folder is blocked** (the project moved; the worktree is gone, or a link or another folder is in its place):
+     that thread becomes `failed` with
      `WorkspaceMissing`, and the next one is tried.
-   - **The write is refused:** the thread stays `queued` and is tried at the next wake, not in a tight loop.
+   - **The write is refused, or anything throws before it is stored:** the thread stays `queued`, with no slot, and is tried at the next
+     wake, not in a tight loop. That holds for the write of a failure too.
 8. **After a restart, queued threads start by themselves** (owner), oldest first, as slots allow. The store already says `queued`, so
    nothing is recovered. The first pass runs after the engine is ready. A quit leaves queued threads as they are.
 9. **Start now** begins one queued thread, over the cap if need be, once. The cap does not change. A start by the loop and by Start now
-   meet under the thread's lock, and only one of them begins it. A blocked provider refuses, with the composer's own reason.
+   meet under the thread's lock, and only one of them begins it. A blocked provider refuses, with the composer's own reason. *Amended 2026-12-22 (the review of
+   stream A):* a project folder that is gone refuses too, and the thread stays `queued`, since the user can put it back; a worktree that
+   is gone, or a first message that cannot be read, fails the thread as the loop does.
 10. **A queued thread takes no message and cannot be paused.** The composer refuses with a new block, `Queued`. The ways out are Start now,
     its turn coming, and Delete, which removes it like any thread at rest (`WsStates`). A stop would leave an agent thread at rest whose
     first message was never sent.

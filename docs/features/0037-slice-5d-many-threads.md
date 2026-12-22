@@ -65,7 +65,11 @@ finished or failed, and clicking it opens the thread.
   - With three working threads and cap 2, one finishing starts nothing; the next one does.
   - Provider blocked: threads stay `queued`, `AllThreadsRow.QueueBlock` says why, and they start when the block goes. `RecheckAsync` itself can raise
     `settings.Changed`, so the loop must wake on the block changing, not on every `Changed`. A test counts the passes.
-  - Folder blocked: the thread is `failed` (`WorkspaceMissing`) and the next one starts in the same pass.
+  - The check in a worktree cannot be made (`IsolationNotChecked`): that thread is passed over, and those behind it and new ones begin. It
+    keeps its place and begins when git returns (ADR 0077, points 2 and 7 as amended).
+  - The provider's block lifted outside Saffron (an unlocked keyring) is found when the window gains focus
+    (`SaffronEngine.LookAgainForQueueAsync`), without a prompt.
+  - Folder blocked, or a link or another folder in the worktree's place: the thread is `failed` (`WorkspaceMissing`) and the next one starts in the same pass.
   - A refused begin write leaves the thread `queued`, with memory as it was, and does not retry until the next wake.
 - **AC-5. Start now** (point 9). `IThreadService.StartNowAsync(ThreadId)` returns a `SendBlock`. It begins the thread over the cap; the setting
   is unchanged and the next start still queues. For a thread not queued it returns `ThreadBusy`. Racing the loop, the thread begins once: one

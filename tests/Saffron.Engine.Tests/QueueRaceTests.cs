@@ -184,6 +184,67 @@ public sealed class QueueRaceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Quitting_while_start_now_looks_at_the_keychain_begins_nothing()
+    {
+        (_, ThreadId thread) = await OneQueuedAsync();
+        (Task looking, TaskCompletionSource answer) = HoldTheLook();
+        Task<SendBlock> start = Threads.StartNowAsync(thread, Token);
+        await looking;
+
+        await Fixture.CloseAsync();
+        answer.SetResult();
+
+        // Gone: decided under the thread's lock, before anything is handed to the closed store.
+        (await start).ShouldBe(SendBlock.ThreadBusy);
+        _world.Stored(thread).ShouldBe("queued");
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Quitting_while_the_loop_writes_a_failure_waits_for_it()
+    {
+        // No turn stands for this write, so nothing but the wait for the loop keeps the store open for it.
+        await _world.StartAsync();
+        (string project, _) = await _world.ProjectAsync();
+        ThreadId first = await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        ThreadId gone = await _world.StartAsync(new ProjectSource(project), "The task", new Placement(WorkspaceKind.Worktree, "main"));
+        Directory.Delete(Fixture.Paths.WorktreeDirectory(project, gone.Value), recursive: true);
+        (Task reached, TaskCompletionSource release) = _world.HoldWriteTo(ThreadState.Failed);
+        await _world.EndAsync(first);
+        await reached;
+        TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.QueueEndAwaited = () => waits.TrySetResult();
+
+        Task close = Fixture.CloseAsync();
+        await QueueWorld.WithinAsync(waits.Task, "the quit to wait for the loop");
+        release.SetResult();
+        await QueueWorld.WithinAsync(close, "the quit");
+
+        _world.Stored(gone).ShouldBe("failed");
+    }
+
+    [Fact]
+    public async Task A_slot_freed_while_start_now_is_being_written_goes_to_the_queue_when_that_write_is_refused()
+    {
+        // The slot is freed while the thread begun by hand is over the cap, so the pass it wakes finds none.
+        (ThreadId first, ThreadId thread) = await OneQueuedAsync();
+        (Task reached, TaskCompletionSource release) = _world.HoldWriteTo(ThreadState.Working);
+        Task<SendBlock> start = Threads.StartNowAsync(thread, Token);
+        await reached;
+        int passes = _world.Passes;
+        await _world.EndAsync(first);
+        await _world.PassAsync(passes + 1);
+        TurnGate begun = _world.HoldNextTurn();
+
+        release.SetException(new StoreWriteException("The test refused this write."));
+
+        (await start).ShouldBe(SendBlock.NotSaved);
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        _world.Stored(thread).ShouldBe("working");
+    }
+
+    [Fact]
     public async Task Quitting_while_a_begin_is_being_written_waits_for_it_and_pauses_its_turn()
     {
         (ThreadId first, ThreadId thread) = await OneQueuedAsync();

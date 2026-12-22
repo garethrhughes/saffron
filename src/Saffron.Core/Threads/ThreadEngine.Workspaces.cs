@@ -23,6 +23,9 @@ internal sealed partial class ThreadEngine
 
     private const string ProjectMissingCode = "project_missing";
     private const string WorkspaceMissingCode = "workspace_missing";
+
+    /// <summary>A worktree's <c>.git</c> file is one line with one path; anything longer is not git's.</summary>
+    private const long MostLinkBytes = 8 * 1024;
     private const string WorktreesFolder = "worktrees";
 
     /// <summary>The worktree a workspace row names, for git.</summary>
@@ -71,6 +74,19 @@ internal sealed partial class ThreadEngine
     private sealed record TurnFolder(
         string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null, string? CommonDirectory = null);
 
+    private static IEnumerable<string> GitFolders(WorkspaceRecord workspace) =>
+        new[] { workspace.GitDirectory, workspace.CommonDirectory }.OfType<string>().Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The worktree is the folder Saffron made, as the adapter checks it before an agent's step (infosec over feature 0037, L-1): no link
+    /// on the way to it or in its place, and its <c>.git</c> names the thread's own git folder.
+    /// </summary>
+    private bool WorktreeIntact(WorkspaceRecord workspace) =>
+        Projects.WorkspaceFolderChecks.IsFolderWithNoLinkOnTheWay(workspace.WorkingDirectory, Files)
+        && Projects.WorkspaceFolderChecks.WorktreeLinkIntact(
+            workspace.WorkingDirectory, [.. GitFolders(workspace)], Files,
+            path => Files.ReadSmallRegularFile(path, MostLinkBytes) is byte[] text ? System.Text.Encoding.UTF8.GetString(text) : null);
+
     private async Task<TurnFolder> TurnFolderAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
         WorkspaceRecord? workspace = entry.Workspace;
@@ -79,10 +95,10 @@ internal sealed partial class ThreadEngine
             return new TurnFolder(paths.ScratchDirectory(entry.Id), FolderKind.Scratchpad, [], null);
         }
 
-        List<string> protectedFolders = [.. new[] { workspace.GitDirectory, workspace.CommonDirectory }.OfType<string>().Distinct(StringComparer.Ordinal)];
+        List<string> protectedFolders = [.. GitFolders(workspace)];
         if (workspace.Kind == WorkspaceKind.Worktree)
         {
-            string? problem = Directory.Exists(workspace.WorkingDirectory) ? null : WorkspaceMissingCode;
+            string? problem = WorktreeIntact(workspace) ? null : WorkspaceMissingCode;
             return new TurnFolder(workspace.WorkingDirectory, FolderKind.Worktree, protectedFolders, problem, workspace.GitDirectory, WorktreeRoot(workspace), workspace.CommonDirectory);
         }
 

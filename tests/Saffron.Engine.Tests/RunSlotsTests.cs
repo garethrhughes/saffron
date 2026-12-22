@@ -158,6 +158,70 @@ public sealed class RunSlotsTests
     }
 
     [Fact]
+    public void A_failure_put_back_wakes_nobody_and_a_refused_deletion_does()
+    {
+        Claim("a", 0);
+        Claim("b", 1);
+        ThreadEntry thread = Claim("c", 2).Thread;
+        thread.State = ThreadState.Queued;
+        thread.State = ThreadState.Failed;
+        thread.State = ThreadState.Queued;
+        _freed.ShouldBe(0);
+
+        thread.Deleted = true;
+        _slots.Remove(thread);
+        _freed.ShouldBe(1);
+        thread.Deleted = false;
+        thread.TakePlaceAgain();
+
+        _freed.ShouldBe(2);
+        _cap = 3;
+        _slots.Next().ShouldBeSameAs(thread);
+    }
+
+    [Fact]
+    public void Nobody_waits_behind_a_thread_passed_over_which_keeps_its_place()
+    {
+        Claim("a", 0);
+        ThreadEntry working = Claim("b", 1).Thread;
+        ThreadEntry aside = Claim("c", 2).Thread;
+        ThreadEntry behind = Claim("d", 3).Thread;
+        _slots.PassOver(aside);
+        _slots.NextPassedOver().ShouldBeNull();
+        _slots.Remove(working);
+
+        _slots.Next().ShouldBeSameAs(behind);
+        _slots.Claim(behind).ShouldBeTrue();
+        _cap = 3;
+        _slots.WouldQueue.ShouldBeFalse();
+        (_slots.Next(), _slots.NextPassedOver(), _slots.IsPassedOver(aside)).ShouldBe((null, aside, true));
+        Claim("e", 4).Took.ShouldBeTrue();
+        ThreadEntry last = Claim("f", 5).Thread;
+
+        _cap = 4;
+        _slots.LookAgain();
+
+        _slots.Next().ShouldBeSameAs(aside);
+        _slots.Claim(last).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_thread_passed_over_can_take_a_slot_and_is_then_like_any_other()
+    {
+        _cap = 0;
+        ThreadEntry aside = Claim("a", 0).Thread;
+        Claim("b", 1);
+        _slots.PassOver(aside);
+        _cap = 1;
+
+        _slots.Claim(aside).ShouldBeTrue();
+
+        _slots.IsPassedOver(aside).ShouldBeFalse();
+        aside.State = ThreadState.Queued;
+        _slots.Next().ShouldBeSameAs(aside);
+    }
+
+    [Fact]
     public void A_thread_being_deleted_takes_no_place_again()
     {
         ThreadEntry thread = Entry("a", 0);

@@ -138,7 +138,10 @@ internal sealed partial class ThreadEngine
         return new HeldStep(turn, sent, stepExecutionId, runId, given is null ? null : workflow!.Header);
     }
 
-    /// <summary>Waits for the command of a held thread's change. False when the store refused it: memory is put back, and the turn, if one was made, is over.</summary>
+    /// <summary>
+    /// Waits for the command of a held thread's change. False when it was not written, whatever was thrown (infosec over feature 0037, L-3):
+    /// memory is put back, and the turn, if one was made, is over.
+    /// </summary>
     private async Task<bool> HeldStepWrittenAsync(ThreadEntry entry, ValueTask written, CommandsUndo undo, ActiveTurn? turn)
     {
         try
@@ -146,19 +149,35 @@ internal sealed partial class ThreadEngine
             await written.ConfigureAwait(false);
             return true;
         }
-        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+#pragma warning disable CA1031 // Nothing awaits what comes next but the thread itself: an exception let through would leave it working, with a slot and no turn.
+        catch (Exception failure)
+#pragma warning restore CA1031
         {
-            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-            using (entry.Enter())
-            {
-                undo.Apply();
-                PrepareStep(entry, begins: false, ops: null);
-            }
-
-            turn?.MarkDone();
-            turn?.Dispose();
+            PutBackHeldStep(entry, undo, turn, failure);
             return false;
         }
+    }
+
+    /// <summary>A held thread's change that was not written: memory as it was, and the turn, if one was made, over.</summary>
+    private void PutBackHeldStep(ThreadEntry entry, CommandsUndo undo, ActiveTurn? turn, Exception failure)
+    {
+        if (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+        }
+        else
+        {
+            HeldStepThrew(logger, failure.GetType().Name);
+        }
+
+        using (entry.Enter())
+        {
+            undo.Apply();
+            PrepareStep(entry, begins: false, ops: null);
+        }
+
+        turn?.MarkDone();
+        turn?.Dispose();
     }
 
     /// <summary>Shows a held thread's change, once the store holds it; a turn that began as the app closed is paused like any other.</summary>
@@ -319,6 +338,7 @@ internal sealed partial class ThreadEngine
         private readonly CommandsAsked? _asked = entry.CommandsAsked;
         private readonly ProjectCommandSet _set = entry.CommandSet;
         private readonly string? _notification = entry.QuestionNotification;
+        private readonly FailureCard? _failure = entry.Failure;
 
         public void Apply()
         {
@@ -329,9 +349,13 @@ internal sealed partial class ThreadEngine
             entry.CommandsAsked = _asked;
             entry.CommandSet = _set;
             entry.QuestionNotification = _notification;
+            entry.Failure = _failure;
             entry.Turn = null;
         }
     }
+
+    [LoggerMessage(EventId = 1299, Level = LogLevel.Error, Message = "A held thread's change was put back: {ExceptionType}")]
+    private static partial void HeldStepThrew(ILogger logger, string exceptionType);
 
     // Feature 0034, AC-12: counts only; never a name, a line or a hash.
     [LoggerMessage(EventId = 1137, Level = LogLevel.Information, Message = "A thread asks to accept its project's commands: {Count} (file: {File}, agent: {Agent})")]

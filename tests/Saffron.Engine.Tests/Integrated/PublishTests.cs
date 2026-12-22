@@ -791,6 +791,79 @@ public sealed class PublishTests : IAsyncDisposable
         other.Release();
     }
 
+    // Feature 0037, AC-1 and AC-3: the publish step and the running cap.
+
+    [Fact]
+    public async Task A_thread_that_stops_at_publish_gives_its_slot_to_a_queued_one()
+    {
+        _world.MakeRepository();
+        AddRemote();
+        await _world.StartAsync();
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(1, Token);
+        TurnGate reviewed = new();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"))
+            .Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(reviewed).Emit(new OutputReturned(Passed)).Emit(new TurnCompleted()));
+        ThreadId publishing = await StartAsync();
+        await reviewed.Reached.WaitAsync(Patience.Limit, Token);
+        ThreadId waiting = await Fixture.StartThreadAsync("Waits");
+        await WaitForStateAsync(waiting, ThreadState.Queued);
+        TurnGate begun = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(begun).Emit(new TurnCompleted()));
+
+        reviewed.Release();
+
+        await begun.Reached.WaitAsync(Patience.Limit, Token);
+        await WaitForStateAsync(publishing, ThreadState.NeedsYou);
+        await WaitForStateAsync(waiting, ThreadState.Working);
+        begun.Release();
+    }
+
+    [Theory]
+    [InlineData("commit and push")]
+    [InlineData("run it again")]
+    public async Task An_answer_at_publish_goes_on_at_once_with_the_cap_full(string answer)
+    {
+        ThreadId thread = await HeldAsync();
+        bool again = answer == "run it again";
+        if (again)
+        {
+            (await Commits.StopAtPublishAsync(thread, Token)).ShouldBe(SendBlock.None);
+            await WaitForStateAsync(thread, ThreadState.Stopped);
+        }
+
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(1, Token);
+        TurnGate other = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(other).Emit(new TurnCompleted()));
+        ThreadId working = await Fixture.StartThreadAsync("Fills the cap");
+        await other.Reached.WaitAsync(Patience.Limit, Token);
+        ThreadId queued = await Fixture.StartThreadAsync("Waits");
+        await WaitForStateAsync(queued, ThreadState.Queued);
+
+        if (again)
+        {
+            (await _world.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+            await using ThreadView view = Fixture.Observe(thread);
+            await view.WaitForAsync(seen => seen.Header?.PublishStep == "publish");
+        }
+        else
+        {
+            // Pushed, the condition after the step lets the second reviewer run: an agent's step, over the cap.
+            TurnGate reviewer = new();
+            Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(reviewer).Emit(new OutputReturned(Passed)).Emit(new TurnCompleted()));
+            CommitState state = await Commits.ReadStateAsync(thread, Token);
+            (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+            await reviewer.Reached.WaitAsync(Patience.Limit, Token);
+            await WaitForStateAsync(thread, ThreadState.Working);
+            reviewer.Release();
+            await WaitForStateAsync(thread, ThreadState.Done);
+        }
+
+        await WaitForStateAsync(working, ThreadState.Working);
+        await WaitForStateAsync(queued, ThreadState.Queued);
+        other.Release();
+    }
+
     /// <summary>
     /// A one-agent thread's change committed without review, the project's hooks answered Run, and a pre-push hook that says it has
     /// started through one pipe, then waits on another the test opens to let it go.

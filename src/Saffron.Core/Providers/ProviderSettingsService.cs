@@ -420,6 +420,9 @@ internal sealed partial class ProviderSettingsService(
             cancellationToken);
     }
 
+    /// <summary>The keychain again, without a prompt, for the queue (feature 0037, AC-4).</summary>
+    public Task LookAgainAsync(CancellationToken cancellationToken) => RefreshCoreAsync(SecretPrompt.Never, cancellationToken);
+
     /// <summary>"Try again" and "Unlock": the keychain only. The runtime is "Check again" (feature 0002, section 2.2).</summary>
     public Task RefreshAsync(ProviderId provider, bool mayPrompt, CancellationToken cancellationToken)
     {
@@ -526,11 +529,18 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
-    // Asks git again under _gitGate and counts it.
+    // Asks git again under _gitGate and counts it. Another git may let a queued worktree thread begin (feature 0037, AC-4), so a
+    // different answer is said like any other change here.
     private async Task<GitAvailability> ResolveCountedAsync(GitConsent? consent, CancellationToken cancellationToken)
     {
+        GitAvailability before = git.Availability;
         GitAvailability found = await git.ResolveAsync(consent, cancellationToken).ConfigureAwait(false);
         Interlocked.Increment(ref _gitResolves);
+        if (found != before)
+        {
+            Changed?.Invoke();
+        }
+
         return found;
     }
 

@@ -516,13 +516,7 @@ public sealed class QueueTests : IAsyncDisposable
         ThreadId first = await FullAsync();
         ThreadId unreadable = await _world.QueuedAsync(Task);
         ThreadId next = await _world.QueuedAsync("Next");
-        await using (Microsoft.Data.Sqlite.SqliteConnection connection = new($"Data Source={Fixture.Paths.DatabaseFile};Pooling=False"))
-        {
-            await connection.OpenAsync(Token);
-            await using Microsoft.Data.Sqlite.SqliteCommand damage = connection.CreateCommand();
-            damage.CommandText = $"UPDATE event SET payload_json = '{{}}' WHERE thread_id = '{unreadable.Value}' AND kind = 'message'";
-            (await damage.ExecuteNonQueryAsync(Token)).ShouldBe(1);
-        }
+        await MakeUnreadableAsync(unreadable);
 
         TurnGate begun = await FreeASlotAsync(first);
 
@@ -576,6 +570,137 @@ public sealed class QueueTests : IAsyncDisposable
         Fixture.Column($"SELECT kind FROM git_snapshot WHERE thread_id = '{thread.Value}' ORDER BY n").First().ShouldBe("baseline");
     }
 
+    [Fact]
+    public async Task A_failure_the_store_refuses_leaves_the_thread_queued_and_is_not_tried_until_the_next_wake()
+    {
+        await _world.StartAsync();
+        (string project, _) = await _world.ProjectAsync();
+        ThreadId first = await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        ThreadId gone = await _world.StartAsync(new ProjectSource(project), Task, new Placement(WorkspaceKind.Worktree, "main"));
+        await _world.PassAsync(2);
+        Directory.Delete(Fixture.Paths.WorktreeDirectory(project, gone.Value), recursive: true);
+        int refused = 0;
+        _world.Store.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<UpdateThreadState>().Any(op => op.State == ThreadState.Failed))
+            {
+                return null;
+            }
+
+            refused++;
+            return System.Threading.Tasks.Task.FromException(new StoreWriteException("The test refused this write."));
+        };
+
+        await _world.EndAsync(first);
+        await _world.PassAsync(3);
+        await using ThreadView view = Fixture.Observe(gone);
+        await view.WaitForAsync(seen => seen.Header is not null);
+        (view.Header!.State, view.Failure).ShouldBe((ThreadState.Queued, null));
+
+        // The next two wakes are the test's: a refusal that woke the loop would have made more passes than these by the second's end.
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(3, Token);
+        await _world.PassAsync(4);
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(4, Token);
+        await _world.PassAsync(5);
+        (refused, _world.Passes).ShouldBe((3, 5));
+
+        _world.Store.HoldWrite = null;
+        await Fixture.Engine.RunSettings.SetRunningCapAsync(5, Token);
+        await _world.StateAsync(gone, ThreadState.Failed);
+    }
+
+    [Theory]
+    [InlineData("on its way")]
+    [InlineData("handed over")]
+    public async Task Whatever_a_begins_write_throws_the_thread_is_queued_again_with_no_slot_and_no_turn(string when)
+    {
+        // Infosec over stream A, L-3: an exception the store does not name.
+        ThreadId first = await FullAsync();
+        ThreadId thread = await _world.QueuedAsync(Task);
+        int thrown = 0;
+        _world.Store.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<UpdateThreadState>().Any(op => op.ThreadId == thread.Value))
+            {
+                return null;
+            }
+
+            thrown++;
+            return when == "handed over" ? throw new TimeoutException() : System.Threading.Tasks.Task.FromException(new TimeoutException());
+        };
+
+        await _world.EndAsync(first);
+        await _world.PassAsync(3);
+
+        (thrown, _world.Stored(thread)).ShouldBe((1, "queued"));
+        _world.Store.HoldWrite = null;
+
+        // Its slot is free: raised by none, the queue still has room for it, and it is the one that begins.
+        TurnGate begun = _world.HoldNextTurn();
+        (await Threads.StartNowAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+        begun.Release();
+        await _world.StateAsync(thread, ThreadState.Done);
+        _world.Stored(await _world.WorkingAsync("After")).ShouldBe("working");
+    }
+
+    [Theory]
+    [InlineData("link")]
+    [InlineData("a folder above it")]
+    [InlineData(".git names another")]
+    public async Task A_worktree_swapped_for_another_folder_fails_a_queued_thread_whose_first_step_is_saffrons_own(string how)
+    {
+        // Infosec over stream A, L-1: no adapter looks at the folder before a step Saffron runs itself.
+        Agent("developer");
+        Flow("""
+            name: Flow
+            steps:
+              - id: tests
+                run: "touch ran.txt"
+              - agent: developer
+            """);
+        await _world.StartAsync();
+        (string project, _) = await _world.ProjectAsync();
+        ThreadId first = await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), Task, new Placement(WorkspaceKind.Worktree, "main"), "workflow:flow");
+        SwapWorktree(Fixture.Paths.WorktreeDirectory(project, thread.Value), how);
+
+        await _world.EndAsync(first);
+        await _world.StateAsync(thread, ThreadState.Failed);
+
+        _world.Events(thread).ShouldBe(["workspace", "message", "state_changed draft>queued", "error", "state_changed queued>failed"]);
+        Fixture.Column($"SELECT json_extract(payload_json, '$.code') FROM event WHERE thread_id = '{thread.Value}' AND kind = 'error'").ShouldBe(["workspace_missing"]);
+        _world.StepsStarted(thread).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_worktree_swapped_for_a_link_during_an_agents_step_stops_the_run_step_after_it()
+    {
+        Agent("developer");
+        Flow("""
+            name: Flow
+            steps:
+              - agent: developer
+              - id: tests
+                run: "touch ran.txt"
+            """);
+        await _world.StartAsync();
+        (string project, _) = await _world.ProjectAsync();
+        TurnGate gate = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new OutputReturned("""{"summary":"Made it."}""")).Emit(new TurnCompleted()));
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), Task, new Placement(WorkspaceKind.Worktree, "main"), "workflow:flow");
+        await QueueWorld.WithinAsync(gate.Reached, "the turn");
+        SwapWorktree(Fixture.Paths.WorktreeDirectory(project, thread.Value), "link");
+
+        gate.Release();
+
+        await _world.StateAsync(thread, ThreadState.Failed);
+        Fixture.Column($"SELECT json_extract(payload_json, '$.code') FROM event WHERE thread_id = '{thread.Value}' AND kind = 'error'").ShouldBe(["workspace_missing"]);
+        Fixture.Column($"SELECT count(*) FROM event WHERE thread_id = '{thread.Value}' AND kind = 'request'").ShouldBe(["0"]);
+    }
+
     // --- AC-5: Start now
 
     [Fact]
@@ -617,6 +742,60 @@ public sealed class QueueTests : IAsyncDisposable
 
         _world.Stored(thread).ShouldBe("queued");
         _world.Events(thread).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Start_now_with_the_project_folder_gone_is_refused_and_the_thread_stays_queued()
+    {
+        await _world.StartAsync();
+        (string project, string folder) = await _world.ProjectAsync();
+        await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), Task, new Placement(WorkspaceKind.Checkout, null));
+        Directory.Move(folder, folder + "-moved");
+
+        (await Threads.StartNowAsync(thread, Token)).ShouldBe(SendBlock.ProjectMissing);
+
+        _world.Stored(thread).ShouldBe("queued");
+        _world.Events(thread).ShouldBe(["workspace", "message", "state_changed draft>queued"]);
+
+        // Put back, it begins.
+        Directory.Move(folder + "-moved", folder);
+        TurnGate begun = _world.HoldNextTurn();
+        (await Threads.StartNowAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await QueueWorld.WithinAsync(begun.Reached, "the turn");
+    }
+
+    [Fact]
+    public async Task Start_now_with_the_worktree_gone_fails_the_thread_as_the_loop_does()
+    {
+        await _world.StartAsync();
+        (string project, _) = await _world.ProjectAsync();
+        await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), Task, new Placement(WorkspaceKind.Worktree, "main"));
+        Directory.Delete(Fixture.Paths.WorktreeDirectory(project, thread.Value), recursive: true);
+
+        (await Threads.StartNowAsync(thread, Token)).ShouldBe(SendBlock.None);
+
+        _world.Events(thread).ShouldBe(["workspace", "message", "state_changed draft>queued", "error", "state_changed queued>failed"]);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Failure is not null);
+        view.Failure!.Kind.ShouldBe(RunErrorKind.WorkspaceMissing);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Start_now_with_its_own_message_unreadable_fails_the_thread_as_the_loop_does()
+    {
+        await FullAsync();
+        ThreadId thread = await _world.QueuedAsync(Task);
+        await MakeUnreadableAsync(thread);
+
+        (await Threads.StartNowAsync(thread, Token)).ShouldBe(SendBlock.None);
+
+        _world.Events(thread).ShouldBe(["message", "state_changed draft>queued", "error", "state_changed queued>failed"]);
+        Fixture.Provider.Requests.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -680,6 +859,37 @@ public sealed class QueueTests : IAsyncDisposable
         {
             (await form.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
         }
+    }
+
+    private void SwapWorktree(string worktree, string how)
+    {
+        string elsewhere = Path.Combine(Fixture.Root, "elsewhere");
+        switch (how)
+        {
+            case "link":
+                Directory.Move(worktree, elsewhere);
+                Directory.CreateSymbolicLink(worktree, elsewhere);
+                break;
+            case "a folder above it":
+                string above = Path.GetDirectoryName(worktree)!;
+                Directory.Move(above, elsewhere);
+                Directory.CreateSymbolicLink(above, elsewhere);
+                break;
+            default:
+                File.WriteAllText(Path.Combine(worktree, ".git"), "gitdir: " + elsewhere + "\n");
+                break;
+        }
+    }
+
+    /// <summary>The thread's own message, as stored, is no longer one.</summary>
+    private async System.Threading.Tasks.Task MakeUnreadableAsync(ThreadId thread)
+    {
+        await using Microsoft.Data.Sqlite.SqliteConnection connection = new($"Data Source={Fixture.Paths.DatabaseFile};Pooling=False");
+        await connection.OpenAsync(Token);
+        await using Microsoft.Data.Sqlite.SqliteCommand damage = connection.CreateCommand();
+        damage.CommandText = "UPDATE event SET payload_json = '{}' WHERE thread_id = $thread AND kind = 'message'";
+        damage.Parameters.Add(new Microsoft.Data.Sqlite.SqliteParameter("$thread", thread.Value));
+        (await damage.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
     /// <summary>The engine with two threads working, the cap; returns the first.</summary>

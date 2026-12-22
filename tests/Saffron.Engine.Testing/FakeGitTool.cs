@@ -187,7 +187,9 @@ public sealed partial class FakeGitTool : IGitTool
             WorktreeRecord made = new(threadId, repository.CommonDirectory, path, branch, CommitOf(listedBase!.Name));
             if (MakesFolders)
             {
+                // As git makes one: its .git file names its own folder under the repository's.
                 Directory.CreateDirectory(path);
+                File.WriteAllText(Path.Combine(path, ".git"), "gitdir: " + Path.Combine(repository.CommonDirectory, "worktrees", Path.GetFileName(path)) + "\n");
             }
 
             _worktrees.Add(made);

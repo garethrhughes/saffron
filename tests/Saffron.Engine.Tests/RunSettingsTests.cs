@@ -116,6 +116,48 @@ public sealed class RunSettingsTests : IAsyncDisposable
         (await Settings.SetRunningCapAsync(6, Token)).RunningCap.ShouldBe(6);
     }
 
+    [Fact]
+    public async Task A_change_given_up_while_it_is_being_written_is_made_in_the_store_and_in_memory()
+    {
+        // Infosec over stream A, L-4: the write may commit, so the answer cannot be that nothing changed.
+        await _fixture.StartAsync();
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.Any(op => op is SetSetting { Key: CapKey }))
+            {
+                return null;
+            }
+
+            reached.SetResult();
+            return release.Task;
+        };
+        using CancellationTokenSource caller = new();
+
+        Task<RunSettings> change = Settings.SetRunningCapAsync(5, caller.Token);
+        await QueueWorld.WithinAsync(reached.Task, "the write");
+        await caller.CancelAsync();
+        release.SetResult();
+
+        (await change).RunningCap.ShouldBe(5);
+        (await Settings.ReadAsync(Token)).RunningCap.ShouldBe(5);
+        Stored(CapKey).ShouldBe(["5"]);
+    }
+
+    [Fact]
+    public async Task A_change_given_up_before_it_is_written_changes_nothing()
+    {
+        await _fixture.StartAsync();
+        using CancellationTokenSource caller = new();
+        await caller.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Settings.SetRunningCapAsync(5, caller.Token));
+
+        (await Settings.ReadAsync(Token)).RunningCap.ShouldBe(2);
+        Stored(CapKey).ShouldBeEmpty();
+    }
+
     private async Task StoredBeforeStartAsync(string key, string json)
     {
         await _fixture.StartAsync();

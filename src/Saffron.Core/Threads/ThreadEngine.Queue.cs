@@ -30,18 +30,27 @@ internal sealed partial class ThreadEngine
     /// <summary>What the last pass held the whole queue for; null when it did not hold. Written by the loop only.</summary>
     private volatile QueueHold? _queueHold;
 
+    /// <summary>What the worktree threads passed over wait for (point 7); null when there is nothing. The loop's own.</summary>
+    private QueueHold? _queueAside;
+
+    /// <summary>What the provider's settings held before a begin that could not be written, or that threw; null when none did. The loop's own.</summary>
+    private QueueGate? _queueUndone;
+
+    /// <summary>1 while a look for a queue held by the provider is on its way.</summary>
+    private int _lookingAgain;
+
     private enum QueueStep
     {
         /// <summary>The thread works.</summary>
         Begun,
 
-        /// <summary>Its own folder is gone: it is failed, and the next is tried.</summary>
+        /// <summary>It can never begin as it is: it is failed, and the next is tried.</summary>
         Failed,
 
         /// <summary>It is no longer queued, or is being deleted, or the app is closing: nothing was done.</summary>
         Gone,
 
-        /// <summary>The provider is blocked, so nothing queued can begin.</summary>
+        /// <summary>The provider is blocked; so is every thread that needs it, or, for the check in a worktree, each that needs that.</summary>
         Held,
 
         /// <summary>No slot is free after all.</summary>
@@ -70,7 +79,7 @@ internal sealed partial class ThreadEngine
     {
         _queueWakes.Writer.TryComplete();
         await _queueStop.CancelAsync().ConfigureAwait(false);
-        await _queueLoop.ConfigureAwait(false);
+        await new Hosting.SignalledAwait(_queueLoop, Signals.QueueEndAwaited);
     }
 
     /// <summary>A slot was freed, a thread was queued or the cap was raised: a pass is owed. Returns at once; may be called under a thread's lock.</summary>
@@ -78,6 +87,38 @@ internal sealed partial class ThreadEngine
     {
         Volatile.Write(ref _queuePassDue, 1);
         _queueWakes.Writer.TryWrite(true);
+    }
+
+    /// <summary>
+    /// Looks once, quietly, for what the user may have put right outside Saffron, such as a keychain unlocked elsewhere (AC-4): nothing
+    /// tells Saffron of it. Only while the queue is held by the provider, and one look at a time. What it finds wakes the loop as any
+    /// change of the provider's does.
+    /// </summary>
+    public Task LookAgainForQueueAsync() =>
+        lifecycle.IsReady && _queueHold is not null && Interlocked.CompareExchange(ref _lookingAgain, 1, 0) == 0
+            ? Task.Run(LookAgainCoreAsync, CancellationToken.None)
+            : Task.CompletedTask;
+
+    private async Task LookAgainCoreAsync()
+    {
+        try
+        {
+            await settings.LookAgainAsync(_queueStop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_queueStop.IsCancellationRequested)
+        {
+            // The app is closing.
+        }
+#pragma warning disable CA1031 // The window gained focus: nobody waits for this, and the next time it does looks again.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            QueuePassFailed(logger, failure.GetType().Name);
+        }
+        finally
+        {
+            Volatile.Write(ref _lookingAgain, 0);
+        }
     }
 
     private void OnSlotsChanged() => catalog.WorkingChanged.Publish(true);
@@ -112,6 +153,10 @@ internal sealed partial class ThreadEngine
         switch (step)
         {
             case QueueStep.Begun:
+            case QueueStep.Failed:
+                // Failed: its row and its view now say why; there is nothing to refuse. Either way the threads behind it need not wait
+                // for it any more, when a refused write had left it at the head with a slot free.
+                WakeQueue();
                 return SendBlock.None;
             case QueueStep.Held:
                 return block;
@@ -136,13 +181,14 @@ internal sealed partial class ThreadEngine
 
                 // The provider's card changes for many reasons, a pass's own look at the keychain among them: only a change that
                 // could let a held queue go makes a pass (AC-4).
-                if (Interlocked.Exchange(ref _queuePassDue, 0) == 0 && !HoldMayBeOver())
+                bool due = Interlocked.Exchange(ref _queuePassDue, 0) == 1;
+                if (!due && !HoldMayBeOver())
                 {
                     Signals.QueueWakePassedOver?.Invoke();
                     continue;
                 }
 
-                await QueuePassAsync().ConfigureAwait(false);
+                await QueuePassAsync(due).ConfigureAwait(false);
                 Signals.QueuePassEnded?.Invoke();
             }
         }
@@ -152,27 +198,41 @@ internal sealed partial class ThreadEngine
         }
     }
 
+    /// <summary>Whether anything the last pass stopped at may have gone since: what held the queue, what threads were passed over for, or a begin undone.</summary>
     private bool HoldMayBeOver()
     {
-        if (_queueHold is not QueueHold hold)
-        {
-            return false;
-        }
-
-        // The second part: the block came and went between two looks. The two blocks left out are not on the provider's card, so they
-        // can never equal it; what lifts them (another pin, a check in a worktree) shows in the gate.
         QueueGate now = settings.QueueGate;
-        return now != hold.Before || (now.Block != hold.Block && hold.Block is not (SendBlock.IsolationNotChecked or SendBlock.RuntimeNotTrusted));
+
+        // The second part: the block came and went between two looks. A runtime not trusted is left out: it is not always on the
+        // provider's card, so the two need never be equal; what lifts it (another pin) shows in the gate.
+        bool held = _queueHold is QueueHold hold && (now != hold.Before || (now.Block != hold.Block && hold.Block != SendBlock.RuntimeNotTrusted));
+        return held || (_queueAside is QueueHold aside && now != aside.Before) || (_queueUndone is QueueGate undone && now != undone);
     }
 
-    /// <summary>Begins the oldest queued thread for as long as there is one and a slot for it.</summary>
-    private async Task QueuePassAsync()
+    /// <summary>
+    /// Begins the oldest queued thread for as long as there is one and a slot for it. A worktree thread whose check cannot be made is
+    /// passed over, and so is every other that needs it, without asking again: those behind them go on (ADR 0077 points 2 and 7).
+    /// </summary>
+    /// <param name="due">A slot was freed, a thread was queued or the cap was raised: once no other thread can begin, the oldest passed over is tried again.</param>
+    private async Task QueuePassAsync(bool due)
     {
         QueueHold? hold = null;
+        QueueHold? aside = _queueAside;
+        QueueGate? undone = null;
+        QueueGate before = settings.QueueGate;
+        bool told = false;
+        if (aside is not null && before != aside.Before)
+        {
+            // The provider's settings, or git, are not what they were: each is looked at again, in its place.
+            Slots.LookAgain();
+            (aside, told) = (null, true);
+        }
+
         try
         {
+            bool again = due;
             ThreadEntry? last = null;
-            while (lifecycle.IsReady && Slots.Next() is ThreadEntry entry)
+            while (lifecycle.IsReady && (Slots.Next() ?? (again ? Slots.NextPassedOver() : null)) is ThreadEntry entry)
             {
                 // A start claims its place before it is written, and wakes the loop once it is. The last line of defence against
                 // going round for ever: a thread tried and still at the head is not tried twice in a pass.
@@ -182,8 +242,28 @@ internal sealed partial class ThreadEngine
                 }
 
                 last = entry;
-                QueueGate before = settings.QueueGate;
+                bool triedAgain = Slots.IsPassedOver(entry);
+                if (aside is not null && !triedAgain && NeedsTheCheckInAWorktree(entry))
+                {
+                    Slots.PassOver(entry);
+                    told = true;
+                    continue;
+                }
+
+                before = settings.QueueGate;
                 (QueueStep step, SendBlock block) = await BeginQueuedAsync(entry, byUser: false, _queueStop.Token).ConfigureAwait(false);
+                if (step == QueueStep.Held && block == SendBlock.IsolationNotChecked)
+                {
+                    if (_queueAside is null)
+                    {
+                        QueueHeld(logger, entry.Id, block);
+                    }
+
+                    Slots.PassOver(entry);
+                    (aside, told, again) = (new QueueHold(block, before), true, false);
+                    continue;
+                }
+
                 if (step == QueueStep.Held)
                 {
                     hold = new QueueHold(block, before);
@@ -193,9 +273,21 @@ internal sealed partial class ThreadEngine
                     }
                 }
 
+                if (step == QueueStep.NotSaved)
+                {
+                    undone = before;
+                }
+
                 if (step is QueueStep.Held or QueueStep.NoSlot or QueueStep.NotSaved)
                 {
                     break;
+                }
+
+                if (step == QueueStep.Begun && triedAgain)
+                {
+                    // The check was made after all: the others wait like any thread again.
+                    Slots.LookAgain();
+                    (aside, told) = (null, true);
                 }
             }
         }
@@ -207,16 +299,28 @@ internal sealed partial class ThreadEngine
         catch (Exception failure)
 #pragma warning restore CA1031
         {
+            undone = before;
             QueuePassFailed(logger, failure.GetType().Name);
         }
 
-        bool changed = _queueHold?.Block != hold?.Block;
+        told |= _queueHold?.Block != hold?.Block;
         _queueHold = hold;
-        if (changed)
+        _queueAside = aside;
+        _queueUndone = undone;
+        if (told)
         {
             // Each queued thread's row and view say what holds it (AC-11, AC-13).
             catalog.AllRowsChanged.Publish(null);
             PostComposers(catalog.All().Where(static entry => entry.State == ThreadState.Queued));
+        }
+    }
+
+    /// <summary>As <see cref="TurnBlockAsync"/> asks for it: only an agent's step in a worktree.</summary>
+    private static bool NeedsTheCheckInAWorktree(ThreadEntry entry)
+    {
+        lock (entry.Gate)
+        {
+            return entry.Workspace is { Kind: WorkspaceKind.Worktree } && !AtOwnStep(entry);
         }
     }
 
@@ -226,7 +330,10 @@ internal sealed partial class ThreadEngine
     /// still open, is decided under the thread's lock with the change itself, so the loop, Start now, a deletion and a quit each see the
     /// thread either queued or with a turn.
     /// </summary>
-    /// <param name="byUser">Start now: over the cap if need be, and a folder that is gone refuses instead of failing the thread.</param>
+    /// <param name="byUser">
+    /// Start now: over the cap if need be, and a project whose folder is gone refuses, leaving the thread queued, as the user is there to
+    /// put it back. A worktree that is gone, or a message that cannot be read, fails the thread as the loop does.
+    /// </param>
     private async Task<(QueueStep Step, SendBlock Block)> BeginQueuedAsync(ThreadEntry entry, bool byUser, CancellationToken cancellationToken)
     {
         bool agentThread;
@@ -242,60 +349,66 @@ internal sealed partial class ThreadEngine
         (RuntimeApproval? approval, SendBlock block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         string? typed = agentThread ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
         List<WriteOp> ops = [];
-        CommandsUndo undo;
-        long firstSeq;
+        CommandsUndo? undo = null;
+        long firstSeq = 0;
         HeldStep? begun = null;
-        string? problem;
+        string? problem = null;
         List<ThreadItem> shown = [];
         ValueTask written;
-        using (entry.Enter())
+        try
         {
-            if (entry.Deleted || entry.State != ThreadState.Queued || entry.Turn is not null || !lifecycle.IsReady)
+            using (entry.Enter())
             {
-                return (QueueStep.Gone, SendBlock.None);
-            }
-
-            // The folder is looked at here, not where the provider's check looked, so a folder that has just gone holds up nobody else.
-            bool providerBlocked = approval is { Block: not SendBlock.None };
-            SendBlock folder = WorkspaceBlock(entry);
-            block = block is SendBlock.ProjectMissing or SendBlock.WorktreeRemoved ? SendBlock.None : block;
-            problem = !providerBlocked && !byUser ? QueuedProblem(entry, folder, unsendable: agentThread && typed is null) : null;
-            if (problem is null)
-            {
-                block = block != SendBlock.None ? block : folder;
-                if (block != SendBlock.None)
-                {
-                    return (QueueStep.Held, block);
-                }
-
-                if (agentThread && typed is null)
+                if (entry.Deleted || entry.State != ThreadState.Queued || entry.Turn is not null || !lifecycle.IsReady)
                 {
                     return (QueueStep.Gone, SendBlock.None);
                 }
 
-                // Last, so that nothing after it can refuse and leave the slot taken.
-                if (!byUser && !Slots.Claim(entry))
+                // The folder is looked at here, not where the provider's check looked, so a folder that has just gone holds up nobody else.
+                bool providerBlocked = approval is { Block: not SendBlock.None };
+                SendBlock folder = WorkspaceBlock(entry);
+                block = block is SendBlock.ProjectMissing or SendBlock.WorktreeRemoved ? SendBlock.None : block;
+                problem = providerBlocked || (byUser && folder != SendBlock.None) ? null : QueuedProblem(entry, folder, unsendable: agentThread && typed is null);
+                undo = new CommandsUndo(entry);
+                if (problem is null)
                 {
-                    return (QueueStep.NoSlot, SendBlock.None);
-                }
-            }
+                    block = block != SendBlock.None ? block : folder;
+                    if (block != SendBlock.None)
+                    {
+                        return (QueueStep.Held, block);
+                    }
 
-            undo = new CommandsUndo(entry);
-            firstSeq = entry.NextSeq;
-            if (problem is string code)
-            {
-                shown.Add(FailQueued(entry, code, ops));
-            }
-            else
-            {
-                begun = BeginHeldStep(entry, approval, typed, ops);
-                if (begun.Header is StepHeaderItem header)
+                    // Last, so that nothing after it can refuse and leave the slot taken.
+                    if (!byUser && !Slots.Claim(entry))
+                    {
+                        return (QueueStep.NoSlot, SendBlock.None);
+                    }
+                }
+
+                firstSeq = entry.NextSeq;
+                if (problem is string code)
                 {
-                    shown.Add(header);
+                    shown.Add(FailQueued(entry, code, ops));
                 }
-            }
+                else
+                {
+                    begun = BeginHeldStep(entry, approval, typed, ops);
+                    if (begun.Header is StepHeaderItem header)
+                    {
+                        shown.Add(header);
+                    }
+                }
 
-            written = Queue(new WriteCommand(ops, Flush: true));
+                written = Queue(new WriteCommand(ops, Flush: true));
+            }
+        }
+#pragma warning disable CA1031 // As in HeldStepWrittenAsync: whatever was thrown, the thread is queued again and not left with a slot (infosec, L-3).
+        catch (Exception failure) when (undo is not null)
+#pragma warning restore CA1031
+        {
+            PutBackHeldStep(entry, undo, entry.Turn, failure);
+            QueuedNotSaved(logger, entry.Id);
+            return (QueueStep.NotSaved, SendBlock.NotSaved);
         }
 
         if (!await HeldStepWrittenAsync(entry, written, undo, begun?.Turn).ConfigureAwait(false))
@@ -318,12 +431,12 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Why the thread can never begin as it is, whatever is done elsewhere: its project's folder or its worktree is gone, or its own
-    /// message cannot be read back. Null when it can. Under the thread's lock.
+    /// Why the thread can never begin as it is, whatever is done elsewhere: its project's folder or its worktree is gone, or is
+    /// not the folder it was (<see cref="WorktreeIntact"/>), or its own message cannot be read back. Null when it can. Under the thread's lock.
     /// </summary>
-    private static string? QueuedProblem(ThreadEntry entry, SendBlock folder, bool unsendable) =>
+    private string? QueuedProblem(ThreadEntry entry, SendBlock folder, bool unsendable) =>
         folder != SendBlock.None ? ProjectMissingCode
-        : entry.Workspace is { Kind: WorkspaceKind.Worktree } workspace && !Directory.Exists(workspace.WorkingDirectory) ? WorkspaceMissingCode
+        : entry.Workspace is { Kind: WorkspaceKind.Worktree } workspace && !WorktreeIntact(workspace) ? WorkspaceMissingCode
         : unsendable ? FirstMessageUnreadableCode
         : null;
 
@@ -358,7 +471,7 @@ internal sealed partial class ThreadEngine
     [LoggerMessage(EventId = 1293, Level = LogLevel.Information, Message = "Queued thread {QueuedThreadId} begins (Start now: {ByUser})")]
     private static partial void QueuedBegun(ILogger logger, string queuedThreadId, bool byUser);
 
-    [LoggerMessage(EventId = 1294, Level = LogLevel.Information, Message = "The queue holds at thread {QueuedThreadId}: {Block}")]
+    [LoggerMessage(EventId = 1294, Level = LogLevel.Information, Message = "Queued thread {QueuedThreadId} cannot begin yet: {Block}")]
     private static partial void QueueHeld(ILogger logger, string queuedThreadId, SendBlock block);
 
     [LoggerMessage(EventId = 1295, Level = LogLevel.Information, Message = "The running cap is now {Cap}")]

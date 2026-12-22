@@ -124,6 +124,39 @@ public sealed class QueueRestartTests : IAsyncDisposable
         _world.StepsStarted(thread).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task A_queued_workflow_already_past_an_if_begins_at_the_step_after_it_after_a_restart()
+    {
+        WorkflowFiles.Agent(_world.HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(_world.HomeRoot, "reviewer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(_world.HomeRoot, "workflows", "flow.yml"), """
+            name: Flow
+            steps:
+              - if: reviewer.summary == "never"
+                steps:
+                  - agent: developer
+              - agent: reviewer
+            """);
+        await _world.StartAsync();
+        await _world.WorkingAsync("One");
+        await _world.WorkingAsync("Two");
+        ThreadId thread = await _world.StartAsync(new ScratchpadSource(), "The task", new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow");
+        List<string> queued = _world.Events(thread);
+        queued.ShouldBe(["message", "state_changed draft>queued", "condition", "skipped"]);
+        await Fixture.CloseAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Read it."}"""));
+
+        await _world.StartAsync();
+
+        await _world.StateAsync(thread, ThreadState.Done);
+
+        // The condition was judged as the thread was made, and is not judged, or stored, again.
+        List<string> after = _world.Events(thread);
+        after.Take(queued.Count).ShouldBe(queued);
+        after.Count(kind => kind == "condition").ShouldBe(1);
+        Fixture.Column($"SELECT json_extract(payload_json, '$.step') FROM event WHERE thread_id = '{thread.Value}' AND kind = 'step_started'").ShouldBe(["reviewer"]);
+    }
+
     // --- AC-7
 
     [Fact]
@@ -212,7 +245,7 @@ public sealed class QueueRestartTests : IAsyncDisposable
         Logged("waits for a slot", $"\"QueuedThreadId\":\"{loop.Value}\"");
         Logged("begins (Start now", $"\"QueuedThreadId\":\"{now.Value}\",\"ByUser\":true");
         Logged("begins (Start now", $"\"QueuedThreadId\":\"{loop.Value}\",\"ByUser\":false");
-        Logged("The queue holds at", $"\"QueuedThreadId\":\"{loop.Value}\",\"Block\":\"SecretStoreLocked\"");
+        Logged("cannot begin yet", $"\"QueuedThreadId\":\"{loop.Value}\",\"Block\":\"SecretStoreLocked\"");
         Logged("The running cap is now", "\"Cap\":3");
         log.ShouldNotContain("Canary title");
         log.ShouldNotContain(folder);

@@ -216,7 +216,7 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// A deletion the store refused left the thread as it was (feature 0037, AC-7): the place in the queue it gave up as the deletion
     /// began is taken again. Under <see cref="Gate"/>, once <see cref="Deleted"/> is false.
     /// </summary>
-    public void TakePlaceAgain() => slots.Follow(this, _state);
+    public void TakePlaceAgain() => slots.Follow(this, _state, again: true);
 
     public ThreadStateReason Reason { get; set; }
 

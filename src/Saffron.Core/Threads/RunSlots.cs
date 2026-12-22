@@ -22,12 +22,19 @@ internal sealed class RunSlots(Func<int> cap)
     private readonly SortedSet<ThreadEntry> _queue = new(Comparer<ThreadEntry>.Create(static (one, other) =>
         one.CreatedAt != other.CreatedAt ? one.CreatedAt.CompareTo(other.CreatedAt) : string.CompareOrdinal(one.Id, other.Id)));
 
+    /// <summary>
+    /// Threads in the queue that nobody waits behind: a check they need, and others do not, cannot be made now (point 7). Each keeps its
+    /// place for when it can.
+    /// </summary>
+    private readonly HashSet<ThreadEntry> _aside = [];
+
     /// <summary>What a start would be told may have changed.</summary>
     public event Action? Changed;
 
     /// <summary>
-    /// A thread queued may now be able to start: a slot was freed, or the queue is not what it was. Not raised when a thread goes
-    /// from working back to its place, which is a begin the store refused: that thread waits for the next one (point 7).
+    /// A thread queued may now be able to start: a slot was freed, or a deletion that was refused gave a thread its place back. Not
+    /// raised when a thread's state is put back to queued, which is a begin or a failure the store refused: it waits for the next
+    /// one (point 7), or the loop would try it again for as long as the store refuses.
     /// </summary>
     public event Action? Freed;
 
@@ -38,14 +45,15 @@ internal sealed class RunSlots(Func<int> cap)
         {
             lock (_gate)
             {
-                return _queue.Count > 0 || _working.Count >= cap();
+                return First() is not null || _working.Count >= cap();
             }
         }
     }
 
     /// <summary>
     /// A slot (true) or a place in the queue (false), decided in one step. A slot is given only when one is free and no older thread
-    /// waits; a thread at the head of the queue takes its slot the same way. A thread that has a slot keeps it.
+    /// waits that could take it; a thread at the head of the queue, or one passed over, takes its slot the same way. A thread that has
+    /// a slot keeps it.
     /// </summary>
     public bool Claim(ThreadEntry thread)
     {
@@ -58,10 +66,10 @@ internal sealed class RunSlots(Func<int> cap)
                 return true;
             }
 
-            taken = _working.Count < cap() && (_queue.Count == 0 || ReferenceEquals(_queue.Min, thread));
+            taken = _working.Count < cap() && (First() is not ThreadEntry first || ReferenceEquals(first, thread) || _aside.Contains(thread));
             if (taken)
             {
-                _queue.Remove(thread);
+                Leave(thread);
                 changed = _working.Add(thread);
             }
             else
@@ -83,7 +91,8 @@ internal sealed class RunSlots(Func<int> cap)
     /// otherwise. Called by <see cref="ThreadEntry.State"/>'s setter and nothing else. Over the cap is allowed (point 3). A thread
     /// being deleted takes no place again.
     /// </summary>
-    public void Follow(ThreadEntry thread, ThreadState state)
+    /// <param name="again">A refused deletion gives the place back: those that waited behind it may have been looked at without it.</param>
+    public void Follow(ThreadEntry thread, ThreadState state, bool again = false)
     {
         bool working = state == ThreadState.Working;
         bool queued = state == ThreadState.Queued && !thread.Deleted;
@@ -94,12 +103,12 @@ internal sealed class RunSlots(Func<int> cap)
         {
             left = !working && _working.Remove(thread);
             changed = left | (working && _working.Add(thread));
-            changed |= !queued && _queue.Remove(thread);
+            changed |= !queued && Leave(thread);
             placed = queued && _queue.Add(thread);
             changed |= placed;
         }
 
-        Raise(changed, freed: left != placed);
+        Raise(changed, freed: placed ? again : left);
     }
 
     /// <summary>The thread is gone, or was never written: its slot, or its place, is given back.</summary>
@@ -108,19 +117,71 @@ internal sealed class RunSlots(Func<int> cap)
         bool changed;
         lock (_gate)
         {
-            changed = _working.Remove(thread) | _queue.Remove(thread);
+            changed = _working.Remove(thread) | Leave(thread);
         }
 
         Raise(changed, freed: changed);
     }
 
-    /// <summary>The oldest thread queued, while a slot is free for it; null otherwise. It takes the slot with <see cref="Claim"/>.</summary>
+    /// <summary>The oldest thread queued that was not passed over, while a slot is free for it; null otherwise. It takes the slot with <see cref="Claim"/>.</summary>
     public ThreadEntry? Next()
     {
         lock (_gate)
         {
-            return _working.Count < cap() ? _queue.Min : null;
+            return _working.Count < cap() ? First() : null;
         }
+    }
+
+    /// <summary>The oldest thread that was passed over, while a slot is free for it; null otherwise.</summary>
+    public ThreadEntry? NextPassedOver()
+    {
+        lock (_gate)
+        {
+            return _working.Count < cap() ? _queue.FirstOrDefault(_aside.Contains) : null;
+        }
+    }
+
+    /// <summary>The thread keeps its place, and those behind it need not wait for it, until <see cref="LookAgain"/>.</summary>
+    public void PassOver(ThreadEntry thread)
+    {
+        bool changed;
+        lock (_gate)
+        {
+            changed = _queue.Contains(thread) && _aside.Add(thread);
+        }
+
+        Raise(changed, freed: false);
+    }
+
+    public bool IsPassedOver(ThreadEntry thread)
+    {
+        lock (_gate)
+        {
+            return _aside.Contains(thread);
+        }
+    }
+
+    /// <summary>The threads passed over wait in their places like any other again.</summary>
+    public void LookAgain()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            changed = _aside.Count > 0;
+            _aside.Clear();
+        }
+
+        Raise(changed, freed: false);
+    }
+
+    /// <summary>Under the lock.</summary>
+    private ThreadEntry? First() => _aside.Count == 0 ? _queue.Min : _queue.FirstOrDefault(thread => !_aside.Contains(thread));
+
+    /// <summary>Under the lock.</summary>
+    private bool Leave(ThreadEntry thread)
+    {
+        _aside.Remove(thread);
+        return _queue.Remove(thread);
     }
 
     private void Raise(bool changed, bool freed)
