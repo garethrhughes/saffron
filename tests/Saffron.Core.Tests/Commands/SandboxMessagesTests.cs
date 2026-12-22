@@ -21,7 +21,18 @@ public sealed class SandboxMessagesTests
         string message = SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "python3");
 
         message.ShouldBe(
-            "Commands can't run on this machine: a socket on this machine is at a path Saffron can't cover safely. It is held by python3; closing that program lets commands run again. Saffron did not run it. Don't try commands again in this turn; the file tools still work.");
+            "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. It is held by python3. Closing that program lets commands run again; until then other commands may be refused too. The file tools still work.");
+    }
+
+    [Fact]
+    public void A_host_socket_refusal_says_other_commands_may_run_and_this_one_can_be_tried_again()
+    {
+        // Issue #66: the reason is never kept, so it says nothing of the next command, and it never says commands can't run here.
+        string message = SandboxMessages.For(SandboxReasons.HostSocketUnsafe);
+
+        message.ShouldBe(
+            "Saffron didn't run this command: it couldn't be sure of keeping it from other programs' sockets on this computer. Other commands may still run, and this one can be tried again. If it is refused again, don't keep trying in this turn; the file tools still work.");
+        SandboxMessages.Cause(SandboxReasons.HostSocketUnsafe).ShouldBe(message);
     }
 
     [Fact]
@@ -29,7 +40,7 @@ public sealed class SandboxMessagesTests
     {
         string message = SandboxMessages.For(SandboxReasons.HostSocketUnsafe, heldBy: "evil\u202Ename" + new string('x', 40));
 
-        message.ShouldContain("held by evil\uFFFDname" + new string('x', 23) + ";");
+        message.ShouldContain("held by evil\uFFFDname" + new string('x', 23) + ". Closing");
     }
 
     [Theory]

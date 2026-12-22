@@ -1,9 +1,9 @@
 # 0080. A host socket that closes as a command starts does not stop it
 
-**Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)), 2026-12-23. The wording in point 4 is provisional.
+**Status:** Accepted on record ([0042](0042-what-comes-to-the-owner.md)), 2026-12-23. The wording in points 4 and 6 is provisional.
 **Amends:** [0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md), point 2 as built, and one consequence of
 [0079](0079-a-command-whose-exit-status-is-lost-never-passes.md).
-**Issue:** #63.
+**Issue:** #63; points 5 and 6, #66.
 
 ## Context
 
@@ -51,6 +51,23 @@ Two self-tests at once share a folder and could. A self-test that met the first 
    stranded; each further timeout starts another 5 minutes. With registry access only the registries go meanwhile. A self-test in which a
    probe failed is kept for the session as before, and no command runs without a passed self-test.
 
+5. **A self-test's own socket stands in no other command's way** (issue #66). To prove that a command may use a Unix socket, each
+   self-test makes one, by a relative name in its working folder, as a long folder's path does not fit a socket's address. A network
+   self-test shares the host's network, so that socket was in the host's list and refused every command started while it was open
+   (R-077). A network self-test now makes it in the sandbox's own `/tmp`. The cover passes it over by the device of its file, a file
+   system made for that sandbox and on no mount of the host, as it always has for any command's socket there: no name is trusted. What
+   the network self-test proves less is a socket in the *working folder*; the ordinary self-test, or the one with registry access, proves
+   that, shows the folder by the same mounts under the same seccomp rules, is not in the host's list, and passes before a network
+   run's is asked for. The name
+   is now random. It held the process id, which each sandbox numbers from 1, so a socket left by a self-test that was stopped, or one
+   of a second self-test at the same moment, failed the check with "Address already in use", kept until Saffron restarted, and a
+   left one failed it again after that.
+6. **`host_socket_unsafe` says what is true of it.** A command with the network that binds a relative name still refuses the others while
+   the socket is open, by design. The refusal no longer says that commands can't run on this machine: it says that Saffron could not be
+   sure of keeping this command from other programs' sockets, that others may still run and that it can be tried again. It does not
+   say that a socket *is* in the way, as the reason also stands for a list that could not be read. The program is named only
+   where it was before, in the user's row, which says that other commands may be refused too until it is closed.
+
 The mounts, the seccomp rules, the registry list and the time limits are unchanged, and there is still no host port.
 
 ## Alternatives
@@ -71,10 +88,13 @@ The mounts, the seccomp rules, the registry list and the time limits are unchang
   looked for hid its moved listener, and a command ran with the listener in reach. Infosec found it (M-1) before it was merged.
 - A program that opens and closes sockets without end can still refuse a command, after 10 starts, and says so.
 - Not changed: when a covered socket in the *working* folder closes in that moment, bwrap can make the place itself, and an empty file
-  is left there.
-- Not changed, found while measuring: a socket bound by a relative name refuses every command while it is open (R-077). A run with the
-  network shares the host's network, so its sockets are in the host's list, and Saffron's own network self-test binds one such name
-  (`.saffron-self-test-<pid>.sock`). Another command that starts in that moment is refused with `host_socket_unsafe` (issue #66).
+  is left there. It is not removed (issue #66). bwrap marks it in no way: mode 0444, but any program can make such a file. Its device and
+  inode, read after the start, say which file is there, not who made it: the program whose socket closed may have put an empty file of
+  its own there in the same moment. And a file is removed by its name, never by its inode, so one written there between the look and the
+  removal would be lost.
+- A self-test stopped while its own socket is open leaves the socket's file in the self-tests' folder, and nothing clears it. Each is
+  covered in later self-tests, so more than 1,024 covers in all would refuse every self-test, and so every command
+  (`host_socket_unsafe`, R-077), until the files are removed. Each takes a stop in the moment between the bind and the removal.
 - Runs of `Saffron.Sandbox.Tests` on one computer wait for each other on a file lock, as some of its tests leave a socket that refuses
   every command while it is open. Two runs at once are still proven by its two-process test, and by load runs with the lock off.
 - Not proven: the self-test's timeout has not been seen on a real machine; it is tested with a script that never ends.

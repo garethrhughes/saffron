@@ -180,7 +180,7 @@ public sealed class NetworkProbeTests : IDisposable
 
         CommandResult result = await RunAsync(
             Network,
-            "python3 -c \"import socket\nn='\\\\0saffron-own-'+str(__import__('os').getpid())\ns=socket.socket(socket.AF_UNIX); s.bind(n); s.listen()\n"
+            "python3 -c \"import socket\nn='\\\\0saffron-own-'+__import__('os').urandom(8).hex()\ns=socket.socket(socket.AF_UNIX); s.bind(n); s.listen()\n"
             + "c=socket.socket(socket.AF_UNIX); c.connect(n); a,_=s.accept(); c.sendall(b'y'); print('own', a.recv(1).decode())\"");
 
         (result.SandboxFailure, result.Kept).ShouldBe((null, "own y\n"), result.ForModel);
