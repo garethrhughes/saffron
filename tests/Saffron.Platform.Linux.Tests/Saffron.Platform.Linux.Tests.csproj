@@ -9,6 +9,9 @@
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup>
+    <None Include="Fixtures\*.sh" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
   </ItemGroup>

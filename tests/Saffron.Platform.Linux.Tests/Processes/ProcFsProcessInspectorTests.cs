@@ -94,15 +94,19 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     }
 
     [Fact]
-    public void A_name_with_spaces_and_parentheses_does_not_confuse_the_reader()
+    public async Task A_name_with_spaces_and_parentheses_does_not_confuse_the_reader()
     {
         string folder = Directory.CreateTempSubdirectory("sfp").FullName;
         try
         {
-            string odd = Path.Combine(folder, "a b) (c");
-            File.Copy("/bin/sleep", odd);
-            File.SetUnixFileMode(odd, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            Process child = StartDetached(odd, "30");
+            // The suite's own program, which does not care what it is called. A copy of a system tool may: where the tools are one
+            // binary that looks at its name, a renamed copy exits at once, and the read below raced that exit (issue #45).
+            const string Name = "a b) (c";
+            string odd = Path.Combine(folder, Name);
+            File.CreateSymbolicLink(odd, Path.Combine(AppContext.BaseDirectory, "Fixtures", "wait-for-input.sh"));
+            Process child = StartDetached(odd);
+            await ReadyAsync(child, "ready");
+            (await File.ReadAllTextAsync($"/proc/{child.Id}/comm", TestContext.Current.CancellationToken)).ShouldBe(Name + "\n");
 
             _inspector.Read(child.Id).ShouldNotBeNull().ParentPid.ShouldBe(Environment.ProcessId);
         }
