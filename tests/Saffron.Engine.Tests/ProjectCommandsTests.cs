@@ -256,9 +256,9 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
         _fixture.CommandDetector.FingerprintFails = new IOException("fingerprintcanary");
 
         ThreadId thread = await RunAgentThreadAsync();
-        await _fixture.CloseAsync();
 
         (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token)).ShouldBe([new ProjectCommand("check", "exit 0", ProjectCommandSource.Detected, Accepted: true)]);
+        await _fixture.CloseAsync();
         _fixture.CommandDetector.Detections.ShouldBe(1);
         string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
         log.ShouldContain("\"Id\":1136");
@@ -275,9 +275,9 @@ public sealed class ProjectCommandsTests : IAsyncDisposable
         _fixture.CommandDetector.DetectFails = new IOException("detectcanary");
 
         ThreadId thread = await RunAgentThreadAsync();
-        await _fixture.CloseAsync();
 
         (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token)).ShouldBe([new ProjectCommand("check", "exit 0", ProjectCommandSource.Detected, Accepted: true)]);
+        await _fixture.CloseAsync();
         string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
         log.ShouldContain("\"Id\":1136");
         log.ShouldContain("\"Stage\":\"detect\"");

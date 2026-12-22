@@ -334,5 +334,20 @@ public sealed class ThreadViewModelTests : IDisposable
         _harness.Ui.Run(() => thread.HasOlder).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task A_page_of_older_items_cancelled_as_saffron_closes_is_not_an_error()
+    {
+        ThreadItem[] items = [.. Enumerable.Range(1, 250).Select(seq => (ThreadItem)new UserMessageItem(seq, $"m{seq}"))];
+        _harness.World.Threads.AddThread(Header(ThreadState.Done, false), items, Free);
+        using ThreadViewModel thread = Create();
+        _harness.Ui.Post(() => thread.Activate());
+        await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
+        _harness.World.Threads.IsClosing = true;
+
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
+
+        _harness.Ui.Run(() => (thread.Rows.Count, thread.HasOlder)).ShouldBe((ThreadViewModel.PageSize, true));
+    }
+
     private sealed record FutureDelta : ThreadDelta;
 }

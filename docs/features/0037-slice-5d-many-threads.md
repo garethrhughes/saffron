@@ -265,6 +265,13 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
 - **Log lines** 1301 (how many are paused) and 1302 (resumed).
 - **`AllThreadsPaused` and `ThreadPaused`** and their `Minimum`s are guards measured from the app. Provisional until DQ-269 is answered.
 
+## As built: quitting while a thread is read (2026-12-22, code review)
+
+- **The store refuses reads once it is closing, and waits up to 2 s for those in flight** before it closes its last connection. A read that
+  outlived it left `saffron.db-wal` and `-shm` behind, which failed a joined test's clean-up now and then. A read that never ends is given up on, with log 3017.
+- **A read refused at a quit is cancelled, not failed:** the older pages of a conversation and of Events stay as they were, and a Start now
+  that a quit overtakes leaves its thread queued. The Linux head stops the engine after the window's main loop has ended, so nothing is drawn by then.
+
 ## As built: the join (2026-12-22)
 
 - **The real engine and the real view models are tested together** (`tests/Saffron.Engine.Tests/Integrated/ManyThreadsTests.cs`), composed as the
@@ -275,6 +282,10 @@ Provisional sentences, all in `AllThreadsSentences`, `RunSentences` and `General
   leaves the waiting list, and its row what it asked for and what held it, once its state changes; Retry of a thread that has not failed says it is
   busy. The fakes still never queue a new thread: a fixture says which thread is queued.
 - **`S5d` in `check-live.sh`** is `PHASES="many reopen"`, on request. It has not been run: it needs the CLI signed in.
+- **Owed by hand: the window's focus wakes the queue.** No test holds the line that joins them (`Gtk4Shell`, `chrome.FocusGained` to
+  `LookAgainForQueueAsync`); the engine's side is tested. On a real desktop: with two threads working and
+  one queued, lock the keyring and pause one of the two, so that the queued row says it waits for the keychain; unlock the keyring in
+  another program and return to Saffron. The thread begins with no press and no prompt.
 
 ## Designer questions
 

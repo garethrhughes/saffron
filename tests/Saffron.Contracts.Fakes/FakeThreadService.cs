@@ -917,10 +917,18 @@ public sealed class FakeThreadService : IThreadService
         }
     }
 
+    /// <summary>The app is closing: a page of older rows is cancelled, as the engine's store does to every read then.</summary>
+    public bool IsClosing { get; set; }
+
     public Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
+            if (IsClosing)
+            {
+                return Task.FromCanceled<ThreadPage>(new CancellationToken(canceled: true));
+            }
+
             if (!_threads.TryGetValue(thread, out Record? record))
             {
                 return Task.FromResult(new ThreadPage([], false));
@@ -950,6 +958,11 @@ public sealed class FakeThreadService : IThreadService
     {
         lock (_gate)
         {
+            if (IsClosing)
+            {
+                return Task.FromCanceled<EventLogPage>(new CancellationToken(canceled: true));
+            }
+
             if (!_threads.TryGetValue(thread, out Record? record))
             {
                 return Task.FromResult(new EventLogPage([], false));

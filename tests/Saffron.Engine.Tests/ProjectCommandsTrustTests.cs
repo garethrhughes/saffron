@@ -579,10 +579,10 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
         again.Gate!.Commands.ShouldContain(command => command.Line == "make tampered");
         await PastTheCardAsync(thread, again, GateAnswers.Accept);
         await again.WaitForStateAsync(ThreadState.Done);
-        await _fixture.CloseAsync();
 
         (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).State.AcceptedAgentSha256.ShouldBeNull();
         (await _fixture.Store.ReadThreadProjectCommandsAsync(thread.Value, Token))!.ShouldAllBe(command => !command.Accepted);
+        await _fixture.CloseAsync();
         string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(System.IO.File.ReadAllText));
         log.ShouldContain("\"Id\":1139");
         log.ShouldNotContain("tampered");

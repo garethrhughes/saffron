@@ -372,8 +372,20 @@ internal sealed partial class ThreadEngine
 
         // As for the commands card's answer: a run or report step never uses the provider, so only an agent's step checks it. The
         // wait is given up when the app closes: a keychain that does not answer must not hold up the quit.
-        (RuntimeApproval? approval, SendBlock block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
-        string? typed = agentThread ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
+        RuntimeApproval? approval;
+        SendBlock block;
+        string? typed;
+        try
+        {
+            (approval, block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            typed = agentThread ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
+        }
+        catch (OperationCanceledException) when (byUser && !lifecycle.IsReady)
+        {
+            // Saffron is closing, and its store refuses to be read: the thread stays queued, as one found so under its lock does.
+            return (QueueStep.Gone, SendBlock.None);
+        }
+
         List<WriteOp> ops = [];
         CommandsUndo? undo = null;
         long firstSeq = 0;

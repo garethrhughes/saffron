@@ -288,6 +288,19 @@ public sealed class ThreadPanelTests
     }
 
     [Fact]
+    public async Task A_page_of_older_events_cancelled_as_saffron_closes_is_not_an_error()
+    {
+        using Harness harness = new();
+        using EventLogViewModel log = new(harness.World.Threads, harness.Ui, Fixtures.MainThread);
+        harness.Ui.Post(() => log.Apply(new EventLogBatch(true, [Row(255, "message")], HasOlder: true)));
+        harness.World.Threads.IsClosing = true;
+
+        await harness.Ui.RunAsync(() => log.LoadOlderAsync());
+
+        harness.Ui.Run(() => (log.Rows.Count, log.HasOlder)).ShouldBe((1, true));
+    }
+
+    [Fact]
     public void With_older_events_not_read_yet_the_count_is_the_newest_events_number()
     {
         using Harness harness = new();

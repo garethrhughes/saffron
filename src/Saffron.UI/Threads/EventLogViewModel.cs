@@ -104,7 +104,17 @@ public sealed partial class EventLogViewModel(IThreadService threads, IUiDispatc
 
         _isLoadingOlder = true;
         long before = _all[0].Seq;
-        EventLogPage page = await Task.Run(() => threads.ReadOlderEventsAsync(thread, before, PageSize, CancellationToken.None)).ConfigureAwait(false);
+        EventLogPage page;
+        try
+        {
+            page = await Task.Run(() => threads.ReadOlderEventsAsync(thread, before, PageSize, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Saffron is closing: its store reads nothing more, and this window is going too.
+            return;
+        }
+
         ui.Post(() =>
         {
             EventLogRowViewModel[] older = [.. page.Rows.Select(row => new EventLogRowViewModel(row))];

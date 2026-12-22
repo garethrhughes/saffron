@@ -33,6 +33,12 @@ public sealed partial class SqliteThreadStore : IThreadStore
     /// <summary>A project's command rows and state are written only while its row is there: a write for a removed project does nothing (feature 0034).</summary>
     private const string ProjectIsThere = "EXISTS (SELECT 1 FROM project WHERE id = $a)";
 
+    /// <summary>
+    /// How long a close waits for the reads on their way. Each is a page of rows, over in milliseconds; one that has not ended by then
+    /// is left behind, as a quit must not wait for it. Well inside the time the app gives a quit.
+    /// </summary>
+    public static readonly TimeSpan ReadsPatience = TimeSpan.FromSeconds(2);
+
     private const int SqliteError = 1;
     private const string ImportSourceFolder = "folder";
     private const string ImportSourceFile = "file";
@@ -48,6 +54,11 @@ public sealed partial class SqliteThreadStore : IThreadStore
     private readonly ILogger<SqliteThreadStore> _logger;
     private readonly Channel<Pending> _queue;
     private readonly CancellationTokenSource _stopping = new();
+    private readonly Lock _reads = new();
+
+    /// <summary>Set once the store closes: completes when the last read on its way has ended.</summary>
+    private TaskCompletionSource? _readsEnded;
+    private int _reading;
     private SqliteConnection? _writer;
     private Task? _writerLoop;
     private bool _disposed;
@@ -69,6 +80,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
     /// <summary>Raised on the writer's task after each commit with the number of commands in it. For the log and for tests of the batch window.</summary>
     public Action<int>? BatchCommitted { get; set; }
+
+    /// <summary>Raised on a read's own thread once its connection is open, before it reads. For tests, which hold a read there.</summary>
+    public Action? ReadOpened { get; set; }
 
     public Task<StoreOpenOutcome> OpenAsync(CancellationToken cancellationToken) => Task.Run(Open, cancellationToken);
 
@@ -639,6 +653,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         }
 
         _disposed = true;
+        Task reads = RefuseReads();
         _queue.Writer.TryComplete();
         if (_writerLoop is not null)
         {
@@ -647,7 +662,33 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
         await _stopping.CancelAsync().ConfigureAwait(false);
         _stopping.Dispose();
+        try
+        {
+            // The writer's connection closes last: that is what puts the write-ahead log into the database and removes it. A reader
+            // that closed after it would leave both files behind.
+            await reads.WaitAsync(ReadsPatience, _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            ReadsNotEnded(_logger);
+        }
+
         _writer?.Dispose();
+    }
+
+    /// <summary>No read begins from here on; the task completes when those on their way have ended.</summary>
+    private Task RefuseReads()
+    {
+        lock (_reads)
+        {
+            _readsEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_reading == 0)
+            {
+                _readsEnded.SetResult();
+            }
+
+            return _readsEnded.Task;
+        }
     }
 
     private StoreOpenOutcome Open()
@@ -1283,13 +1324,44 @@ public sealed partial class SqliteThreadStore : IThreadStore
         command.ExecuteNonQuery();
     }
 
-    private Task<T> Read<T>(Func<SqliteConnection, T> read, CancellationToken cancellationToken) => Task.Run(
-        () =>
+    /// <summary>
+    /// Runs a read on a connection of its own. Once the store closes a read is cancelled, not failed: whoever asked is being let go
+    /// too, and has nothing to be told.
+    /// </summary>
+    private async Task<T> Read<T>(Func<SqliteConnection, T> read, CancellationToken cancellationToken)
+    {
+        lock (_reads)
         {
-            using SqliteConnection connection = SqliteConnections.OpenReader(_options.DatabaseFile);
-            return read(connection);
-        },
-        cancellationToken);
+            if (_readsEnded is not null)
+            {
+                throw new OperationCanceledException("The store is closing.");
+            }
+
+            _reading++;
+        }
+
+        try
+        {
+            return await Task.Run(
+                () =>
+                {
+                    using SqliteConnection connection = SqliteConnections.OpenReader(_options.DatabaseFile);
+                    ReadOpened?.Invoke();
+                    return read(connection);
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_reads)
+            {
+                if (--_reading == 0)
+                {
+                    _readsEnded?.TrySetResult();
+                }
+            }
+        }
+    }
 
     private static string? Scalar(SqliteConnection connection, string sql, string key)
     {
@@ -1333,6 +1405,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
     [LoggerMessage(EventId = 3011, Level = LogLevel.Error, Message = "A write failed with SQLite result {ResultCode} ({ExtendedResultCode})")]
     private static partial void WriteFailedWith(ILogger logger, int resultCode, int extendedResultCode);
+
+    [LoggerMessage(EventId = 3017, Level = LogLevel.Warning, Message = "A read had not ended when the store closed; it was left behind")]
+    private static partial void ReadsNotEnded(ILogger logger);
 
     [LoggerMessage(EventId = 3013, Level = LogLevel.Warning, Message = "The write-ahead log could not be truncated after a delete: a reader held it. It is truncated at the next delete or clean close")]
     private static partial void WalNotTruncated(ILogger logger);

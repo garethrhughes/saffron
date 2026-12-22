@@ -171,6 +171,29 @@ public sealed class QueueNotificationTests : IAsyncDisposable
         await Fixture.Store.DisposeAsync();
     }
 
+    [Fact]
+    public async Task An_answer_to_the_commands_card_the_store_refuses_leaves_its_notification_to_be_withdrawn_later()
+    {
+        await _world.StartAsync();
+        (string project, string folder) = await _world.ProjectAsync();
+        WorkflowFiles.Write(Path.Combine(folder, Contracts.Hosting.AppIdentity.ProjectFolderName, "commands.yml"), "check: \"true\"\n");
+        ThreadId thread = await _world.StartAsync(new ProjectSource(project), "The task", new Placement(WorkspaceKind.Checkout, null));
+        await Notifier.SentAsync(1, Token);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Gate is not null);
+        long asked = view.Gate!.RequestSeq;
+        _world.Store.FailWrite = command => command.Ops.OfType<UpdateThreadState>().Any();
+
+        (await _world.Threads.AnswerGateAsync(thread, asked, new GateAnswer(GateAnswers.NotNow), Token)).ShouldBe(SendBlock.NotSaved);
+        Notifier.Showing.ShouldHaveSingleItem().Thread.ShouldBe(thread);
+
+        // Answered again, and taken: the card is answered, and so its notification goes.
+        _world.Store.FailWrite = null;
+        _world.HoldNextTurn();
+        (await _world.Threads.AnswerGateAsync(thread, asked, new GateAnswer(GateAnswers.NotNow), Token)).ShouldBe(SendBlock.None);
+        Notifier.Showing.ShouldBeEmpty();
+    }
+
     /// <summary>Two threads working, the cap, and one queued behind them whose worktree is gone.</summary>
     private async Task<(ThreadId First, ThreadId Gone)> GoneAsync()
     {

@@ -1091,7 +1091,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _isLoadingOlder = true;
         long before = _oldestLoadedSeq;
-        ThreadPage page = await Task.Run(() => _services.Threads.ReadOlderAsync(Id, before, PageSize, CancellationToken.None)).ConfigureAwait(false);
+        ThreadPage page;
+        try
+        {
+            page = await Task.Run(() => _services.Threads.ReadOlderAsync(Id, before, PageSize, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Saffron is closing: its store reads nothing more, and this window is going too.
+            return;
+        }
+
         _services.Ui.Post(() =>
         {
             InsertRows(0, [.. page.Items.SelectMany(RowsFor)]);

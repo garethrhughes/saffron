@@ -5,6 +5,7 @@ using Saffron.Core.Notifications;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
+using Saffron.Core.Workspace;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -776,6 +777,27 @@ public sealed class NotificationTests : IAsyncDisposable
 
         Notifier.Sent.Count.ShouldBe(pastTheSwitch ? 1 : 0);
         Notifier.Showing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task One_owed_while_what_is_up_is_being_taken_down_is_not_put_up_after_it()
+    {
+        // The switch reads off before the notifications are taken down, not after: this one comes just behind them.
+        await FinishedAsync();
+        TurnGate gate = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnCompleted()));
+        await _fixture.StartThreadAsync("The second");
+        await gate.Reached.WaitAsync(Patience.Limit, Token);
+        ((RunSettingsService)_fixture.Engine.RunSettings).NotificationsTurnedOff += () =>
+        {
+            gate.Release();
+            Patience.Block(SettledAsync(), "the second thread's end was settled", Token);
+        };
+
+        await _fixture.Engine.RunSettings.SetNotificationsAsync(false, Token);
+
+        Notifier.Showing.ShouldBeEmpty();
+        Notifier.Sent.ShouldHaveSingleItem();
     }
 
     [Fact]
