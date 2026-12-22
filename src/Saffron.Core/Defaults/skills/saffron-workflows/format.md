@@ -489,13 +489,13 @@ A workflow whose agent cannot be found or loaded is listed with that problem and
 A `run` step that names `project.commands.<name>` runs the project's command of that name, whichever folder the workflow is
 in. Saffron takes the first of these that has the name:
 
-1. one the user set in Saffron;
-2. the project's `.saffron/commands.yml`;
-3. one an agent of Saffron's own found in the project;
-4. one Saffron detected from the project's build files: `install`, `build`, `lint`, `test` or `check`.
+1. the project's `.saffron/commands.yml`;
+2. one an agent of Saffron's own found in the project;
+3. one Saffron detected from the project's build files.
 
-Only `commands.yml` is a file you can read: Saffron keeps the others itself. So a name that is not in the file may still
-have a command, and a name added to the file takes the place of one an agent found or Saffron detected.
+Only `commands.yml` is a file you can read: Saffron keeps the others itself, and only under the names `install`, `build`,
+`lint`, `test` and `check`. So one of those five may have a command though the file does not have it, and adding it to the
+file takes the place of the one Saffron has. Any other name must be in the file.
 
 The file maps names to one-line commands:
 

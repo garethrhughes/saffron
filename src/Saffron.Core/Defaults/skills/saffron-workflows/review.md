@@ -103,7 +103,11 @@ verdict into its own field, and for an `until` that reads that field in place of
 
 ## 6. Commands exist and are safe to ask for
 
-- Every `run: project.commands.<name>` has `<name>` in the project's `.saffron/commands.yml`, or is `optional: true`.
+- Every `run: project.commands.<name>` has `<name>` in the project's `.saffron/commands.yml`, or is `optional: true`, or
+  names `install`, `build`, `lint`, `test` or `check`, which Saffron may find itself. One of those five missing from the
+  file is no fault: say that the workflow needs Saffron to have found it.
+- A line added to `commands.yml` for one of those five takes the place of the command Saffron found: a finding unless the
+  task asked for that command line.
 - An optional step's id that a condition tests for success (`check.exit_code == 0`) is also accepted skipped
   (`any: [check.exit_code == 0, check is skipped]`), so a project without the command can still finish.
 - A `run` line written in full does one clear thing the user can judge when asked. Prefer a named command.
