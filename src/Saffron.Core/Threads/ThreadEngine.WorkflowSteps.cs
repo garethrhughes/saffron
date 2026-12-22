@@ -108,7 +108,7 @@ internal sealed partial class ThreadEngine
                 });
         }
 
-        SandboxPolicy? policy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
+        SandboxPolicy? policy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);
         turn.CommandPolicy = policy;
         SandboxCheck check = policy is null
             ? new SandboxCheck(string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)

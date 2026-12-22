@@ -43,13 +43,13 @@ internal sealed class UiWorld : IAsyncDisposable
         await Ui.Until(() => shell.Workspace is { } workspace && (workspace.Current is not null || workspace.IsAllThreads));
     }
 
-    /// <summary>Quits: the window lets go, then the engine stops.</summary>
+    /// <summary>Quits as closing the window does: on the UI thread the window lets go, then the engine stops (issue #73).</summary>
     public async Task QuitAsync()
     {
         if (_session is { } session)
         {
             _session = null;
-            await session.StopAsync(CancellationToken.None);
+            await Ui.RunAsync(() => session.StopAsync(CancellationToken.None));
             await World.Fixture.CloseAsync();
         }
     }

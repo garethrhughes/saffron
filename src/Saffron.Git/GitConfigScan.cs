@@ -1,5 +1,6 @@
 using System.Text;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
 
 namespace Saffron.Git;
 
@@ -42,6 +43,12 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
     public IReadOnlyList<string> HookCommands { get; init; } = [];
 
     /// <summary>
+    /// The files, as git prints an origin, that set anything of <see cref="HasConfigHooks"/>' hooks, the event or a switch included; empty
+    /// when the scan did not ask for origins. Never logged.
+    /// </summary>
+    public IReadOnlyList<string> HookOrigins { get; init; } = [];
+
+    /// <summary>
     /// Every filter's <c>clean</c>, <c>smudge</c> and <c>process</c> that names a program, in any scope but Saffron's own command line, with
     /// the file it came from when the scan asked for origins. Never logged.
     /// </summary>
@@ -58,6 +65,9 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
 
     /// <summary>The repository's own scopes define one of those hooks: never so in a snapshot store, which is Saffron's (issue #48).</summary>
     public bool RepositoryHasConfigHooks { get; init; }
+
+    /// <summary>The repository keeps its references outside its git folder (<see cref="ReferenceStorage"/>; ADR 0081, point 11): Saffron runs no other git there.</summary>
+    public bool ReferencesElsewhere { get; init; }
 }
 
 /// <summary>One entry of a configuration scan: its scope, the file (or <c>command line:</c>) it came from when asked for, its key and value.</summary>
@@ -78,6 +88,7 @@ public static class GitConfigScan
     private const string CoreWorktree = "core.worktree";
     private const string HooksPathKey = "core.hookspath";
     private const string ObjectFormatKey = "extensions.objectformat";
+    private const string RefStorageKey = "extensions.refstorage";
     private const string IncludePrefix = "include.";
     private const string IncludeIfPrefix = "includeif.";
 
@@ -136,17 +147,19 @@ public static class GitConfigScan
         string objectFormat = ConfigFacts.Sha1;
         bool coreWorktree = false;
         bool includes = false;
+        bool referencesElsewhere = false;
         string? hooksPath = null;
         string? excludesFile = null;
         bool configHooks = false;
         bool repositoryHooks = false;
         List<string> hookCommands = [];
+        List<string> hookOrigins = [];
         List<ConfigEntry> filterPrograms = [];
         List<ConfigEntry> serverPrograms = [];
         HashSet<string> lfsAddresses = new(StringComparer.Ordinal);
         foreach (ConfigEntry entry in entries)
         {
-            (string scope, _, string key, string? value) = entry;
+            (string scope, string? origin, string key, string? value) = entry;
             bool repository = RepositoryScopes.Contains(scope);
             if (scope != CommandScope && !string.IsNullOrEmpty(value) && LfsAddressEnds.Any(end => key.EndsWith(end, StringComparison.Ordinal)))
             {
@@ -162,6 +175,11 @@ public static class GitConfigScan
             {
                 configHooks = true;
                 repositoryHooks |= repository;
+                if (origin is not null && !hookOrigins.Contains(origin, StringComparer.Ordinal))
+                {
+                    hookOrigins.Add(origin);
+                }
+
                 if (key[(key.LastIndexOf('.') + 1)..].Equals(HookCommandVariable, StringComparison.OrdinalIgnoreCase) && value is not null)
                 {
                     hookCommands.Add(value);
@@ -200,6 +218,10 @@ public static class GitConfigScan
             {
                 objectFormat = value ?? string.Empty;
             }
+            else if (repository && string.Equals(key, RefStorageKey, StringComparison.OrdinalIgnoreCase))
+            {
+                referencesElsewhere |= !ReferenceStorage.IsInGitFolder(value);
+            }
             else if (repository && string.Equals(key, CoreWorktree, StringComparison.OrdinalIgnoreCase))
             {
                 coreWorktree = true;
@@ -221,10 +243,12 @@ public static class GitConfigScan
             UserExcludesFile = excludesFile,
             HasConfigHooks = configHooks,
             HookCommands = hookCommands,
+            HookOrigins = hookOrigins,
             FilterPrograms = filterPrograms,
             ServerPrograms = serverPrograms,
             LfsAddressKeys = lfsAddresses,
             RepositoryHasConfigHooks = repositoryHooks,
+            ReferencesElsewhere = referencesElsewhere,
         };
     }
 

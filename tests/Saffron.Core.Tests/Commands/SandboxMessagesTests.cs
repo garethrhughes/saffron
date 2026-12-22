@@ -21,6 +21,9 @@ public sealed class SandboxMessagesTests
     [InlineData(
         SandboxReasons.TooManyGitFolders,
         "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.")]
+    [InlineData(
+        SandboxReasons.ReferencesElsewhere,
+        "Saffron didn't run this command: a git repository here keeps its branches outside its git folder (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work.")]
     public void A_git_folder_that_cannot_be_protected_is_said_plainly(string reason, string message)
     {
         // ADR 0081: about this folder, never "commands can't run on this machine".
@@ -203,11 +206,16 @@ public sealed class SandboxMessagesTests
         SandboxMessages.For(SandboxReasons.SelfTestNeverEnds).ShouldNotContain("other commands");
     }
 
-    [Fact]
-    public void A_git_folder_refusal_says_where_it_is_to_the_user()
+    [Theory]
+    [InlineData(SandboxReasons.GitFolderUnsafe, "deep/sub/.git", "A .git in this thread's folder is in the way.", "Its path there: 'deep/sub/.git'")]
+    [InlineData(SandboxReasons.ReferencesElsewhere, "deep/sub/.git/config", "A git repository here keeps its branches outside its git folder.", "Its settings file: 'deep/sub/.git/config'")]
+    [InlineData(SandboxReasons.ReferencesElsewhere, "a'\n\u202Eb/config", "A git repository here keeps its branches outside its git folder.", "Its settings file: 'a\uFFFD\uFFFD\uFFFDb/config'")]
+    public void A_git_folder_refusal_says_where_it_is_to_the_user(string reason, string place, string first, string second)
     {
-        SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git")
-            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + "\nA .git in this thread's folder is in the way.\nIts path there: 'deep/sub/.git'");
+        string[] lines = SandboxMessages.For(reason, heldBy: place).Split('\n');
+
+        lines.ShouldBe([SandboxMessages.For(reason), first, second]);
+        lines[^2..].ShouldAllBe(line => line.Length <= Fits);
     }
 
     [Fact]
@@ -224,6 +232,7 @@ public sealed class SandboxMessagesTests
     public void A_refusal_with_no_program_known_reads_as_before()
     {
         SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: null).ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe));
+        SandboxMessages.For(SandboxReasons.ReferencesElsewhere, heldBy: null).ShouldBe(SandboxMessages.For(SandboxReasons.ReferencesElsewhere));
         SandboxMessages.For(SandboxReasons.HostSocketUnsafe, detail: null).ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
     }
 }

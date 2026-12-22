@@ -25,7 +25,7 @@ public enum WorkspaceRemoval { Keep, Remove }
 /// <param name="BaseBranch">The base the branch was made from, for "not on main". Null for other threads.</param>
 /// <param name="ChangesUnknown">Saffron did not run git in the worktree (its link changed, or its configuration is refused): whether it has uncommitted changes is not known (review F3, X2c-I10).</param>
 /// <param name="RemovalRefused">
-/// Saffron won't remove the worktree now: a hook of the user's git configuration reaches into the project's folder or the worktree (issue
+/// Saffron won't remove the worktree now: a hook in git's configuration is set in, or reaches into, the project's folder or the worktree (issue
 /// #48). The prompt says so and offers only to keep it.
 /// </param>
 public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, string? BaseBranch, bool ChangesUnknown = false, bool RemovalRefused = false);
@@ -188,7 +188,12 @@ public interface IThreadService
     /// that question, or with the provider's block when a step would run. <see cref="SendBlock.NotSaved"/> when the store
     /// refused the answer: nothing changed, and the thread still waits for it.
     /// </summary>
-    Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, CancellationToken cancellationToken);
+    /// <param name="note">
+    /// With One more round (issue #36): the user's own words for the round, stored as their message in the answer's write and sent
+    /// to the round's first agent step after what the step is given. Null, or white space only, is no note; the other answers
+    /// ignore it.
+    /// </param>
+    Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken);
 
     /// <summary>
     /// Answers the gate whose <c>request</c> is <paramref name="requestSeq"/> (feature 0016, section 5): one of its words,

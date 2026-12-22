@@ -9,7 +9,8 @@ namespace Saffron.Git.Tests;
 /// Issue #48 (infosec over feature 0035, R-086): git 2.54 runs hooks defined in the user's configuration at any ref update, so making and
 /// removing a worktree, its checkout (<c>reset --hard</c>) and its branch's deletion could run one that reaches into a folder an agent can
 /// write. Each is refused before git is asked to change anything. The git these tests run may have no configuration hooks (2.53 has not):
-/// what is tested is Saffron's reading of the keys, its refusal, and that nothing is left half done.
+/// what is tested is Saffron's reading of the keys, its refusal, and that nothing is left half done. That a hook does or does not really
+/// run is <see cref="RunningConfigHookTests"/>'s.
 /// </summary>
 [HostOnly(HostNeed.RealGit)]
 public sealed class WorktreeHookTests : IDisposable
@@ -88,8 +89,17 @@ public sealed class WorktreeHookTests : IDisposable
     [InlineData("npm run lint")]
     public async Task A_hook_outside_both_lets_a_worktree_be_made_and_removed(string command)
     {
+        // The user's own npm, outside both folders: from git 2.54 the hook really runs.
+        string own = _sandbox.Combine("own-bin");
+        _sandbox.MarkerScript("npm", Path.Combine(own, "npm"));
+        (_, RepositoryFacts facts, string path) = await ReadyAsync();
+        string repository = facts.TopLevel;
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = own + ":" + _sandbox.PathValue, ["HOME"] = _sandbox.Home },
+        });
         Hook(command);
-        (GitTool tool, WorktreeRecord made, string repository) = await MadeAsync();
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", path, Branch, "refs/heads/main", Token);
 
         (await tool.InspectAsync(made, Token)).RemovalRefused.ShouldBeFalse();
         (await tool.RemoveAsync(made, deleteBranch: true, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: true, Code: null));
@@ -105,8 +115,13 @@ public sealed class WorktreeHookTests : IDisposable
         Directory.CreateDirectory(repository);
         File.WriteAllText(Path.Combine(repository, "a.txt"), "planted\n");
         GitTool tool = await ToolAsync();
+        _started.Clear();
 
         (await CanaryRepository.Maker(tool)(repository, _sandbox.Combine("canary", "wt"), "saffron-canary", Token)).ShouldBeTrue();
+
+        // Whatever git this is: no call of it reads a configuration that could name a hook.
+        _started.Select(call => call.Subcommand).ShouldContain("reset");
+        _started.ShouldAllBe(call => call.Environment.GetValueOrDefault("GIT_CONFIG_GLOBAL") == "/dev/null" && call.Environment.GetValueOrDefault("GIT_CONFIG_NOSYSTEM") == "1");
     }
 
     // Removing one.
@@ -157,15 +172,22 @@ public sealed class WorktreeHookTests : IDisposable
     public async Task A_hook_that_comes_while_the_worktree_is_made_refuses_it_and_leaves_what_git_made()
     {
         // The clean-up is refused too, by the same hook: the caller keeps its record of the folder and tries again (the engine's tests).
+        // It comes once git has made the worktree, as Saffron starts its second look: earlier, a git that has such hooks would run it itself.
         (_, RepositoryFacts facts, string path) = await ReadyAsync();
+        bool isMade = false;
         GitTool tool = await _sandbox.ToolAsync(change: options => options with
         {
             Starting = (arguments, _) =>
             {
-                if (GitCommands.Subcommand(arguments) == "worktree")
+                string? subcommand = GitCommands.Subcommand(arguments);
+                if (isMade && subcommand == "config")
                 {
+                    isMade = false;
+                    Directory.Exists(path).ShouldBeTrue();
                     Hook(Path.Combine(facts.TopLevel, "hook.sh"));
                 }
+
+                isMade |= subcommand == "worktree";
             },
         });
 

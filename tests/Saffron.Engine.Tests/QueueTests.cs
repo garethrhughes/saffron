@@ -181,7 +181,7 @@ public sealed class QueueTests : IAsyncDisposable
         TurnGate answered = _world.HoldNextTurn();
         SendBlock block = question == "gate"
             ? await Threads.AnswerGateAsync(asking, view.Gate!.RequestSeq, new GateAnswer(GateAnswers.Accept), Token)
-            : await Threads.AnswerRoundsAsync(asking, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, Token);
+            : await Threads.AnswerRoundsAsync(asking, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, note: null, Token);
 
         block.ShouldBe(SendBlock.None);
         await QueueWorld.WithinAsync(answered.Reached, "the turn");

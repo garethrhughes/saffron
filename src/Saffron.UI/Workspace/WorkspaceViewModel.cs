@@ -641,14 +641,63 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         }
     }
 
+    /// <summary>
+    /// Issue #73: the view shown is the Workspace's to let go of, and whoever takes it from here does so, once. A window that closes
+    /// lets go on the UI thread; a signal that ends Saffron does it from its own, while a selection may be being shown.
+    /// </summary>
+    private readonly Lock _viewGate = new();
+    private IDisposable? _ownedView;
+    private bool _closed;
+
+    /// <summary>The view to let go of, which is no one else's from now on; null when there is none.</summary>
+    private IDisposable? TakeView(bool closes = false)
+    {
+        lock (_viewGate)
+        {
+            _closed |= closes;
+            IDisposable? view = _ownedView;
+            _ownedView = null;
+            return view;
+        }
+    }
+
+    /// <summary>Makes <paramref name="view"/> the Workspace's; false once the Workspace is closed, when the view has been let go of instead.</summary>
+    private bool TryOwn(IDisposable view)
+    {
+        lock (_viewGate)
+        {
+            if (!_closed)
+            {
+                _ownedView = view;
+                return true;
+            }
+        }
+
+        view.Dispose();
+        return false;
+    }
+
+    private bool IsClosed
+    {
+        get
+        {
+            lock (_viewGate)
+            {
+                return _closed;
+            }
+        }
+    }
+
+    /// <summary>Lets go of what the window shows; nothing is shown after it.</summary>
     public void Dispose()
     {
+        IDisposable? view = TakeView(closes: true);
         _services.Providers.Changed -= OnProvidersChanged;
         _services.Dialogs.PropertyChanged -= OnDialogChanged;
         _refusalTimer?.Dispose();
         _openFolderKey?.Dispose();
         _subscription?.Dispose();
-        (Current as IDisposable)?.Dispose();
+        view?.Dispose();
         AllThreads.Dispose();
     }
 
@@ -763,9 +812,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         {
             left.Deactivate();
         }
-        else
+
+        TakeView()?.Dispose();
+        if (IsClosed)
         {
-            (Current as IDisposable)?.Dispose();
+            return;
         }
 
         switch (selection)
@@ -794,6 +845,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     thread.Commit.HoldDrafts();
                 }
 
+                if (!TryOwn(thread))
+                {
+                    return;
+                }
+
                 Current = thread;
                 thread.Activate();
                 break;
@@ -801,6 +857,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                 NewThreadViewModel form = new(_services, _workspace, fresh.Source) { OpenFolder = OpenFolderCommand };
                 form.ImportAgents = source => ImportAgentsAsync(form, source);
                 form.SetProjects(_snapshot.Projects);
+                if (!TryOwn(form))
+                {
+                    return;
+                }
+
                 Current = form;
                 form.Activate();
                 ApplyPendingAgent();

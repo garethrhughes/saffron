@@ -64,8 +64,8 @@ public static class GitCommands
         [NoPager, GitDir + commonDirectory, "rev-parse", "--verify", EndOfOptions, baseRef + "^{commit}"];
 
     /// <summary>Without a checkout: the files come after the configuration is read as git sees it in the new worktree (review A2).</summary>
-    public static IReadOnlyList<string> AddWorktree(string topLevel, string branch, string path, string baseCommit) =>
-        [NoPager, In, topLevel, "worktree", "add", "--no-checkout", "--lock", "--reason", LockReason, "-b", branch, path, baseCommit];
+    public static IReadOnlyList<string> AddWorktree(string gitDirectory, string topLevel, string branch, string path, string baseCommit) =>
+        [NoPager, In, topLevel, GitDir + gitDirectory, WorkTree + topLevel, "worktree", "add", "--no-checkout", "--lock", "--reason", LockReason, "-b", branch, path, baseCommit];
 
     /// <summary>The new worktree's files, from its own commit, its git folder and work tree named.</summary>
     public static IReadOnlyList<string> CheckOut(string gitDirectory, string workTree) =>

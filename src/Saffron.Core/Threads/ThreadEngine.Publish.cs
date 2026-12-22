@@ -402,7 +402,7 @@ internal sealed partial class ThreadEngine
                         entry.Reason = ThreadStateReason.None;
 
                         // A run or report step is sent nothing; Saffron runs it as the turn goes on.
-                        sent = workflow.Running is null ? string.Empty : workflow.Compose();
+                        sent = workflow.ToSend();
                         (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length);
                         ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
                         if (workflow.Running is not null)

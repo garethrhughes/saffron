@@ -51,7 +51,7 @@ public static class RunSentences
         SendBlock.WorktreeFailed => "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.",
 
         // Issue #48. Provisional: no frame draws it.
-        SendBlock.WorktreeHooks => "A hook in your git configuration (hook.<name>.command) runs something in this project's folder, where an agent could change it, so Saffron made no worktree. Move what it runs out of the project, or choose My checkout. Your text is kept.",
+        SendBlock.WorktreeHooks => "A git hook (hook.<name>.command) is set in this project's folder or its repository's own settings, or runs something in that folder, so Saffron made no worktree. Set it in a git settings file of yours outside the project, and keep what it runs outside too, or choose My checkout. Your text is kept.",
         SendBlock.WorktreeFilters => "A filter in your git configuration (filter.<name>.smudge), or the core.sshCommand or core.askPass it may use, is somewhere an agent could change it, or takes its code from there, so Saffron made no worktree. Use a script outside the project instead (for python -m, add -P or -I), or choose My checkout. Your text is kept.",
         SendBlock.WorktreeProgramLeftOut => "Git couldn't find a program a filter runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. No worktree was made. Install it outside the project, or give the full path of one that is. Your text is kept.",
         SendBlock.BaseBranchGone => "That base branch no longer exists. Choose another one.",
@@ -241,10 +241,22 @@ public static class RunSentences
     public const string FeedbackNeeded = "Write what should change in the message box, then press Request changes.";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-176): the composer's placeholder while a rounds card, or a gate that takes no Request changes, waits:
+    /// PLACEHOLDER (DQ-176): the composer's placeholder while a gate that takes no Request changes waits:
     /// it cannot send until the card is answered (review of stream B, M4).
     /// </summary>
     public const string AnswerTheCardFirst = "Answer the card above first";
+
+    /// <summary>
+    /// Issue #36. PLACEHOLDER (DQ-281): the composer's placeholder while a rounds card waits: sending is <paramref name="round"/>,
+    /// the card's own button (<see cref="OneMoreRound"/> or <see cref="TryAgain"/>), with the text as its note.
+    /// </summary>
+    public static string RoundNotePlaceholder(string round) => $"Add a note to go with {round}";
+
+    /// <summary>
+    /// Issue #36. PLACEHOLDER (DQ-281): the line above the composer once a note is typed there, where the placeholder no longer
+    /// shows: which answer sends it, and what becomes of it with the others.
+    /// </summary>
+    public static string RoundNoteTyped(string round) => $"This goes with {round}. {AcceptAsItIs} and {Stop} leave it here, not sent.";
 
     /// <summary>PLACEHOLDER (DQ-167): the composer's placeholder while a gate waits: sending is Request changes with the text.</summary>
     public const string GateNotePlaceholder = "Say what should change";

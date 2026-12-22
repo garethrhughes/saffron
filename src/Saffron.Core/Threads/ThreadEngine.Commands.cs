@@ -204,7 +204,8 @@ internal sealed partial class ThreadEngine
     /// when the home folder is not known: it could not be hidden, so no command runs (review M5).
     /// </summary>
     private SandboxPolicy? CommandPolicyFor(
-        ThreadEntry entry, string workingDirectory, FolderKind kind, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree, string? commonDirectory)
+        ThreadEntry entry, string workingDirectory, FolderKind kind, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree, string? commonDirectory,
+        bool referencesElsewhere)
     {
         if (string.IsNullOrEmpty(homeDirectory))
         {
@@ -227,6 +228,7 @@ internal sealed partial class ThreadEngine
             // Feature 0025, AC-1 and AC-8: only from the user's settings; none while the switch is off.
             Registries = Registries?.Current ?? [],
             Repositories = KeepsRepositories(entry) ? RepositoriesOf(entry) : null,
+            Refusal = referencesElsewhere ? SandboxReasons.ReferencesElsewhere : null,
         };
 
         // R-054 option (b), ADR 0081: commands read their repository's config only as the settings git needs, in every kind of folder.

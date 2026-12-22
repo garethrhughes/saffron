@@ -712,6 +712,11 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>Every answer to a rounds-exhausted thread, in order (feature 0016, section 4).</summary>
     public IReadOnlyList<(ThreadId Thread, long RequestSeq, RoundsAnswer Answer)> RoundsAnswers => Snapshot(_roundsAnswers);
 
+    private readonly List<string?> _roundsNotes = [];
+
+    /// <summary>The note each of <see cref="RoundsAnswers"/> carried; null for none (issue #36).</summary>
+    public IReadOnlyList<string?> RoundsNotes => Snapshot(_roundsNotes);
+
     /// <summary>
     /// What the next message or answer to a workflow's question returns (feature 0016, stream B), then None again: NotSaved
     /// stands for a write the store refused. Nothing changes when it is not None.
@@ -719,11 +724,12 @@ public sealed class FakeThreadService : IThreadService
     public SendBlock NextAnswerBlock { get; set; }
 
     /// <summary>Records the answer and takes the rounds card away, unless <see cref="NextAnswerBlock"/> refuses it (feature 0016, section 4).</summary>
-    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, CancellationToken cancellationToken)
+    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             _roundsAnswers.Add((thread, requestSeq, answer));
+            _roundsNotes.Add(note);
             if (TakeAnswerBlock() is SendBlock refused and not SendBlock.None)
             {
                 return Task.FromResult(refused);

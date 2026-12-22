@@ -1154,8 +1154,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// What Send does: while a request waits it is a Deny with the text as the note (feature 0003, section 6.2); while
-    /// the failure card offers Retry it is a Retry with the text as the note; otherwise a message.
+    /// What Send does: while a request waits it is a Deny with the text as the note (feature 0003, section 6.2); at a
+    /// workflow's question it is Request changes or One more round with the text; while the failure card offers Retry it is a Retry with the text as the note; otherwise a message.
     /// </summary>
     private Task SendAsync(string text)
     {
@@ -1168,6 +1168,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             // Feature 0016, section 5: Send at a gate is Request changes with the text as the feedback.
             return AnswerGateAsync(gate, GateAnswers.Revise, text);
+        }
+
+        if (_question is RoundsCardRow rounds)
+        {
+            // Issue #36: Send at a rounds card is One more round with the text as its note. With an answer already on its way
+            // nothing is sent, and the text stays.
+            return rounds.TryTakeAnswer(nameof(RoundsAnswer.OneMoreRound)) ? AnswerQuestionAsync(rounds, nameof(RoundsAnswer.OneMoreRound)) : Task.CompletedTask;
         }
 
         return _card is { OffersRetry: true } ? RetryAsync(text) : SendMessageAsync(text);
@@ -1195,13 +1202,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// A button on a question card (feature 0016). Request changes needs the composer's text as its feedback (DQ-167);
-    /// another of a gate's words carries the text when there is any; a rounds answer carries none.
+    /// another of a gate's words carries none. One more round carries the text as its note when there is any (issue #36); the
+    /// other rounds answers leave it where it is.
     /// </summary>
     private Task AnswerQuestionAsync(QuestionCardRow row, string word)
     {
         if (row is RoundsCardRow rounds)
         {
-            return Answered(row, () => _services.Threads.AnswerRoundsAsync(Id, rounds.Card.RequestSeq, RoundsCardRow.AnswerOf(word), CancellationToken.None), feedback: null);
+            RoundsAnswer answer = RoundsCardRow.AnswerOf(word);
+            string? note = answer == RoundsAnswer.OneMoreRound && !string.IsNullOrWhiteSpace(Composer.Text) ? Composer.Text : null;
+            return Answered(row, () => _services.Threads.AnswerRoundsAsync(Id, rounds.Card.RequestSeq, answer, note, CancellationToken.None), note);
         }
 
         if (word != GateAnswers.Revise)
@@ -1678,7 +1688,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _question = row;
         Composer.IsGateNote = row is GateCardRow { TakesRevise: true };
-        Composer.IsAnswerFirst = row is RoundsCardRow or GateCardRow { TakesRevise: false };
+        Composer.RoundNoteFor = (row as RoundsCardRow)?.NextRoundLabel;
+        Composer.IsAnswerFirst = row is GateCardRow { TakesRevise: false };
         if (row is null)
         {
             return;

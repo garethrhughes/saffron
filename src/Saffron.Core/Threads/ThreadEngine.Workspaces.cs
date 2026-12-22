@@ -71,8 +71,10 @@ internal sealed partial class ThreadEngine
     /// <summary>Where a turn runs, the folder policy's kind, what it may not write, and why it cannot run, if it cannot.</summary>
     /// <param name="GitDirectory">The thread's own git folder, and <paramref name="GitWorkTree"/> its root: the agent's git is pinned to them (review round 3).</param>
     /// <param name="CommonDirectory">The repository's common git folder (a worktree's main repository's), whose config commands see only in part (R-054 b, ADR 0081).</param>
+    /// <param name="ReferencesElsewhere">The checkout's repository keeps its references outside its git folder: no command runs (ADR 0081, point 11).</param>
     private sealed record TurnFolder(
-        string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null, string? CommonDirectory = null);
+        string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null, string? CommonDirectory = null,
+        bool ReferencesElsewhere = false);
 
     private static IEnumerable<string> GitFolders(WorkspaceRecord workspace) =>
         new[] { workspace.GitDirectory, workspace.CommonDirectory }.OfType<string>().Distinct(StringComparer.Ordinal);
@@ -107,8 +109,11 @@ internal sealed partial class ThreadEngine
             return new TurnFolder(workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, ProjectMissingCode);
         }
 
+        // Asked for a folder that was no usable repository too: the project may be a subfolder of one whose settings no look at the folder itself finds.
+        ProbeResult probe = await git.ProbeAsync(workspace.WorkingDirectory, cancellationToken).ConfigureAwait(false);
+
         // Section 5.4: a hooks folder inside the tree is read again each turn, so one the user adds later is protected too.
-        if (workspace.GitDirectory is not null && await git.ProbeAsync(workspace.WorkingDirectory, cancellationToken).ConfigureAwait(false) is Repository { Facts.HooksInsideTree: string hooks } repository)
+        if (workspace.GitDirectory is not null && probe is Repository { Facts.HooksInsideTree: string hooks } repository)
         {
             // A hooks path of "." is the whole tree (review of slice 5a stream A, item 5): all of it is protected.
             protectedFolders.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(repository.Facts.TopLevel, hooks))));
@@ -116,7 +121,7 @@ internal sealed partial class ThreadEngine
 
         return new TurnFolder(
             workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null, workspace.GitDirectory, workspace.GitDirectory is null ? null : workspace.RepositoryRoot,
-            workspace.GitDirectory is null ? null : workspace.CommonDirectory);
+            workspace.GitDirectory is null ? null : workspace.CommonDirectory, probe is NotUsable { Code: ReferenceStorage.ElsewhereCode });
     }
 
     /// <summary>

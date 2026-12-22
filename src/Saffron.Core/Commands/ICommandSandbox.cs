@@ -67,6 +67,9 @@ public sealed record SandboxPolicy(
     /// worktree; null for any other, whose every repository there when a command starts is read-only.
     /// </summary>
     public ThreadRepositories? Repositories { get; init; }
+
+    /// <summary>One of <see cref="SandboxReasons"/> when no command of the thread may run, for what its repository is; null otherwise.</summary>
+    public string? Refusal { get; init; }
 }
 
 /// <summary>
@@ -230,6 +233,7 @@ public sealed class SandboxStartException : Exception
     /// <summary>
     /// For <see cref="SandboxReasons.HostSocketUnsafe"/>: the program holding the socket (its <c>comm</c>); null when not
     /// known. For <see cref="SandboxReasons.GitFolderUnsafe"/>: the path of the <c>.git</c> at fault, below the working folder.
+    /// For <see cref="SandboxReasons.ReferencesElsewhere"/>: the path of that repository's <c>config</c>, when it is not the thread's own.
     /// Shown to the user only (<see cref="SandboxMessages.For(string, RefusalDetail?)"/>): never logged, never in what the agent is told.
     /// </summary>
     public string? HeldBy { get; init; }
@@ -319,6 +323,9 @@ public static class SandboxReasons
     /// <summary>ADR 0081: the thread's folder holds more git repositories than one command's sandbox protects. The command is refused.</summary>
     public const string TooManyGitFolders = "too_many_git_folders";
 
+    /// <summary>ADR 0081, point 11: a repository the command would see keeps its branches and reflogs outside its git folder. The command is refused.</summary>
+    public const string ReferencesElsewhere = Git.ReferenceStorage.ElsewhereCode;
+
     /// <summary>
     /// ADR 0068, point 10 (infosec R2-1): the kernel can keep a network run from abstract sockets, but Saffron could not start
     /// it scoped (no scoped mode, or the mode refused). The network run is refused, never run unscoped; ordinary runs go on.
@@ -354,6 +361,13 @@ public static class SandboxMessages
     /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
     private const string TooManyGitFoldersText =
         "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081, point 11). The row's alone goes on with <see cref="ReferencesElsewhereAtText"/> and the place, when it is another repository than the thread's.</summary>
+    private const string ReferencesElsewhereText =
+        "Saffron didn't run this command: a git repository here keeps its branches outside its git folder (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081, point 11; issue #31), as <see cref="GitFolderAtText"/>: the path is a <c>config</c>, not a <c>.git</c>.</summary>
+    private const string ReferencesElsewhereAtText = "\nA git repository here keeps its branches outside its git folder.\n";
 
     /// <summary>PLACEHOLDER wording (issue #63). The row and the agent read the same sentence.</summary>
     private const string HostSocketsClosingText =
@@ -393,17 +407,23 @@ public static class SandboxMessages
         "'\"`\u00AB\u00B4\u00BB\u02B9\u02BA\u02BB\u02BC\u02BD\u02C8\u02CA\u02CB\u05F3\u05F4\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u2032\u2033\u2035\u2036\u2039\u203A\u275B\u275C\u275D\u275E\u300C\u300D\uA78B\uA78C\uFF02\uFF07\uFF40";
 
     /// <summary>
-    /// As <see cref="For(string)"/>; for a git folder that could not be protected (ADR 0081), with its path,
+    /// As <see cref="For(string)"/>; for a git folder that could not be protected, or a repository with its
+    /// references elsewhere (ADR 0081), with the path of the <c>.git</c> or the <c>config</c>,
     /// <paramref name="heldBy"/>, on a line of its own (<see cref="PathLine"/>).
     /// </summary>
     public static string For(string reason, string? heldBy)
     {
-        if (reason == SandboxReasons.GitFolderUnsafe && !string.IsNullOrEmpty(heldBy))
+        if (string.IsNullOrEmpty(heldBy))
         {
-            return GitFolderUnsafeText + GitFolderAtText + PathLine("Its path there", heldBy);
+            return For(reason);
         }
 
-        return For(reason);
+        return reason switch
+        {
+            SandboxReasons.GitFolderUnsafe => For(reason) + GitFolderAtText + PathLine("Its path there", heldBy),
+            SandboxReasons.ReferencesElsewhere => For(reason) + ReferencesElsewhereAtText + PathLine("Its settings file", heldBy),
+            _ => For(reason),
+        };
     }
 
     /// <summary>
@@ -506,6 +526,7 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
         SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
+        SandboxReasons.ReferencesElsewhere => ReferencesElsewhereText,
         SandboxReasons.ScopeUnavailable =>
             "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
         SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
@@ -533,6 +554,7 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
         SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
+        SandboxReasons.ReferencesElsewhere => ReferencesElsewhereText,
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.SelfTestNeverEnds => SelfTestNeverEndsText,

@@ -27,7 +27,7 @@ public sealed class ReflogProbeTests : IDisposable
         Directory.CreateDirectory(folder);
         if (!Directory.Exists(Path.Combine(folder, ".git")))
         {
-            SandboxRig.Git(folder, "init", "-q");
+            SandboxRig.Git(folder, "init", "-q", "-b", "main");
         }
 
         SandboxRig.Git(folder, "checkout", "-q", "-B", "main");

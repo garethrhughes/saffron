@@ -183,8 +183,35 @@ public sealed partial class Gtk4Shell
                 return;
             }
 
-            page.Dispatcher.DispatchDelayed(SettleTime, () => _ = DumpAsync(page, window, world, directory));
+            WhenLaidOut(page, window, () => page.Dispatcher.DispatchDelayed(SettleTime, () => _ = DumpAsync(page, window, world, directory)));
         });
+    }
+
+    /// <summary>
+    /// Once the elements that carry a design id have been given their places and drawn. On a busy machine that can come later than
+    /// <see cref="SettleTime"/> after the start, and every box was then read as it is before: 0 by 0 until GTK lays the window out, then 1 by 1
+    /// until MAUI arranges what is in it, which is after the first frame.
+    /// </summary>
+    private static void WhenLaidOut(Page page, Gtk.Window window, Action action)
+    {
+        bool HasSizes() => ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<VisualElement>().Any(element =>
+            DesignId.GetId(element) is not null && element.Handler?.PlatformView is Gtk.Widget widget && widget.GetMapped() && widget.GetWidth() > 1 && widget.GetHeight() > 1);
+        if (window.GetFrameClock() is not { } clock || HasSizes())
+        {
+            action();
+            return;
+        }
+
+        void OnAfterPaint(Gdk.FrameClock sender, EventArgs args)
+        {
+            if (HasSizes())
+            {
+                clock.OnAfterPaint -= OnAfterPaint;
+                action();
+            }
+        }
+
+        clock.OnAfterPaint += OnAfterPaint;
     }
 
     private static void StartRefusedWorkflow(NewThreadViewModel form)
