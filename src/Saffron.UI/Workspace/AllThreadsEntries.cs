@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
@@ -41,7 +42,7 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
     private readonly Func<AllThreadsThread, Task> _act;
     private readonly Func<AllThreadsThread, Task> _open;
     private readonly CardPointerGuard _guard;
-    private string? _refusal;
+    private AllThreadsRefusal? _refusal;
 
     /// <param name="act">What the button does.</param>
     /// <param name="open">What a press anywhere else on the row does.</param>
@@ -131,17 +132,30 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
             ThreadState.Done => (StatusMarkKind.Done, "Done"),
             _ => (StatusMarkKind.Stopped, "Stopped"),
         };
-        Sentence = _refusal ?? AllThreadsSentences.For(row, words);
+        Sentence = _refusal?.Sentence ?? AllThreadsSentences.For(row, words);
         AccessibleName = $"{Title}, {MarkName}: {Sentence}, {Project}";
     }
 
-    /// <summary>The screen is shown again, or a provider changed: what was refused before may no longer be. Drawn by the next <see cref="Show"/>.</summary>
+    /// <summary>The screen is shown again: what was refused before may no longer be. Drawn by the next <see cref="Show"/>.</summary>
     internal void ForgetRefusal() => _refusal = null;
 
-    /// <summary>Retry or Start now was refused: the reason takes the sentence's place until the thread changes, or <see cref="ForgetRefusal"/>.</summary>
-    internal void Refuse(string sentence)
+    /// <summary>The provider's card as it now is: a refusal goes once the card shows its cause gone. Drawn by the next <see cref="Show"/>.</summary>
+    internal void ProviderIs(ProviderCard? card)
     {
-        _refusal = sentence;
+        if (_refusal?.IsGoneIn(card) == true)
+        {
+            _refusal = null;
+        }
+    }
+
+    /// <summary>
+    /// Retry or Start now was refused for <paramref name="block"/>: the reason takes the sentence's place until the thread changes,
+    /// <paramref name="card"/>'s provider shows the cause gone, or <see cref="ForgetRefusal"/>.
+    /// </summary>
+    internal void Refuse(string sentence, SendBlock block, ProviderCard? card)
+    {
+        _refusal = new AllThreadsRefusal(sentence, block);
+        ProviderIs(card);
         Sentence = sentence;
         AccessibleName = $"{Title}, {MarkName}: {Sentence}, {Project}";
     }

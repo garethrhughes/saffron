@@ -297,14 +297,63 @@ public sealed class AllThreadsViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task A_refusal_is_gone_when_a_provider_changes()
+    public async Task A_refusal_is_gone_when_the_providers_card_shows_its_cause_gone()
     {
+        await ShowAsync();
+        Provider(ProviderConnection.SecretStoreLocked);
         AllThreadsThread row = await RefusedAsync();
 
-        _harness.Ui.Post(() => _harness.Providers.Apply([_harness.Providers.Cards[0] with { Credential = _harness.Providers.Cards[0].Credential with { Label = "API key" } }]));
+        Provider(ProviderConnection.Connected);
 
         _harness.Ui.Run(() => row.Sentence).ShouldBe("Starts when a running thread finishes");
     }
+
+    [Fact]
+    public async Task A_refusal_whose_cause_reaches_the_card_only_afterwards_stays_until_the_card_shows_it_gone()
+    {
+        // The engine refuses, then publishes what it found: the card here still says Connected.
+        AllThreadsThread row = await RefusedAsync();
+
+        Provider(ProviderConnection.Connected);
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
+        Provider(ProviderConnection.SecretStoreLocked);
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
+        Provider(ProviderConnection.SecretStoreLocked);
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
+
+        Provider(ProviderConnection.NotConnected);
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Starts when a running thread finishes");
+    }
+
+    [Fact]
+    public async Task A_refusal_stays_while_a_problem_checked_before_its_cause_hides_it()
+    {
+        await ShowAsync();
+        Provider(ProviderConnection.RuntimeMissing);
+        AllThreadsThread row = await RefusedAsync(SendBlock.RuntimeMissing);
+        string refused = _harness.Ui.Run(() => row.Sentence);
+
+        Provider(ProviderConnection.SecretStoreLocked);
+        _harness.Ui.Run(() => row.Sentence).ShouldBe(refused);
+
+        Provider(ProviderConnection.Connected);
+        _harness.Ui.Run(() => row.Sentence).ShouldBe("Starts when a running thread finishes");
+    }
+
+    [Fact]
+    public async Task A_refusal_no_card_can_show_stays_when_the_provider_changes()
+    {
+        AllThreadsThread row = await RefusedAsync(SendBlock.WorktreeRemoved);
+        string refused = _harness.Ui.Run(() => row.Sentence);
+
+        Provider(ProviderConnection.SecretStoreLocked);
+        Provider(ProviderConnection.Connected);
+
+        _harness.Ui.Run(() => row.Sentence).ShouldBe(refused);
+    }
+
+    private void Provider(ProviderConnection connection) =>
+        _harness.Ui.Post(() => _harness.Providers.Apply([_harness.Providers.Cards[0] with { Connection = connection }]));
 
     [Fact]
     public async Task A_refusal_stays_while_other_threads_change()
@@ -316,13 +365,13 @@ public sealed class AllThreadsViewModelTests : IDisposable
         _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
     }
 
-    private async Task<AllThreadsThread> RefusedAsync()
+    private async Task<AllThreadsThread> RefusedAsync(SendBlock block = SendBlock.SecretStoreLocked)
     {
         await ShowAsync();
-        _harness.World.Threads.StartNowResult = SendBlock.SecretStoreLocked;
+        _harness.World.Threads.StartNowResult = block;
         AllThreadsThread row = Thread(Fixtures.QueuedThread);
         await _harness.Ui.RunAsync(() => row.ActCommand.ExecuteAsync(null));
-        _harness.Ui.Run(() => row.Sentence).ShouldBe("Your keychain is locked.");
+        _harness.Ui.Run(() => row.Sentence).ShouldBe(AllThreadsSentences.ForRefusal(block, _harness.Services.Providers.Words));
         return row;
     }
 

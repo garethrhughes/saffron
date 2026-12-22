@@ -153,12 +153,12 @@ composes `SaffronEngine.RunSettings`.
   compare with the frame's `section`s. A list read from its top stays there when a row comes in first.
 - **Filters:** Needs you holds the failed and stopped threads too, as its group does. Queued shows only under All, which has no filter of its own.
 - **Start now that finds the thread already begun is not a refusal.** A refused Retry or Start now is said in the row's sentence until the
-  thread changes, All threads is shown again or a provider changes, and to a screen reader. A Retry of a thread already working is not one
+  thread changes, All threads is shown again, or the provider's card has shown the cause and shows it gone, and to a screen reader. A Retry of a thread already working is not one
   either, and a refusal that arrives after the row changed is dropped.
-- **A pointer press on Retry or Start now is refused for 400 ms** after its row is placed or moved, by feature 0027's guard, so a double click
+- **A pointer press on Retry or Start now is refused for 400 ms** after its row is put in the list or changes its place in it, by feature 0027's guard, so a double click
   cannot act on the thread that moved into place. The keyboard, Review and Open are not held back.
 - **Focus follows a thread that moves** to the same button of its row; if the thread left, to the Open button of the row now nearest, never its
-  Retry, so a second Enter starts nothing.
+  Retry, so a second Enter starts nothing. It stays where it is if the user moved it, or left the screen, before it could follow.
 - **Nothing is read, and no row is worked on, while another screen or destination is open.** Changes that come together move lines in runs.
 - **Differs from `WsAll`:** a Done row says "Finished" where the frame says "Sent" (the row has no such fact); the side panel draws no
   project as the open one; `Open folder` is drawn, as everywhere.

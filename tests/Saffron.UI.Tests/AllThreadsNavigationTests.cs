@@ -1,4 +1,5 @@
 using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Settings;
@@ -205,7 +206,7 @@ public sealed class AllThreadsNavigationTests
         await harness.World.Workspace.SelectAsync(new ThreadSelected(Fixtures.MainThread), TestContext.Current.CancellationToken);
         await harness.Ui.Until(() => workspace.IsThread);
         AllThreadsThread row = harness.Ui.Run(() => workspace.AllThreads.Rows.Rows.OfType<AllThreadsThread>().First());
-        harness.Ui.Post(() => row.Refuse("Refused."));
+        harness.Ui.Post(() => row.Refuse("Refused.", SendBlock.SecretStoreLocked, harness.Providers.Cards[0] with { Connection = ProviderConnection.SecretStoreLocked }));
 
         harness.Ui.Post(workspace.Dispose);
         harness.Ui.Post(() => harness.Providers.Apply(harness.Providers.Cards));

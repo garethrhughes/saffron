@@ -189,7 +189,11 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
 
     private void OnProvidersChanged()
     {
-        ForgetRefusals();
+        foreach (AllThreadsThread thread in _threads.Values)
+        {
+            thread.ProviderIs(_services.Providers.Default);
+        }
+
         Rebuild();
     }
 
@@ -267,6 +271,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         }
 
         Moving?.Invoke();
+        Dictionary<AllThreadsEntry, double> before = fromTop ? [] : Tops(Rows.Rows);
         List<int> resized = [];
         for (int index = 0; index < target.Count; index++)
         {
@@ -297,12 +302,30 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
             resized.ForEach(Rows.Invalidate);
         }
 
-        foreach (AllThreadsThread thread in target.OfType<AllThreadsThread>())
+        // Another filter's rows may each stand anywhere in the view: they have no place before.
+        foreach ((AllThreadsEntry line, double top) in Tops(target))
         {
-            thread.Placed();
+            if (line is AllThreadsThread thread && (!before.TryGetValue(thread, out double was) || was != top))
+            {
+                thread.Placed();
+            }
         }
 
         Moved?.Invoke();
+    }
+
+    /// <summary>How far each of <paramref name="lines"/> is from the first one's top.</summary>
+    private static Dictionary<AllThreadsEntry, double> Tops(IReadOnlyList<AllThreadsEntry> lines)
+    {
+        Dictionary<AllThreadsEntry, double> tops = new(lines.Count);
+        double top = 0;
+        foreach (AllThreadsEntry line in lines)
+        {
+            tops[line] = top;
+            top += line.Height;
+        }
+
+        return tops;
     }
 
     /// <summary>The runs of <paramref name="lines"/> that are not in <paramref name="kept"/>, first to last.</summary>
@@ -425,7 +448,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
             }
 
             string sentence = AllThreadsSentences.ForRefusal(block, _services.Providers.Words);
-            thread.Refuse(sentence);
+            thread.Refuse(sentence, block, _services.Providers.Default);
             Announced?.Invoke(sentence);
         });
     }

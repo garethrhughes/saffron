@@ -172,7 +172,6 @@ public sealed class GeneralSettingsTests
         harness.Ui.Run(() => (settings.HasGeneral, settings.IsGeneral, settings.IsBuilt)).ShouldBe((false, false, false));
     }
 
-    /// <summary>Settings whose writes can be held or made to fail.</summary>
     [Fact]
     public async Task Settings_reads_general_again_when_it_is_opened_on_it()
     {
@@ -233,6 +232,7 @@ public sealed class GeneralSettingsTests
         });
     }
 
+    /// <summary>Settings whose writes can be held or made to fail.</summary>
     private sealed class HeldSettings : IRunSettings
     {
         private readonly FakeRunSettings _inner = new();

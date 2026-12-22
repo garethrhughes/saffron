@@ -120,12 +120,12 @@ public sealed class AllThreadsPressAndFocusTests : IDisposable
     {
         await ShowAsync();
         List<VisualElement> focused = WatchFocus();
-        RowOf(Second).ActionButton.SetKeyboardFocus(true);
+        TakeFocus(RowOf(Fixtures.StorageMeterThread).ActionButton);
 
-        Work(Second);
+        Work(Fixtures.StorageMeterThread);
         ManualDispatch.Pump();
 
-        focused.ShouldBe([RowOf(Second).ActionButton]);
+        focused.ShouldBe([RowOf(Fixtures.StorageMeterThread).ActionButton]);
     }
 
     [Fact]
@@ -133,12 +133,122 @@ public sealed class AllThreadsPressAndFocusTests : IDisposable
     {
         await ShowAsync();
         List<VisualElement> focused = WatchFocus();
-        RowOf(Fixtures.StorageMeterThread).ActionButton.SetKeyboardFocus(true);
+        TakeFocus(RowOf(Fixtures.StorageMeterThread).ActionButton);
 
         Apply(new AllThreadsRowRemoved(Fixtures.StorageMeterThread));
         ManualDispatch.Pump();
 
         focused.ShouldBe([RowOf(Second).OpenButton]);
+    }
+
+    [Fact]
+    public async Task Rows_that_move_again_before_the_focus_follows_never_give_it_to_another_threads_retry()
+    {
+        await ShowAsync();
+        List<VisualElement> focused = WatchFocus();
+        AllThreadsRow failed = RowOf(Fixtures.StorageMeterThread).Thread!.Row!;
+        TakeFocus(RowOf(Fixtures.StorageMeterThread).ActionButton);
+
+        // The view that drew the thread in its new place goes back to the pool, and out again for Z.
+        Work(Fixtures.StorageMeterThread);
+        ThreadRowView view = RowOf(Fixtures.StorageMeterThread);
+        ThreadId z = new("z");
+        Apply(new AllThreadsRowRemoved(Fixtures.StorageMeterThread), new AllThreadsRowChanged(failed with { Id = z, Title = "Z" }));
+        RowOf(z).ShouldBeSameAs(view);
+        ManualDispatch.Pump();
+
+        focused.ShouldHaveSingleItem().ShouldNotBe(view.ActionButton);
+        ThreadRowView[] rows = [.. ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<ThreadRowView>()];
+        rows.Select(row => row.OpenButton).ShouldContain((ContentButton)focused[0]);
+    }
+
+    [Fact]
+    public async Task Focus_still_follows_when_rows_move_again_after_its_loss_was_said()
+    {
+        await ShowAsync();
+        List<VisualElement> focused = WatchFocus();
+        ContentButton retry = RowOf(Fixtures.StorageMeterThread).ActionButton;
+        TakeFocus(retry);
+
+        Work(Fixtures.StorageMeterThread);
+        retry.SetKeyboardFocus(false);
+        Apply(new AllThreadsRowRemoved(Second));
+        ManualDispatch.Pump();
+
+        focused.ShouldBe([RowOf(Fixtures.StorageMeterThread).ActionButton]);
+    }
+
+    [Fact]
+    public async Task Focus_the_user_moved_before_it_followed_is_left_there()
+    {
+        await ShowAsync();
+        List<VisualElement> focused = WatchFocus();
+        TakeFocus(RowOf(Fixtures.StorageMeterThread).ActionButton);
+
+        Work(Fixtures.StorageMeterThread);
+        Filters()[0].SetKeyboardFocus(true);
+        ManualDispatch.Pump();
+
+        focused.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Focus_does_not_follow_into_a_screen_that_was_left()
+    {
+        await ShowAsync();
+        List<VisualElement> focused = WatchFocus();
+        TakeFocus(RowOf(Fixtures.StorageMeterThread).ActionButton);
+
+        Work(Fixtures.StorageMeterThread);
+        _harness.Ui.Post(_all.Deactivate);
+        ManualDispatch.Pump();
+
+        focused.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_row_that_keeps_its_focus_is_not_asked_to_take_it_again()
+    {
+        await ShowAsync();
+        List<VisualElement> focused = WatchFocus();
+        TakeFocus(RowOf(Second).ActionButton);
+
+        Work(Fixtures.PrintOrderThread);
+        ManualDispatch.Pump();
+
+        ContentButton.KeyboardFocused.ShouldBe(RowOf(Second).ActionButton);
+        focused.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_row_that_did_not_move_takes_a_press_while_others_change_places()
+    {
+        await ShowAsync();
+        AllThreadsRow first = RowOf(Fixtures.WorkflowFileThread).Thread!.Row!;
+        ThreadId other = new("other-working");
+        Apply(new AllThreadsRowChanged(first with { Id = other, Title = "Other", LatestActivity = DateTimeOffset.MinValue }));
+        _harness.Time.Advance(CardPointerGuard.Length);
+        List<object> before = _harness.Ui.Run(() => _all.Rows.Rows.ToList<object>());
+
+        Apply(new AllThreadsRowChanged(first with { Id = other, Title = "Other", LatestActivity = DateTimeOffset.MaxValue }));
+
+        _harness.Ui.Run(() => _all.Rows.Rows.SequenceEqual(before)).ShouldBeFalse();
+        ThreadRowView failed = RowOf(Second);
+        _harness.Ui.Post(failed.ActionButton.Activate);
+        await failed.Thread!.ActCommand.ExecutionTask!;
+        _harness.World.Threads.Retries.Select(retry => retry.Item1).ShouldBe([Second]);
+    }
+
+    [Fact]
+    public async Task Another_filters_rows_take_no_press_at_first_even_where_they_were()
+    {
+        await ShowAsync();
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        // The list may have been scrolled: it opens at its top, so a row in the same place among the lines has moved in the view.
+        _harness.Ui.Post(Filters()[1].ActivateFromKeyboard);
+
+        RowOf(Second).ActionButton.AcceptsPointerPress!().ShouldBeFalse();
     }
 
     [Fact]
@@ -229,6 +339,26 @@ public sealed class AllThreadsPressAndFocusTests : IDisposable
 
     private ContentButton[] Filters() =>
         [.. ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<ContentButton>().Where(button => button.BindingContext is AllThreadsFilterItem)];
+
+    // The keyboard's focus as the platform gives it: a view that is hidden loses it, and that is said a turn later, by when the view may
+    // already be shown again for another row.
+    private static void TakeFocus(ContentButton button)
+    {
+        View row = (View)button.Parent;
+        while (row is not ThreadRowView)
+        {
+            row = (View)row.Parent;
+        }
+
+        row.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(View.IsVisible) && !row.IsVisible)
+            {
+                row.Dispatcher.Dispatch(() => button.SetKeyboardFocus(false));
+            }
+        };
+        button.SetKeyboardFocus(true);
+    }
 
     // What asked the platform for the focus, in order. The request goes to a handler, and a view here has only this one.
     private List<VisualElement> WatchFocus()
