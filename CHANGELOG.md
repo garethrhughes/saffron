@@ -7,6 +7,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Added
 
 - **The assistant knows Saffron's own files.** With no agent chosen it can explain, write and fix agents, skills, workflows and `commands.yml`, and check that Saffron would load them, with the line and reason if not. The check changes nothing. New threads only; the workflow author has it too.
+- **A note with One more round.** When a workflow loop stops and asks, type in the message box and press One more round or Send: the next round's first agent gets your words after its task. Accept as it is and Stop leave them in the box. A loop that begins with a command can now go another round.
 - **Two threads at a time.** A new thread past the limit waits in Queued and starts by itself, oldest first, when one finishes, stops or needs you. Start now begins it at once. Threads queued when you close Saffron stay paused until you press Resume. A message, Retry or answer never waits.
 - **All threads, on one screen.** Press Workspace in the rail while there to see every thread by what it needs: Needs you, Working, Queued, Done, with filters and Review, Retry, Open or Start now. A queued thread says why it waits. Settings, General sets how many run at once and notifications.
 - **Notifications name the thread.** When Saffron isn't in front, a thread that needs you, finishes or fails sends a notification with its short title; click it to open the thread. Until a thread has a name it says "Saffron", never your task's first line. It goes once opened, answered or you quit.

@@ -241,10 +241,22 @@ public static class RunSentences
     public const string FeedbackNeeded = "Write what should change in the message box, then press Request changes.";
 
     /// <summary>
-    /// PLACEHOLDER (DQ-176): the composer's placeholder while a rounds card, or a gate that takes no Request changes, waits:
+    /// PLACEHOLDER (DQ-176): the composer's placeholder while a gate that takes no Request changes waits:
     /// it cannot send until the card is answered (review of stream B, M4).
     /// </summary>
     public const string AnswerTheCardFirst = "Answer the card above first";
+
+    /// <summary>
+    /// Issue #36. PLACEHOLDER (DQ-281): the composer's placeholder while a rounds card waits: sending is <paramref name="round"/>,
+    /// the card's own button (<see cref="OneMoreRound"/> or <see cref="TryAgain"/>), with the text as its note.
+    /// </summary>
+    public static string RoundNotePlaceholder(string round) => $"Add a note to go with {round}";
+
+    /// <summary>
+    /// Issue #36. PLACEHOLDER (DQ-281): the line above the composer once a note is typed there, where the placeholder no longer
+    /// shows: which answer sends it, and what becomes of it with the others.
+    /// </summary>
+    public static string RoundNoteTyped(string round) => $"This goes with {round}. {AcceptAsItIs} and {Stop} leave it here, not sent.";
 
     /// <summary>PLACEHOLDER (DQ-167): the composer's placeholder while a gate waits: sending is Request changes with the text.</summary>
     public const string GateNotePlaceholder = "Say what should change";

@@ -509,11 +509,13 @@ public sealed record HandoffPayload(string From, string To);
 /// <remarks>
 /// Feature 0028, AC-5: <c>held</c> when the step at the cursor ran and said it is blocked, outside any loop. Feature 0034,
 /// AC-8: <c>finder</c> when the frames count Saffron's <c>command-finder</c> step first, and with <c>baseline</c> the check
-/// before the change after it, skipped when it found none.
+/// before the change after it, skipped when it found none. Issue #36 (ADR 0069, amendment 5): <c>notes</c>, the seqs of the user's
+/// messages the next agent step to run is sent after what it is given, until that step completes, and <c>notes_given</c> once its
+/// session holds them. Never their text.
 /// </remarks>
 public sealed record WorkflowCursor(
     IReadOnlyList<int>? Path = null, IReadOnlyList<int>? Last = null, IReadOnlyList<CursorFrame>? Frames = null, IReadOnlyList<CursorFrame>? LastRan = null,
-    bool? Baseline = null, bool? Held = null, bool? Finder = null);
+    bool? Baseline = null, bool? Held = null, bool? Finder = null, IReadOnlyList<long>? Notes = null, bool? NotesGiven = null);
 
 /// <summary>One frame of a cursor or a path as stored: <c>i</c>, and <c>round</c> or <c>branch</c> (<c>then</c>, <c>else</c>) when the cursor is inside the block.</summary>
 public sealed record CursorFrame(int I, int? Round = null, string? Branch = null);

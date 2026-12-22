@@ -188,7 +188,12 @@ public interface IThreadService
     /// that question, or with the provider's block when a step would run. <see cref="SendBlock.NotSaved"/> when the store
     /// refused the answer: nothing changed, and the thread still waits for it.
     /// </summary>
-    Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, CancellationToken cancellationToken);
+    /// <param name="note">
+    /// With One more round (issue #36): the user's own words for the round, stored as their message in the answer's write and sent
+    /// to the round's first agent step after what the step is given. Null, or white space only, is no note; the other answers
+    /// ignore it.
+    /// </param>
+    Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken);
 
     /// <summary>
     /// Answers the gate whose <c>request</c> is <paramref name="requestSeq"/> (feature 0016, section 5): one of its words,

@@ -15,13 +15,16 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, CancellationToken cancellationToken)
+    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ThreadEntry? entry = catalog.Find(thread);
+
+        // Issue #36: only One more round takes a note.
+        string? message = answer == RoundsAnswer.OneMoreRound && !string.IsNullOrWhiteSpace(note) ? note : null;
         return entry is null
             ? Task.FromResult(SendBlock.ThreadBusy)
-            : Task.Run(() => ResumeRoundsAsync(entry, answer, RoundsCaller.Answer, requestSeq, message: null, origin: null, note: null, cancellationToken), cancellationToken);
+            : Task.Run(() => ResumeRoundsAsync(entry, answer, RoundsCaller.Answer, requestSeq, message, origin: null, cancellationToken), cancellationToken);
     }
 
     /// <summary>Who moves a thread whose loop ran out of rounds.</summary>
@@ -73,13 +76,15 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// Moves a thread whose loop ran out of rounds (feature 0016, section 4). An answer is written as a <c>decision</c>; a
-    /// Retry or a message runs one more round, stored as the user's message (<paramref name="message"/>) and sent after the
-    /// step's own. The walk's conditions, skips and cursor go in the same command as the step's start or the new state. Memory
-    /// is shown, and the step run, only once the store holds the command; a command the store refuses puts memory back as it
-    /// was and the failure goes back to the caller, as an approval's answer does (review of stream A, Major 1).
+    /// Retry or a message runs one more round. The user's words (<paramref name="message"/>), with any of the three, are stored as
+    /// their message in the same command, and the cursor names them until the round's first agent step has completed: that step is
+    /// sent them after what it is given (issue #36). The walk's conditions, skips and cursor go in the same command as the
+    /// step's start or the new state. Memory is shown, and the step run, only once the store holds the command; a command the
+    /// store refuses puts memory back as it was and the failure goes back to the caller, as an approval's answer does (review of
+    /// stream A, Major 1).
     /// </summary>
     private async Task<SendBlock> ResumeRoundsAsync(
-        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, string? note, CancellationToken cancellationToken)
+        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, CancellationToken cancellationToken)
     {
         // Stop runs nothing, so the provider is not checked for it.
         (RuntimeApproval? approval, SendBlock block) = answer == RoundsAnswer.Stop
@@ -124,7 +129,7 @@ internal sealed partial class ThreadEngine
                 List<WriteOp> ops = [];
                 if (caller == RoundsCaller.Answer)
                 {
-                    DecisionPayload decision = new(CallId: null, requestSeq, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: 0, Note: null, WorkflowDecisions.RoundsExhausted);
+                    DecisionPayload decision = new(CallId: null, requestSeq, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: message?.Length ?? 0, Note: null, WorkflowDecisions.RoundsExhausted);
                     ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId: null)));
                 }
 
@@ -138,6 +143,19 @@ internal sealed partial class ThreadEngine
                 else
                 {
                     workflow.Apply(walk, returned: null);
+                    if (message is not null)
+                    {
+                        bool retried = origin == MessageOrigins.Retry;
+                        MessagePayload words = new(MessageRoles.User, message, Origin: origin, Note: retried ? message : null);
+                        StoredEvent said = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(words, EventJson.Default.MessagePayload), stepExecutionId: null);
+                        ops.Add(new AppendEvent(said));
+                        shown.Add(retried ? new UserMessageItem(said.Seq, message, IsRetry: true, said.At) : new UserMessageItem(said.Seq, message));
+                        if (!string.IsNullOrWhiteSpace(message))
+                        {
+                            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(said.Seq, message)], false);
+                        }
+                    }
+
                     if (walk.Stop == WalkStop.Step)
                     {
                         turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
@@ -146,17 +164,14 @@ internal sealed partial class ThreadEngine
                         entry.Reason = ThreadStateReason.None;
                         PrepareStep(entry, begins: true, ops);
                         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                        string composed = workflow.Compose();
-                        sent = string.IsNullOrEmpty(message) ? composed : composed + "\n\n" + message;
-                        long userSeq = entry.NextSeq;
-                        (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, message, from, ops, origin, note, given: sent.Length, walked: walk);
+                        sent = workflow.ToSend();
+                        (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length, walked: walk);
                         ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-                        if (message is not null)
+                        if (workflow.Running is not null)
                         {
-                            shown.Add(origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, message));
+                            // A run or report step has no header; the last agent step's is shown already.
+                            shown.Add(workflow.Header!);
                         }
-
-                        shown.Add(workflow.Header!);
                     }
                     else
                     {

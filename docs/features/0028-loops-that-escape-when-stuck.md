@@ -392,3 +392,11 @@ For the designer's note, each a placeholder until answered:
   baseline: " and one of "the run may have been cut short", "its output was too long to keep whole", "its failing tests couldn't all be read",
   "the baseline has no result", "the baseline's failing tests couldn't all be read", "fewer test suites than the baseline",
   "fewer tests than the baseline".
+- DQ-281 (issue #36): the note at a rounds card. The composer's placeholder: "Add a note to go with One more round" ("Try again" outside a
+  loop). The line above it once something is typed: "This goes with One more round. Accept as it is and Stop leave it here, not sent." No
+  frame draws the composer under a rounds card with a note in it; it is built with the existing composer and its line.
+
+## Amended by ADR 0069, amendment 5 (issue #36)
+
+One more round takes an optional note, sent to the round's first agent step
+([amendment 5](../decisions/0069-workflow-loops-escape-when-stuck.md)). Tests: `RoundNoteTests`, `QuestionCardTests`.

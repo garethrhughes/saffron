@@ -93,6 +93,79 @@ public sealed class WorkspaceViewModelTests
         harness.Ui.Run(() => workspace.NewThread!.Source).ShouldBe(new ScratchpadSource());
     }
 
+    // --- issue #73: the Workspace owns the view it shows, and one hand lets go of it, once
+
+    [Fact]
+    public void A_quit_while_another_thread_is_being_shown_lets_go_of_the_open_one_once_and_opens_no_other()
+    {
+        // A signal's quit is not on the UI thread, so it can come while a selection is being shown. The order is made here: the old
+        // view is being let go of, and the Workspace still names it, when the quit comes on another thread.
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        WorkspaceViewModel workspace = Create(harness);
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
+        harness.Keyboard.Listening(ThreadViewModel.EventsChord).ShouldBe(1);
+        bool quit = false;
+        harness.Keyboard.Changing = (chord, registers) =>
+        {
+            if (chord == ThreadViewModel.EventsChord && !registers && !quit)
+            {
+                quit = true;
+                Task.Run(workspace.Dispose, TestContext.Current.CancellationToken).Wait(TestDispatcher.Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
+            }
+        };
+
+        harness.Ui.Post(() => workspace.Apply(Select(new ThreadSelected(Fixtures.OutlineThread))));
+
+        quit.ShouldBeTrue();
+        harness.Ui.Run(() => workspace.OpenThread?.Id).ShouldNotBe(Fixtures.OutlineThread);
+        harness.Keyboard.Listening(ThreadViewModel.EventsChord).ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_quit_while_the_next_view_is_being_made_shows_it_not()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        WorkspaceViewModel workspace = Create(harness);
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
+        bool quit = false;
+        harness.Keyboard.Describing = _ =>
+        {
+            if (!quit)
+            {
+                quit = true;
+                Task.Run(workspace.Dispose, TestContext.Current.CancellationToken).Wait(TestDispatcher.Patience, TestContext.Current.CancellationToken).ShouldBeTrue();
+            }
+        };
+
+        harness.Ui.Post(() => workspace.Apply(Select(new ThreadSelected(Fixtures.OutlineThread))));
+
+        quit.ShouldBeTrue();
+        harness.Ui.Run(() => workspace.OpenThread?.Id).ShouldNotBe(Fixtures.OutlineThread);
+        harness.Keyboard.Listening(ThreadViewModel.EventsChord).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_selection_after_the_quit_shows_nothing_and_a_second_quit_does_nothing(bool newThread)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        WorkspaceViewModel workspace = Create(harness);
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
+        object? open = harness.Ui.Run(() => workspace.Current);
+        harness.Ui.Post(workspace.Dispose);
+
+        harness.Ui.Post(() => workspace.Apply(Select(newThread ? new NewThreadSelected(new ScratchpadSource()) : new ThreadSelected(Fixtures.OutlineThread))));
+        harness.Ui.Post(() => workspace.Apply(Select(new AllThreadsSelected())));
+        harness.Ui.Post(workspace.Dispose);
+
+        harness.Ui.Run(() => workspace.Current).ShouldBeSameAs(open);
+        harness.Ui.Run(() => workspace.AllThreads.IsShown).ShouldBeFalse();
+        harness.Keyboard.Listening(ThreadViewModel.EventsChord).ShouldBe(0);
+    }
+
+    private static WorkspaceDeltaBatch Select(WorkspaceSelection selection) => new([new SelectionChanged(selection)]);
+
     [Fact]
     public void A_batch_that_leaves_the_selection_alone_keeps_the_open_thread()
     {

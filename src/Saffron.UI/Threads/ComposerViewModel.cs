@@ -50,6 +50,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     public string Placeholder => IsNewThreadForm ? "What should the agent do?"
         : IsAnswerFirst ? RunSentences.AnswerTheCardFirst
         : IsGateNote ? RunSentences.GateNotePlaceholder
+        : RoundNoteFor is string round ? RunSentences.RoundNotePlaceholder(round)
         : IsAwaitingApproval ? RunSentences.ApprovalNotePlaceholder
         : IsRetryNote ? RunSentences.RetryNotePlaceholder
         : "Reply to the agent";
@@ -74,7 +75,15 @@ public sealed partial class ComposerViewModel : ObservableObject
     public partial bool IsGateNote { get; set; }
 
     /// <summary>
-    /// A rounds card, or a gate that takes no Request changes, waits (review of stream B, M4): nothing the composer sends
+    /// A rounds card waits (issue #36): the label of its button for another round, which sending is, with the text as its note.
+    /// Null for none.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Placeholder), nameof(BlockSentence), nameof(HasBlockSentence))]
+    public partial string? RoundNoteFor { get; set; }
+
+    /// <summary>
+    /// A gate that takes no Request changes waits (review of stream B, M4): nothing the composer sends
     /// would answer it, so it cannot send until the card is answered (DQ-176).
     /// </summary>
     [ObservableProperty]
@@ -203,10 +212,12 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// <summary>The one line above a blocked composer, or empty. A missing project's sentence (DQ-51) and the first-run card (DQ-15) say it instead.</summary>
     /// <remarks>
     /// Re-review of stream B, Minor 4: while a card waits that a message cannot answer, a typed draft hides the placeholder
-    /// that says so, so the line says it instead (empty without a draft, where the placeholder shows).
+    /// that says so, so the line says it instead (empty without a draft, where the placeholder shows). Issue #36: so does a note
+    /// typed at a rounds card, whose placeholder says which answer it goes with.
     /// </remarks>
     public string BlockSentence => IsProjectMissing || ShowsFirstRunCard ? string.Empty
         : IsAnswerFirst ? (string.IsNullOrWhiteSpace(Text) ? string.Empty : RunSentences.AnswerTheCardFirst)
+        : RoundNoteFor is string round && !string.IsNullOrWhiteSpace(Text) ? RunSentences.RoundNoteTyped(round)
         : Block == SendBlock.Queued ? RunSentences.ForQueuedThread(QueueBlock, _providers.Words)
         : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
 

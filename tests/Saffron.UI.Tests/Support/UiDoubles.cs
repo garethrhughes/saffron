@@ -169,8 +169,12 @@ public sealed class TestKeyboard : IKeyboardService
     private readonly Lock _gate = new();
     private readonly List<(KeyChord Chord, Func<bool> Handler)> _handlers = [];
 
+    /// <summary>Called on the thread that registers or lets go of a chord, before it takes effect: a moment inside a view's making or its disposal.</summary>
+    public Action<KeyChord, bool>? Changing { get; set; }
+
     public IDisposable Register(KeyChord chord, Func<bool> handler)
     {
+        Changing?.Invoke(chord, true);
         (KeyChord, Func<bool>) entry = (chord, handler);
         lock (_gate)
         {
@@ -179,6 +183,7 @@ public sealed class TestKeyboard : IKeyboardService
 
         return new Registration(() =>
         {
+            Changing?.Invoke(chord, false);
             lock (_gate)
             {
                 _handlers.Remove(entry);
@@ -186,7 +191,14 @@ public sealed class TestKeyboard : IKeyboardService
         });
     }
 
-    public string Describe(KeyChord chord) => chord.Modifiers == KeyModifiers.None ? chord.Key : $"{chord.Modifiers} {chord.Key}";
+    /// <summary>Called on the thread that asks for a chord's words, as a view does while it is made.</summary>
+    public Action<KeyChord>? Describing { get; set; }
+
+    public string Describe(KeyChord chord)
+    {
+        Describing?.Invoke(chord);
+        return chord.Modifiers == KeyModifiers.None ? chord.Key : $"{chord.Modifiers} {chord.Key}";
+    }
 
     /// <summary>How many handlers listen for <paramref name="chord"/> now.</summary>
     public int Listening(KeyChord chord)

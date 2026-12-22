@@ -155,13 +155,16 @@ public sealed class RoundsCardRow : QuestionCardRow
             : [];
         SetButtons(
         [
-            (nameof(RoundsAnswer.OneMoreRound), card.OutsideLoop ? RunSentences.TryAgain : RunSentences.OneMoreRound, QuestionButtonLook.Primary),
+            (nameof(RoundsAnswer.OneMoreRound), NextRoundLabel, QuestionButtonLook.Primary),
             (nameof(RoundsAnswer.Accept), RunSentences.AcceptAsItIs, QuestionButtonLook.Raised),
             (nameof(RoundsAnswer.Stop), RunSentences.Stop, QuestionButtonLook.Raised),
         ]);
     }
 
     public RoundsCard Card { get; }
+
+    /// <summary>The label of the button for another round, whose note the composer takes (issue #36).</summary>
+    public string NextRoundLabel => Card.OutsideLoop ? RunSentences.TryAgain : RunSentences.OneMoreRound;
 
     /// <summary>The name the blocked agent's words are drawn under: the field it returned them in.</summary>
     public const string BlockedFieldName = "blocked";

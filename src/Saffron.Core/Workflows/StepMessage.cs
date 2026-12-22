@@ -12,7 +12,8 @@ namespace Saffron.Core.Workflows;
 /// </summary>
 /// <remarks>
 /// The task comes last (re-review of 4a's second round, infosec NF-1) so that nothing in it, a fence or an HTML block it
-/// leaves open, can hold the message's own layout: nothing of the layout follows it. The task is never parsed.
+/// leaves open, can hold the message's own layout: nothing of the layout follows it. The task is never parsed. What is composed
+/// here ends with it; the user's own notes for a loop's next round may follow (issue #36; ADR 0069, amendment 5), never layout.
 /// </remarks>
 public static class StepMessage
 {

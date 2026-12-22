@@ -320,7 +320,7 @@ public sealed class FeatureCycleRunTests : IAsyncDisposable
             else if (acceptAtRoundLimit && view.Rounds is { } rounds && rounds.RequestSeq > answered)
             {
                 answered = rounds.RequestSeq;
-                (await Threads.AnswerRoundsAsync(thread, rounds.RequestSeq, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.None);
+                (await Threads.AnswerRoundsAsync(thread, rounds.RequestSeq, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
             }
             else
             {

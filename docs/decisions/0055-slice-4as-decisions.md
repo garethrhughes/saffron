@@ -45,7 +45,8 @@ Each decision below names the option not taken, in brackets.
    "## Your task" and the task, **last** (infosec NF-1). Nothing of the layout follows the task, so markup the task
    leaves open holds nothing, and the task is never parsed. With no values, the task alone. The composed message is not
    stored; `step_started` keeps only its size. (Not taken: the task first with its fence closed, which needed reading
-   the task as CommonMark and was beaten by infosec's cases.)
+   the task as CommonMark and was beaten by infosec's cases.) Since issue #36 the user's own notes for a loop's next round may
+   follow the task ([0069](0069-workflow-loops-escape-when-stuck.md), amendment 5); still nothing of the layout does.
 6. **Cuts.** Each value at 64 KiB, the message at 256 KiB, in UTF-16 characters, never splitting a surrogate pair. The
    values are cut before the task; a task too long to follow its values is sent alone.
 7. **The handoff is one store write**: the step's end, the `handoff` event, the advanced cursor and the next step's
