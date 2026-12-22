@@ -80,7 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **Other repositories in a project are protected too.** A command can no longer change the git folder of a repository inside the project folder, or read remote addresses from git settings; one it makes itself still works. A folder where a `.git` is a link runs no commands; the row says where.
+- **Other repositories in a project are protected too.** A command can no longer change the git folder of a repository inside the project folder, or read the passwords git keeps with addresses; one it makes itself still works. A folder where a `.git` is a link runs no commands; the row says where.
 - **The network check no longer gets in another command's way.** While Saffron first checked its sandbox for a network run, another thread's command could be refused with "Commands can't run on this machine". Now it runs, and a refusal over another program's socket says other commands may still run.
 - **Commands start when another program closes a socket.** If one closed as a command started, it could be refused with "Commands can't run on this machine", sometimes until Saffron was restarted. Now it starts. A sandbox check that runs out of time on a busy computer says so and runs again later.
 - **A switch you turn off is off at once.** Commit or Push pressed right after turning off "Open a pull request" could still open one, and a switch that couldn't be saved showed on again. Now the button follows at once, and a failed save is said. A message draft stops when the thread starts work.

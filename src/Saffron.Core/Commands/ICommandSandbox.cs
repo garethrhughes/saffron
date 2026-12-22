@@ -62,7 +62,11 @@ public sealed record SandboxPolicy(
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
-public sealed record SandboxFile(string Path, string Content);
+public sealed record SandboxFile(string Path, string Content)
+{
+    /// <summary>The content in place of <see cref="Content"/>, for a file that need not be UTF-8 text.</summary>
+    public ReadOnlyMemory<byte>? Bytes { get; init; }
+}
 
 /// <summary>
 /// Runs one program in a sandbox (proposal 0002, section 4; ADR 0038). One implementation per platform, in

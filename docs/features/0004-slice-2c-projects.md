@@ -569,7 +569,9 @@ public sealed record FolderPolicy(string WorkingDirectory, FolderKind Kind, IRea
   `.git/config`, Glob `.git/**` the whole git dir, Grep with `path: .git` read it): the verdict also reads a Glob or
   Grep pattern that names a `.git` part, and the listing check gains "a path in a git folder": a Glob or Grep result
   naming one is refused as `Repository`. Adapter tests from `project-glob-lists-git-config.jsonl` and
-  `project-grep-in-git-folder.jsonl`.
+  `project-grep-in-git-folder.jsonl`. **2026-12-23 ([ADR 0081](../decisions/0081-git-folders-in-the-working-folder-are-read-only.md),
+  points 7 and 9):** also a path in a git folder with no `.git` in its name, a Grep whose `glob` brings git folders back into the search, and
+  a Grep above a bare repository that holds a credential.
 - **Protected (writes)** by kind:
 
   | Kind | Protected for Edit and Write |

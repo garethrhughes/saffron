@@ -385,14 +385,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             work, resolved.ReadOnlyInside, [.. resolved.Hidden.Where(folder => !BwrapArguments.IsInside(work, folder)), .. maskedFolders], [.. resolved.Files.Select(file => file.Path)]);
         List<string> sockets = SocketsSeen(resolved, toolchains, maskedFolders, maskedFiles, shared, git, cancellationToken);
         using HeldGitFolders held = HeldGitFolders.Open(work, git.Folders());
-        if (held.Folders.Count + held.Above.Count + git.Settings.Count > GitFolderSearch.MostMounts)
+        IReadOnlyList<SandboxFile> reflogs = git.Reflogs;
+        IReadOnlyList<string> emptied = git.EmptiedFolders;
+        if (held.Folders.Count + held.Above.Count + git.Settings.Count + reflogs.Count + emptied.Count > GitFolderSearch.MostMounts)
         {
             throw new SandboxStartException(SandboxReasons.TooManyGitFolders);
         }
 
-        GitFoldersFound(logger, held.Folders.Count, git.Settings.Count);
+        GitFoldersFound(logger, held.Folders.Count, git.Settings.Count, reflogs.Count, emptied.Count);
         GitFoldersHeld?.Invoke();
-        resolved = resolved with { Files = [.. resolved.Files, .. git.Settings] };
+        resolved = resolved with { Files = [.. resolved.Files, .. git.Settings, .. reflogs] };
         if (sockets.Count > 0)
         {
             SocketsCovered(logger, sockets.Count);
@@ -425,7 +427,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         {
             foreach (SandboxFile file in resolved.Files)
             {
-                files.Add(SeccompProgram.Sealed("saffron-file", System.Text.Encoding.UTF8.GetBytes(file.Content)));
+                files.Add(SeccompProgram.Sealed("saffron-file", file.Bytes?.ToArray() ?? System.Text.Encoding.UTF8.GetBytes(file.Content)));
             }
 
             // Each credential file a shown folder holds, and each host socket a command could see: an empty, sealed file of
@@ -440,6 +442,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             {
                 Pinned = [.. mounts.Pinned.Concat(held.Above).Distinct(StringComparer.Ordinal).OrderBy(path => path.Count(character => character == '/')).ThenBy(path => path, StringComparer.Ordinal)],
                 GitFolders = held.Folders,
+                MaskedFolders = [.. mounts.MaskedFolders, .. emptied],
                 Held = BindsDescriptors ? held.Descriptors : new Dictionary<string, int>(),
                 MaskedFiles = [.. maskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
                 CoveredSockets = [.. sockets.Select((path, index) => new MaskedFile(path, (int)masks[maskedFiles.Count + index].DangerousGetHandle()))],
@@ -619,14 +622,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
     }
 
+    private static readonly string[] KeptInGitFolder = ["modules", "worktrees", "logs"];
+
     /// <summary>
     /// ADR 0081: where a git folder shown read-only outside the working folder keeps other repositories, which are walked for
-    /// their settings: a worktree thread's main repository has its submodules in <c>modules</c>, and those a worktree made in
-    /// <c>worktrees</c>. Only a real folder the command is shown.
+    /// their settings and reflogs: a worktree thread's main repository has its submodules in <c>modules</c>, and its worktrees, with
+    /// the submodules made in them, in <c>worktrees</c>; and its own <c>logs</c>. Only a real folder the command is shown.
     /// </summary>
     private static List<string> KeptOutside(SandboxPolicy resolved, IReadOnlyList<string> mounts) =>
         [.. resolved.ReadOnlyInside.Where(folder => !BwrapArguments.IsInside(folder, resolved.WorkingDirectory))
-            .SelectMany(folder => new[] { Path.Combine(folder, "modules"), Path.Combine(folder, "worktrees") })
+            .SelectMany(folder => KeptInGitFolder.Select(name => Path.Combine(folder, name)))
             .Where(folder => new DirectoryInfo(folder) is { Exists: true, LinkTarget: null } && HostSockets.SeenAt(mounts, folder).Contains(folder, StringComparer.Ordinal))];
 
     /// <summary>
@@ -1105,8 +1110,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private static partial void SharedFoldersWalked(ILogger logger, int entries, long milliseconds);
 
     // ADR 0081: the counts only, never a path.
-    [LoggerMessage(EventId = 7005, Level = LogLevel.Debug, Message = "Git folders bound read-only in a command: {Count}; settings files laid over: {Settings}")]
-    private static partial void GitFoldersFound(ILogger logger, int count, int settings);
+    [LoggerMessage(EventId = 7005, Level = LogLevel.Debug, Message = "Git folders bound read-only in a command: {Count}; settings files laid over: {Settings}; reflogs laid over: {Reflogs}; reflog folders shown empty: {Emptied}")]
+    private static partial void GitFoldersFound(ILogger logger, int count, int settings, int reflogs, int emptied);
 
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);

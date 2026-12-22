@@ -59,6 +59,9 @@ internal static unsafe partial class Posix
     private const int AccessDenied = 13;
     private const int Interrupted = 4;
 
+    /// <summary>How much a file may grow between its size being asked and its being read.</summary>
+    private const int GrownBy = 64 * 1024;
+
     private const int NetlinkFamily = 16;
     private const int RawSocket = 3;
     private const int CloseOnExecSocket = 0x80000;
@@ -278,8 +281,9 @@ internal static unsafe partial class Posix
                 return null;
             }
 
-            // Read to the end, never past one byte over the limit: a file that grew since is refused as too large.
-            byte[] content = new byte[largest + 1];
+            // Read to the end, never past one byte over the limit or far past the size it had: a file that grew since by more
+            // is refused as too large.
+            byte[] content = new byte[Math.Min((long)largest, (long)buffer.Size + GrownBy) + 1];
             int total = 0;
             fixed (byte* start = content)
             {
@@ -300,7 +304,70 @@ internal static unsafe partial class Posix
                 }
             }
 
-            return total > largest ? null : content[..total];
+            return total == content.Length ? null : content[..total];
+        }
+        finally
+        {
+            _ = close(descriptor);
+        }
+    }
+
+    /// <summary>
+    /// Whether the regular file <paramref name="name"/> in the folder open at <paramref name="folder"/> holds <paramref name="sought"/>,
+    /// read piece by piece through <paramref name="buffer"/> to its end or past <paramref name="most"/> bytes, with how many were
+    /// read; null when it cannot be read. Opened as <see cref="ReadRegularFileAt"/> opens one.
+    /// </summary>
+    public static bool? Holds(int folder, byte[] name, ReadOnlySpan<byte> sought, byte[] buffer, long most, out long total)
+    {
+        total = 0;
+        int descriptor;
+        fixed (byte* bytes = Terminated(name))
+        {
+            descriptor = openat(folder, bytes, ReadOnly | NoFollow | CloseOnExec | NonBlocking, 0);
+        }
+
+        if (descriptor < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            // The end of each piece goes before the next: what is sought may lie across them.
+            int kept = 0;
+            fixed (byte* start = buffer)
+            {
+                while (total <= most)
+                {
+                    nint got = read(descriptor, start + kept, (nuint)(buffer.Length - kept));
+                    if (got < 0)
+                    {
+                        if (Marshal.GetLastPInvokeError() == Interrupted)
+                        {
+                            continue;
+                        }
+
+                        return null;
+                    }
+
+                    if (got == 0)
+                    {
+                        return false;
+                    }
+
+                    total += got;
+                    Span<byte> piece = buffer.AsSpan(0, kept + (int)got);
+                    if (piece.IndexOf(sought) >= 0)
+                    {
+                        return true;
+                    }
+
+                    kept = Math.Min(sought.Length - 1, piece.Length);
+                    piece[^kept..].CopyTo(buffer);
+                }
+            }
+
+            return false;
         }
         finally
         {

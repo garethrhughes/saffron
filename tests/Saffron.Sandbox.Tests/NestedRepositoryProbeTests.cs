@@ -394,7 +394,7 @@ public sealed class NestedRepositoryProbeTests : IDisposable
 
     private IReadOnlyList<string> Found(int most)
     {
-        GitFolderSearch search = new(_rig.Work, [], [], [], most);
+        GitFolderSearch search = new(_rig.Work, [], [], [], new GitFolderLimits { MostFolders = most });
         SocketWalk.Walk([_rig.Work], git: search);
         return search.Folders();
     }

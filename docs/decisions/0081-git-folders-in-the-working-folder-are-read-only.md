@@ -45,7 +45,7 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    A folder swapped for a link meanwhile is not followed, and the sandbox is started again from a new look (0080). bwrap older than 0.10.0
    has no such option and mounts by path, with the gap R-065 already records for every other bind.
 4. **It fails closed.** The command is refused when a `.git` is a link, when a `.git` file cannot be read or leads through a link in the
-   working folder, when a path is not plain text, and past 500 git folders (or 1,800 mounts for them in all).
+   working folder, when a path is not plain text, and past 500 git folders or 1,800 mounts for git in all.
 5. **A repository's settings are shown only as git needs them, in every kind of thread**: its own, in a My checkout and in a subfolder
    project as in a worktree; those of every repository in the folders the walk covers, submodules' included; and those kept in the thread's
    git folder when it is outside the working folder, for which its `modules` and `worktrees` are walked too, within the same limits: a
@@ -59,16 +59,33 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    500). The file tools still work." The agents' preamble says that no git folder already in the working folder can be written.
 7. **The file tools refuse a git folder that has no `.git` in its path**: a path at or below a folder of the working folder that holds `HEAD`
    and either `objects` and `refs` or a `commondir`, which is all git accepts as one, whether it stands alone or a `.git` file names it.
-   Reads too, as for `.git`, and in the same words. A search of a folder above one is not refused, nor ends the turn, for listing it.
+   Reads too, as for `.git`, and in the same words. A Glob, or a Grep that lists names, of a folder above one is not refused, nor ends the
+   turn.
+8. **A reflog is shown without the user name and password of any address in it.** `git pull <address>` writes the address whole to
+   `logs/HEAD` and `logs/refs/heads/<branch>`. Each reflog of every repository in point 5, linked worktrees' included, is looked through
+   before each command, 64 KiB at a time. One with such an address, whatever its scheme, is laid over read-only with a copy that lacks only
+   what stands before the `@`, in the message part of its lines; ids, names, times and the number of lines are the same, so `git reflog`,
+   `HEAD@{1}` and `git stash list` work. No other reflog is laid over. One that cannot be read, or is larger than 16 MiB, is shown empty.
+   Past 20,000 reflogs, 256 MiB of them, or 200 laid over, and where a reflog's name is not plain text, the repository's whole `logs` folder
+   is shown empty. The command is not refused for any of this.
+9. **A Grep does not search git folders.** The CLI's search passes `.git` folders over, but hands the call's `glob` to ripgrep after its own
+   rule, and the last match decides: `*`, `**/*` and `src/**` brought them back (seen with CLI 2.1.355). A Grep whose `glob` can match a
+   folder named `.git` is refused as a path in one is, unless it is a single glob that names a folder by its place (`src/*`), which matches
+   no file in a git folder. And a Grep of a folder that holds a bare repository, whose files are searched as any others, is refused when that
+   repository's `config` or reflogs hold a user name, a password or an `extraHeader`. One without is a project's own to search.
 
 ## Cost
 
-Measured on 2026-12-23, on a busy machine. The search adds about 50 ms to a walk of 414,686 entries that takes about 860 ms (6%). bwrap
-takes longer over each mount than the last, so the mounts cost more than the search. A whole command, median of 5:
+Measured on 2026-12-23, on a busy machine. The search adds about 130 ms to a walk of 414,851 entries that takes about 900 ms (the main
+checkout: 123 git folders; medians of 6), reflogs included. bwrap takes longer over each mount than the last, so the mounts cost more than
+the search. A whole command, median of 5, with a reflog laid over in each of the first 15:
 
-| Repositories in the folder | 0 | 1 | 15 | 50 | 100 | 200 | 500 |
-|---|---|---|---|---|---|---|---|
-| Time | 13 ms | 13 ms | 33 ms | 104 ms | 267 ms | 824 ms | 4.3 s |
+| Repositories in the folder | 0 | 15 | 100 | 200 | 300 | 445 |
+|---|---|---|---|---|---|---|
+| Side by side | 11 ms | 36 ms | 0.3 s | 0.9 to 1.4 s | 1.7 s | 3.4 s |
+| Each in a folder of its own | | 42 ms | | | | 5.9 s |
+
+A Grep first looks for bare repositories in its folder: 16 ms in a worktree of this repository, 0.9 s in the main checkout.
 
 ## Consequences
 
@@ -87,12 +104,22 @@ takes longer over each mount than the last, so the mounts cost more than the sea
 - An agent can no longer read or edit a bare repository a project keeps as a test fixture with its file tools; a command can read it.
 - **What is left, to write** (R-034): a repository planted in a folder that had none; a hooks folder in the tree that a nested repository's
   settings name, or that its `.git/hooks` is a link to.
-- **What is left, to read** (R-054): only `config` is filtered. A `config.worktree`, a `config` that is itself a link, a file the settings
-  include and a backup of `config` are shown as they are, and so is every other file of a git folder. Checked with git 2.53.0 and an address
-  holding a token: `clone`, `fetch` and `pull` take the token out of what they write to `FETCH_HEAD`, the merge message and a clone's reflog,
-  but **`git pull <address>` writes the whole address, token included, to the reflog** (`logs/HEAD` and `logs/refs/heads/<branch>`), for a
-  fast-forward, a merge and a rebase. A pull by a remote's name does not. A file-tool
-  search from a folder above a bare repository reads its files.
+- An agent's Grep with `glob: "**/*"` or `"src/**"` is refused, whether or not a git folder is there; without the `glob`, or with a file's
+  ending, it runs.
+- **What is left, to read** (R-054):
+  - **A copy lasts until the user's own git replaces the file it covers.** Git writes a new `config` beside the old and renames it (`git
+    config`, `git remote add`, a branch that tracks, `push -u`), and a reflog so when it expires or drops entries. The kernel then takes the cover
+    away, and a command that is running sees the new file whole until it ends (checked with bwrap 0.11.1 and git 2.53.0). This has held of
+    a worktree's `config` since 2026-12-03. A pull only adds to a reflog: the copy stays, and is old for that command at most. But a reflog
+    that had no such address when the command started is not covered, and one added to it meanwhile can be read.
+  - Files shown as they are: `config.worktree`; a `config`, a reflog or a `logs` folder that is a link; a file the settings include; a
+    backup of `config`; a credential store a user keeps in the git folder; the reflogs of a repository in git's `reftable` format, which is not
+    git's default; an `lfs` folder (not checked: git-lfs is not on this machine).
+  - Only what stands before the `@` is taken out of a reflog, not a token in an address's query.
+  - Checked with git 2.53.0 and an address holding a token: `clone`, `fetch`, `pull` (merge, rebase, squash; done, or stopped at a conflict),
+    `push`, `gc`, `pack-refs`, and a remote added, renamed and removed. Only `config` and the reflogs kept the token: not `FETCH_HEAD`, `ORIG_HEAD`,
+    `MERGE_MSG`, `SQUASH_MSG`, `packed-refs` or the files of a rebase. Git writes no `remotes/`, `branches/` or backup of `config` today.
+    `git submodule add <address>` writes it to `.gitmodules`, which is the project's file.
 
 ## Related Decisions
 

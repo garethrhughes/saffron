@@ -259,6 +259,80 @@ public sealed class FolderPolicyTests
         }
     }
 
+    [Theory]
+    [InlineData("*")]
+    [InlineData("**")]
+    [InlineData("**/*")]
+    [InlineData("src/**")]
+    [InlineData("*/**")]
+    [InlineData("src/**/*")]
+    [InlineData("{*,x}")]
+    [InlineData("[!a]*")]
+    [InlineData("[!a]git")]
+    [InlineData(".* config")]
+    [InlineData("config,.*")]
+    [InlineData("{.*,config}")]
+    [InlineData("src/* config")]
+    [InlineData("!x *")]
+    [InlineData("*/")]
+    [InlineData("{a")]
+    public void A_grep_filter_that_brings_git_folders_back_into_the_search_is_refused_as_repository(string glob)
+    {
+        // ADR 0081, seen with CLI 2.1.355: its search passes git folders over, until a filter's own match says otherwise.
+        Verdict(InCheckout, "Grep", $$"""{"pattern":"x","output_mode":"content","glob":"{{glob}}"}""").ShouldBe(ToolVerdict.Repository);
+    }
+
+    [Theory]
+    [InlineData("*.cs")]
+    [InlineData("**/*.cs")]
+    [InlineData("*.{ts,tsx}")]
+    [InlineData("*.ts, *.tsx")]
+    [InlineData("src/*")]
+    [InlineData("*/*")]
+    [InlineData("src/**/*.cs")]
+    [InlineData("**/config")]
+    [InlineData("!*.md")]
+    [InlineData("!**/*")]
+    [InlineData("Makefile")]
+    public void Any_other_grep_filter_is_allowed(string glob) =>
+        Verdict(InCheckout, "Grep", $$"""{"pattern":"x","output_mode":"content","glob":"{{glob}}"}""").ShouldBe(ToolVerdict.Allowed);
+
+    [Theory]
+    [InlineData("config", "url = https://u:p@h/r.git", true)]
+    [InlineData("config", "url = https://h/r.git", false)]
+    [InlineData("config", "extraHeader = AUTHORIZATION: basic x", true)]
+    [InlineData("logs/HEAD", "a b c <d> 1 +0\tpull https://t@h/r.git", true)]
+    [InlineData("logs/refs/heads/main", "a b c <d> 1 +0\tpull https://t@h/r.git", true)]
+    [InlineData("logs/HEAD", "a b c <d> 1 +0\tcommit: x", false)]
+    [InlineData("description", "https://u:p@h/r.git", false)]
+    public void A_grep_of_a_folder_above_a_bare_repository_with_a_token_is_refused_as_repository(string file, string content, bool refused)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, "in/repos/bare.git", "HEAD", "objects/", "refs/", "logs/refs/heads/");
+        File.WriteAllText(Path.Combine(root.Path, "in/repos/bare.git", file), content);
+        Directory.CreateDirectory(Path.Combine(root.Path, "beside"));
+        FolderPolicy folder = FolderPolicy.Scratchpad(root.Path);
+        ToolVerdict expected = refused ? ToolVerdict.Repository : ToolVerdict.Allowed;
+
+        Asked(folder, "Grep", """{"pattern":"x"}""").ShouldBe(expected);
+        Asked(folder, "Grep", """{"pattern":"x","path":"in"}""").ShouldBe(expected);
+        Asked(folder, "Grep", """{"pattern":"x","path":"beside"}""").ShouldBe(ToolVerdict.Allowed);
+        Asked(folder, "Glob", """{"pattern":"**/*"}""").ShouldBe(ToolVerdict.Allowed);
+    }
+
+    [Fact]
+    public void A_grep_of_a_folder_above_a_git_folder_is_allowed_as_the_search_passes_it_over()
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, "sub/.git", "HEAD", "objects/", "refs/");
+        File.WriteAllText(Path.Combine(root.Path, "sub/.git/config"), "url = https://u:p@h/r.git");
+
+        Asked(FolderPolicy.Scratchpad(root.Path), "Grep", """{"pattern":"x"}""").ShouldBe(ToolVerdict.Allowed);
+    }
+
+    private static ToolVerdict Asked(FolderPolicy folder, string tool, string inputJson) =>
+        FolderToolPolicy.VerdictWhenAsked(tool, inputJson, folder, SpawnContract.GrantedTools);
+
     [Fact]
     public void A_working_folder_that_is_a_bare_repository_is_refused_and_one_with_its_own_git_folder_is_not()
     {

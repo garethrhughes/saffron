@@ -4,6 +4,28 @@ using Saffron.Core.Diagnostics;
 
 namespace Saffron.Sandbox;
 
+/// <summary>How much of git one command's folders may hold (<see cref="GitFolderSearch"/>). Past the first the command is refused; past any other, reflogs are shown empty.</summary>
+internal sealed record GitFolderLimits
+{
+    /// <summary>
+    /// The most git folders one command's sandbox protects. Each is up to three mounts, and bwrap takes longer over each mount
+    /// than the last: 200 repositories take about 0.8 s, 500 about 4.3 s (ADR 0081).
+    /// </summary>
+    public int MostFolders { get; init; } = 500;
+
+    /// <summary>The most reflog files looked through.</summary>
+    public int MostReflogs { get; init; } = 20_000;
+
+    /// <summary>The most bytes of reflogs looked through, and, apart from that, copied.</summary>
+    public long MostReflogBytes { get; init; } = 256L * 1024 * 1024;
+
+    /// <summary>The largest reflog looked through.</summary>
+    public int LargestReflog { get; init; } = 16 * 1024 * 1024;
+
+    /// <summary>The most reflogs laid over one by one: each is a mount.</summary>
+    public int MostReflogCovers { get; init; } = 200;
+}
+
 /// <summary>
 /// ADR 0081: what the walk of a command's folders (<see cref="SocketWalk"/>) finds of git, before each command. In the working
 /// folder, every git folder there now, to be bound read-only: each <c>.git</c> folder; each <c>.git</c> file, with the folder it
@@ -17,20 +39,17 @@ namespace Saffron.Sandbox;
 /// <param name="work">The working folder, resolved.</param>
 /// <param name="passedOver">Folders whose git needs nothing here: read-only already, or hidden from the command.</param>
 /// <param name="covered">Settings files already laid over.</param>
-/// <param name="mostFolders">The most git folders found before the command is refused.</param>
-internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedOver, IReadOnlyList<string> hidden, IReadOnlyList<string> covered, int mostFolders = GitFolderSearch.MostFolders)
+/// <param name="limits">How much of it there may be; null for <see cref="GitFolderLimits"/>' own.</param>
+internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedOver, IReadOnlyList<string> hidden, IReadOnlyList<string> covered, GitFolderLimits? limits = null)
 {
-    /// <summary>
-    /// The most git folders one command's sandbox protects. Each is up to three mounts, and bwrap takes longer over each mount
-    /// than the last: 200 repositories take about 0.8 s, 500 about 4.3 s (ADR 0081).
-    /// </summary>
-    public const int MostFolders = 500;
-
-    /// <summary>The most mounts git folders may need in all (themselves, the folders above them, the settings), well inside bwrap's 9,000 arguments.</summary>
+    /// <summary>The most mounts git folders may need in all (themselves, the folders above them, the settings, the reflogs), well inside bwrap's 9,000 arguments.</summary>
     public const int MostMounts = 1800;
 
     /// <summary>More than any real <c>.git</c> file or settings file holds.</summary>
     private const int LargestFile = 1024 * 1024;
+
+    private const byte UnknownType = 0;
+    private const byte RegularType = 8;
 
     private const string PointerStart = "gitdir: ";
 
@@ -41,6 +60,17 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
     private readonly List<string> _folders = [];
     private readonly List<(string Place, string Target)> _pointers = [];
     private readonly List<SandboxFile> _settings = [];
+    private readonly GitFolderLimits _limits = limits ?? new GitFolderLimits();
+
+    /// <summary>The folder of each repository's reflogs met so far, or known before; each byte of its path one character.</summary>
+    private readonly HashSet<string> _logs = new(StringComparer.Ordinal);
+    private readonly List<(string Logs, SandboxFile File)> _reflogs = [];
+    private readonly HashSet<string> _emptied = new(StringComparer.Ordinal);
+    private readonly byte[] _piece = new byte[64 * 1024];
+    private int _reflogsRead;
+    private long _reflogBytes;
+    private long _copiedBytes;
+    private IReadOnlyList<string> _shown = [];
 
     /// <summary>The settings of every repository found, as a command may read them, each at its own path.</summary>
     public IReadOnlyList<SandboxFile> Settings => _settings;
@@ -49,13 +79,30 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
     /// Folders outside the working folder walked for settings alone (<see cref="LinuxCommandSandbox.KeptOutside"/>), each known
     /// to be shown to the command: a hidden folder around one does not hide it.
     /// </summary>
-    public IReadOnlyList<string> Shown { get; set; } = [];
+    public IReadOnlyList<string> Shown
+    {
+        get => _shown;
+        set
+        {
+            _shown = value;
+            _logs.UnionWith(value.Where(folder => folder.EndsWith("/logs", StringComparison.Ordinal)).Select(folder => Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(folder))));
+        }
+    }
+
+    /// <summary>
+    /// Each reflog that holds an address with a user name or password, without them (<see cref="AddressSecrets"/>); one that
+    /// cannot be read, or is larger than is read, as empty. No other reflog is here: it is shown as it is.
+    /// </summary>
+    public IReadOnlyList<SandboxFile> Reflogs => [.. _reflogs.Where(reflog => !_emptied.Contains(reflog.Logs)).Select(reflog => reflog.File)];
+
+    /// <summary>The <c>logs</c> folder of each repository whose reflogs could not all be looked at within the limits, or have a name that is not plain text: shown empty.</summary>
+    public IReadOnlyList<string> EmptiedFolders => [.. _emptied.Order(StringComparer.Ordinal)];
 
     /// <summary>Looks at one folder the walk has listed, open at <paramref name="folder"/>.</summary>
     public void Look(int folder, byte[] path, IReadOnlyList<(byte[] Name, byte Type)> entries)
     {
         byte[]? git = null;
-        bool head = false, objects = false, refs = false, config = false;
+        bool head = false, objects = false, refs = false, config = false, logs = false, common = false;
         foreach ((byte[] name, byte _) in entries)
         {
             // By length first: almost no entry is one of these.
@@ -67,6 +114,7 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
                 case 4:
                     head |= name.AsSpan().SequenceEqual("HEAD"u8);
                     refs |= name.AsSpan().SequenceEqual("refs"u8);
+                    logs |= name.AsSpan().SequenceEqual("logs"u8);
                     break;
                 case 6:
                     config |= name.AsSpan().SequenceEqual("config"u8);
@@ -74,10 +122,24 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
                 case 7:
                     objects |= name.AsSpan().SequenceEqual("objects"u8);
                     break;
+                case 9:
+                    common |= name.AsSpan().SequenceEqual("commondir"u8);
+                    break;
             }
         }
 
+        if (LogsAbove(path) is string above)
+        {
+            Reflogged(folder, path, entries, above);
+        }
+
         bool repository = head && objects && refs;
+        if (logs && head && (repository || common || IsGit(LastStep(path))))
+        {
+            // Walked after this folder, as all below it is.
+            _logs.Add(Encoding.Latin1.GetString(path) + "/logs");
+        }
+
         if (config && (repository || IsGit(LastStep(path))))
         {
             Setting(folder, Named(path) + "/config");
@@ -185,7 +247,7 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
             return;
         }
 
-        if (_folders.Count == mostFolders)
+        if (_folders.Count == _limits.MostFolders)
         {
             throw new SandboxStartException(SandboxReasons.TooManyGitFolders);
         }
@@ -195,7 +257,7 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
 
     private void Setting(int folder, string place)
     {
-        if (hidden.Any(each => BwrapArguments.IsInside(place, each) && !Shown.Any(shown => BwrapArguments.IsInside(place, shown) && BwrapArguments.IsInside(shown, each))) || covered.Contains(place, StringComparer.Ordinal)
+        if (IsHidden(place) || covered.Contains(place, StringComparer.Ordinal)
             || Posix.LstatAt(folder, "config"u8.ToArray()) is not { IsRegular: true })
         {
             return;
@@ -210,6 +272,76 @@ internal sealed class GitFolderSearch(string work, IReadOnlyList<string> passedO
         byte[] content = Posix.ReadRegularFileAt(folder, "config"u8.ToArray(), LargestFile) ?? [];
         _settings.Add(new SandboxFile(place, CommandPolicy.RepositoryConfigKept(Encoding.UTF8.GetString(content))));
     }
+
+    /// <summary>The <c>logs</c> folder of a repository that <paramref name="path"/> is or is in, each byte one character; null for any other folder.</summary>
+    private string? LogsAbove(byte[] path)
+    {
+        ReadOnlySpan<byte> step = "/logs"u8;
+        for (int from = 0; path.AsSpan(from).IndexOf(step) is >= 0 and int at;)
+        {
+            from += at + step.Length;
+            if ((from == path.Length || path[from] == (byte)'/') && _logs.Count > 0 && Encoding.Latin1.GetString(path, 0, from) is string logs && _logs.Contains(logs))
+            {
+                return logs;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Looks through each reflog in one folder of a repository's, whose <c>logs</c> folder is <paramref name="above"/>.</summary>
+    private void Reflogged(int folder, byte[] path, IReadOnlyList<(byte[] Name, byte Type)> entries, string above)
+    {
+        string logs = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(above));
+        if (_emptied.Contains(logs) || IsHidden(logs))
+        {
+            return;
+        }
+
+        foreach ((byte[] name, byte type) in entries)
+        {
+            if (type is not (UnknownType or RegularType) || Posix.LstatAt(folder, name) is not { IsRegular: true })
+            {
+                continue;
+            }
+
+            if (_reflogsRead++ >= _limits.MostReflogs || _reflogBytes >= _limits.MostReflogBytes)
+            {
+                Empty(logs, above);
+                return;
+            }
+
+            bool? address = Posix.Holds(folder, name, AddressSecrets.SchemeEnd, _piece, _limits.LargestReflog, out long read);
+            _reflogBytes += read;
+            byte[]? shown = address == false && read <= _limits.LargestReflog ? null
+                : address is null || Posix.ReadRegularFileAt(folder, name, _limits.LargestReflog) is not byte[] content ? []
+                : AddressSecrets.OfReflog(content);
+            if (shown is null)
+            {
+                continue;
+            }
+
+            _copiedBytes += shown.Length;
+            if (_reflogs.Count >= _limits.MostReflogCovers || _copiedBytes > _limits.MostReflogBytes
+                || Decoded([.. path, (byte)'/', .. name]) is not string place || place.Any(char.IsControl))
+            {
+                Empty(logs, above);
+                return;
+            }
+
+            _reflogs.Add((logs, new SandboxFile(place, string.Empty) { Bytes = shown }));
+        }
+    }
+
+    private void Empty(string logs, string above)
+    {
+        // One whose own path is not plain text cannot be named to bwrap at all.
+        _emptied.Add(Named(Encoding.Latin1.GetBytes(above)));
+        _reflogs.RemoveAll(reflog => string.Equals(reflog.Logs, logs, StringComparison.Ordinal));
+    }
+
+    private bool IsHidden(string place) =>
+        hidden.Any(each => BwrapArguments.IsInside(place, each) && !Shown.Any(shown => BwrapArguments.IsInside(place, shown) && BwrapArguments.IsInside(shown, each)));
 
     private bool IsPassedOver(string place) =>
         passedOver.Any(each => BwrapArguments.IsInside(place, each)) || hidden.Any(each => BwrapArguments.IsInside(place, each));

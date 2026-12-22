@@ -296,7 +296,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
 
         return new PermissionRequest(
-            callId, tool, effect, FolderToolPolicy.Target(inputJson, folder.WorkingDirectory), inputJson, FolderToolPolicy.Verdict(tool, inputJson, folder, granted),
+            callId, tool, effect, FolderToolPolicy.Target(inputJson, folder.WorkingDirectory), inputJson, FolderToolPolicy.VerdictWhenAsked(tool, inputJson, folder, granted),
             command, reason, flags);
     }
 

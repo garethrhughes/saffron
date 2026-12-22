@@ -145,7 +145,7 @@ public static class FolderToolPolicy
             "Grep" => Text(root, "glob"),
             _ => null,
         };
-        return pattern is not null && PatternNamesGitFolder(pattern);
+        return pattern is not null && (PatternNamesGitFolder(pattern) || (name == "Grep" && FilterBringsBackGitFolders(pattern)));
     }
 
     /// <summary>
@@ -194,7 +194,7 @@ public static class FolderToolPolicy
         return !Holds(root, GitFolder) && IsRepository(root);
     }
 
-    private static bool IsRepository(string folder) =>
+    internal static bool IsRepository(string folder) =>
         Holds(folder, "HEAD") && ((Holds(folder, "objects") && Holds(folder, "refs")) || Holds(folder, "commondir"));
 
     /// <summary>An entry of that name, a link that leads nowhere among them (an empty repository's <c>HEAD</c> may be one).</summary>
@@ -230,11 +230,63 @@ public static class FolderToolPolicy
             || ((part.Contains("git", StringComparison.OrdinalIgnoreCase) || part.StartsWith(".g", StringComparison.OrdinalIgnoreCase)) && GlobMatches(part, GitFolder)));
     }
 
+    /// <summary>
+    /// ADR 0081: whether a Grep's <c>glob</c> has the CLI search git folders, which it passes over otherwise. It hands the filter to
+    /// ripgrep after its own <c>!.git</c>, and the last glob that matches a folder decides (seen with CLI 2.1.355: <c>*</c>,
+    /// <c>**/*</c> and <c>src/**</c> printed a <c>.git/config</c>). So one whose last step can match <c>.git</c> is refused, unless
+    /// it is the only one and names a folder by its place (<c>src/*</c>): then no file inside a git folder matches it. The CLI
+    /// takes white space and commas as between two globs.
+    /// </summary>
+    private static bool FilterBringsBackGitFolders(string filter)
+    {
+        List<string> expansions = [];
+        if (!BraceExpansion.TryExpand(filter, MostExpansions, expansions))
+        {
+            return true;
+        }
+
+        List<string> globs = [.. expansions.SelectMany(expansion => expansion.Split((char[])[' ', '\t', '\n', '\r', ','], StringSplitOptions.RemoveEmptyEntries)).Where(glob => !glob.StartsWith('!')).Distinct(StringComparer.Ordinal)];
+        return globs.Any(glob =>
+        {
+            string[] steps = glob.Split((char[])['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+            bool placed = globs.Count == 1 && glob.TrimEnd('/').Contains('/', StringComparison.Ordinal) && !glob.Contains("**", StringComparison.Ordinal);
+            return steps.Length > 0 && GlobMatches(steps[^1], GitFolder) && !placed;
+        });
+    }
+
+    /// <summary>
+    /// <see cref="Verdict"/> for a call that asks before it runs, with what only then is looked for (ADR 0081): a Grep of a
+    /// folder that holds a repository with no <c>.git</c> in its path, a bare one, prints its files as any other, so it is refused
+    /// when that repository's settings or reflogs hold a user name, a password or a header. One without is a project's own.
+    /// </summary>
+    public static ToolVerdict VerdictWhenAsked(string name, string inputJson, FolderPolicy folder, IReadOnlyCollection<string> granted)
+    {
+        ToolVerdict verdict = Verdict(name, inputJson, folder, granted);
+        if (verdict != ToolVerdict.Allowed || name != "Grep")
+        {
+            return verdict;
+        }
+
+        try
+        {
+            using JsonDocument input = Parse(inputJson);
+            string path = Text(input.RootElement, "path") ?? folder.WorkingDirectory;
+            return !InReadOnlyFolder(path, folder) && FolderPaths.Resolved(Unresolved(path, folder.WorkingDirectory)) is string searched && UnnamedGitFolders.HoldSecret(searched)
+                ? ToolVerdict.Repository
+                : ToolVerdict.Allowed;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
+        {
+            return ToolVerdict.OutsideFolder;
+        }
+    }
+
     /// <summary>Whether a glob part (<c>*</c>, <c>?</c>, <c>[…]</c>) matches <paramref name="name"/>, ignoring case.</summary>
     private static bool GlobMatches(string glob, string name)
     {
-        string expression = "^" + string.Concat(glob.Select(c => c switch
+        string expression = "^" + string.Concat(glob.Select((c, index) => c switch
         {
+            '!' when index > 0 && glob[index - 1] == '[' => "^",
             '*' => ".*",
             '?' => ".",
             '[' => "[",
