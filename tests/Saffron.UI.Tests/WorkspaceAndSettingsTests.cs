@@ -512,6 +512,56 @@ public sealed class SettingsAndSessionTests
         harness.Ui.Run(() => shell.SelectedDestination).ShouldBe(RailDestination.Workspace);
         harness.World.Workspace.Selections.ShouldContain(new ThreadSelected(Fixtures.WorkflowFileThread));
     }
+
+    /// <summary>Feature 0037, AC-15: a click on a thread's notification, from whichever destination is on screen.</summary>
+    [Fact]
+    public async Task A_notifications_click_moves_to_the_workspace_and_opens_its_thread()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+
+        harness.Ui.Run(() => shell.SelectedDestination).ShouldBe(RailDestination.Workspace);
+        harness.World.Workspace.Selections.ShouldBe([new ThreadSelected(Fixtures.WorkflowFileThread)]);
+    }
+
+    /// <summary>Feature 0037, AC-15: any program on the session bus can name a thread; one Saffron does not list (deleted, or never one) changes nothing.</summary>
+    [Fact]
+    public async Task A_thread_that_is_not_listed_changes_neither_the_destination_nor_the_selection()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+
+        // Before the engine is ready there is nothing to open.
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(new ThreadId("01a29c2dca937ab583fc17921c284204")));
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(default));
+
+        harness.Ui.Run(() => shell.SelectedDestination).ShouldBe(RailDestination.Settings);
+        harness.World.Workspace.Selections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task While_a_dialog_asks_something_a_notifications_click_opens_nothing_under_it()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+        harness.Ui.Post(() => _ = harness.Dialogs.ShowAsync(new DialogRequest("Delete this thread?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)));
+
+        await harness.Ui.RunAsync(() => shell.OpenThreadAsync(Fixtures.WorkflowFileThread));
+
+        harness.World.Workspace.Selections.ShouldBeEmpty();
+    }
 }
 
 public sealed class EventLogViewModelTests

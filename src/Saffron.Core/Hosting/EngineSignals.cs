@@ -58,6 +58,13 @@ public sealed class EngineSignals
     public Action? TitleSettled { get; set; }
 
     /// <summary>
+    /// What a thread's coming to rest, its question or its workflow's answer meant for its notification (feature 0037, AC-14) is
+    /// over, whatever it was: sent, not sent, or the state was never stored. Called once each time, last. The engine does not
+    /// wait here.
+    /// </summary>
+    public Action? NotificationSettled { get; set; }
+
+    /// <summary>
     /// A new thread is made and in the catalog, and its title call (feature 0029) is about to be recorded on it. Unlike the hooks
     /// above, the engine does not wait here: this is the one moment between the start's own check that the engine is ready and
     /// the call's check under the thread's lock, so a test can begin quit there (infosec re-check of 0029, 2026-12-21).

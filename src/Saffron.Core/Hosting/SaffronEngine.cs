@@ -61,6 +61,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// <summary>The system notification for a thread that waits for the user (section 6.5). None: nothing is sent.</summary>
     public IUserNotifier? Notifier { get; init; }
 
+    /// <summary>
+    /// Whether notifications are on (feature 0037, ADR 0077 point 16), asked before each one. Null, as the heads leave it: on. At
+    /// the merge with stream A this goes, and <see cref="ThreadEngine.NotificationsOn"/> reads <see cref="IRunSettings"/>.
+    /// </summary>
+    internal Func<CancellationToken, Task<bool>>? NotificationsOn { get; init; }
+
     /// <summary>Saffron's own git (feature 0004, section 3). None: every project is My checkout only.</summary>
     public Git.IGitTool? Git { get; init; }
 
@@ -170,11 +176,11 @@ internal sealed class NoProcessInspector : IProcessInspector
 /// <summary>Sends nothing: the in-app card and diamond remain.</summary>
 internal sealed class SilentNotifier : IUserNotifier
 {
-    public void NeedsYou(Contracts.Threads.ThreadId thread, string notificationId)
+    public void Send(ThreadId thread, string notificationId, NotificationKind kind, string? title)
     {
     }
 
-    public void Withdraw(string notificationId)
+    public void Withdraw(ThreadId thread, string notificationId)
     {
     }
 }
@@ -267,6 +273,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Toolchains = _toolchains,
             Registries = _registries,
             SaffronRoot = options.SaffronRoot,
+            NotificationsOn = options.NotificationsOn ?? (static _ => Task.FromResult(true)),
             Programs = options.Programs,
         };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());

@@ -114,6 +114,8 @@ internal sealed partial class ThreadEngine(
                 ModelAlias = record.ModelAlias,
                 ProviderId = record.ProviderId,
                 Session = record.ProviderSession,
+                TitleSource = record.TitleSource,
+                Notification = EarlierRunsNotification,
                 NextSeq = last + 1,
                 LastEventSeq = last,
             };
@@ -773,6 +775,8 @@ internal sealed partial class ThreadEngine(
             throw;
         }
 
+        // Feature 0037, AC-14: a thread that waits on a card at once notifies; reserved before the thread is shared.
+        OwedNotification owed = turn is null ? OweNotification(entry) : default;
         catalog.AddAndSelect(entry);
         projects.Publish(projectId);
         if (!lifecycle.IsReady)
@@ -790,7 +794,7 @@ internal sealed partial class ThreadEngine(
         if (turn is null)
         {
             // Feature 0034, AC-7: the card waits; its notification goes once the store holds it.
-            NotifyQuestion(entry);
+            await NotifyAsync(entry, owed).ConfigureAwait(false);
             return new ThreadStarted(new ThreadId(id));
         }
 
@@ -917,6 +921,7 @@ internal sealed partial class ThreadEngine(
     private async Task StopCoreAsync(ThreadEntry entry)
     {
         ValueTask written;
+        string? notification;
         using (entry.Enter())
         {
             if (entry.Deleted || entry.State != ThreadState.Failed || entry.Turn is not null)
@@ -931,12 +936,14 @@ internal sealed partial class ThreadEngine(
             ];
             entry.State = ThreadState.Stopped;
             entry.Reason = ThreadStateReason.None;
+            notification = TakeNotification(entry);
             ClearFailure(entry);
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
+        Withdraw(entry, notification);
         catalog.RowChanged(entry);
         await written.ConfigureAwait(false);
     }
@@ -961,6 +968,7 @@ internal sealed partial class ThreadEngine(
         string stepExecutionId;
         RunId runId;
         ValueTask written;
+        string? notification;
         bool needsProvider = false;
         while (true)
         {
@@ -1008,6 +1016,7 @@ internal sealed partial class ThreadEngine(
                 ThreadState from = entry.State;
                 entry.State = ThreadState.Working;
                 entry.Reason = ThreadStateReason.None;
+                notification = TakeNotification(entry);
                 ClearFailure(entry);
                 long userSeq = entry.NextSeq;
 
@@ -1039,6 +1048,7 @@ internal sealed partial class ThreadEngine(
             break;
         }
 
+        Withdraw(entry, notification);
         catalog.RowChanged(entry);
         _ = Task.Run(
             async () =>
@@ -1864,6 +1874,7 @@ internal sealed partial class ThreadEngine(
         List<WriteOp> ops = [.. carried ?? []];
         ValueTask written;
         bool asks;
+        OwedNotification owed;
         using (entry.Enter())
         {
             if (CloseWaitingRequests(entry, turn, stepExecutionId, ops) && end is Stopped)
@@ -2032,6 +2043,7 @@ internal sealed partial class ThreadEngine(
             entry.Reason = reason;
             entry.Turn = null;
             OweAfterTurnSnapshot(entry, turn);
+            owed = OweNotification(entry);
 
             // Review of stream B, Minor 1: a question's card is shown only once the store holds it (below).
             asks = to == ThreadState.NeedsYou && reason is ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish;
@@ -2085,12 +2097,13 @@ internal sealed partial class ThreadEngine(
                 }
             }
 
+            DropNotification(entry, owed);
             return;
         }
 
         if (asks)
         {
-            // Feature 0016: a gate or a loop that asks, its card and its notification once the store holds it (DQ-40).
+            // Feature 0016: a gate or a loop that asks, its card, and below its notification, once the store holds it (DQ-40).
             using (entry.Enter())
             {
                 entry.QuestionUnsaved = false;
@@ -2110,9 +2123,9 @@ internal sealed partial class ThreadEngine(
                     Post(entry, new HeaderChanged(Header(entry)));
                 }
             }
-
-            NotifyQuestion(entry);
         }
+
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Notifications name the thread.** When Saffron isn't in front, a thread that needs you, finishes or fails sends a notification with its short title; click it to open the thread. Until a thread has a short name it says "Saffron", never your task's words. It goes once you open or answer it.
 - **Open a pull request on GitHub.** Commit and push can open one in the repository the PR switch names, with a title and body you check and edit first, as a draft if you like. Saffron watches its checks and, if asked, removes a clean worktree once it merges. Uses your token.
 - **Push a thread's branch.** The Commit panel's Push the branch pushes with your own git credentials, to the branch's upstream or only remote, never forced; off at first, then as you left it in that project. A workflow's publish step stops for you; Build with review ends with one.
 - **Projects work with no command setup.** Saffron finds a project's build, lint and test commands (.NET, npm, pnpm, yarn, Cargo, Go, pytest, make), or an agent names them, kept in Saffron. A repo's .saffron/commands.yml or an agent's list is asked to Accept once, Saffron's own too after updating.

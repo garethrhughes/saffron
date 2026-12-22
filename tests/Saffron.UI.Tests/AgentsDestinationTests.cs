@@ -1,5 +1,6 @@
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.UI.Agents;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
@@ -309,6 +310,36 @@ public sealed class AgentsDestinationTests : IDisposable
         _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await _harness.Ui.Until(() => !Agents.IsDirty);
         Threads.DefinitionSaves.ShouldBeEmpty();
+    }
+
+    /// <summary>Feature 0037, AC-15: the unsaved-changes question comes before the thread a notification's click opens, and an unlisted thread does not raise it.</summary>
+    [Fact]
+    public async Task A_notifications_click_asks_about_unsaved_changes_first_and_Cancel_stays()
+    {
+        await ShowAsync();
+        ThreadId listed = _harness.Ui.Run(() => _shell.Workspace!.Entries.First(entry => entry.Thread is not null).Thread!.Value);
+        _harness.Ui.Post(() => Agents.Text += "\nUnsaved.\n");
+
+        await _harness.Ui.RunAsync(() => _shell.OpenThreadAsync(new ThreadId("01a29c2dca937ab583fc17921c284204")));
+        _harness.Dialogs.Current.ShouldBeNull();
+
+        await _harness.Ui.RunAsync(() => _shell.OpenThreadAsync(listed));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Dialogs.Current!.Title.ShouldBe(AgentsViewModel.DiscardTitle);
+        _harness.World.Workspace.Selections.ShouldNotContain(new ThreadSelected(listed));
+
+        // Another click while it asks neither answers it nor asks twice.
+        await _harness.Ui.RunAsync(() => _shell.OpenThreadAsync(listed));
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
+        _harness.Ui.Run(() => (_shell.SelectedDestination, Agents.IsDirty)).ShouldBe((RailDestination.AgentsAndSkills, true));
+        _harness.Dialogs.Current.ShouldBeNull();
+        _harness.World.Workspace.Selections.ShouldNotContain(new ThreadSelected(listed));
+
+        await _harness.Ui.RunAsync(() => _shell.OpenThreadAsync(listed));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        await _harness.Ui.Until(() => _shell.SelectedDestination == RailDestination.Workspace);
+        await _harness.Ui.Until(() => _harness.World.Workspace.Selections.Contains(new ThreadSelected(listed)));
     }
 
     [Fact]

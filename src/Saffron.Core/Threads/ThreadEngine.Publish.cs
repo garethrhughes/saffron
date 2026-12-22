@@ -324,7 +324,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         RoundsUndo undo;
         long firstSeq;
-        string? withdrawn;
+        OwedNotification owed;
         string? execution;
         List<ThreadItem> shown = [];
         StepHeaderItem? handedOff = null;
@@ -340,7 +340,6 @@ internal sealed partial class ThreadEngine
             undo = new RoundsUndo(entry, workflow);
             firstSeq = entry.NextSeq;
             execution = entry.PublishExecution;
-            withdrawn = entry.QuestionNotification;
             List<WriteOp> ops = [];
             StepFinishedPayload finished = new(StepOutcomes.Completed, output, new Dictionary<string, string>(PublishOutput.Types, StringComparer.Ordinal), Step: step.StepId);
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution);
@@ -351,7 +350,6 @@ internal sealed partial class ThreadEngine
             }
 
             entry.PublishExecution = null;
-            entry.QuestionNotification = null;
             if (walk.Stop == WalkStop.Step)
             {
                 WriteHandOff(entry, workflow, walk, output, execution ?? string.Empty, ops, out handedOff);
@@ -387,6 +385,7 @@ internal sealed partial class ThreadEngine
                 SetRestingState(entry, from, to, reason, ops);
             }
 
+            owed = OweNotification(entry);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
@@ -422,8 +421,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        Withdraw(withdrawn);
-        NotifyQuestion(entry);
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
         PublishCompleted(logger, pushed is not null);
         catalog.RowChanged(entry);
         if (turn is not null)
@@ -443,7 +441,7 @@ internal sealed partial class ThreadEngine
     {
         ValueTask written;
         RoundsUndo undo;
-        string? withdrawn;
+        OwedNotification owed;
         string? execution;
         using (entry.Enter())
         {
@@ -454,13 +452,12 @@ internal sealed partial class ThreadEngine
 
             undo = new RoundsUndo(entry, workflow);
             execution = entry.PublishExecution;
-            withdrawn = entry.QuestionNotification;
             List<WriteOp> ops = [];
             StepFinishedPayload finished = new(StepOutcomes.Interrupted, Step: step.StepId);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution)));
             entry.PublishExecution = null;
-            entry.QuestionNotification = null;
             SetRestingState(entry, entry.State, ThreadState.Stopped, ThreadStateReason.None, ops);
+            owed = OweNotification(entry);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
@@ -481,7 +478,7 @@ internal sealed partial class ThreadEngine
         }
 
         ShowAnswered(entry, undo, [], firstSeq: long.MaxValue, turn: null);
-        Withdraw(withdrawn);
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
         PublishStopped(logger);
         catalog.RowChanged(entry);
         return SendBlock.None;

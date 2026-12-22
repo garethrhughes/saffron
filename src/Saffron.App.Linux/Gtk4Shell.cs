@@ -8,6 +8,7 @@ using Saffron.Contracts.Input;
 using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Input;
+using Saffron.Platform.Linux.Notifications;
 using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Startup;
 using Saffron.UI.Controls;
@@ -60,10 +61,16 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         _palette = palette;
         _window = window;
         Gtk4SingleInstance.ServePresent(window);
-        if (options.FidelityFixture is { } fixture && page.BindingContext is ShellViewModel shell)
+        if (page.BindingContext is ShellViewModel shell)
         {
-            shell.FixtureName = fixture;
+            // Feature 0037, AC-15: GTK activates an application's actions on its main loop, which is the UI thread.
+            OpenThreadAction.Serve(window.Present, thread => _ = shell.OpenThreadAsync(thread));
+            if (options.FidelityFixture is { } fixture)
+            {
+                shell.FixtureName = fixture;
+            }
         }
+
         Gtk4Stylesheet.Load(Gtk4Stylesheet.Build(StylesheetFor(palette)), error => StylesheetRejected(logger, error));
         chrome.Attach(window);
         keyboard.Attach(window);

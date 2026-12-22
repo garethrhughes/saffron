@@ -46,7 +46,7 @@ internal enum StopReason { None, Pause, Delete, StorageFailed, Quit }
 /// A call that waits for the user (feature 0003, section 6.1): the request event, the call's row, what the card
 /// shows, what Always allow would store, and the answer the bridge handler waits for.
 /// </summary>
-internal sealed class PendingApproval(long requestSeq, long callSeq, string callId, ApprovalCard card, Permissions.CommandOffer offer, string? command, long askedAt, string notificationId)
+internal sealed class PendingApproval(long requestSeq, long callSeq, string callId, ApprovalCard card, Permissions.CommandOffer offer, string? command, long askedAt)
 {
     public long RequestSeq { get; } = requestSeq;
 
@@ -63,8 +63,6 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
 
     /// <summary>The clock's timestamp when the user was asked.</summary>
     public long AskedAt { get; } = askedAt;
-
-    public string NotificationId { get; } = notificationId;
 
     public TaskCompletionSource<PermissionDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
@@ -178,6 +176,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>The first line of its task, until a title call gives a better one (feature 0029); changed under <see cref="Gate"/>.</summary>
     public string Title { get; set; } = title;
+
+    /// <summary>
+    /// Which title <see cref="Title"/> is: a first line is task text and never reaches a notification (feature 0037, AC-14).
+    /// Changed with it, under <see cref="Gate"/>.
+    /// </summary>
+    public ThreadTitleSource TitleSource { get; set; }
 
     /// <summary>
     /// The thread's title call while it is out (feature 0029): its stop and its task, which ends once the call's folders are gone.
@@ -322,8 +326,11 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public long? RoundsRequestSeq { get; set; }
 
-    /// <summary>The system notification for a gate or a loop that asks the user (DQ-40), withdrawn when it is answered.</summary>
-    public string? QuestionNotification { get; set; }
+    /// <summary>
+    /// The thread's system notification, sent or about to be (feature 0037, AC-14): the thread needs the user, finished or
+    /// failed. Null once it was answered, ran again or was opened. Under <see cref="Gate"/>.
+    /// </summary>
+    public string? Notification { get; set; }
 
     /// <summary>
     /// A turn's end moved the thread to a gate or a loop's question, and the store has not yet said it holds it (review of

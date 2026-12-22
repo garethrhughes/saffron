@@ -93,7 +93,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         RoundsUndo undo;
         long firstSeq;
-        string? withdrawn;
+        OwedNotification owed;
         List<ThreadItem> shown = [];
         using (entry.Enter())
         {
@@ -119,8 +119,6 @@ internal sealed partial class ThreadEngine
 
             undo = new RoundsUndo(entry, workflow);
             firstSeq = entry.NextSeq;
-            withdrawn = entry.QuestionNotification;
-            entry.QuestionNotification = null;
             entry.RoundsRequestSeq = null;
             List<WriteOp> ops = [];
             if (caller == RoundsCaller.Answer)
@@ -168,6 +166,7 @@ internal sealed partial class ThreadEngine
                 }
             }
 
+            owed = OweNotification(entry);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
@@ -204,8 +203,7 @@ internal sealed partial class ThreadEngine
             failedCode = FailedLoopCode(entry.Workflow);
         }
 
-        Withdraw(withdrawn);
-        NotifyQuestion(entry);
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
 
         // Logged once the store holds the move (review of stream A, nit).
         string word = RoundsWord(caller == RoundsCaller.Answer ? answer : RoundsAnswer.OneMoreRound);
@@ -238,7 +236,7 @@ internal sealed partial class ThreadEngine
         private readonly GateCard? _gate = entry.GateCard;
         private readonly string? _gateExecution = entry.GateExecution;
         private readonly long? _roundsRequest = entry.RoundsRequestSeq;
-        private readonly string? _notification = entry.QuestionNotification;
+        private readonly string? _notification = entry.Notification;
 
         /// <summary>The thread had a card, which the stored move takes away.</summary>
         public bool HadFailure => _failure is not null;
@@ -252,7 +250,7 @@ internal sealed partial class ThreadEngine
             entry.GateCard = _gate;
             entry.GateExecution = _gateExecution;
             entry.RoundsRequestSeq = _roundsRequest;
-            entry.QuestionNotification = _notification;
+            entry.Notification = _notification;
             entry.Turn = null;
         }
     }

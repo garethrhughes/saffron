@@ -227,6 +227,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     [RelayCommand]
     public Task OpenNextWaitingAsync() => NextWaitingThread is { } thread ? SelectAsync(new ThreadSelected(thread)) : Task.CompletedTask;
 
+    /// <summary>The thread is listed, and no dialog waits for an answer about what is on screen (feature 0037, AC-15). On the UI thread.</summary>
+    public bool CanOpen(ThreadId thread) => Dialogs.Current is null && RowOf(thread) is not null;
+
+    /// <summary>Opens a thread as a click on its row does.</summary>
+    public Task OpenAsync(ThreadId thread) => SelectAsync(new ThreadSelected(thread));
+
     /// <summary>The footer row: the whole row opens Providers (delta 2026-12-01, footer when not connected).</summary>
     [RelayCommand]
     private void OpenProviders() => _services.OpenProviders();
@@ -774,8 +780,10 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         (NextWaitingThread, NextWaitingTitle) = (next, TitleOf(next));
     }
 
-    private string TitleOf(ThreadId id) =>
-        _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).FirstOrDefault(row => row.Id == id)?.Title ?? string.Empty;
+    private string TitleOf(ThreadId id) => RowOf(id)?.Title ?? string.Empty;
+
+    private ThreadRow? RowOf(ThreadId id) =>
+        _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).FirstOrDefault(row => row.Id == id);
 
     private string? ProjectName(string? projectId) =>
         projectId is null ? null : _snapshot.Projects.FirstOrDefault(project => project.Id == projectId)?.Name ?? projectId;

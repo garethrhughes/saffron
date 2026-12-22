@@ -77,7 +77,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         RoundsUndo undo;
         long firstSeq;
-        string? withdrawn;
+        OwedNotification owed;
         StepHeaderItem? loopStopped = null;
         List<ThreadItem> shown = [];
         using (entry.Enter())
@@ -101,7 +101,6 @@ internal sealed partial class ThreadEngine
             undo = new RoundsUndo(entry, workflow);
             firstSeq = entry.NextSeq;
             string? gateExecution = entry.GateExecution;
-            withdrawn = entry.QuestionNotification;
             List<WriteOp> ops = [];
             DecisionPayload decision = new(
                 CallId: null, requestSeq, answer.Decision, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: feedback?.Length ?? 0, Note: null, WorkflowDecisions.Gate);
@@ -117,7 +116,6 @@ internal sealed partial class ThreadEngine
             // The card goes only once the store holds the answer (below).
             entry.GateCard = null;
             entry.GateExecution = null;
-            entry.QuestionNotification = null;
             workflow.ApplyGate(walk, output);
 
             // Feature 0028, review round 2: a loop that ended after the gate says why on the last step's header, shown once
@@ -156,6 +154,7 @@ internal sealed partial class ThreadEngine
                 SetRestingState(entry, from, to, reason, ops);
             }
 
+            owed = OweNotification(entry);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
@@ -190,8 +189,7 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        Withdraw(withdrawn);
-        NotifyQuestion(entry);
+        await NotifyAsync(entry, owed).ConfigureAwait(false);
 
         // Feature 0016, AC-12: which kind of answer only; never the word a workflow file gave, nor the feedback.
         GateAnswered(logger, answer.Decision is GateAnswers.Accept or GateAnswers.Revise or GateAnswers.Stop ? answer.Decision : "other");
@@ -475,46 +473,6 @@ internal sealed partial class ThreadEngine
             workflow.BlockedRoundMet = workflow.BlockedRoundRan && request.Met == true;
         }
         return true;
-    }
-
-    /// <summary>
-    /// Sends the notification for a gate or a loop that waits for the user, once (DQ-40: it carries no content from the thread).
-    /// Called once the store holds the state. It is sent outside the thread's lock, so a delete or an answer that took it
-    /// meanwhile withdrew it before it was up: it is withdrawn again once sent (infosec N-2 of streams A and B).
-    /// </summary>
-    private void NotifyQuestion(ThreadEntry entry)
-    {
-        string id;
-        using (entry.Enter())
-        {
-            if (entry.Deleted || entry.State != ThreadState.NeedsYou || entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish)
-                || entry.QuestionNotification is not null)
-            {
-                return;
-            }
-
-            id = entry.QuestionNotification = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
-        }
-
-        notifier.NeedsYou(new ThreadId(entry.Id), id);
-        bool taken;
-        using (entry.Enter())
-        {
-            taken = !string.Equals(entry.QuestionNotification, id, StringComparison.Ordinal);
-        }
-
-        if (taken)
-        {
-            notifier.Withdraw(id);
-        }
-    }
-
-    private void Withdraw(string? notificationId)
-    {
-        if (notificationId is not null)
-        {
-            notifier.Withdraw(notificationId);
-        }
     }
 
     // Feature 0016, AC-12: accept, revise, stop or other; never a gate's own word, the feedback, a step id or a value.

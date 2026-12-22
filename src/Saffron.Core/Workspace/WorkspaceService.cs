@@ -126,6 +126,11 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         ArgumentNullException.ThrowIfNull(selection);
         if (_catalog.Select(selection))
         {
+            if (selection is ThreadSelected opened)
+            {
+                _threads.OnOpened(opened.Id);
+            }
+
             await _store.WriteAsync(new WriteCommand([new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(selection), _time.GetUtcNow())], Flush: false), cancellationToken).ConfigureAwait(false);
         }
     }

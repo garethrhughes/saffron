@@ -40,7 +40,9 @@ Planned; the code is named when it is built.
 - **See it:** the notification itself, and the title wherever the thread is shown.
 - **Export it:** no export of a thread exists yet (R-013).
 - **Correct it:** Saffron has no rename yet.
-- **Delete it:** deleting the thread withdraws its notification (to be tested, AC-14).
+- **Delete it:** deleting the thread withdraws its notification (`NotificationTests.Deleting_the_thread_withdraws_it`; one still being sent as it is
+  deleted, `One_being_sent_as_its_thread_is_deleted_is_withdrawn_again`; one from an earlier run,
+  `One_an_earlier_run_left_on_the_desktop_is_withdrawn_when_its_thread_is_opened_or_deleted`).
 
 ## Harms to individuals
 

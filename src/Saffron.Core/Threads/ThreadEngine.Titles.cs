@@ -210,6 +210,7 @@ internal sealed partial class ThreadEngine
             }
 
             entry.Title = title;
+            entry.TitleSource = ThreadTitleSource.Named;
             Post(entry, new HeaderChanged(Header(entry)));
             written = Queue(new WriteCommand([new SetThreadTitle(entry.Id, title)], Flush: true));
         }

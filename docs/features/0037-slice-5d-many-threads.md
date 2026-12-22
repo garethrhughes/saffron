@@ -142,6 +142,23 @@ Each goes through `create-feature`: the developer, then the reviewer, then infos
 
 B runs beside A and C, on fixtures. A and C both edit `ThreadEngine.cs` where a turn ends (`FinishAsync`): C merges after A.
 
+## As built: stream C, notifications
+
+- **One slot a thread.** `ThreadEngine.Notifications.cs` reserves a thread's notification under its lock where the state changes, and sends it
+  once the store holds the state. It is checked again after it is sent, so an answer or a deletion that came meanwhile still takes it away.
+  Two commands waiting at once show one notification, which goes when the last is answered.
+- **A gate's, a loop's or a publish step's answer that ends the workflow** also sends Finished or Failed: the thread came to that state.
+- **Issue #46 was the test's race, not the question path's.** The first question's own send can withdraw it a second time, late; the test took
+  that for the delete's withdrawal. It now forces that order and waits for the right id. The approval path never looked again after
+  sending, which is a race of the product's own; it is fixed, with tests.
+- **Notifications of an earlier run** are withdrawn when their thread is next opened, run or deleted. The desktop knows a notification by its
+  thread's id, so a new one takes the old one's place. Whether it honours a withdrawal by a later process is up to the desktop.
+- **A quit sends none**, even for a thread that ends Failed because it was waiting.
+- **`app.open-thread` changes nothing under a dialog**, one more guard than AC-15 asks for: the window is presented and the dialog stays.
+- **A notification that cannot be sent never fails the thread:** log 1298, with the type of the failure only.
+- **The switch** is `ThreadEngine.NotificationsOn`, on until stream A's run settings are joined to it.
+- **Left as is:** a thread already open, with the window behind another, keeps its notification until it is answered, run or opened again.
+
 ## Designer questions
 
 For the designer's note, DQ-260 to DQ-267. Until answered, each is provisional.
