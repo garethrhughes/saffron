@@ -654,6 +654,7 @@ internal sealed partial class ThreadEngine : ICommitService
         CommitCodes.TreeChanged => CommitRefusal.TreeChanged,
         CommitCodes.SigningFailed => CommitRefusal.SigningFailed,
         CommitCodes.RepositoryUnsupported => CommitRefusal.RepositoryUnsupported,
+        CommitCodes.ConfigurationInTree => CommitRefusal.ConfigurationInTree,
         CommitCodes.GitUnavailable => CommitRefusal.GitUnavailable,
         CommitCodes.TimedOut => CommitRefusal.TimedOut,
         _ => CommitRefusal.Failed,

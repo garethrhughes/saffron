@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 
@@ -9,7 +10,7 @@ namespace Saffron.Git;
 /// The git folders are not the tree: Saffron's sandbox keeps agents out of them. A path counts as inside when it is so as written or
 /// once every link on the way is followed; one that cannot be resolved counts as inside. Nothing here is logged.
 /// </summary>
-internal static class WorkTreeReach
+internal static partial class WorkTreeReach
 {
     /// <summary>What a shell splits a command's words at, besides white space.</summary>
     private static readonly char[] ShellBreaks = [';', '&', '|', '(', ')', '<', '>', '{', '}', '`'];
@@ -74,6 +75,21 @@ internal static class WorkTreeReach
 
         return false;
     }
+
+    /// <summary>
+    /// As <see cref="CommandReaches"/>, for a filter's command (issue #47), except that the plain arguments of git-lfs and git-crypt
+    /// (<c>git-lfs clean -- %f</c>, <c>"git-crypt" smudge</c>) are not taken for files: they are subcommands, and a project may well have a
+    /// file named <c>clean</c>. Only for a command that is that one program and such words, with nothing else a shell would read.
+    /// </summary>
+    public static bool FilterReaches(string command, CommitPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Match known = KnownFilter().Match(command);
+        return CommandReaches(known.Success ? known.Groups["program"].Value : command, place);
+    }
+
+    [GeneratedRegex("""\A"?(?<program>(?:[A-Za-z0-9._/~-]*/)?git-(?:lfs|crypt))"?(?: +[A-Za-z0-9%=_-]+)*\z""", RegexOptions.CultureInvariant)]
+    private static partial Regex KnownFilter();
 
     /// <summary>A path a configuration value names, <c>~/</c> taken from the user's home and a relative one from <paramref name="from"/>.</summary>
     public static string FullPath(string written, string from)

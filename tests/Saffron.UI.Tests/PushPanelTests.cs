@@ -254,6 +254,8 @@ public sealed class PushPanelTests : IDisposable
     [Theory]
     [InlineData(PushRefusal.NothingToPush, null, "There's nothing to push: the remote has this branch as it is.", "")]
     [InlineData(PushRefusal.BranchMoved, null, "The branch moved since you looked. Check it, then push again.", "")]
+    [InlineData(PushRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push.", "")]
+    [InlineData(PushRefusal.DestinationChanged, null, "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.", "")]
     [InlineData(PushRefusal.RejectedNonFastForward, null, "The remote has commits this branch doesn't. Saffron never forces a push: bring them in by hand, then push again.", "")]
     [InlineData(PushRefusal.AuthFailed, "Permission denied (publickey).", "The remote didn't accept your credentials, or needed a terminal to ask for them.", "Permission denied (publickey).")]
     [InlineData(PushRefusal.Unreachable, "Could not resolve host: example.invalid", "Saffron couldn't reach the remote. Nothing was pushed.", "Could not resolve host: example.invalid")]
@@ -268,6 +270,10 @@ public sealed class PushPanelTests : IDisposable
 
         _harness.Ui.Run(() => (_panel.RefusalLine, _panel.RefusalDetail, _panel.ShowsRefusalDetail)).ShouldBe((line, detail, detail.Length > 0));
     }
+
+    [Fact]
+    public void Every_reason_for_no_destination_has_its_own_sentence() =>
+        Enum.GetValues<PushUnavailable>().Select(CommitSentences.NoDestination).Distinct().Count().ShouldBe(Enum.GetValues<PushUnavailable>().Length);
 
     [Fact]
     public void Every_push_refusal_has_its_own_sentence() =>

@@ -333,6 +333,9 @@ public enum CommitRefusal
     /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
     RepositoryUnsupported,
 
+    /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
+    ConfigurationInTree,
+
     GitUnavailable,
 
     TimedOut,
@@ -417,6 +420,9 @@ public enum PushUnavailable
 
     /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
     RepositoryUnsupported,
+
+    /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
+    ConfigurationInTree,
 
     TimedOut,
 
@@ -529,6 +535,12 @@ public enum PushRefusal
 
     /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
     RepositoryUnsupported,
+
+    /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
+    ConfigurationInTree,
+
+    /// <summary>Where the push goes changed while it was being made: another host or repository (issue #47).</summary>
+    DestinationChanged,
 
     /// <summary>Git refused for another reason, a <c>pre-push</c> hook among them: <see cref="PushRefused.GitReason"/> says why.</summary>
     Failed,

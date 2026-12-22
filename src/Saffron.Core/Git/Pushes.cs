@@ -118,6 +118,12 @@ public static class PushUnavailableCodes
     /// </summary>
     public const string RepositoryUnsupported = "repository_unsupported";
 
+    /// <summary>
+    /// The user's git configuration, or a file it includes, is inside the work tree, which an agent can write (issue #47): the project is
+    /// the home folder, or the configuration includes one of its files.
+    /// </summary>
+    public const string ConfigurationInTree = "configuration_in_tree";
+
     /// <summary>A local git read (the configuration, the branch, a ref) ran past Saffron's command limit and was killed.</summary>
     public const string TimedOut = "timed_out";
 
@@ -195,6 +201,12 @@ public static class PushCodes
 
     /// <summary>The branch is no longer at <see cref="PushDestination.Commit"/>: what would be sent is not what the panel named.</summary>
     public const string BranchMoved = "branch_moved";
+
+    /// <summary>The push would go somewhere else than the destination handed in: another host, repository or number of push URLs (issue #47).</summary>
+    public const string DestinationChanged = "destination_changed";
+
+    /// <summary>As <see cref="PushUnavailableCodes.ConfigurationInTree"/>.</summary>
+    public const string ConfigurationInTree = "configuration_in_tree";
 
     /// <summary>A hooks folder inside the work tree differs from the thread's start, with hooks set to run (as <see cref="CommitCodes.HooksChanged"/>).</summary>
     public const string HooksChanged = "hooks_changed";

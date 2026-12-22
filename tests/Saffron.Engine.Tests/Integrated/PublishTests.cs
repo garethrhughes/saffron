@@ -719,6 +719,23 @@ public sealed class PublishTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_configuration_the_user_includes_from_the_threads_folder_refuses_the_commit_and_the_push_saying_so()
+    {
+        // Issue #47: the panel names the configuration, not the repository.
+        ThreadId thread = await HeldAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        _world.PlainGit(_world.Repository, "config", "--global", "include.path", Path.Combine(_world.WorkingDirectory(thread), "team.gitconfig"));
+
+        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, _world.PlainGit(_world.WorkingDirectory(thread), "rev-parse", "HEAD").Trim()), Token);
+
+        committed.ShouldBe(new CommitRefused(CommitRefusal.ConfigurationInTree));
+        after.Push.Unavailable.ShouldBe(PushUnavailable.ConfigurationInTree);
+        pushed.ShouldBe(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ConfigurationInTree));
+    }
+
+    [Fact]
     public async Task A_pre_push_hook_runs_when_the_project_answered_to_run_hooks()
     {
         _world.MakeRepository();

@@ -166,6 +166,7 @@ public static class CommitSentences
         Contracts.Commits.PushUnavailable.InvalidName => "The remote's or the branch's name is one Saffron won't hand to git",
         Contracts.Commits.PushUnavailable.GitUnavailable => "Saffron can't run git here",
         Contracts.Commits.PushUnavailable.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with",
+        Contracts.Commits.PushUnavailable.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it",
         Contracts.Commits.PushUnavailable.TimedOut => "Git took too long to say where this branch would go",
         Contracts.Commits.PushUnavailable.Failed => "Saffron couldn't read where this branch would go",
         Contracts.Commits.PushUnavailable.NoCommitPlace => "This thread has no branch to push",
@@ -218,6 +219,8 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.HooksChanged => "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed.",
             Contracts.Commits.PushRefusal.GitUnavailable => "Saffron can't run git, so nothing was pushed.",
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
+            Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push.",
+            Contracts.Commits.PushRefusal.DestinationChanged => "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.",
             _ => "Git didn't push.",
         };
     }
@@ -593,6 +596,7 @@ public static class CommitSentences
             CommitRefusal.AnotherThreadWorking => "Another thread is working in this folder. Commit when it has finished.",
             CommitRefusal.SigningFailed => WithGit("Git couldn't sign the commit.", refused.GitReason),
             CommitRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't commit with.",
+            CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit.",
             CommitRefusal.GitUnavailable => "Saffron can't run git, so nothing was committed.",
             CommitRefusal.TimedOut => "Git took too long, so Saffron stopped it. Nothing was committed.",
             _ => refused.GitReason is { Length: > 0 } reason ? "Git didn't commit: " + reason : "Git didn't commit.",

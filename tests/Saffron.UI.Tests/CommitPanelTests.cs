@@ -236,6 +236,7 @@ public sealed class CommitPanelTests : IDisposable
     [InlineData(CommitRefusal.TreeChanged, null, "The files changed since you looked. Check them, then commit again.")]
     [InlineData(CommitRefusal.AnotherThreadWorking, null, "Another thread is working in this folder. Commit when it has finished.")]
     [InlineData(CommitRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed.")]
+    [InlineData(CommitRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit.")]
     [InlineData(CommitRefusal.NoIdentity, null, "Git has no name or email for you. Set user.name and user.email, then commit again.")]
     [InlineData(CommitRefusal.Failed, "pre-commit: lint failed", "Git didn't commit: pre-commit: lint failed")]
     public async Task A_refused_commit_says_why_in_one_line(CommitRefusal reason, string? gitReason, string line)

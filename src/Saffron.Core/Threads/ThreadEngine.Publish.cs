@@ -531,6 +531,7 @@ internal sealed partial class ThreadEngine
         PushUnavailableCodes.InvalidName => PushUnavailable.InvalidName,
         PushUnavailableCodes.GitUnavailable => PushUnavailable.GitUnavailable,
         PushUnavailableCodes.RepositoryUnsupported => PushUnavailable.RepositoryUnsupported,
+        PushUnavailableCodes.ConfigurationInTree => PushUnavailable.ConfigurationInTree,
         PushUnavailableCodes.TimedOut => PushUnavailable.TimedOut,
         _ => PushUnavailable.Failed,
     };
@@ -548,6 +549,8 @@ internal sealed partial class ThreadEngine
         PushCodes.HooksChanged => PushRefusal.HooksChanged,
         PushCodes.GitUnavailable => PushRefusal.GitUnavailable,
         PushCodes.RepositoryUnsupported => PushRefusal.RepositoryUnsupported,
+        PushCodes.ConfigurationInTree => PushRefusal.ConfigurationInTree,
+        PushCodes.DestinationChanged => PushRefusal.DestinationChanged,
         _ => PushRefusal.Failed,
     };
 

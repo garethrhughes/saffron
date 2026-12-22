@@ -87,8 +87,14 @@ public static class CommitCodes
     /// <summary>Git is missing, was refused, or changed since it was pinned.</summary>
     public const string GitUnavailable = "git_unavailable";
 
-    /// <summary>The repository's configuration is one Saffron's git refuses (an include, <c>core.worktree</c>), or the worktree's link was rewritten.</summary>
+    /// <summary>
+    /// The repository's configuration is one Saffron's git refuses (an include, <c>core.worktree</c>), or the worktree's link was rewritten;
+    /// or a program the user's configuration names (a signing program, a filter) is inside the work tree (issue #47).
+    /// </summary>
     public const string RepositoryUnsupported = "repository_unsupported";
+
+    /// <summary>As <see cref="PushUnavailableCodes.ConfigurationInTree"/>.</summary>
+    public const string ConfigurationInTree = "configuration_in_tree";
 
     /// <summary><c>core.hooksPath</c> names a folder inside the work tree and something there differs from when the thread started: an agent could have written it.</summary>
     public const string HooksChanged = "hooks_changed";

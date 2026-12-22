@@ -99,6 +99,7 @@ public sealed partial class GitTool
             {
                 PushUnavailableCodes.GitUnavailable => PushCodes.GitUnavailable,
                 PushUnavailableCodes.RepositoryUnsupported => PushCodes.RepositoryUnsupported,
+                PushUnavailableCodes.ConfigurationInTree => PushCodes.ConfigurationInTree,
                 PushUnavailableCodes.TimedOut => PushCodes.TimedOut,
                 _ => PushCodes.NoDestination,
             }), false);
@@ -108,6 +109,12 @@ public sealed partial class GitTool
         if (now.Remote != destination.Remote || now.Branch != destination.Branch || now.DestinationBranch != destination.DestinationBranch)
         {
             return (PushRefused(PushCodes.NoDestination), false);
+        }
+
+        // Issue #47: the same name may by now lead elsewhere (its URL, pushurl or an insteadOf changed): the address git would use is compared too.
+        if (now.Host != destination.Host || now.LocalFolder != destination.LocalFolder || now.SeveralPushUrls != destination.SeveralPushUrls || now.Address != destination.Address)
+        {
+            return (PushRefused(PushCodes.DestinationChanged), false);
         }
 
         if (now.Commit != destination.Commit)
@@ -278,7 +285,7 @@ public sealed partial class GitTool
     }
 
     /// <summary>
-    /// The scan before a call that runs the user's own programs (the push, the credential fill): the worktree's link is git's, and the
+    /// The scan before a call that runs the user's own programs (the commit, the push, the credential fill): the worktree's link is git's, and the
     /// configuration, read with each entry's origin, has no include in the repository's own scopes, no <c>core.worktree</c>, not too many
     /// filter drivers, and nothing that reaches into the work tree (<see cref="ConfigReachesTree"/>). A refusal is one of
     /// <see cref="PushUnavailableCodes"/>, with no entries.
@@ -299,13 +306,17 @@ public sealed partial class GitTool
 
         IReadOnlyList<ConfigEntry> entries = GitConfigScan.Entries(scanned.Output, withOrigins: true);
         ConfigFacts config = GitConfigScan.Parse(entries);
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers
-            || await Task.Run(() => ConfigReachesTree(entries, place), cancellationToken).ConfigureAwait(false))
+        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
         {
             return (PushUnavailableCodes.RepositoryUnsupported, [], null);
         }
 
-        return (null, entries, config);
+        return await Task.Run(() => ConfigReachesTree(entries, place), cancellationToken).ConfigureAwait(false) switch
+        {
+            TreeReach.None => (null, entries, config),
+            TreeReach.Configuration => (PushUnavailableCodes.ConfigurationInTree, [], null),
+            _ => (PushUnavailableCodes.RepositoryUnsupported, [], null),
+        };
     }
 
     /// <summary>
@@ -344,12 +355,12 @@ public sealed partial class GitTool
 
     /// <summary>
     /// The configuration reaches into the work tree, which an agent can write (infosec over feature 0035, M-2): a file git read it from is
-    /// there; an include (the user's or the system's) names a file there, read now or not; or a program the push may run is there: a
+    /// there; an include (the user's or the system's) names a file there, read now or not; or a program the commit or the push may run is there: a
     /// credential helper, <c>core.sshCommand</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, a remote's <c>receivepack</c> or
-    /// <c>uploadpack</c>, or a signing program. Saffron's own command-line pairs are not looked at. An origin that is not a full path is
+    /// <c>uploadpack</c>, a signing program, or a filter's <c>clean</c>, <c>smudge</c> or <c>process</c> (issue #47). Saffron's own command-line pairs are not looked at. An origin that is not a full path is
     /// taken to be inside.
     /// </summary>
-    internal static bool ConfigReachesTree(IReadOnlyList<ConfigEntry> entries, CommitPlace place)
+    internal static TreeReach ConfigReachesTree(IReadOnlyList<ConfigEntry> entries, CommitPlace place)
     {
         foreach ((string scope, string? origin, string key, string? value) in entries)
         {
@@ -361,7 +372,7 @@ public sealed partial class GitTool
             string? file = origin is not null && origin.StartsWith(FileOrigin, StringComparison.Ordinal) ? origin[FileOrigin.Length..] : null;
             if (file is not null && (!Path.IsPathFullyQualified(file) || WorkTreeReach.PathInside(file, place)))
             {
-                return true;
+                return TreeReach.Configuration;
             }
 
             if (string.IsNullOrEmpty(value))
@@ -371,27 +382,33 @@ public sealed partial class GitTool
 
             if (IsIncludePath(key) && WorkTreeReach.PathInside(WorkTreeReach.FullPath(value, file is null ? place.WorkTree : Path.GetDirectoryName(file)!), place))
             {
-                return true;
+                return TreeReach.Configuration;
             }
 
-            if (IsProgramKey(key) && WorkTreeReach.CommandReaches(value, place))
+            if ((IsProgramKey(key) && WorkTreeReach.CommandReaches(value, place)) || (IsFilterProgramKey(key) && WorkTreeReach.FilterReaches(value, place)))
             {
-                return true;
+                return TreeReach.Program;
             }
         }
 
-        return false;
+        return TreeReach.None;
     }
 
     private const string FileOrigin = "file:";
 
-    private static readonly string[] ProgramKeys = ["core.sshcommand", "core.askpass", "core.gitproxy", "gpg.program"];
+    private static readonly string[] ProgramKeys = ["core.sshcommand", "core.askpass", "core.gitproxy", "gpg.program", "gpg.ssh.defaultkeycommand"];
+
+    private static readonly string[] FilterVariables = ["clean", "smudge", "process"];
 
     private static bool IsIncludePath(string key) =>
         (key.StartsWith("include.", StringComparison.OrdinalIgnoreCase) || key.StartsWith("includeif.", StringComparison.OrdinalIgnoreCase))
         && key.EndsWith(".path", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A key whose value is a program git may run on a push: by its section and its last part, as git reads it.</summary>
+    /// <summary>A filter driver's command: <c>filter.&lt;name&gt;.clean</c>, <c>smudge</c> or <c>process</c>.</summary>
+    private static bool IsFilterProgramKey(string key) =>
+        key.StartsWith("filter.", StringComparison.OrdinalIgnoreCase) && FilterVariables.Contains(key[(key.LastIndexOf('.') + 1)..], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A key whose value is a program git may run on a commit or a push: by its section and its last part, as git reads it.</summary>
     private static bool IsProgramKey(string key)
     {
         int dot = key.IndexOf('.', StringComparison.Ordinal);
@@ -513,4 +530,16 @@ public sealed partial class GitTool
 
     [LoggerMessage(EventId = 6018, Level = LogLevel.Debug, Message = "Git push destination unavailable: {Code}")]
     private static partial void PushUnavailableLog(ILogger logger, string code);
+}
+
+/// <summary>How the user's configuration reaches into the work tree, which an agent can write (issue #47).</summary>
+internal enum TreeReach
+{
+    None,
+
+    /// <summary>A file git reads it from, or one it includes, is there.</summary>
+    Configuration,
+
+    /// <summary>A program it names is there.</summary>
+    Program,
 }

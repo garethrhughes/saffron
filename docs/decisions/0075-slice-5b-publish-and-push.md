@@ -164,3 +164,16 @@ These were decided while building feature 0035 (streams A, B and C, their review
 
 R-086 now records M-1 and M-2 and what is left after them. R-087 is new: a remote-helper protocol outside the six named ones
 could still beat `protocol.allow=never`, though no non-push call fetches today. Both accepted by the owner, 2026-12-22. Follow-ups: #47 (the commit gains the tree-reach check) and #48 (config hooks on the other git calls).
+
+## Amendment 2 (accepted on record, 2026-12-23): the commit is checked as the push is (issue #47)
+
+1. **The commit runs the push's scan** (`ScanUserConfigurationAsync`, each setting with its origin), so it is refused when the user's
+   configuration reads a file inside the work tree or names a program there (point 8 above).
+2. **More keys are programs,** for both: `filter.<name>.clean`, `smudge` and `process`, and `gpg.ssh.defaultKeyCommand`, which git runs
+   for an SSH signature with no `user.signingKey`. The plain arguments of git-lfs and git-crypt (`clean`, `smudge`, `filter-process`) are
+   not taken for files, so a project with a file named `clean` still commits. Any other filter is read as every command is: one whose
+   script holds a slash (`sed s/a/b/`) reads as a path in the tree and is refused.
+3. **A configuration file inside the tree has its own code,** `configuration_in_tree`, and its own sentence, for the commit and the push. It
+   is what a project that is the home folder meets, which could commit until now and no longer can, and a user's include of a project file.
+4. **The address is compared again before git pushes:** another host, repository or number of push URLs than the destination just read
+   refuses with `destination_changed`. A folder on this computer is compared as "a folder" only: its path is not kept.
