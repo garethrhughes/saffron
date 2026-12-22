@@ -569,7 +569,9 @@ public sealed record FolderPolicy(string WorkingDirectory, FolderKind Kind, IRea
   `.git/config`, Glob `.git/**` the whole git dir, Grep with `path: .git` read it): the verdict also reads a Glob or
   Grep pattern that names a `.git` part, and the listing check gains "a path in a git folder": a Glob or Grep result
   naming one is refused as `Repository`. Adapter tests from `project-glob-lists-git-config.jsonl` and
-  `project-grep-in-git-folder.jsonl`.
+  `project-grep-in-git-folder.jsonl`. **2026-12-23 ([ADR 0081](../decisions/0081-git-folders-in-the-working-folder-are-read-only.md),
+  points 7 and 9):** also a path in a git folder with no `.git` in its name, a Grep above a
+  bare repository that holds a credential. A Grep with a `glob` runs with ` !.git` after it, by the changed input the permission answer carries.
 - **Protected (writes)** by kind:
 
   | Kind | Protected for Edit and Write |
@@ -856,7 +858,9 @@ before ask, so a plain `git commit` is refused by the CLI and never reaches the 
 A command that reaches git without naming it as a word: a script the agent wrote (`./do.sh`), `make publish`,
 `npm run release`, `python -c "import subprocess; …"`, a variable assigned in an earlier call. Layers 3 and 4 hold
 those, while the sandbox holds. If O-11 ever gives commands network, push becomes possible through such a route
-unless the allowed domains exclude the forge; that slice must say so.
+unless the allowed domains exclude the forge; that slice must say so. *2026-12-23:* a run the user approves may have the
+network since [ADR 0068](../decisions/0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md), and the forge is not
+excluded; R-003 says what holds then, and [ADR 0081](../decisions/0081-git-folders-in-the-working-folder-are-read-only.md) what layer 3 covers.
 
 ## 7. Isolation re-checked by the preflight (AC-4, O-4)
 

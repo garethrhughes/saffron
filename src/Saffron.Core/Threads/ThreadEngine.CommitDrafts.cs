@@ -7,6 +7,7 @@ using Saffron.Core.Changes;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Providers;
+using Saffron.Core.PullRequests;
 using Saffron.Core.Storage;
 using Saffron.Core.Text;
 
@@ -207,7 +208,7 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
         return longest;
     }
 
-    /// <summary>The reply as a message: a fence around it dropped, line ends as LF, at most a commit's length; null when nothing is left.</summary>
+    /// <summary>The reply as a message: a fence around it dropped, line ends as LF, its white space tidied, at most 8 KiB; null when nothing is left.</summary>
     internal static string? CleanedDraft(string? reply)
     {
         if (reply is null)
@@ -216,7 +217,7 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
         }
 
         // A model's reply can carry characters that draw as nothing or reorder a line; each is U+FFFD, the lines kept (infosec, L-1).
-        string text = HiddenCharacters.Replace(Normalised(reply), keepLineBreaksAndTabs: true);
+        string text = HiddenCharacters.Replace(PullRequestTexts.BlankSymbolsAsSpaces(Normalised(reply)), keepLineBreaksAndTabs: true);
         if (text.StartsWith("```", StringComparison.Ordinal) && text.EndsWith("```", StringComparison.Ordinal) && text.Length > 6)
         {
             int firstLine = text.IndexOf('\n', StringComparison.Ordinal);
@@ -224,11 +225,7 @@ internal sealed partial class ThreadEngine : ICommitMessageDrafts
             text = firstLine > 0 && lastLine > firstLine ? text[(firstLine + 1)..lastLine].Trim() : text;
         }
 
-        if (text.Length > CommitRequest.MostMessageCharacters)
-        {
-            text = text[..CommitRequest.MostMessageCharacters].TrimEnd();
-        }
-
+        text = PullRequestTexts.TidiedDraft(text);
         return text.Length == 0 ? null : text;
     }
 

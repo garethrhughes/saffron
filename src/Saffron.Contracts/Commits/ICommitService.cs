@@ -93,6 +93,9 @@ public sealed record CommitRequest(ThreadId Thread, string Tree, string Message)
     /// </summary>
     public bool Push { get; init; }
 
+    /// <summary>For <see cref="Push"/>: as <see cref="PushRequest.Shown"/>.</summary>
+    public PushShown? PushShown { get; init; }
+
     /// <summary>
     /// "Commit, push and open PR" (feature 0036, AC-7): once the commit is made and pushed, the pull request is opened from exactly this
     /// text, as <see cref="IPullRequestService.OpenAsync"/> opens it. Only with <see cref="Push"/>; never after Commit without review.
@@ -279,7 +282,27 @@ public sealed record Committed(CommitMade Commit) : CommitResult
 /// <summary>Nothing was committed and nothing in the thread changed.</summary>
 /// <param name="GitReason">Git's own reason (or a hook's), one line, for <see cref="CommitRefusal"/>s git gave; never logged or stored.</param>
 /// <param name="Unavailable">For <see cref="CommitRefusal.Unavailable"/>: why there is no commit to offer.</param>
-public sealed record CommitRefused(CommitRefusal Reason, string? GitReason = null, CommitUnavailable Unavailable = CommitUnavailable.None) : CommitResult;
+public sealed record CommitRefused(CommitRefusal Reason, string? GitReason = null, CommitUnavailable Unavailable = CommitUnavailable.None) : CommitResult
+{
+    /// <summary>For <c>ProgramInTree</c>: the git configuration key that names the program (<c>filter.x.clean</c>), never its value. Safe to draw.</summary>
+    public string? Setting { get; init; }
+
+    /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
+    public ProgramCause Cause { get; init; }
+}
+
+/// <summary>Why a program of the user's git configuration is refused.</summary>
+public enum ProgramCause
+{
+    /// <summary>It is, or takes its code or a file from, where an agent can write.</summary>
+    InTree,
+
+    /// <summary>Only because Python would load modules from the folder it runs in.</summary>
+    PythonModule,
+
+    /// <summary>A filter has <c>%f</c> inside quotes, where a file's name could end them.</summary>
+    QuotedFileName,
+}
 
 /// <summary>Why a commit was refused. The panel writes the sentence; <see cref="CommitRefused.GitReason"/> adds git's own.</summary>
 public enum CommitRefusal
@@ -333,6 +356,15 @@ public enum CommitRefusal
     /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
     RepositoryUnsupported,
 
+    /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
+    ConfigurationInTree,
+
+    /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
+    ProgramInTree,
+
+    /// <summary>A program git runs was not found, and Saffron had left folders of the PATH out: relative ones and those an agent can write.</summary>
+    ProgramLeftOut,
+
     GitUnavailable,
 
     TimedOut,
@@ -378,9 +410,18 @@ public enum StepRanStatus
 /// </param>
 public sealed record PushRequest(ThreadId Thread, string Commit)
 {
+    /// <summary>
+    /// Where the panel said the push goes (<see cref="PushFacts.Shown"/>): refused with <see cref="PushRefusal.DestinationChanged"/>, sending
+    /// nothing, when it would now go elsewhere. Null compares nothing: only for a caller that showed no destination.
+    /// </summary>
+    public PushShown? Shown { get; init; }
+
     /// <summary>"Push and open PR" (feature 0036, AC-7): once pushed, the pull request is opened from exactly this text.</summary>
     public PullRequestEdit? PullRequest { get; init; }
 }
+
+/// <summary>The destination as the panel shows it (<see cref="PushFacts"/>), handed back with the press so that what was read is what is done.</summary>
+public sealed record PushShown(string? Remote, string? Branch, string? DestinationBranch, string? Host, bool LocalFolder);
 
 /// <summary>Why a thread's branch has no push destination (feature 0035, AC-5; DQ-244 gives each its sentence).</summary>
 public enum PushUnavailable
@@ -418,6 +459,12 @@ public enum PushUnavailable
     /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
     RepositoryUnsupported,
 
+    /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
+    ConfigurationInTree,
+
+    /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
+    ProgramInTree,
+
     TimedOut,
 
     /// <summary>The destination could not be read for another reason.</summary>
@@ -453,8 +500,17 @@ public sealed record PushFacts(
     /// <summary>The remote is a folder on this computer (a local path or <c>file://</c>).</summary>
     public bool LocalFolder { get; init; }
 
+    /// <inheritdoc cref="PushRefused.Setting"/>
+    public string? Setting { get; init; }
+
+    /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
+    public ProgramCause Cause { get; init; }
+
     /// <summary>There is a destination and something to send: the panel offers the push.</summary>
     public bool CanPush => Unavailable == PushUnavailable.None && SomethingToPush;
+
+    /// <summary>What the panel shows of the destination: hand it back in <see cref="PushRequest.Shown"/>.</summary>
+    public PushShown Shown => new(Remote, Branch, DestinationBranch, Host, LocalFolder);
 
     /// <summary>No destination, as for a thread with no commit to offer.</summary>
     public static PushFacts None { get; } = new(PushUnavailable.NoCommitPlace, null, null, null, null, SomethingToPush: false, UpstreamSet: false);
@@ -476,7 +532,17 @@ public sealed record BranchPushed(PushMade Push) : PushResult
 /// characters; null when there is none. Shown to the user; never logged or stored.
 /// </param>
 /// <param name="Unavailable">For <see cref="PushRefusal.Unavailable"/>: why there is no destination.</param>
-public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, PushUnavailable Unavailable = PushUnavailable.None) : PushResult;
+public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, PushUnavailable Unavailable = PushUnavailable.None) : PushResult
+{
+    /// <summary>For <c>ProgramInTree</c>: the git configuration key that names the program (<c>filter.x.clean</c>), never its value. Safe to draw.</summary>
+    public string? Setting { get; init; }
+
+    /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
+    public ProgramCause Cause { get; init; }
+
+    /// <summary>For <see cref="PushRefusal.LfsAddressChanged"/>: the host the large files would go to, alone; null when there is none to name. Safe to draw.</summary>
+    public string? LfsHost { get; init; }
+}
 
 /// <summary>A push the thread made: the row "Pushed to origin as saffron/…" (DQ-245) and the panel's pushed state.</summary>
 /// <param name="Remote">The remote's name; never its URL.</param>
@@ -529,6 +595,21 @@ public enum PushRefusal
 
     /// <summary>The repository's configuration is one Saffron's git refuses.</summary>
     RepositoryUnsupported,
+
+    /// <summary>The user's git configuration, or a file it includes, is inside the work tree, where an agent could change it (issue #47).</summary>
+    ConfigurationInTree,
+
+    /// <summary>A program the user's git configuration runs is where an agent could change it, or loads its code from there (<c>python -m</c>, <c>npx</c>).</summary>
+    ProgramInTree,
+
+    /// <summary>A program git runs was not found, and Saffron had left folders of the PATH out: relative ones and those an agent can write.</summary>
+    ProgramLeftOut,
+
+    /// <summary>Where the push goes changed while it was being made: another host or repository (issue #47).</summary>
+    DestinationChanged,
+
+    /// <summary>The project's <c>.lfsconfig</c>, changed in this thread, sends large files to an address: see <see cref="PushRefused.LfsHost"/>.</summary>
+    LfsAddressChanged,
 
     /// <summary>Git refused for another reason, a <c>pre-push</c> hook among them: <see cref="PushRefused.GitReason"/> says why.</summary>
     Failed,

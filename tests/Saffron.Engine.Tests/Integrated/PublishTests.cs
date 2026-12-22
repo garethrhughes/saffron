@@ -266,6 +266,34 @@ public sealed class PublishTests : IAsyncDisposable
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("remote")]
+    [InlineData("branch")]
+    [InlineData("destination")]
+    [InlineData("host")]
+    [InlineData("folder")]
+    public async Task A_push_that_would_go_elsewhere_than_the_panel_showed_is_refused_and_sends_nothing(string part)
+    {
+        ThreadId thread = await HeldAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        PushShown now = state.Push.Shown;
+        PushShown shown = part switch
+        {
+            "remote" => now with { Remote = "upstream" },
+            "branch" => now with { Branch = "other" },
+            "destination" => now with { DestinationBranch = "other" },
+            "host" => now with { Host = "host.invalid" },
+            _ => now with { LocalFolder = !now.LocalFolder },
+        };
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, PushShown = shown }, Token)).ShouldBeOfType<Committed>();
+        PushResult alone = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { Shown = shown }, Token);
+
+        (committed.Push, alone).ShouldBe((new PushRefused(PushRefusal.DestinationChanged), new PushRefused(PushRefusal.DestinationChanged)));
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+        (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { Shown = now }, Token)).ShouldBeOfType<BranchPushed>();
+    }
+
     [Fact]
     public async Task Finish_without_publishing_completes_the_step_with_nothing_committed_or_pushed()
     {
@@ -638,6 +666,56 @@ public sealed class PublishTests : IAsyncDisposable
         File.Exists(Path.Combine(_world.Markers, "tracked-pre-push")).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Where_large_files_go_is_compared_with_the_threads_base_commit_or_first_snapshot(bool inWorktree, bool agentChangesIt)
+    {
+        // ADR 0075, amendment 5. A checkout's own uncommitted file is the user's: only the first snapshot knows it.
+        _world.MakeRepository();
+        File.WriteAllText(Path.Combine(_world.Repository, ".lfsconfig"), "[lfs]\n\turl = https://committed.invalid/a\n");
+        _world.Commit("large files");
+        if (!inWorktree)
+        {
+            File.WriteAllText(Path.Combine(_world.Repository, ".lfsconfig"), "[lfs]\n\turl = https://mine.invalid/a\n");
+        }
+
+        AddRemote();
+        _world.MarkerScript("pre-push", Path.Combine(_world.Repository, ".git", "hooks", "pre-push"));
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n");
+            if (agentChangesIt)
+            {
+                File.WriteAllText(Path.Combine(folder, ".lfsconfig"), "[lfs]\n\turl = https://agent.invalid/a\n");
+            }
+        }).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartAsync(inWorktree ? null : SnapshotWorld.Checkout);
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+        }
+
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true }, Token)).ShouldBeOfType<Committed>();
+
+        if (agentChangesIt)
+        {
+            committed.Push.ShouldBe(new PushRefused(PushRefusal.LfsAddressChanged) { LfsHost = "agent.invalid" });
+        }
+        else
+        {
+            committed.Push.ShouldBeOfType<BranchPushed>();
+        }
+    }
+
     [Fact]
     public async Task The_hooks_folder_as_the_thread_started_reaches_the_push_and_a_changed_one_refuses_it()
     {
@@ -716,6 +794,41 @@ public sealed class PublishTests : IAsyncDisposable
         unanswered.ShouldBe(new PushRefused(PushRefusal.HooksNotAnswered));
         answered.ShouldBeOfType<BranchPushed>().Push.HooksRan.ShouldBeFalse();
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_configuration_the_user_includes_from_the_threads_folder_refuses_the_commit_and_the_push_saying_so()
+    {
+        // Issue #47: the panel names the configuration, not the repository.
+        ThreadId thread = await HeldAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        _world.PlainGit(_world.Repository, "config", "--global", "include.path", Path.Combine(_world.WorkingDirectory(thread), "team.gitconfig"));
+
+        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, _world.PlainGit(_world.WorkingDirectory(thread), "rev-parse", "HEAD").Trim()), Token);
+
+        committed.ShouldBe(new CommitRefused(CommitRefusal.ConfigurationInTree));
+        after.Push.Unavailable.ShouldBe(PushUnavailable.ConfigurationInTree);
+        pushed.ShouldBe(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ConfigurationInTree));
+    }
+
+    [Theory]
+    [InlineData("./tidy", ProgramCause.InTree)]
+    [InlineData("python3 -m nbstripout", ProgramCause.PythonModule)]
+    [InlineData("tidy '%f'", ProgramCause.QuotedFileName)]
+    public async Task A_refused_program_reaches_the_panel_with_its_setting_and_its_cause(string clean, ProgramCause cause)
+    {
+        ThreadId thread = await HeldAsync();
+        File.AppendAllText(Path.Combine(_world.Home, ".gitconfig"), $"[filter \"x\"]\n\tclean = {clean}\n");
+
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        CommitResult committed = await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message), Token);
+        PushResult pushed = await Commits.PushAsync(new PushRequest(thread, state.Push.Commit ?? "x"), Token);
+
+        committed.ShouldBe(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause });
+        pushed.ShouldBe(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", Cause = cause });
+        (state.Push.Setting, state.Push.Cause).ShouldBe(("filter.x.clean", cause));
     }
 
     [Fact]

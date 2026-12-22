@@ -112,7 +112,7 @@ internal sealed partial class ThreadEngine : ICommitService
         }
 
         // Infosec over feature 0035, L-3: Commit without review never pushes, whatever the request says.
-        PushResult? push = request.Push && !waived ? await PushCoreAsync(entry, committed.Commit.Commit, cancellationToken).ConfigureAwait(false) : null;
+        PushResult? push = request.Push && !waived ? await PushCoreAsync(entry, committed.Commit.Commit, request.PushShown, request.PullRequest, cancellationToken).ConfigureAwait(false) : null;
 
         // Feature 0036, AC-7: "Commit, push and open PR" opens it once the push is made; each part stands.
         PullRequestResult? opened = push is BranchPushed && request.PullRequest is PullRequestEdit edit
@@ -243,7 +243,7 @@ internal sealed partial class ThreadEngine : ICommitService
             {
                 GitCommitRefused refused = (GitCommitRefused)outcome;
                 CommitNotMade(logger, refused.Code);
-                return new CommitRefused(RefusalOf(refused.Code), refused.Reason);
+                return new CommitRefused(RefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause };
             }
 
             CommitMade recorded = await RecordCommitAsync(entry, made, state, message, waived ? null : prepared.Covering).ConfigureAwait(false);
@@ -288,7 +288,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
     /// <summary>Where the thread's commit is made: its work tree, its git folders, and for a worktree its branch.</summary>
     private static CommitPlace CommitPlaceOf(WorkspaceRecord workspace, SnapshotPlace place) =>
-        new(place.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null);
+        new(place.WorkTree, workspace.GitDirectory!, workspace.CommonDirectory!, workspace.Kind == WorkspaceKind.Worktree ? workspace.Branch : null) { Checkout = workspace.RepositoryRoot };
 
     /// <summary>Whether a thread other than <paramref name="entry"/> is working, or about to, in <paramref name="workTree"/>.</summary>
     private bool AnotherWorkingIn(ThreadEntry entry, string workTree) =>
@@ -654,6 +654,9 @@ internal sealed partial class ThreadEngine : ICommitService
         CommitCodes.TreeChanged => CommitRefusal.TreeChanged,
         CommitCodes.SigningFailed => CommitRefusal.SigningFailed,
         CommitCodes.RepositoryUnsupported => CommitRefusal.RepositoryUnsupported,
+        CommitCodes.ConfigurationInTree => CommitRefusal.ConfigurationInTree,
+        CommitCodes.ProgramInTree => CommitRefusal.ProgramInTree,
+        CommitCodes.ProgramLeftOut => CommitRefusal.ProgramLeftOut,
         CommitCodes.GitUnavailable => CommitRefusal.GitUnavailable,
         CommitCodes.TimedOut => CommitRefusal.TimedOut,
         _ => CommitRefusal.Failed,

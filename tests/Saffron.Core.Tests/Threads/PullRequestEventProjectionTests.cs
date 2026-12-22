@@ -64,6 +64,8 @@ public sealed class PullRequestEventProjectionTests
     [InlineData(WorktreeKeptReasons.ClosedUnmerged, MergeWatchStatus.KeptClosedUnmerged)]
     [InlineData(WorktreeKeptReasons.WatchExpired, MergeWatchStatus.KeptWatchExpired)]
     [InlineData(WorktreeKeptReasons.RemovalFailed, MergeWatchStatus.KeptRemovalFailed)]
+    [InlineData(WorktreeKeptReasons.HooksReachTree, MergeWatchStatus.KeptHooksReachTree)]
+    [InlineData(WorktreeKeptReasons.FiltersReachTree, MergeWatchStatus.KeptFiltersReachTree)]
     public void Each_kept_reason_is_its_row_and_its_log_line(string reason, MergeWatchStatus status)
     {
         StoredEvent kept = Event(EventKinds.WorktreeKept, $$"""{"reason":"{{reason}}"}""");

@@ -85,6 +85,10 @@ public static partial class CommandAllowances
         return result;
     }
 
+    /// <summary>Whether <paramref name="program"/> is a listed reading program and <paramref name="arguments"/> a listed form of it, by their text alone (issue #35: the git guard's question, not an allowance).</summary>
+    internal static bool IsReading(string program, IReadOnlyList<ShellWord> arguments) =>
+        ReadingPrograms.TryGetValue(program, out Func<IReadOnlyList<ShellWord>, bool>? accepts) && accepts(arguments);
+
     /// <summary>The part's words after a leading <c>timeout &lt;duration&gt;</c>, or the part itself; null when the timeout has anything else.</summary>
     private static IReadOnlyList<ShellWord>? WithoutTimeout(IReadOnlyList<ShellWord> words)
     {
@@ -102,7 +106,7 @@ public static partial class CommandAllowances
     private static bool IsProgramName(ShellWord word) => word is { Quoted: false, HasGlob: false } && ProgramName().IsMatch(word.Text);
 
     [GeneratedRegex(@"^[0-9]+(\.[0-9]+)?[smhd]?$", RegexOptions.CultureInvariant)]
-    private static partial Regex Duration();
+    internal static partial Regex Duration();
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9._+-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex ProgramName();
@@ -188,7 +192,8 @@ public static partial class CommandAllowances
     [GeneratedRegex("^-[A-Za-z]+$", RegexOptions.CultureInvariant)]
     private static partial Regex ShortOption();
 
-    // Reading programs (feature 0031, the table "Reading programs and forms"). Each is a positive rule.
+    // Reading programs (feature 0031, the table "Reading programs and forms"). Each is a positive rule. One added here is also let
+    // through by the git guard beside a test or in a group (PlainCommand, ADR 0030 amendment 1).
 
     private static readonly Dictionary<string, Func<IReadOnlyList<ShellWord>, bool>> ReadingPrograms = new(StringComparer.Ordinal)
     {

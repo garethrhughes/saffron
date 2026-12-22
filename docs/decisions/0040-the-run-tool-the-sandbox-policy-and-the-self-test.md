@@ -2,15 +2,17 @@
 
 **Date:** 2026-12-03
 **Status:** Accepted, 2026-12-03: on record (ADR 0042), and point 3's residual (R-054) by the owner, option (b) ([owner review](owner-review-2026-12-03.md), item 4): Claude hides the main repository's `.git/config` from a worktree's commands, and `/mnt`, `/media` and `/srv`; until then it stands as built. Earlier: Accepted on record (ADR 0042), 2026-12-03 except point 3's residual (R-054, reads outside the home folder), which is for the owner, item 4 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed, pending review by Gareth Hughes. Built as slice 2e
-([feature 0006](../features/0006-slice-2e-command-sandbox.md)); the design follows ADR 0038 and proposal 0002, which he
-accepted; the points below are the build's reading of them, taken on his behalf.
+([feature 0006](../features/0006-slice-2e-command-sandbox.md)); the design follows ADR 0038 and proposal 0002, which the owner
+accepted; the points below are the build's reading of them, taken on the owner's behalf.
 **Amends:** [0025](0025-slice-2b-permissions-and-approval.md) (one more fixed rule),
 [0030](0030-git-guard-refuses-commit-and-publish.md) (the guard now holds the agent's git alone; no CLI deny rules),
 [0008](0008-process-boundaries.md) (the bridge carries a second tool)
 **Amended by:** [0059](0059-the-sandbox-mounts-named-toolchain-folders-read-only.md) (2026-12-08, owner: point 3's hidden
 home folder gains read-only binds of the toolchain folders the user lists, with a deny list; the environment gains their
 PATH entries and tool home variables); this record's own [Amended 2026-12-10](#amended-2026-12-10) section (when the rest
-of a work tree is shown, the deny list and masks over every shown folder, the mount order), accepted on record (ADR 0042)
+of a work tree is shown, the deny list and masks over every shown folder, the mount order), accepted on record (ADR 0042);
+[0081](0081-git-folders-in-the-working-folder-are-read-only.md) (2026-12-23: every git folder in the working folder read-only, and
+the filtered `config` in every kind of thread)
 **Risks:** R-054 raised; R-029, R-031 narrowed; R-052 and Y-1 closed pending the owner (feature 0006, section 6).
 2026-12-10: R-054 narrowed, R-065's mitigations grown, R-066 raised
 

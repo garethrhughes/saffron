@@ -1,3 +1,5 @@
+using Saffron.Contracts.Commits;
+
 namespace Saffron.Core.Git;
 
 /// <summary>
@@ -11,7 +13,14 @@ namespace Saffron.Core.Git;
 /// The thread's branch, without <c>refs/heads/</c>, for a worktree: the commit is refused when another is checked out. Null
 /// for My checkout: whichever branch the user has checked out, never a detached <c>HEAD</c>.
 /// </param>
-public sealed record CommitPlace(string WorkTree, string GitDirectory, string CommonDirectory, string? Branch);
+public sealed record CommitPlace(string WorkTree, string GitDirectory, string CommonDirectory, string? Branch)
+{
+    /// <summary>
+    /// The project's own top folder when this is a thread's worktree of it: another thread can write there. Git cannot always name it (a
+    /// repository whose git folder is kept elsewhere), so the caller says. Null: not known, or this place itself.
+    /// </summary>
+    public string? Checkout { get; init; }
+}
 
 /// <summary>How the user's commit is made (ADR 0063, point 9; risk R-073).</summary>
 /// <param name="RunHooks">The user's answer for the project: their git hooks run. False: none runs, a post-commit included.</param>
@@ -35,14 +44,14 @@ public sealed record CommitOptions(bool RunHooks, string? HooksBaseline = null)
 /// outside Saffron's sandbox. The hooks question is asked when this is true.
 /// </param>
 /// <param name="Fingerprint">
-/// <see cref="Outside"/> when the hooks folder is not inside the work tree; otherwise a digest of everything in it (names, kinds,
+/// <see cref="Outside"/> when an agent can write neither the hooks folder nor a file a hook in it links to; otherwise a digest of everything in it (names, kinds,
 /// modes, contents, link targets). Null when it could not be read.
 /// </param>
-/// <param name="WholeTree"><c>core.hooksPath</c> names the work tree's own root: every file of it is a hook. Commits are refused.</param>
+/// <param name="WholeTree"><c>core.hooksPath</c> names the top of the work tree, the checkout or another worktree: every file of it is a hook. Commits are refused.</param>
 /// <param name="InsideTree">The hooks folder's path relative to the work tree, with <c>/</c>, when it is inside it; else null.</param>
 public sealed record HooksFacts(bool WillRun, string? Fingerprint, bool WholeTree = false, string? InsideTree = null)
 {
-    /// <summary>The fingerprint of a hooks folder outside the work tree, which an agent cannot write.</summary>
+    /// <summary>The fingerprint of hooks an agent cannot write.</summary>
     public const string Outside = "outside";
 
     /// <summary>Nothing known: hooks are taken to run, and nothing matches a baseline.</summary>
@@ -79,7 +88,14 @@ public sealed record GitCommitMade(string Commit, string Branch) : GitCommitOutc
 /// panel to show. Null when git gave none. Never logged and never written to an event: it can name paths and a hook can
 /// print anything.
 /// </param>
-public sealed record GitCommitRefused(string Code, string? Reason) : GitCommitOutcome;
+public sealed record GitCommitRefused(string Code, string? Reason) : GitCommitOutcome
+{
+    /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
+    public string? Setting { get; init; }
+
+    /// <inheritdoc cref="PushDestinationUnavailable.Cause"/>
+    public ProgramCause Cause { get; init; }
+}
 
 /// <summary>Why a commit was refused (feature 0020, AC-6). A fixed code: for the log, the event log and the panel's sentence.</summary>
 public static class CommitCodes
@@ -87,8 +103,22 @@ public static class CommitCodes
     /// <summary>Git is missing, was refused, or changed since it was pinned.</summary>
     public const string GitUnavailable = "git_unavailable";
 
-    /// <summary>The repository's configuration is one Saffron's git refuses (an include, <c>core.worktree</c>), or the worktree's link was rewritten.</summary>
+    /// <summary>
+    /// The repository's configuration is one Saffron's git refuses (an include, <c>core.worktree</c>), or the worktree's link was rewritten.
+    /// </summary>
     public const string RepositoryUnsupported = "repository_unsupported";
+
+    /// <summary>As <see cref="PushUnavailableCodes.ConfigurationInTree"/>.</summary>
+    public const string ConfigurationInTree = "configuration_in_tree";
+
+    /// <summary>As <see cref="PushUnavailableCodes.ProgramInTree"/>.</summary>
+    public const string ProgramInTree = "program_in_tree";
+
+    /// <summary>
+    /// A program git or a filter runs was not found, and folders of the user's PATH had been left out: relative ones and those an agent can
+    /// write, where a planted program would be found first.
+    /// </summary>
+    public const string ProgramLeftOut = "program_left_out";
 
     /// <summary><c>core.hooksPath</c> names a folder inside the work tree and something there differs from when the thread started: an agent could have written it.</summary>
     public const string HooksChanged = "hooks_changed";

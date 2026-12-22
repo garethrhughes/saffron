@@ -32,7 +32,7 @@ internal sealed partial class ThreadEngine
             return new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.NoCommitPlace);
         }
 
-        PushResult result = await PushCoreAsync(entry, request.Commit, cancellationToken).ConfigureAwait(false);
+        PushResult result = await PushCoreAsync(entry, request.Commit, request.Shown, request.PullRequest, cancellationToken).ConfigureAwait(false);
         if (result is BranchPushed pushed)
         {
             // Feature 0036, AC-7: "Push and open PR" opens it once the push is made; the push stands whatever the opening comes to.
@@ -89,30 +89,42 @@ internal sealed partial class ThreadEngine
     private async Task<(PushFacts Facts, PushDestinationRead Read)> ReadPushFactsAsync(CommitPlace place, HooksFacts hooks, CancellationToken cancellationToken)
     {
         PushDestinationRead read = await git.ReadPushDestinationAsync(place, cancellationToken).ConfigureAwait(false);
+        PushShown? shown = read is PushDestinationFound { Destination: var found } ? ShownOf(found) : null;
         return (read switch
         {
             PushDestinationFound { Destination: var destination } => new PushFacts(
-                PushUnavailable.None, HiddenCharacters.Replace(destination.Remote), HiddenCharacters.Replace(destination.Branch),
-                HiddenCharacters.Replace(destination.DestinationBranch), destination.Commit, destination.SomethingToPush, destination.UpstreamSet)
+                PushUnavailable.None, shown!.Remote, shown.Branch, shown.DestinationBranch, destination.Commit, destination.SomethingToPush, destination.UpstreamSet)
             {
                 PrePushHookWillRun = hooks.PrePushWillRun,
 
                 // Infosec over feature 0035, L-4: where git really pushes, its host alone; never the URL, which is neither stored nor logged.
-                Host = destination.Host is string host ? HiddenCharacters.Replace(host) : null,
-                LocalFolder = destination.LocalFolder,
+                Host = shown.Host,
+                LocalFolder = shown.LocalFolder,
             },
-            PushDestinationUnavailable { Code: var code } => PushFacts.None with { Unavailable = UnavailableOf(code), PrePushHookWillRun = hooks.PrePushWillRun },
+            PushDestinationUnavailable none => PushFacts.None with
+            {
+                Unavailable = UnavailableOf(none.Code),
+                Setting = none.Setting,
+                Cause = none.Cause,
+                PrePushHookWillRun = hooks.PrePushWillRun,
+            },
             _ => PushFacts.None,
         }, read);
     }
 
+    /// <summary>The destination as the panel shows it, each hidden character as U+FFFD: read for it, and compared with it before a push.</summary>
+    private static PushShown ShownOf(PushDestination destination) => new(
+        HiddenCharacters.Replace(destination.Remote), HiddenCharacters.Replace(destination.Branch), HiddenCharacters.Replace(destination.DestinationBranch),
+        destination.Host is string host ? HiddenCharacters.Replace(host) : null, destination.LocalFolder);
+
     /// <summary>
     /// The push itself (AC-6): the thread's place looked at again, its destination read again, then Saffron's git. Refused,
     /// sending nothing, when the thread is working or pushing already, the branch moved from <paramref name="expectedCommit"/>,
+    /// it would go elsewhere than <paramref name="shown"/> or than the repository <paramref name="opens"/> names,
     /// there is nothing to push, or a <c>pre-push</c> hook would run unanswered (AC-8). On success, <c>branch_pushed</c> is
     /// written in one flushed write (AC-11).
     /// </summary>
-    private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, CancellationToken cancellationToken)
+    private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, PushShown? shown, PullRequestEdit? opens, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate = entry.PushGate;
         if (!await gate.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
@@ -147,8 +159,14 @@ internal sealed partial class ThreadEngine
             PushDestinationRead read = await git.ReadPushDestinationAsync(place, cancellationToken).ConfigureAwait(false);
             if (read is not PushDestinationFound { Destination: PushDestination destination })
             {
-                PushUnavailable why = read is PushDestinationUnavailable { Code: var code } ? UnavailableOf(code) : PushUnavailable.Failed;
-                return new PushRefused(PushRefusal.Unavailable, Unavailable: why);
+                PushDestinationUnavailable? none = read as PushDestinationUnavailable;
+                PushUnavailable why = none is null ? PushUnavailable.Failed : UnavailableOf(none.Code);
+                return new PushRefused(PushRefusal.Unavailable, Unavailable: why) { Setting = none?.Setting, Cause = none?.Cause ?? ProgramCause.InTree };
+            }
+
+            if ((shown is not null && ShownOf(destination) != shown) || (opens is not null && LeadsElsewhere(read, opens)))
+            {
+                return RefusedBefore(PushRefusal.DestinationChanged);
             }
 
             if (!string.Equals(destination.Commit, expectedCommit, StringComparison.Ordinal))
@@ -170,13 +188,14 @@ internal sealed partial class ThreadEngine
             }
 
             string remote = HiddenCharacters.Replace(destination.Remote);
-            GitPushOutcome outcome = await git.PushAsync(place, destination, new PushOptions(answer == HooksAnswer.Run, looked.History?.HooksBaseline), cancellationToken).ConfigureAwait(false);
+            PushOptions options = new(answer == HooksAnswer.Run, looked.History?.HooksBaseline) { LfsBaseline = StartOf(entry, looked) };
+            GitPushOutcome outcome = await git.PushAsync(place, destination, options, cancellationToken).ConfigureAwait(false);
             long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
             if (outcome is not GitPushed pushed)
             {
                 GitPushRefused refused = (GitPushRefused)outcome;
                 PushNotMade(logger, refused.Code, remote, answer == HooksAnswer.Run, milliseconds);
-                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason);
+                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause, LfsHost = refused.LfsHost };
             }
 
             PushMade made = await RecordPushAsync(entry, pushed).ConfigureAwait(false);
@@ -197,6 +216,21 @@ internal sealed partial class ThreadEngine
         {
             PushNotMade(logger, CodeOf(reason), remote: string.Empty, hooksRan: false, (long)time.GetElapsedTime(started).TotalMilliseconds);
             return new PushRefused(reason);
+        }
+    }
+
+    /// <summary>The project as the thread found it: a worktree's base commit, or a checkout's first snapshot, the user's own uncommitted files with it. Null when not recorded.</summary>
+    private static ConfigBaseline? StartOf(ThreadEntry entry, Looked looked)
+    {
+        if (looked.Workspace is { Kind: WorkspaceKind.Worktree } worktree)
+        {
+            return worktree is { CommonDirectory: string common, BaseCommit: string from } ? new ConfigBaseline(common, from) : null;
+        }
+
+        lock (entry.Gate)
+        {
+            SnapshotRecord? first = entry.Snapshots.MinBy(row => row.N);
+            return first is { Kind: SnapshotKinds.Baseline } ? new ConfigBaseline(looked.Place!.StoreDirectory, first.CommitId) : null;
         }
     }
 
@@ -531,11 +565,13 @@ internal sealed partial class ThreadEngine
         PushUnavailableCodes.InvalidName => PushUnavailable.InvalidName,
         PushUnavailableCodes.GitUnavailable => PushUnavailable.GitUnavailable,
         PushUnavailableCodes.RepositoryUnsupported => PushUnavailable.RepositoryUnsupported,
+        PushUnavailableCodes.ConfigurationInTree => PushUnavailable.ConfigurationInTree,
+        PushUnavailableCodes.ProgramInTree => PushUnavailable.ProgramInTree,
         PushUnavailableCodes.TimedOut => PushUnavailable.TimedOut,
         _ => PushUnavailable.Failed,
     };
 
-    private static PushRefusal PushRefusalOf(string code) => code switch
+    internal static PushRefusal PushRefusalOf(string code) => code switch
     {
         PushCodes.RejectedNonFastForward => PushRefusal.RejectedNonFastForward,
         PushCodes.RejectedRemote => PushRefusal.RejectedRemote,
@@ -548,6 +584,11 @@ internal sealed partial class ThreadEngine
         PushCodes.HooksChanged => PushRefusal.HooksChanged,
         PushCodes.GitUnavailable => PushRefusal.GitUnavailable,
         PushCodes.RepositoryUnsupported => PushRefusal.RepositoryUnsupported,
+        PushCodes.ConfigurationInTree => PushRefusal.ConfigurationInTree,
+        PushCodes.ProgramInTree => PushRefusal.ProgramInTree,
+        PushCodes.ProgramLeftOut => PushRefusal.ProgramLeftOut,
+        PushCodes.DestinationChanged => PushRefusal.DestinationChanged,
+        PushCodes.LfsAddressChanged => PushRefusal.LfsAddressChanged,
         _ => PushRefusal.Failed,
     };
 
@@ -559,6 +600,7 @@ internal sealed partial class ThreadEngine
         PushRefusal.ThreadWorking => "thread_working",
         PushRefusal.HooksNotAnswered => "hooks_not_answered",
         PushRefusal.BranchMoved => PushCodes.BranchMoved,
+        PushRefusal.DestinationChanged => PushCodes.DestinationChanged,
         PushRefusal.Cancelled => PushCodes.Cancelled,
         _ => PushCodes.Failed,
     };

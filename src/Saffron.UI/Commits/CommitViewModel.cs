@@ -1068,6 +1068,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         // Feature 0036, AC-7: so it never opens a pull request either. What is opened is exactly the editor's text (AC-5).
         PullRequestEdit? pullRequest = push && WantsPullRequest ? EditorText() : null;
+        PushShown? shown = push ? state.Push.Shown : null;
         IsBusy = true;
         ClearOutcome();
         CancellationTokenSource? cancel = null;
@@ -1087,7 +1088,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             // Commit and push (AC-9): the push's progress and Cancel show from the start, as the call is one; Cancel kills git.
             cancel = push ? StartPushing(state.Push.Remote, opens: pullRequest is not null) : null;
             CancellationToken token = cancel?.Token ?? CancellationToken.None;
-            CommitRequest request = new(_thread, tree, message) { Push = push, PullRequest = pullRequest };
+            CommitRequest request = new(_thread, tree, message) { Push = push, PushShown = shown, PullRequest = pullRequest };
             CommitResult result = await Task.Run(() => withoutReview
                 ? _commits.CommitWithoutReviewAsync(request, token)
                 : _commits.CommitAsync(request, token)).ConfigureAwait(false);
@@ -1357,6 +1358,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         // Feature 0036, AC-7: "Push and open PR" opens from exactly the editor's text once pushed.
         PullRequestEdit? pullRequest = WantsPullRequest ? EditorText() : null;
+        PushShown shown = state.Push.Shown;
         PullRequestRefused? refused = null;
         IsBusy = true;
         ClearOutcome();
@@ -1370,7 +1372,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
             cancel = StartPushing(state.Push.Remote, opens: pullRequest is not null);
             CancellationToken token = cancel.Token;
-            PushRequest request = new(_thread, head) { PullRequest = pullRequest };
+            PushRequest request = new(_thread, head) { Shown = shown, PullRequest = pullRequest };
             PushResult result = await Task.Run(() => _commits.PushAsync(request, token)).ConfigureAwait(false);
             _ui.Post(() => ApplyPushResult(result));
             refused = (result as BranchPushed)?.PullRequest as PullRequestRefused;
@@ -1560,7 +1562,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
 
         bool ended = opened?.Watch.Status is MergeWatchStatus.Removed or MergeWatchStatus.KeptBranchMoved or MergeWatchStatus.KeptWorkTreeChanged
-            or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed;
+            or MergeWatchStatus.KeptClosedUnmerged or MergeWatchStatus.KeptWatchExpired or MergeWatchStatus.KeptRemovalFailed
+            or MergeWatchStatus.KeptHooksReachTree or MergeWatchStatus.KeptFiltersReachTree;
         ShowsRemoveRow = reachable && (ShowsPullRequestRow || CanOfferOpen || opened is not null) && !ended;
         ShowsRemoveToggle = ShowsRemoveRow && facts.RemoveWhenMergedOffered && (available || opened is not null);
         ShowsRemoveOffToggle = ShowsRemoveRow && !ShowsRemoveToggle;
@@ -1606,7 +1609,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public void PullRequestEditorEntered() => StartPullRequestDraftIfWanted();
 
     /// <summary>The editor's text exactly as it is, with the draft switch (AC-5, AC-6).</summary>
-    private PullRequestEdit EditorText() => new(PullRequestTitle, PullRequestBody, DraftOn);
+    private PullRequestEdit EditorText() => new(PullRequestTitle, PullRequestBody, DraftOn) { Host = _state?.PullRequest.Host, Repository = _state?.PullRequest.Repository };
 
     /// <summary>The limits the panel can tell before sending (AC-5); a hidden character is the engine's to refuse.</summary>
     private string ProblemOfEditor()
@@ -1698,7 +1701,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _settingPullRequestText = false;
         }
 
-        PullRequestHint = CommitSentences.PullRequestDrafted(drafted?.BodyFrom, drafted?.BodyFromLines ?? 0);
+        PullRequestHint = CommitSentences.PullRequestDrafted(drafted?.BodyFrom, drafted?.BodyFromLines ?? 0, drafted?.BodyFromCharacters ?? 0);
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
     }
 

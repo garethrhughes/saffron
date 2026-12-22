@@ -85,6 +85,15 @@ public sealed class RegistryProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_command_started_by_the_forwarder_has_every_signal_as_a_terminal_gives_it()
+    {
+        // Issue #34: the forwarder is .NET as well.
+        CommandResult result = await RunAsync(WithRegistries(), SandboxProbeTests.TerminalSignals);
+
+        result.Kept.ShouldBe(SandboxProbeTests.SignalsOfATerminal, result.ForModel);
+    }
+
+    [Fact]
     public async Task The_command_has_the_proxy_variables_and_its_own_and_the_forwarder_none_of_its_own()
     {
         CommandResult result = await RunAsync(WithRegistries(), "echo \"$HTTPS_PROXY|$no_proxy|$npm_config_https_proxy|$HOME|${DOTNET_EnableDiagnostics-unset}\"");

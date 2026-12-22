@@ -40,6 +40,24 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
 
     /// <summary>The <c>hook.&lt;name&gt;.command</c> values of <see cref="HasConfigHooks"/>, as written. Never logged.</summary>
     public IReadOnlyList<string> HookCommands { get; init; } = [];
+
+    /// <summary>
+    /// Every filter's <c>clean</c>, <c>smudge</c> and <c>process</c> that names a program, in any scope but Saffron's own command line, with
+    /// the file it came from when the scan asked for origins. Never logged.
+    /// </summary>
+    public IReadOnlyList<ConfigEntry> FilterPrograms { get; init; } = [];
+
+    /// <summary>Every <c>core.sshCommand</c> and <c>core.askPass</c>, as <see cref="FilterPrograms"/>: a filter that calls a server may run them. Never logged.</summary>
+    public IReadOnlyList<ConfigEntry> ServerPrograms { get; init; } = [];
+
+    /// <summary>
+    /// The keys, <c>lfs.url</c>, <c>lfs.pushurl</c>, <c>lfs.gitprotocol</c> and a remote's <c>lfsurl</c> and <c>lfspushurl</c>, that some file git reads for itself gives
+    /// a value (not Saffron's command line): git-lfs takes them before the project's own <c>.lfsconfig</c>.
+    /// </summary>
+    public IReadOnlySet<string> LfsAddressKeys { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>The repository's own scopes define one of those hooks: never so in a snapshot store, which is Saffron's (issue #48).</summary>
+    public bool RepositoryHasConfigHooks { get; init; }
 }
 
 /// <summary>One entry of a configuration scan: its scope, the file (or <c>command line:</c>) it came from when asked for, its key and value.</summary>
@@ -68,6 +86,15 @@ public static class GitConfigScan
     private static readonly HashSet<string> RepositoryScopes = new(StringComparer.Ordinal) { "local", "worktree" };
     private static readonly HashSet<string> UserScopes = new(StringComparer.Ordinal) { "system", "global" };
 
+    /// <summary>How the keys end that say where git-lfs sends files; git prints section and variable in lower case.</summary>
+    private static readonly string[] LfsAddressEnds = ["lfs.url", "lfs.pushurl", "lfs.gitprotocol", ".lfsurl", ".lfspushurl"];
+
+    /// <summary>The variables of a filter driver that name a program.</summary>
+    internal static readonly string[] FilterVariables = ["clean", "smudge", "process"];
+
+    /// <summary>What a program calling a server for git runs, besides a credential helper, which Saffron's own pairs empty.</summary>
+    internal static readonly HashSet<string> ServerProgramKeys = new(StringComparer.OrdinalIgnoreCase) { "core.sshcommand", "core.askpass" };
+
     private const string HookPrefix = "hook.";
     private const string HookCommandVariable = "command";
     private const string CommandScope = "command";
@@ -93,6 +120,14 @@ public static class GitConfigScan
         return entries;
     }
 
+    /// <summary>A listing with neither scopes nor origins (<see cref="GitCommands.ConfigFile"/>): each key, and its value when it has one.</summary>
+    public static IEnumerable<KeyValuePair<string, string?>> PlainEntries(byte[] output) =>
+        Encoding.UTF8.GetString(output).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(entry =>
+        {
+            int newline = entry.IndexOf('\n', StringComparison.Ordinal);
+            return new KeyValuePair<string, string?>(newline < 0 ? entry : entry[..newline], newline < 0 ? null : entry[(newline + 1)..]);
+        });
+
     public static ConfigFacts Parse(IReadOnlyList<ConfigEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -104,13 +139,29 @@ public static class GitConfigScan
         string? hooksPath = null;
         string? excludesFile = null;
         bool configHooks = false;
+        bool repositoryHooks = false;
         List<string> hookCommands = [];
-        foreach ((string scope, _, string key, string? value) in entries)
+        List<ConfigEntry> filterPrograms = [];
+        List<ConfigEntry> serverPrograms = [];
+        HashSet<string> lfsAddresses = new(StringComparer.Ordinal);
+        foreach (ConfigEntry entry in entries)
         {
+            (string scope, _, string key, string? value) = entry;
             bool repository = RepositoryScopes.Contains(scope);
+            if (scope != CommandScope && !string.IsNullOrEmpty(value) && LfsAddressEnds.Any(end => key.EndsWith(end, StringComparison.Ordinal)))
+            {
+                lfsAddresses.Add(key);
+            }
+
+            if (scope != CommandScope && !string.IsNullOrEmpty(value) && ServerProgramKeys.Contains(key))
+            {
+                serverPrograms.Add(entry);
+            }
+
             if (scope != CommandScope && key.StartsWith(HookPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 configHooks = true;
+                repositoryHooks |= repository;
                 if (key[(key.LastIndexOf('.') + 1)..].Equals(HookCommandVariable, StringComparison.OrdinalIgnoreCase) && value is not null)
                 {
                     hookCommands.Add(value);
@@ -128,6 +179,11 @@ public static class GitConfigScan
                 int last = key.LastIndexOf('.');
                 if (last > FilterPrefix.Length)
                 {
+                    if (scope != CommandScope && !string.IsNullOrEmpty(value) && FilterVariables.Contains(key[(last + 1)..], StringComparer.OrdinalIgnoreCase))
+                    {
+                        filterPrograms.Add(entry);
+                    }
+
                     string driver = key[FilterPrefix.Length..last];
                     if (repository && !drivers.Contains(driver, StringComparer.Ordinal))
                     {
@@ -165,6 +221,10 @@ public static class GitConfigScan
             UserExcludesFile = excludesFile,
             HasConfigHooks = configHooks,
             HookCommands = hookCommands,
+            FilterPrograms = filterPrograms,
+            ServerPrograms = serverPrograms,
+            LfsAddressKeys = lfsAddresses,
+            RepositoryHasConfigHooks = repositoryHooks,
         };
     }
 

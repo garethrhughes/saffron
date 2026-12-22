@@ -297,6 +297,20 @@ internal sealed partial class ThreadEngine : IPullRequestService
         return (PullRequestUnavailable.OtherHost, null, null);
     }
 
+    /// <summary>Whether the remote leads to another host or repository than the panel named with the title and body.</summary>
+    private bool LeadsElsewhere(PushDestinationRead read, PullRequestEdit edit)
+    {
+        if (edit is { Host: null, Repository: null })
+        {
+            return false;
+        }
+
+        (_, IPullRequestHost? host, PullRequestRepository? repository) = Recognise(read);
+        return host is null || repository is null
+            || !string.Equals(HiddenCharacters.Replace(host.Host), edit.Host, StringComparison.Ordinal)
+            || !string.Equals(HiddenCharacters.Replace(repository.FullName), edit.Repository, StringComparison.Ordinal);
+    }
+
     /// <summary>The thread's host and repository, from its push destination; null when it has none Saffron opens pull requests on.</summary>
     private async Task<(IPullRequestHost Host, PullRequestRepository Repository)?> HostOfThreadAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
@@ -361,6 +375,11 @@ internal sealed partial class ThreadEngine : IPullRequestService
             if (unavailable != PullRequestUnavailable.None || host is null || repository is null)
             {
                 return Refused(PullRequestRefusal.Unavailable, unavailable);
+            }
+
+            if (LeadsElsewhere(read, edit))
+            {
+                return Refused(PullRequestRefusal.DestinationChanged);
             }
 
             PushDestination destination = ((PushDestinationFound)read).Destination;
@@ -659,6 +678,7 @@ internal sealed partial class ThreadEngine : IPullRequestService
         PullRequestRefusal.TitleEmpty => "title_empty",
         PullRequestRefusal.TitleTooLong => "title_too_long",
         PullRequestRefusal.BodyTooLong => "body_too_long",
+        PullRequestRefusal.DestinationChanged => PushCodes.DestinationChanged,
         PullRequestRefusal.Unavailable => "unavailable",
         PullRequestRefusal.NotPushed => PullRequestCodes.NotPushed,
         PullRequestRefusal.NoToken => PullRequestCodes.NoToken,

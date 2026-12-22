@@ -477,6 +477,12 @@ public static class WorktreeKeptReasons
 
     /// <summary>Git could not remove the worktree.</summary>
     public const string RemovalFailed = "removal_failed";
+
+    /// <summary>Issue #48: git was not asked to, as a hook of the user's configuration reaches into a folder an agent can write.</summary>
+    public const string HooksReachTree = Git.WorktreeCodes.HooksReachTree;
+
+    /// <summary>The worktree was not checked for changes, as a filter of the user's configuration is where an agent can change it.</summary>
+    public const string FiltersReachTree = Git.WorktreeCodes.FiltersReachTree;
 }
 
 /// <summary>A review that covered a commit: the agent and its execution.</summary>

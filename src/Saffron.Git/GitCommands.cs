@@ -39,11 +39,23 @@ public static class GitCommands
             : [NoPager, GitDir + gitDirectory, WorkTree + workTree, "config", "--list", "--includes", "--show-scope", "-z"];
 
     /// <summary>
-    /// As <see cref="ConfigScanAt"/>, with each entry's origin (the file it came from): the push's scan, which refuses a configuration file
-    /// inside the work tree (infosec over feature 0035, M-2). Entries are a scope, the origin, then the key and value, each ended by a NUL.
+    /// As <see cref="ConfigScanAt"/>, with each entry's origin (the file it came from): for a call that runs the user's
+    /// programs, which refuses a configuration file an agent can write (infosec over feature 0035, M-2). Entries are a scope, the origin, then the key and value, each ended by a NUL.
     /// </summary>
-    public static IReadOnlyList<string> ConfigScanWithOriginsAt(string gitDirectory, string workTree) =>
-        [NoPager, GitDir + gitDirectory, WorkTree + workTree, "config", "--list", "--includes", "--show-origin", "--show-scope", "-z"];
+    public static IReadOnlyList<string> ConfigScanWithOriginsAt(string gitDirectory, string? workTree = null) =>
+        workTree is null
+            ? [NoPager, GitDir + gitDirectory, "config", "--list", "--includes", "--show-origin", "--show-scope", "-z"]
+            : [NoPager, GitDir + gitDirectory, WorkTree + workTree, "config", "--list", "--includes", "--show-origin", "--show-scope", "-z"];
+
+    /// <summary>One configuration file's own entries, its includes not followed. No configuration of git's is read with it.</summary>
+    public static IReadOnlyList<string> ConfigFile(string file) => [NoPager, "config", "--list", "--no-includes", "-z", "--file", file];
+
+    /// <summary>As <see cref="ConfigFile"/>, of a blob by its id.</summary>
+    public static IReadOnlyList<string> ConfigBlob(string gitDirectory, string blob) => [NoPager, GitDir + gitDirectory, "config", "--list", "--no-includes", "-z", "--blob", blob];
+
+    /// <summary>The id of a file at the project's top in a commit, or in the index for an empty <paramref name="revision"/>; exit 1 when it is not there.</summary>
+    public static IReadOnlyList<string> FileId(string gitDirectory, string revision, string file) =>
+        [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", "-q", EndOfOptions, revision + ":" + file];
 
     public static IReadOnlyList<string> Bases(string commonDirectory) =>
         [NoPager, GitDir + commonDirectory, "for-each-ref", "--sort=-committerdate", $"--count={MostBases}", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)", "refs/heads", "refs/remotes"];

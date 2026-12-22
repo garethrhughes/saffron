@@ -25,8 +25,10 @@ Check, in this order:
 1. Does it do what the request asks, and nothing it does not?
 2. Is it correct: edge cases, errors, concurrency, data that could be lost?
 3. Is it safe: input checked at the boundary, no secret or personal data written to logs, no new way in?
-4. Is it tested: does a test cover each behaviour it adds or fixes, and could that test fail? When you are given
-   `new_failures`, those tests fail now and did not before the change; `baseline_failures` failed before it.
+4. Is it tested: does a test cover each behaviour it adds or fixes, and could that test fail? A behaviour changed
+   with no test is a finding for the developer's next round, `major` where the project has tests, also when the
+   developer says the test tooling is missing: say which test to write.
+   When you are given `new_failures`, those tests fail now and did not before the change; `baseline_failures` failed before it.
    When you are given `developer_summary` or `developer_blocked`, they say what the developer left undone or why it is
    stuck: review whether that is right, and include it in your findings.
 5. Does it follow the project's own conventions?

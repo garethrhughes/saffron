@@ -121,9 +121,10 @@ steps:
 
 In each round a step's fields are those of its latest run. In round 2, `reviewer.findings` above is round 1's.
 
-An agent step in the loop that returns `blocked` (see Returns) ends the loop at once, and `until` is not read for that
-round (it may still hold from an earlier round). The user is always asked, with the agent's words shown, whatever
-`on_exhausted` says, except that `fail` fails the thread: a blocked agent never goes on silently.
+An agent step in the loop that returns `blocked` (see Returns) ends the loop at once when the round changed nothing,
+and `until` is not read for that round (it may still hold from an earlier round). When the round did change the project's
+files, the rest of it (its checks and its review) runs first, and the loop ends after that. The user is always asked, with
+the agent's words shown, whatever `on_exhausted` says, except that `fail` fails the thread: a blocked agent never goes on silently.
 
 ### `if`
 
@@ -457,10 +458,11 @@ Check the change you are given, and return pass or fail with each problem.
 A workflow reads `checker.verdict`, `checker.summary` and `checker.problems`; a gate and a `run` step return the fields
 their sections name.
 
-Every agent may also return `blocked`, text, beside its declared fields: why the remaining problem is outside its task
-or cannot be fixed by it. It is never declared (a field of that name is refused) and is left out when there is nothing
-blocking. In a loop it ends the loop and asks the user (see `loop`); outside one the thread asks the user whether to
-run the step again or go on.
+Every agent may also return `blocked`, text, beside its declared fields: why nothing more can be done and another round
+would repeat the same result. Findings it chose not to do, or that need a decision, go in its summary instead. Test
+tooling that is missing is the agent's to build, and a reviewer counts an untested change as a finding. It is never
+declared (a field of that name is refused) and is left out when there is nothing blocking. In a loop it ends the loop and
+asks the user (see `loop`); outside one the thread asks the user whether to run the step again or go on.
 
 ## Where files live
 

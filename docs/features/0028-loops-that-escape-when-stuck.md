@@ -321,7 +321,7 @@ The follow-up merged on main (c148c11) with the reviewer passing it with comment
     A `kill -PIPE $$` is ignored.
   - Pipelines behave as before: `yes | head -1` exits 0 (test added).
   - Found on the way, not changed here: because every command inherits SIGPIPE ignored, `yes | head -1` ends with
-    `yes: standard output: Broken pipe` and `PIPESTATUS` 1 instead of a silent end. This was so before feature 0028.
+    `yes: standard output: Broken pipe` and `PIPESTATUS` 1 instead of a silent end. This was so before feature 0028. (Fixed by issue #34: ADR 0079, amendment 1.)
 - **Tests.**
   - `CommandExitTests`: the command's own fd 3 stays empty while the status arrives (red with the old order); fd 10
     cannot be taken; a pipeline exits 0; the HUP, QUIT, USR1, USR2 and ALRM signals (USR1, USR2 and ALRM red before).

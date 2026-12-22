@@ -46,7 +46,7 @@ public sealed class PushReachTests : IDisposable
     private bool RemoteHas(string bare) => _sandbox.PlainGit(bare, "rev-parse", "--verify", "-q", "refs/heads/main").Exit == 0;
 
     /// <summary>The destination as read before the change, then the push of it after: refused before git runs, nothing sent.</summary>
-    private async Task RefusedAsync(string repository, string bare, Action change)
+    private async Task RefusedAsync(string repository, string bare, Action change, string code = PushCodes.ProgramInTree)
     {
         GitTool tool = await _sandbox.ToolAsync();
         PushDestination destination = (await tool.ReadPushDestinationAsync(Checkout(repository), Token)).ShouldBeOfType<PushDestinationFound>().Destination;
@@ -55,8 +55,10 @@ public sealed class PushReachTests : IDisposable
         PushDestinationRead read = await tool.ReadPushDestinationAsync(Checkout(repository), Token);
         GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), destination, new PushOptions(RunHooks: false), Token);
 
-        read.ShouldBe(new PushDestinationUnavailable(PushUnavailableCodes.RepositoryUnsupported));
-        outcome.ShouldBe(new GitPushRefused(PushCodes.RepositoryUnsupported, Reason: null));
+        PushDestinationUnavailable unavailable = read.ShouldBeOfType<PushDestinationUnavailable>();
+        GitPushRefused refused = outcome.ShouldBeOfType<GitPushRefused>();
+        (unavailable.Code, unavailable.Setting is not null).ShouldBe((code, code == PushCodes.ProgramInTree));
+        (refused.Code, refused.Reason, refused.Setting).ShouldBe((code, null, unavailable.Setting));
         RemoteHas(bare).ShouldBeFalse();
         _sandbox.MarkersLeft().ShouldBeEmpty();
     }
@@ -116,7 +118,7 @@ public sealed class PushReachTests : IDisposable
         string inner = Bare(Path.Combine(repository, "inner.git"));
         _sandbox.MarkerScript("inner-receive", Path.Combine(inner, "hooks", "pre-receive"));
 
-        await RefusedAsync(repository, inner, () => _sandbox.Git(repository, "remote", "set-url", "origin", "./inner.git"));
+        await RefusedAsync(repository, inner, () => _sandbox.Git(repository, "remote", "set-url", "origin", "./inner.git"), PushCodes.RepositoryUnsupported);
     }
 
     /// <summary>
@@ -132,7 +134,7 @@ public sealed class PushReachTests : IDisposable
         string inner = Bare(Path.Combine(repository, "tools", "r:", "x"));
         _sandbox.MarkerScript("inner-receive", Path.Combine(inner, "hooks", "pre-receive"));
 
-        await RefusedAsync(repository, inner, () => _sandbox.Git(repository, "remote", "set-url", "origin", "tools/r://x"));
+        await RefusedAsync(repository, inner, () => _sandbox.Git(repository, "remote", "set-url", "origin", "tools/r://x"), PushCodes.RepositoryUnsupported);
     }
 
     [Fact]
@@ -141,7 +143,7 @@ public sealed class PushReachTests : IDisposable
         (string repository, string bare) = Repository();
         string inner = Bare(Path.Combine(repository, "inner.git"));
 
-        await RefusedAsync(repository, bare, () => _sandbox.Git(repository, "config", "remote.origin.pushurl", "file://" + inner));
+        await RefusedAsync(repository, bare, () => _sandbox.Git(repository, "config", "remote.origin.pushurl", "file://" + inner), PushCodes.RepositoryUnsupported);
         RemoteHas(inner).ShouldBeFalse();
     }
 
@@ -151,7 +153,7 @@ public sealed class PushReachTests : IDisposable
         (string repository, string bare) = Repository();
         string inner = Bare(Path.Combine(repository, "inner.git"));
 
-        await RefusedAsync(repository, bare, () => File.AppendAllText(UserConfigFile, $"[url \"{inner}\"]\n\tpushInsteadOf = {bare}\n"));
+        await RefusedAsync(repository, bare, () => File.AppendAllText(UserConfigFile, $"[url \"{inner}\"]\n\tpushInsteadOf = {bare}\n"), PushCodes.RepositoryUnsupported);
         RemoteHas(inner).ShouldBeFalse();
     }
 
@@ -161,7 +163,7 @@ public sealed class PushReachTests : IDisposable
         (string repository, string bare) = Repository();
         File.WriteAllText(Path.Combine(repository, "team.gitconfig"), "[push]\n\tfollowTags = false\n");
 
-        await RefusedAsync(repository, bare, () => File.AppendAllText(UserConfigFile, $"[include]\n\tpath = {Path.Combine(repository, "team.gitconfig")}\n"));
+        await RefusedAsync(repository, bare, () => File.AppendAllText(UserConfigFile, $"[include]\n\tpath = {Path.Combine(repository, "team.gitconfig")}\n"), PushCodes.ConfigurationInTree);
     }
 
     [Fact]
@@ -170,7 +172,7 @@ public sealed class PushReachTests : IDisposable
         // An agent could write it after the scan.
         (string repository, string bare) = Repository();
 
-        await RefusedAsync(repository, bare, () => File.AppendAllText(UserConfigFile, $"[include]\n\tpath = {Path.Combine(repository, "later.gitconfig")}\n"));
+        await RefusedAsync(repository, bare, () => File.AppendAllText(UserConfigFile, $"[include]\n\tpath = {Path.Combine(repository, "later.gitconfig")}\n"), PushCodes.ConfigurationInTree);
     }
 
     [Fact]

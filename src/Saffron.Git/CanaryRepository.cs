@@ -11,7 +11,7 @@ namespace Saffron.Git;
 public static class CanaryRepository
 {
     /// <summary>The record's name for the canary's worktree: it is no thread's.</summary>
-    private const string WorktreeOwner = "canary";
+    internal const string WorktreeOwner = "canary";
 
     /// <summary>
     /// Arguments: the repository's folder (planted, with no <c>.git</c>), the worktree's folder (absent), the branch, the

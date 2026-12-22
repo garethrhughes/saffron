@@ -46,6 +46,13 @@ public static class GitEnvironment
     /// <summary>Git Credential Manager's switch: on a quiet fill it is <c>never</c>, so the manager does not ask the user anything.</summary>
     public const string CredentialManagerInteractiveVariable = "GCM_INTERACTIVE";
 
+    /// <summary>
+    /// Set on every call but those that run the user's commit and push hooks: Python 3.11 and later then never puts the folder it runs in,
+    /// the work tree, on its import path. The second lock behind <see cref="FolderSearch"/>, for a program that starts Python itself. A
+    /// project's hook may well be <c>python -m tools.check</c>, so with the user's yes Python runs there as in their terminal.
+    /// </summary>
+    public const string PythonSafePathVariable = "PYTHONSAFEPATH";
+
     /// <summary>The one pair the credential fill leaves out: Saffron's empty helper list, so the user's own helpers apply.</summary>
     private const string CredentialHelperKey = "credential.helper";
 
@@ -174,9 +181,11 @@ public static class GitEnvironment
     /// A fill the user did not start: none of <see cref="CredentialPassThroughNames"/> (<see cref="QuietCredentialPassThroughNames"/> is
     /// empty), and <c>GCM_INTERACTIVE=never</c>. Only with <paramref name="credential"/>.
     /// </param>
-    public static Dictionary<string, string> Build(
+    /// <param name="staging">With <paramref name="userHooks"/>, a call that stages: <see cref="PythonSafePathVariable"/> is set even so.</param>
+    /// <param name="trees">The folders an agent can write, when the call may run a program of the user's: none is searched for one (<see cref="SearchPath"/>).</param>
+    internal static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
-        bool userHooks = false, bool network = false, bool credential = false, bool quiet = false)
+        bool userHooks = false, bool network = false, bool credential = false, bool quiet = false, bool staging = false, AgentTrees? trees = null)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -187,6 +196,11 @@ public static class GitEnvironment
             {
                 environment[name] = value;
             }
+        }
+
+        if (environment.TryGetValue(SearchPath.Variable, out string? path))
+        {
+            environment[SearchPath.Variable] = SearchPath.Clean(path, trees);
         }
 
         if (network && (store is not null || isolatedHome is not null))
@@ -217,6 +231,11 @@ public static class GitEnvironment
         environment["GIT_TERMINAL_PROMPT"] = "0";
         environment["GIT_NO_REPLACE_OBJECTS"] = "1";
         environment["GIT_EDITOR"] = "true";
+        if (!userHooks || staging)
+        {
+            environment[PythonSafePathVariable] = "1";
+        }
+
         if (readOnly)
         {
             environment["GIT_OPTIONAL_LOCKS"] = "0";

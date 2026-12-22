@@ -30,7 +30,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The worktree a workspace row names, for git.</summary>
     private static WorktreeRecord WorktreeOf(WorkspaceRecord workspace) =>
-        new(workspace.ThreadId, workspace.CommonDirectory!, WorktreeRoot(workspace), workspace.Branch!, workspace.BaseCommit!);
+        new(workspace.ThreadId, workspace.CommonDirectory!, WorktreeRoot(workspace), workspace.Branch!, workspace.BaseCommit!) { Checkout = workspace.RepositoryRoot };
 
     /// <summary>The worktree's root: the working folder less the project's folder under the top level (D-14).</summary>
     internal static string WorktreeRoot(WorkspaceRecord workspace)
@@ -70,7 +70,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>Where a turn runs, the folder policy's kind, what it may not write, and why it cannot run, if it cannot.</summary>
     /// <param name="GitDirectory">The thread's own git folder, and <paramref name="GitWorkTree"/> its root: the agent's git is pinned to them (review round 3).</param>
-    /// <param name="CommonDirectory">A worktree's main repository git folder, whose config its commands see only in part (R-054 b).</param>
+    /// <param name="CommonDirectory">The repository's common git folder (a worktree's main repository's), whose config commands see only in part (R-054 b, ADR 0081).</param>
     private sealed record TurnFolder(
         string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null, string? CommonDirectory = null);
 
@@ -115,7 +115,8 @@ internal sealed partial class ThreadEngine
         }
 
         return new TurnFolder(
-            workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null, workspace.GitDirectory, workspace.GitDirectory is null ? null : workspace.RepositoryRoot);
+            workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null, workspace.GitDirectory, workspace.GitDirectory is null ? null : workspace.RepositoryRoot,
+            workspace.GitDirectory is null ? null : workspace.CommonDirectory);
     }
 
     /// <summary>
@@ -221,9 +222,21 @@ internal sealed partial class ThreadEngine
         }
         catch (GitOperationException failure)
         {
-            await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+            // A hook that came after the first look refuses the clean-up too: what is left is removed at a later start, by this record.
+            if (!Directory.Exists(path))
+            {
+                await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+            }
+
             WorkspaceNotMade(logger, failure.Code);
-            return new ThreadRefused(failure.Code == "base_gone" ? SendBlock.BaseBranchGone : SendBlock.WorktreeFailed);
+            return new ThreadRefused(failure.Code switch
+            {
+                "base_gone" => SendBlock.BaseBranchGone,
+                WorktreeCodes.HooksReachTree => SendBlock.WorktreeHooks,
+                WorktreeCodes.FiltersReachTree => SendBlock.WorktreeFilters,
+                WorktreeCodes.ProgramLeftOut => SendBlock.WorktreeProgramLeftOut,
+                _ => SendBlock.WorktreeFailed,
+            });
         }
 
         if (cancellationToken.IsCancellationRequested)
