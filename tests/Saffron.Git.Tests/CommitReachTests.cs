@@ -273,6 +273,18 @@ public sealed class CommitReachTests : IDisposable
     [InlineData("sed s/a/b/ clean", true)]
     [InlineData("sed -e s/a/b/ -e s/c/d/", true)]
     [InlineData("sed -f x/y.sed", true)]
+    [InlineData("sed 's/%f/x/'", true)]
+    [InlineData("sed s/a/%f/", true)]
+    [InlineData("sed 's/%%f/x/'", false)]
+    [InlineData("sh -c 'tidy %f'", true)]
+    [InlineData("sh -c \"tidy '%f'\"", true)]
+    [InlineData("tidy \"%f\"", true)]
+    [InlineData("tidy --name=\\%f", true)]
+    [InlineData("sh -c %f", true)]
+    [InlineData("eval tidy %f", true)]
+    [InlineData("tidy --name=%f 'a b' -- %f", false)]
+    [InlineData("sh -c 'tidy \"$1\"' _ %f", false)]
+    [InlineData("tidy it\\'s %f", false)]
     [InlineData("sed -i s/a/b/", true)]
     [InlineData("sed -n s/a/b/", true)]
     [InlineData("sed \"s/a/$(cat x/y)/\"", true)]
@@ -328,6 +340,30 @@ public sealed class CommitReachTests : IDisposable
     [InlineData("filter.x.clean", "npx prettier --stdin-filepath x", true)]
     [InlineData("filter.x.clean", "LC_ALL=C exec yarn -s fmt", true)]
     [InlineData("filter.x.clean", "tee | bundle exec rubocop", true)]
+    [InlineData("filter.x.clean", "tidy --path=/opt/a:TREE/b", true)]
+    [InlineData("filter.x.clean", "tidy --path=/opt/a,TREE/b", true)]
+    [InlineData("filter.x.clean", "tidy \"--path=/opt/a;TREE/b\"", true)]
+    [InlineData("filter.x.clean", "tidy -cp /opt/a:TREE/b", true)]
+    [InlineData("filter.x.clean", "tidy --path=/opt/a:/opt/b,/opt/c", false)]
+    [InlineData("filter.x.clean", "HOME=. tidy", true)]
+    [InlineData("filter.x.clean", "HOME=/home/ada tidy", false)]
+    [InlineData("filter.x.clean", "env HOME=conf tidy", true)]
+    [InlineData("filter.x.clean", "XDG_CONFIG_HOME=conf tidy", true)]
+    [InlineData("filter.x.clean", "GNUPGHOME=keys tidy", true)]
+    [InlineData("filter.x.clean", "ENV=rc sh /opt/a.sh", true)]
+    [InlineData("filter.x.clean", "GIT_CONFIG_SYSTEM=conf tidy", true)]
+    [InlineData("filter.x.clean", "DOTNET_STARTUP_HOOKS=/opt/a.dll:b.dll tidy", true)]
+    [InlineData("filter.x.clean", "LUA_PATH=?.lua tidy", true)]
+    [InlineData("filter.x.clean", "LUA_PATH='/opt/?.lua;?.lua' tidy", true)]
+    [InlineData("filter.x.clean", "LUA_PATH='/opt/?.lua' tidy", false)]
+    [InlineData("filter.x.clean", "JDK_JAVA_OPTIONS=-javaagent:a.jar tidy", true)]
+    [InlineData("filter.x.clean", "JDK_JAVA_OPTIONS='-Xmx1g -cp /opt/a:lib' tidy", true)]
+    [InlineData("filter.x.clean", "JDK_JAVA_OPTIONS=@opts tidy", true)]
+    [InlineData("filter.x.clean", "JDK_JAVA_OPTIONS=-Xmx1g tidy", false)]
+    [InlineData("filter.x.clean", "GIT_SSH=tools/ssh tidy", true)]
+    [InlineData("filter.x.clean", "GIT_SSH=ssh tidy", false)]
+    [InlineData("filter.x.clean", "GIT_SSH_COMMAND='python -m x' tidy", true)]
+    [InlineData("filter.x.clean", "GIT_SSH_COMMAND='ssh -i /home/ada/key' tidy", false)]
     [InlineData("filter.x.clean", "tidy --with npx", false)]
     [InlineData("credential.helper", "!python3 -m helper", true)]
     [InlineData("credential.helper", "!gh auth git-credential", false)]
@@ -340,7 +376,7 @@ public sealed class CommitReachTests : IDisposable
     {
         string repository = Changed();
 
-        TreeReach found = GitTool.ConfigReachesTree([new ConfigEntry("global", "file:" + UserConfigFile, key, command)], AgentTrees.Of(Checkout(repository)));
+        TreeReach found = GitTool.ConfigReachesTree([new ConfigEntry("global", "file:" + UserConfigFile, key, command.Replace("TREE", repository, StringComparison.Ordinal))], AgentTrees.Of(Checkout(repository)));
 
         found.ShouldBe(reaches ? TreeReach.Program : TreeReach.None);
     }

@@ -13,6 +13,9 @@ internal static partial class WorkTreeReach
     /// <summary>What a shell splits a command's words at, besides white space.</summary>
     private static readonly char[] ShellBreaks = [';', '&', '|', '(', ')', '<', '>', '{', '}', '`'];
 
+    /// <summary>What parts a list of paths in one word: <c>--path=/opt/a:/opt/b</c>.</summary>
+    private static readonly char[] ListBreaks = [':', ',', ';'];
+
     /// <summary>The ways a command names its working folder, which is the work tree's top for every program git runs for a commit or a push.</summary>
     private static readonly string[] WorkingFolderWords = ["${PWD}", "$PWD", "$(pwd)", "`pwd`"];
 
@@ -31,6 +34,12 @@ internal static partial class WorkTreeReach
         foreach (string word in WorkingFolderWords)
         {
             text = text.Replace(word, top, StringComparison.Ordinal);
+        }
+
+        // Its list is parted by what also ends a command, so it is read whole, in its quotes.
+        if (QuotedLuaPath().Matches(text).SelectMany(set => set.Groups["value"].Value.Split(';')).Any(entry => entry.Length > 0 && !entry.StartsWith('$') && !IsFullPath(entry)))
+        {
+            return true;
         }
 
         foreach (string one in text.Split(ShellBreaks))
@@ -78,17 +87,23 @@ internal static partial class WorkTreeReach
         }
 
         string value = set.Groups["value"].Value;
+        if (set.Groups["program"].Success)
+        {
+            // A command of its own, by a bare name or a path (which WordNames reads): only whether it takes its code from the folder is left.
+            return FolderSearch.TakesCode(value + " " + string.Join(' ', words[1..].ToArray()));
+        }
+
         if (set.Groups["options"].Success)
         {
             // A quoted value may go on over the next words, where nothing but such an option looks like one.
             string rest = value + " " + string.Join(' ', words[1..].ToArray());
-            return LoadingOption().Matches(rest).Select(option => option.Groups["what"].Value).Any(what => !IsFullPath(what) || WordReaches(what, top, trees));
+            return LoadingOption().Matches(rest).Select(option => option.Groups["what"].Value).SelectMany(what => what.Split(ListBreaks)).Any(what => !IsFullPath(what) || WordReaches(what, top, trees));
         }
 
         // An empty entry of PATH is the folder the program runs in; an empty value of the others is as good as unset.
         return value.Length == 0
             ? set.Groups["name"].Value == "PATH"
-            : value.Split(':', ' ').Any(entry => !entry.StartsWith('$') && (!IsFullPath(entry) || WordReaches(entry, top, trees)));
+            : value.Split([.. ListBreaks, ' ']).Any(entry => !entry.StartsWith('$') && (!IsFullPath(entry) || WordReaches(entry, top, trees)));
     }
 
     private static bool IsFullPath(string path) => path.StartsWith('/') || path.StartsWith('~') || path.StartsWith("file:///", StringComparison.Ordinal) || path.StartsWith("node:", StringComparison.Ordinal);
@@ -96,11 +111,14 @@ internal static partial class WorkTreeReach
     [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*=", RegexOptions.CultureInvariant)]
     private static partial Regex Assignment();
 
-    [GeneratedRegex(@"\A(?:(?<options>NODE_OPTIONS|PERL5OPT|RUBYOPT|JAVA_TOOL_OPTIONS)|(?<name>PATH|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|NODE_PATH|PERL5LIB|PERLLIB|RUBYLIB|GEM_PATH|GEM_HOME|CLASSPATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH|BASH_ENV|GIT_EXEC_PATH|GIT_CONFIG_GLOBAL))=(?<value>.*)\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?:(?<options>NODE_OPTIONS|PERL5OPT|RUBYOPT|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS)|(?<program>GIT_SSH|GIT_SSH_COMMAND)|(?<name>PATH|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|NODE_PATH|PERL5LIB|PERLLIB|RUBYLIB|GEM_PATH|GEM_HOME|CLASSPATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH|BASH_ENV|GIT_EXEC_PATH|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|HOME|XDG_CONFIG_HOME|GNUPGHOME|ENV|LUA_PATH|LUA_CPATH|DOTNET_STARTUP_HOOKS))=(?<value>.*)\z", RegexOptions.CultureInvariant)]
     private static partial Regex LoadingVariable();
 
-    [GeneratedRegex(@"(?:\A|\s)(?:(?:--require|--import|--loader|--experimental-loader)[=\s]\s*|-r\s*|-Mlib=|-I\s*|-javaagent:)(?<what>\S*)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:\A|\s)(?:(?:--require|--import|--loader|--experimental-loader)[=\s]\s*|-r\s*|-Mlib=|-I\s*|-javaagent:|(?:-cp|-classpath|--class-path)[=\s]\s*|@)(?<what>\S*)", RegexOptions.CultureInvariant)]
     private static partial Regex LoadingOption();
+
+    [GeneratedRegex("""(?<![A-Za-z0-9_])LUA_C?PATH=(?:'(?<value>[^']*)'|"(?<value>[^"]*)")""", RegexOptions.CultureInvariant)]
+    private static partial Regex QuotedLuaPath();
 
     /// <summary>
     /// As <see cref="CommandReaches"/>, for a filter's command (issue #47), except that the plain arguments of git-lfs and git-crypt
@@ -111,14 +129,66 @@ internal static partial class WorkTreeReach
     public static bool FilterReaches(string command, AgentTrees trees)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (ReadsPathAsCode(command))
+        {
+            return true;
+        }
+
         Match known = KnownFilter().Match(command);
-        if (!known.Success && Sed().Match(command) is { Success: true } sed && Substitution().IsMatch(sed.Groups["script"].Value))
+        if (!known.Success && Sed().Match(command) is { Success: true } sed && !HasPath(sed.Groups["script"].Value) && Substitution().IsMatch(sed.Groups["script"].Value))
         {
             known = sed;
         }
 
         return known.Success ? CommandReaches(known.Groups["program"].Value, trees) : CommandReaches(command, trees) || FolderSearch.TakesCode(command);
     }
+
+    /// <summary>
+    /// Git writes <c>%f</c>, the file's path, in single quotes of its own and hands the line to a shell. Where the user's quotes are already
+    /// open, or after a backslash, git's close them, and a file's name is read as shell code; the same when a shell is given the path as its
+    /// script (<c>sh -c %f</c>, <c>eval</c>). An agent chooses the name.
+    /// </summary>
+    private static bool ReadsPathAsCode(string command)
+    {
+        char quote = '\0';
+        for (int index = 0; index < command.Length; index++)
+        {
+            char one = command[index];
+            if (one == '%' && index + 1 < command.Length)
+            {
+                if (command[index + 1] == 'f' && quote != '\0')
+                {
+                    return true;
+                }
+
+                index++; // `%%` is one plain percent sign.
+            }
+            else if (one == '\\' && quote != '\'')
+            {
+                if (HasPath(command[(index + 1)..Math.Min(index + 3, command.Length)]))
+                {
+                    return true;
+                }
+
+                index++;
+            }
+            else if (quote == '\0' && one is '\'' or '"')
+            {
+                quote = one;
+            }
+            else if (one == quote)
+            {
+                quote = '\0';
+            }
+        }
+
+        return ShellReadsPath().IsMatch(command);
+    }
+
+    private static bool HasPath(string text) => text.Replace("%%", string.Empty, StringComparison.Ordinal).Contains("%f", StringComparison.Ordinal);
+
+    [GeneratedRegex(@"(?<![\w./-])eval\s.*%f|\s-[A-Za-z]*c\s+%f", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex ShellReadsPath();
 
     [GeneratedRegex("""\A"?(?<program>(?:[A-Za-z0-9._/~-]*/)?git-(?:lfs|crypt))"?(?: +[A-Za-z0-9%=_-]+)*\z""", RegexOptions.CultureInvariant)]
     private static partial Regex KnownFilter();
@@ -151,7 +221,11 @@ internal static partial class WorkTreeReach
         return Path.GetFullPath(expanded, from);
     }
 
-    private static bool WordReaches(string word, string top, AgentTrees trees)
+    /// <summary>The word, or one part of a list of paths in it, names a path in a tree.</summary>
+    private static bool WordReaches(string word, string top, AgentTrees trees) =>
+        PathReaches(word, top, trees) || (word.IndexOfAny(ListBreaks) >= 0 && word.Split(ListBreaks).Any(part => PathReaches(part, top, trees)));
+
+    private static bool PathReaches(string word, string top, AgentTrees trees)
     {
         if (word.Length == 0)
         {

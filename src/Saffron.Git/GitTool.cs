@@ -541,7 +541,7 @@ public sealed partial class GitTool : IGitTool
             return (false, BranchMovedCode);
         }
 
-        GitRun deleted = await _runner.RunAsync(git, "branch_delete", GitCommands.DeleteBranch(worktree.CommonDirectory, worktree.Branch), readOnly: false, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        GitRun deleted = await _runner.RunAsync(git, "branch_delete", GitCommands.DeleteBranch(worktree.CommonDirectory, worktree.Branch), readOnly: false, drivers, _options.CommandTimeout, cancellationToken, new GitCall(Trees: TreesOf(worktree))).ConfigureAwait(false);
         return (deleted.Succeeded, deleted.Succeeded || deleted.ErrorText.Contains("not found", StringComparison.Ordinal) ? null : Code(deleted));
     }
 
